@@ -1,25 +1,13 @@
 // AWS Bedrock Runtime Chat Driver
 //
-// Implements ChatDriver using the AWS Bedrock Runtime ConverseStream API.
-// Uses the aws-sdk-bedrockruntime crate for typed event stream handling,
-// which handles SigV4 signing and binary event stream framing internally.
+// Implements ChatDriver over the Bedrock Runtime Converse and ConverseStream
+// APIs. Requests and responses are the Converse JSON wire format built with
+// serde_json; `transport.rs` signs them (SigV4) and decodes the event stream.
 //
 // Credential shape: typed credential fields (see credential.rs).
 // base_url is unused.
 
 use async_trait::async_trait;
-use aws_sdk_bedrockruntime::Client;
-use aws_sdk_bedrockruntime::config::{
-    BehaviorVersion, Builder as BedrockConfigBuilder, Credentials, Region,
-};
-use aws_sdk_bedrockruntime::types::{
-    CachePointBlock, CacheTtl, ContentBlock, ContentBlockDelta, ContentBlockStart,
-    ConversationRole, ConverseStreamOutput, DocumentBlock, DocumentFormat, DocumentSource,
-    ImageBlock, ImageFormat, ImageSource, Message as BedrockMessage, SystemContentBlock, Tool,
-    ToolConfiguration, ToolInputSchema, ToolResultBlock, ToolResultContentBlock, ToolSpecification,
-    ToolUseBlock,
-};
-use aws_smithy_types::Document;
 use base64::prelude::*;
 use everruns_contracts::credential_schema::{CredentialFormSchema, FormField};
 use everruns_contracts::driver_registry::{
@@ -30,7 +18,8 @@ use everruns_contracts::driver_registry::{
 use everruns_contracts::error::{AgentLoopError, LlmErrorKind, Result};
 use everruns_contracts::llm_telemetry;
 use everruns_contracts::tool_types::{ToolCall, ToolDefinition};
-use serde_json::Value;
+use futures::StreamExt;
+use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
 use tokio_stream::wrappers::ReceiverStream;
 use tracing::warn;
@@ -42,21 +31,20 @@ const BEDROCK_STREAM_BUFFER_SIZE: usize = 64;
 
 use crate::bedrock::cache::CachePlan;
 use crate::bedrock::credential::BedrockCredential;
+use crate::bedrock::transport::Transport;
 
-/// Provider-owned Bedrock authentication and signing stack.
-///
-/// The AWS SDK resolves credentials and signs every ConverseStream request;
-/// keeping its client here preserves SigV4/event-stream behavior while the
-/// protocol driver itself remains credential-free.
+/// Provider-owned Bedrock authentication: the credentials, region and
+/// endpoint every request is signed for. The protocol driver itself stays
+/// credential-free.
 #[derive(Clone)]
 pub struct BedrockAuth {
-    client: Client,
+    transport: Transport,
 }
 
 impl BedrockAuth {
     pub fn new(credential: BedrockCredential) -> Self {
         Self {
-            client: build_client(&credential),
+            transport: Transport::from_credential(&credential),
         }
     }
 
@@ -84,9 +72,20 @@ impl BedrockAuth {
     pub fn default_chain(region: Option<String>) -> Self {
         let region =
             crate::bedrock::default_chain::resolve_region(region, |name| std::env::var(name).ok());
+        let chain = crate::bedrock::default_chain::CachedChain::new(region.clone());
         Self {
-            client: crate::bedrock::default_chain::build_client(region),
+            transport: Transport::new(
+                crate::bedrock::transport::CredentialSource::Chain(std::sync::Arc::new(chain)),
+                region,
+            ),
         }
+    }
+
+    /// Point requests at another endpoint (a local mock in tests).
+    #[cfg(test)]
+    pub(crate) fn with_endpoint(mut self, endpoint: impl Into<String>) -> Self {
+        self.transport = self.transport.with_endpoint(endpoint);
+        self
     }
 }
 
@@ -142,40 +141,16 @@ pub fn provider_from_default_chain(
         .auth(BedrockAuth::default_chain(region))
 }
 
-/// Build the AWS Bedrock runtime client from typed credentials. Called once per
-/// driver construction, not per request.
-fn build_client(credential: &BedrockCredential) -> Client {
-    let creds = Credentials::new(
-        credential.access_key_id.clone(),
-        credential.secret_access_key.clone(),
-        credential.session_token.clone(),
-        None,
-        "everruns-bedrock",
-    );
-    let config = BedrockConfigBuilder::new()
-        .behavior_version(BehaviorVersion::latest())
-        .credentials_provider(creds)
-        .region(Region::new(credential.region.clone()))
-        .build();
-    Client::from_conf(config)
-}
-
-/// Render an AWS SDK error with its cause. `SdkError`'s own Display is only
-/// "service error" / "dispatch failure"; the operator and the error-kind
-/// classifier need the AWS exception code and message (AccessDeniedException
-/// for a role without `bedrock:InvokeModelWithResponseStream`,
-/// ValidationException for a bad model id) or, for non-service failures such as
-/// missing credentials, the source chain. The raw HTTP response is left out.
-fn describe_sdk_error<E, R>(error: &aws_sdk_bedrockruntime::error::SdkError<E, R>) -> String
-where
-    E: std::error::Error + aws_sdk_bedrockruntime::error::ProvideErrorMetadata + 'static,
-    R: std::fmt::Debug,
-{
-    use aws_sdk_bedrockruntime::error::ProvideErrorMetadata;
-    match (error.code(), error.message()) {
-        (Some(code), Some(message)) => format!("{code}: {message}"),
-        (Some(code), None) => code.to_string(),
-        _ => aws_smithy_types::error::display::DisplayErrorContext(error).to_string(),
+/// Map a failed Converse/ConverseStream call: an oversized input is its own
+/// error kind; everything else is classified from the AWS code and message.
+fn call_error(operation: &str, message: String) -> AgentLoopError {
+    if is_too_large(&message) {
+        AgentLoopError::request_too_large(message)
+    } else {
+        AgentLoopError::llm_kind(
+            LlmErrorKind::from_error_text(&message),
+            format!("Bedrock {operation} failed: {message}"),
+        )
     }
 }
 
@@ -321,233 +296,138 @@ impl ChatDriver for BedrockChatDriver {
         messages: Vec<Message>,
         config: &LlmCallConfig,
     ) -> Result<LlmResponseStream> {
-        let client = endpoint
+        let transport = endpoint
             .auth::<BedrockAuth>()
             .ok_or_else(|| AgentLoopError::config("Bedrock provider requires BedrockAuth"))?
-            .client
+            .transport
             .clone();
         let model_id = config.model.clone();
-
-        let (mut system_blocks, mut bedrock_messages) = build_messages(&messages)?;
-        let cache_plan = CachePlan::for_call(config);
-        if let Some(plan) = &cache_plan {
-            if !system_blocks.is_empty()
-                && let Some(point) = plan.point()
-            {
-                system_blocks.push(SystemContentBlock::CachePoint(point));
-            }
-            plan.mark_messages(&mut bedrock_messages);
-        }
-
-        let tool_cfg = if !config.tools.is_empty() {
-            let tool_point = cache_plan
-                .as_ref()
-                .filter(|plan| plan.tools)
-                .and_then(CachePlan::point);
-            Some(build_tool_config(&config.tools, tool_point)?)
-        } else {
-            None
-        };
-
-        let (inference_cfg, output_cfg) = super::ergo::inference(config)?;
+        let body = build_request(&messages, config)?;
 
         if config.prefer_non_streaming && !config.limits.needs_incremental_events() {
-            let response = client
-                .converse()
-                .model_id(&model_id)
-                .set_messages(Some(bedrock_messages))
-                .set_system((!system_blocks.is_empty()).then_some(system_blocks))
-                .set_tool_config(tool_cfg)
-                .inference_config(inference_cfg)
-                .set_output_config(output_cfg)
-                .send()
+            let response = transport
+                .post(&model_id, "converse", &body)
                 .await
-                .map_err(|error| {
-                    let msg = describe_sdk_error(&error);
-                    if is_too_large(&msg) {
-                        AgentLoopError::request_too_large(msg)
-                    } else {
-                        AgentLoopError::llm_kind(
-                            LlmErrorKind::from_error_text(&msg),
-                            format!("Bedrock Converse failed: {msg}"),
-                        )
-                    }
-                })?;
-            return native_converse_events(response, &model_id);
+                .map_err(|message| call_error("Converse", message))?;
+            let response: Value = response.json().await.map_err(|error| {
+                AgentLoopError::llm(format!("Bedrock Converse answer is not JSON: {error}"))
+            })?;
+            return native_converse_events(&response, &model_id);
         }
 
-        let mut req = client.converse_stream().model_id(&model_id);
-
-        for msg in bedrock_messages {
-            req = req.messages(msg);
-        }
-
-        if !system_blocks.is_empty() {
-            req = req.set_system(Some(system_blocks));
-        }
-
-        if let Some(tc) = tool_cfg {
-            req = req.tool_config(tc);
-        }
-
-        req = req
-            .inference_config(inference_cfg)
-            .set_output_config(output_cfg);
-
-        let response = req.send().await.map_err(|e| {
-            let msg = describe_sdk_error(&e);
-            if is_too_large(&msg) {
-                AgentLoopError::request_too_large(msg)
-            } else {
-                // No HTTP status at this boundary; classify the semantic
-                // kind from AWS SDK exception names in the message text.
-                AgentLoopError::llm_kind(
-                    LlmErrorKind::from_error_text(&msg),
-                    format!("Bedrock ConverseStream failed: {msg}"),
-                )
-            }
-        })?;
-
-        let mut event_stream = response.stream;
+        let response = transport
+            .post(&model_id, "converse-stream", &body)
+            .await
+            .map_err(|message| call_error("ConverseStream", message))?;
+        let mut event_stream = Box::pin(super::transport::events(response));
         let (tx, rx) =
             tokio::sync::mpsc::channel::<Result<LlmStreamEvent>>(BEDROCK_STREAM_BUFFER_SIZE);
 
         tokio::spawn(async move {
             let mut pending: HashMap<usize, PartialToolCall> = HashMap::new();
-            // Content blocks Bedrock closed with `contentBlockStop`: a tool
-            // block that never closed was cut off mid-input.
             let mut stopped: HashSet<usize> = HashSet::new();
             let mut reasoning: HashMap<usize, super::reasoning::PendingReasoning> = HashMap::new();
             let mut meta = LlmCompletionMetadata::default();
 
             loop {
-                match event_stream.recv().await {
-                    Ok(Some(event)) => match event {
-                        ConverseStreamOutput::ContentBlockDelta(e) => {
-                            let idx = e.content_block_index() as usize;
-                            match e.delta() {
-                                Some(ContentBlockDelta::Text(t)) => {
-                                    if tx
-                                        .send(Ok(LlmStreamEvent::TextDelta(t.clone())))
-                                        .await
-                                        .is_err()
-                                    {
-                                        return;
-                                    }
-                                }
-                                Some(ContentBlockDelta::ToolUse(t)) => {
-                                    if let Some(tc) = pending.get_mut(&idx) {
-                                        tc.input_json.push_str(t.input());
-                                    }
-                                }
-                                Some(ContentBlockDelta::ReasoningContent(delta)) => {
-                                    reasoning.entry(idx).or_default().push(delta);
-                                    if let aws_sdk_bedrockruntime::types::ReasoningContentBlockDelta::Text(text) = delta
-                                        && tx.send(Ok(LlmStreamEvent::ReasoningDelta {
-                                            delta: text.clone(), summary: false,
-                                        })).await.is_err() { return; }
-                                }
-                                _ => {}
-                            }
-                        }
-                        ConverseStreamOutput::ContentBlockStart(e) => {
-                            let idx = e.content_block_index() as usize;
-                            if let Some(ContentBlockStart::ToolUse(tu)) = e.start() {
-                                pending.insert(
-                                    idx,
-                                    PartialToolCall {
-                                        id: tu.tool_use_id().to_string(),
-                                        name: tu.name().to_string(),
-                                        input_json: String::new(),
-                                    },
-                                );
-                            }
-                        }
-                        ConverseStreamOutput::ContentBlockStop(e) => {
-                            stopped.insert(e.content_block_index() as usize);
-                            if let Some(part) =
-                                reasoning.remove(&(e.content_block_index() as usize))
-                                && tx
-                                    .send(Ok(LlmStreamEvent::ReasoningItem(part.finish())))
-                                    .await
-                                    .is_err()
-                            {
-                                return;
-                            }
-                        }
-                        ConverseStreamOutput::MessageStop(e) => {
-                            let raw = e.stop_reason().as_str();
-                            meta.finish_reason = Some(normalize_stop_reason(raw));
-                            meta.provider_finish_reason = Some(raw.to_string());
-                            let settled =
-                                settle_tool_calls(std::mem::take(&mut pending), &stopped, raw);
-                            meta.tool_calls_dropped = settled.dropped;
-                            meta.tool_calls_truncated_executed = settled.truncated_executed;
-                            llm_telemetry::warn_tool_calls_dropped(
-                                "bedrock",
-                                &model_id,
-                                settled.dropped,
-                                raw,
-                            );
-                            llm_telemetry::warn_tool_calls_truncated_executed(
-                                "bedrock",
-                                &model_id,
-                                settled.truncated_executed,
-                                raw,
-                            );
-                            // Emit settled tool calls now; Done is emitted on stream end.
-                            if !settled.calls.is_empty()
-                                && tx
-                                    .send(Ok(LlmStreamEvent::ToolCalls(settled.calls)))
-                                    .await
-                                    .is_err()
-                            {
-                                return;
-                            }
-                        }
-                        ConverseStreamOutput::Metadata(e) => {
-                            // Metadata arrives after MessageStop and carries token usage.
-                            if let Some(usage) = e.usage() {
-                                // Converse buckets are disjoint: `inputTokens`
-                                // excludes cache reads and writes.
-                                let prompt = usage.input_tokens() as u32;
-                                let completion = usage.output_tokens() as u32;
-                                let read = usage.cache_read_input_tokens().map(|t| t as u32);
-                                let write = usage.cache_write_input_tokens().map(|t| t as u32);
-                                meta.prompt_tokens = Some(prompt);
-                                meta.completion_tokens = Some(completion);
-                                meta.cache_read_tokens = read;
-                                meta.cache_creation_tokens = write;
-                                meta.cache_creation_1h_tokens = usage
-                                    .cache_details()
-                                    .iter()
-                                    .find(|detail| detail.ttl() == &CacheTtl::OneHour)
-                                    .map(|detail| detail.input_tokens() as u32);
-                                meta.total_tokens = Some(
-                                    prompt + completion + read.unwrap_or(0) + write.unwrap_or(0),
-                                );
-                            }
-                        }
-                        _ => {} // MessageStart, Unknown: no action needed
-                    },
-                    Ok(None) => {
-                        // Stream ended — emit Done with accumulated metadata.
+                let event = match event_stream.next().await {
+                    Some(Ok(event)) => event,
+                    Some(Err(error)) => {
+                        let _ = tx.send(Err(error)).await;
+                        return;
+                    }
+                    None => {
                         let _ = tx.send(Ok(LlmStreamEvent::Done(Box::new(meta)))).await;
                         return;
                     }
-                    Err(e) => {
-                        let msg = format!("{e}");
-                        let err = if is_too_large(&msg) {
-                            AgentLoopError::request_too_large(msg)
-                        } else {
-                            AgentLoopError::llm_kind(
-                                LlmErrorKind::from_error_text(&msg),
-                                format!("Bedrock stream error: {e}"),
-                            )
-                        };
-                        let _ = tx.send(Err(err)).await;
-                        return;
+                };
+                let payload = &event.payload;
+                let idx = payload["contentBlockIndex"].as_u64().unwrap_or(0) as usize;
+                match event.kind.as_str() {
+                    "contentBlockDelta" => {
+                        let delta = &payload["delta"];
+                        if let Some(text) = delta["text"].as_str() {
+                            if tx
+                                .send(Ok(LlmStreamEvent::TextDelta(text.to_string())))
+                                .await
+                                .is_err()
+                            {
+                                return;
+                            }
+                        } else if let Some(input) = delta["toolUse"]["input"].as_str() {
+                            if let Some(tc) = pending.get_mut(&idx) {
+                                tc.input_json.push_str(input);
+                            }
+                        } else if let Some(delta) = delta.get("reasoningContent") {
+                            reasoning.entry(idx).or_default().push(delta);
+                            if let Some(text) = delta["text"].as_str()
+                                && tx
+                                    .send(Ok(LlmStreamEvent::ReasoningDelta {
+                                        delta: text.to_string(),
+                                        summary: false,
+                                    }))
+                                    .await
+                                    .is_err()
+                            {
+                                return;
+                            }
+                        }
                     }
+                    "contentBlockStart" => {
+                        let tool_use = &payload["start"]["toolUse"];
+                        if tool_use.is_object() {
+                            pending.insert(
+                                idx,
+                                PartialToolCall {
+                                    id: tool_use["toolUseId"].as_str().unwrap_or_default().into(),
+                                    name: tool_use["name"].as_str().unwrap_or_default().into(),
+                                    input_json: String::new(),
+                                },
+                            );
+                        }
+                    }
+                    "contentBlockStop" => {
+                        stopped.insert(idx);
+                        if let Some(part) = reasoning.remove(&idx)
+                            && tx
+                                .send(Ok(LlmStreamEvent::ReasoningItem(part.finish())))
+                                .await
+                                .is_err()
+                        {
+                            return;
+                        }
+                    }
+                    "messageStop" => {
+                        let raw = payload["stopReason"].as_str().unwrap_or_default();
+                        meta.finish_reason = Some(normalize_stop_reason(raw));
+                        meta.provider_finish_reason = Some(raw.to_string());
+                        let settled =
+                            settle_tool_calls(std::mem::take(&mut pending), &stopped, raw);
+                        meta.tool_calls_dropped = settled.dropped;
+                        meta.tool_calls_truncated_executed = settled.truncated_executed;
+                        llm_telemetry::warn_tool_calls_dropped(
+                            "bedrock",
+                            &model_id,
+                            settled.dropped,
+                            raw,
+                        );
+                        llm_telemetry::warn_tool_calls_truncated_executed(
+                            "bedrock",
+                            &model_id,
+                            settled.truncated_executed,
+                            raw,
+                        );
+                        if !settled.calls.is_empty()
+                            && tx
+                                .send(Ok(LlmStreamEvent::ToolCalls(settled.calls)))
+                                .await
+                                .is_err()
+                        {
+                            return;
+                        }
+                    }
+                    "metadata" => apply_usage(&payload["usage"], &mut meta),
+                    _ => {} // messageStart and future events: no action needed
                 }
             }
         });
@@ -564,9 +444,71 @@ impl ChatDriver for BedrockChatDriver {
     }
 }
 
-// ============================================================================
-// Message conversion
-// ============================================================================
+/// Record Converse token usage, including the 1-hour cache-write share.
+pub(super) fn apply_usage(usage: &Value, meta: &mut LlmCompletionMetadata) {
+    if !usage.is_object() {
+        return;
+    }
+    let tokens = |key: &str| usage[key].as_u64().map(|value| value as u32);
+    let prompt = tokens("inputTokens").unwrap_or(0);
+    let completion = tokens("outputTokens").unwrap_or(0);
+    let read = tokens("cacheReadInputTokens");
+    let write = tokens("cacheWriteInputTokens");
+    meta.prompt_tokens = Some(prompt);
+    meta.completion_tokens = Some(completion);
+    meta.cache_read_tokens = read;
+    meta.cache_creation_tokens = write;
+    meta.cache_creation_1h_tokens = usage["cacheDetails"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|detail| detail["ttl"] == "1h")
+        .and_then(|detail| detail["inputTokens"].as_u64())
+        .map(|value| value as u32);
+    meta.total_tokens = Some(prompt + completion + read.unwrap_or(0) + write.unwrap_or(0));
+}
+
+/// The Converse request body shared by both operations.
+fn build_request(messages: &[Message], config: &LlmCallConfig) -> Result<Value> {
+    let (mut system_blocks, mut bedrock_messages) = build_messages(messages)?;
+    let cache_plan = CachePlan::for_call(config);
+    if let Some(plan) = &cache_plan {
+        if !system_blocks.is_empty() {
+            system_blocks.push(json!({"cachePoint": plan.point()}));
+        }
+        plan.mark_messages(&mut bedrock_messages);
+    }
+
+    let mut body = Map::new();
+    body.insert(
+        "messages".into(),
+        Value::Array(
+            bedrock_messages
+                .into_iter()
+                .map(WireMessage::into_json)
+                .collect(),
+        ),
+    );
+    if !system_blocks.is_empty() {
+        body.insert("system".into(), Value::Array(system_blocks));
+    }
+    if !config.tools.is_empty() {
+        let tool_point = cache_plan
+            .as_ref()
+            .filter(|plan| plan.tools)
+            .map(CachePlan::point);
+        body.insert(
+            "toolConfig".into(),
+            build_tool_config(&config.tools, tool_point),
+        );
+    }
+    let (inference, output) = super::ergo::inference(config)?;
+    body.insert("inferenceConfig".into(), inference);
+    if let Some(output) = output {
+        body.insert("outputConfig".into(), output);
+    }
+    Ok(Value::Object(body))
+}
 
 struct PartialToolCall {
     id: String,
@@ -574,9 +516,22 @@ struct PartialToolCall {
     input_json: String,
 }
 
-fn build_messages(messages: &[Message]) -> Result<(Vec<SystemContentBlock>, Vec<BedrockMessage>)> {
-    let mut system_blocks: Vec<SystemContentBlock> = Vec::new();
-    let mut bedrock_messages: Vec<BedrockMessage> = Vec::new();
+/// One Converse message: a role and its content blocks (Converse JSON).
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct WireMessage {
+    pub role: &'static str,
+    pub content: Vec<Value>,
+}
+
+impl WireMessage {
+    fn into_json(self) -> Value {
+        json!({"role": self.role, "content": self.content})
+    }
+}
+
+fn build_messages(messages: &[Message]) -> Result<(Vec<Value>, Vec<WireMessage>)> {
+    let mut system_blocks: Vec<Value> = Vec::new();
+    let mut bedrock_messages: Vec<WireMessage> = Vec::new();
 
     let mut i = 0;
     while i < messages.len() {
@@ -585,14 +540,14 @@ fn build_messages(messages: &[Message]) -> Result<(Vec<SystemContentBlock>, Vec<
             MessageRole::System => {
                 match &msg.content {
                     MessageContent::Text(text) if !text.is_empty() => {
-                        system_blocks.push(SystemContentBlock::Text(text.clone()));
+                        system_blocks.push(json!({"text": text}));
                     }
                     MessageContent::Parts(parts) => {
                         for part in parts {
                             if let LlmContentPart::Text { text } = part
                                 && !text.is_empty()
                             {
-                                system_blocks.push(SystemContentBlock::Text(text.clone()));
+                                system_blocks.push(json!({"text": text}));
                             }
                         }
                     }
@@ -601,67 +556,53 @@ fn build_messages(messages: &[Message]) -> Result<(Vec<SystemContentBlock>, Vec<
                 i += 1;
             }
             MessageRole::Tool => {
-                // Collect consecutive Tool messages into one User message.
-                let mut tool_blocks: Vec<ContentBlock> = Vec::new();
+                // Consecutive tool results travel in one user message.
+                let mut tool_blocks: Vec<Value> = Vec::new();
                 while i < messages.len() && messages[i].role == MessageRole::Tool {
-                    let tm = &messages[i];
-                    if let Some(block) = build_tool_result_block(tm) {
+                    if let Some(block) = build_tool_result_block(&messages[i]) {
                         tool_blocks.push(block);
                     }
                     i += 1;
                 }
                 if !tool_blocks.is_empty() {
-                    let m = BedrockMessage::builder()
-                        .role(ConversationRole::User)
-                        .set_content(Some(tool_blocks))
-                        .build()
-                        .map_err(|e| {
-                            AgentLoopError::llm(format!("Failed to build Bedrock message: {e}"))
-                        })?;
-                    bedrock_messages.push(m);
+                    bedrock_messages.push(WireMessage {
+                        role: "user",
+                        content: tool_blocks,
+                    });
                 }
             }
             MessageRole::User => {
                 let blocks = build_user_content(msg)?;
                 if !blocks.is_empty() {
-                    let m = BedrockMessage::builder()
-                        .role(ConversationRole::User)
-                        .set_content(Some(blocks))
-                        .build()
-                        .map_err(|e| {
-                            AgentLoopError::llm(format!("Failed to build Bedrock message: {e}"))
-                        })?;
-                    bedrock_messages.push(m);
+                    bedrock_messages.push(WireMessage {
+                        role: "user",
+                        content: blocks,
+                    });
                 }
                 i += 1;
             }
             MessageRole::Assistant => {
                 let blocks = build_assistant_content(msg);
                 if !blocks.is_empty() {
-                    let m = BedrockMessage::builder()
-                        .role(ConversationRole::Assistant)
-                        .set_content(Some(blocks))
-                        .build()
-                        .map_err(|e| {
-                            AgentLoopError::llm(format!("Failed to build Bedrock message: {e}"))
-                        })?;
-                    bedrock_messages.push(m);
+                    bedrock_messages.push(WireMessage {
+                        role: "assistant",
+                        content: blocks,
+                    });
                 }
                 i += 1;
             }
         }
     }
 
-    let bedrock_messages = merge_consecutive_same_role(bedrock_messages);
-    Ok((system_blocks, bedrock_messages))
+    Ok((system_blocks, merge_consecutive_same_role(bedrock_messages)))
 }
 
-fn build_user_content(msg: &Message) -> Result<Vec<ContentBlock>> {
+fn build_user_content(msg: &Message) -> Result<Vec<Value>> {
     let mut blocks = Vec::new();
     match &msg.content {
         MessageContent::Text(text) => {
             if !text.is_empty() {
-                blocks.push(ContentBlock::Text(text.clone()));
+                blocks.push(json!({"text": text}));
             }
         }
         MessageContent::Parts(parts) => {
@@ -669,7 +610,7 @@ fn build_user_content(msg: &Message) -> Result<Vec<ContentBlock>> {
                 match part {
                     LlmContentPart::Text { text } => {
                         if !text.is_empty() {
-                            blocks.push(ContentBlock::Text(text.clone()));
+                            blocks.push(json!({"text": text}));
                         }
                     }
                     LlmContentPart::Image { url } => {
@@ -685,8 +626,6 @@ fn build_user_content(msg: &Message) -> Result<Vec<ContentBlock>> {
                             blocks.push(block);
                         }
                     }
-                    // `LlmContentPart` is `#[non_exhaustive]`: a part this build
-                    // does not know is skipped rather than failing the request.
                     _ => {}
                 }
             }
@@ -695,8 +634,9 @@ fn build_user_content(msg: &Message) -> Result<Vec<ContentBlock>> {
     Ok(blocks)
 }
 
-fn build_assistant_content(msg: &Message) -> Vec<ContentBlock> {
-    let mut blocks: Vec<_> = msg
+fn build_assistant_content(msg: &Message) -> Vec<Value> {
+    // Bedrock reasoning blocks are replayed before the visible answer.
+    let mut blocks: Vec<Value> = msg
         .reasoning
         .iter()
         .filter_map(super::reasoning::replay)
@@ -704,14 +644,14 @@ fn build_assistant_content(msg: &Message) -> Vec<ContentBlock> {
 
     match &msg.content {
         MessageContent::Text(text) if !text.is_empty() => {
-            blocks.push(ContentBlock::Text(text.clone()));
+            blocks.push(json!({"text": text}));
         }
         MessageContent::Parts(parts) => {
             for part in parts {
                 if let LlmContentPart::Text { text } = part
                     && !text.is_empty()
                 {
-                    blocks.push(ContentBlock::Text(text.clone()));
+                    blocks.push(json!({"text": text}));
                 }
             }
         }
@@ -720,35 +660,24 @@ fn build_assistant_content(msg: &Message) -> Vec<ContentBlock> {
 
     if let Some(calls) = &msg.tool_calls {
         for call in calls {
-            let input_doc = json_to_document(call.arguments.clone());
-            match ToolUseBlock::builder()
-                .tool_use_id(&call.id)
-                .name(&call.name)
-                .input(input_doc)
-                .build()
-            {
-                Ok(tu) => blocks.push(ContentBlock::ToolUse(tu)),
-                Err(e) => warn!("Failed to build tool use block: {e}"),
-            }
+            blocks.push(json!({"toolUse": {
+                "toolUseId": call.id,
+                "name": call.name,
+                "input": call.arguments,
+            }}));
         }
     }
 
     blocks
 }
 
-fn build_tool_result_block(msg: &Message) -> Option<ContentBlock> {
+fn build_tool_result_block(msg: &Message) -> Option<Value> {
     let tool_call_id = msg.tool_call_id.as_deref().unwrap_or("");
     if tool_call_id.is_empty() {
         warn!("Tool message is missing tool_call_id; skipping tool result block");
         return None;
     }
-    let text = msg.content.to_text();
-
-    let mut builder = ToolResultBlock::builder()
-        .tool_use_id(tool_call_id)
-        .content(ToolResultContentBlock::Text(text));
-    // Images and PDFs a tool returned (a screenshot, an attachment
-    // `read_file` reopened) go in as native blocks, not dropped.
+    let mut content = vec![json!({"text": msg.content.to_text()})];
     if let MessageContent::Parts(parts) = &msg.content {
         for part in parts {
             let block = match part {
@@ -756,148 +685,75 @@ fn build_tool_result_block(msg: &Message) -> Option<ContentBlock> {
                 LlmContentPart::File { url, filename } => parse_file_url(url, filename.as_deref()),
                 _ => None,
             };
-            match block {
-                Some(ContentBlock::Image(image)) => {
-                    builder = builder.content(ToolResultContentBlock::Image(image));
-                }
-                Some(ContentBlock::Document(document)) => {
-                    builder = builder.content(ToolResultContentBlock::Document(document));
-                }
-                _ => {}
-            }
+            content.extend(block);
         }
     }
-    match builder.build() {
-        Ok(tr) => Some(ContentBlock::ToolResult(tr)),
-        Err(e) => {
-            warn!("Failed to build tool result block: {e}");
-            None
-        }
-    }
+    Some(json!({"toolResult": {"toolUseId": tool_call_id, "content": content}}))
 }
 
-/// Merge consecutive messages with the same role.
-/// Bedrock requires strictly alternating User/Assistant messages.
-fn merge_consecutive_same_role(messages: Vec<BedrockMessage>) -> Vec<BedrockMessage> {
-    let mut result: Vec<BedrockMessage> = Vec::new();
+fn merge_consecutive_same_role(messages: Vec<WireMessage>) -> Vec<WireMessage> {
+    let mut result: Vec<WireMessage> = Vec::new();
     for msg in messages {
-        if let Some(last) = result.last()
-            && last.role == msg.role
-        {
-            let last_idx = result.len() - 1;
-            let prev = result.swap_remove(last_idx);
-            let mut combined_content = prev.content.clone();
-            combined_content.extend(msg.content.clone());
-            match BedrockMessage::builder()
-                .role(prev.role.clone())
-                .set_content(Some(combined_content))
-                .build()
-            {
-                Ok(merged) => {
-                    result.push(merged);
-                    continue;
-                }
-                Err(_) => {
-                    // Fall through: re-insert both
-                    result.push(prev);
-                }
-            }
+        match result.last_mut() {
+            Some(last) if last.role == msg.role => last.content.extend(msg.content),
+            _ => result.push(msg),
         }
-        result.push(msg);
     }
     result
 }
 
-// ============================================================================
-// Tool configuration
-// ============================================================================
-
-fn build_tool_config(
-    tools: &[ToolDefinition],
-    cache_point: Option<CachePointBlock>,
-) -> Result<ToolConfiguration> {
-    let mut tool_list = Vec::new();
-    for tool in tools {
-        let schema_doc = json_to_document(tool.parameters_for_model());
-        let spec = ToolSpecification::builder()
-            .name(tool.name())
-            .description(tool.description())
-            .input_schema(ToolInputSchema::Json(schema_doc))
-            .build()
-            .map_err(|e| AgentLoopError::llm(format!("Failed to build tool spec: {e}")))?;
-        tool_list.push(Tool::ToolSpec(spec));
-    }
-    tool_list.extend(cache_point.map(Tool::CachePoint));
-    ToolConfiguration::builder()
-        .set_tools(Some(tool_list))
-        .build()
-        .map_err(|e| AgentLoopError::llm(format!("Failed to build tool config: {e}")))
+fn build_tool_config(tools: &[ToolDefinition], cache_point: Option<Value>) -> Value {
+    let mut tool_list: Vec<Value> = tools
+        .iter()
+        .map(|tool| {
+            json!({"toolSpec": {
+                "name": tool.name(),
+                "description": tool.description(),
+                "inputSchema": {"json": tool.parameters_for_model()},
+            }})
+        })
+        .collect();
+    tool_list.extend(cache_point.map(|point| json!({"cachePoint": point})));
+    json!({"tools": tool_list})
 }
 
-// ============================================================================
-// Image parsing
-// ============================================================================
-
-fn parse_image_url(url: &str) -> Option<ContentBlock> {
-    if !url.starts_with("data:") {
-        warn!("HTTP image URLs are not supported by Bedrock ConverseStream (use base64 data URLs)");
+/// Split a base64 `data:` URL into its MIME type and validated payload.
+fn data_url<'a>(url: &'a str, kind: &str) -> Option<(&'a str, String)> {
+    let Some(rest) = url.strip_prefix("data:") else {
+        warn!(
+            "HTTP {kind} URLs are not supported by Bedrock ConverseStream (use base64 data URLs)"
+        );
         return None;
-    }
-
-    let rest = url.strip_prefix("data:")?;
+    };
     let (mime_b64, data) = rest.split_once(',')?;
     let mime = mime_b64.split(';').next()?;
-
     let bytes = BASE64_STANDARD.decode(data).ok()?;
+    Some((mime, BASE64_STANDARD.encode(bytes)))
+}
+
+fn parse_image_url(url: &str) -> Option<Value> {
+    let (mime, bytes) = data_url(url, "image")?;
     let format = match mime {
-        "image/jpeg" | "image/jpg" => ImageFormat::Jpeg,
-        "image/png" => ImageFormat::Png,
-        "image/gif" => ImageFormat::Gif,
-        "image/webp" => ImageFormat::Webp,
+        "image/jpeg" | "image/jpg" => "jpeg",
+        "image/png" => "png",
+        "image/gif" => "gif",
+        "image/webp" => "webp",
         other => {
             warn!("Unsupported image MIME type for Bedrock: {other}; skipping");
             return None;
         }
     };
-
-    let source = ImageSource::Bytes(aws_sdk_bedrockruntime::primitives::Blob::new(bytes));
-    let image_block = ImageBlock::builder()
-        .format(format)
-        .source(source)
-        .build()
-        .ok()?;
-
-    Some(ContentBlock::Image(image_block))
+    Some(json!({"image": {"format": format, "source": {"bytes": bytes}}}))
 }
 
-fn parse_file_url(url: &str, filename: Option<&str>) -> Option<ContentBlock> {
-    if !url.starts_with("data:") {
-        warn!("HTTP file URLs are not supported by Bedrock ConverseStream (use base64 data URLs)");
-        return None;
-    }
-
-    let rest = url.strip_prefix("data:")?;
-    let (mime_b64, data) = rest.split_once(',')?;
-    let mime = mime_b64.split(';').next()?;
-
-    // Bedrock Converse documents only supports PDF for the document block.
+fn parse_file_url(url: &str, filename: Option<&str>) -> Option<Value> {
+    let (mime, bytes) = data_url(url, "file")?;
     if mime != "application/pdf" {
         warn!("Unsupported file MIME type for Bedrock document: {mime}; skipping");
         return None;
     }
-
-    let bytes = BASE64_STANDARD.decode(data).ok()?;
     let name = sanitize_document_name(filename);
-
-    let source = DocumentSource::Bytes(aws_sdk_bedrockruntime::primitives::Blob::new(bytes));
-    let document_block = DocumentBlock::builder()
-        .format(DocumentFormat::Pdf)
-        .name(name)
-        .source(source)
-        .build()
-        .ok()?;
-
-    Some(ContentBlock::Document(document_block))
+    Some(json!({"document": {"format": "pdf", "name": name, "source": {"bytes": bytes}}}))
 }
 
 /// Bedrock document names allow alphanumerics, whitespace, hyphens, and a few
@@ -927,40 +783,6 @@ fn sanitize_document_name(filename: Option<&str>) -> String {
 }
 
 // ============================================================================
-// JSON → aws_smithy_types::Document conversion
-// ============================================================================
-
-fn json_to_document(value: Value) -> Document {
-    match value {
-        Value::Null => Document::Null,
-        Value::Bool(b) => Document::Bool(b),
-        Value::Number(n) => {
-            if let Some(i) = n.as_i64() {
-                if i >= 0 {
-                    Document::Number(aws_smithy_types::Number::PosInt(i as u64))
-                } else {
-                    Document::Number(aws_smithy_types::Number::NegInt(i))
-                }
-            } else if let Some(u) = n.as_u64() {
-                // THREAT[TM-TOOL-039]: identifiers above i64::MAX must not round through f64.
-                Document::Number(aws_smithy_types::Number::PosInt(u))
-            } else if let Some(f) = n.as_f64() {
-                Document::Number(aws_smithy_types::Number::Float(f))
-            } else {
-                Document::Null
-            }
-        }
-        Value::String(s) => Document::String(s),
-        Value::Array(arr) => Document::Array(arr.into_iter().map(json_to_document).collect()),
-        Value::Object(obj) => Document::Object(
-            obj.into_iter()
-                .map(|(k, v)| (k, json_to_document(v)))
-                .collect(),
-        ),
-    }
-}
-
-// ============================================================================
 // Error classification
 // ============================================================================
 
@@ -978,7 +800,7 @@ fn normalize_stop_reason(raw: &str) -> String {
     }
 }
 
-fn is_too_large(msg: &str) -> bool {
+pub(super) fn is_too_large(msg: &str) -> bool {
     let lower = msg.to_lowercase();
     lower.contains("too long")
         || lower.contains("too large")
@@ -987,10 +809,6 @@ fn is_too_large(msg: &str) -> bool {
         || lower.contains("input is too long")
         || lower.contains("prompt is too long")
 }
-
-// ============================================================================
-// Tests
-// ============================================================================
 
 /// Parse a streamed tool call's accumulated input. Bedrock sends no
 /// `toolUse` delta at all for a call with no arguments, so an empty input is
@@ -1050,28 +868,35 @@ mod wire_tests;
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    fn auth(server: &wiremock::MockServer, session: Option<&str>) -> BedrockAuth {
+        let mut credential =
+            BedrockCredential::new("synthetic-access", "synthetic-secret", "us-east-1");
+        if let Some(session) = session {
+            credential = credential.with_session_token(session);
+        }
+        BedrockAuth::new(credential).with_endpoint(server.uri())
+    }
+
     #[test]
     fn tool_result_carries_images_and_pdfs() {
-        let mut msg = super::Message::text(super::MessageRole::Tool, "");
+        let mut msg = Message::text(MessageRole::Tool, "");
         msg.tool_call_id = Some("call".into());
-        msg.content = super::MessageContent::Parts(vec![
-            super::LlmContentPart::text("read report.pdf"),
-            super::LlmContentPart::file("data:application/pdf;base64,JVBERi0=", None),
-            super::LlmContentPart::Image {
+        msg.content = MessageContent::Parts(vec![
+            LlmContentPart::text("read report.pdf"),
+            LlmContentPart::file("data:application/pdf;base64,JVBERi0=", None),
+            LlmContentPart::Image {
                 url: "data:image/png;base64,iVBORw0KGgo=".into(),
             },
         ]);
 
-        let Some(super::ContentBlock::ToolResult(result)) = super::build_tool_result_block(&msg)
-        else {
-            panic!("expected a tool result block");
-        };
-
-        let content = result.content();
+        let block = build_tool_result_block(&msg).expect("a tool result block");
+        let content = block["toolResult"]["content"].as_array().unwrap();
         assert_eq!(content.len(), 3);
-        assert!(content[0].is_text());
-        assert!(content[1].is_document());
-        assert!(content[2].is_image());
+        assert!(content[0].get("text").is_some());
+        assert!(content[1].get("document").is_some());
+        assert!(content[2].get("image").is_some());
     }
 
     fn partial(id: &str, input: &str) -> PartialToolCall {
@@ -1094,16 +919,13 @@ mod tests {
         };
         let stopped = HashSet::from([0, 1]);
 
-        // A `tool_use` stop: every call parses except the cut body.
-        let settled = super::settle_tool_calls(pending(), &stopped, "tool_use");
+        let settled = settle_tool_calls(pending(), &stopped, "tool_use");
         let ids: Vec<_> = settled.calls.iter().map(|c| c.id.as_str()).collect();
         assert_eq!(ids, ["closed", "no_args", "open_parses"]);
-        assert_eq!(settled.calls[1].arguments, serde_json::json!({}));
+        assert_eq!(settled.calls[1].arguments, json!({}));
         assert_eq!((settled.dropped, settled.truncated_executed), (1, 0));
 
-        // `max_tokens`: only closed blocks run; open ones are dropped even
-        // when their partial input happens to parse.
-        let settled = super::settle_tool_calls(pending(), &stopped, "max_tokens");
+        let settled = settle_tool_calls(pending(), &stopped, "max_tokens");
         let ids: Vec<_> = settled.calls.iter().map(|c| c.id.as_str()).collect();
         assert_eq!(ids, ["closed", "no_args"]);
         assert_eq!((settled.dropped, settled.truncated_executed), (2, 2));
@@ -1114,8 +936,6 @@ mod tests {
                 .all(|call| call.id != "open" && call.id != "open_parses")
         );
     }
-
-    use super::*;
 
     #[test]
     fn stop_reasons_normalize_to_the_shared_vocabulary() {
@@ -1131,7 +951,6 @@ mod tests {
         ] {
             assert_eq!(normalize_stop_reason(raw), normalized, "{raw}");
         }
-        // Never the raw `max_tokens`: usage tracking and OTel key on `length`.
         assert_ne!(normalize_stop_reason("max_tokens"), "max_tokens");
     }
 
@@ -1156,7 +975,7 @@ mod tests {
         call.tool_calls = Some(vec![ToolCall {
             id: "call-one".into(),
             name: "inspect".into(),
-            arguments: serde_json::json!({"path":"a"}),
+            arguments: json!({"path":"a"}),
         }]);
         let mut result = Message::text(MessageRole::Tool, "result-one");
         result.tool_call_id = Some("call-one".into());
@@ -1182,77 +1001,35 @@ mod tests {
         assert_eq!(
             system,
             vec![
-                SystemContentBlock::Text("A".into()),
-                SystemContentBlock::Text("B".into()),
-                SystemContentBlock::Text("C".into())
+                json!({"text":"A"}),
+                json!({"text":"B"}),
+                json!({"text":"C"})
             ]
         );
-        let message = |role, content| {
-            BedrockMessage::builder()
-                .role(role)
-                .set_content(Some(content))
-                .build()
-                .unwrap()
-        };
+        let messages: Vec<Value> = messages.into_iter().map(WireMessage::into_json).collect();
         assert_eq!(
             messages,
             vec![
-                message(
-                    ConversationRole::User,
-                    vec![
-                        ContentBlock::Text("hello".into()),
-                        ContentBlock::Text("world".into())
-                    ]
-                ),
-                message(
-                    ConversationRole::Assistant,
-                    vec![
-                        ContentBlock::Text("calling".into()),
-                        ContentBlock::ToolUse(
-                            ToolUseBlock::builder()
-                                .tool_use_id("call-one")
-                                .name("inspect")
-                                .input(Document::Object(HashMap::from([(
-                                    "path".into(),
-                                    Document::String("a".into())
-                                )])))
-                                .build()
-                                .unwrap()
-                        )
-                    ]
-                ),
-                message(
-                    ConversationRole::User,
-                    vec![
-                        ContentBlock::ToolResult(
-                            ToolResultBlock::builder()
-                                .tool_use_id("call-one")
-                                .content(ToolResultContentBlock::Text("result-one".into()))
-                                .build()
-                                .unwrap()
-                        ),
-                        ContentBlock::ToolResult(
-                            ToolResultBlock::builder()
-                                .tool_use_id("call-two")
-                                .content(ToolResultContentBlock::Text("result-two".into()))
-                                .build()
-                                .unwrap()
-                        ),
-                        ContentBlock::Text("follow-up".into())
-                    ]
-                ),
-                message(
-                    ConversationRole::Assistant,
-                    vec![ContentBlock::Text("done".into())]
-                ),
-                message(
-                    ConversationRole::User,
-                    vec![ContentBlock::Text("last".into())]
-                ),
+                json!({"role":"user","content":[{"text":"hello"},{"text":"world"}]}),
+                json!({"role":"assistant","content":[
+                    {"text":"calling"},
+                    {"toolUse":{"toolUseId":"call-one","name":"inspect","input":{"path":"a"}}}
+                ]}),
+                json!({"role":"user","content":[
+                    {"toolResult":{"toolUseId":"call-one","content":[{"text":"result-one"}]}},
+                    {"toolResult":{"toolUseId":"call-two","content":[{"text":"result-two"}]}},
+                    {"text":"follow-up"}
+                ]}),
+                json!({"role":"assistant","content":[{"text":"done"}]}),
+                json!({"role":"user","content":[{"text":"last"}]}),
             ]
         );
         assert_eq!(build_messages(&[]).unwrap(), (vec![], vec![]));
     }
+
+    /// Tool arguments reach Bedrock exactly: nested documents, unicode and
+    /// integers beyond i64 keep their precision, and the request is SigV4
+    /// signed with the session token.
     #[tokio::test]
     async fn tool_arguments_preserve_nested_documents_and_unsigned_integer_precision() {
         use wiremock::matchers::{method, path};
@@ -1268,23 +1045,9 @@ mod tests {
             .expect(1)
             .mount(&server)
             .await;
-        let client = Client::from_conf(
-            BedrockConfigBuilder::new()
-                .behavior_version(BehaviorVersion::latest())
-                .region(Region::new("us-east-1"))
-                .credentials_provider(Credentials::new(
-                    "synthetic-access",
-                    "synthetic-secret",
-                    Some("synthetic-session".into()),
-                    None,
-                    "test",
-                ))
-                .endpoint_url(server.uri())
-                .build(),
-        );
         let service = everruns_contracts::Provider::new("bedrock", BedrockChatDriver::new())
-            .auth(BedrockAuth { client });
-        let arguments = serde_json::json!({"values":[null,true,"hé🙂",42,-1,1.5,18446744073709551615_u64],"nested":{"id":9223372036854775809_u64}});
+            .auth(auth(&server, Some("synthetic-session")));
+        let arguments = json!({"values":[null,true,"hé🙂",42,-1,1.5,18446744073709551615_u64],"nested":{"id":9223372036854775809_u64}});
         let mut message = Message::text(MessageRole::Assistant, "");
         message.tool_calls = Some(vec![ToolCall {
             id: "exact-id".into(),
@@ -1301,27 +1064,29 @@ mod tests {
         assert!(response.text.is_empty());
         let requests = server.received_requests().await.unwrap();
         assert_eq!(requests.len(), 1);
-        assert_eq!(
+        let header = |name: &str| {
             requests[0]
                 .headers
-                .get("x-amz-security-token")
+                .get(name)
                 .unwrap()
                 .to_str()
-                .unwrap(),
-            "synthetic-session"
+                .unwrap()
+                .to_string()
+        };
+        assert_eq!(header("x-amz-security-token"), "synthetic-session");
+        let authorization = header("authorization");
+        assert!(
+            authorization.starts_with("AWS4-HMAC-SHA256 Credential=synthetic-access/"),
+            "{authorization}"
         );
         assert!(
-            requests[0]
-                .headers
-                .get("authorization")
-                .unwrap()
-                .to_str()
-                .unwrap()
-                .starts_with("AWS4-HMAC-SHA256 Credential=synthetic-access/")
+            authorization.contains("/us-east-1/bedrock/aws4_request"),
+            "{authorization}"
         );
+        assert!(!header("x-amz-date").is_empty());
         assert_eq!(
             requests[0].body_json::<Value>().unwrap(),
-            serde_json::json!({"messages":[{"role":"assistant","content":[{"toolUse":{"toolUseId":"exact-id","name":"inspect","input":arguments}}]}],"inferenceConfig":{"temperature":0.25,"maxTokens":32}})
+            json!({"messages":[{"role":"assistant","content":[{"toolUse":{"toolUseId":"exact-id","name":"inspect","input":arguments}}]}],"inferenceConfig":{"temperature":0.25,"maxTokens":32}})
         );
     }
 
@@ -1333,24 +1098,19 @@ mod tests {
         Mock::given(method("POST"))
             .respond_with(
                 ResponseTemplate::new(403)
-                    .insert_header("x-amzn-errortype", "AccessDeniedException")
+                    .insert_header(
+                        "x-amzn-errortype",
+                        "AccessDeniedException:http://internal.amazon.com/coral/com.amazon.coral.service/",
+                    )
                     .insert_header("content-type", "application/json")
-                    .set_body_json(serde_json::json!({
+                    .set_body_json(json!({
                         "message": "User is not authorized to perform: bedrock:InvokeModelWithResponseStream"
                     })),
             )
             .mount(&server)
             .await;
-        let client = Client::from_conf(
-            BedrockConfigBuilder::new()
-                .behavior_version(BehaviorVersion::latest())
-                .region(Region::new("us-east-1"))
-                .credentials_provider(Credentials::new("a", "s", None, None, "test"))
-                .endpoint_url(server.uri())
-                .build(),
-        );
         let service = everruns_contracts::Provider::new("bedrock", BedrockChatDriver::new())
-            .auth(BedrockAuth { client });
+            .auth(auth(&server, None));
         let error = service
             .chat_completion(
                 vec![Message::text(MessageRole::User, "hi")],
@@ -1365,12 +1125,11 @@ mod tests {
             ),
             "{error}"
         );
-        assert!(!error.contains("raw:"), "raw HTTP response leaked: {error}");
+        assert!(!error.contains("internal.amazon.com"), "{error}");
     }
 
     #[test]
     fn file_pdf_builds_document_block() {
-        use aws_sdk_bedrockruntime::types::{ContentBlock, DocumentFormat};
         let msg = Message::parts(
             MessageRole::User,
             vec![LlmContentPart::File {
@@ -1379,13 +1138,11 @@ mod tests {
             }],
         );
         let blocks = build_user_content(&msg).unwrap();
-        assert_eq!(blocks.len(), 1);
-        match &blocks[0] {
-            ContentBlock::Document(doc) => {
-                assert_eq!(doc.format, DocumentFormat::Pdf);
-                assert_eq!(doc.name, "report");
-            }
-            other => panic!("expected document block, got {:?}", other),
-        }
+        assert_eq!(
+            blocks,
+            vec![
+                json!({"document":{"format":"pdf","name":"report","source":{"bytes":"JVBERi0="}}})
+            ]
+        );
     }
 }

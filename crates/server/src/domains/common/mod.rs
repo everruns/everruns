@@ -391,7 +391,7 @@ impl CommandMeta {
 // ============================================================================
 
 static DEFAULT_DRIVER_REGISTRY: LazyLock<Arc<DriverRegistry>> =
-    LazyLock::new(|| Arc::new(everruns_worker::create_driver_registry()));
+    LazyLock::new(|| Arc::new(crate::worker_runtime::create_driver_registry()));
 
 /// The built-in driver registry, for static driver metadata such as curated
 /// model recommendations.

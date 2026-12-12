@@ -23,15 +23,15 @@ graph TB
 
     subgraph Server["Server (Control Plane)"]
         REST[REST API<br/>:9301]
-        GRPC[gRPC Server<br/>:9001]
         Services[Services Layer]
+        Jobs[Cluster job pool<br/>background tasks]
         Storage[(PostgreSQL)]
     end
 
-    subgraph Workers
-        Worker[TaskWorker]
-        Atoms[Atoms<br/>Input/Reason/Act]
-        Egress[Egress Service]
+    subgraph DataPlane["Data plane (agentd)"]
+        Edge[Edge]
+        Shard[Shards<br/>session state]
+        Exec[Executors<br/>Input/Reason/Act]
         LLM[LLM Providers]
     end
 
@@ -39,19 +39,19 @@ graph TB
     API_Client --> REST
     REST --> Services
     Services --> Storage
-    GRPC --> Services
-
-    Worker -->|gRPC only| GRPC
-    REST -->|Queue Task| Services
-    Worker --> Atoms
-    Atoms --> Egress
-    Egress --> LLM
+    Jobs --> Storage
+    Services -->|/dp/v1 config push| Edge
+    Edge --> Shard
+    Exec --> Shard
+    Exec --> LLM
 ```
 
-**Key Design Decision**: Workers communicate with the control-plane **exclusively via gRPC** (port 9001). Workers have no direct database access - all storage operations go through the gRPC service layer. This provides:
-- Clear separation between control-plane (owns state) and workers (stateless executors)
-- Workers don't need database credentials or encryption keys
-- Simplified worker deployment and scaling
+**Key Design Decision**: agent turns run on the data plane ([agentd](../execution/data-plane-v2/design.md)),
+never in the control plane. The control plane owns configuration, identity and the PostgreSQL
+records, pushes each organization's configuration over `/dp/v1`, and runs its own background jobs
+(agent triggers, scheduled channels, leased-resource cleanup) on every replica's cluster job pool.
+The separate worker process and its gRPC link (data plane v1) are retired
+([Retiring data plane v1](../execution/data-plane-v2/v1-retirement.md)).
 
 ### Event Delivery
 
@@ -97,8 +97,7 @@ Production event routing therefore prefers:
 
 1. **Monorepo Structure**: Single repository with Cargo workspace containing multiple crates
 2. **Crate Separation** (folder → package name):
-   - `server/` → `everruns-server` - **Control plane**: HTTP API (axum) + gRPC server (tonic), SSE streaming, database layer
-   - `worker/` → `everruns-worker` - TaskWorker, WorkerAdapters, activities, gRPC adapters, durable task execution
+   - `server/` → `everruns-server` - **Control plane**: HTTP API (axum), SSE streaming, database layer, background jobs, `all-in-one` single-process mode; `server/src/worker_runtime/` holds the control plane activity bodies and the `WorkerAdapters` session path custom workers use (the former `everruns-worker` crate)
    - `core/` → `everruns-core` - Transport- and persistence-neutral execution contracts, tools, events, and portable projections. Depends privately on the contract-only provider surface and does not re-export it.
    - `contracts/` → `everruns-contracts` - Portable provider and capability contracts: `ChatDriver`, the shared OpenAI/OpenResponses protocol drivers, model profiles, retry/stream helpers, typed IDs, credential form schema, and the LLM error taxonomy
    - `core/src/engine/` - Pure turn state machine plus shared Input/Reason/Act execution, enabled by `engine`
@@ -108,7 +107,7 @@ Production event routing therefore prefers:
    - `core/src/host/` - Opt-in neutral host implementation and session services; concrete integrations are composed by `everruns::batteries`
    - `engine/`, `host/`, `builtins/`, `mcp/`, `ag-ui/` - Deprecated one-release forwarding shims; canonical modules live in `core/src/`
    - `macros/` → `everruns-macros` - Framework tool-macro implementation re-exported through `everruns::tool`
-   - `internal-protocol/` → `everruns-internal-protocol` - gRPC protocol for worker ↔ server
+   - `internal-protocol/` → `everruns-internal-protocol` - gRPC protocol for customer-hosted custom workers
    - `durable/` → `everruns-durable` - Generic durable execution engine (task queue, event log, schedules) with in-memory and PostgreSQL stores, published with its own idempotent schema (`PostgresWorkflowEventStore::migrate`); it has no `everruns-*` dependency
    - `drivers/drivers/` → `everruns-drivers` - Feature-selected official LLM transports over `everruns-contracts`; `drivers/llmsim/` retains the simulator
    - `integrations/` → feature modules in `crates/integrations` (`everruns-integrations`); experimental AgentID lives in `crates/integrations-experimental`.
@@ -125,8 +124,8 @@ everruns/
 │   ├── ui/               # Next.js Management UI
 │   └── docs/             # Astro Starlight Documentation
 ├── crates/
-│   ├── server/           # Control plane: HTTP API + gRPC server + storage
-│   ├── worker/           # Durable worker with gRPC client
+│   ├── server/           # Control plane: HTTP API + storage + background jobs
+│   ├── worker/           # Control plane activities (folding into server)
 │   ├── core/             # Neutral execution contracts and portable projections
 │   ├── contracts/        # Provider/capability SPIs, model profiles, neutral host services
 │   ├── engine/           # Deprecated one-release engine shim
@@ -186,7 +185,6 @@ graph TD
     server --> durable
     server --> protocol
     server --> platform
-    worker -.->|gRPC| server
 ```
 
 ### Platform Composition
@@ -202,10 +200,10 @@ Everruns runtime composition is centered on `HostComposition` in `crates/core/sr
 - Session filesystem factory
 - Type-keyed host extensions
 
-The server and worker builders both accept an explicit `HostComposition`. If none is supplied, they fall back to crate-local presets:
+The server builder accepts an explicit `HostComposition`. If none is supplied, it falls back to crate-local presets:
 
 - `everruns_server::oss_host_composition()`
-- `everruns_worker::default_host_composition()`
+- `everruns_server::worker_runtime::default_host_composition()`
 
 This keeps the existing OSS execution surface as the default while allowing
 embedders to remove integrations, add custom capabilities, register different
@@ -226,9 +224,7 @@ process should use `everruns-core` (`host` feature).
 - direct seeding of harnesses, agents, sessions, and files
 - engine-owned Input/Reason/Act algorithms composed by the host
 
-`everruns-worker` provides the first-party adapter bridge from worker backends
-into that host contract via `WorkerRuntimeHost`, so a worker's session actors
-run turns on the same engine phase wiring as an in-process session.
+agentd's executors run turns on the same engine phase wiring as an in-process session.
 
 See [knowledge/foundations/runtime.md](runtime.md) for the public embedded runtime contract.
 
@@ -272,9 +268,7 @@ the result, or construct `HostComposition` directly.
 
 The server binary (`main.rs`) uses `ServerAppBuilder` from the library crate. The builder pattern enables SaaS wrappers and embedders to compose their own binary with custom auth, routes, event listeners, background tasks, and a custom `HostComposition`.
 
-See `crates/server/src/app_builder/mod.rs` for `ServerAppBuilder`, composable builder with `auth()`, `host_composition()`, `routes()`, and `run()` methods. Key modules in lib crate: `app_builder`, `server` (config + router), `seed` (database seeding), `grpc_service` (WorkerService), `platform` (default OSS preset).
-
-The worker binary mirrors this pattern through `WorkerAppBuilder` in `crates/worker/src/app_builder.rs`, which also accepts `host_composition()`.
+See `crates/server/src/app_builder/mod.rs` for `ServerAppBuilder`, composable builder with `auth()`, `host_composition()`, `routes()`, and `run()` methods. Key modules in lib crate: `app_builder`, `server` (config + router), `seed` (database seeding), `platform` (default OSS preset).
 
 ### Data Layer
 
@@ -326,7 +320,7 @@ The worker binary mirrors this pattern through `WorkerAppBuilder` in `crates/wor
 ### Execution Layer
 
 1. **Turn Entry Point**: the server starts, continues and cancels turns through core's `TurnBackend` trait, the same one the framework uses; `ActorTurnBackend` implements it ([Execution Backends](../framework/execution-backends.md))
-2. **Sessions as actors**: a worker leases a runnable session and runs its whole turn; the session event log is the only turn state ([Durable Execution Engine](../operations/durable-execution-engine.md#session-actors-turn-execution)). Queued activities that are not turns run on the PostgreSQL-backed durable task queue
+2. **Turns on the data plane**: an agentd executor runs each turn against its session's shard ([data plane v2](../execution/data-plane-v2/design.md)). The control plane's own activities run on the PostgreSQL-backed durable task queue
 3. **Workflow Isolation**: Backend concepts (workflow IDs, task queues) never exposed in public API
 4. **Event Streaming**: SSE for real-time event delivery via PostgreSQL-backed durable events plus `EventDelivery` push channels
 
@@ -337,9 +331,7 @@ an expression index on message events. They must not load the conversation windo
 that repeats JSON transfer and parsing on every turn and hides older inputs behind
 the history safety cap. The [retriever](../../crates/server/src/storage/runtime/message.rs)
 retains legacy event-envelope support and skips malformed duplicate records in log
-order. In-process workers also resolve their event-derived tool-result IDs through
-the event primary key; generated tool-result IDs in the runtime/gRPC projection
-remain unstored.
+order.
 The [lookup regressions](../../crates/server/src/storage/runtime/message.rs) and
 [benchmark](../../crates/server/benches/message_lookup.rs) cover the history boundary, formats, isolation and retrieval cost at increasing depth.
 
@@ -350,142 +342,14 @@ an internal fleet credential. The control plane retains intake, actor leases and
 canonical event fan-out. See [Custom workers](../operations/custom-workers.md)
 for authority, persistent routing, recovery responsibilities and isolation limits.
 
-### Worker ↔ Control-Plane Communication
+### Control plane background jobs
 
-Workers communicate with the control-plane via gRPC instead of direct database access:
-
-1. **gRPC Service** (port 9001):
-   - `WorkerService` - Internal service for worker operations
-   - Batched operations: `GetTurnContext` (agent + session + messages + model in one call)
-   - Streaming: `EmitEventStream` for efficient event emission
-   - Individual operations for messages, files, providers
-
-2. **gRPC Client Adapters** (in worker crate):
-   - `GrpcAdapter` - Implements session-scoped message, event, filesystem, and budget effects via gRPC
-   - `GrpcOrgAdapter` - Implements organization-scoped agent, session, provider, and platform effects via gRPC
-   - `internal_commands` - Stores served by internal domain commands over `ExecuteCommand` (session schedules, the session resource registry, the tool-side leased resource store, session key/value storage and secrets, the session task registry, the connection and MCP credential resolver), shared with the in-process worker; see [Internal worker commands](domains.md#internal-worker-commands). Image and file byte RPCs (create/get image artifact, image and file resolution) stay gRPC by design: they carry bytes up to 100 MiB
-   - `WorkerRuntimeHost` - Bridges worker adapters into `everruns-core` (`host` feature) host execution
-   - `GrpcDurableStore` - Implements the worker's task-queue operations via gRPC
-
-3. **Session actor and task-queue gRPC operations**:
-   - `LeaseActors` / `RenewActorLease` / `ReleaseActor` - Lease runnable sessions, keep the lease, hand it back with the input consumed
-   - `ReadActorJournal` - Read the session log tail a turn resumes from
-   - `ClaimDurableTasks` - Workers poll for pending non-turn tasks
-   - `CompleteDurableTask` / `FailDurableTask` - Report task outcome
-   - `HeartbeatDurableTask` - Liveness signal for long-running tasks
-
-4. **Benefits**:
-   - Workers don't need database credentials or encryption keys
-   - Clear boundary between control-plane (owns state) and workers (stateless executors)
-   - Batched operations reduce round trips (4 DB calls → 1 gRPC call)
-
-5. **Security** (see `knowledge/security/threat-model.md` TM-DURABLE-002):
-   - Bearer token auth (`WORKER_GRPC_AUTH_TOKEN`) required in production
-   - Optional mutual TLS (mTLS) via `WORKER_GRPC_TLS_*` env vars for transport encryption + identity verification
-   - Workers are intentionally cross-org, they process tasks from any org's queue; org-scoping enforced at HTTP API layer
-
-### Worker Communication Flow
-
-```mermaid
-sequenceDiagram
-    participant W as Worker
-    participant CP as Control Plane (gRPC)
-    participant DB as PostgreSQL
-    participant EG as Egress Service
-    participant LLM as LLM Provider
-
-    W->>CP: LeaseActors
-    CP->>DB: Lease runnable sessions (SKIP LOCKED, fence + 1)
-    CP-->>W: Session ids with fence and inbox cursor
-    W->>CP: ReadActorJournal(session_id)
-    CP-->>W: Log tail since the last turn.started
-    W->>CP: GetTurnContext(session_id)
-    CP-->>W: Agent + Session + Messages + Model
-    W->>CP: EmitEvent(turn.started, fenced)
-
-    par Lease renewal
-        loop Every third of the lease life while the turn runs
-            W->>CP: RenewActorLease
-            CP-->>W: OK / fence moved / cancel requested
-        end
-    and Turn Execution
-        loop Reason-Act Loop
-            W->>EG: Generate completion request
-            EG->>LLM: Provider HTTP request
-            LLM-->>EG: Response + Tool calls
-            EG-->>W: Provider response stream
-            W->>CP: EmitEvent(llm.generation)
-
-            opt Tool Execution
-                W->>W: Execute tools locally
-                W->>CP: EmitEvent(tool.completed)
-            end
-        end
-    end
-
-    W->>CP: EmitEvent(turn.completed, fenced)
-    W->>CP: ReleaseActor(consumed input)
-    CP->>DB: Advance the cursor, clear the lease
-```
-
-**Note**: A worker renews its lease while a turn runs. If renewals stop (worker crash), the lease expires and another worker leases the session and resumes the turn from the log. Non-turn tasks on the durable queue heartbeat instead; the control plane reclaims a stale claim after 30 seconds and re-queues it.
-
-### Task Worker Architecture
-
-The `TaskWorker` provides a unified worker implementation over any `TaskStore`: the server's PostgreSQL store in process (DEV_MODE) or the control plane's gRPC client (production):
-
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                         TaskWorker<S, A>                         │
-│  Generic over: S = TaskStore, A = WorkerAdapters                │
-├─────────────────────────────────────────────────────────────────┤
-│  ┌─────────────────┐  ┌──────────────────┐  ┌───────────────┐  │
-│  │ Configuration   │  │ Task Polling     │  │ Heartbeating  │  │
-│  │ - worker_id     │  │ - claim_task()   │  │ - 10s interval│  │
-│  │ - concurrency   │  │ - complete_task()│  │ - liveness    │  │
-│  │ - poll_interval │  │ - fail_task()    │  │               │  │
-│  └─────────────────┘  └──────────────────┘  └───────────────┘  │
-│                                                                  │
-│  ┌──────────────────────────────────────────────────────────┐   │
-│  ┌───────────────────────────┐  ┌───────────────────────────┐   │
-│  │ Session actor loop        │  │ Task queue loop           │   │
-│  │ lease → drive_turn        │  │ cleanup, task reaper,     │   │
-│  │ (input → reason ⟷ act)    │  │ scheduled invocations     │   │
-│  └───────────────────────────┘  └───────────────────────────┘   │
-└─────────────────────────────────────────────────────────────────┘
-```
-
-**Key Types**:
-
-1. **`WorkerAdapters` trait** - Unified interface for data operations
-   - `get_agent()`, `get_session()`, `load_messages()`
-   - `emit_event()`, `get_model_with_provider()`
-   - `read_file()`, `write_file()`, `edit_file()` (session filesystem)
-   - `load_turn_context()` - Batched context loading
-   - storage, connection, scheduling, image, and filesystem operations are
-     explicit adapter methods; SQL database support remains an optional host
-     service until its gRPC transport is available
-
-2. **Implementations**:
-   - `DirectWorkerAdapters` - Direct storage access (in-process workers), including budget-check parity for runtime tools
-   - `GrpcWorkerAdapters` - gRPC access (external workers)
-
-3. **Deployment Modes**:
-
-| Mode | Store | Adapters | Use Case |
-|------|-------|----------|----------|
-| DEV_MODE | `PostgresWorkflowEventStore` (embedded PostgreSQL) | `DirectWorkerAdapters` | Local development |
-| Production | `GrpcDurableStore` (gRPC to the control plane) | `GrpcWorkerAdapters` | External workers |
-
-**Adapter Parity Principle**: Both `DirectWorkerAdapters` and `GrpcWorkerAdapters` must implement every `WorkerAdapters` method. The trait enforces this at compile time: store accessors have no default implementations, so adding a new store requires updating both adapters or the build fails. Methods return `Arc<dyn T>` (non-optional) to guarantee the store is available in both backends. The only exception is `sqldb_store()` which returns `Option` with a default `None` until gRPC support is added (tracked in EVE-44).
-
-**Benefits of Unified Architecture**:
-- Single codebase for turn phases (input, reason, act) and queued activities
-- `everruns-core` (`engine` feature) owns the shared turn planner and phase algorithms, so in-process and gRPC-backed workers use the same reason/act continuation, event ordering, and tool-results pause/resume policy
-- Shared task scheduling logic
-- Easy to test with mock adapters
-- Consistent behavior across deployment modes
-- Compile-time enforcement of adapter parity
+Every server replica runs a cluster job pool over the PostgreSQL durable task queue
+(`crates/server/src/background/cluster_jobs.rs`). A durable claim is exclusive, so each task runs
+once across replicas. System schedules (`background/system_schedules.rs`) and the control plane
+activities (`background/worker_jobs.rs`: agent triggers, scheduled channel runs, leased-resource
+cleanup) run there through `DirectWorkerAdapters`. Each claim heartbeats; the server's stale-task
+reaper (`background/durable_reaper.rs`) re-queues a claim whose heartbeat is older than 30 seconds.
 
 ### Core Abstractions (`everruns-core`)
 
@@ -515,7 +379,7 @@ The core crate provides DB-agnostic agent abstractions with pluggable backends:
 state machine, concrete `InputAtom`, `ReasonAtom`, and `ActAtom` algorithms,
 their phase values, post-act helpers, tool scheduler, infrastructure hooks, and
 pure turn planner. There is no generic public `Atom` trait. `everruns-core` (`host` feature)
-retains state in `InProcessExecution`; a platform worker drives the same
+retains state in `InProcessExecution`; an agentd executor drives the same
 `TurnExecution` with `drive_turn` under a session lease and resumes it by
 folding the session log. Hosts inject core/provider contracts and keep
 deployment composition outside the engine.
@@ -594,33 +458,22 @@ Capabilities are modular functionality units that extend Agent behavior. See [kn
 5. **Secrets Management**: [Doppler](https://www.doppler.com/) for development secrets (API keys, tokens). Project: `everruns-dev`, config: `dev`. Use `doppler run -- <command>` to inject secrets into processes.
 6. **Valkey**: Redis-compatible key-value store (Linux Foundation fork) for distributed rate limiting across control-plane instances. Optional, when `VALKEY_URL` is not set, rate limiting falls back to in-memory governor (per-instance). See `crates/server/src/valkey.rs`.
 
-### Development Mode (DEV_MODE)
+### Single-process mode
 
-For rapid local development without infrastructure dependencies:
+For local development without infrastructure:
 
 ```bash
-# Start in dev mode (no Docker or external PostgreSQL required)
-DEV_MODE=true cargo run -p everruns-server
+# API, one-node data plane (shard, executor, edge) and a bundled PostgreSQL in one process
+cargo run -p everruns-server --features everruns-server/all-in-one -- all-in-one --data .local/aio
 
 # Or use the convenience command
 just start-dev
 ```
 
-**DEV_MODE behavior:**
-- Runs on an embedded PostgreSQL server (`crates/server/src/storage/embedded_postgres/`) started by the process; DATABASE_URL is ignored and the database is deleted on exit (`crates/server/src/setup/storage_init.rs`)
-- Execution happens in-process (no separate worker)
-- gRPC server disabled (not needed without workers)
-- Migrations run at startup against the embedded database
-
-**Use cases:**
-- Quick UI development and testing
-- API endpoint development
-- Debugging without infrastructure setup
-
-**Limitations:**
-- No persistence across restarts
-- No worker/gRPC functionality
-- Single-instance only
+`all-in-one` (`crates/server/src/all_in_one/`) runs a bundled PostgreSQL unless `DATABASE_URL` is
+set, keeps data under `--data`, and never overrides an env var that is already set.
+`DEV_MODE=true` still selects the dev deployment grade and an embedded, temporary PostgreSQL, but
+runs no data plane, so agent turns need `all-in-one` or a full stack.
 
 See [docs/sre/environment-variables.md](../../docs/sre/environment-variables.md) for configuration details.
 
@@ -669,8 +522,8 @@ The control-plane follows a strict layered architecture:
 │                    Transport Layer                       │
 │  ┌─────────────────────┐  ┌─────────────────────────┐  │
 │  │   HTTP API (axum)   │  │   gRPC Server (tonic)   │  │
-│  │     Port 9301       │  │       Port 9001         │  │
-│  │   (Public REST)     │  │   (Internal Workers)    │  │
+│  │     Port 9301       │  │ CUSTOM_WORKER_GRPC_...  │  │
+│  │   (Public REST)     │  │   (Custom workers)      │  │
 │  │  HTTP/2 flow ctrl   │  │                         │  │
 │  └──────────┬──────────┘  └────────────┬────────────┘  │
 └─────────────│──────────────────────────│───────────────┘
@@ -745,9 +598,9 @@ Adaptive flow control is enabled (hyper auto-adjusts windows based on throughput
      coordination thread turns) live in `server/src/listeners/`; a listener one
      domain owns stays with it (for example `domains::usage::UsageTrackingListener`)
 
-5. **Transport Layer** (`server/src/api/`, `server/src/worker_link/grpc_service/mod.rs`):
+5. **Transport Layer** (`server/src/api/`, `server/src/worker_link/`):
    - **HTTP API** (axum) on local direct port 9301 - public REST API behind Caddy in local dev
-   - **gRPC Server** (tonic) on port 9001 - internal WorkerService
+   - **gRPC Server** (tonic) on `CUSTOM_WORKER_GRPC_BIND_ADDR`, only when set - `CustomWorkerService` for customer-hosted custom workers
    - API contracts (DTOs) are collocated with their routes in the same module
    - Handlers handle protocol concerns only, delegating user-facing logic to domains
    - Input types for user-facing APIs use `Input` prefix (e.g., `InputMessage`, `InputContentPart`)
@@ -832,7 +685,6 @@ Multiple control-plane instances can run behind a load balancer for HA.
 | PostgreSQL database | Shared, connection pool per instance |
 | Migrations | Advisory lock protected |
 | Task claiming (SKIP LOCKED) | Naturally partitions work |
-| Worker registration | Database-backed, any server can serve any worker |
 | PgListener (task_available) | Each instance runs its own listener; all receive NOTIFY |
 | Live session events | NATS carries them across instances; without NATS, in-memory delivery covers a single instance only, and a server that expects others (`EXPECTED_INSTANCES` > 1) or cannot reach its configured NATS polls PostgreSQL instead and reports `degraded` in `/health` and the doctor |
 | Rate limiting (Valkey) | Shared sliding-window counters when `VALKEY_URL` set |

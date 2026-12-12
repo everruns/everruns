@@ -1288,7 +1288,7 @@ Key concepts:
 
 #### Virtual Mounts
 
-Virtual mounts (`MountSource::Virtual`) serve content from an in-memory `VirtualFileTree` without writing rows to the `session_files` table. Content is typically embedded at compile time via `include_dir!` and shared across sessions via `Arc`. Virtual mounts are always read-only.
+Virtual mounts (`MountSource::Virtual`) serve content from an in-memory `VirtualFileTree` without writing rows to the `session_files` table. Content is typically embedded at compile time by a build script and shared across sessions via `Arc`. Virtual mounts are always read-only.
 
 - **Registration**: During `apply_capability_mounts()`, virtual mounts are registered in the `VirtualMountRegistry` (per-session, in-memory) instead of being written to the database.
 - **Read path**: `WorkspaceFileService`, `DirectWorkerAdapters`, and the bashkit shell all check the virtual registry before querying the database. Virtual files win on path conflicts.
@@ -1406,9 +1406,10 @@ under `knowledge/test-cases/agents/platform_chat/`.
   `add_app_channel`, and so on). `session_read_response`, which blocked until a
   turn finished, has no catalog equivalent; poll `list_messages` instead.
 - **Embedded docs mount**: moved to `platform`. The stored/normalized mount path
-  is `/docs`; agents access it as `/workspace/docs`. Embedded at compile time via
-  `include_dir!` from the repo `docs/` directory, markdown only (`.md`, `.mdx`),
-  behind the `embedded-platform-docs` feature and a workspace-docs build cfg.
+  is `/docs`; agents access it as `/workspace/docs`. The capabilities build script
+  embeds the text of the repo `docs/` directory only (`.md`, `.mdx`), behind the
+  `embedded-platform-docs` feature and a workspace-docs build cfg. Images and
+  videos beside the pages (~57 MB of changelog media) are never compiled in.
 
 ##### Design Decision: Authorization Happens In Tool Execution, Not Harness Removal
 

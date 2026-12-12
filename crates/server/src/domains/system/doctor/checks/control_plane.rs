@@ -8,7 +8,7 @@ pub(super) async fn run(doctor: &SystemDoctor) -> Findings {
     let env = &doctor.env;
     let mut found = Findings::default();
     if env.dev_mode {
-        found.fact("Development mode (in-process worker)");
+        found.fact("Development mode");
     }
 
     let address = DoctorCheck::new(AREA, "control_plane.public_url", "Public address");

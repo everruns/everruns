@@ -92,8 +92,8 @@ restarts. It may call an obsolete RPC or a nested operation inside a generic RPC
 Network access to a listener is insufficient to authorize any such call.
 
 The current [worker protocol](../../crates/internal-protocol/proto/worker.proto),
-[RPC delegation](../../crates/server/src/worker_link/grpc_service/worker_service_impl.rs),
-[HTTP byte routes](../../crates/server/src/api/internal_blobs.rs), and
+RPC delegation,
+HTTP byte routes, and
 [direct adapters](../../crates/server/src/worker_link/direct_worker_adapters/mod.rs)
 are the inventory sources. The present protocol has 65 methods in 19 handler
 groups. That count is a review baseline, not a maintained copy of the API.
@@ -119,7 +119,7 @@ Require mutually authenticated workload identity over protected transport, or a
 qualified local identity broker that binds the same proof to an isolated IPC
 peer. A caller-controlled identity header is not proof. Both client and server
 must enforce the transport contract; current
-[worker connection setup](../../crates/worker/src/grpc_adapters/connect/mod.rs)
+worker connection setup
 does not establish this new boundary. No plaintext or unbound-identity fallback
 is allowed for a scoped executor.
 

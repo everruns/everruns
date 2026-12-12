@@ -26,7 +26,6 @@ pub const ADMIN_EMAIL: &str = "AUTH_ADMIN_EMAIL";
 pub const ADMIN_PASSWORD: &str = "AUTH_ADMIN_PASSWORD";
 pub const JWT_SECRET: &str = "AUTH_JWT_SECRET";
 pub const ENCRYPTION_KEY: &str = "SECRETS_ENCRYPTION_KEY";
-pub const WORKER_TOKEN: &str = "WORKER_GRPC_AUTH_TOKEN";
 pub const PORT: &str = "EXAMPLE_PROXY_PORT";
 pub const BIND: &str = "EXAMPLE_PROXY_BIND";
 pub const IMAGE_TAG: &str = "EVERRUNS_TAG";
@@ -47,6 +46,9 @@ pub const NGROK_AUTHTOKEN: &str = "NGROK_AUTHTOKEN";
 pub const DATA_PLANE: &str = "EVERRUNS_DATA_PLANE";
 pub const DATA_PLANE_REPLICAS: &str = "DATA_PLANE_REPLICAS";
 pub const DATA_PLANE_PULL_POLICY: &str = "DATA_PLANE_PULL_POLICY";
+/// The v1 workers' gRPC token. There are no workers any more, so `up`
+/// removes it.
+pub const WORKER_TOKEN: &str = "WORKER_GRPC_AUTH_TOKEN";
 /// The link between the server and the data plane: a bearer token and the
 /// key that wraps each organization's data key.
 pub const DP_TOKEN: &str = "EVERRUNS_DP_TOKEN";
@@ -61,7 +63,6 @@ pub const MANAGED_KEYS: &[&str] = &[
     ADMIN_PASSWORD,
     JWT_SECRET,
     ENCRYPTION_KEY,
-    WORKER_TOKEN,
     PORT,
     BIND,
     IMAGE_TAG,
@@ -289,7 +290,6 @@ impl Settings {
     pub fn fill_secrets(&mut self) {
         self.set_missing(ENCRYPTION_KEY, encryption_key);
         self.set_missing(JWT_SECRET, || random_hex(32));
-        self.set_missing(WORKER_TOKEN, || random_hex(32));
         self.set_missing(DP_TOKEN, || random_hex(32));
         self.set_missing(DP_KEY, data_plane_key);
     }
@@ -379,7 +379,6 @@ mod tests {
             ADMIN_PASSWORD,
             JWT_SECRET,
             ENCRYPTION_KEY,
-            WORKER_TOKEN,
             PORT,
             BIND,
             IMAGE_TAG,

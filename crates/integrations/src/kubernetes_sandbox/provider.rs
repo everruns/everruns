@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use super::client::{Api, KubeClient, KubeError};
 use everruns_contracts::runtime::exec_tool_result::ExecToolResultPayload;
 use everruns_contracts::runtime::sandbox_egress::{
     SandboxEgressMode, SandboxEgressRules, sandbox_egress_rules,
@@ -19,7 +20,6 @@ use everruns_contracts::session_sandbox::{
 use everruns_contracts::tools::ToolExecutionResult;
 use k8s_openapi::api::core::v1::{PersistentVolumeClaim, Pod, Secret};
 use k8s_openapi::api::networking::v1::NetworkPolicy;
-use kube::api::{Api, DeleteParams, ListParams, Patch, PatchParams, PostParams};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tracing::warn;
@@ -63,7 +63,7 @@ pub fn configured_settings() -> Result<Option<KubernetesSandboxSettings>, String
 
 #[derive(Clone)]
 struct Backend {
-    client: kube::Client,
+    client: KubeClient,
     settings: Arc<KubernetesSandboxSettings>,
     gate: Option<Arc<dyn PlatformSandboxGate>>,
 }
@@ -78,7 +78,7 @@ pub struct KubernetesSandboxProvider {
 }
 
 impl KubernetesSandboxProvider {
-    pub fn new(client: kube::Client, settings: KubernetesSandboxSettings) -> Self {
+    pub fn new(client: KubeClient, settings: KubernetesSandboxSettings) -> Self {
         Self {
             backend: Some(Backend {
                 client,
@@ -111,7 +111,7 @@ impl KubernetesSandboxProvider {
                 let settings = configured_settings()?.ok_or(
                     "isolated sandboxes are not configured on this deployment (KUBERNETES_SANDBOX_NAMESPACE)",
                 )?;
-                let client = kube::Client::try_default()
+                let client = KubeClient::try_default()
                     .await
                     .map_err(|err| format!("cannot reach Kubernetes: {err}"))?;
                 Ok::<_, String>(Backend {
@@ -147,40 +147,21 @@ impl Backend {
 
     /// Delete every object of `name`; what is already gone counts as deleted.
     async fn delete_all(&self, name: &str) -> Result<(), String> {
-        let now = DeleteParams {
-            grace_period_seconds: Some(0),
-            ..DeleteParams::default()
-        };
         self.settle(name).await;
-        ignore_missing(self.pods().delete(name, &now).await.map(|_| ()))?;
+        ignore_missing(self.pods().delete(name, Some(0)).await)?;
         ignore_missing(
             self.claims()
-                .delete(&workspace_claim_name(name), &DeleteParams::default())
-                .await
-                .map(|_| ()),
+                .delete(&workspace_claim_name(name), None)
+                .await,
         )?;
-        ignore_missing(
-            self.secrets()
-                .delete(&guest_secret_name(name), &DeleteParams::default())
-                .await
-                .map(|_| ()),
-        )?;
-        ignore_missing(
-            self.policies()
-                .delete(name, &DeleteParams::default())
-                .await
-                .map(|_| ()),
-        )
+        ignore_missing(self.secrets().delete(&guest_secret_name(name), None).await)?;
+        ignore_missing(self.policies().delete(name, None).await)
     }
 
     /// Delete the pod only; the workspace and the rest stay.
     async fn stop(&self, name: &str) -> Result<(), String> {
-        let graceful = DeleteParams {
-            grace_period_seconds: Some(10),
-            ..DeleteParams::default()
-        };
         self.settle(name).await;
-        ignore_missing(self.pods().delete(name, &graceful).await.map(|_| ()))
+        ignore_missing(self.pods().delete(name, Some(10)).await)
     }
 
     /// Start the sandbox's pod, after the gate (when installed) admits the
@@ -206,7 +187,7 @@ impl Backend {
             }
             None => None,
         };
-        if let Err(err) = self.pods().create(&PostParams::default(), &pod).await {
+        if let Err(err) = self.pods().create(&pod).await {
             if let Some((gate, grant, run)) = grant
                 && let Err(settle) = gate.settle(&grant.id, &run, Duration::ZERO).await
             {
@@ -363,14 +344,10 @@ impl Backend {
     }
 }
 
-fn is_not_found(err: &kube::Error) -> bool {
-    matches!(err, kube::Error::Api(status) if status.is_not_found())
-}
-
-fn ignore_missing(result: Result<(), kube::Error>) -> Result<(), String> {
+fn ignore_missing(result: Result<(), KubeError>) -> Result<(), String> {
     match result {
         Ok(()) => Ok(()),
-        Err(err) if is_not_found(&err) => Ok(()),
+        Err(err) if err.is_not_found() => Ok(()),
         Err(err) => Err(err.to_string()),
     }
 }
@@ -663,10 +640,10 @@ impl KubernetesSandboxProvider {
         {
             let running = backend
                 .pods()
-                .list(&ListParams::default().labels(&format!(
+                .list(&format!(
                     "{LABEL_ORG_ID}={org},{}=true",
                     everruns_contracts::session_sandbox::LABEL_MANAGED
-                )))
+                ))
                 .await
                 .map_err(tool_error)?
                 .items
@@ -690,20 +667,19 @@ impl KubernetesSandboxProvider {
         };
         let token = new_token();
         let created = async {
-            let post = PostParams::default();
             backend
                 .secrets()
-                .create(&post, &objects.guest_secret(&token, exec_env(&egress))?)
+                .create(&objects.guest_secret(&token, exec_env(&egress))?)
                 .await
                 .map_err(|err| format!("cannot create the guest secret: {err}"))?;
             backend
                 .claims()
-                .create(&post, &objects.workspace_claim()?)
+                .create(&objects.workspace_claim()?)
                 .await
                 .map_err(|err| format!("cannot create the workspace volume: {err}"))?;
             backend
                 .policies()
-                .create(&post, &objects.network_policy(&egress)?)
+                .create(&objects.network_policy(&egress)?)
                 .await
                 .map_err(|err| format!("cannot create the network policy: {err}"))?;
             backend.start_pod(objects.pod()?).await?;
@@ -809,15 +785,14 @@ impl SessionSandboxProvider for KubernetesSandboxProvider {
             .map(|(key, value)| format!("{key}={value}"))
             .collect::<Vec<_>>()
             .join(",");
-        let params = ListParams::default().labels(&selector);
         let claims = backend
             .claims()
-            .list(&params)
+            .list(&selector)
             .await
             .map_err(|err| SandboxAdminError::Provider(err.to_string()))?;
         let pods = backend
             .pods()
-            .list(&params)
+            .list(&selector)
             .await
             .map_err(|err| SandboxAdminError::Provider(err.to_string()))?;
         // Deletion is asynchronous: a deleted volume claim stays listed, with
@@ -957,27 +932,24 @@ impl SessionSandboxProvider for KubernetesSandboxProvider {
                 .unwrap_or(super::DEFAULT_WORKSPACE_PATH),
             desktop: config.desktop().is_some(),
         };
-        let apply = PatchParams::apply(FIELD_MANAGER).force();
         let token = backend.token(&name).await.map_err(tool_error)?;
         backend
             .secrets()
-            .patch(
+            .apply(
                 &guest_secret_name(&name),
-                &apply,
-                &Patch::Apply(
-                    objects
-                        .guest_secret(&token, exec_env(&egress))
-                        .map_err(tool_error)?,
-                ),
+                FIELD_MANAGER,
+                &objects
+                    .guest_secret(&token, exec_env(&egress))
+                    .map_err(tool_error)?,
             )
             .await
             .map_err(tool_error)?;
         backend
             .policies()
-            .patch(
+            .apply(
                 &name,
-                &apply,
-                &Patch::Apply(objects.network_policy(&egress).map_err(tool_error)?),
+                FIELD_MANAGER,
+                &objects.network_policy(&egress).map_err(tool_error)?,
             )
             .await
             .map_err(tool_error)?;

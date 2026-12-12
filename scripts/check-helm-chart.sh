@@ -33,13 +33,13 @@ render() { helm template check "$CHART" "$@" >/dev/null; }
 echo "==> renders the supported shapes"
 render --set postgresql.enabled=true --set auth.adminEmail=admin@example.com
 render --set database.url=postgres://u:p@db:5432/everruns --set auth.mode=full --set auth.adminEmail=admin@example.com \
-  --set worker.autoscaling.enabled=true --set valkey.enabled=true --set nats.enabled=false
+  --set valkey.enabled=true --set nats.enabled=false
 render --set database.existingSecret=db --set secrets.existingSecret=everruns --set auth.mode=none --set deploymentGrade=dev \
   --set ingress.enabled=true --set ingress.host=everruns.example.com --set providerKeys.existingSecret=keys
 # Everything the hosted service runs: several servers, network policies, the
 # egress proxy, metrics, S3 and cloud identity.
 everything=(--set postgresql.enabled=true --set auth.adminEmail=admin@example.com --set server.replicas=2
-  --set valkey.enabled=true --set worker.autoscaling.enabled=true --set networkPolicy.enabled=true
+  --set valkey.enabled=true --set networkPolicy.enabled=true
   --set egressProxy.enabled=true --set metrics.enabled=true --set metrics.serviceMonitor.enabled=true
   --set storage.s3.enabled=true --set storage.s3.bucket=files --set serviceAccount.create=true
   --set ui.replicas=2 --set proxy.replicas=2)
@@ -47,10 +47,7 @@ render "${everything[@]}"
 
 echo "==> rendered shapes say what they should"
 out="$(helm template check "$CHART" "${everything[@]}")"
-grep -q 'name: check-everruns-server-grpc' <<<"$out" || fail "no headless gRPC Service"
-grep -q 'value: "check-everruns-server-grpc:9001"' <<<"$out" || fail "workers do not use the headless gRPC Service"
 grep -q 'maxUnavailable: 0, maxSurge: 1' <<<"$out" || fail "several servers do not roll"
-grep -q 'FROM session_actors' <<<"$out" || fail "worker autoscaling ignores chat turns"
 grep -q 'kind: PodDisruptionBudget' <<<"$out" || fail "no PodDisruptionBudget"
 grep -q '@check-everruns-valkey:6379' <<<"$out" || fail "Valkey URL missing"
 grep -q 'everruns-egress-proxy"' <<<"$out" || fail "egress proxy not rendered"
@@ -59,6 +56,8 @@ grep -q 'value: s3' <<<"$out" || fail "S3 storage missing"
 one="$(helm template check "$CHART" --set postgresql.enabled=true --set auth.adminEmail=admin@example.com)"
 grep -q 'type: Recreate' <<<"$one" || fail "a single server must be replaced with Recreate"
 if grep -q 'kind: NetworkPolicy' <<<"$one"; then fail "network policies render when off"; fi
+# Data plane v1 is retired: no worker Deployment and no worker gRPC port.
+if grep -qE 'component: worker$|9001' <<<"$out"; then fail "a v1 worker or its gRPC port still renders"; fi
 
 echo "==> data plane v2 always runs"
 grep -q 'name: check-everruns-agentd$' <<<"$one" || fail "v2 is the default but no shard renders"
@@ -130,7 +129,7 @@ assert "pods/exec" not in role[0], "the guest, not kubectl exec, runs commands"
 deny = find("NetworkPolicy", "default-deny")
 assert deny and "policyTypes: [Ingress, Egress]" in deny[0], "sandbox namespace starts closed"
 assert "pod-security.kubernetes.io/enforce: baseline" in sys.argv[1], "no privileged sandbox pods"
-for component in ("server", "worker"):
+for component in ("server",):
     dep = [d for d in find("Deployment") if f"app.kubernetes.io/component: {component}\n" in d][0]
     assert "automountServiceAccountToken: true" in dep, f"{component} cannot reach the API"
     assert "KUBERNETES_SANDBOX_RUNTIME_CLASS, value: \"isolated-sandbox\"" in dep, component

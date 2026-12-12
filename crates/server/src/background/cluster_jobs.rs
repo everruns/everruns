@@ -10,8 +10,7 @@
 //
 // They run in the server, not on workers, because they need what only the
 // control plane holds: the database pools, the object store, the GitHub
-// connection resolver, the embeddings drivers and the vector store. Workers
-// never claim these activity types (they are not in `TaskWorkerConfig`).
+// connection resolver, the embeddings drivers and the vector store.
 //
 // Configuration is unchanged: each job reads its own env knobs and interval.
 // A job switched off by configuration (or with nothing to do on this backend)
@@ -345,28 +344,5 @@ mod tests {
         let schedules = rows(&store).await;
         assert_eq!(schedules.len(), 1);
         assert_eq!(schedules[0].cron_expression, "@every 7200s");
-    }
-
-    #[test]
-    fn workers_never_claim_cluster_jobs() {
-        let types = everruns_worker::TaskWorkerConfig::default().activity_types;
-        for activity in [
-            crate::background::blob_gc::BLOB_GC_ACTIVITY,
-            crate::background::event_retention::EVENT_RETENTION_ACTIVITY,
-            crate::background::sandbox_idle_sweep::SANDBOX_IDLE_SWEEP_ACTIVITY,
-            crate::background::sandbox_orphan_scan::SANDBOX_ORPHAN_SCAN_ACTIVITY,
-            crate::background::session_trace_backfill::SESSION_TRACE_BACKFILL_ACTIVITY,
-            crate::background::stranded_actor_sweep::STRANDED_ACTOR_SWEEP_ACTIVITY,
-            crate::background::monitoring_timeline::MONITORING_TIMELINE_ACTIVITY,
-            crate::background::monitoring_timeline::MONITORING_TIMELINE_BACKFILL_ACTIVITY,
-            crate::domains::knowledge_indexes::source_sync::KNOWLEDGE_INDEX_SYNC_ACTIVITY,
-            crate::background::tool_result_timeout::TOOL_RESULT_TIMEOUT_SWEEP_ACTIVITY,
-            crate::background::tool_result_timeout::TOOL_RESULT_DEADLINE_ACTIVITY,
-        ]
-        .into_iter()
-        .chain(everruns_worker::activities::CONTROL_PLANE)
-        {
-            assert!(!types.iter().any(|t| t == activity), "{activity}");
-        }
     }
 }

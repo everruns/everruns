@@ -46,7 +46,7 @@ session actor tests (below).
 
 **Turn level, session actors.** Platform turns run as session actors since
 the 2026-10-11 cutover. The worker's
-[`actor_runtime` tests](../../crates/worker/src/actor_runtime/tests/mod.rs)
+`actor_runtime` tests
 crash a real turn by aborting the worker at a chosen point (before the first
 reason, after the answer, inside a tool call) and letting its lease run out;
 a second worker resumes the turn from the log. They pin one turn and one

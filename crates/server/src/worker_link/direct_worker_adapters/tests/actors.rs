@@ -2,7 +2,7 @@
 //! runnable index.
 
 use super::*;
-use everruns_worker::actor_lease_store::ActorRelease;
+use crate::worker_runtime::actor_lease_store::ActorRelease;
 
 const TTL: std::time::Duration = std::time::Duration::from_secs(10);
 
@@ -118,7 +118,7 @@ async fn direct_adapter_appends_only_under_the_live_lease() {
         .unwrap();
     let store = adapters.actor_lease_store();
     let first = store.lease_actors("worker-a", 1, TTL, None).await.unwrap();
-    let current = everruns_worker::ActorFence::new(session_id, "worker-a", first[0].fence);
+    let current = crate::worker_runtime::ActorFence::new(session_id, "worker-a", first[0].fence);
 
     let stored = adapters
         .emit_events_fenced(
@@ -150,29 +150,36 @@ async fn direct_adapter_appends_only_under_the_live_lease() {
         .emit_events_fenced(vec![assistant_event(session_id, "late")], &current)
         .await
         .expect_err("a stale fence writes nothing");
-    assert!(everruns_worker::is_actor_lease_lost(&error), "{error}");
+    assert!(
+        crate::worker_runtime::is_actor_lease_lost(&error),
+        "{error}"
+    );
     assert_eq!(log_types(&adapters, session_id).await.len(), 2);
 
     // Through the session adapter a leased host emits with: the refusal flips
     // the lease lost.
     let (lost_tx, lost) = tokio::sync::watch::channel(false);
-    let emitter = everruns_worker::SessionAdapter::new(adapters.clone()).with_actor_fence(Some(
-        current
-            .clone()
-            .with_lost_signal(std::sync::Arc::new(lost_tx)),
-    ));
+    let emitter =
+        crate::worker_runtime::SessionAdapter::new(adapters.clone()).with_actor_fence(Some(
+            current
+                .clone()
+                .with_lost_signal(std::sync::Arc::new(lost_tx)),
+        ));
     let error = everruns_core::event_emitter::EventEmitter::emit(
         &emitter,
         assistant_event(session_id, "later"),
     )
     .await
     .expect_err("refused");
-    assert!(everruns_worker::is_actor_lease_lost(&error), "{error}");
+    assert!(
+        crate::worker_runtime::is_actor_lease_lost(&error),
+        "{error}"
+    );
     assert!(*lost.borrow(), "the refusal marks the lease lost");
     assert_eq!(log_types(&adapters, session_id).await.len(), 2);
 
     // The new holder's write lands.
-    let next = everruns_worker::ActorFence::new(session_id, "worker-b", second[0].fence);
+    let next = crate::worker_runtime::ActorFence::new(session_id, "worker-b", second[0].fence);
     adapters
         .emit_events_fenced(vec![assistant_event(session_id, "three")], &next)
         .await
@@ -206,7 +213,7 @@ async fn causal_turn_anchor_roundtrips_through_worker_and_authority() {
     let turn = TurnId::new();
     let input = MessageId::new();
     let context = EventContext::turn(turn, input);
-    let emitter = everruns_worker::SessionAdapter::new(adapters.clone());
+    let emitter = crate::worker_runtime::SessionAdapter::new(adapters.clone());
     let committed = emitter
         .emit(EventRequest::new(
             session,
@@ -225,7 +232,7 @@ async fn causal_turn_anchor_roundtrips_through_worker_and_authority() {
         .unwrap();
     let causes = emitter.turn_causal_context(&context);
     assert_eq!(causes.links().len(), 1);
-    let restored = everruns_worker::SessionAdapter::new(adapters);
+    let restored = crate::worker_runtime::SessionAdapter::new(adapters);
     restored.restore_turn_context(&context, committed.metadata.as_ref());
     assert_eq!(restored.turn_causal_context(&context), causes);
     let spans = exporter.get_finished_spans().unwrap();

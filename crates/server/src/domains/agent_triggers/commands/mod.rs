@@ -48,7 +48,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 /// Durable activity name that fires an agent schedule trigger. Must match
-/// `everruns_worker::activities::activity_types::INVOKE_AGENT_TRIGGER`.
+/// `crate::worker_runtime::activities::activity_types::INVOKE_AGENT_TRIGGER`.
 const INVOKE_AGENT_TRIGGER: &str = "invoke_agent_trigger";
 
 // ============================================================================

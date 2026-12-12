@@ -8,6 +8,11 @@
 - [All-in-one mode](execution/data-plane-v2/all-in-one.md) composes the product
   host and its authenticated control-plane capability catalog in process.
 
+- [Retiring data plane v1](execution/data-plane-v2/v1-retirement.md): the worker turn loop, the
+  trusted worker gRPC link and the worker binary are removed; the control plane's background jobs
+  run on the server and a single-process install is `everruns-server all-in-one`. Architecture,
+  threat model, durable engine and deployment concepts drop the worker process.
+
 - [Retiring data plane v1](execution/data-plane-v2/v1-retirement.md) becomes a decision: installs
   still on v1 are moved by a server cluster job (stranded turns ended first), `to-v1` and the v1
   opt-outs are gone, and the worker turn loop goes in a second PR.

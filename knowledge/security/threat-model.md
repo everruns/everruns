@@ -140,10 +140,10 @@ Format: `TM-<CATEGORY>-<NNN>`
                     │      Control Plane          │
                     │  (API server, auth, DB)      │ ← Trust boundary 2
                     └──────┬────────────┬────────┘
-                           │ gRPC       │ SQL
+                           │ /dp/v1     │ SQL
               ┌────────────▼───┐   ┌────▼─────────┐
-              │    Workers     │   │  PostgreSQL   │
-              │  (stateless)   │   │              │
+              │ Data plane     │   │  PostgreSQL   │
+              │ (agentd)       │   │              │
               └────┬───────┬───┘   └──────────────┘
                    │       │
          ┌─────────▼──┐ ┌──▼──────────────┐
@@ -160,9 +160,9 @@ Format: `TM-<CATEGORY>-<NNN>`
 
 **Trust boundary 1, User → API:** All user input is untrusted. Authentication, authorization, input validation applied here.
 
-**Trust boundary 2, Control Plane → Workers:** Workers are stateless executors with no database credentials. Communication via gRPC with bearer token auth (required) and optional mutual TLS (mTLS). Workers are intentionally cross-org.
+**Trust boundary 2, Control Plane → Data plane:** agentd holds sessions and runs turns with no database credentials. The control plane pushes configuration and sealed secrets over `/dp/v1`, authenticated by `EVERRUNS_DP_TOKEN`, with secrets wrapped by `EVERRUNS_DP_KEY` ([CP/DP protocol](../execution/data-plane-v2/cp-dp-protocol.md)). The shared, cross-org v1 worker and its gRPC link are retired ([Retiring data plane v1](../execution/data-plane-v2/v1-retirement.md)); customer-hosted custom workers use their own agent-scoped listener.
 
-**Trust boundary 3, Workers → External Services:** LLM providers and MCP servers are external. API keys transmitted over HTTPS. MCP responses parsed defensively.
+**Trust boundary 3, Executors → External Services:** LLM providers and MCP servers are external. API keys transmitted over HTTPS. MCP responses parsed defensively.
 
 **Trust boundary 4, LLM → Agent Tools:** The LLM decides which tools to call and with what arguments. The agent loop executes LLM-chosen tool calls within sandboxed capabilities. The LLM is semi-trusted: it operates within registered tools and iteration limits, but its outputs (tool arguments, text) are not validated for intent.
 
@@ -305,7 +305,7 @@ cover isolation, failed writes, concurrent actions and resurfacing new episodes.
 | TM-TENANT-004 | Personal access token cross-org access | High | Personal access tokens are user-scoped; org resolved per-request via `X-Org-Id` header or cookie, validated against user's org memberships loaded from DB | MITIGATED |
 | TM-TENANT-005 | Internal org_id exposure | Medium | `org_id` (BIGINT) never in APIs, URLs, logs, or error messages; only `public_id` exposed | MITIGATED |
 | TM-TENANT-006 | Session inherits wrong org | Medium | Sessions scoped via agent FK; agent scoped to org; query joins enforce chain | MITIGATED |
-| TM-TENANT-007 | Durable tasks cross-org | Medium | gRPC `GetTurnContext` validates org_id in request matches record in DB | MITIGATED |
+| TM-TENANT-007 | Durable tasks cross-org | Medium | Control plane tasks run in the server process against PostgreSQL; agentd scopes each turn to its session's org on its shard. The v1 `GetTurnContext` RPC is removed | RETIRED |
 | TM-TENANT-008 | User listing cross-org | High | `GET /v1/platform/users` uses `ResolvedOrg` and calls `list_users_by_org(org.org_id)`, scoping results to the caller's org membership | MITIGATED |
 | TM-TENANT-009 | AG-UI thread ID collision crosses app session boundaries | High | A thread is bound to its session in `channel_bindings`, keyed by the channel row and `thread:{thread_id}` (plus the identified caller or Public Chat visitor), so a shared thread id cannot attach to another channel's, app's or caller's session. The key's primary key makes binding first-writer-wins. Legacy App-era threads whose session has no channel are bound only when their App has a single channel of that type; migration 222 removes the bindings 212 fanned out across an App's channels (EVE-1244) | MITIGATED |
 | TM-TENANT-010 | Cross-org resource→org oracle via `/v1/platform/resolve-org` | Medium | Endpoint requires `AuthUser` and answers only when the owning org is a membership of the caller (`is_organization_member` check before returning any identity). Unknown ids, unknown prefixes, and non-member owners all produce 404, identical to what the entity APIs would return. Attacker learns nothing they couldn't already learn by manually switching between their own orgs. See knowledge/security/multitenancy.md (Cross-Org Resource Resolution). | MITIGATED |
@@ -362,7 +362,7 @@ ApiError::Forbidden("No access")         // ✗ Reveals resource exists
 | ID | Threat | Severity | Mitigation | Status |
 |----|--------|----------|------------|--------|
 | TM-AUTHZ-001 | Default Owner role grants full access | Medium | By design for phase 1; all users are Owners. Future phases will assign roles via admin UI/invitation flow | **BY DESIGN** |
-| TM-AUTHZ-002 | Shared worker authority crosses orgs | Medium | The worker bearer token grants cross-org authority: commands can construct an internal caller from client-supplied org scope, and dedicated session RPCs address storage by client-supplied identifiers. Network isolation and constant-time token comparison protect this trusted control-plane boundary, not tenants from a compromised shared worker. Per-org keys in the same process are insufficient; see the worker-isolation requirements below. The shared RPC/HTTP authority context fails closed when absent or ambiguous; the legacy authenticator still establishes broad trusted authority. Scoped journal reads additionally require an executor-bound, live journal authorization grant and current lease; grant revocation is checked on every admission. Journal-only authority has no production issuer, and executor identifiers are not identity proofs. See [the preparatory boundary](worker-assignment-read-scope.md). | **BY ASSUMPTION** (trusted shared worker + network isolation + shared secret) |
+| TM-AUTHZ-002 | Shared worker authority crosses orgs | Medium | The shared worker, its cross-org bearer token and its gRPC listener are removed with data plane v1; turns run on agentd under per-plane credentials (TM-TENANT-028) | RETIRED |
 | TM-AUTHZ-003 | Policy error reveals permission names | Low | 403 response includes policy ID and required permission; acceptable for debugging, no internal state leaked | **ACCEPTED** |
 | TM-AUTHZ-004 | Missing policy on mutating command | Medium | Every caller (HTTP/MCP/gRPC/platform) routes through `Command::run` which evaluates `Command::policy()`. Inventory coverage test (`crates/server/tests/domain/command_policy_enforcement_test.rs`) asserts every non-GET command declares a policy, a missing declaration fails the build | MITIGATED |
 | TM-AUTHZ-005 | Anonymous endpoint reaches draft, disabled, or protected endpoint config | High | Public AG-UI ingress resolves `agent_channels JOIN agents`, then requires endpoint status `live`, endpoint enabled, Agent active, and Agent exposures not suspended before request work. Legacy configs then require `anonymous=true` plus the configured token when present. First-class endpoint auth bypasses the legacy anonymous flag only after the shared verifier accepts the configured credential policy; `auth.mode = anonymous` is not a credential policy, so AG-UI and Public Chat treat it as anonymous traffic and still enforce `anonymous=true` plus the shared token. Nested `channel_config.auth` remains a read-only compatibility source and malformed stored policy fails closed. Failures return before session creation or image upload. | MITIGATED |
@@ -395,34 +395,14 @@ ApiError::Forbidden("No access")         // ✗ Reveals resource exists
 **TM-AUTHZ-001, Default Owner Role (BY DESIGN):**
 Phase 1 assigns `OrgRole::Owner` as the default for all users. This means no permission-based restrictions are active in practice. This is intentional to avoid breaking existing workflows while the role assignment infrastructure is built in phase 2. As least-privilege groundwork for phase 2, the permission **granularity** is being tightened ahead of role assignment: per-domain `Org<Domain>View` / `Org<Domain>Manage` permissions now back each domain's policies (see TM-AUTHZ-013) instead of the coarse `OrgAgentsManage`, so future role/grant assignment can scope access per domain without re-plumbing policies.
 
-**TM-AUTHZ-002, Worker control plane trusts client-supplied `org_id` (BY ASSUMPTION):**
-The worker control plane (`worker_link/grpc_service/worker_service_impl.rs`) authenticates with a **single shared bearer token**. Its command caller can be `Caller::internal(req.org_id)` (`crates/core/src/permissions.rs`), using the client-supplied org; this caller bypasses policy evaluation. Dedicated session RPCs also address storage by client-supplied session identifiers. Any client with the token can act across orgs. **The shared worker process is inside the trusted control plane, not a tenant-isolation boundary.**
-
-This is accepted by assumption rather than fixed by per-org token scoping (a large redesign). The two pillars of the assumption are:
-
-1. **Network isolation**: the worker gRPC boundary MUST never be reachable from untrusted networks. HTTP handlers, by contrast, always construct `Caller` from `ResolvedOrg` with the user's actual role and are never able to reach `Caller::internal`.
-2. **Shared secret integrity**: the gRPC auth interceptor (`worker_link/grpc_service/mod.rs`) requires a bearer token in production (`TM-DURABLE-002`) and now compares it in **constant time** (`crate::security::constant_time_eq`), so the token cannot be recovered via a timing side-channel.
-
-If the shared worker process is compromised or its token leaks, an attacker gains cross-org authority. Per-org keys or NATS subject prefixes held in that same process cannot isolate tenants from that compromise. A compromised tenant sandbox is a different threat: its isolation depends on keeping control-plane credentials out of the sandbox and preventing access to other tenants' execution environments. Host compromise is outside a container-only isolation claim.
-
-Stronger worker isolation requires an executor identity and authority boundary per tenant or assignment, with the cross-org scheduler and its credentials outside that executor. A server-mediated event ingress can derive org and session from a server-owned assignment and constrain a short-lived capability to that assignment, allowed event types, expiry and revocation epoch. Reads and other worker RPCs must enforce the same scope; retaining an alternate shared-token route defeats the guarantee. The server must refuse spoofed identifiers, expired/revoked/reassigned leases and replayed event numbers before publishing, including ephemeral events, and keep bounded ordered queues under reconnect/backpressure. This is a required redesign for the stronger threat model, not implemented by the current actor fences: those fence durable appends, while NATS-only ephemeral events in `EventService::emit_batch_fenced` remain unchecked. Neither the delivery subject nor the worker's `NATS_URL` is proof of an assignment.
-
-Session-scoped worker surfaces that route through `ExecuteCommand` rather than a bespoke RPC gain one layer inside this boundary: the command verifies that the session belongs to the `org_id` the caller claims (`q::verify_session_ownership`), where the bespoke RPCs took `session_id` from the request and addressed the store directly. This does not constrain a token holder, who can claim the victim's `org_id` and satisfy the check; it catches the confused-deputy case where a worker addresses a session from one org while acting for another. The session-database, session-schedule, session-resource-registry, tool-side leased-resource, session key/value storage, and session task RPCs moved onto the command surface for this reason among others; the remaining bespoke session RPCs still address their stores by `session_id` alone. The resource-registry RPCs carried no `org_id` at all, so before the move a worker could register, update, list, or remove any session's resources by naming it; the leased-resource upsert, release, and list RPCs, the five key/value storage RPCs, and the seven session-task RPCs likewise took the session alone. The session-storage secret RPCs still do, until they move with connections and credentials. The leased-resource cleanup sweeper's claim and mark RPCs, and the session-task reaper's orphan scan and prune RPCs, remain cross-org by design: they work across every org. Session schedules, the session resource registry, the tool-side leased resource store, session key/value storage, and the session task registry use internal commands (`/internal/` path), which `Command::run` refuses to any caller but `Caller::internal`, so a worker request that names a `user_id` or platform session cannot reach them. The image and file RPCs (`GetImageArtifact`, `ResolveImage(s)`, `ResolveFiles`) stay dedicated RPCs that answer with signed byte paths, and generated images are uploaded by a POST on the worker endpoint (`api/internal_blobs.rs`); both take the `org_id` from the request and read or write within it, under the same bearer token as every worker RPC. The unused metadata-only `GetImageArtifactInfo` RPC was removed.
-
-The unactivated verified journal path additionally checks immutable assignment
-origins and explicit supporting-grant versions at each admission. Database
-lifecycle triggers revoke grants on authority-relevant session, configured-agent,
-actor lease and linked resource/grant changes, including delete/recreate and
-restore of old values. Expiry is checked online, including after reconnect.
-[Lifecycle enforcement and its limitations](../operations/durable-execution-engine.md#worker-communication)
-cover the first supported dependency class: session-scoped service grants to
-organization-owned service resources. Other resource ownership and consumer
-scopes remain rejected without verified invocation provenance.
-These dependencies only narrow independently established journal authority;
-they never establish it. A future issuer must capture the complete authorized
-provenance, including user/custom-policy revocation, before activation. No issuer
-or production scoped listener is wired, and the broad legacy worker route still
-precludes a compromised-shared-worker isolation guarantee.
+**TM-AUTHZ-002, Worker control plane trusts client-supplied `org_id` (RETIRED 2026-12-10):**
+The shared v1 worker authenticated to the control plane with a single cross-org bearer token
+(`WORKER_GRPC_AUTH_TOKEN`) and could act as `Caller::internal` for any org it named. The worker,
+its gRPC listener and the signed byte routes beside it are removed with data plane v1
+([Retiring data plane v1](../execution/data-plane-v2/v1-retirement.md)): no process holds that
+authority any more. Turns run on agentd, whose link carries per-plane credentials and per-org
+placement checks (TM-TENANT-028). The scoped journal authority work below remains for
+customer-hosted custom workers, the only remaining actor-lease client.
 
 An unactivated [protocol floor](../operations/durable-execution-engine.md#worker-communication)
 now refuses broad legacy/development and selector-only authority at every
@@ -1007,7 +987,7 @@ an unparseable verdict.
 | TM-DURABLE-019 | Provisional event visibility or steering/lost replies duplicate a provider's durable outcome | High | Agentd ports return only committed canonical events and expose no predicted sequence overlay. Protocol-4 atomic batches cap prepared entries at 128 events / 4 MiB encoded JSON before canonical allocation, then validate scope, epoch and semantic terminal-data identity before journaling, assign sequences at apply and retain a bounded latest epoch/ordinal/identity/canonical-fingerprint receipt outside the 32-event deduplication tail. Canonical hashing sorts nested object keys instead of depending on typed HashMap iteration. Replayed receipts add no feed or accounting events; changed or superseded identities fail before writes. One owned batch task per epoch retains serialization after caller cancellation; canceled queued callers spawn no detached work. The emitter alone owns sequence-free provisional events and notifies after commit. Older active protocols await legacy single appends, with documented prefix-on-failure semantics. Leaders independently enforce the format ratchet, including old voters. This does not replace full provider-attempt reservation/settlement qualification. See [committed batches](../execution/data-plane-v2/event-batches.md). | MITIGATED after executor upgrade; atomic batches require active protocol 4 |
 | TM-DURABLE-018 | A skewed executor clock prematurely expires a live lease or extends its own epoch | High | The accepting shard leader replaces the caller's `now_ms` on proposed commands, including nested chains, before Raft batching; followers forward the proposal and replicas apply only its committed timestamp. The internal leader scheduler retains its own due-work discovery time for `FireSchedule`, which does not decide a lease fence. Lease holder and fence checks remain in the state machine. A leader's own physical clock still requires deployment clock synchronization. See `crates/agentd/src/state_time.rs` and `node.rs`. | MITIGATED after leader upgrade |
 | TM-DURABLE-016 | Duplicate or stale-owner platform output after interruption | High | Requiring channel drivers commit write-ahead intents and per-part references through the shared host; checkpoint writes, renewal and completion fence the unexpired holder. Unknown/partial acceptance remains pending for reconciliation; only known-handle idempotent cleanup may continue. Versioned eight-MiB snapshots exclude tokens and private response URLs. Unavailable channels retain ledgers; ledger-capable stores reject legacy-driver replay or clearing before admission, and fence legacy completion. Rollback must not use an older binary that ignores these ledgers. This does not promise remote exactly-once or durable-before-ACK intake. Protocol-aware hosts retain marked pre-intent rows even under legacy drivers, and preserve missing-channel pending rows. Rolling cutover first deploys this baseline to every owner; ledger-only older hosts are not safe rollback targets. Requiring drivers retain unaudited ledgerless legacy rows rather than replaying them. | MITIGATED |
-| TM-DURABLE-002 | gRPC unauthenticated access | High | Bearer token auth via `WORKER_GRPC_AUTH_TOKEN` (required in production); optional mTLS via `WORKER_GRPC_TLS_*` env vars; workers are cross-org by design | MITIGATED |
+| TM-DURABLE-002 | gRPC unauthenticated access | High | The shared worker gRPC listener and its bearer token are removed with data plane v1; background tasks run in-process on the server. The custom worker listener is covered by TM-DURABLE-013 | RETIRED |
 | TM-DURABLE-013 | Customer agent code uses the internal fleet authority or claims another tenant's sessions | Critical | Opt-in [custom worker service](../operations/custom-workers.md) runs on a separate listener; its digest-stored token resolves one org and agent, never `Caller::internal`. Leasing filters before scanning and built-in workers exclude persistent bindings even when revoked. Journal and event requests require the deployment's namespaced live holder and fence; durable writes reuse transactional fencing. Only execution events and same-session recorded invocations are accepted. No provider secrets, management commands or global queues are exposed. Every customer RPC refuses when the database-wide worker ingress protection floor is present or unavailable; this token/lease protocol does not support protected assignment authority. Customer code remains trusted for its own tool policy and truthful tracing; arbitrary image hosting in Cloud is not enabled. | MITIGATED (CP authority boundary; customer process isolation operator-owned) |
 | TM-DURABLE-014 | Customer HTTPS endpoint obtains broader worker authority, tricks receiver verification, or exhausts CP execution | High | Dangerous-Agent management policy, read-only caller denial, encrypted endpoint secrets and adapter-only credentials; HMAC proof of a fresh challenge and signed timestamp/audience; tenant-scoped DNS-pinned HTTPS with redirects disabled; bounded invocation concurrency, stream size, event size, history and deadline. Response-only authority pins one input/session, uses existing fenced custom-worker ingestion and strips managed-provider attribution. Protected worker ingress refuses registration and every adapter RPC; revocation remains available. Disable retains routing exclusion. No automatic retry of interrupted external effects; remote idempotency and truthful instrumentation remain application responsibilities. See `worker_link/custom_workers/http/mod.rs`, its tests and `domains/external_agents`. | MITIGATED |
 | TM-DURABLE-015 | Conversation checkpoint restores another session's history, destroys audit history, or exhausts the authority | Medium | `Engine::checkpoints` handles are bound to one session. The authority builds each checkpoint itself, in one transaction, from that session's own active branch and input assignments, and stores it in that session's object scope; lookups never cross sessions. Ranges are therefore always the session's own journal; the authority's range check (`validate_ranges`) only checks shape and the journal head, so it is not what scopes them. Restore is the shared quiescent `SelectBranch` command, and branch deletion is `DropBranch`: the journal is never rewritten, and truncation or deletion only removes a branch from the catalog. Checkpoints (1024) and branches (1024) are capped per session; each storage read is bounded, and preview lists are capped. Creating a checkpoint, previewing and reading a branch still page through the whole branch, so their cost grows with history length. Create is not only an explicit user action: a tool can call it while its turn runs, and it holds the hosting-wide SQLite connection lock while it pages and decodes the active branch, stalling other sessions of that authority for that time. Callers that create checkpoints automatically should rate-limit them; an indexed fold is the follow-up if long histories make this visible. Unreachable checkpoints are pruned only inside that create transaction, never by a separate read and delete. Previews strip control and bidirectional characters. User-facing caller authorization remains the embedding application's responsibility. See `crates/everruns/src/checkpoints.rs`. | MITIGATED |
@@ -1017,10 +997,10 @@ an unparseable verdict.
 | TM-DURABLE-005 | Heartbeat timeout manipulation | Low | 30s timeout is reasonable for LLM operations; reclaimed tasks re-queued | MITIGATED |
 | TM-DURABLE-006 | Dead letter queue growth | Low | Failed tasks preserved in DLQ; no automatic cleanup | **ACCEPTED** |
 | TM-DURABLE-007 | Task state manipulation | Medium | Tasks immutable after creation; only status transitions allowed via state machine | MITIGATED |
-| TM-DURABLE-008 | Worker impersonation | High | Bearer token auth + optional mTLS prevents unauthorized access (see TM-DURABLE-002) | MITIGATED |
+| TM-DURABLE-008 | Worker impersonation | High | No shared worker claims control plane tasks any more (TM-DURABLE-002); a customer worker holds only its agent-scoped credential (TM-DURABLE-013) | RETIRED |
 | TM-DURABLE-009 | Replay attack on workflow events | Low | Event store is append-only; events processed in sequence order | MITIGATED |
 | TM-DURABLE-010 | Durable API endpoints accessible to ordinary tenant users | High | All `/v1/platform/durable/*` endpoints require explicit platform-user auth; `ResolvedOrg -> Caller` preserves `is_platform_user` for policy/config evaluation | MITIGATED |
-| TM-DURABLE-011 | Worker byte path forgery (image and file bytes) | Medium | Paths are served only on the worker endpoint behind its bearer-token layer, never on the public API listener; HMAC-SHA256 signed with `WORKER_GRPC_AUTH_TOKEN`; 5-min expiry; signature covers kind (images/files) + id + org_id + expires, so a path never transfers to another kind, object or org; constant-time comparison (`crates/server/src/api/internal_blobs.rs`) | MITIGATED |
+| TM-DURABLE-011 | Worker byte path forgery (image and file bytes) | Medium | The signed worker byte routes (`api/internal_blobs.rs`) are removed with the shared worker listener | RETIRED |
 | TM-DURABLE-012 | Object authority or activation impersonation, stale executor writes | High | The source-only DO hosting reference scopes its isolate bridge to the activated tenant/session and requires separate authority/executor service secrets for native placement with constant-time verification, pins tenant/session and retained Agent/Harness/Environment identity, refuses redirects, and atomically checks unexpired execution epochs on canonical and session-state writes. A read-only query runtime may append only bounded, payload-free auxiliary usage observations bearing a host operation identity and no execution identity; this exception cannot append conversation content or impersonate a turn. Engine owns creation, admission receipts, lifecycle finalization and exact-turn command validation across all coherent profiles; uncertain pre-effect hooks fail closed. Provider retry checkpoints and wakeups remain epoch-fenced and retain attempt/time budgets across eviction. Passive observation uses authority-authenticated, session-scoped, read-only hibernating sockets with a connection cap; notifications carry no event payload. HTTP notification egress uses a deployment-configured origin and refuses redirects; caller-controlled URLs cannot select its destination. Unsupported persisted runtime formats suspend before execution; retained-code retry validates the unchanged binding and no active epoch transactionally, and refuses uncertain-effect suspensions. Memory, SQLite and the object authority execute the same Core session-command reducer under their commit boundary; the object invokes its Wasm build inside the transaction rather than trusting executor-prepared permission records. Canonical pending calls, turn identities and authority-clock deadlines are validated before any batch effects; retained replies replay before deadline validation. Native celld requires an explicit isolated OS-tool adapter so agent commands cannot inherit authority/executor credentials; workspace directories and executor containers alone do not establish that isolation. User-facing caller authorization remains the embedding application's responsibility; these are privileged service endpoints. See [Shared Durable Object Execution](../framework/durable-object-native.md). | MITIGATED |
 
 ### Mitigation Details
@@ -1033,57 +1013,18 @@ Worker B continues execution → task completes correctly
 ```
 Prevents duplicate activity execution when workers lose connectivity.
 
-**TM-DURABLE-002, gRPC Security (MITIGATED):**
-Workers authenticate to control plane gRPC (port 9001) via two layered mechanisms:
-
-1. **Bearer token auth** (`WORKER_GRPC_AUTH_TOKEN` env var), required in production (server panics on startup if unset in non-dev mode)
-   - Server: `GrpcAuthInterceptor` validates `authorization: Bearer <token>` on every request
-   - Client: `GrpcClientAuth` injects the bearer token into every outgoing request
-2. **Mutual TLS (mTLS)**: optional, configured via `WORKER_GRPC_TLS_*` env vars
-   - Server presents its certificate (`WORKER_GRPC_TLS_CERT`/`WORKER_GRPC_TLS_KEY`) and verifies client certs against `WORKER_GRPC_TLS_CA_CERT`
-   - Worker presents its client certificate and verifies the server against the CA
-   - Provides encryption + mutual identity verification at the transport layer
-   - Bearer token auth remains active as defense-in-depth even when mTLS is enabled
-
-Both worker client paths (durable/task and normal turn RPCs, including raw blob
-fetches) apply this TLS configuration. The turn client preserves the expected
-hostname, bypasses the plaintext replica balancer, and bounds connection and TLS
-handshake time. Certificate/identity errors refuse the connection without an HTTP
-fallback. CA configuration remains optional; unset or empty CA selects plaintext.
-Real-handshake regressions cover wrong trust roots, hostname mismatch, malformed
-certificates, missing/untrusted/mismatched mTLS identities and plaintext peers.
-See [turn transport tests](../../crates/worker/src/grpc_adapters/connect/tests/tls.rs).
-
-Transport identity alone does not establish executor-bound assignment authority.
-The legacy shared bearer still grants cross-org access (TM-AUTHZ-002); mTLS on a
-shared worker/process/host does not guarantee containment between its tenants.
-
-An unactivated [journal-only verifier](../../crates/server/src/worker_link/grpc_service/journal_capability/mod.rs)
-now checks actual Tonic mTLS peer evidence against immutable executor enrollment
-and a versioned opaque capability's digest against its grant. A separate verified
-context cannot degrade into a lease-only scope. Each read rechecks identity,
-capability, grant, session ownership and the current lease; certificate or proof
-revocation also denies retained contexts and reconnects. Neither forwarded peer
-headers nor a shared bearer can authenticate through this component. Capability
-proofs are stripped before downstream handlers and excluded from context Debug.
-The middleware's exact journal-route allowlist also blocks future routes that
-forget a downstream scope check, including HTTP requests posing as gRPC.
-
-This does **not** change the legacy listener or TM-AUTHZ-002's cross-org authority:
-no production listener uses this verifier and no issuer populates its records.
-Before activation, enrollment must enforce certificate validity and executor
-provenance, and qualification must cover protected-assignment legacy refusal,
-underlying resource-grant revocation, version floors, transport/hosting adapters,
-issuer/retention/rate budgets, and separate executor authority. Identity and digest
-tombstones remain retained; lifecycle qualification is required before issuance.
-Scoped authority and journal page/head reads share one
-[read-only snapshot](../../crates/server/src/storage/repositories/session_actors/journal_snapshot.rs).
-Revocation committed before that snapshot is refused. An earlier snapshot may
-finish afterward, but cannot expose later-committed events or head metadata;
-delivered bytes cannot be retracted. Live read capabilities are reusable within their assignment;
-stale or revoked proofs cannot be rebound to a fresh grant.
-
-**Design decision:** Workers are intentionally cross-org. They are stateless task executors that process work from any organization's queue. Org-scoping is enforced at the application layer (HTTP API), not the internal gRPC transport.
+**TM-DURABLE-002, gRPC Security (RETIRED 2026-12-10):**
+The trusted worker gRPC listener (port 9001, `WORKER_GRPC_AUTH_TOKEN`) and the shared v1 workers
+that used it are removed with data plane v1
+([Retiring data plane v1](../execution/data-plane-v2/v1-retirement.md)). The control plane's
+background tasks run on the server's own cluster job pool against PostgreSQL, so no process claims
+them over the network. The only gRPC listener left is the opt-in custom worker listener
+(`CUSTOM_WORKER_GRPC_BIND_ADDR`, TM-DURABLE-013), which takes its TLS and optional client
+verification from `WORKER_GRPC_TLS_CERT`, `WORKER_GRPC_TLS_KEY` and `WORKER_GRPC_TLS_CA_CERT`
+(`crates/server/src/worker_link/grpc.rs`). Its journal-only verifier, the
+repository-side admission and the read-only journal snapshot were never wired to a production
+listener and went with the shared listener; the grant and revocation records stay until the worker
+crate folds into the server.
 
 **TM-DURABLE-010, Durable API Endpoints (MITIGATED):**
 All `/v1/platform/durable/*` HTTP endpoints require explicit platform-user auth. The auth backend returns `AuthUser.is_platform_user`, HTTP caller construction preserves it through `ResolvedOrg`, and `/v1/platform/durable/config` exposes the same policy result for UI gating.
@@ -2198,7 +2139,7 @@ separate live gates. Unknown-send recovery has no operator UI yet.
 | Secure env vars | TM-AUTH-002, TM-CRYPTO-001 | Never commit secrets to source control |
 | Protect standalone chat demos | TM-AUTH-002, TM-LLM-006, TM-DOS-002 | The [Cloudflare chat example](../../examples/cloudflare-durable-chat/README.md) has optional shared access, not platform identity or tenant authorization. Deployers must configure access and budget controls; model and privileged authority credentials stay in separate Worker secrets, and only trusted operators configure the provider endpoint. The public room gateway does not expose the shared authority API; membership scopes each session bridge, retains its model across host-default changes, and dictionary lookups treat client keys as data. |
 | Configure CORS | TM-API-007, TM-WEB-007 | Set explicit allowed origins in production |
-| Network isolation | TM-DURABLE-002 | Keep gRPC port 9001 on private network; set `WORKER_GRPC_AUTH_TOKEN`; configure mTLS via `WORKER_GRPC_TLS_*` for production |
+| Network isolation | TM-DURABLE-013 | Keep the custom worker listener (`CUSTOM_WORKER_GRPC_BIND_ADDR`) and the `/dp/v1` link on a private network; configure `WORKER_GRPC_TLS_*` for the custom listener in production |
 | Evaluate Braintrust | TM-OBS-001 | Assess data classification before enabling |
 | Secure OTLP endpoint | TM-OBS-003 | Use trusted internal infrastructure only |
 | OAuth provider trust | TM-AUTH-012 | Verify email ownership at OAuth providers |

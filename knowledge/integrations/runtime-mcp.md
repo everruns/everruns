@@ -24,8 +24,8 @@ tags:
 > below records the original problem state that motivated the extraction.
 
 The MCP client already works on the control plane: org-managed and scoped
-`mcpServers` are discovered and executed by `everruns-worker` /
-`everruns-server`. Originally the **in-process runtime could not reach any of
+`mcpServers` are discovered and executed by the server (then `everruns-worker` /
+`everruns-server`). Originally the **in-process runtime could not reach any of
 it**: the dependency direction is `core ← runtime ← worker ← server`, the live
 MCP client (`call_mcp_tool`, `fetch_mcp_tools`, auth resolution) lived in
 `worker`/`server`, and the runtime hardcoded `mcp_tool_definitions: vec![]`. The
@@ -314,7 +314,7 @@ OAuth protocol, callback, and credential-resolver changes select the worker gRPC
 identity contracts in PR CI. Refresh fixtures use the current bound grant envelope;
 legacy records separately prove reconnection is required before any network request.
 The selection lives in [focused CI](../../.github/scripts/ci/focused.py), with the
-boundary exercised by [gRPC tests](../../crates/server/tests/domain/mcp_acts_as_grpc_test.rs).
+boundary exercised by gRPC tests.
 
 - **`everruns-core` (`mcp` feature) unit/integration**: against a `wiremock` HTTP MCP server,
   `tools/list`, `tools/call`, SSE vs plain JSON, image extraction, error

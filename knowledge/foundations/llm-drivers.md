@@ -1409,7 +1409,7 @@ provider.
 
 The per-driver table is published in `docs/framework/models-and-providers.md` (Credentials section) and pinned
 against the drivers' own declarations by
-`crates/worker/tests/driver_env_declarations.rs`, so it cannot drift.
+`crates/server/tests/worker_runtime/driver_env_declarations.rs`, so it cannot drift.
 
 **A driver that declares no variable is never configured from the environment**,
 however its id is spelled. That is the default the registry's built-in schema
@@ -1479,7 +1479,7 @@ also honors) and, if that vendor defines an endpoint variable,
 `DriverDescriptor::base_url_env`. Then expose `descriptor()` and a `from_env(id)`
 delegating to `provider_from_env`, and add the driver to the table in
 `docs/framework/models-and-providers.md` (Credentials section) and to
-`crates/worker/tests/driver_env_declarations.rs`.
+`crates/server/tests/worker_runtime/driver_env_declarations.rs`.
 
 Declaring nothing is a valid choice and the safe default: the driver is then
 only ever configured explicitly. Never add the names to a central mapping —

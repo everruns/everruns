@@ -1,11 +1,13 @@
-//! The server's side of the worker link: the internal gRPC service remote
-//! workers call, and the direct adapters an in-process worker uses instead.
+//! The server's side of the worker link: the adapters the control plane's
+//! own jobs run on, the platform command surfaces, and the listener for
+//! customer-hosted workers. The trusted v1 worker link is gone (data plane
+//! v1 retired 2026-12-10).
 
-// Direct worker adapters for in-process task worker
+// The control plane's own `WorkerAdapters` (cluster jobs, session commands).
 pub mod direct_worker_adapters;
 
-// Internal gRPC service for worker communication
-pub mod grpc_service;
+// gRPC settings of the custom worker listener
+pub mod grpc;
 
 // Catalog-backed platform tools (MCP and the Platform capability) and the
 // portable delegation projection runtime callers opt into.

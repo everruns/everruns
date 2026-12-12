@@ -2,10 +2,6 @@
 //! tool input that does not parse, never hands a partial call to execution and
 //! never substitutes `{}` for input the model did not finish.
 
-use aws_sdk_bedrockruntime::Client;
-use aws_sdk_bedrockruntime::config::{
-    BehaviorVersion, Builder as BedrockConfigBuilder, Credentials, Region,
-};
 use aws_smithy_types::event_stream::{Header, HeaderValue, Message as Frame};
 use everruns_contracts::driver_registry::{
     LlmCallConfig, LlmCompletionMetadata, LlmStreamEvent, Message, MessageRole,
@@ -15,6 +11,11 @@ use futures::StreamExt;
 use serde_json::{Value, json};
 
 use super::{BedrockAuth, BedrockChatDriver};
+use crate::bedrock::BedrockCredential;
+
+fn auth(server: &wiremock::MockServer) -> BedrockAuth {
+    BedrockAuth::new(BedrockCredential::new("a", "s", "us-east-1")).with_endpoint(server.uri())
+}
 
 fn event(kind: &'static str, payload: Value) -> Vec<u8> {
     let frame = Frame::new(serde_json::to_vec(&payload).unwrap())
@@ -71,16 +72,8 @@ async fn stream(frames: Vec<Vec<u8>>) -> (Vec<ToolCall>, LlmCompletionMetadata) 
         .expect(1)
         .mount(&server)
         .await;
-    let client = Client::from_conf(
-        BedrockConfigBuilder::new()
-            .behavior_version(BehaviorVersion::latest())
-            .region(Region::new("us-east-1"))
-            .credentials_provider(Credentials::new("a", "s", None, None, "test"))
-            .endpoint_url(server.uri())
-            .build(),
-    );
-    let provider = everruns_contracts::Provider::new("bedrock", BedrockChatDriver::new())
-        .auth(BedrockAuth { client });
+    let provider =
+        everruns_contracts::Provider::new("bedrock", BedrockChatDriver::new()).auth(auth(&server));
     let mut events = provider
         .chat_completion_stream(
             vec![Message::text(MessageRole::User, "write the files")],
@@ -216,16 +209,8 @@ async fn ergo_wire_preserves_reasoning_tools_cache_and_limits_on_both_transports
             .expect(1)
             .mount(&server)
             .await;
-        let client = Client::from_conf(
-            BedrockConfigBuilder::new()
-                .behavior_version(BehaviorVersion::latest())
-                .region(Region::new("us-east-1"))
-                .credentials_provider(Credentials::new("a", "s", None, None, "test"))
-                .endpoint_url(server.uri())
-                .build(),
-        );
         let provider = everruns_contracts::Provider::new("bedrock", BedrockChatDriver::new())
-            .auth(BedrockAuth { client });
+            .auth(auth(&server));
         let mut config = LlmCallConfig::new("global.amazon.ergo-1.0");
         config.prefer_non_streaming = native;
         config.reasoning_effort = Some(ReasoningEffort::Xhigh);

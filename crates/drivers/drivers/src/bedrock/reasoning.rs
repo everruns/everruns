@@ -1,11 +1,8 @@
 //! Preserve complete reasoning artifacts, including Ergo's encrypted blocks.
 //! Opaque bytes travel as base64 replay state, never as assistant text.
-use aws_sdk_bedrockruntime::types::{
-    ContentBlock, ReasoningContentBlock, ReasoningContentBlockDelta, ReasoningTextBlock,
-};
-use aws_smithy_types::Blob;
 use base64::prelude::*;
 use everruns_contracts::reasoning::{ReasoningContentPart, ReasoningText};
+use serde_json::{Value, json};
 
 #[derive(Default)]
 pub(super) struct PendingReasoning {
@@ -15,14 +12,18 @@ pub(super) struct PendingReasoning {
 }
 
 impl PendingReasoning {
-    pub fn push(&mut self, delta: &ReasoningContentBlockDelta) {
-        match delta {
-            ReasoningContentBlockDelta::Text(text) => self.text.push_str(text),
-            ReasoningContentBlockDelta::Signature(signature) => self.signature.push_str(signature),
-            ReasoningContentBlockDelta::RedactedContent(bytes) => {
-                self.redacted.extend_from_slice(bytes.as_ref())
-            }
-            _ => {}
+    /// Fold one `reasoningContent` delta: `{"text"}`, `{"signature"}` or
+    /// `{"redactedContent": base64}`.
+    pub fn push(&mut self, delta: &Value) {
+        if let Some(text) = delta["text"].as_str() {
+            self.text.push_str(text);
+        } else if let Some(signature) = delta["signature"].as_str() {
+            self.signature.push_str(signature);
+        } else if let Some(bytes) = delta["redactedContent"]
+            .as_str()
+            .and_then(|encoded| BASE64_STANDARD.decode(encoded).ok())
+        {
+            self.redacted.extend_from_slice(&bytes);
         }
     }
 
@@ -43,39 +44,38 @@ impl PendingReasoning {
     }
 }
 
-pub(super) fn from_block(block: &ReasoningContentBlock) -> Option<ReasoningContentPart> {
+/// Read a whole `reasoningContent` block: `{"reasoningText": {"text",
+/// "signature"}}` or `{"redactedContent": base64}`.
+pub(super) fn from_block(block: &Value) -> Option<ReasoningContentPart> {
     let mut pending = PendingReasoning::default();
-    match block {
-        ReasoningContentBlock::ReasoningText(text) => {
-            pending.text = text.text().to_owned();
-            pending.signature = text.signature().unwrap_or_default().to_owned();
-        }
-        ReasoningContentBlock::RedactedContent(bytes) => {
-            pending.redacted.extend_from_slice(bytes.as_ref())
-        }
-        _ => return None,
+    if let Some(text) = block.get("reasoningText") {
+        pending.text = text["text"].as_str().unwrap_or_default().to_owned();
+        pending.signature = text["signature"].as_str().unwrap_or_default().to_owned();
+    } else {
+        let encoded = block["redactedContent"].as_str()?;
+        pending.redacted = BASE64_STANDARD.decode(encoded).ok()?;
     }
     Some(pending.finish())
 }
 
-pub(super) fn replay(part: &ReasoningContentPart) -> Option<ContentBlock> {
+/// The assistant content block that replays a stored Bedrock reasoning part.
+pub(super) fn replay(part: &ReasoningContentPart) -> Option<Value> {
     if part.provider != "bedrock" {
         return None;
     }
     let block = if let Some(encrypted) = &part.encrypted {
-        ReasoningContentBlock::RedactedContent(Blob::new(BASE64_STANDARD.decode(encrypted).ok()?))
+        let bytes = BASE64_STANDARD.decode(encrypted).ok()?;
+        json!({"redactedContent": BASE64_STANDARD.encode(bytes)})
     } else if let Some(ReasoningText::Plain { text }) = &part.text {
-        ReasoningContentBlock::ReasoningText(
-            ReasoningTextBlock::builder()
-                .text(text)
-                .set_signature(part.signature.clone())
-                .build()
-                .ok()?,
-        )
+        let mut reasoning = json!({"text": text});
+        if let Some(signature) = &part.signature {
+            reasoning["signature"] = json!(signature);
+        }
+        json!({"reasoningText": reasoning})
     } else {
         return None;
     };
-    Some(ContentBlock::ReasoningContent(block))
+    Some(json!({"reasoningContent": block}))
 }
 
 #[cfg(test)]
@@ -85,15 +85,13 @@ mod tests {
     #[test]
     fn signed_stream_blocks_round_trip_without_losing_fragmented_signatures() {
         let mut pending = PendingReasoning::default();
-        pending.push(&ReasoningContentBlockDelta::Text("reason ".into()));
-        pending.push(&ReasoningContentBlockDelta::Text("text".into()));
-        pending.push(&ReasoningContentBlockDelta::Signature("sig-".into()));
-        pending.push(&ReasoningContentBlockDelta::Signature("complete".into()));
+        pending.push(&json!({"text": "reason "}));
+        pending.push(&json!({"text": "text"}));
+        pending.push(&json!({"signature": "sig-"}));
+        pending.push(&json!({"signature": "complete"}));
         let part = pending.finish();
-        let Some(ContentBlock::ReasoningContent(block)) = replay(&part) else {
-            panic!("complete signed reasoning must be replayable");
-        };
-        let restored = from_block(&block).unwrap();
+        let block = replay(&part).expect("complete signed reasoning must be replayable");
+        let restored = from_block(&block["reasoningContent"]).unwrap();
         assert_eq!(restored.display_text().as_deref(), Some("reason text"));
         assert_eq!(restored.signature.as_deref(), Some("sig-complete"));
         assert!(restored.encrypted.is_none());
@@ -102,20 +100,15 @@ mod tests {
     #[test]
     fn opaque_stream_fragments_never_become_display_text() {
         let mut pending = PendingReasoning::default();
-        pending.push(&ReasoningContentBlockDelta::RedactedContent(Blob::new([
-            0, 255,
-        ])));
-        pending.push(&ReasoningContentBlockDelta::RedactedContent(Blob::new([
-            1, 254,
-        ])));
+        pending.push(&json!({"redactedContent": BASE64_STANDARD.encode([0, 255])}));
+        pending.push(&json!({"redactedContent": BASE64_STANDARD.encode([1, 254])}));
         let part = pending.finish();
         assert!(part.display_text().is_none());
-        let Some(ContentBlock::ReasoningContent(ReasoningContentBlock::RedactedContent(bytes))) =
-            replay(&part)
-        else {
-            panic!("opaque reasoning must remain an opaque block");
-        };
-        assert_eq!(bytes.as_ref(), &[0, 255, 1, 254]);
+        let block = replay(&part).expect("opaque reasoning must remain an opaque block");
+        assert_eq!(
+            block,
+            json!({"reasoningContent": {"redactedContent": BASE64_STANDARD.encode([0, 255, 1, 254])}})
+        );
     }
 
     #[test]

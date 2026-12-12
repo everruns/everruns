@@ -59,7 +59,7 @@ jobs:
         run: |
           set -euo pipefail
           have() {
-            for image in everruns-server everruns-worker everruns-ui everruns-admin agentd; do
+            for image in everruns-server everruns-ui everruns-admin agentd; do
               docker manifest inspect "ghcr.io/everruns/$image:$1" >/dev/null 2>&1 || return 1
             done
           }

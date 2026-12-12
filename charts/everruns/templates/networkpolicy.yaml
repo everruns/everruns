@@ -67,11 +67,6 @@ spec:
         {{- include "everruns.peer" (list . "executor") | nindent 8 }}
       ports:
         - { protocol: TCP, port: 9000 }
-    # gRPC: workers only.
-    - from:
-        {{- include "everruns.peer" (list . "worker") | nindent 8 }}
-      ports:
-        - { protocol: TCP, port: 9001 }
     {{- if .Values.metrics.enabled }}
     # Prometheus runs wherever the cluster keeps it.
     - ports:
@@ -195,14 +190,12 @@ spec:
   ingress:
     - from:
         {{- include "everruns.peer" (list . "server") | nindent 8 }}
-        {{- include "everruns.peer" (list . "worker") | nindent 8 }}
       ports:
         - { protocol: TCP, port: 6379 }
 {{- end }}
 {{- if .Values.postgresql.enabled }}
 ---
-# Workers reach the database through the server, never directly. KEDA's
-# operator reads queue depth from it when autoscaling is on.
+# Only the server (and the applications host) reach the database.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -217,10 +210,6 @@ spec:
         {{- include "everruns.peer" (list . "server") | nindent 8 }}
         {{- if .Values.applications.enabled }}
         {{- include "everruns.peer" (list . "applications") | nindent 8 }}
-        {{- end }}
-        {{- if .Values.worker.autoscaling.enabled }}
-        - namespaceSelector:
-            matchLabels: { kubernetes.io/metadata.name: {{ .Values.networkPolicy.kedaNamespace }} }
         {{- end }}
       ports:
         - { protocol: TCP, port: 5432 }
@@ -239,7 +228,6 @@ spec:
   ingress:
     - from:
         {{- include "everruns.peer" (list . "server") | nindent 8 }}
-        {{- include "everruns.peer" (list . "worker") | nindent 8 }}
         {{- include "everruns.peer" (list . "executor") | nindent 8 }}
       ports:
         - { protocol: TCP, port: 4750 }

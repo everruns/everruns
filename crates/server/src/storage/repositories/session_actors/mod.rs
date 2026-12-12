@@ -104,7 +104,6 @@
 mod capability_admission;
 mod detached;
 mod journal_admission;
-mod journal_snapshot;
 pub(super) mod rows;
 use rows::*;
 
@@ -827,23 +826,6 @@ impl Database {
         let (events, has_more) =
             Self::actor_journal_events_on(&self.pool, session_id, after_sequence, limit).await?;
         let head_sequence = Self::actor_journal_head_on(&self.pool, session_id).await?;
-        Ok(ActorJournalRows {
-            events,
-            has_more,
-            head_sequence,
-        })
-    }
-
-    pub(super) async fn read_session_actor_journal_on(
-        connection: &mut sqlx::PgConnection,
-        session_id: SessionId,
-        after_sequence: Option<i32>,
-        limit: i64,
-    ) -> Result<ActorJournalRows> {
-        let (events, has_more) =
-            Self::actor_journal_events_on(&mut *connection, session_id, after_sequence, limit)
-                .await?;
-        let head_sequence = Self::actor_journal_head_on(connection, session_id).await?;
         Ok(ActorJournalRows {
             events,
             has_more,

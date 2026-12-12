@@ -2,19 +2,18 @@
 
 This is a platform benchmark with synthetic users and `llmsim`. It runs real
 authentication, Console command admission, Agent API execution, Work Chat's BFF,
-SSE, the worker, PostgreSQL, NATS, Valkey and a Caddy HTTPS/HTTP2 proxy. It never
+SSE, the data plane, PostgreSQL, NATS, Valkey and a Caddy HTTPS/HTTP2 proxy. It never
 uses a real LLM. Interactive sign-in, browser rendering and WAN conditions are
 outside this benchmark.
 
-Run from the repository root after installing the normal local development
-prerequisites (including Python >=3.11, native PostgreSQL, Caddy >=2.11.4,
-Node >=24, pnpm and Rust):
+The local coordinator (`just bench-chat-capacity`) started a v1 server and
+worker. It was removed with data plane v1; a local lab on data plane v2 is not
+built yet. Run the generator against an isolated installation instead:
 
 ```bash
 python3 -m venv .venv-capacity
 .venv-capacity/bin/pip install -r scripts/capacity/requirements.txt
-CAPACITY_PYTHON="$PWD/.venv-capacity/bin/python" just bench-chat-capacity
-CAPACITY_PYTHON="$PWD/.venv-capacity/bin/python" just bench-chat-capacity --qualification
+.venv-capacity/bin/python scripts/load-test.py --capacity --help
 ```
 
 The default is a five-user burst and a 40-second stream-lifetime smoke on each
@@ -34,7 +33,7 @@ SSE, sends and polls. Users do not share transport connections or cookie jars.
 Console runs the managed Platform Chat Agent on Bashkit Worker, with an explicit
 verified `llmsim` session model. Agent API and Work Chat use a dedicated Agent on
 the Base harness with the session filesystem capability and direct communication.
-Five tenant organizations share one server and worker. Work Chat includes the
+Five tenant organizations share one installation. Work Chat includes the
 host's background reads; Console includes periodic and coalesced lifecycle-driven
 thread-list reads. Deterministically seeded short answers, long answers,
 thinking and local-file tool rounds reproduce realistic delays and event volume.
@@ -52,18 +51,7 @@ Turn completion is
 public projection hides the input-to-turn reference, so it uses the matching
 input echo and one outstanding turn; a failed turn stops that actor's schedule.
 
-The coordinator builds optimized fixture/worker binaries and the production Work
-Chat host, creates random disposable databases under an unused port prefix, and
-stops its processes on exit. First builds can be slow. Builds finish before timed
-load starts. `--skip-build --fixture-bin <binary>` reuses an already built fixture;
-`--help` lists topology, duration and workload overrides. Retained prefix-scoped
-infrastructure data follows the repository's normal explicit reset contract.
-
-On a Mac mini, run the same command in a checkout with those prerequisites. Raise
-the file descriptor hard limit to at least 4096 if necessary. Linux records
-proportional resident memory; macOS falls back to RSS, which conservatively
-double-counts shared pages. A local run measures that machine and includes
-generator contention. For deployment qualification, run the generator separately
+For deployment qualification, run the generator separately
 against an isolated installation using a private actor manifest and
 `python scripts/load-test.py --capacity --help`. Coordinated shards require the
 same run ID and start time. `python -m capacity.merge` (from `scripts/`) merges raw
@@ -76,7 +64,7 @@ contains raw turn samples, resource samples, shard reports and a merged report.
 The aggregate summary retains failures. The sibling `private/` directory contains
 credentials and must never be uploaded or committed; process logs also stay local.
 Publish only inspected result files. Metadata records the source revision, host
-limits, topology, simulator and worker configuration. Comparisons require matching
+limits, topology and simulator configuration. Comparisons require matching
 settings and a quiet host.
 Failed turns retain a safe exception category and durable completion diagnostics.
 Backend deadline overruns remain failures. Completion within the backend budget
@@ -120,8 +108,9 @@ or extend the recovery gate to manufacture a pass.
 
 The benchmark refuses known production hosts and requires an explicit isolated
 target and enabled `llmsim` models for every tenant before sending messages.
-The local coordinator strips provider credentials, uses fresh databases and
-full authentication. A synthetic RS256 issuer primes only the trusted embedding
+The shared lab setup (`local_setup.py`, also used by
+`scripts/test-applications-local.py`) strips provider credentials, uses fresh
+databases and full authentication. A synthetic RS256 issuer primes only the trusted embedding
 host's public key cache; JWT signature, expiry, audience and authorization checks
 still execute. The production loopback-JWKS SSRF restriction remains enabled.
 The issuer uses a reserved `.invalid` hostname. Only the fixture's Work Chat

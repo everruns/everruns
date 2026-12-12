@@ -48,7 +48,7 @@ pub enum DockerCommand {
         #[command(flatten)]
         instance: InstanceArgs,
 
-        /// Only this service (server, worker-1, ui, caddy, postgres, ...)
+        /// Only this service (server, agentd, ui, caddy, postgres, ...)
         service: Option<String>,
 
         /// Print what is there and exit instead of following
@@ -376,6 +376,7 @@ async fn up(args: UpArgs) -> Result<()> {
     s.remove(settings::DATA_PLANE);
     s.remove(settings::DATA_PLANE_REPLICAS);
     s.remove(settings::DATA_PLANE_PULL_POLICY);
+    s.remove(settings::WORKER_TOKEN);
 
     // LLM provider. The server only turns a default key into the default
     // organization's provider when nobody can sign themselves up; with

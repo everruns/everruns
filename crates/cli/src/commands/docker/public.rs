@@ -239,7 +239,7 @@ pub fn plan(
 }
 
 /// Save the plan in `.env`: the tunnel, its Compose profile and the address.
-/// Profiles a person added themselves (`scale`, `metrics`) are kept.
+/// Profiles a person added themselves (such as `metrics`) are kept.
 pub fn apply(s: &mut Settings, plan: &Plan) {
     s.set(settings::TUNNEL, plan.tunnel.name());
     s.set(settings::PUBLIC_URL, plan.url.as_deref().unwrap_or(""));

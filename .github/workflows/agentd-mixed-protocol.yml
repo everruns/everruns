@@ -88,13 +88,18 @@ jobs:
           # silently discarded all compiled output after every run.
           workspaces: . -> target/agentd-mixed-protocol
 
+      # The previous source builds in its own directory nested inside the cached
+      # target. Sharing one directory let Cargo's mtime freshness check reuse the
+      # old revision's output for the new one: the previous checkout is written
+      # later, so its artifacts look newer than the new revision's unchanged-hash
+      # sources and build scripts (a missing generated file broke the build).
       - name: Build the actual old and new binaries
         run: |
           set -euo pipefail
-          (cd previous-agentd && cargo build --locked -p everruns-agentd-testkit --bin agentd-testnode)
-          cp "$CARGO_TARGET_DIR/debug/agentd-testnode" "$RUNNER_TEMP/agentd-old-testnode"
+          (cd previous-agentd && CARGO_TARGET_DIR="$CARGO_TARGET_DIR/previous" cargo build --locked -p everruns-agentd-testkit --bin agentd-testnode)
+          cp "$CARGO_TARGET_DIR/previous/debug/agentd-testnode" "$RUNNER_TEMP/agentd-old-testnode"
           old_sha256="$(sha256sum "$RUNNER_TEMP/agentd-old-testnode" | cut -d ' ' -f 1)"
-          python3 scripts/agentd/clean_mixed_workspace.py \
+          CARGO_TARGET_DIR="$CARGO_TARGET_DIR/previous" python3 scripts/agentd/clean_mixed_workspace.py \
             --workspace previous-agentd \
             --expected-revision "${{ steps.baseline.outputs.revision }}" \
             --old-bin "$RUNNER_TEMP/agentd-old-testnode" --sha256 "$old_sha256"

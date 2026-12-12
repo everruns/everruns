@@ -275,7 +275,7 @@ by a poison activation.
 ## Qualification matrix
 
 Extend the existing [backend conformance tests](../../crates/everruns/tests/backend_conformance/main.rs)
-and [worker actor tests](../../crates/worker/src/actor_runtime/tests/mod.rs) into
+and worker actor tests into
 a reusable suite that third-party adapters can run. The existing suite describes
 the contract but is currently repository test code, not a published adapter kit.
 Scripted models are appropriate for fault tests; runnable examples use real models.

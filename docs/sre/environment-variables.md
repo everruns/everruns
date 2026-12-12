@@ -6,34 +6,33 @@ description: "Every Everruns environment variable: database connections, authent
 ## Summary
 
 A production control plane (any `DEPLOYMENT_GRADE` other than `dev`, `DEV_MODE`
-unset) refuses to start without the first three variables. Everything else has
+unset) refuses to start without the first two variables. Everything else has
 a working default; each row links to the section that documents it.
 
 | Variable | Process | Required | Without it |
 |---|---|---|---|
 | [`DATABASE_URL`](#database_url) | API | Yes, unless `DEV_MODE=true` | Startup fails. Dev mode ignores it and starts its own temporary PostgreSQL. |
 | [`AUTH_MODE`](#other-server-variables) | API | Yes, unless the grade is `dev` | Startup fails: unset means `none`, which is allowed only at `dev` grade. |
-| [`WORKER_GRPC_AUTH_TOKEN`](#worker_grpc_auth_token) | API and workers (same value) | Yes, unless `DEV_MODE=true` | The API fails to start its gRPC server; workers cannot authenticate. |
-| [`SECRETS_ENCRYPTION_KEY`](#llm-provider-api-keys) | API | Recommended | The API starts, but cannot store provider keys or other encrypted values. Turns still run, in-process and on remote workers, without durable compaction checkpoints or native async tool journals. |
-| [`DEV_MODE`](#dev_mode), [`DEPLOYMENT_GRADE`](#deployment_grade) | API and workers | No | Production behavior (`prod` grade). |
+| [`SECRETS_ENCRYPTION_KEY`](#llm-provider-api-keys) | API | Recommended | The API starts, but cannot store provider keys or other encrypted values. |
+| [`DEV_MODE`](#dev_mode), [`DEPLOYMENT_GRADE`](#deployment_grade) | API | No | Production behavior (`prod` grade). |
 | [`PUBLIC_APP_URL`](#public_app_url), [`AUTH_LOGIN_ORIGIN`](#auth_login_origin), [`API_PREFIX`](#api_prefix), [`CORS_ALLOWED_ORIGINS`](#cors_allowed_origins), [`HTTP_ADDR`](#http_addr) | API | No | `http://localhost:9300`, same-origin login, `/api`, CORS off, `0.0.0.0:9000`. |
 | [`DATABASE_UNPOOLED_URL`](#database_unpooled_url), [`DATABASE_POOL_MAX`](#database-pool-sizing), [`DATABASE_RESERVED_CONNECTIONS`](#database-pool-sizing) | API | No | Session work reuses `DATABASE_URL`; pools are sized from the database's `max_connections`. |
 | [`VALKEY_URL`](#valkey_url) | API | No | Rate limits are per instance. |
 | [`NATS_URL`](#nats_url) | API | With more than one control-plane instance | PostgreSQL `NOTIFY` and in-memory broadcast (one instance only). |
 | [`STORAGE_*`](#object-storage-s3-compatible-blob-backend) | API | No | File and image bytes stay in PostgreSQL. |
-| [`SERVER_GRPC_ADDRESS`](#server_grpc_address), [`SERVER_GRPC_BIND_ADDR`](#server_grpc_bind_addr), [`WORKER_GRPC_CONNECT_TIMEOUT`](#worker_grpc_connect_timeout), [`WORKER_GRPC_REQUEST_TIMEOUT_SECS`](#worker_grpc_request_timeout_secs), [`WORKER_ACTOR_STALL_TIMEOUT_SECS`](#worker_actor_stall_timeout_secs), [`WORKER_TOOL_DETACH_AFTER_SECS`](#worker_tool_detach_after_secs), [`WORKER_MAX_RUNNING_TURNS`](#worker_max_running_turns), [`WORKER_MEMORY_LIMIT_MIB`](#worker_memory_limit_mib), [`WORKER_MAX_RUNTIME_LAG_MS`](#worker_max_runtime_lag_ms), [`MAX_DETACHED_TOOL_CALLS`](#max_detached_tool_calls), [`WORKER_GRPC_TLS_*`](#worker_grpc_tls_cert) | API or workers | No | Plain gRPC on `127.0.0.1:9001` / `0.0.0.0:9001`; 120 s per worker call; a stalled session is let go after 5 minutes; turns admitted by memory and runtime lag; a tool call running past 5 minutes parks its turn. |
+| [`CUSTOM_WORKER_GRPC_BIND_ADDR`](#custom_worker_grpc_bind_addr), [`WORKER_GRPC_TLS_*`](#worker_grpc_tls_cert) | API | Only for custom agent workers | No custom worker listener. |
 | [`DEFAULT_*_API_KEY`](#default-api-keys-development-convenience) | API | No | Providers need keys configured in Models > Providers. |
-| [`UTILITY_*`](#system-model-keys) | API and workers | No | Analyze, Health, and model-backed guardrail checks are unavailable or skipped. |
+| [`UTILITY_*`](#system-model-keys) | API and data plane executors | No | Analyze, Health, and model-backed guardrail checks are unavailable or skipped. |
 | [`SLACK_MANAGER_APP_CLIENT_ID`](#slack-manager-app), [`SLACK_MANAGER_APP_CLIENT_SECRET`](#slack-manager-app) | API | No | Organizations connect Slack workspaces by pasting a configuration token. |
-| [`EVERRUNS_EGRESS_*`](#outbound-egress) | API and workers | No | Tenant traffic may reach any public host, directly from the deployment's address. |
+| [`EVERRUNS_EGRESS_*`](#outbound-egress) | API | No | Tenant traffic may reach any public host, directly from the deployment's address. |
 | [`EGRESS_PROXY_*`](#tenant-egress-proxy) | `everruns-egress-proxy` | Only when running the proxy | No proxy. |
-| [`KUBERNETES_SANDBOX_*`](#isolated-sandboxes) | API and workers | Only for Isolated sandboxes | The Isolated sandbox target is off. |
+| [`KUBERNETES_SANDBOX_*`](#isolated-sandboxes) | API | Only for Isolated sandboxes | The Isolated sandbox target is off. |
 | [`EVERRUNS_DP_TOKEN`, `EVERRUNS_DP_KEY`, `EVERRUNS_DEFAULT_DATA_PLANE_URL`](#data-plane-v2) | API (the token and key also on shards, as `AGENTD_DP_*`) | Yes: organizations run on data plane v2 (Compose, Helm and local dev set them) | No organization is placed on a data plane, and the API logs an error at start. |
 | [`EMAIL_PROVIDER`](#system-email-delivery), [`RESEND_*`](#system-email-delivery) | API | When sending email | Email delivery is disabled. |
 | [`RATE_LIMIT_API_REQUESTS_PER_MINUTE`](#other-server-variables), [`TRUSTED_PROXY_HOPS`](#other-server-variables), [`EXPECTED_INSTANCES`](#other-server-variables), [`EVENT_RETENTION_DAYS`](#other-server-variables), [`SSE_*`](#sse-streaming-configuration), [`SERVER_SHUTDOWN_*`](#server-shutdown) | API | No | 1200 requests per minute, one trusted proxy, one instance, no event archiving, default SSE limits, a 5 s linger and 20 s drain on shutdown. |
 | [`EVENT_GROUP_COMMIT`](#throughput-tuning), [`SESSION_ACTOR_STICKY_GRACE_MS`](#throughput-tuning) | API | No | Event writes share commits over 4 lanes, a session waits 300 ms for the worker that ran its last turn. |
 | [`MONITORING_DETAIL`](#monitoring-detail), [`MONITORING_DETAIL_URL`](#monitoring-detail) | API | No | Monitoring keeps its one-minute history in PostgreSQL, without 10-second shard detail. |
-| [`OTEL_*`](#opentelemetry-configuration), [`EVERRUNS_TRACE_CONVENTIONS`](#everruns_trace_conventions), [`BRAINTRUST_*`](#braintrust-integration) | API and workers | No | Tracing and Braintrust export are off. |
+| [`OTEL_*`](#opentelemetry-configuration), [`EVERRUNS_TRACE_CONVENTIONS`](#everruns_trace_conventions), [`BRAINTRUST_*`](#braintrust-integration) | API | No | Tracing and Braintrust export are off. |
 
 
 ## DEV_MODE
@@ -63,16 +62,10 @@ DEV_MODE=1 ./target/debug/everruns-server
 - Run dev mode as a non-root user. Root callers receive a startup error; use a
   non-root account or external PostgreSQL with `DEV_MODE=false`.
 - All data is lost when the server stops
-- gRPC server and worker communication are disabled
 - Stale task reclamation is disabled
-- Useful for quick local development and testing
+- Dev mode runs no data plane, so agent turns do not run. For a complete
+  instance in one process, use `everruns-server all-in-one` instead
 - Not suitable for production or multi-instance deployments
-
-**Limitations in dev mode:**
-- No persistence (data is lost on restart)
-- No worker support (all execution happens in-process)
-- No distributed tracing of worker activities
-- Single-instance only
 
 ## DEPLOYMENT_GRADE
 
@@ -129,7 +122,7 @@ and the former feature grade `preview` are no longer supported; invalid values d
 the feature. When migrating a deployment that offered org opt-in with `true`, use
 `adoption` to preserve that behavior; use `off` for former `false` values. `prod`
 intentionally enables the feature by default for every organisation. Configure the same
-grades on the API, workers, and UI where they perform registration or ingress gating.
+grades on the API and UI where they perform registration or ingress gating.
 
 ## API_PREFIX
 
@@ -274,8 +267,7 @@ On SIGTERM it keeps serving for `SERVER_SHUTDOWN_DELAY_SECS` while load
 balancers stop routing to it, then stops accepting, ends event streams with a
 `disconnecting` event (reason `shutdown`) so clients reconnect to another
 replica, and lets in-flight requests finish for up to
-`SERVER_SHUTDOWN_GRACE_SECS`. The worker connection closes last, after at most
-5 more seconds.
+`SERVER_SHUTDOWN_GRACE_SECS`.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
@@ -286,9 +278,6 @@ replica, and lets in-flight requests finish for up to
 - Keep delay + grace + 5 seconds under the orchestrator's kill timeout
   (Kubernetes `terminationGracePeriodSeconds`, default 30; Compose
   `stop_grace_period`)
-- Workers drain separately: `WORKER_SHUTDOWN_GRACE_SECS` bounds how long a
-  stopping worker waits, and running turns are handed to another worker at
-  their next step
 
 ## VALKEY_URL
 
@@ -317,13 +306,13 @@ VALKEY_URL=rediss://user:password@valkey.example.com:6380
 - With N instances behind a load balancer, per-instance rate limiting allows N× the intended budget per IP, set `VALKEY_URL` for coordinated limits
 - Accepts `redis://`, `rediss://` (TLS), `valkey://`, `valkeys://` (TLS) schemes
 - Fail-open: if Valkey is unreachable, requests are allowed (availability over strictness)
-- Only used by control-plane (server); workers don't need this variable
+- Only used by the control plane (server)
 - Uses sliding-window counters via Lua scripts for atomic rate limit checks
 
 ## DATABASE_URL
 
-PostgreSQL connection URL for the control plane. Workers do not connect to the
-database; they reach it through the API over gRPC.
+PostgreSQL connection URL for the control plane. The data plane does not
+connect to it.
 
 | Property | Value |
 |----------|-------|
@@ -368,7 +357,7 @@ DATABASE_UNPOOLED_URL=postgres://app:secret@ep-foo.us-east-1.aws.neon.tech/everr
 Optional backend that offloads workspace-file and image *content bytes* to an
 S3-compatible object store while keeping all metadata in PostgreSQL. Everruns
 remains the proxy for every read/write, no S3 presigned URLs are handed to
-clients or workers.
+clients.
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
@@ -414,7 +403,7 @@ and credentials differ.
 
 Connection URL for Core NATS, used for push-based event delivery and task notifications.
 
-Set it on the control plane only. Workers never connect to NATS: the server tells them whether streamed output can skip PostgreSQL.
+Set it on the control plane only.
 
 | Property | Value |
 |----------|-------|
@@ -438,11 +427,11 @@ NATS_URL=nats://control:s3cret@nats:4222
 - When not set, all events persist to PG, task notifications use PG NOTIFY, and live session events are pushed inside the one process. That covers a single control-plane instance only: with `EXPECTED_INSTANCES` above 1 and no `NATS_URL`, each instance polls PostgreSQL for live events instead and reports `degraded` in `/health`.
 - When set, enables two features:
   - **Ephemeral event delivery**: delta events (`output.message.delta`, `reason.thinking.delta`, `tool.output.delta`, and voice transcript deltas) skip PostgreSQL and flow only through Core NATS. `llm.generation` remains durable in PostgreSQL. SSE streams subscribe to NATS instead of polling PG.
-  - **Task notifications**: `task.available.{activity_type}` subjects replace PG NOTIFY for push-based worker notification. Lower latency (~1ms vs ~30ms), supports multi-instance deployments.
+  - **Task notifications**: `task.available.{activity_type}` subjects replace PG NOTIFY for push-based task notification across control plane instances. Lower latency (~1ms vs ~30ms), supports multi-instance deployments.
 - JetStream is not required. Live events use Core NATS without a replay buffer; durable event replay comes from PostgreSQL.
 - Credentials embedded in the URL (`nats://user:password@host`) are sent as user/password auth. Reserved characters in the password (`/`, `@`, `:`, `%`) are accepted as-is, so a generated secret can be pasted unmodified; percent-encoded passwords are decoded and also work
 - If the NATS connection fails at startup, the server logs the connection error, uses PG NOTIFY for task notifications, and polls PostgreSQL for live session events so other instances' events still reach its clients. `/health` reports `status: degraded` with `event_delivery: polling`, and the system doctor warns. The server retries the configured NATS connection in the background; after recovery it switches event delivery back to NATS and closes existing SSE streams so clients reconnect with their durable cursor.
-- Only used by control-plane (server); workers communicate via gRPC and don't need NATS access
+- Only used by the control plane (server)
 - Default port: 4222 (or `<PORT_PREFIX>22` with `PORT_PREFIX`, for example `27122` for prefix `271`)
 - `just start-all` automatically starts NATS and exports `NATS_URL` if `nats-server` is installed
 
@@ -458,7 +447,7 @@ LLM provider API keys (OpenAI, Anthropic, Gemini) are primarily stored encrypted
 
 **Required for encryption:**
 
-The `SECRETS_ENCRYPTION_KEY` environment variable must be set for the control-plane API to encrypt/decrypt API keys. Workers receive decrypted API keys via gRPC and do not need this variable.
+The `SECRETS_ENCRYPTION_KEY` environment variable must be set for the control-plane API to encrypt/decrypt API keys.
 
 ```bash
 # Generate a new key
@@ -490,8 +479,7 @@ DEFAULT_META_API_KEY=...
 ```
 
 **Notes:**
-- These variables are only used by the control-plane, not workers
-- Workers receive API keys via gRPC from the control-plane
+- These variables are only used by the control plane
 - Database-stored keys always take priority over environment variables
 - These are intended for development convenience, not production use
 - The `just start-all` command automatically sets these from `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, and `GEMINI_API_KEY` if present
@@ -526,7 +514,7 @@ so override `UTILITY_LLM_MODEL` with an id that backend accepts
 (`anthropic/claude-sonnet-5.5`, not `claude-sonnet-5.5`).
 
 ```bash
-# Control-plane and workers both read these.
+# The control plane and the data plane executors both read these.
 UTILITY_OPENAI_API_KEY=sk-...
 # ...or route the utility LLM through OpenRouter instead:
 UTILITY_OPENROUTER_API_KEY=sk-or-...
@@ -584,7 +572,7 @@ RESEND_API_KEY=re_...
 
 `EVERRUNS_MCP_MAX_RESPONSE_BYTES` caps each successful MCP HTTP response at
 16 MiB (16777216 bytes) by default. Set a positive byte count on the API,
-workers, and embedded host process when tools or resources legitimately return
+the data plane, and embedded host process when tools or resources legitimately return
 larger payloads. Invalid or zero values fail ordinary MCP requests with a
 configuration error.
 
@@ -602,7 +590,7 @@ separate catalog budgets.
 
 ## Outbound egress
 
-These apply to tenant traffic: requests an agent, capability, MCP server or integration chooses. Platform traffic (LLM providers, system email) is not affected. Set the same values on the control plane and workers. See [Outbound traffic](/advanced/physical-architecture/#outbound-traffic).
+These apply to tenant traffic: requests an agent, capability, MCP server or integration chooses. Platform traffic (LLM providers, system email) is not affected. Set the same values on the control plane and the data plane executors. See [Outbound traffic](/advanced/physical-architecture/#outbound-traffic).
 
 | Variable | Default | Description |
 |----------|---------|-------------|
@@ -617,8 +605,7 @@ These apply to tenant traffic: requests an agent, capability, MCP server or inte
 
 ## Isolated sandboxes
 
-Settings of the [Isolated sandbox](/features/isolated-sandboxes/) target, set on the API and the
-workers alike. The Helm chart sets them from `sandboxes.kubernetes`.
+Settings of the [Isolated sandbox](/features/isolated-sandboxes/) target, set on the API. The Helm chart sets them from `sandboxes.kubernetes`.
 
 | Variable | Default | Effect |
 |---|---|---|
@@ -646,10 +633,10 @@ Read by the `everruns-egress-proxy` binary. Every cap is off unless set.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `EVERRUNS_EGRESS_PROXY_SECRET` | required | Same value as on the control plane and workers, at least 32 bytes. The proxy refuses to start without it. |
+| `EVERRUNS_EGRESS_PROXY_SECRET` | required | Same value as on the control plane and the data plane executors, at least 32 bytes. The proxy refuses to start without it. |
 | `EGRESS_PROXY_ADDR` | `0.0.0.0:4750` | Proxy listener. Keep it on the private network. |
 | `EGRESS_PROXY_HEALTH_ADDR` | `0.0.0.0:4751` | Health listener, `GET /healthz`. |
-| `EGRESS_PROXY_SOCKS_ADDR` | unset | SOCKS5 listener for sandbox providers, for example `0.0.0.0:1080`. Off unless set. It accepts only sandbox credentials and CONNECT. Expose it to E2B through a TLS terminator, and pass the public address to the control plane and workers as `EVERRUNS_EGRESS_PROXY_SOCKS_ADDRESS`. |
+| `EGRESS_PROXY_SOCKS_ADDR` | unset | SOCKS5 listener for sandbox providers, for example `0.0.0.0:1080`. Off unless set. It accepts only sandbox credentials and CONNECT. Expose it to E2B through a TLS terminator, and pass the public address to the control plane and the data plane executors as `EVERRUNS_EGRESS_PROXY_SOCKS_ADDRESS`. |
 | `EGRESS_PROXY_ORG_RPM` | no cap | Requests per minute per org. |
 | `EGRESS_PROXY_ORG_HOST_RPM` | no cap | Requests per minute per org to one host. |
 | `EGRESS_PROXY_ORG_CONCURRENCY` | no cap | Open connections per org. |
@@ -794,212 +781,14 @@ deployment that needs another trade.
 - Connection cycling prevents stale connections through proxies and load balancers
 - When running behind HTTP/1.1 proxies, increase `SSE_REALTIME_CYCLE_SECS` to reduce reconnection frequency
 
-## Worker gRPC Configuration
+## Custom worker gRPC TLS
 
-### SERVER_GRPC_ADDRESS
-
-Address of the server gRPC endpoint for worker communication.
-
-| Property | Value |
-|----------|-------|
-| **Required** | No (worker only) |
-| **Default** | `127.0.0.1:9001` |
-
-**Example:**
-
-```bash
-SERVER_GRPC_ADDRESS=127.0.0.1:9001
-```
-
-**Notes:**
-- Workers communicate with the server via gRPC for all database operations
-- `WORKER_GRPC_ADDRESS` is supported as a legacy alias
-- The server exposes both HTTP (default `9000`) and gRPC (default `9001`) interfaces
-- Workers are stateless and do not connect directly to the database
-
-### WORKER_GRPC_AUTH_TOKEN
-
-Bearer token for authenticating worker gRPC connections to the control-plane.
-
-| Property | Value |
-|----------|-------|
-| **Required** | Yes (production); No (dev mode) |
-| **Default** | Unset (auth disabled) |
-
-**Example:**
-
-```bash
-WORKER_GRPC_AUTH_TOKEN=your-secret-token
-```
-
-**Notes:**
-- Must be set on both the server and all workers (same value)
-- When unset, gRPC auth is disabled (acceptable for local development only)
-- Server panics on startup if unset when not in dev mode
-
-### SERVER_GRPC_BIND_ADDR
-
-Bind address for the server-side gRPC listener.
-
-| Property | Value |
-|----------|-------|
-| **Required** | No (server only) |
-| **Default** | `0.0.0.0:9001` |
-
-**Example:**
-
-```bash
-SERVER_GRPC_BIND_ADDR=0.0.0.0:9001
-```
-
-**Notes:**
-- `WORKER_GRPC_ADDR` is supported as a legacy alias
-
-### WORKER_GRPC_CONNECT_TIMEOUT
-
-Timeout in seconds for worker initial connection to control-plane gRPC.
-
-| Property | Value |
-|----------|-------|
-| **Required** | No (worker only) |
-| **Default** | `30` |
-
-**Example:**
-
-```bash
-WORKER_GRPC_CONNECT_TIMEOUT=60
-```
-
-### WORKER_GRPC_REQUEST_TIMEOUT_SECS
-
-Deadline in seconds for each worker call to the control-plane gRPC service. A
-call that gets no answer by then fails as a retryable error, and the turn
-resumes from the session log instead of hanging.
-
-| Property | Value |
-|----------|-------|
-| **Required** | No (worker only) |
-| **Default** | `120` |
-
-**Example:**
-
-```bash
-WORKER_GRPC_REQUEST_TIMEOUT_SECS=120
-```
-
-### WORKER_ACTOR_STALL_TIMEOUT_SECS
-
-How long, in seconds, a worker may hold a session while making no progress
-before its turn starts or after it ends. Past it the worker lets the session
-go, and another worker runs the turn; a session that keeps stalling is stopped
-with a processing error.
-
-| Property | Value |
-|----------|-------|
-| **Required** | No (worker only) |
-| **Default** | `300` |
-
-**Example:**
-
-```bash
-WORKER_ACTOR_STALL_TIMEOUT_SECS=300
-```
-
-### WORKER_TOOL_DETACH_AFTER_SECS
-
-How long, in seconds, a server-side tool call may run inside its turn. A call
-still running after that keeps running on the worker, and its turn gives back
-its memory and session lease until the call finishes. `0` keeps every call
-inside its turn.
-
-| Property | Value |
-|----------|-------|
-| **Required** | No (worker only) |
-| **Default** | `300` |
-
-**Example:**
-
-```bash
-WORKER_TOOL_DETACH_AFTER_SECS=300
-```
-
-### WORKER_MAX_RUNNING_TURNS
-
-Most session turns one worker runs at once. Turns spend most of their time
-waiting on the model and on tools, so they do not use the worker's task slots
-(`MAX_CONCURRENT_TASKS`). Unset or `0` derives it from the memory limit: 85% of
-it over about 2 MiB per turn, between 100 and 10000, or 2000 when the limit is
-unknown. A 6 GiB worker runs up to about 2600 turns.
-
-Before that ceiling, a worker running at least 32 turns stops taking new ones
-while its resident memory is over 85% of its limit, or while its async runtime
-lags (see `WORKER_MAX_RUNTIME_LAG_MS`). Running turns are never stopped.
-
-| Property | Value |
-|----------|-------|
-| **Required** | No (worker only) |
-| **Default** | From the memory limit |
-
-**Example:**
-
-```bash
-WORKER_MAX_RUNNING_TURNS=2000
-```
-
-### WORKER_MEMORY_LIMIT_MIB
-
-The memory, in MiB, that `WORKER_MAX_RUNNING_TURNS` and the memory brake are
-measured against. Unset, the worker reads its cgroup limit (Kubernetes and
-Docker memory limits); without one there is no memory brake.
-
-| Property | Value |
-|----------|-------|
-| **Required** | No (worker only) |
-| **Default** | The cgroup memory limit |
-
-**Example:**
-
-```bash
-WORKER_MEMORY_LIMIT_MIB=6144
-```
-
-### WORKER_MAX_RUNTIME_LAG_MS
-
-How late, in milliseconds, the worker's async runtime may run a timer (a moving
-average) before the worker stops taking new turns. CPU-heavy turns, such as
-in-process interpreters and large prompts, show up here first. `0` turns the
-brake off.
-
-| Property | Value |
-|----------|-------|
-| **Required** | No (worker only) |
-| **Default** | `25` |
-
-**Example:**
-
-```bash
-WORKER_MAX_RUNTIME_LAG_MS=25
-```
-
-### MAX_DETACHED_TOOL_CALLS
-
-Most tool calls one worker keeps running after their turns parked. Past it a
-long call stays inside its turn.
-
-| Property | Value |
-|----------|-------|
-| **Required** | No (worker only) |
-| **Default** | `1000` |
-
-**Example:**
-
-```bash
-MAX_DETACHED_TOOL_CALLS=1000
-```
+TLS for the [custom worker listener](#custom_worker_grpc_bind_addr). It is
+required when that listener binds outside loopback.
 
 ### WORKER_GRPC_TLS_CERT
 
-Path to PEM-encoded certificate file. On the server, this is the gRPC server certificate. On the worker, this is the client certificate presented during mTLS handshake.
+Path to the PEM-encoded certificate the custom worker gRPC listener presents.
 
 | Property | Value |
 |----------|-------|
@@ -1014,8 +803,7 @@ WORKER_GRPC_TLS_CERT=/etc/everruns/grpc-cert.pem
 
 **Notes:**
 - Must be set together with `WORKER_GRPC_TLS_KEY`
-- Server: enables TLS on the gRPC listener when both cert and key are set
-- Worker: presents client certificate to the server when both cert and key are set (requires `WORKER_GRPC_TLS_CA_CERT`)
+- Enables TLS on the custom worker gRPC listener when both cert and key are set
 
 ### WORKER_GRPC_TLS_KEY
 
@@ -1034,7 +822,7 @@ WORKER_GRPC_TLS_KEY=/etc/everruns/grpc-key.pem
 
 ### WORKER_GRPC_TLS_CA_CERT
 
-Path to PEM-encoded CA certificate bundle for verifying the remote peer.
+Path to a PEM-encoded CA bundle for verifying custom workers' client certificates.
 
 | Property | Value |
 |----------|-------|
@@ -1048,29 +836,7 @@ WORKER_GRPC_TLS_CA_CERT=/etc/everruns/grpc-ca.pem
 ```
 
 **Notes:**
-- Server: when set, requires workers to present valid client certificates signed by this CA (mutual TLS)
-- Worker: when nonempty, both the durable/task client and the turn client (including raw blob fetches) verify the server's certificate against this CA and use `https://`. TLS keeps the original hostname instead of the plaintext replica balancer. Verification failures do not fall back to plaintext.
-- For full mTLS, set on both server and worker alongside their respective cert/key pairs
-- The turn client's connection and TLS handshake are bounded by `WORKER_GRPC_REQUEST_TIMEOUT_SECS`. Unreadable TLS files fail startup; invalid certificates or mismatched identities refuse the connection.
-- On upgrade, check that the configured CA, expected server name and optional client identity work for turn RPCs as well as task RPCs: older workers applied these settings only to the durable/task client. Unset or empty worker CA configuration retains plaintext transport.
-
-### WORKER_GRPC_TLS_DOMAIN
-
-Override the expected server domain name for TLS certificate verification (worker only).
-
-| Property | Value |
-|----------|-------|
-| **Required** | No |
-| **Default** | Derived from `SERVER_GRPC_ADDRESS` hostname |
-
-**Example:**
-
-```bash
-WORKER_GRPC_TLS_DOMAIN=control-plane.internal
-```
-
-**Notes:**
-- Useful when the server certificate CN/SAN differs from the connection hostname (e.g., connecting via IP but cert has a DNS name)
+- When set, the listener requires client certificates signed by this CA (mutual TLS)
 
 ## OpenTelemetry Configuration
 
@@ -1109,7 +875,7 @@ Service name for traces.
 | Property | Value |
 |----------|-------|
 | **Required** | No |
-| **Default** | `everruns-server` (API), `everruns-worker` (Worker) |
+| **Default** | `everruns-server` |
 
 **Example:**
 
@@ -1215,7 +981,7 @@ MONITORING_DETAIL_URL=http://victoriametrics:8428
 To visualize traces locally, point `OTEL_EXPORTER_OTLP_ENDPOINT` at any OTLP-compatible collector:
 
 ```bash
-# Set OTLP endpoint for API and Worker
+# Set OTLP endpoint for the API
 export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
 
 # Start services
@@ -1307,12 +1073,11 @@ for the deployment, protocol, limits and smoke test.
 
 **Component:** Control plane. **Default:** unset (listener disabled).
 
-Enables the restricted customer-worker gRPC listener, separate from the trusted
-fleet service. Loopback development example: `127.0.0.1:28704`. Non-loopback
+Enables the restricted customer-worker gRPC listener. Loopback development example: `127.0.0.1:28704`. Non-loopback
 binds require server TLS; see [Custom agent workers](/how-to/custom-agent-workers/)
 for provisioning, process-specific TLS settings, ingress and revocation.
 
-Customer binaries receive their own deployment token, never the internal fleet
-token. The reference data-agent worker uses `CUSTOM_WORKER_URL`,
+Customer binaries receive their own deployment token, never a control plane
+credential. The reference data-agent worker uses `CUSTOM_WORKER_URL`,
 `CUSTOM_WORKER_TOKEN`, `DATA_AGENT_DATABASE` and `OPENAI_API_KEY`; HTTPS additionally
 uses `CUSTOM_WORKER_CA_CERT`. These are application settings, not CP secrets.

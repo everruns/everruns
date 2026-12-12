@@ -356,7 +356,6 @@ impl ServerAppBuilder {
             database_url,
             database_unpooled_url,
             task_broadcaster,
-            actor_wakeups,
         } = crate::setup::storage_init::init_storage(&self.config, migrations).await?;
 
         // Background loops draw from a pool of their own (EVE-1081). Prod had
@@ -1358,13 +1357,6 @@ impl ServerAppBuilder {
             budget_service.clone(),
         );
         if !self.config.dev_mode {
-            background::spawn_grpc_server(
-                &mut supervisor,
-                &self.config.grpc_addr,
-                worker_link,
-                task_broadcaster.clone(),
-            )?;
-
             // -- Stale task reclamation (everruns_durable::maintenance) --
             crate::background::durable_reaper::spawn_stale_task_reaper(
                 &mut supervisor,
@@ -1385,25 +1377,6 @@ impl ServerAppBuilder {
                 driver_registry.clone(),
                 encryption.clone(),
             );
-        } else if let Some(shared_store) = shared_durable_store {
-            background::spawn_dev_task_worker(
-                &mut supervisor,
-                shared_store,
-                worker_link,
-                background::DevWorkerExtras {
-                    budget_service: budget_service.clone(),
-                    durable_store: durable_store.clone(),
-                    connection_resolver: optional_connection_resolver(
-                        &db,
-                        &encryption,
-                        &auth_config,
-                        host_composition.egress_service(),
-                    ),
-                    actor_wakeups,
-                },
-            );
-        } else {
-            tracing::info!("DEV MODE: gRPC server disabled, no task worker available");
         }
 
         // Channel deliveries a restart cut off resume here. Slack's host
@@ -1435,7 +1408,7 @@ impl ServerAppBuilder {
         // -- Durable task scheduler (both prod and dev) --
         let cluster_jobs_store = background_scheduler_store.clone();
         if let Some(store) = background_scheduler_store {
-            crate::background::system_schedules::ensure_worker_schedules(&store).await;
+            crate::background::system_schedules::ensure_system_schedules(&store).await;
             let scheduler = everruns_durable::DurableScheduler::with_defaults(
                 store,
                 format!("scheduler-{}", uuid::Uuid::now_v7()),

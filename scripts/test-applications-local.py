@@ -25,16 +25,13 @@ parser.add_argument("--fixture-bin", type=Path, default=ROOT / "target/debug/cha
 parser.add_argument("--attach-chats", action="store_true", help="Exercise attaching existing Work Chats instead of atomic Chat creation")
 args = parser.parse_args()
 args.users = 1
-args.worker_slots = 2
-args.max_running_turns = 2
-args.worker_bin = ROOT / "target/debug/everruns-worker"
 lab = Lab(args)
 try:
     lab.start_infra()
     lab.start_identity()
     lab.env.update(CHAT_DOMAIN="capacity.localhost", CHAT_OIDC_ISSUER=lab.issuer,
                    CHAT_OIDC_CLIENT_ID="capacity-bench")
-    lab.start_platform(start_worker=False)
+    lab.start_platform()
     # Chromium uses the production origin, including standard HTTPS port.
     lab.proxy = 443
     lab.edge = "https://127.0.0.1"

@@ -96,7 +96,7 @@ tree, or a suspicion that a binary jumped. Compare against the previous release'
 before calling growth acceptable.
 
 ```bash
-cargo build --release -p everruns-cli   # or -p everruns-server -p everruns-worker
+cargo build --release -p everruns-cli   # or -p everruns-server -p everruns-agentd
 ls -l target/release/everruns
 ```
 

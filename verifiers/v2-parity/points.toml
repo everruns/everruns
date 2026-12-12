@@ -17,10 +17,9 @@ direction = "at_most"
 target = "goal.wiring.unaccepted_diffs_max"
 unit = "differences"
 cheapest = "L1"
-built_from = "verifiers/v2-parity/wiring/{v1,agentd}.json (worker wiring_manifest_tests, agentd-testkit tests/wiring.rs) and accepted.toml"
+built_from = "verifiers/v2-parity/wiring/{v1,agentd}.json (v1.json frozen at v1 retirement; agentd-testkit tests/wiring.rs) and accepted.toml"
 watches = [
-  "crates/worker/src/runtime_host.rs",
-  "crates/worker/src/engine_host",
+  "crates/server/src/worker_runtime/runtime_host/mod.rs",
   "crates/core/src/host/turn_tool_context.rs",
   "crates/core/src/engine/execution",
   "crates/agentd/src/host.rs",
@@ -67,7 +66,7 @@ target = "goal.differential.share_min"
 unit = "share of scenarios"
 cheapest = "L2"
 built_from = "the differential scenario corpus on a local stack with both planes"
-watches = ["crates/server/src/domains/data_plane", "crates/agentd/src", "crates/worker/src"]
+watches = ["crates/server/src/domains/data_plane", "crates/agentd/src", "crates/server/src/worker_runtime"]
 
 [[point]]
 id = "D2"

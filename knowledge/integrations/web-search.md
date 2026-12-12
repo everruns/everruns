@@ -241,6 +241,13 @@ own accounts and before free search: an organization that connected a key
 wants that key used. See
 [`hosted.rs`](../../crates/integrations/src/web_search/hosted.rs).
 
+The search runs where the turn runs. On data plane v2 that is the executor, so
+a distribution's agentd binary brings it the way it brings model drivers
+(`StandardHost::hosted_web_search` in
+[`agentd/src/host.rs`](../../crates/agentd/src/host.rs)); the control plane
+only lists it on the Web search page and in plan previews, with its gate
+closed. The open-source build registers none.
+
 ### Why native comes first in Automatic
 
 Native search is usually the best result for the model that asked: the provider

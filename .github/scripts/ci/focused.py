@@ -120,11 +120,12 @@ def risk_filters(paths):
                          'crates/server/src/domains/mcp_servers/',
                          'crates/server/src/worker_link/'))
            or p in ('crates/server/src/oauth_client.rs',
-                    'crates/server/tests/domain/mcp_acts_as_grpc_test.rs',
+                    'crates/server/tests/domain/service_mcp_oauth_lifecycle_test.rs',
+                    'crates/server/tests/domain/mcp_endpoint_test/capability_mcp_acts_as.rs',
                     '.github/scripts/ci/focused.py') for p in paths):
         # Refresh and credential changes must preserve native OAuth's identity
-        # and connection-required behavior over the actual worker transport.
-        filters.add('mcp_acts_as_grpc_test::')
+        # and connection-required behavior for the person a turn acts as.
+        filters.update(['service_mcp_oauth_lifecycle_test::', 'mcp_endpoint_test::capability_mcp_acts_as::'])
     if any(p.startswith(('crates/server/src/api/', 'crates/server/src/openapi/')) for p in paths):
         # Reuse the domain invocation: API shape and prose are public contracts.
         filters.update(['openapi_coverage_test::', 'openapi_descriptions_test::', 'pat_scope_coverage_test::'])
@@ -191,7 +192,7 @@ def select(metadata, paths, root):
         # are offline, and cargo test never runs main().
         if not any('lib' in t['kind'] or 'proc-macro' in t['kind'] or 'bin' in t['kind'] for t in targets):
             continue
-        group = 'server' if name == 'everruns-server' else 'facade' if name in ('everruns', 'everruns-cli', 'everruns-docs-snippets') else 'runtime' if name in ('everruns-core', 'everruns-capabilities', 'everruns-worker', 'everruns-integrations', 'everruns-integrations-experimental', 'everruns-coding', 'everruns-test-support') else 'foundation'
+        group = 'server' if name == 'everruns-server' else 'facade' if name in ('everruns', 'everruns-cli', 'everruns-docs-snippets') else 'runtime' if name in ('everruns-core', 'everruns-capabilities', 'everruns-integrations', 'everruns-integrations-experimental', 'everruns-coding', 'everruns-test-support') else 'foundation'
         groups.setdefault(group, []).append(name)
     return {'include': [{'group': group, 'packages': sorted(names),
                          'risk_filters': risk_filters(paths) if group == 'server' else [],

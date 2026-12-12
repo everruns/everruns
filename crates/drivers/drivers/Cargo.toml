@@ -42,12 +42,14 @@ bedrock = [
     "dep:tokio-stream",
     "dep:tracing",
     "dep:base64",
-    "dep:aws-sdk-bedrockruntime",
+    "dep:aws-sigv4",
+    "dep:aws-credential-types",
+    "dep:aws-smithy-eventstream",
     "dep:aws-smithy-types",
 ]
 # Resolve Bedrock credentials from the AWS default chain (env, profile, SSO,
 # credential process). Off by default because aws-config is heavy.
-bedrock-default-credentials = ["bedrock", "dep:aws-config", "dep:aws-credential-types"]
+bedrock-default-credentials = ["bedrock", "dep:aws-config"]
 chatgpt = ["dep:tokio", "dep:tracing", "dep:futures", "dep:anyhow", "dep:rand", "dep:sha2", "dep:base64", "dep:jsonwebtoken"]
 codex = ["chatgpt"]
 cloudflare = []
@@ -88,10 +90,10 @@ eventsource-stream = { workspace = true, optional = true }
 tracing = { workspace = true, optional = true }
 base64 = { workspace = true, optional = true }
 # OpenAI Realtime voice control connection (`openai::realtime`).
-aws-sdk-bedrockruntime = { version = "1", optional = true, default-features = false, features = [
-    "default-https-client",
-    "rt-tokio",
-] }
+# Bedrock speaks the Converse JSON wire format directly: SigV4 signing and the
+# AWS event-stream framing are the only AWS pieces (see bedrock/transport.rs).
+aws-sigv4 = { version = "1", optional = true, default-features = false, features = ["sign-http", "http1"] }
+aws-smithy-eventstream = { version = "0.61", optional = true }
 aws-smithy-types = { version = "1", optional = true }
 aws-config = { version = "1", optional = true, default-features = false, features = [
     "default-https-client",
@@ -124,9 +126,6 @@ futures.workspace = true
 wiremock.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-# Encodes AWS event-stream frames so Bedrock ConverseStream wire tests can
-# replay a real stream (already in the tree through the AWS SDK).
-aws-smithy-eventstream = "0.61"
 
 [[test]]
 name = "anthropic_chat_wire"

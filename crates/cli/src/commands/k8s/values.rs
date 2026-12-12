@@ -84,12 +84,6 @@ impl Known<'_> {
         self.str(&["dataPlane", "version"])
             .is_some_and(|v| v.trim().eq_ignore_ascii_case("v1"))
     }
-
-    pub fn autoscaling(&self) -> bool {
-        self.get(&["worker", "autoscaling", "enabled"])
-            .and_then(Value::as_bool)
-            == Some(true)
-    }
 }
 
 /// `current` with `answers` applied. `current` is what `helm get values`

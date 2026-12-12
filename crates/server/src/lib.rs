@@ -77,8 +77,13 @@ pub use live_updates::event_delivery::EventDelivery;
 pub use live_updates::notification_notifications::NotificationNotificationBroadcaster;
 pub use live_updates::task_notifications::{TaskBroadcaster, TaskNotificationBroadcaster};
 
-// Server<->worker link: internal gRPC service and in-process direct adapters
+// Server<->worker link: the custom worker listener and the in-process adapters
 pub mod worker_link;
+
+// What was the v1 worker crate: the `WorkerAdapters` contract, its runtime
+// host, the internal commands and the control plane activity bodies the
+// cluster job pool runs (folded in after data plane v1 retired, 2026-12-10).
+pub mod worker_runtime;
 
 // Event listeners with no single owning domain: run summaries, turn latency,
 // coordination thread turns

@@ -460,7 +460,7 @@ Rules:
    cannot hide one ([`tools.rs`](../../crates/contracts/src/tools.rs)). Hosts
    keep refusals typed across the worker link: the gRPC worker maps
    `PermissionDenied` to `Refused`
-   ([`status_error.rs`](../../crates/worker/src/grpc_adapters/status_error.rs)),
+   (`status_error.rs`),
    the in-process adapters map `Forbidden` the same way.
 2. **Say what to do next.** An error the agent can act on names the next
    step in its own terms ("list_threads lists your team", "connect GitHub

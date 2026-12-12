@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.4
 #
 # Runtime images assembled from pre-built binaries. This is the Dockerfile
-# behind every published everruns-server, -worker, -admin and agentd image.
+# behind every published everruns-server, -admin and agentd image.
 #
 # Expects the binaries in the build context under ./bin/<TARGETARCH>/, where
 # TARGETARCH is amd64 or arm64, so a single multi-platform build picks the
@@ -47,21 +47,6 @@ ENV RUST_LOG=info
 ENV HTTP_ADDR=0.0.0.0:9000
 
 CMD ["/app/everruns-server"]
-
-# ============================================================================
-# Worker runtime (distroless)
-# ============================================================================
-FROM gcr.io/distroless/cc-debian12:nonroot@sha256:9dac0a79194e45a7da0158a9c6da57b217585af0786db3845d1f0ec1a0dd182f AS worker
-
-ARG TARGETARCH
-
-WORKDIR /app
-
-COPY --chmod=0755 bin/${TARGETARCH}/everruns-worker /app/everruns-worker
-
-ENV RUST_LOG=info
-
-CMD ["/app/everruns-worker"]
 
 # Empty state directories for the shard image. Distroless has no shell to
 # mkdir with, so they are made here and copied in owned by nonroot (65532).

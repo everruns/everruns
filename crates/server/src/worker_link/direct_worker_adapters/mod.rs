@@ -48,6 +48,8 @@ use crate::max_iterations;
 use crate::services::{EventService, ProviderResolverService};
 use crate::storage::{AgentCapabilityRow, AgentRow, UpdateSession};
 use crate::storage::{EncryptionService, StorageBackend};
+use crate::worker_runtime::mcp_executor::McpServerInfo;
+use crate::worker_runtime::worker_adapters::{TurnContext, WorkerAdapters};
 use async_trait::async_trait;
 use everruns_capabilities::capabilities::{
     PluginsInvoker, PoppyInvoker, UserMcpCallInvoker as UserMcpInvoker,
@@ -68,8 +70,6 @@ use everruns_core::session_file::{
 };
 use everruns_core::session_services;
 use everruns_durable::WorkflowEventStore;
-use everruns_worker::mcp_executor::McpServerInfo;
-use everruns_worker::worker_adapters::{TurnContext, WorkerAdapters};
 pub(crate) use internal_commands::store_error;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -116,7 +116,7 @@ pub struct DirectWorkerAdapters {
     org_rate_limiter: Option<Arc<crate::auth::rate_limit::OrgRateLimiter>>,
     provider_services: Option<crate::domains::providers::ProviderServices>,
     pub(crate) quota: crate::domains::session_files::limits::QuotaLimits,
-    engine_routes: Arc<everruns_worker::engine_sessions::EngineRoutes>,
+    engine_routes: Arc<crate::worker_runtime::engine_sessions::EngineRoutes>,
 }
 
 impl DirectWorkerAdapters {
@@ -540,7 +540,7 @@ impl WorkerAdapters for DirectWorkerAdapters {
     async fn emit_events_fenced(
         &self,
         requests: Vec<EventRequest>,
-        fence: &everruns_worker::ActorFence,
+        fence: &crate::worker_runtime::ActorFence,
     ) -> Result<Option<Event>> {
         self.emit_fenced(requests, fence).await
     }
@@ -548,7 +548,7 @@ impl WorkerAdapters for DirectWorkerAdapters {
     async fn emit_events_fenced_all(
         &self,
         requests: Vec<EventRequest>,
-        fence: &everruns_worker::ActorFence,
+        fence: &crate::worker_runtime::ActorFence,
     ) -> Result<Vec<Event>> {
         self.emit_fenced_all(requests, fence).await
     }
@@ -738,7 +738,7 @@ impl WorkerAdapters for DirectWorkerAdapters {
         path: &str,
         content: &str,
     ) -> Result<bool> {
-        everruns_worker::internal_commands::dreaming::create_artifact(
+        crate::worker_runtime::internal_commands::dreaming::create_artifact(
             &self.internal_commands(org),
             SessionId::from_uuid(session),
             path,
@@ -752,7 +752,7 @@ impl WorkerAdapters for DirectWorkerAdapters {
         session_id: Uuid,
         mount: &str,
     ) -> Result<Option<everruns_core::dreaming::DreamMemoryScope>> {
-        everruns_worker::internal_commands::dreaming::memory_scope(
+        crate::worker_runtime::internal_commands::dreaming::memory_scope(
             &self.internal_commands(org_id),
             SessionId::from_uuid(session_id),
             mount,
@@ -1098,7 +1098,7 @@ impl WorkerAdapters for DirectWorkerAdapters {
     fn dreaming_store(&self) -> Option<Arc<dyn everruns_core::dreaming::DreamingStore>> {
         let adapters = self.clone();
         Some(Arc::new(
-            everruns_worker::internal_commands::dreaming::CommandDreamingStore {
+            crate::worker_runtime::internal_commands::dreaming::CommandDreamingStore {
                 transport: Arc::new(move |org| Arc::new(adapters.internal_commands(org))),
             },
         ))
@@ -1145,7 +1145,7 @@ impl WorkerAdapters for DirectWorkerAdapters {
         org_id: i64,
     ) -> Option<Arc<dyn everruns_contracts::knowledge::KnowledgeRuntime>> {
         Some(Arc::new(
-            everruns_worker::internal_commands::knowledge::CommandKnowledgeRuntime::new(
+            crate::worker_runtime::internal_commands::knowledge::CommandKnowledgeRuntime::new(
                 self.internal_commands(org_id),
             ),
         ))
@@ -1426,11 +1426,11 @@ impl WorkerAdapters for DirectWorkerAdapters {
             .map_err(|e| store_error(format!("Failed to prune terminal session tasks: {e}")))
     }
 
-    fn actor_lease_store(&self) -> Arc<dyn everruns_worker::ActorLeaseStore> {
+    fn actor_lease_store(&self) -> Arc<dyn crate::worker_runtime::ActorLeaseStore> {
         engine_sessions::lease_store(self)
     }
 
-    fn engine_link(&self) -> Option<everruns_worker::engine_sessions::EngineLink> {
+    fn engine_link(&self) -> Option<crate::worker_runtime::engine_sessions::EngineLink> {
         Some(engine_sessions::link(self))
     }
 }

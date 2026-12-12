@@ -173,7 +173,7 @@ The server's turn backend is
 [`ActorTurnBackend`](../../crates/server/src/turns/actor_backend.rs), in
 production and DEV_MODE alike. Starting a turn marks the session's actor
 runnable in the transaction that stored the input; a worker's
-[`actor_runtime`](../../crates/worker/src/actor_runtime/mod.rs) leases the
+`actor_runtime` leases the
 actor, folds the log's tail, and runs one whole turn with `drive_turn`
 (fresh through `turn_entry_plan`, or resumed through `resume_open_turn`),
 renewing the lease every third of its life and releasing it with the input
@@ -208,7 +208,7 @@ the core stream heartbeater, and the old crash and recovery-matrix suites
   cursor replace both.
 
 The worker keeps a small task loop of its own
-([`task_driver.rs`](../../crates/worker/src/task_driver.rs)) for the queued
+([`task_driver.rs`](../../crates/server/src/worker_runtime/task_driver.rs)) for the queued
 activities that are not turns (leased-resource cleanup, the session task
 reaper, scheduled channel and agent-trigger invocations).
 

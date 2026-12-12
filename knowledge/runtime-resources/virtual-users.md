@@ -79,8 +79,8 @@ Evidence and implementation entry points:
 - [Private memory](../../crates/server/src/domains/session_files/memory_mounts/mod.rs)
   resolves from the management owner today. Memory functionality is outside
   this proposal's feature scope.
-- [Platform command authorization](../../crates/server/src/worker_link/grpc_service/worker/commands.rs)
-  and [policy resolution](../../crates/server/src/worker_link/grpc_service/worker/policy.rs)
+- Platform command authorization
+  and policy resolution
   reconstruct the management caller from session ownership.
 - [Plugin agents](../integrations/plugins.md) contribute persona/instructions;
   they are behavior, not a credential-bearing identity.

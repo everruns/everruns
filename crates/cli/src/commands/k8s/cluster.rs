@@ -350,7 +350,7 @@ pub fn tool_checks() -> Vec<Check> {
 
 /// The cluster answers, is new enough, lets this user install into the
 /// namespace, and has what the chosen values need.
-pub fn cluster_checks(target: &Target, needs_volumes: bool, needs_keda: bool) -> Vec<Check> {
+pub fn cluster_checks(target: &Target, needs_volumes: bool) -> Vec<Check> {
     let mut checks = Vec::new();
     let version = target
         .kubectl()
@@ -444,26 +444,6 @@ pub fn cluster_checks(target: &Target, needs_volumes: bool, needs_keda: bool) ->
         });
     }
 
-    if needs_keda {
-        let has = target
-            .kubectl()
-            .args(["get", "crd", "scaledobjects.keda.sh"])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .is_ok_and(|s| s.success());
-        checks.push(Check {
-            name: "KEDA",
-            outcome: if has {
-                Outcome::Ok("installed".to_string())
-            } else {
-                Outcome::Fail(
-                    "worker autoscaling is on but KEDA is not installed: https://keda.sh/docs/deploy/"
-                        .to_string(),
-                )
-            },
-        });
-    }
     checks
 }
 

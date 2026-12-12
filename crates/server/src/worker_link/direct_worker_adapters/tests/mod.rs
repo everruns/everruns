@@ -30,7 +30,7 @@ pub(super) fn test_adapters() -> DirectWorkerAdapters {
         None,
     ));
     let cap_registry = CapabilityRegistry::new();
-    let driver_registry = everruns_worker::create_driver_registry();
+    let driver_registry = crate::worker_runtime::create_driver_registry();
     let sqldb_backend = Arc::new(crate::session_sqldb::InMemorySqlDbBackend::new());
     let sqldb_store: std::sync::Arc<dyn everruns_contracts::session_sqldb::SessionSqlDbStore> =
         Arc::new(crate::session_sqldb::InMemorySqlDbStore::new(sqldb_backend));
@@ -70,12 +70,9 @@ mod internal_commands;
 mod phase_read_tests;
 
 #[tokio::test]
-async fn single_message_lookup_bypasses_history_window_in_both_worker_transports() {
+async fn single_message_lookup_bypasses_history_window() {
     use crate::storage::{CreateEventRow, DbMessageRetriever};
     use everruns_core::{InputMessage, RuntimeMessage, events::InputMessageData};
-    use everruns_internal_protocol::proto::{
-        GetMessageRequest, worker_service_server::WorkerService,
-    };
 
     let adapters = test_adapters();
     let session = adapters.db.create_test_session().await;
@@ -97,13 +94,6 @@ async fn single_message_lookup_bypasses_history_window_in_both_worker_transports
         })
         .collect();
     adapters.db.create_events(rows).await.unwrap();
-    let grpc = crate::worker_link::grpc_service::WorkerServiceImpl::new(
-        adapters.event_service.as_ref().clone(),
-        adapters.db.clone(),
-        None,
-        None,
-        crate::oss_host_composition_for_grade(everruns_core::DeploymentGrade::Dev),
-    );
     for id in [session, other] {
         let direct = adapters
             .get_message(id.uuid(), input.id.uuid())
@@ -113,33 +103,6 @@ async fn single_message_lookup_bypasses_history_window_in_both_worker_transports
             direct.as_ref().map(|m| m.id),
             (id == session).then_some(input.id)
         );
-        let message = GetMessageRequest {
-            session_id: Some(everruns_internal_protocol::uuid_to_proto_uuid(id.uuid())),
-            message_id: Some(everruns_internal_protocol::uuid_to_proto_uuid(
-                input.id.uuid(),
-            )),
-        };
-        assert_eq!(
-            grpc.get_message(tonic::Request::new(message.clone()))
-                .await
-                .unwrap_err()
-                .code(),
-            tonic::Code::Unauthenticated
-        );
-        let mut request = tonic::Request::new(message);
-        request
-            .extensions_mut()
-            .insert(crate::worker_link::grpc_service::authority::WorkerAuthority::Development);
-        let response = grpc.get_message(request).await.unwrap().into_inner();
-        assert_eq!(response.message.is_some(), id == session);
-        if let Some(message) = response.message {
-            assert_eq!(
-                message.id,
-                Some(everruns_internal_protocol::uuid_to_proto_uuid(
-                    input.id.uuid()
-                ))
-            );
-        }
     }
 }
 
@@ -160,15 +123,11 @@ async fn build_mcp_tool_definitions_skips_non_mcp_capabilities() {
 }
 
 #[tokio::test]
-async fn scoped_mcp_lookup_uses_current_agent_config_in_direct_and_grpc_paths() {
-    // Agent versions are retired: both paths resolve the agent's current
-    // MCP attachments, and they must agree.
+async fn scoped_mcp_lookup_uses_current_agent_config() {
+    // Agent versions are retired: the lookup resolves the agent's current
+    // MCP attachments.
     use crate::storage::{CreateAgentRow, CreateMcpServerRow, CreateSessionRow};
     use everruns_contracts::typed_id::PrincipalId;
-    use everruns_internal_protocol::proto::{
-        GetMcpServerByPrefixRequest, Uuid as ProtoUuid,
-        worker_service_server::WorkerService as GrpcWorkerService,
-    };
 
     let adapters = test_adapters();
     let org_id = everruns_core::DEFAULT_ORG_ID;
@@ -278,49 +237,17 @@ async fn scoped_mcp_lookup_uses_current_agent_config_in_direct_and_grpc_paths() 
         .get_mcp_server_by_prefix(org_id, Some(session.id.uuid()), "docs")
         .await
         .expect("direct pinned MCP lookup");
-    let grpc_service = crate::worker_link::grpc_service::WorkerServiceImpl::new(
-        adapters.event_service.as_ref().clone(),
-        adapters.db.clone(),
-        None,
-        None,
-        crate::oss_host_composition_for_grade(everruns_core::DeploymentGrade::Dev),
-    );
-    let mut request = tonic::Request::new(GetMcpServerByPrefixRequest {
-        input_message_id: None,
-        org_id,
-        session_id: Some(ProtoUuid {
-            value: session.id.uuid().to_string(),
-        }),
-        server_prefix: "docs".to_string(),
-    });
-    request
-        .extensions_mut()
-        .insert(crate::worker_link::grpc_service::authority::WorkerAuthority::Development);
-    let grpc = grpc_service
-        .get_mcp_server_by_prefix(request)
-        .await
-        .expect("gRPC pinned MCP lookup")
-        .into_inner()
-        .server
-        .expect("gRPC MCP descriptor");
-
     assert_eq!(direct.url, "https://pinned.example.com/mcp");
     assert_eq!(direct.acts_as, everruns_core::McpServerActsAs::Service);
-    assert_eq!(grpc.url, direct.url);
-    assert_eq!(grpc.acts_as, direct.acts_as.to_string());
     // A `service` attachment is wired to the connection store keyed by its
-    // preset, so both paths report OAuth rather than a neutral descriptor
-    // (EVE-1029). The point of this test is that the two paths agree.
-    assert_eq!(grpc.auth_mode, "oauth");
-    assert_eq!(grpc.auth_mode, direct.auth_mode.to_string());
-    assert_eq!(grpc.oauth_provider_id, direct.oauth_provider_id);
+    // preset, so it reports OAuth rather than a neutral descriptor (EVE-1029).
+    assert_eq!(direct.auth_mode.to_string(), "oauth");
     assert!(
         direct.oauth_provider_id.is_some(),
         "a service attachment must name the store it resolves from"
     );
-    // Neither path hands the worker a credential of its own.
+    // The lookup hands out no credential of its own.
     assert!(direct.api_key.is_none());
-    assert!(grpc.api_key.is_none());
 }
 // =========================================================================
 // grep_files parity tests (EVE-58)
@@ -862,7 +789,7 @@ fn test_adapters_with_encryption() -> DirectWorkerAdapters {
         Some(encryption),
     ));
     let cap_registry = CapabilityRegistry::new();
-    let driver_registry = everruns_worker::create_driver_registry();
+    let driver_registry = crate::worker_runtime::create_driver_registry();
     let sqldb_backend = Arc::new(crate::session_sqldb::InMemorySqlDbBackend::new());
     let sqldb_store: std::sync::Arc<dyn everruns_contracts::session_sqldb::SessionSqlDbStore> =
         Arc::new(crate::session_sqldb::InMemorySqlDbStore::new(sqldb_backend));

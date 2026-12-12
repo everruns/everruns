@@ -20,28 +20,11 @@
 # baseline rows recorded with this job's moniker, so turn_backends_baseline.jsonl keeps the `local` rows
 # from a 4-core container next to the `github-ubuntu-latest` rows it gates on.
 #
-# The `server-turn-latency` job runs `crates/server/benches/turn_latency.rs`:
-# the real server and a gRPC worker in process, one chat turn at a time
-# (HTTP message, worker claims over gRPC, turn.completed), p50/p95 per turn.
-# The bench migrates the database itself. It gates on throughput against
-# turn_latency_baseline.jsonl the same way, and on DB statements per turn
-# (pg_stat_statements), which unlike wall time is steady on shared runners.
-#
-# Its throughput swings with the runner's CPU: `ubuntu-latest` lands on
-# several CPU generations, and the same commit ran 17.5 to 28.7 turns/s at
-# concurrency 1 across them (EVE-1262, an A/B of the session actor cutover on
-# same-day runners, which found the per-turn steps and their timings
-# unchanged). Summary lines carry `cpu`, and `--top` prints the slowest turns'
-# slow steps, so a gate failure can be told apart from a slow runner.
-#
-# The same job then runs `crates/server/benches/knowledge_catalog.rs`: catalog
-# pages on a million-file knowledge collection, failing over a fixed per-page
-# time budget.
-#
-# And `crates/server/benches/engine_sim.rs`: hundreds of agents through the
-# server and three gRPC workers, with llmsim model and tool waits. It reports
-# turns held per worker, pickup, statements per turn and memory per held turn
-# (no baseline gate yet), and fails when a turn fails or never ends.
+# The `server-knowledge-catalog` job runs `crates/server/benches/knowledge_catalog.rs`:
+# catalog pages on a million-file knowledge collection, failing over a fixed
+# per-page time budget. The server turn benches (`turn_latency`, `engine_sim`)
+# ran turns on a v1 worker and went with it (data plane v1 retired
+# 2026-12-10); data plane v2 is measured by its own verifiers.
 name: Durable Benchmarks
 
 on:
@@ -165,7 +148,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           shared-key: turn-backends-bench
-          # As in server-turn-latency: keep the build warm across gate failures.
+          # As in server-knowledge-catalog: keep the build warm across gate failures.
           cache-on-failure: true
 
       - name: Run turn_backends
@@ -189,115 +172,28 @@ jobs:
           path: ${{ runner.temp }}/summary.jsonl
           if-no-files-found: warn
 
-  server-turn-latency:
-    name: Server Turn Latency (HTTP, gRPC worker, PostgreSQL)
+  server-knowledge-catalog:
+    name: Server Knowledge Catalog
     runs-on: ubuntu-latest
     # A release build of the whole server (thin LTO) is most of the time, and a
-    # weekly run rarely finds a warm cache. At 75 the build plus turn_latency
-    # took 73 min on 2026-11-09, so knowledge_catalog was cancelled and
-    # engine_sim never ran.
+    # weekly run rarely finds a warm cache.
     timeout-minutes: 120
-    env:
-      DATABASE_URL: postgres://everruns:everruns@localhost:5432/everruns_test
     steps:
       - uses: actions/checkout@v7
-
-      # Not a service container: those cannot pass server flags, and the
-      # bench reads DB statements per turn from pg_stat_statements, which
-      # must be preloaded. `track=all` also counts statements run inside
-      # trigger functions (event inserts fire several), which are a large part
-      # of a turn's database work.
-      #
-      # The server logs every statement over 50 ms (COMMIT included) and every
-      # lock wait over 50 ms, and times WAL syncs, for the "PostgreSQL stalls"
-      # step. A concurrency 1 tail on a shared runner has so far been either the
-      # database stalling (a COMMIT waiting ~120 ms on a WAL fsync) or the
-      # platform; these lines say which (EVE-1266). Match them to a scenario by
-      # time: the `Run turn_latency` step prints each scenario's row when it ends.
-      - name: Start PostgreSQL with pg_stat_statements
-        run: |
-          docker run -d --name bench-postgres -p 5432:5432 \
-            -e POSTGRES_USER=everruns -e POSTGRES_PASSWORD=everruns -e POSTGRES_DB=everruns_test \
-            mirror.gcr.io/library/postgres:17-alpine -c shared_preload_libraries=pg_stat_statements -c pg_stat_statements.track=all \
-            -c log_min_duration_statement=50 -c log_lock_waits=on -c deadlock_timeout=50ms -c track_wal_io_timing=on
-          for _ in $(seq 60); do
-            docker exec bench-postgres pg_isready -U everruns -d everruns_test && exit 0
-            sleep 1
-          done
-          docker logs bench-postgres
-          exit 1
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@1.96.0
 
-      # Save the cache even when a gate fails: rust-cache skips saving on a
-      # failed job by default, so while this gate failed every week the release
-      # build stayed cold (69 of the 75 minutes on 2026-10-19).
+      # Save the cache even when the budget check fails: rust-cache skips saving
+      # on a failed job by default, so a failing week would keep the build cold.
       - name: Cache Rust
         uses: Swatinem/rust-cache@v2
         with:
           shared-key: server-turn-latency-bench
           cache-on-failure: true
 
-      - name: Run turn_latency
-        run: |
-          cargo bench -p everruns-server --bench turn_latency -- \
-            --moniker "$BENCH_MONIKER" --summary "$RUNNER_TEMP/summary.jsonl" --top 15
-
-      - name: Compare with baseline
-        run: |
-          echo "::group::summary.jsonl"; cat "$RUNNER_TEMP/summary.jsonl"; echo "::endgroup::"
-          {
-            echo "### Server turn latency"
-            echo
-            echo "| Scenario | Turns | Turns/s | e2e p50 ms | e2e p95 ms | server p50 ms | server p95 ms | pickup p50 ms | DB stmts/turn | DB ms/turn |"
-            echo "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"
-            jq -r '"| \(.scenario) | \(.tasks) | \(.tasks_per_sec) | \(.e2e_p50_ms) | \(.e2e_p95_ms) | \(.server_p50_ms) | \(.server_p95_ms) | \(.s2s_p50_ms) | \(.db_statements_per_turn) | \(.db_ms_per_turn) |"' \
-              "$RUNNER_TEMP/summary.jsonl"
-            echo
-          } | tee -a "$GITHUB_STEP_SUMMARY"
-          jq -c --arg moniker "$BENCH_MONIKER" 'select(.moniker == $moniker)' \
-            crates/server/benches/turn_latency_baseline.jsonl > "$RUNNER_TEMP/baseline.jsonl" 2>/dev/null || true
-          bash scripts/lib/durable-bench-compare.sh "$RUNNER_TEMP/summary.jsonl" "$RUNNER_TEMP/baseline.jsonl" \
-            | tee -a "$GITHUB_STEP_SUMMARY"
-
-      # Same release build as turn_latency. Catalog pages on a million-file
-      # knowledge collection, in the bench's own embedded PostgreSQL; the bench
-      # exits non-zero when a page is over its time budget.
+      # Catalog pages on a million-file knowledge collection, in the bench's own
+      # embedded PostgreSQL; the bench exits non-zero when a page is over its
+      # time budget.
       - name: Run knowledge_catalog
-        if: ${{ !cancelled() }}
         run: cargo bench -p everruns-server --bench knowledge_catalog | tee -a "$GITHUB_STEP_SUMMARY"
-
-      - name: Run engine_sim
-        if: ${{ !cancelled() }}
-        run: |
-          cargo bench -p everruns-server --bench engine_sim -- \
-            --sessions 300 --messages 2 --top 20 --moniker "$BENCH_MONIKER" \
-            | tee "$RUNNER_TEMP/engine_sim.txt"
-          { echo '### Engine simulator'; echo; echo '```'; cat "$RUNNER_TEMP/engine_sim.txt"; echo '```'; } \
-            >> "$GITHUB_STEP_SUMMARY"
-
-      - name: PostgreSQL stalls
-        if: always()
-        run: |
-          docker logs bench-postgres > "$RUNNER_TEMP/postgres.log" 2>&1 || true
-          # Migrations and the bench's own setup run long statements too; the
-          # timestamps place each line before, in or after a scenario.
-          echo "::group::Statements over 50 ms and lock waits over 50 ms"
-          grep -E 'duration: |still waiting|acquired ' "$RUNNER_TEMP/postgres.log" | cut -c1-300 || true
-          echo "::endgroup::"
-          wal=$(docker exec bench-postgres psql -U everruns -d everruns_test -Atc \
-            "select wal_sync || ' WAL syncs, ' || round(wal_sync_time::numeric) || ' ms syncing' from pg_stat_wal" || true)
-          {
-            echo "PostgreSQL: $(grep -c 'duration: ' "$RUNNER_TEMP/postgres.log" || true) statements over 50 ms" \
-              "($(grep -c 'duration: [0-9.]* ms  statement: COMMIT' "$RUNNER_TEMP/postgres.log" || true) COMMIT)," \
-              "$(grep -c 'still waiting' "$RUNNER_TEMP/postgres.log" || true) lock waits over 50 ms; ${wal:-WAL stats unavailable}."
-          } | tee -a "$GITHUB_STEP_SUMMARY"
-
-      - name: Upload results
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: server-turn-latency-bench
-          path: ${{ runner.temp }}/summary.jsonl
-          if-no-files-found: warn

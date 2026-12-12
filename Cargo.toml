@@ -3,7 +3,6 @@ resolver = "2"
 
 members = [
     "crates/server",
-    "crates/worker",
     "crates/everruns",
     "crates/macros",
     "crates/server-macros",
@@ -93,7 +92,7 @@ exclude = [
 ]
 
 [workspace.package]
-# The single platform version. Server, worker, CLI, UI, Docker images and every
+# The single platform version. Server, CLI, UI, Docker images and every
 # crates.io package ship at this number; published crates inherit it with
 # `version.workspace = true` and never declare a version of their own. The
 # `[workspace.dependencies]` pins below spell it out literally and move with it
@@ -299,10 +298,6 @@ tonic-prost-build = "0.14"
 # Protocol Buffers (used by tonic/gRPC)
 prost = "0.14"
 
-# Deterministic network simulation (dev-only). Used to test worker↔control-plane
-# transport reliability (drops, partitions, latency, reorder) with a simulated
-# clock. See knowledge/runtime-resources/agent-reliability-tests.md scenario 3.
-turmoil = "0.7"
 prost-types = "0.14"
 
 # Image processing (for thumbnail generation)
@@ -386,7 +381,7 @@ strip = true
 lto = "thin"
 codegen-units = 16
 
-# CI binary profile: builds the server/worker/cli binaries that only feed the
+# CI binary profile: builds the server/cli binaries that only feed the
 # e2e/workflow/openapi CI jobs, where runtime performance is irrelevant. Trades
 # optimization for compile speed — opt-level=1 keeps codegen cheap, no LTO drops
 # the thin-LTO link step entirely, and codegen-units=256 maximizes parallelism.

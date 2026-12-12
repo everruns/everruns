@@ -46,4 +46,4 @@ Verify provider leases persist across stack restart and cleanup failures retry t
 
 ## Source Contract
 
-[Lease service](../../../../crates/server/src/domains/session_resources/leased_resource.rs) and [cleanup worker](../../../../crates/worker/src/leased_resource_cleanup.rs).
+[Lease service](../../../../crates/server/src/domains/session_resources/leased_resource.rs) and [cleanup worker](../../../../crates/server/src/worker_runtime/leased_resource_cleanup.rs).

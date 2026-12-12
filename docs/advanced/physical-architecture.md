@@ -14,12 +14,11 @@ The [architecture](/explanation/architecture/) page describes the *logical* shap
 | Component | Role | Required | Default port |
 |-----------|------|----------|--------------|
 | Reverse proxy | TLS termination; sends session calls to the platform edge (`everruns-edge`) and everything else (`/api`, `/mcp`, `/.well-known/*`) to the API server, the rest to the UI | Yes (or equivalent ingress) | 443 |
-| API server | REST API, MCP, auth, configuration; pushes each organization's configuration to agentd and takes its usage feed | Yes | 9000 (HTTP), 9001 (gRPC) |
+| API server | REST API, MCP, auth, configuration, the control plane's background jobs; pushes each organization's configuration to agentd and takes its usage feed | Yes | 9000 (HTTP) |
 | agentd shard nodes | Hold sessions: messages, events, workspace files, SQL databases. A shard is one node, or three that keep copies of each other | Yes | 7000 |
 | agentd executors | Run turns: model calls and tools, each step written back to the session's shard | Yes | 7001 |
 | platform edge (`everruns-edge`) | The address the proxy sends session calls to; finds each session's shard | Yes | 7100 |
 | Object store | S3 (or a compatible store, or a directory): the shards' log copies and restore points | Yes | – |
-| Worker | The control plane's background jobs: agent triggers, scheduled channels, leased-resource cleanup | Yes | – (outbound only) |
 | PostgreSQL 17 | Organizations, agents, secrets, connections, budgets, the background task queue, session summaries | Yes | 5432 |
 | NATS | Live updates across API server instances, task notifications | Optional for one API server instance, required for more | 4222 |
 | Valkey | Distributed sliding-window rate limiting across API server instances | Optional | 6379 |
@@ -74,7 +73,7 @@ Live session delivery uses Core NATS pub/sub, not a retained JetStream event str
 Durable events are replayed from PostgreSQL and carry a persisted sequence/cursor. Events delivered ephemerally through NATS do not carry a durable sequence and must not advance the reconnect cursor. Token deltas remain best-effort,
 including during reconnects; completed messages remain in durable session history.
 
-NATS also carries task notifications: `task.available.{activity_type}` subjects replace PG `NOTIFY` for waking the background worker, dropping notification latency from about 30 ms to about 1 ms. Only the API server connects to NATS; the worker talks to the server over gRPC, and agentd streams session events from its own shards.
+NATS also carries task notifications: `task.available.{activity_type}` subjects replace PG `NOTIFY` for waking the background job pool, dropping notification latency from about 30 ms to about 1 ms. Only the API server connects to NATS; agentd streams session events from its own shards.
 
 ## Valkey, optional distributed rate limiting
 
@@ -87,7 +86,7 @@ Connection details:
 - Accepts `redis://`, `rediss://` (TLS), `valkey://`, `valkeys://` (TLS) schemes
 - Uses atomic Lua scripts for sliding-window counters
 - **Fail-open:** if Valkey is unreachable, the rate limiter allows the request rather than rejecting traffic on a side-channel outage
-- Only the API server connects to Valkey; the worker and agentd do not need access
+- Only the API server connects to Valkey; agentd does not need access
 
 ## agentd, the data plane
 
@@ -101,9 +100,9 @@ Add shards for more sessions; nothing on a turn's path crosses shards. What agen
 
 The API server and agentd share two values, `EVERRUNS_DP_TOKEN` and `EVERRUNS_DP_KEY`: the token authenticates the link (`/dp/v1`) and the key wraps the secrets the API server pushes. Without the token the API server refuses every data plane call. See [Environment Variables](/sre/environment-variables/#data-plane-v2).
 
-## Worker, the control plane's background jobs
+## Background jobs
 
-The worker runs the control plane's own durable tasks: agent triggers, scheduled channel posts, leased-resource cleanup and the stale-task reaper. It has no database connection, no encryption key and no durable local state; it claims tasks from the API server over gRPC. See [Worker authentication](/sre/runbooks/durable-mode-setup/) for the `WORKER_GRPC_AUTH_TOKEN` and optional mTLS setup that secures this internal channel.
+The API server runs the control plane's own durable tasks: agent triggers, scheduled channel posts, leased-resource cleanup and the stale-task reaper. Every replica claims them from the PostgreSQL task queue, and each task runs once across the cluster; there is no separate worker process. See [Durable Execution Engine Setup](/sre/runbooks/durable-mode-setup/) to inspect the queue.
 
 ## Reverse proxy contract
 
@@ -118,11 +117,11 @@ A reverse proxy (or platform ingress that enforces the same routes) is mandatory
 | `/health` | API server | Health check target |
 | Everything else | UI | If UI is deployed; otherwise 404 |
 
-TLS terminates at the proxy. The worker's gRPC port, the shard and executor ports and the `/dp/v1` link stay on the private network: never expose them publicly. See [`local/Caddyfile`](https://github.com/everruns/everruns/blob/main/local/Caddyfile) and [`infra/docker-compose/docker-compose.yaml`](https://github.com/everruns/everruns/blob/main/infra/docker-compose/docker-compose.yaml) for working configurations.
+TLS terminates at the proxy. The shard and executor ports and the `/dp/v1` link stay on the private network: never expose them publicly. See [`local/Caddyfile`](https://github.com/everruns/everruns/blob/main/local/Caddyfile) and [`infra/docker-compose/docker-compose.yaml`](https://github.com/everruns/everruns/blob/main/infra/docker-compose/docker-compose.yaml) for working configurations.
 
 ## Outbound traffic
 
-The API server, the worker and agentd's executors all make outbound calls, and Everruns splits them in two:
+The API server and agentd's executors both make outbound calls, and Everruns splits them in two:
 
 - **Platform traffic** is what the deployment itself owns: LLM providers, the utility model, system email, sandbox provider APIs. It always leaves directly, from the deployment's own address.
 - **Tenant traffic** is what an agent, a capability, an MCP server or an integration chooses: web fetches, tool calls to third-party APIs, remote MCP servers. Every such request goes through one boundary, the egress service, which applies the policy below and writes an audit line with its org, session and decision (`everruns::egress::audit` log target).
@@ -141,7 +140,7 @@ In both curated modes a built-in deny list is checked first, URLs are capped at 
 
 ### Tenant egress proxy
 
-Set `EVERRUNS_EGRESS_PROXY_URL` and `EVERRUNS_EGRESS_PROXY_SECRET` on the API server, the worker and the executors, and tenant traffic leaves through `everruns-egress-proxy` instead of directly. Platform traffic never uses it. You get two things:
+Set `EVERRUNS_EGRESS_PROXY_URL` and `EVERRUNS_EGRESS_PROXY_SECRET` on the API server and the executors, and tenant traffic leaves through `everruns-egress-proxy` instead of directly. Platform traffic never uses it. You get two things:
 
 - **Its own outbound address.** Give the proxy host a separate public IP. If a tenant's traffic gets that address blocked somewhere, model calls, email and billing keep working, and the address can be replaced without touching the rest of the deployment.
 - **Per-org limits and usage.** Each request carries a five-minute token, signed with the shared secret, that names its org and session. The proxy verifies the token, resolves the destination again and refuses non-public addresses and SMTP ports, applies per-org caps, and counts bytes and requests per org and session each minute.
@@ -155,7 +154,7 @@ EGRESS_PROXY_ORG_RPM=600              # optional caps
 EGRESS_PROXY_ORG_BYTES_PER_DAY=5000000000
 everruns-egress-proxy
 
-# API server, worker and executors
+# API server and executors
 EVERRUNS_EGRESS_PROXY_URL=http://egress-proxy:4750
 EVERRUNS_EGRESS_PROXY_SECRET=<same value>
 ```
@@ -164,8 +163,8 @@ EVERRUNS_EGRESS_PROXY_SECRET=<same value>
 
 The same binaries collapse into smaller deployments for local work:
 
-- **`DEV_MODE=true` (single process).** Nothing to install or run beside the binary: the server starts a temporary PostgreSQL of its own and deletes it on exit. Data is lost on restart. Useful for UI iteration and API development.
-- **`just start-all` (full local).** Brings up PostgreSQL, Valkey and NATS as local processes (no Docker required) and starts the API server, the worker, a three-node agentd shard, an executor and the edge against them. Mirrors production wiring on a single machine.
+- **`everruns-server all-in-one` (single process).** The API server, a one-node agentd shard, an executor and the edge in one process, with a bundled PostgreSQL unless `DATABASE_URL` is set. Data persists under `--data`. Useful for UI iteration and API development.
+- **`just start-all` (full local).** Brings up PostgreSQL, Valkey and NATS as local processes (no Docker required) and starts the API server, a three-node agentd shard, an executor and the edge against them. Mirrors production wiring on a single machine.
 - **Docker Compose.** The production-shaped topology in one machine; see [Docker Compose](/getting-started/docker-compose/).
 - **agentd alone.** `agentd serve --dev` runs a shard, an executor and its native gateway in one process with no API server or database, as the backend for your own app's agents; see [Run agents with agentd](/agentd/quickstart/).
 
@@ -177,7 +176,7 @@ Multiple API server instances can run behind a load balancer with no session aff
 |---------|---------------------|
 | Database connections | Pools derived from `max_connections`; `EXPECTED_INSTANCES=N` splits it across instances |
 | Live updates | NATS subjects fan out to every instance (required for more than one instance; without it, instances poll PostgreSQL and report `degraded`); reconnects are idempotent |
-| Background tasks | `SKIP LOCKED` on the durable task queue partitions work across workers |
+| Background tasks | `SKIP LOCKED` on the durable task queue partitions work across instances |
 | Migrations | PostgreSQL advisory lock prevents concurrent runs |
 | Rate limits | Valkey-backed sliding-window counters are shared; in-memory falls back to per-instance |
 | Session traffic | Goes to agentd, which scales on its own: executors for turns, shards for sessions |
