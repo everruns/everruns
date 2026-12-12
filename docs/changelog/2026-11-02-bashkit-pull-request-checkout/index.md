@@ -28,17 +28,14 @@ before it comments. No Daytona, E2B or Modal account is needed.
 }
 ```
 
-The copy is a snapshot, not a git repository, and binary files and files over
-1 MiB are skipped and listed. The GitHub token stays on the host. The built-in
-PR Reviewer template now checks the pull request out before reviewing it.
+The copy is a snapshot, not a git repository; binaries and files over 1 MiB
+are skipped and listed. The GitHub token stays on the host. The PR Reviewer
+template now checks out first.
 
 `find` and `ls -R` over a 3,700-file checkout now finish in under a second
 instead of timing out.
 
-The checkout streams: it downloads, unpacks and writes at once and stores
-files in batches, so it holds a few megabytes whatever the repository's size.
-Many reviews checking out at the same time no longer run the agent's host out
-of memory and stall for 15 minutes or more.
+The checkout streams and stores files in batches, so many reviews checking
+out at once no longer exhaust memory and stall for 15 minutes.
 
-Session files can also now hold names that start with `_`, such as
-`__init__.py` and `__tests__/`; only the top-level `_` folder stays reserved.
+Session files can also hold names starting with `_`, such as `__init__.py`.
