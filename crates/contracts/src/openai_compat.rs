@@ -22,6 +22,7 @@ pub fn supports_cache_options(model: &str) -> bool {
                 | "openai/gpt-6-sol"
                 | "openai/gpt-6-luna"
                 | "openai/gpt-6.1-sol"
+                | "openai/gpt-6.3-astra"
                 | "openai/gpt-6.2-astra"
                 | "openai/gpt-6.2-sol"
                 | "openai/gpt-5.6-sol"
@@ -34,8 +35,12 @@ pub fn supports_cache_options(model: &str) -> bool {
 /// These models render top-level instructions after input, outside its cache.
 /// Reusable instructions must be a leading developer input message instead.
 pub fn requires_cacheable_instructions(model: &str) -> bool {
-    crate::model_profiles::get_model_profile_key(&DriverId::OpenAI, model)
-        .is_some_and(|key| matches!(key.as_str(), "openai/gpt-6.2-astra" | "openai/gpt-6.2-sol"))
+    crate::model_profiles::get_model_profile_key(&DriverId::OpenAI, model).is_some_and(|key| {
+        matches!(
+            key.as_str(),
+            "openai/gpt-6.3-astra" | "openai/gpt-6.2-astra" | "openai/gpt-6.2-sol"
+        )
+    })
 }
 
 #[cfg(feature = "http")]
@@ -70,7 +75,7 @@ pub(crate) fn validate_config(config: &LlmCallConfig) -> Result<()> {
         if config.temperature.is_some()
             && matches!(
                 profile.family.as_str(),
-                "gpt-6-astra" | "gpt-6.2-astra" | "gpt-6.2-sol"
+                "gpt-6-astra" | "gpt-6.3-astra" | "gpt-6.2-astra" | "gpt-6.2-sol"
             )
         {
             return Err(AgentLoopError::Configuration(format!(
@@ -106,14 +111,19 @@ pub(crate) fn validate_body_for_url(
         .filter(|key| {
             matches!(
                 key.as_str(),
-                "openai/gpt-6-astra" | "openai/gpt-6.2-astra" | "openai/gpt-6.2-sol"
+                "openai/gpt-6-astra"
+                    | "openai/gpt-6.3-astra"
+                    | "openai/gpt-6.2-astra"
+                    | "openai/gpt-6.2-sol"
             )
         });
     let Some(model_key) = model_key else {
         return Ok(());
     };
     let legacy_astra = model_key == "openai/gpt-6-astra";
-    let model_name = if legacy_astra {
+    let model_name = if model_key == "openai/gpt-6.3-astra" {
+        "GPT-6.3 Astra"
+    } else if legacy_astra {
         "GPT-6 Astra"
     } else {
         "GPT-6.2 Astra/Sol"
@@ -155,6 +165,14 @@ pub(crate) fn validate_body_for_url(
             "{model_name} does not support message.output_text.logprobs"
         )));
     }
+    if model_key == "openai/gpt-6.3-astra"
+        && matches!(
+            body.get("service_tier").and_then(Value::as_str),
+            Some("ultrafast" | "flex")
+        )
+    {
+        return Err(invalid("GPT-6.3 Astra does not support Ultrafast or Flex"));
+    }
     // Residency follows the configured processing endpoint, never a model name,
     // user locale, or a substring in an unrelated gateway URL.
     let eu = base_url
@@ -186,12 +204,12 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn gpt_62_checks_tools_parameters_and_eu_tiers() {
+    fn gpt_6_checks_tools_parameters_and_eu_tiers() {
         let global = Provider::new("openai", OpenAIProtocolChatDriver::new())
             .base_url("https://api.openai.com/v1");
         let eu = Provider::new("openai", OpenAIProtocolChatDriver::new())
             .base_url("https://eu.api.openai.com/v1");
-        for model in ["gpt-6.2-astra", "gpt-6.2-sol"] {
+        for model in ["gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol"] {
             assert!(supports_cache_options(model));
             assert!(crate::reasoning_updates::supports_configuration_updates(
                 model
@@ -210,7 +228,10 @@ mod tests {
                     speed: Some(speed.into()),
                     ..Default::default()
                 };
-                assert!(validate_config(&config).is_ok());
+                assert_eq!(
+                    validate_config(&config).is_ok(),
+                    model != "gpt-6.3-astra" || speed != "ultrafast"
+                );
             }
             let config = LlmCallConfig {
                 model: model.into(),
@@ -248,13 +269,14 @@ mod tests {
                 )
                 .is_err()
             );
-            assert!(
+            assert_eq!(
                 validate_body(
                     &json!({"model":model,"service_tier":"ultrafast"}),
                     global.endpoint(),
                     true
                 )
-                .is_ok()
+                .is_ok(),
+                model != "gpt-6.3-astra"
             );
         }
     }

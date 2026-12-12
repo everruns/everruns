@@ -473,6 +473,7 @@ static REGISTRY: &[ModelDescriptor] = &[
         ModelVendor::OpenAi,
         OPENAI,
     ),
+    md(&["gpt-6.3-astra"], ModelVendor::OpenAi, &["openai"]),
     // GPT-6.2 supports text-only Chat Completions; tool calling requires Responses.
     // Keep pricing/limits on that surface, with capabilities masked below.
     md(

@@ -1,5 +1,5 @@
 // GPT-6 series profiles: Astra (flagship), Sol (balanced), Luna (fast/cheap),
-// and the GPT-6.1 / GPT-6.2 refreshes.
+// and the later refreshes.
 //
 // All of them share a 1.05M context, 128K output, and a tier that bills prompts
 // above 272K input tokens at 2x input/cache and 1.5x output for the whole
@@ -98,6 +98,32 @@ pub(super) fn profile_data(model_id: &str) -> Option<ModelProfile> {
             terra.supported_parameters.clear();
             terra.speed = None;
             Some(terra)
+        }
+        // https://developers.openai.com/api/docs/models/gpt-6.3-astra
+        "gpt-6.3-astra" => {
+            let mut model = profile(
+                "GPT-6.3 Astra",
+                model_id,
+                "OpenAI's flagship reasoning model for research, complex coding, and visual design.",
+                "2026-12-11",
+                "2026-05-18",
+                [8.0, 40.0, 0.4],
+                efforts(&ALL_EFFORTS[1..]),
+            );
+            if let Some(limits) = model.limits.as_mut() {
+                limits.input = Some(922_000);
+            }
+            if let Some(modalities) = model.modalities.as_mut() {
+                modalities.input.push(Modality::Audio);
+            }
+            model.speed = Some(SpeedConfig {
+                values: vec![
+                    priced_speed(Speed::Default, "Standard", 1.0),
+                    priced_speed(Speed::Fast, "Fast", 2.0),
+                ],
+                default: Speed::Default,
+            });
+            Some(model)
         }
         // Verified against models.dev and the official model pages (2026-11-17):
         // developers.openai.com/api/docs/models/gpt-6.2-{astra,sol}

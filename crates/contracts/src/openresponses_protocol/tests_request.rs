@@ -982,7 +982,7 @@ fn unconfigured_cache_defaults_require_native_model_and_endpoint() {
 fn auto_cache_keeps_instructions_cacheable_and_history_implicit() {
     use crate::driver_registry::{PromptCacheConfig, PromptCacheStrategy};
     let original = json!({"instructions":"policy", "input":[{"role":"user","content":"q"}]});
-    for model in ["gpt-6.2-sol", "gpt-6.2-astra"] {
+    for model in ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.3-astra"] {
         let mut configured = LlmCallConfig::new(model);
         configured.prompt_cache = Some(PromptCacheConfig {
             enabled: true,
