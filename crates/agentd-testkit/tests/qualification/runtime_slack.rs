@@ -444,7 +444,7 @@ pub(super) async fn prove(fleet: &Fleet, http: &Client, base: &str, input: Input
     );
     checkpoint(evidence, "runtime5-real-cp-schedule-feed-channel-provider");
     // This distinct channel has no inbound message or binding. Its actual
-    // durable scheduler/worker must prepare a committed conversation before
+    // server cluster job pool must prepare a committed conversation before
     // the first protocol-five admission, not a manual exempt API call.
     let fresh_agent = cp_post(
         http,
@@ -476,7 +476,7 @@ pub(super) async fn prove(fleet: &Fleet, http: &Client, base: &str, input: Input
         trigger["id"].as_str().unwrap().parse().unwrap();
     let due = sql(format!("WITH due AS (UPDATE durable_schedules SET next_trigger_at=NOW()-INTERVAL '1 second', claimed_by=NULL, claimed_at=NULL WHERE id=(SELECT durable_schedule_id FROM agent_triggers WHERE id={}::uuid) RETURNING 1) SELECT to_json(count(*)) FROM due", quoted(&trigger.uuid().to_string()))).await;
     assert_eq!(due.as_i64(), Some(1));
-    until("first channel trigger handed off by the actual durable worker", async || {
+    until("first channel trigger handed off by the server cluster job pool", async || {
         sql(format!("SELECT to_json(count(*)) FROM scheduled_trigger_invocations r JOIN durable_task_queue t ON t.id=r.task_id JOIN durable_schedule_executions e ON e.task_id=t.id WHERE r.trigger_id={}::uuid AND r.result ? 'session_id' AND t.status='completed'",quoted(&trigger.uuid().to_string()))).await.as_i64()==Some(1)
     }).await;
     let receipt = sql(format!("SELECT json_build_object('session',r.result->'session_id','message',r.result->'input_message_id','task',r.task_id::text) FROM scheduled_trigger_invocations r JOIN durable_schedule_executions e ON e.task_id=r.task_id WHERE r.trigger_id={}::uuid",quoted(&trigger.uuid().to_string()))).await;

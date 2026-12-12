@@ -4,11 +4,11 @@
 use super::{ControlPlane, session_plane::SessionPlane};
 use crate::storage::StorageBackend;
 use crate::worker_link::direct_worker_adapters::DirectWorkerAdapters;
+use crate::worker_runtime::WorkerAdapters;
 use everruns_contracts::typed_id::SessionId;
 use everruns_core::engine::dreaming::runner;
 use everruns_core::host::dreaming::RuntimeDreamingHost;
 use everruns_core::{Event, EventData};
-use everruns_worker::WorkerAdapters;
 use serde_json::Value;
 use sqlx::Row;
 use std::sync::Arc;
@@ -135,7 +135,7 @@ async fn process(
         }
         if let Some(before) = enqueue_before {
             let host = RuntimeDreamingHost::new(
-                everruns_worker::WorkerRuntimeHost::new(
+                crate::worker_runtime::WorkerRuntimeHost::new(
                     adapters.clone().with_data_plane_maintenance(Some(before)),
                 ),
                 org,
@@ -152,7 +152,7 @@ async fn process(
                 "retained completed-turn marker is missing from the canonical log"
             );
             let host = RuntimeDreamingHost::new(
-                everruns_worker::WorkerRuntimeHost::new(
+                crate::worker_runtime::WorkerRuntimeHost::new(
                     adapters.with_data_plane_maintenance(Some(i64::from(cursor))),
                 ),
                 org,

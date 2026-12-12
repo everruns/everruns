@@ -252,6 +252,7 @@ jobs:
               - 'examples/attached-cli/**'
               - 'examples/demo-support/**'
               - 'scripts/cli-e2e-test.sh'
+              - 'scripts/lib/smoke-turn.sh'
               - 'scripts/lib/check-everruns-examples.sh'
               # The isolation and dependency guards are rust-gated jobs, so a
               # PR that changes only a guard would otherwise skip the very job
@@ -1356,11 +1357,6 @@ jobs:
         with:
           name: everruns-server
           path: bin
-      - name: Download shared task worker binary
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
-        with:
-          name: everruns-worker
-          path: bin
       - name: Download inventoried qualification executable
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
         with:
@@ -1379,10 +1375,8 @@ jobs:
             --out "$RUNNER_TEMP/agentd-custody-evidence"
       - name: Require real CP Runtime5 injection and external maintenance
         run: |
-          chmod +x bin/everruns-worker
           python3 scripts/agentd/prove_cp_history_custody.py --case runtime5 \
             --server-bin bin/everruns-server --artifact-dir custody-bin \
-            --worker-bin bin/everruns-worker \
             --out "$RUNNER_TEMP/agentd-runtime5-evidence"
       - name: Retain synthetic qualification diagnostics
         if: always()
@@ -1400,7 +1394,6 @@ jobs:
             ${{ runner.temp }}/agentd-runtime5-evidence/command.json
             ${{ runner.temp }}/agentd-runtime5-evidence/qualification.log
             ${{ runner.temp }}/agentd-runtime5-evidence/server.log
-            ${{ runner.temp }}/agentd-runtime5-evidence/worker.log
           if-no-files-found: error
           retention-days: 7
 
@@ -2547,8 +2540,8 @@ jobs:
           cat server.log 2>/dev/null || echo "No server log"
 
   # Runs the PR-built `everruns-server all-in-one` (API + data plane v2) and CLI
-  # binaries with LlmSim, so no real provider keys are needed or injected. Kept push-gated alongside
-  # `workflow-test` to avoid spending the heavy binary e2e on every PR; PR
+  # binaries with LlmSim, so no real provider keys are needed or injected. Runs on main and on explicit
+  # full dispatches to check the candidate before merge. Ordinary PR
   # coverage of the CLI is provided by the CLI integration tests under
   # `unit-test`.
   cli-e2e-test:
@@ -2557,7 +2550,7 @@ jobs:
     needs:
       - changes
       - build-binaries
-    if: needs.changes.outputs.mode != 'pr' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && needs.changes.outputs.run_ci == 'true' && needs.changes.outputs.rust == 'true' && needs.changes.outputs.skip_slow_rust != 'true'
+    if: needs.changes.outputs.mode != 'pr' && ((github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule')) || github.event_name == 'workflow_dispatch') && needs.changes.outputs.run_ci == 'true' && needs.changes.outputs.rust == 'true' && needs.changes.outputs.skip_slow_rust != 'true'
     timeout-minutes: 10
 
     env:
@@ -2629,6 +2622,8 @@ jobs:
           echo "Server is ready (all-in-one)"
 
       - name: Run CLI E2E tests
+        env:
+          CLI_E2E_LLMSIM: "1"
         run: ./scripts/cli-e2e-test.sh
 
       - name: Show logs on failure

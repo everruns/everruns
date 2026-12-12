@@ -209,7 +209,7 @@ type CapabilityOverrides = BTreeMap<&'static str, Arc<dyn everruns_core::capabil
 ///
 /// A definition's `tools` are bound by name from the tools registered here;
 /// its `capabilities` are the Framework's, the platform ones this crate
-/// implements, or the hosted catalog the v1 worker registers;
+/// implements, or the registry supplied by the deployment;
 /// its `model.provider` must be registered here.
 #[derive(Default, Clone)]
 pub struct StandardHost {
@@ -592,9 +592,8 @@ pub(crate) fn portable_registry() -> Arc<everruns_core::capabilities::Capability
 /// ones they depend on) that neither the Framework nor this host already
 /// serves.
 ///
-/// Decision (step 11.6b): a shard runs the capabilities a v1 worker runs,
-/// from the same catalog, so an org's agents build the same on either
-/// plane. Only what the agent names is registered: a registered
+/// The registry is portable by default. A distribution can provide its own
+/// catalog. Only what the agent names is registered: a registered
 /// capability can change a turn even unnamed (as `tool_approval` would).
 /// What a capability's tools need at call time (an org's keys, the control
 /// plane's stores) is checked per capability by the matrix in
@@ -818,10 +817,12 @@ mod tests {
     #[test]
     fn the_catalog_search_serves_when_the_host_brings_none() {
         assert!(StandardHost::new().overrides().is_empty());
+        let mut catalog = everruns_capabilities::capabilities::portable_capability_registry();
+        catalog.register(everruns_integrations::web_search::WebSearchCapability::default());
         let services = registered_capabilities(
             HostServices::new(),
             &web_search_ref(),
-            &portable_registry(),
+            &catalog,
             &CapabilityOverrides::new(),
         );
         assert!(

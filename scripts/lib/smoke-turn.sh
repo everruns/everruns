@@ -50,16 +50,13 @@ smoke_token() {
   echo "$token"
 }
 
-# Connect LlmSim, create an agent on it, start a session, send a message and
-# wait for the turn. $1 base URL, $2 token, $3 a name for the agent. Prints
-# the session id.
-smoke_turn() {
-  local base="$1" token="$2" name="$3" api
-  api="$(smoke_management_api_url "$base")" || fail "could not select the management API"
+# Select or provision the offline chat model on a disposable test install.
+smoke_llmsim_model() {
+  local api="$1" token="$2"
   local auth=(-H "Authorization: Bearer $token" -H "Content-Type: application/json")
   # LlmSim's default model name (crates/server/src/setup/seed/models.rs).
   local model_name="llmsim-default"
-  local provider_id model agent_id session_id events=""
+  local provider_id model
 
   provider_id="$(curl -fsS "$api/providers" "${auth[@]}" \
     | jq -r '[.data[] | select(.provider_type == "llmsim")][0].id // empty')" \
@@ -82,6 +79,18 @@ smoke_turn() {
   case "$model" in model_*) ;; *) fail "LlmSim model id is '$model'" ;; esac
   curl -fsS -X PATCH "$api/models/$model" "${auth[@]}" -d '{"enabled":true}' >/dev/null \
     || fail "could not enable the LlmSim model"
+  echo "$model"
+}
+
+# Connect LlmSim, create an agent on it, start a session, send a message and
+# wait for the turn. $1 base URL, $2 token, $3 a name for the agent. Prints
+# the session id.
+smoke_turn() {
+  local base="$1" token="$2" name="$3" api
+  api="$(smoke_management_api_url "$base")" || fail "could not select the management API"
+  local auth=(-H "Authorization: Bearer $token" -H "Content-Type: application/json")
+  local agent_id session_id model events=""
+  model="$(smoke_llmsim_model "$api" "$token")" || fail "could not configure LlmSim"
   agent_id="$(curl -fsS -X POST "$api/agents" "${auth[@]}" \
     -d "{\"name\":\"$name\",\"system_prompt\":\"You are helpful.\",\"default_model_id\":\"$model\"}" | jq -r .id)"
   case "$agent_id" in agent_*) ;; *) fail "agent create returned '$agent_id'" ;; esac

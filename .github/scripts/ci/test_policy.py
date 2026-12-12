@@ -703,7 +703,14 @@ fn case(name: &str) {
 
     def test_full_manual_validation_includes_cli_workflows(self):
         values=self.values('full');values['github.event_name']='workflow_dispatch'
-        self.assertTrue(evaluate(self.jobs['cli-e2e-test']['if'],values))
+        job = self.jobs['cli-e2e-test']
+        self.assertTrue(evaluate(job['if'],values))
+        values['github.ref'] = 'refs/heads/candidate'
+        self.assertTrue(evaluate(job['if'],values))
+        self.assertFalse(evaluate(job['if'],self.values()))
+        test = next(step for step in job['steps'] if step.get('name') == 'Run CLI E2E tests')
+        self.assertEqual(test['env']['CLI_E2E_LLMSIM'], '1')
+        self.assertNotIn('secrets.',str(job))
 
     def test_unchanged_nightly_runs_provider_health_without_offline_matrix(self):
         outputs=self.jobs['changes']['outputs'];values={'steps.plan.outputs.force':'false','steps.plan.outputs.mode':'nightly'}

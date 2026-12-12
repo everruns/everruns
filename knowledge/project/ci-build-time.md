@@ -354,17 +354,24 @@ compiling and 251.9s executing library/contracts. Remaining ordinary-PR latency 
 still dominated by Rust compilation; sub-ten-minute whole PR latency is unproven.
 Private database isolation is unchanged. See [concurrency trial](https://github.com/everruns/everruns/actions/runs/38659951614).
 
+Explicit full dispatches also run the offline CLI chat check against the candidate
+server with an enabled LlmSim model. Provider credentials stay out of that job.
+
 The control-plane history custody consumer reuses the qualification executable
 from the existing llm-core invocation and the shared server binary producer. Cargo
 JSON identifies the executable from that invocation; a revision/checksum manifest
 and exact case inventory prevent selecting an older target directory artifact.
-The PostgreSQL consumer performs no Cargo build. Its additional wall time remains
+After [v1 retirement](../execution/data-plane-v2/v1-retirement.md), the same server
+runs the persisted channel trigger through its cluster job pool. The runtime case
+requires a completed durable task, a single canonical admission and one captured
+provider delivery. The PostgreSQL consumer performs no Cargo build. Its additional wall time remains
 to be measured in hosted CI; binary reuse alone is not a measured speedup.
 
 ## Success Bar
 
 The agentd mixed-version workflow caches the same dedicated Cargo target directory
-used by both the previous and current source builds. Its former cache selected the
+with the previous source isolated in a nested target. The staged old executable
+is verified before and after cleaning its workspace artifacts. Its former cache selected the
 repository's default `target/`, while the build redirected output elsewhere, so no
 compiled dependency artifacts survived. The corrected cache generation includes the
 actual target path; the old and new binaries are still rebuilt and the live upgrade

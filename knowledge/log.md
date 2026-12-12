@@ -2,6 +2,9 @@
 
 ## 2026-12-10
 
+- [CI build time](project/ci-build-time.md) records separate mixed-version build
+  directories and the persisted trigger check under server-owned background jobs.
+
 - [Injected capabilities](execution/injected-capabilities.md) makes concurrent
   refresh claimers observe committed receipts before selecting their own batch.
 

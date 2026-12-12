@@ -893,8 +893,10 @@ mod tests {
 
     #[test]
     fn a_plain_read_stops_at_the_byte_bound_and_says_more() {
-        let one = crate::event_pages::json_size(&events(1)[0]);
-        let read = gathered("", events(10), one * 3);
+        // Timestamp precision varies. Measure the exact events being read.
+        let page = events(10);
+        let bound = page[..3].iter().map(crate::event_pages::json_size).sum();
+        let read = gathered("", page, bound);
         // Stops once past the bound: four events (the fourth crosses it).
         assert_eq!(seqs(&read.events), vec![1, 2, 3, 4]);
         assert!(read.more);
@@ -905,8 +907,9 @@ mod tests {
 
     #[test]
     fn a_newest_read_keeps_the_newest_within_the_bound() {
-        let one = crate::event_pages::json_size(&events(1)[0]);
-        let read = gathered("order_desc=true", events(10), one * 3 + 64);
+        let page = events(10);
+        let bound = page[7..].iter().map(crate::event_pages::json_size).sum();
+        let read = gathered("order_desc=true", page, bound);
         assert_eq!(seqs(&read.events), vec![8, 9, 10]);
         assert!(read.more, "older events were left out for size");
         let limited = gathered("limit=2", events(10), usize::MAX);
