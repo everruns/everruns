@@ -146,15 +146,7 @@ pub trait SessionFileSystem: Send + Sync {
         session_id: SessionId,
         files: Vec<(String, String)>,
     ) -> Vec<Result<()>> {
-        let mut results = Vec::with_capacity(files.len());
-        for (path, content) in files {
-            results.push(
-                self.write_file(session_id, &path, &content, "text")
-                    .await
-                    .map(|_| ()),
-            );
-        }
-        results
+        write_each(self, session_id, files).await
     }
 
     /// Write a file only if its current content snapshot still matches.
@@ -264,6 +256,21 @@ pub trait SessionFileSystem: Send + Sync {
             .await?;
         Ok(())
     }
+}
+
+/// [`SessionFileSystem::write_files`] one file at a time, through `store`'s
+/// own `write_file`.
+pub async fn write_each<S: SessionFileSystem + ?Sized>(
+    store: &S,
+    session_id: SessionId,
+    files: Vec<(String, String)>,
+) -> Vec<Result<()>> {
+    let mut results = Vec::with_capacity(files.len());
+    for (path, content) in files {
+        let written = store.write_file(session_id, &path, &content, "text").await;
+        results.push(written.map(|_| ()));
+    }
+    results
 }
 
 /// Tool-context extension: the session filesystem the runtime itself uses to
@@ -401,15 +408,7 @@ impl SessionFileSystem for WorkspaceScopedFileSystem {
         {
             return self.inner.write_files(scope, files).await;
         }
-        let mut results = Vec::with_capacity(files.len());
-        for (path, content) in files {
-            results.push(
-                self.write_file(session_id, &path, &content, "text")
-                    .await
-                    .map(|_| ()),
-            );
-        }
-        results
+        write_each(self, session_id, files).await
     }
     async fn write_file_if_content_matches(
         &self,
