@@ -850,6 +850,19 @@ fn gemini_decision_1_is_a_decision_profile_on_gemini_and_openrouter() {
 }
 
 #[test]
+fn gpt_63_astra_has_its_own_profile_and_audio_input() {
+    let profile = get_model_profile("openai", "gpt-6.3-astra").unwrap();
+    let previous = get_model_profile("openai", "gpt-6.2-astra").unwrap();
+    assert_eq!(profile.family, "gpt-6.3-astra");
+    assert_eq!(profile.name, "GPT-6.3 Astra");
+    assert_eq!(profile.cost, previous.cost);
+    assert_eq!(profile.limits, previous.limits);
+    assert_eq!(profile.reasoning_effort, previous.reasoning_effort);
+    assert!(profile.tool_call && profile.tool_search && !profile.temperature);
+    assert!(profile.modalities.unwrap().input.contains(&Modality::Audio));
+}
+
+#[test]
 fn gpt_62_profiles_cover_pricing_controls_and_gateway_identity() {
     for (model, input, output, cache, cutoff) in [
         ("gpt-6.2-astra", 8.0, 40.0, 0.4, "2026-05-18"),

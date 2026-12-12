@@ -1564,8 +1564,10 @@ OpenAI Chat Completions does not discard unrelated provider services. See the
 
 ### GPT-6.2 migration
 
-The current balanced and flagship recommendations are `gpt-6.2-sol` and
-`gpt-6.2-astra` on verified Responses surfaces. Explicit predecessor IDs remain
+OpenAI Responses recommends `gpt-6.3-astra` for Research and keeps
+`gpt-6.2-sol` for Coding. Astra 6.3 uses the GPT-6.2 cache strategy and offers
+Standard and Fast speeds only. OpenRouter and Vercel retain `gpt-6.2-astra`
+for Research. Explicit predecessor IDs remain
 valid, and budget-oriented workloads may still choose `gpt-6-luna`. GPT-6.2 rejects `none`
 and `minimal` reasoning, Flex, and sampling controls. Function tools require
 Responses; do not redirect an agent workload to Chat Completions. Both models

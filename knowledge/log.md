@@ -1,5 +1,10 @@
 # Everruns Knowledge Update Log
 
+## 2026-12-12
+
+- [LLM drivers](foundations/llm-drivers.md) records the OpenAI Research
+  recommendation and speed options for GPT-6.3 Astra.
+
 ## 2026-12-10
 
 - [LlmSim](foundations/llm-drivers.md) keeps scripted tool retries distinct
