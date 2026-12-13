@@ -214,7 +214,7 @@ async fn send(
         Ok(Some(id)) => id,
         Ok(None) => body
             .client_message_id
-            .map(|key| client_message_id(session, key))
+            .map(|key| crate::gateway_input::client_message_id(session, key))
             .unwrap_or_default(),
         Err(error) => return (StatusCode::BAD_REQUEST, error.to_string()).into_response(),
     };
@@ -236,32 +236,14 @@ async fn send(
     let sender = claims
         .and_then(|axum::Extension(claims)| uuid::Uuid::parse_str(&claims.sub).ok())
         .map(|user| user.to_string());
-    let admitted = match crate::gateway_input::text_only(&parts) {
-        Some(text) => {
-            gateway
-                .admit_with(
-                    session,
-                    text,
-                    Vec::new(),
-                    Some(id),
-                    sender,
-                    metadata.clone(),
-                )
-                .await
-        }
-        None => {
-            gateway
-                .admit_with(
-                    session,
-                    String::new(),
-                    parts.clone(),
-                    Some(id),
-                    sender,
-                    metadata.clone(),
-                )
-                .await
-        }
+    // Text-only messages travel as text; any other part sends them all.
+    let (text, rest) = match crate::gateway_input::text_only(&parts) {
+        Some(text) => (text, Vec::new()),
+        None => (String::new(), parts.clone()),
     };
+    let admitted = gateway
+        .admit_with(session, text, rest, Some(id), sender, metadata.clone())
+        .await;
     if let Err(error) = admitted {
         return error.into_response();
     }
@@ -279,17 +261,6 @@ async fn send(
         Some(budget) => crate::gateway_wait::answer(&gateway, session, id, accepted, budget).await,
         None => (StatusCode::CREATED, Json(accepted)).into_response(),
     }
-}
-
-/// The message id a `client_message_id` names in `session`: the same
-/// derivation as the edge's command transport (`edge::commands`), so a
-/// retried send is admitted once whichever way it came.
-fn client_message_id(session: SessionId, key: uuid::Uuid) -> MessageId {
-    let uuid = uuid::Uuid::new_v5(
-        &uuid::Uuid::NAMESPACE_OID,
-        format!("message:{session}:{key}").as_bytes(),
-    );
-    MessageId::from_uuid(uuid)
 }
 
 /// One byte-bounded page of `session`'s committed events in
