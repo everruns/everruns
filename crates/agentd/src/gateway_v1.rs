@@ -127,8 +127,14 @@ struct SendBody {
     /// Makes a retry idempotent.
     #[serde(default)]
     id: Option<String>,
+    /// The control plane's retry key (a UUID): the message id derives from
+    /// it, as the edge's command transport does (`edge::commands`).
     #[serde(default)]
-    metadata: Option<Value>,
+    client_message_id: Option<uuid::Uuid>,
+    /// Kept with the message (Platform Chat's `page_context`); reserved
+    /// keys are server-owned and stripped.
+    #[serde(default)]
+    metadata: Option<std::collections::HashMap<String, Value>>,
 }
 
 /// An input message's parts, inline images written to the session's
@@ -205,9 +211,15 @@ async fn send(
     };
     let wait = crate::gateway_wait::requested(raw.as_deref());
     let id = match body.id.map(|id| MessageId::parse(&id)).transpose() {
-        Ok(id) => id.unwrap_or_default(),
+        Ok(Some(id)) => id,
+        Ok(None) => body
+            .client_message_id
+            .map(|key| client_message_id(session, key))
+            .unwrap_or_default(),
         Err(error) => return (StatusCode::BAD_REQUEST, error.to_string()).into_response(),
     };
+    let mut metadata = body.metadata;
+    everruns_core::message::strip_reserved_message_metadata(&mut metadata);
     let parts = match (body.text, &body.message) {
         (Some(text), _) => vec![everruns_core::ContentPart::text(text)],
         (None, Some(message)) => match input_parts(&gateway, session, message).await {
@@ -227,12 +239,26 @@ async fn send(
     let admitted = match crate::gateway_input::text_only(&parts) {
         Some(text) => {
             gateway
-                .admit_from(session, text, Vec::new(), Some(id), sender)
+                .admit_with(
+                    session,
+                    text,
+                    Vec::new(),
+                    Some(id),
+                    sender,
+                    metadata.clone(),
+                )
                 .await
         }
         None => {
             gateway
-                .admit_from(session, String::new(), parts.clone(), Some(id), sender)
+                .admit_with(
+                    session,
+                    String::new(),
+                    parts.clone(),
+                    Some(id),
+                    sender,
+                    metadata.clone(),
+                )
                 .await
         }
     };
@@ -245,7 +271,7 @@ async fn send(
         "sequence": 0,
         "role": "user",
         "content": parts,
-        "metadata": body.metadata,
+        "metadata": metadata,
         "created_at": chrono::Utc::now(),
         "status": "accepted",
     });
@@ -253,6 +279,17 @@ async fn send(
         Some(budget) => crate::gateway_wait::answer(&gateway, session, id, accepted, budget).await,
         None => (StatusCode::CREATED, Json(accepted)).into_response(),
     }
+}
+
+/// The message id a `client_message_id` names in `session`: the same
+/// derivation as the edge's command transport (`edge::commands`), so a
+/// retried send is admitted once whichever way it came.
+fn client_message_id(session: SessionId, key: uuid::Uuid) -> MessageId {
+    let uuid = uuid::Uuid::new_v5(
+        &uuid::Uuid::NAMESPACE_OID,
+        format!("message:{session}:{key}").as_bytes(),
+    );
+    MessageId::from_uuid(uuid)
 }
 
 /// One byte-bounded page of `session`'s committed events in
