@@ -349,6 +349,12 @@ async fn sibling_shell_contexts_bind_containment_and_approvals_to_their_session(
             .any(|r| r.session_id == right_context.session_id && r.command.contains("right"))
     );
     if !kernel_enforces_landlock(left.path()).await {
+        // A successful Linux CI receipt must prove the native path below;
+        // development kernels still exercise the fail-closed helper contract.
+        assert!(
+            std::env::var_os("GITHUB_ACTIONS").is_none(),
+            "Linux CI must enforce Landlock to qualify sibling workspace containment"
+        );
         return;
     }
     gate.requests.lock().unwrap().clear();
