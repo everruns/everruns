@@ -674,7 +674,9 @@ async fn old_inline_prompts_move_and_read_back_the_same() {
     .execute(database.pool())
     .await;
     assert!(refused.is_err());
-    let mut tx = database.pool().begin().await.unwrap();
+    let mut tx = everruns_durable::begin_transaction(database.pool())
+        .await
+        .unwrap();
     sqlx::query("SELECT set_config('app.prompt_move', 'true', true)")
         .execute(&mut *tx)
         .await
