@@ -18,28 +18,31 @@ workspace = true
 
 [features]
 monty = ["everruns-capabilities/monty", "everruns/monty"]
+store-faults = []
 
 [dependencies]
 libc.workspace = true
 everruns = { workspace = true, features = ["macros", "capabilities", "builtins", "filesystem", "agent-package-fs", "mcp", "sql-database", "utility-llm"] }
 everruns-core = { workspace = true, features = ["host", "direct-egress", "session-token"] }
 everruns-contracts = { workspace = true, features = ["dataplane-seal", "http-body"] }
-# Managed sandboxes (step 11.3): the `session_sandbox` capability and the
-# same providers as the worker, so an agent's sandbox runs the same way on an
-# executor. The hosted catalog (step 11.6b): the capabilities the v1 worker
-# registers, with the worker's features.
-everruns-capabilities = { workspace = true, features = ["embedded-platform-docs", "environment-capabilities", "hosted-integration-catalog", "portable-builtins", "a2a", "ag-ui", "container-sandbox"] }
-everruns-internal-protocol = { path = "../internal-protocol" }
+everruns-cli-contract = { workspace = true, features = ["terminal-ui"] }
+# Portable capabilities, environment configuration and managed sandboxes for
+# generic executors. Product catalog and embedded Platform documentation belong
+# to the agentd-hosted companion.
+everruns-capabilities = { workspace = true, features = ["environment-capabilities", "portable-builtins", "a2a", "ag-ui", "container-sandbox"] }
 everruns-integrations = { workspace = true, features = ["daytona", "e2b", "boxd", "modal", "kubernetes-sandbox"] }
 openraft = { version = "=0.9.26", features = ["serde", "storage-v2"] }
 tokio.workspace = true
 tokio-stream = { workspace = true, features = ["sync"] }
+tokio-util = { workspace = true, features = ["io"] }
 futures.workspace = true
 axum.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 parking_lot.workspace = true
+moka.workspace = true
+lru.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 chrono.workspace = true
@@ -49,8 +52,7 @@ crc32fast = "1.4"
 anyhow.workspace = true
 async-trait.workspace = true
 clap.workspace = true
-# `agentd k8s up`'s questions, spinners and marks, shared with `everruns k8s
-# up` through crates/cli/src/ui.rs (k8s.rs).
+# `agentd k8s up` also uses dialoguer directly for questions.
 dialoguer.workspace = true
 console.workspace = true
 indicatif.workspace = true
@@ -59,6 +61,7 @@ object_store.workspace = true
 url.workspace = true
 bytes.workspace = true
 sha2.workspace = true
+hmac.workspace = true
 hex.workspace = true
 tar.workspace = true
 zstd.workspace = true
@@ -97,12 +100,25 @@ everruns-llmsim.workspace = true
 tikv-jemallocator.workspace = true
 # Allocator figures for `/shard/stats` (`heap.rs`).
 tikv-jemalloc-ctl.workspace = true
+tikv-jemalloc-sys.workspace = true
+
+tempfile.workspace = true
 
 [[bin]]
 name = "agentd"
 path = "src/main.rs"
 
 [dev-dependencies]
-tempfile.workspace = true
 everruns = { workspace = true, features = ["hosting-conformance"] }
 tokio = { workspace = true, features = ["test-util"] }
+# Exhaustive model checking of the shard protocols on the real state machine
+# (tests/protocol_model.rs). Test-only.
+stateright = { version = "0.31", default-features = false }
+
+# Decision: the exhaustive model check needs an optimized build (a debug walk
+# is about eight times slower), so `cargo test` leaves it out and it runs in
+# its own workflow through scripts/agentd/check-protocol-model.sh.
+[[test]]
+name = "protocol_model"
+path = "tests/protocol_model.rs"
+test = false

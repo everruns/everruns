@@ -24,7 +24,7 @@ pub struct CreateAgentChannelRow {
     pub auth_encrypted: Option<Vec<u8>>,
     pub enabled: bool,
     pub status: String,
-    pub virtual_user_id: Option<Uuid>,
+    pub actor_id: Option<Uuid>,
     pub owner_principal_id: Uuid,
     pub resolved_owner_user_id: Option<Uuid>,
 }
@@ -52,7 +52,7 @@ pub struct IngressChannelRow {
     pub harness_id: Uuid,
     pub agent_status: String,
     pub exposures_suspended: bool,
-    pub virtual_user_id: Option<Uuid>,
+    pub actor_id: Option<Uuid>,
     pub owner_principal_id: Uuid,
     pub resolved_owner_user_id: Option<Uuid>,
     pub channel_type: String,

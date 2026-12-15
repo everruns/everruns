@@ -128,6 +128,27 @@ pub trait SessionFileSystem: Send + Sync {
         encoding: &str,
     ) -> Result<SessionFile>;
 
+    /// Write many text files, each replacing what is at its path, and report
+    /// one result per file in the order given. Unlike [`write_file`] it does
+    /// not read the files back.
+    ///
+    /// Decision (Bashkit reviewer, 2026-12-11): a pull request checkout
+    /// wrote 4,300 files one call each, and each call was its own durable
+    /// commit plus a read back; on data plane v2 that took about two minutes
+    /// per checkout. Stores whose writes are commits override this to commit
+    /// a batch at once; decorators override it to apply their rules per file
+    /// and pass the rest on as a batch. The default writes one at a time, so
+    /// a decorator that does not override it still applies its rules.
+    ///
+    /// [`write_file`]: SessionFileSystem::write_file
+    async fn write_files(
+        &self,
+        session_id: SessionId,
+        files: Vec<(String, String)>,
+    ) -> Vec<Result<()>> {
+        write_each(self, session_id, files).await
+    }
+
     /// Write a file only if its current content snapshot still matches.
     ///
     /// Implementations backed by transactional storage should override this
@@ -235,6 +256,21 @@ pub trait SessionFileSystem: Send + Sync {
             .await?;
         Ok(())
     }
+}
+
+/// [`SessionFileSystem::write_files`] one file at a time, through `store`'s
+/// own `write_file`.
+pub async fn write_each<S: SessionFileSystem + ?Sized>(
+    store: &S,
+    session_id: SessionId,
+    files: Vec<(String, String)>,
+) -> Vec<Result<()>> {
+    let mut results = Vec::with_capacity(files.len());
+    for (path, content) in files {
+        let written = store.write_file(session_id, &path, &content, "text").await;
+        results.push(written.map(|_| ()));
+    }
+    results
 }
 
 /// Tool-context extension: the session filesystem the runtime itself uses to
@@ -355,6 +391,24 @@ impl SessionFileSystem for WorkspaceScopedFileSystem {
         self.inner
             .write_file(self.scope(session_id, path), path, content, encoding)
             .await
+    }
+    async fn write_files(
+        &self,
+        session_id: SessionId,
+        files: Vec<(String, String)>,
+    ) -> Vec<Result<()>> {
+        // One scope for the whole batch, or file by file.
+        let Some((first, _)) = files.first() else {
+            return Vec::new();
+        };
+        let scope = self.scope(session_id, first);
+        if files
+            .iter()
+            .all(|(path, _)| self.scope(session_id, path) == scope)
+        {
+            return self.inner.write_files(scope, files).await;
+        }
+        write_each(self, session_id, files).await
     }
     async fn write_file_if_content_matches(
         &self,
@@ -522,6 +576,14 @@ impl<T: SessionFileSystem + ?Sized> SessionFileSystem for std::sync::Arc<T> {
         (**self)
             .write_file(session_id, path, content, encoding)
             .await
+    }
+
+    async fn write_files(
+        &self,
+        session_id: SessionId,
+        files: Vec<(String, String)>,
+    ) -> Vec<Result<()>> {
+        (**self).write_files(session_id, files).await
     }
 
     async fn write_file_if_content_matches(

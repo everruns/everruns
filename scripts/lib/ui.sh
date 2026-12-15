@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# UI operations: dev, build, install, e2e
+# UI operations: build, e2e
 
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 
@@ -31,24 +31,11 @@ setup_playwright() {
 }
 
 case "$cmd" in
-  dev)
-    echo "🖥️  Starting UI development server..."
-    cd "$UI_DIR"
-    pnpm run dev
-    ;;
-
   build)
     echo "🔨 Building UI for production..."
     cd "$UI_DIR"
     pnpm run build
     echo "✅ UI build complete!"
-    ;;
-
-  install)
-    echo "📦 Installing UI dependencies..."
-    cd "$UI_DIR"
-    pnpm install
-    echo "✅ UI dependencies installed!"
     ;;
 
   e2e)
@@ -60,7 +47,7 @@ case "$cmd" in
     ;;
 
   *)
-    echo "Usage: $0 {dev|build|install|e2e}"
+    echo "Usage: $0 {build|e2e}"
     exit 1
     ;;
 esac

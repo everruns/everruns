@@ -11,7 +11,8 @@
 //!   One authority implementation, so the executor cannot drift from it.
 //! - Every proposal's reply carries the session as the shard holds it right
 //!   after the write (a [`SessionDelta`]): metadata whole, events only past
-//!   what the mirror has. Reads after an executor's own writes therefore
+//!   what the mirror has, and the workspace only when it differs from the
+//!   mirror's copy (it may hold up to `files::QUOTA` inline). Reads after an executor's own writes therefore
 //!   cost no extra round trip, and a turn's waited writes stay the only
 //!   waits. Writes by others (input, cancel, a freeze for a move) reach the
 //!   mirror through a long poll per running session ([`watch`](Remote::watch)).
@@ -43,6 +44,9 @@ pub const EXECUTOR_IDS: ExecutorId = 1 << 32;
 /// A session as a shard sends it to an executor.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SessionDelta {
+    /// Committed write format, not the binary readable range. Missing on old nodes.
+    #[serde(default = "crate::protocol::version_one")]
+    pub active_protocol: u32,
     /// The shard's applied index the view was taken at.
     pub applied: u64,
     /// The session, with only the events past the executor's `since` (and
@@ -58,6 +62,10 @@ pub struct SessionDelta {
     /// cannot mark a partial view.
     #[serde(default)]
     pub whole: bool,
+    /// The view leaves the session's workspace out: it is as the executor
+    /// holds it, at this mark ([`delta_held`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub files_kept: Option<crate::files::Mark>,
 }
 
 /// `POST /shard/exec/propose`.
@@ -67,6 +75,9 @@ pub struct ExecPropose {
     /// The last sequence the executor's mirror holds (`None`: send it all).
     pub since: Option<i32>,
     pub command: Command,
+    /// The workspace copy the mirror holds (`None`: send it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub files: Option<crate::files::Mark>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -86,6 +97,18 @@ pub struct PullRequest {
     pub credits: usize,
     /// How long the shard may hold the credits before returning them.
     pub wait_ms: u64,
+    /// A quarantine executor: it takes only turns whose holders kept
+    /// dying (`dispatch.rs`, "quarantine").
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub quarantine: bool,
+    /// New declarations are offered only to executors that advertise this
+    /// runtime adapter; old callers deserialize as unsupported.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub injected_runtime: bool,
+    /// Total execution slots, independent of this pull's free credits. Legacy
+    /// executors omit it and cannot authorize a new runtime capability.
+    #[serde(default)]
+    pub capacity: usize,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -109,6 +132,7 @@ pub use crate::stream::LiveBatch;
 pub fn view(s: &SessionState, since: Option<i32>) -> SessionState {
     let after = since.unwrap_or(0);
     SessionState {
+        record: s.record.clone(),
         agent: s.agent.clone(),
         definition: if since.is_none() {
             s.definition.clone()
@@ -128,6 +152,7 @@ pub fn view(s: &SessionState, since: Option<i32>) -> SessionState {
         tenant: s.tenant.clone(),
         generation: s.generation,
         moving_to: s.moving_to,
+        revert_pending: s.revert_pending,
         importing: s.importing,
         turn_start: s.turn_start,
         checkpoints: s.checkpoints.clone(),
@@ -137,6 +162,11 @@ pub fn view(s: &SessionState, since: Option<i32>) -> SessionState {
         branch: s.branch,
         labels: s.labels.clone(),
         blobs: s.blobs,
+        mutation_revision: s.mutation_revision,
+        mutable_projection: s.mutable_projection,
+        mutable_baseline_revision: s.mutable_baseline_revision,
+        mutable_catalog_size: s.mutable_catalog_size,
+        state_revision: s.state_revision,
     }
 }
 
@@ -147,14 +177,35 @@ pub fn delta(
     session: SessionId,
     since: Option<i32>,
 ) -> SessionDelta {
+    delta_held(state, applied, session, since, None)
+}
+
+/// [`delta`] for an executor whose mirror holds the session's workspace at
+/// `files`.
+pub fn delta_held(
+    state: &ShardState,
+    applied: u64,
+    session: SessionId,
+    since: Option<i32>,
+    files: Option<&crate::files::Mark>,
+) -> SessionDelta {
+    let held = state.sessions.get(&session);
+    let files_kept = held
+        .map(|s| s.files.mark())
+        .filter(|mark| since.is_some() && files == Some(mark));
     SessionDelta {
+        active_protocol: state.active_protocol_version(),
         applied,
-        session: state
-            .sessions
-            .get(&session)
-            .map(|s| Box::new(view(s, since))),
+        session: held.map(|s| {
+            let mut view = view(s, since);
+            if files_kept.is_some() {
+                view.files = crate::files::Files::default();
+            }
+            Box::new(view)
+        }),
         left: state.forwarded.get(&session).copied(),
         whole: since.is_none(),
+        files_kept,
     }
 }
 
@@ -190,6 +241,17 @@ pub fn merge(state: &mut ShardState, session: SessionId, delta: SessionDelta) ->
             return false;
         }
         new.definition = old.definition;
+        if let Some(mark) = &delta.files_kept {
+            // Kept only if the mirror still holds the copy the view
+            // matched; otherwise fetch the session whole.
+            if old.files.mark() != *mark {
+                return false;
+            }
+            new.files = old.files;
+        } else if new.files.unloaded() && old.files.mark() == new.files.mark() {
+            // The shard unloaded a list this mirror still holds: keep it.
+            new.files = old.files;
+        }
         // The mirror may have dropped more than the shard (a resting mirror,
         // `Remote::rest`): what it dropped is stored, so its own point
         // stands while the shard's segments still reach it.
@@ -221,6 +283,7 @@ pub fn merge(state: &mut ShardState, session: SessionId, delta: SessionDelta) ->
 /// its hosting reads.
 pub struct Remote {
     pub id: ExecutorId,
+    capacity: std::sync::atomic::AtomicUsize,
     /// The mirror: the sessions this executor runs (or ran recently).
     pub shared: Arc<Shared>,
     http: crate::shard_http::ShardHttp,
@@ -232,6 +295,7 @@ pub struct Remote {
     homes: Mutex<HashMap<SessionId, ShardId>>,
     /// Per session, the shard's applied index of the mirror's copy.
     applied: Mutex<HashMap<SessionId, u64>>,
+    protocols: Mutex<HashMap<ShardId, u32>>,
     /// Mirrored sessions not running here: their mirrors keep only what
     /// the object store does not hold yet ([`rest`](Self::rest)).
     resting: Mutex<std::collections::HashSet<SessionId>>,
@@ -239,6 +303,8 @@ pub struct Remote {
     pub calls: crate::prom::Counters,
     /// Where live deltas go (each session's stream node).
     deliver: crate::stream::Deliver,
+    /// Pull as a quarantine executor ([`PullRequest::quarantine`]).
+    quarantine: std::sync::atomic::AtomicBool,
 }
 
 /// How long one call to one member may take.
@@ -258,6 +324,7 @@ impl Remote {
         );
         Ok(Arc::new(Self {
             id,
+            capacity: Default::default(),
             shared: Shared::new(store, ShardId::MAX),
             http,
             shards: Default::default(),
@@ -265,9 +332,23 @@ impl Remote {
             resting: Default::default(),
             homes: Default::default(),
             applied: Default::default(),
+            protocols: Default::default(),
             calls: Default::default(),
             deliver: Default::default(),
+            quarantine: Default::default(),
         }))
+    }
+
+    /// Declared total slots accompany both polls and zero-credit heartbeats.
+    pub fn set_capacity(&self, capacity: usize) {
+        self.capacity
+            .store(capacity, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Pull as a quarantine executor from now on.
+    pub fn set_quarantine(&self, quarantine: bool) {
+        self.quarantine
+            .store(quarantine, std::sync::atomic::Ordering::Relaxed);
     }
 
     pub(crate) fn set_link_token(&self, token: Option<String>) {
@@ -281,6 +362,15 @@ impl Remote {
 
     pub fn shards(&self) -> Vec<ShardId> {
         self.shards.read().keys().copied().collect()
+    }
+
+    /// Ask a leader for due leases across all its sessions, including ones
+    /// this executor has never mirrored or has evicted.
+    pub async fn due_leases(
+        &self,
+        shard: ShardId,
+    ) -> anyhow::Result<Vec<(SessionId, everruns_contracts::runtime::LeasedResource)>> {
+        self.post(shard, "/shard/leases/due", &(), ATTEMPT).await
     }
 
     /// `session` runs from `shard`.
@@ -352,6 +442,12 @@ impl Remote {
         self.shared.state.read().sessions.len()
     }
 
+    /// The workspace copy the mirror holds of `session`.
+    fn files_mark(&self, session: SessionId) -> Option<crate::files::Mark> {
+        let state = self.shared.state.read();
+        state.sessions.get(&session).map(|s| s.files.mark())
+    }
+
     fn since(&self, session: SessionId) -> Option<i32> {
         let state = self.shared.state.read();
         state
@@ -389,9 +485,11 @@ impl Remote {
                 return true; // late: the mirror is newer
             }
             let at = delta.applied;
+            let protocol = delta.active_protocol;
             let mut state = self.shared.state.write();
             if merge(&mut state, session, delta) {
                 applied.insert(session, at);
+                self.protocols.lock().insert(shard, protocol);
                 if self.resting.lock().contains(&session)
                     && let Some(s) = state.sessions.get_mut(&session)
                 {
@@ -409,6 +507,12 @@ impl Remote {
                 .publish_at(crate::state::Change::Session(session), at);
         }
         merged
+    }
+
+    pub(crate) fn active_protocol(&self, session: SessionId) -> u32 {
+        self.home(session)
+            .and_then(|shard| self.protocols.lock().get(&shard).copied())
+            .unwrap_or(1)
     }
 
     /// The members of `shard`, its last known leader first.
@@ -530,6 +634,7 @@ impl Remote {
                 session,
                 since,
                 command: command.clone(),
+                files: since.and_then(|_| self.files_mark(session)),
             };
             let reply: ExecProposed = self
                 .post(shard, "/shard/exec/propose", &body, ATTEMPT)
@@ -574,6 +679,7 @@ impl Remote {
             min_index,
             changed_after,
             wait_ms,
+            files: since.and_then(|_| self.files_mark(session)),
         };
         self.post(
             shard,
@@ -621,8 +727,11 @@ impl Remote {
     ) -> anyhow::Result<Vec<(SessionId, Option<String>)>> {
         let body = PullRequest {
             executor: self.id,
+            injected_runtime: true,
+            capacity: self.capacity.load(std::sync::atomic::Ordering::Relaxed),
             credits,
             wait_ms: wait.as_millis() as u64,
+            quarantine: self.quarantine.load(std::sync::atomic::Ordering::Relaxed),
         };
         for _ in 0..3 {
             let reply: PullReply = self
@@ -753,6 +862,9 @@ mod tests {
         old.forwarded.insert(
             id,
             Left {
+                history_branch: None,
+                mutation_revision: 0,
+                mutable_projection: false,
                 shard: 1,
                 generation: 2,
             },
@@ -803,6 +915,91 @@ mod tests {
         remote.wake(id);
         assert!(remote.absorb(id, 0, delta(&shard, 13, id, None)));
         assert_eq!(held(&remote), (0, 101, Some(101)), "running mirrors fill");
+    }
+
+    /// A mirror's workspace crosses the wire once, not with every reply.
+    ///
+    /// Prod dp-live, 2026-12-06: executor-1 took 690 GB from its shard
+    /// leader in 7 h (27 MB/s, cross-zone) while running one coding session.
+    /// Every propose reply and every watch carried the session's whole
+    /// workspace (inline files up to `files::QUOTA`), though only its new
+    /// events had changed.
+    #[test]
+    fn a_mirrored_workspace_is_sent_again_only_when_it_changes() {
+        let remote = Remote::new(
+            crate::remote::EXECUTOR_IDS,
+            crate::store::Store::open("memory://").unwrap(),
+        )
+        .unwrap();
+        let id = SessionId::new();
+        remote.bind(id, 0);
+        let mut shard = ShardState::default();
+        let mut s = session(id, 1..=5, 0);
+        let file = "x".repeat(crate::files::INLINE_MAX);
+        let puts = (0..64)
+            .map(|i| crate::files::Change::Put {
+                path: format!("/repo/{i}.rs"),
+                encoding: "text".into(),
+                content: crate::files::Content::Inline { data: file.clone() },
+                size: file.len() as u64,
+                readonly: false,
+                if_absent: false,
+                expected: None,
+            })
+            .collect();
+        s.files.commit("sync".into(), puts, 1);
+        shard.sessions.insert(id, s.clone());
+        assert!(remote.absorb(id, 0, delta(&shard, 10, id, None)));
+
+        // A new event, the workspace as it was: only the event comes.
+        s.events.push(event(id, 6));
+        shard.sessions.insert(id, s.clone());
+        let held = remote.files_mark(id);
+        let reply = delta_held(&shard, 11, id, remote.since(id), held.as_ref());
+        let bytes = serde_json::to_vec(&reply).unwrap().len();
+        assert!(bytes < 16 * 1024, "{bytes} bytes for one new event");
+        assert!(remote.absorb(id, 0, reply));
+        {
+            let state = remote.shared.state.read();
+            assert_eq!(state.sessions[&id].last_sequence(), Some(6));
+            assert_eq!(state.sessions[&id].files, s.files, "the mirror keeps it");
+        }
+
+        // A changed workspace comes whole.
+        s.files.commit(
+            "edit".into(),
+            vec![crate::files::Change::Delete {
+                path: "/repo/0.rs".into(),
+                recursive: false,
+            }],
+            2,
+        );
+        shard.sessions.insert(id, s.clone());
+        let held = remote.files_mark(id);
+        let reply = delta_held(&shard, 12, id, remote.since(id), held.as_ref());
+        assert!(remote.absorb(id, 0, reply));
+        let state = remote.shared.state.read();
+        assert_eq!(state.sessions[&id].files, s.files);
+        assert!(!state.sessions[&id].files.entries.contains_key("/repo/0.rs"));
+    }
+
+    /// A view that kept a workspace the mirror no longer holds does not
+    /// join up: the session is fetched whole.
+    #[test]
+    fn a_kept_workspace_the_mirror_does_not_hold_asks_for_the_whole_session() {
+        let id = SessionId::new();
+        let mut shard = ShardState::default();
+        let mut s = session(id, 1..=2, 0);
+        s.files.commit("a".into(), vec![], 1);
+        shard.sessions.insert(id, s.clone());
+        let mut mirror = ShardState::default();
+        assert!(merge(&mut mirror, id, delta(&shard, 1, id, None)));
+        let mut other = s.files.clone();
+        other.commit("b".into(), vec![], 2);
+        let partial = delta_held(&shard, 2, id, Some(2), Some(&s.files.mark()));
+        assert!(partial.files_kept.is_some());
+        mirror.sessions.get_mut(&id).unwrap().files = other;
+        assert!(!merge(&mut mirror, id, partial));
     }
 
     #[test]
@@ -880,6 +1077,9 @@ mod tests {
         shard.forwarded.insert(
             id,
             Left {
+                history_branch: None,
+                mutation_revision: 0,
+                mutable_projection: false,
                 shard: 3,
                 generation: 2,
             },
@@ -903,6 +1103,9 @@ pub struct ViewRequest {
     pub changed_after: u64,
     #[serde(default)]
     pub wait_ms: u64,
+    /// The workspace copy the mirror holds (`None`: send it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub files: Option<crate::files::Mark>,
 }
 
 fn path_kind(path: &str) -> &'static str {
@@ -911,5 +1114,55 @@ fn path_kind(path: &str) -> &'static str {
         "/shard/exec/view" => "view",
         "/shard/exec/pull" => "pull",
         _ => "other",
+    }
+}
+
+#[cfg(test)]
+mod batch_protocol_tests {
+    use super::*;
+
+    #[test]
+    fn a_legacy_view_cannot_authorize_new_batch_commands() {
+        let view: SessionDelta = serde_json::from_value(serde_json::json!({
+            "applied": 1, "session": null, "left": null, "whole": true,
+        }))
+        .unwrap();
+        assert_eq!(view.active_protocol, 1);
+        let shard = ShardState {
+            active_protocol_version: 3,
+            ..Default::default()
+        };
+        let view = delta(&shard, 1, SessionId::new(), None);
+        assert_eq!(view.active_protocol, 3);
+        let current = ShardState {
+            active_protocol_version: crate::protocol::MAX_PROTOCOL_VERSION,
+            ..Default::default()
+        };
+        assert_eq!(
+            delta(&current, 1, SessionId::new(), None).active_protocol,
+            crate::protocol::MAX_PROTOCOL_VERSION
+        );
+    }
+
+    #[test]
+    fn moving_to_an_unknown_shard_discards_the_old_shards_batch_authorization() {
+        let remote = Remote::new(
+            EXECUTOR_IDS,
+            crate::store::Store::open("memory://").unwrap(),
+        )
+        .unwrap();
+        let session = SessionId::new();
+        remote.bind(session, 1);
+        let shard = ShardState {
+            active_protocol_version: 4,
+            ..Default::default()
+        };
+        assert!(remote.absorb(session, 1, delta(&shard, 10, session, None)));
+        assert_eq!(remote.active_protocol(session), 4);
+        remote.bind(session, 2);
+        assert_eq!(remote.active_protocol(session), 1);
+        // A higher-index reply from the old home is still not permission.
+        assert!(remote.absorb(session, 1, delta(&shard, 100, session, None)));
+        assert_eq!(remote.active_protocol(session), 1);
     }
 }

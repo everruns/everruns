@@ -4,7 +4,7 @@
 //! source-size ratchet.
 
 use crate::domains::mcp_servers::McpServerResolved;
-use everruns_worker::mcp_executor::McpServerInfo;
+use crate::worker_runtime::mcp_executor::McpServerInfo;
 use std::collections::HashMap;
 
 pub(crate) fn resolved_mcp_server_to_worker_info(

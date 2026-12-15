@@ -20,7 +20,6 @@
 //!   build the same agents executors run, and nothing outside a session
 //!   can call a model with an org's key.
 
-use std::collections::HashMap;
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
@@ -40,8 +39,7 @@ pub use everruns_contracts::dataplane::{
 /// How long opened provider material is reused.
 const KEEP: Duration = Duration::from_secs(30);
 
-pub(crate) const MODEL_NOT_CONFIGURED: &str =
-    "Connect a provider and select a chat model in Settings → Models.";
+pub(crate) const MODEL_NOT_CONFIGURED: &str = "Model not configured";
 
 /// The driver configuration of an `llm_provider` connection.
 pub trait SettingsExt {
@@ -68,8 +66,36 @@ impl SettingsExt for Settings {
 /// What the machine running a turn knows about orgs.
 #[async_trait::async_trait]
 pub trait OrgMaterial: Send + Sync {
+    /// Operator-declared per-turn MCP discovery, independent of a platform catalog.
+    fn turn_mcp_hook(&self) -> Option<crate::turn_mcp::McpServiceHook> {
+        None
+    }
+    /// Operator-declared credential capability; no fallback when configured.
+    fn credential_mcp_hook(&self) -> Option<crate::turn_mcp::McpServiceHook> {
+        None
+    }
+    /// Operator-owned named service roots used by declared capability hooks.
+    fn service_roots(&self) -> std::collections::BTreeMap<String, String> {
+        Default::default()
+    }
+    /// An operator-selected delegation service. Session declarations cannot select it.
+    fn runtime_authority_hook(&self) -> Option<crate::turn_mcp::McpServiceHook> {
+        None
+    }
+    /// Typed tenant runtime policy from the replicated directory.
+    async fn runtime_policy(
+        &self,
+        _org: &str,
+    ) -> anyhow::Result<Option<everruns_contracts::runtime::runtime_policy::RuntimePolicy>> {
+        Ok(None)
+    }
     /// The org a session belongs to.
     fn tenant(&self, session: SessionId) -> Option<String>;
+    /// Immutable labels of a session, for a declared capability's signed
+    /// session context. Implementations without labels return none.
+    fn session_labels(&self, _session: SessionId) -> std::collections::BTreeMap<String, String> {
+        Default::default()
+    }
     /// The scopes narrower than its org that a session's model keys may
     /// be bound in, narrowest first (`install::scoped`).
     fn scopes(&self, _session: SessionId) -> Vec<String> {
@@ -147,7 +173,7 @@ pub trait OrgMaterial: Send + Sync {
         None
     }
     /// The URL of the control plane's server `name`
-    /// (`injected::CONTROLLER_SERVERS`) that `session`'s create brought;
+    /// declared by the operator for `session`;
     /// `None` without one, or for a session not known here.
     fn controller_url(&self, session: SessionId, name: &str) -> Option<String> {
         let _ = (session, name);
@@ -168,13 +194,23 @@ pub trait OrgMaterial: Send + Sync {
 }
 
 /// (org, key) -> the provider, opened, and when.
-type Opened = HashMap<(String, String), (Instant, Option<ProviderConfig>)>;
+type Opened = lru::LruCache<(String, String), (Instant, Option<ProviderConfig>)>;
 
 /// The providers of the orgs whose turns run here.
-#[derive(Default)]
 pub struct OrgProviders {
     material: OnceLock<Weak<dyn OrgMaterial>>,
     opened: Mutex<Opened>,
+}
+
+impl Default for OrgProviders {
+    fn default() -> Self {
+        Self {
+            material: OnceLock::new(),
+            opened: Mutex::new(Opened::new(
+                std::num::NonZeroUsize::new(10_000).unwrap_or(std::num::NonZeroUsize::MIN),
+            )),
+        }
+    }
 }
 
 impl OrgProviders {
@@ -229,7 +265,7 @@ impl OrgProviders {
         };
         self.opened
             .lock()
-            .insert(slot, (Instant::now(), config.clone()));
+            .put(slot, (Instant::now(), config.clone()));
         Ok(config)
     }
 }

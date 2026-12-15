@@ -33,3 +33,9 @@ println!("{}", route.text); // billing
 Also new: `muse-spark-1.1`, and the open-weight Muse Spark Open and Glimmer 30B through OpenRouter.
 
 See [Meta](/providers/meta/).
+
+## Update 2026-12-08
+
+[Muse Ember 1.1](/changelog/2026-12-08-muse-ember-1-1/) is now the Meta small-model
+recommendation, with lower flat pricing and no long-context premium. Explicit
+1.0 selections retain the rates described above.

@@ -70,7 +70,7 @@ function host(url: string) {
 }
 
 function connectUrl(identityId: string, provider: string) {
-  return `${getBackendUrl()}/v1/platform/virtual-users/${encodeURIComponent(identityId)}/connections/${encodeURIComponent(provider)}/authorize?return_to=${encodeURIComponent(window.location.pathname)}`;
+  return `${getBackendUrl()}/v1/platform/actors/${encodeURIComponent(identityId)}/connections/${encodeURIComponent(provider)}/authorize?return_to=${encodeURIComponent(window.location.pathname)}`;
 }
 
 function SignInBadge({ server }: { server: UserMcpServer }) {

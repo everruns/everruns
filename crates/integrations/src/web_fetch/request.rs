@@ -107,7 +107,7 @@ pub(super) fn extend_schema(mut schema: Value) -> Value {
         "items":{"type":"object","additionalProperties":false,"required":["name","from","scope","binding"],"properties":{
             "name":{"type":"string","pattern":"^[A-Za-z_][A-Za-z0-9_]{0,127}$"},
             "from":{"type":"string","description":"JSON pointer to a nonempty secret string, e.g. /access_token."},
-            "scope":{"type":"string","enum":["session","agent","virtual_user","organization"]},
+            "scope":{"type":"string","enum":["session","agent","actor","organization"]},
             "binding":{"type":"object","additionalProperties":false,"required":["url","auth"],"properties":{
                 "url":{"type":"string","description":"Approved HTTPS destination, optionally with a path prefix. Same issuer origin by default; another origin requires explicit consent."},
                 "auth":{"oneOf":[{"type":"object","additionalProperties":false,"required":["type"],"properties":{"type":{"const":"bearer"}}},{"type":"object","additionalProperties":false,"required":["type","name"],"properties":{"type":{"enum":["header","form_field"]},"name":{"type":"string"}}}]}}},

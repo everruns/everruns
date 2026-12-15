@@ -51,7 +51,7 @@ pub(super) async fn upsert_lease(
             resource_type: VOICE_RESOURCE_TYPE.to_string(),
             external_id: record.voice_connection_id.to_string(),
             display_name: Some("Voice Connection".to_string()),
-            // Lease owners are virtual users (end users of an org); a voice
+            // Lease owners are actors (end users of an org); a voice
             // call is authorized through its session, so it records none.
             owner_user_id: None,
             connection_id: None,

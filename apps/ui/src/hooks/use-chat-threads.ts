@@ -41,7 +41,7 @@ export interface UseChatThreadsOptions {
   /** Widen the list to archived threads too. Off by default: archiving a thread
    *  is the user asking for it to stop showing up. */
   includeArchived?: boolean;
-  /** Scope threads to the console account’s linked virtual user. On by default. */
+  /** Scope threads to the console account’s linked actor. On by default. */
   mine?: boolean;
   /** Keep the list fresh on a timer. On by default for surfaces that display
    *  threads; a caller that only needs to read the list once (e.g. deciding

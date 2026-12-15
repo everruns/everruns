@@ -59,7 +59,6 @@ advanced host example; see its README for build and Wrangler commands.
 
 | Directory | Focus |
 | --- | --- |
-| [agent-packages](agent-packages/) | Portable agent package bundles |
 | [celld-engine](celld-engine/) | Running the Framework Engine on `celld` |
 | [cloudflare-data-agent](cloudflare-data-agent/) | Data-analysis agent hosted on Cloudflare |
 | [coding-cli](coding-cli/) | Interactive coding CLI host built on the Framework |

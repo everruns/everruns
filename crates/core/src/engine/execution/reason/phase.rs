@@ -431,3 +431,70 @@ fn failed_reason_event(
         event
     }
 }
+
+impl ReasonAtom {
+    pub(super) fn response_phase(
+        &self,
+        completion_metadata: Option<&everruns_contracts::LlmCompletionMetadata>,
+        explicit_communication: bool,
+        has_tool_calls: bool,
+    ) -> (
+        everruns_contracts::ExecutionPhase,
+        everruns_contracts::PhaseSource,
+    ) {
+        // Record where the phase came from. A provider-reported phase is a real
+        // decision; a derived one is just `has_tool_calls` wearing a
+        // decision's name, and consumers must be able to tell.
+        let provider_phase = completion_metadata
+            .as_ref()
+            .and_then(|meta| meta.phase.as_deref())
+            .and_then(everruns_contracts::ExecutionPhase::from_provider_str);
+        match provider_phase {
+            _ if explicit_communication => (
+                everruns_contracts::ExecutionPhase::Commentary,
+                everruns_contracts::PhaseSource::Communication,
+            ),
+            Some(phase) => (phase, everruns_contracts::PhaseSource::Provider),
+            None => (
+                everruns_contracts::ExecutionPhase::from_has_tool_calls(
+                    has_tool_calls
+                        || self
+                            .async_results
+                            .as_ref()
+                            .is_some_and(|sink| sink.has_pending()),
+                ),
+                everruns_contracts::PhaseSource::Derived,
+            ),
+        }
+    }
+}
+
+impl ReasonAtom {
+    pub(super) fn stamp_async_metadata(
+        &self,
+        metadata: &mut std::collections::HashMap<String, serde_json::Value>,
+        turn: everruns_contracts::typed_id::TurnId,
+        has_tool_calls: bool,
+    ) {
+        if self.async_results.is_some() {
+            metadata.insert(
+                "everruns.async_tools_pending".into(),
+                serde_json::json!(
+                    has_tool_calls
+                        || self
+                            .async_results
+                            .as_ref()
+                            .is_some_and(|sink| sink.has_pending())
+                ),
+            );
+            metadata.insert(
+                "everruns.async_tools_turn".into(),
+                serde_json::json!(
+                    self.async_results
+                        .as_ref()
+                        .map_or(turn, |sink| sink.journal_turn())
+                ),
+            );
+        }
+    }
+}

@@ -3,7 +3,7 @@ use crate::domains::common::{CommandError, Ctx};
 use chrono::{DateTime, Utc};
 use everruns_contracts::runtime::credential_services::CredentialInvocation;
 use everruns_contracts::runtime::resource_access::*;
-use everruns_contracts::typed_id::{AgentId, VirtualUserId};
+use everruns_contracts::typed_id::{ActorId, AgentId};
 use uuid::Uuid;
 
 #[derive(Debug, sqlx::FromRow)]
@@ -14,7 +14,7 @@ pub struct AccessRecord {
     pub scope: String,
     pub owner_agent_id: Option<Uuid>,
     pub owner_session_id: Option<Uuid>,
-    pub owner_virtual_user_id: Option<Uuid>,
+    pub owner_actor_id: Option<Uuid>,
     pub subject_id: Option<Uuid>,
     pub usage: String,
     pub revision: i64,
@@ -44,7 +44,7 @@ impl AccessRecord {
             owner_id: self
                 .owner_agent_id
                 .or(self.owner_session_id)
-                .or(self.owner_virtual_user_id),
+                .or(self.owner_actor_id),
             subject_id: self.subject_id,
             usage: usage(&self.usage)?,
         })
@@ -84,11 +84,11 @@ pub async fn actor(
     if agent.is_none() {
         agent_id = None;
     }
-    let service = agent.and_then(|a| a.virtual_user_id);
+    let service = agent.and_then(|a| a.actor_id);
     let expected_service = service.is_some();
     let service = if let Some(id) = service {
         ctx.db
-            .get_virtual_user(ctx.org_id(), id)
+            .get_actor(ctx.org_id(), id)
             .await?
             .filter(|v| v.status == "active" && v.usage == "service")
             .map(|v| v.id.uuid())
@@ -104,7 +104,7 @@ pub async fn actor(
         .await?
         .map(|id| id.uuid());
     let private_access = if selected == CredentialUsage::User {
-        let consumers: i64 = sqlx::query_scalar("SELECT count(DISTINCT virtual_user_id) FROM runtime_invocations WHERE org_id=$1 AND session_id=$2")
+        let consumers: i64 = sqlx::query_scalar("SELECT count(DISTINCT actor_id) FROM runtime_invocations WHERE org_id=$1 AND session_id=$2")
         .bind(ctx.org_id()).bind(invocation.session_id).fetch_one(ctx.db.pool()).await.map_err(|e|CommandError::internal(e.into()))?;
         let workspace_sessions: i64 =
             sqlx::query_scalar("SELECT count(*) FROM sessions WHERE org_id=$1 AND workspace_id=$2")
@@ -128,7 +128,7 @@ pub async fn actor(
         org_id: ctx.org_id(),
         session_id: invocation.session_id.uuid(),
         agent_id,
-        virtual_user_id: subject,
+        actor_id: subject,
         service_user_id: service,
         usage: selected,
         private_access,
@@ -144,7 +144,7 @@ pub async fn actor(
 pub async fn record(ctx: &Ctx, id: Uuid) -> Result<AccessRecord, CommandError> {
     sqlx::query_as(
             r#"
-            SELECT id,org_id,kind,scope,owner_agent_id,owner_session_id,owner_virtual_user_id,subject_id,usage,revision,revoked_at FROM resource_access
+            SELECT id,org_id,kind,scope,owner_agent_id,owner_session_id,owner_actor_id,subject_id,usage,revision,revoked_at FROM resource_access
             WHERE org_id=$1 AND id=$2
             "#,
         )
@@ -159,7 +159,7 @@ struct GrantRow {
     consumer_scope: String,
     consumer_agent_id: Option<Uuid>,
     consumer_session_id: Option<Uuid>,
-    consumer_virtual_user_id: Option<Uuid>,
+    consumer_actor_id: Option<Uuid>,
     consumer_subject_id: Option<Uuid>,
     constraints: Option<serde_json::Value>,
     usage: String,
@@ -189,7 +189,7 @@ pub async fn permits_github(
     }
     let grants: Vec<GrantRow> = sqlx::query_as(
             r#"
-            SELECT resource_id,org_id,consumer_scope,consumer_agent_id,consumer_session_id,consumer_virtual_user_id,consumer_subject_id,constraints,usage,expires_at,revoked_at FROM resource_grants
+            SELECT resource_id,org_id,consumer_scope,consumer_agent_id,consumer_session_id,consumer_actor_id,consumer_subject_id,constraints,usage,expires_at,revoked_at FROM resource_grants
             WHERE org_id=$1 AND resource_id=$2 AND revoked_at IS NULL
             LIMIT 257
             "#,
@@ -205,7 +205,7 @@ pub async fn permits_github(
             consumer_id: g
                 .consumer_agent_id
                 .or(g.consumer_session_id)
-                .or(g.consumer_virtual_user_id),
+                .or(g.consumer_actor_id),
             subject_id: g.consumer_subject_id,
             usage: usage(&g.usage)?,
             expires_at: g.expires_at,
@@ -228,15 +228,15 @@ pub async fn permits_github(
 pub async fn require_manage(ctx: &Ctx, resource: &AccessRecord) -> Result<(), CommandError> {
     use everruns_core::{Permission, Policy, Rule};
     match scope(&resource.scope)? {
-        ResourceScope::VirtualUser => {
+        ResourceScope::Actor => {
             let id = resource
-                .owner_virtual_user_id
+                .owner_actor_id
                 .ok_or_else(|| CommandError::forbidden("Invalid owner"))?;
-            crate::domains::virtual_users::connection_target(
+            crate::domains::actors::connection_target(
                 &ctx.db,
                 ctx.permission_resolver.as_ref(),
                 &ctx.caller,
-                &VirtualUserId::from_uuid(id).to_string(),
+                &ActorId::from_uuid(id).to_string(),
             )
             .await?;
         }
@@ -254,11 +254,11 @@ pub async fn require_manage(ctx: &Ctx, resource: &AccessRecord) -> Result<(), Co
                 .evaluate_with(ctx.permission_resolver.as_ref(), &ctx.caller)
                 .map_err(|_| CommandError::forbidden("Session management required"))?;
             if let Some(subject) = resource.subject_id {
-                crate::domains::virtual_users::connection_target(
+                crate::domains::actors::connection_target(
                     &ctx.db,
                     ctx.permission_resolver.as_ref(),
                     &ctx.caller,
-                    &VirtualUserId::from_uuid(subject).to_string(),
+                    &ActorId::from_uuid(subject).to_string(),
                 )
                 .await?;
             }
@@ -298,7 +298,7 @@ pub async fn authorized_records(
     }
     let rows:Vec<AccessRecord>=sqlx::query_as(
             r#"
-            SELECT id,org_id,kind,scope,owner_agent_id,owner_session_id,owner_virtual_user_id,subject_id,usage,revision,revoked_at FROM resource_access
+            SELECT id,org_id,kind,scope,owner_agent_id,owner_session_id,owner_actor_id,subject_id,usage,revision,revoked_at FROM resource_access
             WHERE org_id=$1 AND id=ANY($2) AND revoked_at IS NULL
             "#,
         )
@@ -308,8 +308,8 @@ pub async fn authorized_records(
         .map_err(|e|CommandError::internal(e.into()))?;
     let grants:Vec<GrantRow>=sqlx::query_as(
             r#"
-            SELECT resource_id,org_id,consumer_scope,consumer_agent_id,consumer_session_id,consumer_virtual_user_id,consumer_subject_id,constraints,usage,expires_at,revoked_at FROM resource_grants
-            WHERE org_id=$1 AND resource_id=ANY($2) AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>now()) AND usage=$3 AND constraints IS NULL AND (consumer_agent_id=$4 OR consumer_virtual_user_id=$5 OR consumer_session_id=$6 OR consumer_scope='organization')
+            SELECT resource_id,org_id,consumer_scope,consumer_agent_id,consumer_session_id,consumer_actor_id,consumer_subject_id,constraints,usage,expires_at,revoked_at FROM resource_grants
+            WHERE org_id=$1 AND resource_id=ANY($2) AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>now()) AND usage=$3 AND constraints IS NULL AND (consumer_agent_id=$4 OR consumer_actor_id=$5 OR consumer_session_id=$6 OR consumer_scope='organization')
             LIMIT 65537
             "#,
         )
@@ -333,7 +333,7 @@ pub async fn authorized_records(
             consumer_id: g
                 .consumer_agent_id
                 .or(g.consumer_session_id)
-                .or(g.consumer_virtual_user_id),
+                .or(g.consumer_actor_id),
             subject_id: g.consumer_subject_id,
             usage: usage(&g.usage)?,
             expires_at: g.expires_at,

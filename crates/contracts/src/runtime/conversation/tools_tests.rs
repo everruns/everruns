@@ -5,6 +5,7 @@ use std::sync::Mutex;
 struct RecordingSender {
     sends: Mutex<Vec<(String, MessageId, String)>>,
     files: Mutex<Vec<OutgoingFile>>,
+    reply_to: Mutex<Vec<Option<String>>>,
     outcome: Outcome,
 }
 
@@ -20,6 +21,7 @@ impl RecordingSender {
         Arc::new(Self {
             sends: Mutex::new(vec![]),
             files: Mutex::new(vec![]),
+            reply_to: Mutex::new(vec![]),
             outcome,
         })
     }
@@ -33,8 +35,13 @@ impl ConversationSender for RecordingSender {
         files: &[OutgoingFile],
         input: MessageId,
         call: &str,
+        reply_to: Option<&str>,
     ) -> Result<Option<ConversationDelivery>, ToolExecutionResult> {
         self.files.lock().unwrap().extend_from_slice(files);
+        self.reply_to
+            .lock()
+            .unwrap()
+            .push(reply_to.map(str::to_owned));
         match self.outcome {
             Outcome::Refused => Err(ToolExecutionResult::tool_error("channel refused")),
             Outcome::NotExternal => Ok(None),
@@ -93,6 +100,33 @@ async fn sends_exact_text_to_the_trusted_conversation_and_reports_delivery() {
             "call-1".into()
         )]
     );
+}
+
+#[tokio::test]
+async fn reply_to_reaches_the_sender_and_a_blank_one_is_dropped() {
+    let sender = RecordingSender::new(Outcome::Delivered);
+    let ctx = context(Some(sender.clone()));
+    for args in [
+        json!({"message":"Done: #5972 merged","reply_to":"1796688214.173329"}),
+        json!({"message":"Done","reply_to":"  "}),
+        json!({"message":"Done"}),
+    ] {
+        assert!(matches!(
+            send(args, &ctx).await,
+            ToolExecutionResult::Success(_)
+        ));
+    }
+    assert_eq!(
+        *sender.reply_to.lock().unwrap(),
+        vec![Some("1796688214.173329".to_string()), None, None]
+    );
+}
+
+#[test]
+fn explicit_agents_are_told_to_close_the_loop() {
+    let prompt = apply_explicit_communication(TurnAgent::default()).system_prompt;
+    assert!(prompt.contains("Close the loop"));
+    assert!(prompt.contains("`reply_to`"));
 }
 
 #[tokio::test]

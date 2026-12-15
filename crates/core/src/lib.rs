@@ -577,7 +577,7 @@ pub use organization::{
 // EVE-837/EVE-845: `Principal` and the `PrincipalStatus` lifecycle enum moved to
 // the `crates/server/src/records/`. `PrincipalSummary` and the `PrincipalKind` that
 // backs it stay here — they are embedded by `Session`/`SessionSchedule`/
-// `VirtualUser`.
+// `Actor`.
 pub use principal::{PrincipalKind, PrincipalSummary};
 pub(crate) use runtime_provider::ProviderKey;
 // EVE-882: the persisted `Session` aggregate and its product lifecycle enums

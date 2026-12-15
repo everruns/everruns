@@ -1,13 +1,12 @@
 //! A v2 session's Work tab reads on the data plane (step 11.6): the work
-//! report of a turn, and the session's leased resources.
+//! report of a turn, and the session's registered resources.
 //!
 //! Decisions:
 //! - The work report is computed on read from the turn's events with the
 //!   one reducer every host uses (`WorkReport::from_events`), as the
 //!   control plane does for a v1 session, so the two read the same.
-//! - A shard leases no resources: its sandboxes are pinned by the control
-//!   plane (step 11.3) and shown by the sandbox panel. The resources list
-//!   answers empty rather than 501, which is what a v2 session holds.
+//! - The resource registry belongs to the shard's session state, including
+//!   resources registered by capabilities and leases.
 
 use std::sync::Arc;
 
@@ -15,11 +14,14 @@ use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use everruns_contracts::runtime::work_report::{WORK_REPORT_EVENT_TYPES, WorkReport};
+use everruns_core::SessionResourceEntry;
 use everruns_core::events::{Event, EventData};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::api::Lookup;
 use crate::gateway::{Gateway, parse};
+use crate::node::Node;
 
 type ApiError = (StatusCode, String);
 
@@ -99,10 +101,39 @@ pub(crate) async fn work(
     Ok(Json(json!({ "report": report })))
 }
 
-/// `GET /v1/sessions/{id}/resources`: none on a data plane.
-pub(crate) async fn resources(Path(session): Path<String>) -> Result<Json<Value>, ApiError> {
-    parse(&session)?;
-    Ok(Json(json!([])))
+/// `GET /v1/sessions/{id}/resources`: the session's resource registry.
+pub(crate) async fn resources(
+    State(gateway): State<Arc<Gateway>>,
+    Path(session): Path<String>,
+) -> Result<Json<Vec<SessionResourceEntry>>, ApiError> {
+    let session = parse(&session)?;
+    let gw = gateway.clone();
+    let resources = gateway
+        .with_shard(session, move |shard| {
+            let gw = gw.clone();
+            async move {
+                gw.call::<Lookup<Vec<SessionResourceEntry>>>(
+                    shard,
+                    &format!("/shard/sessions/{session}/resources"),
+                    None,
+                )
+                .await
+            }
+        })
+        .await?;
+    Ok(Json(resources))
+}
+
+/// Internal shard read for the same resource registry. Keep the moved/missing
+/// distinction so the gateway can follow a session across shards.
+pub(crate) async fn shard_resources(
+    State(node): State<Arc<Node>>,
+    Path(session): Path<String>,
+) -> Result<Json<Lookup<Vec<SessionResourceEntry>>>, ApiError> {
+    let session = parse(&session)?;
+    Ok(Json(crate::api::lookup(&node, session, |state| {
+        state.platform.records.resources.values().cloned().collect()
+    })))
 }
 
 #[cfg(test)]

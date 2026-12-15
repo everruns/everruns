@@ -1,4 +1,5 @@
 pub mod active_turns;
+pub mod agent_reports;
 pub mod background_work;
 pub mod behavior;
 pub mod classifiers;

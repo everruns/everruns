@@ -77,7 +77,6 @@ jobs:
     outputs:
       run_ci: ${{ steps.ci_event.outputs.run_ci }}
       mode: ${{ steps.plan.outputs.mode }}
-      chaos: ${{ steps.plan.outputs.force == 'true' || steps.core_filter.outputs.chaos }}
       revision: ${{ steps.plan.outputs.revision }}
       base: ${{ steps.plan.outputs.base }}
       offline: ${{ steps.plan.outputs.force }}
@@ -96,6 +95,7 @@ jobs:
       docs_notebooks: ${{ steps.plan.outputs.force == 'true' || steps.core_filter.outputs.docs_notebooks }}
       docs_snippets: ${{ steps.plan.outputs.force == 'true' || steps.core_filter.outputs.docs_snippets }}
       docker: ${{ steps.plan.outputs.force == 'true' || steps.core_filter.outputs.docker }}
+      edge: ${{ steps.plan.outputs.force == 'true' || steps.core_filter.outputs.edge }}
       postgres_integration: ${{ steps.plan.outputs.force == 'true' || steps.core_filter.outputs.postgres_integration }}
       provider_live: ${{ steps.plan.outputs.mode == 'nightly' || steps.plan.outputs.mode == 'full' }}
       object_storage: ${{ steps.plan.outputs.force == 'true' || steps.core_filter.outputs.object_storage }}
@@ -252,6 +252,7 @@ jobs:
               - 'examples/attached-cli/**'
               - 'examples/demo-support/**'
               - 'scripts/cli-e2e-test.sh'
+              - 'scripts/lib/smoke-turn.sh'
               - 'scripts/lib/check-everruns-examples.sh'
               # The isolation and dependency guards are rust-gated jobs, so a
               # PR that changes only a guard would otherwise skip the very job
@@ -282,36 +283,22 @@ jobs:
               - 'Cargo.toml'
               - 'Cargo.lock'
               - '.github/scripts/ci/**'
+              - 'scripts/agentd/runtime_composition/**'
+              - '!scripts/agentd/runtime_composition/**/*.md'
               - 'rust-toolchain.toml'
               - '.github/workflows/ci.yml'
               # The prebuilt runtime image is assembled by the docker-build job
               # (gated on `rust`); list it here so editing it alone still runs
               # build-binaries + docker-build and validates the assembly.
               - 'docker/Dockerfile.prebuilt'
-            chaos:
-              - 'scripts/chaos/**'
-              - '!scripts/chaos/**/*.md'
-              # Cancellation ownership must survive concurrent completion and
-              # backend failures under the multi-process harness.
-              - 'crates/server/src/domains/sessions/commands/**'
-              - 'crates/server/src/api/channel_api.rs'
-              - 'crates/server/src/channels/a2a/mod.rs'
-              # The Engine lane runs the harness's sessions with engine_hosting on.
-              - 'crates/worker/src/engine_host/**'
-              - 'crates/worker/src/engine_sessions.rs'
-              - 'crates/server/src/domains/agent_definitions/**'
-              - 'crates/server/src/storage/repositories/engine_sessions/**'
-              - '.github/workflows/chaos.yml'
-              - '.github/workflows/ci.yml'
             sdk_compat:
               - 'crates/server/Cargo.toml'
-              - 'crates/server/src/bin/export-openapi.rs'
+              - 'crates/server/src/bin/export_openapi.rs'
               - 'docs/api/openapi.json'
               - 'crates/server/src/api/**'
               - 'crates/server/src/domains/**'
               - 'crates/server/src/records/**'
               - 'crates/server/src/openapi/**'
-              - 'crates/server/src/openapi.rs'
               - 'crates/contracts/src/**'
               - '!crates/**/*.md'
               - '!crates/**/*.mdx'
@@ -346,10 +333,6 @@ jobs:
               # the publish-set list.
               - 'scripts/release-preflight.py'
               - '.github/crates-publish-set.txt'
-              # scripts/test-chaos-harness.sh imports the chaos harness modules.
-              - 'scripts/chaos/**'
-              # scripts/test-stress-bench.sh imports the stress bench modules.
-              - 'scripts/stress/**'
               # scripts/test-publish-crates-order.sh reads the publish workflow
               # and the workspace member manifests it publishes.
               - '.github/workflows/publish-crates.yml'
@@ -377,7 +360,7 @@ jobs:
               - 'scripts/check_docs_catalogs.py'
               - 'crates/contracts/src/runtime/events/mod.rs'
               - 'crates/contracts/src/capability/presets.rs'
-              - 'crates/server/src/harnesses/platform_chat.rs'
+              - 'crates/server/src/platform_chat_agent/mod.rs'
               # scripts/test-no-everruns-runtime.sh scans these trees too.
               - 'knowledge/**'
               - 'skills/**'
@@ -388,7 +371,6 @@ jobs:
               - '.github/workflows/ci.yml'
             knowledge:
               - 'knowledge/**'
-              - 'crates/**/specs/**'
               - 'scripts/check_okf.py'
               - 'scripts/test-knowledge-okf.sh'
               - 'justfile'
@@ -412,7 +394,6 @@ jobs:
               - 'crates/server/src/domains/agent_channels/**'
               - 'crates/server/src/domains/budgets/**'
               - 'crates/server/src/storage/repositories/budgets/**'
-              - 'crates/server/migrations/legacy/027_channel_budgets.sql'
               - 'crates/server/migrations/legacy/137_endpoint_attribution.sql'
               - 'crates/server/migrations/legacy/166_agent_channels.sql'
               - '.github/workflows/ci.yml'
@@ -432,6 +413,15 @@ jobs:
             # A change under crates/ already sets `rust`, which runs it too.
             docs_snippets:
               - 'docs/framework/**'
+            edge:
+              - 'crates/edge/**'
+              - 'crates/agentd/src/edge_compat.rs'
+              - 'crates/agentd/src/gateway.rs'
+              - 'crates/agentd/src/gateway_fs.rs'
+              - 'crates/agentd/src/org_token.rs'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+              - '.github/workflows/ci.yml'
             docker:
               - 'docker/**'
               - '.dockerignore'
@@ -441,25 +431,17 @@ jobs:
             # surface and the durable engine stores. Keep this narrower than the
             # general Rust filter so unrelated crates do not start PostgreSQL.
             #
-            # `crates/provider` and `crates/drivers` stay listed because the
-            # server suites execute provider code paths, not because the live
-            # matrix lives here — it no longer does (EVE-938). The gate that
-            # decides whether provider wire protocols get live-tested is
-            # `provider_live` below.
+            # `crates/drivers` stays listed because the server suites execute
+            # driver code paths, not because the live matrix lives here — it no
+            # longer does (EVE-938). The gate that decides whether provider wire
+            # protocols get live-tested is `provider_live` below.
             postgres_integration:
               # Skill metadata and manifests are validated by server suites.
               - 'skills/**'
               - 'crates/server/**'
-              # The server domain suites drive platform capabilities directly;
-              # #4068 changed A2A policy here and the shards never ran.
-              - 'crates/platform/**'
-              # Durable's UpdateField; server storage uses it too.
-              - 'crates/db/**'
+              - 'crates/capabilities/**'
               - 'crates/durable/**'
               - 'crates/core/**'
-              - 'crates/config/**'
-              - 'crates/session-sqldb/**'
-              - 'crates/provider/**'
               - 'crates/contracts/**'
               - 'crates/drivers/**'
               - 'Cargo.toml'
@@ -474,14 +456,13 @@ jobs:
               - 'crates/server/src/storage/blob_store.rs'
               - 'crates/server/src/storage/repositories/session_files/**'
               - 'crates/server/src/storage/repositories/skills/**'
-              - 'crates/server/src/storage/backend.rs'
+              - 'crates/server/src/storage/backend/**'
               - 'crates/server/src/storage/repositories/mod.rs'
               - 'crates/server/migrations/**'
               - 'crates/server/tests/blob_offload_integration_test.rs'
               - 'crates/server/tests/test_harness.rs'
               - 'crates/serve/src/bucket.rs'
               - 'crates/serve/src/bucket/**'
-              - 'crates/config/**'
               - 'Cargo.toml'
               - 'Cargo.lock'
               - 'rust-toolchain.toml'
@@ -498,9 +479,8 @@ jobs:
               - 'crates/internal-protocol/src/commands/code_execution.rs'
               - 'crates/server/src/domains/code_execution.rs'
               - 'crates/server/src/storage/runtime/durable_tool_results.rs'
-              - 'crates/worker/src/grpc_worker_adapters.rs'
-              - 'crates/worker/src/runtime_host.rs'
-              - 'crates/worker/src/worker_adapters.rs'
+              - 'crates/server/src/worker_runtime/runtime_host/mod.rs'
+              - 'crates/server/src/worker_runtime/worker_adapters/mod.rs'
               - 'crates/everruns/Cargo.toml'
               - 'crates/everruns/src/batteries.rs'
               - 'crates/everruns/src/lib.rs'
@@ -508,7 +488,6 @@ jobs:
               - 'crates/capabilities/src/capabilities/mod.rs'
               - 'crates/agentd/Cargo.toml'
               - 'crates/server/Cargo.toml'
-              - 'crates/worker/Cargo.toml'
               - 'crates/integrations/Cargo.toml'
               - 'Cargo.toml'
               - 'rust-toolchain.toml'
@@ -856,13 +835,14 @@ jobs:
         fetch-depth: 0
     - name: Install Rust toolchain
       uses: dtolnay/rust-toolchain@1.96.0
-    - name: Install source scanner
+    - name: Install source scanner and policy parser
       timeout-minutes: 5
       run: |
-        if ! command -v rg >/dev/null 2>&1; then
+        if ! command -v rg >/dev/null 2>&1 || ! python3 -c 'import yaml' >/dev/null 2>&1; then
           sudo apt-get update || true
-          sudo apt-get install -y ripgrep
+          sudo apt-get install -y ripgrep python3-yaml
         fi
+        python3 -c 'import yaml'
     - name: Check capability contract ownership
       run: bash scripts/lib/check-capability-contract.sh
     - name: Check every crate test file is run by a workflow or allowlisted
@@ -875,6 +855,10 @@ jobs:
       run: bash scripts/lib/check-log-error-field.sh
     - name: Check nothing links the former docs host
       run: bash scripts/lib/check-docs-host.sh
+    - name: Check runtime composition build and qualification policy
+      run: |
+        python3 .github/scripts/ci/runtime_composition.py --check-policy
+        python3 -B .github/scripts/ci/test_runtime_composition.py
     - name: Check no Rust test is ignored
       run: bash scripts/lib/check-no-ignored-tests.sh
     - name: Check domains, storage, services and records never import crate::api
@@ -884,7 +868,9 @@ jobs:
     - name: Check production HTTP clients have timeouts
       run: bash scripts/lib/check-http-client-timeouts.sh
     - name: Check a shard calls its control plane only through host calls
-      run: bash scripts/lib/check-agentd-control-plane-calls.sh
+      run: |
+        bash scripts/lib/check-agentd-control-plane-calls.sh
+        bash scripts/lib/check-agentd-runtime-boundary.sh
     - name: Check server modules use folder mod.rs and no path attributes
       run: bash scripts/lib/check-server-module-layout.sh
     - name: Check every crate is on the lint floor or has recorded debt
@@ -959,7 +945,7 @@ jobs:
     if: needs.changes.outputs.run_ci == 'true' && needs.changes.outputs.mode == 'pr' && needs.changes.outputs.has_tests == 'true'
     # A server cache miss measured 43m compiling plus >7m of unit tests.
     # Retain every selected test and bounded cold-build headroom.
-    timeout-minutes: ${{ matrix.group == 'server' && 60 || 40 }}
+    timeout-minutes: ${{ (matrix.group == 'server' || matrix.group == 'foundation') && 60 || 40 }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJson(needs.changes.outputs.matrix) }}
@@ -974,7 +960,8 @@ jobs:
 
       - name: Free space for selected Rust tests
         run: |
-          bash scripts/ci-prepare-disk.sh
+          bash scripts/ci-prepare-disk.sh \
+            --min-free-gib "${{ matrix.group == 'foundation' && 100 || 50 }}"
 
       - uses: dtolnay/rust-toolchain@1.96.0
 
@@ -1015,14 +1002,19 @@ jobs:
     # 40: facade-cli adds ~9 serial integration-crate invocations in nightly/full
     # mode. It took 28m in the 2026-10-22 nightly and hit the old 30m limit in the
     # full run 39749578382, while running those extras with every test passing.
-    timeout-minutes: 40
+    # llm-core: a 14m58s build plus passing serial suites exhausted 40m in
+    # full run 48253692761 before qualification artifact packaging could run.
+    # facade-cli: full run 48354538661 reached 40m after 85 passing test
+    # summaries, during the penultimate isolated integration-feature check.
+    timeout-minutes: ${{ (matrix.shard == 'llm-core' || matrix.shard == 'facade-cli') && 60 || 40 }}
 
 
     # Sharded: ~27 sequential `cargo test` invocations were ~20 min of
     # compilation on one runner (tests themselves are seconds). Four legs
     # split by compile weight; the shared rust-cache key keeps dep reuse.
     strategy:
-      fail-fast: true
+      # Keep the qualification producer running when an independent unit leg fails.
+      fail-fast: false
       matrix:
         shard: [llm-core, provider-engine, host-mcp, facade-cli]
     env:
@@ -1031,7 +1023,7 @@ jobs:
       DOCS_SNIPPETS_ONLY: ${{ needs.changes.outputs.rust != 'true' }}
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ needs.changes.outputs.revision }}
 
@@ -1060,11 +1052,11 @@ jobs:
 
       - name: Install Rust toolchain
         if: env.DOCS_SNIPPETS_ONLY != 'true' || matrix.shard == 'facade-cli'
-        uses: dtolnay/rust-toolchain@1.96.0
+        uses: dtolnay/rust-toolchain@01ba1edad32c6f80dbcce879d3e0fa5a00b2a84e # 1.96.0
 
       - name: Cache Rust
         if: env.DOCS_SNIPPETS_ONLY != 'true' || matrix.shard == 'facade-cli'
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
         with:
           shared-key: "unit-v2"
           # Heaviest shard writes the key; the others restore it (see `integration`).
@@ -1091,6 +1083,9 @@ jobs:
           cargo test -p everruns-core --all-features -- --test-threads=1
           # Offline tool behavior, fixed-code reproduction, and presentation tests.
           # Live model quality is checked separately with provider credentials.
+          # In-process installs share process/cgroup pressure readings. Serialize
+          # this same complete suite so independent installs do not count one
+          # another's resident memory against their fixture budget.
           cargo test -p everruns-support-agent -p everruns-coding-review-agent \
             -p everruns-research-agent -p everruns-incident-commander-agent \
             -p everruns-framework-support-agent -p everruns-bashkit-repo-agent \
@@ -1101,7 +1096,9 @@ jobs:
             -p serve-example-hello -p serve-example-revenue-analyst \
             -p serve-example-ag-ui -p serve-example-a2a -p serve-example-agentcore \
             -p serve-example-agentcore-workspace -p serve-example-celld \
-            -p everruns-agentd -p everruns-agentd-testkit
+            -p everruns-agentd -p everruns-agentd-hosted -p everruns-agentd-testkit -p everruns-edge --message-format=json \
+            -- --test-threads=1 \
+            | tee "$RUNNER_TEMP/agentd-custody-build.jsonl"
           for example in support-agent everruns-support-agent coding-review-agent research-agent incident-commander-agent bashkit-repo-agent code-mode-mcp-agent foreman-agent; do
             unexpected="$(find "examples/$example" -mindepth 1 -maxdepth 1 \
               ! -name .gitignore ! -name Cargo.toml ! -name README.md \
@@ -1227,46 +1224,178 @@ jobs:
 
               ;;
           esac
-  # Durable-worker PR coverage. Catches regressions in the worker crate's
-  # durable execution paths (act/reason/input task handling, DLQ emission,
-  # session.idled, org_id roundtripping, task error mapping) before merge.
-  # Serialized because a handful of tests mutate process-wide env vars.
-  worker-test:
-    name: Worker Tests (Durable Execution)
+      # Cargo builds the targets before executing ordinary tests. A failed
+      # test cannot erase a valid same-invocation process-test executable.
+      - name: Inventory existing agentd qualification executable
+        id: custody_inventory
+        if: "!cancelled() && matrix.shard == 'llm-core' && needs.changes.outputs.rust == 'true'"
+        run: |
+          python3 .github/scripts/ci/agentd_custody_artifact.py \
+            --build-log "$RUNNER_TEMP/agentd-custody-build.jsonl" \
+            --output "$RUNNER_TEMP/agentd-custody-qualification"
+      - name: Upload existing agentd qualification executable
+        if: "!cancelled() && steps.custody_inventory.outcome == 'success'"
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: agentd-custody-qualification
+          path: ${{ runner.temp }}/agentd-custody-qualification
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 1
+
+  # Same-run functional binaries; generic is preserved before product features unify.
+  agentd-runtime-composition:
+    name: Agentd Generic and Hosted Runtime Composition
     runs-on: ubuntu-latest
-    needs: changes
-    if: needs.changes.outputs.mode != 'pr' && needs.changes.outputs.run_ci == 'true' && needs.changes.outputs.rust == 'true'
-    timeout-minutes: 30
-
-    env:
-      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=lld"
-
+    needs: [changes, build-binaries]
+    if: needs.changes.outputs.mode != 'pr' && needs.changes.outputs.rust == 'true' && needs.changes.outputs.run_ci == 'true' && needs.changes.outputs.skip_slow_rust != 'true'
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ needs.changes.outputs.revision }}
+      - name: Download isolated generic runtime
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          name: agentd-generic
+          path: bin/generic
+      - name: Download hosted runtime
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          name: agentd-hosted
+          path: bin/hosted
+      - name: Download platform edge
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          name: everruns-edge
+          path: bin/edge
+      - name: Download same-run composition inventory
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          name: agentd-runtime-composition-manifest
+          path: bin/inventory
+      - name: Validate same-run runtime artifacts
+        run: |
+          python3 .github/scripts/ci/runtime_composition.py \
+            --validate-built bin/generic --hosted-bin bin/hosted/agentd-hosted --edge-bin bin/edge/everruns-edge \
+            --manifest bin/inventory/runtime-composition-manifest.json --out "$RUNNER_TEMP/runtime-composition-validation.json"
+      - name: Require all runtime harness controls
+        run: |
+          python3 -B scripts/agentd/runtime_composition/test_smoke.py > "$RUNNER_TEMP/runtime-composition-controls.log" 2>&1
+      - name: Require nineteen native runtime cases
+        run: |
+          python3 -B scripts/agentd/runtime_composition/smoke.py \
+            --generic-bin "$PWD/bin/generic/agentd" --hosted-bin "$PWD/bin/hosted/agentd-hosted" \
+            --out "$RUNNER_TEMP/runtime-composition-evidence"
+          python3 .github/scripts/ci/runtime_composition.py \
+            --verify-report "$RUNNER_TEMP/runtime-composition-evidence/report.json" \
+            --manifest bin/inventory/runtime-composition-manifest.json
+      - name: Require generic hosted and edge CLI help
+        run: |
+          python3 .github/scripts/ci/runtime_composition.py \
+            --cli-helps bin/generic --hosted-bin bin/hosted/agentd-hosted --edge-bin bin/edge/everruns-edge \
+            --manifest bin/inventory/runtime-composition-manifest.json --out "$RUNNER_TEMP/runtime-composition-cli"
+      - name: Retain synthetic runtime diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: agentd-runtime-composition-evidence
+          # Test-only loopback data. Deliberately exclude data directories/WALs/keys.
+          path: |
+            ${{ runner.temp }}/runtime-composition-controls.log
+            ${{ runner.temp }}/runtime-composition-validation.json
+            ${{ runner.temp }}/runtime-composition-evidence/report.json
+            ${{ runner.temp }}/runtime-composition-evidence/*/result.json
+            ${{ runner.temp }}/runtime-composition-cli/report.json
+            ${{ runner.temp }}/runtime-composition-cli/*/child.log
+            ${{ runner.temp }}/runtime-composition-cli/*/child.json
+            ${{ runner.temp }}/runtime-composition-cli/*/cleanup.json
+            ${{ runner.temp }}/runtime-composition-evidence/*/first/child.log
+            ${{ runner.temp }}/runtime-composition-evidence/*/first/child.json
+            ${{ runner.temp }}/runtime-composition-evidence/*/first/cleanup.json
+            ${{ runner.temp }}/runtime-composition-evidence/*/reopen/child.log
+            ${{ runner.temp }}/runtime-composition-evidence/*/reopen/child.json
+            ${{ runner.temp }}/runtime-composition-evidence/*/reopen/cleanup.json
+            ${{ runner.temp }}/runtime-composition-evidence/*/child/child.log
+            ${{ runner.temp }}/runtime-composition-evidence/*/child/child.json
+            ${{ runner.temp }}/runtime-composition-evidence/*/child/cleanup.json
+          if-no-files-found: error
+          retention-days: 7
 
-      # Must match the other jobs on the `integration` rust-cache key: RUSTFLAGS
-      # is part of cargo's fingerprint, so a job sharing the key without the same
-      # linker flag would invalidate their artifacts on every run.
-      - name: Install fast linker
+  # This consumes binaries already linked by unit-test and build-binaries.
+  # Both exact ignored cases reuse one executable; zero-test runs fail closed.
+  agentd-history-custody:
+    name: Agentd CP History and Runtime5
+    runs-on: ubuntu-latest
+    needs: [changes, unit-test, build-binaries]
+    # A failed sibling unit suite must not hide independent process qualification.
+    # Missing same-run artifacts still fail this required job; cancellation stops it.
+    if: "!cancelled() && needs.changes.result == 'success' && needs.build-binaries.result == 'success' && (needs.unit-test.result == 'success' || needs.unit-test.result == 'failure') && needs.changes.outputs.mode != 'pr' && needs.changes.outputs.run_ci == 'true' && needs.changes.outputs.rust == 'true' && needs.changes.outputs.skip_slow_rust != 'true'"
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: mirror.gcr.io/library/postgres:17-alpine
+        env:
+          POSTGRES_USER: everruns
+          POSTGRES_PASSWORD: everruns
+          POSTGRES_DB: everruns_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgres://everruns:everruns@localhost:5432/everruns_test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.changes.outputs.revision }}
+      - name: Download shared server binary
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          name: everruns-server
+          path: bin
+      - name: Download inventoried qualification executable
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          name: agentd-custody-qualification
+          path: custody-bin
+      - name: Install PostgreSQL client
         timeout-minutes: 5
         run: |
-          bash scripts/ci-prepare-linker.sh
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@1.96.0
-
-      - name: Cache Rust
-        uses: Swatinem/rust-cache@v2
+          sudo apt-get update || true
+          sudo apt-get install -y postgresql-client openssl
+      - name: Require real CP and Fleet history custody lifecycle
+        run: |
+          chmod +x bin/everruns-server
+          python3 scripts/agentd/prove_cp_history_custody.py --case history \
+            --server-bin bin/everruns-server --artifact-dir custody-bin \
+            --out "$RUNNER_TEMP/agentd-custody-evidence"
+      - name: Require real CP Runtime5 injection and external maintenance
+        run: |
+          python3 scripts/agentd/prove_cp_history_custody.py --case runtime5 \
+            --server-bin bin/everruns-server --artifact-dir custody-bin \
+            --out "$RUNNER_TEMP/agentd-runtime5-evidence"
+      - name: Retain synthetic qualification diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          shared-key: "integration-v2"
-          save-if: false
-
-      - name: Run worker tests
-        # Whole crate (lib + integration), not just --lib: the network_reliability
-        # integration test is pure (no network/credentials) and was being skipped.
-        run: cargo test -p everruns-worker --all-features -- --test-threads=1
+          name: agentd-history-custody-evidence
+          # Explicit files exclude sealed bodies, WALs and database credentials.
+          path: |
+            ${{ runner.temp }}/agentd-custody-evidence/report.json
+            ${{ runner.temp }}/agentd-custody-evidence/steps.jsonl
+            ${{ runner.temp }}/agentd-custody-evidence/command.json
+            ${{ runner.temp }}/agentd-custody-evidence/qualification.log
+            ${{ runner.temp }}/agentd-custody-evidence/server.log
+            ${{ runner.temp }}/agentd-runtime5-evidence/report.json
+            ${{ runner.temp }}/agentd-runtime5-evidence/command.json
+            ${{ runner.temp }}/agentd-runtime5-evidence/qualification.log
+            ${{ runner.temp }}/agentd-runtime5-evidence/server.log
+          if-no-files-found: error
+          retention-days: 7
 
   shell-test:
     name: Shell Tests (Repo Scripts)
@@ -1395,7 +1524,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.mode != 'pr' && needs.changes.outputs.run_ci == 'true' && needs.changes.outputs.postgres_integration == 'true' && needs.changes.outputs.skip_slow_rust != 'true' && needs.changes.outputs.skip_postgres_integration != 'true'
     # Cold server compilation must leave time for the full persistence suite.
-    timeout-minutes: ${{ matrix.shard != 'durable' && 60 || 40 }}
+    # The cold server suite exceeded sixty minutes while tests still passed.
+    timeout-minutes: ${{ matrix.shard == 'server' && 90 || matrix.shard == 'domain' && 60 || 40 }}
 
     # Sharded: 8 sequential test steps were ~26 min on one runner with a
     # warm cache. Three legs split by suite; each leg gets its own
@@ -1476,7 +1606,7 @@ jobs:
       # Exactly one producer per cache key. A shared key is only useful if the
       # target/ stored under it matches what its consumers need, and entries are
       # immutable so the FIRST job to finish wins the save. Before this was
-      # pinned, `worker-test` (3m, everruns-worker only) could beat the shards to
+      # pinned, a small job (the retired `worker-test`, 3m) could beat the shards to
       # it and store a thin target/: the key then reported `full match: true`
       # while 490 of 532 crates still recompiled. The domain shard is the
       # heaviest consumer of this key, so it is the one that writes it; every
@@ -1518,7 +1648,7 @@ jobs:
         run: |
           python3 .github/scripts/ci/libtest.py compile "$RUNNER_TEMP/server-tests.jsonl" -- \
             cargo test --locked -p everruns-server --lib --test contracts \
-            --test server_integration --no-run --message-format=json
+            --test server_integration --test worker_runtime_test --no-run --message-format=json
           python3 .github/scripts/ci/libtest.py run "$RUNNER_TEMP/server-tests.jsonl" --serial server_integration --batch server_integration
 
       # Domain suite: the blob-offload contracts against the in-memory
@@ -1969,7 +2099,7 @@ jobs:
     # (e.g. ubuntu-latest-8-core); defaults to standard runners.
     runs-on: ${{ vars.CI_RUNNER_LABEL || 'ubuntu-latest' }}
     needs: changes
-    if: (needs.changes.outputs.mode != 'pr' || needs.changes.outputs.sdk_compat == 'true' || needs.changes.outputs.docker == 'true' || needs.changes.outputs.chaos == 'true' || needs.changes.outputs.budget_e2e == 'true') && needs.changes.outputs.run_ci == 'true' && (needs.changes.outputs.rust == 'true' || needs.changes.outputs.sdk_compat == 'true' || needs.changes.outputs.docker == 'true' || needs.changes.outputs.chaos == 'true' || needs.changes.outputs.budget_e2e == 'true' || (needs.changes.outputs.provider_live == 'true' && needs.changes.outputs.offline == 'true')) && needs.changes.outputs.skip_slow_rust != 'true'
+    if: (needs.changes.outputs.mode != 'pr' || needs.changes.outputs.sdk_compat == 'true' || needs.changes.outputs.edge == 'true' || needs.changes.outputs.docker == 'true' || needs.changes.outputs.budget_e2e == 'true') && needs.changes.outputs.run_ci == 'true' && (needs.changes.outputs.rust == 'true' || needs.changes.outputs.sdk_compat == 'true' || needs.changes.outputs.docker == 'true' || needs.changes.outputs.budget_e2e == 'true' || (needs.changes.outputs.provider_live == 'true' && needs.changes.outputs.offline == 'true')) && needs.changes.outputs.skip_slow_rust != 'true'
     timeout-minutes: 40
 
     env:
@@ -2006,24 +2136,63 @@ jobs:
       # The paired cold/warm pilot favored opt-level=0 for functional CI.
       # Keep the override scoped here and rotate only this dependency cache;
       # test caches and the published release profile retain their settings.
+      - name: Build and preserve generic runtime
+        if: needs.changes.outputs.mode != 'pr' && needs.changes.outputs.rust == 'true'
+        run: |
+          set -euo pipefail
+          cargo tree --locked -p everruns-agentd --edges normal,features --prefix none > "$RUNNER_TEMP/agentd-generic-tree.txt"
+          python3 .github/scripts/ci/runtime_composition.py --check-tree "$RUNNER_TEMP/agentd-generic-tree.txt"
+          cargo build --locked --profile release-ci -p everruns-agentd --bin agentd
+          python3 .github/scripts/ci/runtime_composition.py \
+            --stage-generic target/release-ci/agentd \
+            --tree "$RUNNER_TEMP/agentd-generic-tree.txt" --out "$RUNNER_TEMP/agentd-generic"
+
+      - name: Upload isolated generic runtime
+        if: needs.changes.outputs.mode != 'pr' && needs.changes.outputs.rust == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: agentd-generic
+          path: ${{ runner.temp }}/agentd-generic
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 1
+
       - name: Build CI binaries
         env:
-          BUILD_WORKER: ${{ needs.changes.outputs.mode != 'pr' || needs.changes.outputs.docker == 'true' || needs.changes.outputs.chaos == 'true' || needs.changes.outputs.budget_e2e == 'true' }}
           BUILD_CLI: ${{ needs.changes.outputs.mode != 'pr' || needs.changes.outputs.docker == 'true' }}
           # The server image (docker/Dockerfile.prebuilt) also carries the egress proxy.
           BUILD_EGRESS_PROXY: ${{ needs.changes.outputs.docker == 'true' }}
+          BUILD_EDGE: ${{ needs.changes.outputs.edge == 'true' || needs.changes.outputs.docker == 'true' || (needs.changes.outputs.mode != 'pr' && needs.changes.outputs.rust == 'true') }}
         run: |
-          args=(-p everruns-server --bin everruns-server)
+          args=(-p everruns-server --bin everruns-server --features everruns-server/all-in-one)
           if [ "$BUILD_EGRESS_PROXY" = true ]; then
             args+=(--bin everruns-egress-proxy)
-          fi
-          if [ "$BUILD_WORKER" = true ]; then
-            args+=(-p everruns-worker --bin everruns-worker)
           fi
           if [ "$BUILD_CLI" = true ]; then
             args+=(-p everruns-cli --bin everruns)
           fi
+          if [ "$BUILD_EDGE" = true ]; then
+            args+=(-p everruns-edge --bin everruns-edge -p everruns-agentd-hosted --bin agentd-hosted)
+          fi
           cargo build --locked --profile release-ci "${args[@]}"
+
+      - name: Inventory runtime composition binaries
+        if: needs.changes.outputs.mode != 'pr' && needs.changes.outputs.rust == 'true'
+        run: |
+          python3 .github/scripts/ci/runtime_composition.py \
+            --record-built "$RUNNER_TEMP/agentd-generic" \
+            --hosted-bin target/release-ci/agentd-hosted --edge-bin target/release-ci/everruns-edge \
+            --out "$RUNNER_TEMP/runtime-composition-manifest.json"
+
+      - name: Upload runtime composition inventory
+        if: needs.changes.outputs.mode != 'pr' && needs.changes.outputs.rust == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: agentd-runtime-composition-manifest
+          path: ${{ runner.temp }}/runtime-composition-manifest.json
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 1
 
       - name: Upload server binary
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -2042,12 +2211,23 @@ jobs:
           retention-days: 1
           compression-level: 1
 
-      - name: Upload worker binary
-        if: needs.changes.outputs.mode != 'pr' || needs.changes.outputs.docker == 'true' || needs.changes.outputs.chaos == 'true' || needs.changes.outputs.budget_e2e == 'true'
+      - name: Upload platform edge binary
+        if: needs.changes.outputs.edge == 'true' || needs.changes.outputs.docker == 'true' || (needs.changes.outputs.mode != 'pr' && needs.changes.outputs.rust == 'true')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: everruns-worker
-          path: target/release-ci/everruns-worker
+          name: everruns-edge
+          path: target/release-ci/everruns-edge
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 1
+
+      - name: Upload hosted runtime binary
+        if: needs.changes.outputs.edge == 'true' || needs.changes.outputs.docker == 'true' || (needs.changes.outputs.mode != 'pr' && needs.changes.outputs.rust == 'true')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: agentd-hosted
+          path: target/release-ci/agentd-hosted
+          if-no-files-found: error
           retention-days: 1
           compression-level: 1
 
@@ -2061,122 +2241,33 @@ jobs:
           compression-level: 1
 
 
-  # Only main may launch binaries with live credentials. Ordinary Rust pushes
-  # retain the server/worker llmsim coverage without fetching provider keys.
-  chaos-test:
-    name: Chaos Harness (shared CI binaries, ${{ matrix.host }} host)
+  # `everruns-server all-in-one` end to end, with the binary this run built:
+  # bundled PostgreSQL, sign-in, a turn on the built-in data plane, the
+  # single-instance lock and a restart (scripts/smoke-all-in-one.sh). No
+  # Docker, no NATS, no Valkey, no workers.
+  all-in-one-smoke:
+    name: All-in-one Smoke
     runs-on: ubuntu-latest
-    # Both session hosts take the same kills: the worker host, and the Engine
-    # lane an org gets with `engine_hosting` on (data plane v2 step 4). The
-    # Engine leg fails any session that stayed on the worker host.
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-        - host: worker
-          host_flag: ''
-        - host: engine
-          host_flag: --flag engine_hosting=on
     needs:
     - changes
     - build-binaries
-    if: needs.changes.outputs.run_ci == 'true' && ((needs.changes.outputs.mode != 'pr' && needs.changes.outputs.rust == 'true') || needs.changes.outputs.chaos
-      == 'true') && needs.build-binaries.result == 'success'
-    timeout-minutes: 20
-    services:
-      valkey:
-        image: mirror.gcr.io/valkey/valkey:8-alpine
-        ports:
-        - 29379:6379
-    env:
-      SESSIONS: '60'
-      CHAOS_FLAG: ''
+    if: needs.changes.outputs.run_ci == 'true' && needs.build-binaries.result == 'success'
+    timeout-minutes: 25
     steps:
-    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      with:
-        ref: ${{ needs.changes.outputs.revision }}
-    - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
-      with:
-        name: everruns-server
-        path: ./bin
-    - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
-      with:
-        name: everruns-worker
-        path: ./bin
-    - name: Make shared binaries executable
-      run: chmod +x ./bin/everruns-server ./bin/everruns-worker
-    - name: Start PostgreSQL with pg_stat_statements
-      run: |
-        # Let Docker reserve the host port: fixed ports can already be in use
-        # by outbound connections in the runner's ephemeral range.
-        docker run -d --name chaos-postgres -p 127.0.0.1::5432 \
-          -e POSTGRES_USER=everruns -e POSTGRES_PASSWORD=everruns -e POSTGRES_DB=everruns_chaos \
-          mirror.gcr.io/library/postgres:17-alpine \
-          -c shared_preload_libraries=pg_stat_statements -c pg_stat_statements.track=all \
-          -c max_connections=400
-        # Probe over TCP: the image's init phase runs a temporary server on
-        # the Unix socket only, then restarts it, so a socket probe can pass
-        # before the real server is up.
-        for _ in $(seq 60); do
-          docker exec chaos-postgres pg_isready -h 127.0.0.1 -U everruns -d everruns_chaos && break
-          sleep 1
-        done
-        docker exec chaos-postgres psql -h 127.0.0.1 -U everruns -d everruns_chaos \
-          -c 'CREATE EXTENSION IF NOT EXISTS pg_stat_statements'
-        address=$(docker port chaos-postgres 5432/tcp)
-        echo "DATABASE_URL=postgres://everruns:everruns@${address}/everruns_chaos" >> "$GITHUB_ENV"
-    - name: Start NATS with JetStream
-      run: |
-        # Let Docker reserve a free loopback port, not a fixed ephemeral-range port.
-        docker run -d --name chaos-nats -p 127.0.0.1::4222 \
-          mirror.gcr.io/library/nats:2-alpine --jetstream
-        for _ in $(seq 30); do
-          docker logs chaos-nats 2>&1 | grep -q 'Server is ready' && break
-          sleep 1
-        done
-        docker logs chaos-nats 2>&1 | grep 'Starting JetStream'
-        address=$(docker port chaos-nats 4222/tcp)
-        echo "NATS_URL=nats://${address}" >> "$GITHUB_ENV"
-    - name: Install PostgreSQL client
-      timeout-minutes: 5
-      run: |-
-        if ! command -v psql >/dev/null 2>&1; then
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq postgresql-client
-        fi
-        psql --version
-    - name: Run chaos harness
-      run: |
-        # Keep listeners below Ubuntu's outbound ephemeral port range.
-        python3 scripts/chaos/run.py \
-          --port-prefix 293 \
-          --server-bin ./bin/everruns-server \
-          --worker-bin ./bin/everruns-worker \
-          --database-url "$DATABASE_URL" \
-          --nats-url "$NATS_URL" \
-          --sessions "$SESSIONS" \
-          --run-dir "$RUNNER_TEMP/chaos-run" \
-          $CHAOS_FLAG ${{ matrix.host_flag }}
-    - name: Summarize
-      if: always()
-      run: |
-        result="$RUNNER_TEMP/chaos-run/result.json"
-        [ -f "$result" ] || exit 0
-        {
-          echo "### Chaos harness (${{ matrix.host }} host): $(jq -r .verdict "$result")"
-          echo
-          echo '```json'
-          jq '{chaos, metrics: (.metrics | {sessions, turns_completed, turns_per_second, latency_ms, recovery, pg_statements_per_turn, per_worker}), failures: (.failures | map_values(length))}' "$result"
-          echo '```'
-        } >> "$GITHUB_STEP_SUMMARY"
-    - name: Upload run directory
-      if: always()
-      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-      with:
-        name: chaos-run-${{ matrix.host }}
-        path: ${{ runner.temp }}/chaos-run
-        if-no-files-found: warn
-        retention-days: 7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.changes.outputs.revision }}
+
+      - name: Download server binary
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          name: everruns-server
+          path: ./bin
+
+      - name: Run the all-in-one smoke
+        run: |
+          chmod +x ./bin/everruns-server
+          scripts/smoke-all-in-one.sh ./bin/everruns-server
 
   # THREAT[TM-CI-010]: producers can tamper with code later run with credentials.
   # Keep actions here and in their dependency jobs pinned, as in the consumer.
@@ -2221,11 +2312,12 @@ jobs:
           if-no-files-found: error
 
   workflow-test:
-    name: Workflow Tests (Server + Worker)
+    name: Workflow Tests (all-in-one server)
     runs-on: ubuntu-latest
     needs:
       - changes
       - build-binaries
+      - agentd-history-custody
       - workflow-test-build
     if: needs.changes.outputs.mode != 'pr' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && needs.changes.outputs.run_ci == 'true' && (needs.changes.outputs.rust == 'true' || (needs.changes.outputs.provider_live == 'true' && needs.changes.outputs.offline == 'true')) && needs.changes.outputs.skip_slow_rust != 'true'
     timeout-minutes: 30
@@ -2247,17 +2339,14 @@ jobs:
     env:
       DATABASE_URL: postgres://everruns:everruns@localhost:5432/everruns_test
       SECRETS_ENCRYPTION_KEY: kek-v1:8B3uCQ4Znx45hl5nB+PKVriRrj/KtEVM+wBZ2VGa9vY=
-      WORKER_GRPC_AUTH_TOKEN: test-grpc-token-for-ci
       RATE_LIMIT_API_REQUESTS_PER_MINUTE: "0"
-      # This job exercises the real durable topology: the server owns Postgres
-      # state and exposes the gRPC control-plane on :9001, and a separate
-      # everruns-worker binary connects to it. That path only runs when the
-      # server is NOT in DEV_MODE (DEV_MODE=true uses its own embedded PostgreSQL
-      # and disables the gRPC control-plane — see app_builder/mod.rs), which would leave
-      # the external worker unable to connect. AUTH_MODE=none still requires a
-      # dev deployment grade (EVE-621), so opt in via DEPLOYMENT_GRADE=dev
-      # instead of DEV_MODE, satisfying the auth gate without touching the
-      # storage/gRPC wiring.
+      # Turns run on data plane v2, the only one left: `everruns-server
+      # all-in-one` runs the API, a one-node shard, its executor and the edge
+      # in one process, against this job's PostgreSQL (DATABASE_URL set means
+      # no bundled one). It never overrides a variable already set, so the
+      # values here win over its generated ones. AUTH_MODE=none needs a dev
+      # deployment grade (EVE-621); DEPLOYMENT_GRADE=dev gives it without
+      # DEV_MODE, which would start an embedded PostgreSQL instead.
       DEPLOYMENT_GRADE: dev
       AUTH_MODE: none
 
@@ -2312,12 +2401,6 @@ jobs:
           name: everruns-server
           path: ./bin
 
-      - name: Download worker binary
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
-        with:
-          name: everruns-worker
-          path: ./bin
-
       - name: Download workflow test executable
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
         with:
@@ -2339,8 +2422,6 @@ jobs:
       # process is. Doppler names the secrets OPENAI_API_KEY/ANTHROPIC_API_KEY,
       # so map them the way scripts/lib/services.sh does for local dev.
       #
-      # Only the server needs this: the worker receives resolved credentials
-      # over the gRPC control-plane and reads no DEFAULT_* var itself.
       # Fetched as two named secrets rather than `doppler run`, then remove the
       # vault token before launching the server so only these variables cross
       # the process boundary and `$!` stays the server's own PID for the stop
@@ -2364,15 +2445,10 @@ jobs:
           env -u DOPPLER_TOKEN \
           DEFAULT_OPENAI_API_KEY="$openai_key" \
           DEFAULT_ANTHROPIC_API_KEY="$anthropic_key" \
-            ./bin/everruns-server > server.log 2>&1 &
+            ./bin/everruns-server all-in-one --listen 127.0.0.1:9000 \
+              --data .everruns-ci > server.log 2>&1 &
           echo $! > server.pid
           echo "Server PID: $(cat server.pid)"
-
-      - name: Start Worker
-        run: |
-          ./bin/everruns-worker > worker.log 2>&1 &
-          echo $! > worker.pid
-          echo "Worker PID: $(cat worker.pid)"
 
       - name: Wait for server to be ready
         run: |
@@ -2394,7 +2470,7 @@ jobs:
       #
       # EVERRUNS_REQUIRE_LIVE_TESTS makes a missing credential fail loudly.
       # The reasoning projection test verifies a real provider's reasoning
-      # through the worker into the API; without a key it can only test the
+      # through the data plane into the API; without a key it can only test the
       # error path, and skipping quietly would report success while verifying
       # nothing. The llmsim tests in this job are unaffected — they never read a
       # provider key.
@@ -2408,7 +2484,7 @@ jobs:
           # the vault holds.
           EVERRUNS_LIVE_SKIP_REPORT: ${{ github.workspace }}/live-provider-skips.md
         run: >-
-          doppler run --preserve-env="DATABASE_URL,AUTH_MODE,DEPLOYMENT_GRADE,WORKER_GRPC_AUTH_TOKEN,SECRETS_ENCRYPTION_KEY,RATE_LIMIT_API_REQUESTS_PER_MINUTE,EVERRUNS_REQUIRE_LIVE_TESTS,EVERRUNS_LIVE_SKIP_REPORT"
+          doppler run --preserve-env="DATABASE_URL,AUTH_MODE,DEPLOYMENT_GRADE,SECRETS_ENCRYPTION_KEY,RATE_LIMIT_API_REQUESTS_PER_MINUTE,EVERRUNS_REQUIRE_LIVE_TESTS,EVERRUNS_LIVE_SKIP_REPORT"
           -- python3 .github/scripts/ci/libtest.py execute-workflow "$GITHUB_WORKSPACE/bin/workflow-tests" -- --test-threads=1
 
       - name: Run llmsim workflow tests
@@ -2456,22 +2532,16 @@ jobs:
           if [ -f server.pid ]; then
             kill $(cat server.pid) 2>/dev/null || true
           fi
-          if [ -f worker.pid ]; then
-            kill $(cat worker.pid) 2>/dev/null || true
-          fi
 
       - name: Show logs on failure
         if: failure()
         run: |
           echo "=== Server logs ==="
           cat server.log 2>/dev/null || echo "No server log"
-          echo ""
-          echo "=== Worker logs ==="
-          cat worker.log 2>/dev/null || echo "No worker log"
 
-  # Runs the PR-built `everruns-server` + CLI binaries under DEV_MODE (LlmSim),
-  # so no real provider keys are needed or injected. Kept push-gated alongside
-  # `workflow-test` to avoid spending the heavy binary e2e on every PR; PR
+  # Runs the PR-built `everruns-server all-in-one` (API + data plane v2) and CLI
+  # binaries with LlmSim, so no real provider keys are needed or injected. Runs on main and on explicit
+  # full dispatches to check the candidate before merge. Ordinary PR
   # coverage of the CLI is provided by the CLI integration tests under
   # `unit-test`.
   cli-e2e-test:
@@ -2480,14 +2550,16 @@ jobs:
     needs:
       - changes
       - build-binaries
-    if: needs.changes.outputs.mode != 'pr' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && needs.changes.outputs.run_ci == 'true' && needs.changes.outputs.rust == 'true' && needs.changes.outputs.skip_slow_rust != 'true'
+    if: needs.changes.outputs.mode != 'pr' && ((github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule')) || github.event_name == 'workflow_dispatch') && needs.changes.outputs.run_ci == 'true' && needs.changes.outputs.rust == 'true' && needs.changes.outputs.skip_slow_rust != 'true'
     timeout-minutes: 10
 
     env:
-      DEV_MODE: "true"
+      # AUTH_MODE=none needs a dev deployment grade (EVE-621). all-in-one
+      # bundles its PostgreSQL and serves the API under /api.
+      DEPLOYMENT_GRADE: dev
       AUTH_MODE: none
-      API_PREFIX: ""
       SECRETS_ENCRYPTION_KEY: kek-v1:8B3uCQ4Znx45hl5nB+PKVriRrj/KtEVM+wBZ2VGa9vY=
+      EVERRUNS_API_URL: http://localhost:9000/api
       EVERRUNS_API_KEY: "cli-e2e-test-key"
       RATE_LIMIT_API_REQUESTS_PER_MINUTE: "0"
 
@@ -2539,16 +2611,19 @@ jobs:
       - name: Add bin to PATH
         run: echo "$PWD/bin" >> $GITHUB_PATH
 
-      - name: Start server (DEV_MODE with in-process worker)
+      - name: Start server (all-in-one, API and data plane)
         run: |
-          ./bin/everruns-server > /tmp/server.log 2>&1 &
+          ./bin/everruns-server all-in-one --listen 127.0.0.1:9000 \
+            --data .everruns-ci > /tmp/server.log 2>&1 &
           SERVER_PID=$!
           echo "SERVER_PID=$SERVER_PID" >> $GITHUB_ENV
           # Wait for server to be ready
-          timeout 30 bash -c 'until curl -s http://localhost:9000/health > /dev/null; do sleep 1; done'
-          echo "Server is ready (DEV_MODE with in-process worker)"
+          timeout 120 bash -c 'until curl -fs http://localhost:9000/health > /dev/null; do sleep 1; done'
+          echo "Server is ready (all-in-one)"
 
       - name: Run CLI E2E tests
+        env:
+          CLI_E2E_LLMSIM: "1"
         run: ./scripts/cli-e2e-test.sh
 
       - name: Show logs on failure
@@ -2593,12 +2668,13 @@ jobs:
         include: ${{ fromJson(needs.sdk-compat-matrix.outputs.matrix) }}
 
     env:
-      DEV_MODE: "true"
+      # AUTH_MODE=none needs a dev deployment grade (EVE-621). all-in-one
+      # bundles its PostgreSQL and serves the API under /api.
+      DEPLOYMENT_GRADE: dev
       AUTH_MODE: none
-      API_PREFIX: ""
       SECRETS_ENCRYPTION_KEY: kek-v1:8B3uCQ4Znx45hl5nB+PKVriRrj/KtEVM+wBZ2VGa9vY=
       EVERRUNS_API_KEY: sdk-compat-test-key
-      EVERRUNS_BASE_URL: http://localhost:9000
+      EVERRUNS_BASE_URL: http://localhost:9000/api
 
     steps:
       - uses: actions/checkout@v7
@@ -2640,12 +2716,13 @@ jobs:
       - name: Make server binary executable
         run: chmod +x ./bin/everruns-server
 
-      - name: Start server (DEV_MODE with in-process worker)
+      - name: Start server (all-in-one, API and data plane)
         run: |
-          ./bin/everruns-server > /tmp/server.log 2>&1 &
+          ./bin/everruns-server all-in-one --listen 127.0.0.1:9000 \
+            --data .everruns-ci > /tmp/server.log 2>&1 &
           SERVER_PID=$!
           echo "SERVER_PID=$SERVER_PID" >> $GITHUB_ENV
-          timeout 30 bash -c 'until curl -s http://localhost:9000/health > /dev/null; do sleep 1; done'
+          timeout 120 bash -c 'until curl -fs http://localhost:9000/health > /dev/null; do sleep 1; done'
           echo "Server is ready"
 
       - name: Run TypeScript SDK compatibility suite
@@ -2763,7 +2840,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: apps/ui/.next/cache
-          key: ${{ runner.os }}-nextjs-${{ hashFiles('apps/ui/pnpm-lock.yaml') }}-${{ hashFiles('apps/ui/src/**/*', 'apps/ui/app/**/*') }}
+          key: ${{ runner.os }}-nextjs-${{ hashFiles('apps/ui/pnpm-lock.yaml') }}-${{ hashFiles('apps/ui/src/**/*') }}
           restore-keys: |
             ${{ runner.os }}-nextjs-${{ hashFiles('apps/ui/pnpm-lock.yaml') }}-
             ${{ runner.os }}-nextjs-
@@ -2898,7 +2975,6 @@ jobs:
       DEPLOYMENT_GRADE: dev
       AUTH_MODE: none
       RATE_LIMIT_API_REQUESTS_PER_MINUTE: "0"
-      WORKER_GRPC_AUTH_TOKEN: channel-budget-e2e-token
       PLAYWRIGHT_REAL_API_URL: http://localhost:9000
 
     defaults:
@@ -2951,38 +3027,30 @@ jobs:
         with:
           name: everruns-server
           path: ./bin
-      - name: Download worker binary
-        uses: actions/download-artifact@v8
-        with:
-          name: everruns-worker
-          path: ./bin
 
-      - name: Start PostgreSQL-backed API server and worker
+      # The API and data plane v2 in one process (`all-in-one`), against this
+      # job's PostgreSQL; the environment above wins over its defaults.
+      - name: Start PostgreSQL-backed server with its data plane
         working-directory: .
         run: |
-          chmod +x ./bin/everruns-server ./bin/everruns-worker
-          ./bin/everruns-server > /tmp/everruns-budget-e2e-server.log 2>&1 &
+          chmod +x ./bin/everruns-server
+          ./bin/everruns-server all-in-one --listen 127.0.0.1:9000 \
+            --data .everruns-ci > /tmp/everruns-budget-e2e-server.log 2>&1 &
           echo "SERVER_PID=$!" >> "$GITHUB_ENV"
           timeout 60 bash -c 'until curl -fsS http://localhost:9000/health > /dev/null; do sleep 1; done'
-          ./bin/everruns-worker > /tmp/everruns-budget-e2e-worker.log 2>&1 &
-          echo "WORKER_PID=$!" >> "$GITHUB_ENV"
 
       - name: Run channel budget full-stack test
         run: pnpm exec playwright test e2e/channel-budget-refusal.spec.ts
 
-      - name: Show server and worker logs on failure
+      - name: Show server logs on failure
         if: failure()
         working-directory: .
-        run: |
-          cat /tmp/everruns-budget-e2e-server.log
-          cat /tmp/everruns-budget-e2e-worker.log
+        run: cat /tmp/everruns-budget-e2e-server.log
 
-      - name: Stop API server and worker
+      - name: Stop server
         if: always()
         working-directory: .
-        run: |
-          kill "$WORKER_PID" 2>/dev/null || true
-          kill "$SERVER_PID" 2>/dev/null || true
+        run: kill "$SERVER_PID" 2>/dev/null || true
 
       - name: Upload channel budget Playwright evidence
         if: always()
@@ -3060,8 +3128,8 @@ jobs:
         if: needs.changes.outputs.docs_notebooks == 'true' && needs.changes.outputs.skip_docs_notebooks != 'true'
         working-directory: .
         env:
-          ADDR: 127.0.0.1:9301
-          DEV_MODE: "true"
+          DEPLOYMENT_GRADE: dev
+          AUTH_MODE: none
           OTEL_SDK_DISABLED: "true"
           EVERRUNS_API_URL: http://127.0.0.1:9301/api
           EVERRUNS_API_KEY: dev
@@ -3069,12 +3137,14 @@ jobs:
           EVERRUNS_NOTEBOOK_USE_LLMSIM: "1"
         run: |
           set -euo pipefail
-          cargo build -p everruns-server
-          ./target/debug/everruns-server > /tmp/everruns-server.log 2>&1 &
+          # The API and data plane v2 in one process; it bundles PostgreSQL.
+          cargo build -p everruns-server --features everruns-server/all-in-one
+          ./target/debug/everruns-server all-in-one --listen 127.0.0.1:9301 \
+            --data .everruns-docs > /tmp/everruns-server.log 2>&1 &
           SERVER_PID=$!
           trap 'kill $SERVER_PID 2>/dev/null || true; wait $SERVER_PID 2>/dev/null || true' EXIT
 
-          for i in {1..60}; do
+          for i in {1..120}; do
             if curl -fsS http://127.0.0.1:9301/health > /dev/null; then
               break
             fi
@@ -3170,12 +3240,6 @@ jobs:
           name: everruns-egress-proxy
           path: ./bin/amd64
 
-      - name: Download worker binary
-        uses: actions/download-artifact@v8
-        with:
-          name: everruns-worker
-          path: ./bin/amd64
-
       # No host chmod needed: Dockerfile.prebuilt uses COPY --chmod, and the
       # image is only built here (never run in CI).
       - name: Build server Docker image
@@ -3187,16 +3251,6 @@ jobs:
           push: false
           build-args: BUILDKIT_SYNTAX=mirror.gcr.io/docker/dockerfile:1.4
           tags: everruns-server:ci
-
-      - name: Build worker Docker image
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          file: docker/Dockerfile.prebuilt
-          target: worker
-          push: false
-          build-args: BUILDKIT_SYNTAX=mirror.gcr.io/docker/dockerfile:1.4
-          tags: everruns-worker:ci
 
   ci-opt-out-policy:
     name: CI Opt-Out Policy
@@ -3225,7 +3279,6 @@ jobs:
 
           if [ "${{ needs.changes.outputs.rust }}" = "true" ] || \
              [ "${{ needs.changes.outputs.sdk_compat }}" = "true" ] || \
-             [ "${{ needs.changes.outputs.chaos }}" = "true" ] || \
              [ "${{ needs.changes.outputs.docker }}" = "true" ] || \
              [ "${{ needs.changes.outputs.budget_e2e }}" = "true" ]; then
             slow_rust_affected=true
@@ -3282,15 +3335,16 @@ jobs:
       - monty
       - focused-rust
       - unit-test
-      - worker-test
       - shell-test
       - integration-test
       - live-provider-matrix
       - s3-integration-test
       - build-binaries
+      - all-in-one-smoke
+      - agentd-history-custody
+      - agentd-runtime-composition
       - workflow-test-build
       - workflow-test
-      - chaos-test
       - cli-e2e-test
       - openapi-check
       - sdk-compat-matrix

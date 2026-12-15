@@ -46,26 +46,6 @@ def now_iso():
     return dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
-def gate_streak(cfg, runs, entries):
-    """Imported runs in a row, newest first and this one included, whose
-    gate results all pass: evidence that a gate passes repeatedly, not once."""
-    gates = [p for p in cfg.points if p.gate]
-
-    def clean(es):
-        mine = [e for e in es if any(e["point"] == g.id for g in gates)]
-        return bool(mine) and all(S.passes(cfg.point(e["point"]), e, cfg.target(cfg.point(e["point"]))) for e in mine)
-
-    if not clean(entries):
-        return 0
-    streak = 1
-    for r in sorted((r for r in runs if r.get("imported") and cfg.accepts(r.get("fingerprint"))),
-                    key=lambda r: r["at"], reverse=True):
-        if not clean(r["entries"]):
-            break
-        streak += 1
-    return streak
-
-
 def make_run(cfg, outputs, levels, source, started, commit=None, extra=None):
     entries, metrics, notes = [], {}, []
     for out in outputs:
@@ -129,19 +109,24 @@ def run_checks(ctx, checks, points=None):
     for ch in checks:
         if points and not set(points) & set(ch.points):
             continue
-        ok, why = ch.available()
-        if not ok:
-            print(f"skip {ch.name}: {why}", file=sys.stderr)
-            continue
-        print(f"run {ch.name} ({ch.level})", file=sys.stderr)
-        # Decision: a check that breaks (a harness that printed no result, a
-        # missing binary) is reported and skipped; the other checks of the run
-        # still run and are recorded. One bad harness used to end a run of
-        # hours at its first check.
         try:
-            outs.append(ch.run(ctx))
-        except Exception as error:  # noqa: BLE001 - any check failure
-            print(f"check {ch.name} failed, no evidence recorded: {error!r}", file=sys.stderr)
+            ok, why = ch.available()
+            if not ok:
+                raise RuntimeError(why)
+            print(f"run {ch.name} ({ch.level})", file=sys.stderr)
+            out = ch.run(ctx)
+            if not out.entries:
+                raise ValueError("no observations")
+            outs.append(out)
+        except Exception as error:  # noqa: BLE001 - continue independent probes
+            # Exceptions can include provider output. Persist only the failure class.
+            note = f"check {ch.name} incomplete: {type(error).__name__}"
+            print(f"{note}: {error}", file=sys.stderr)
+            failed = K.Output(notes=[note])
+            for pid in ch.points:
+                if not points or pid in points:
+                    failed.add(pid, ch.level, None, incomplete=True, note=note)
+            outs.append(failed)
     return outs
 
 
@@ -281,4 +266,4 @@ def main(argv=None):
         return 1 if worse else 0
     sys.stdout.write(R.to_json(rep) if a.json else md)
     print(f"\nreport: {os.path.join(evidence, 'report.md')}", file=sys.stderr)
-    return 0
+    return int(bool(current and any(e.get("incomplete") for e in current["entries"])))

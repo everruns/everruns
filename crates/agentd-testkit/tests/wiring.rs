@@ -6,8 +6,8 @@
 //! `wiring` tool, which reports what its context carries (services and
 //! extensions, by name) and the tools registered for the turn, then answers
 //! with that and the tools the turn offered the model. The result per capability is kept in
-//! `verifiers/v2-parity/wiring/agentd.json`; the worker's
-//! `wiring_manifest_tests` keeps the v1 half beside it, and the verifier's W1
+//! `verifiers/v2-parity/wiring/agentd.json`; the v1 half,
+//! `wiring/v1.json`, was frozen when v1 retired, and the verifier's W1
 //! check compares the two.
 //!
 //! Decisions:
@@ -21,6 +21,10 @@
 //!   created with the control plane's injected servers. A v1 worker always
 //!   has its control plane, so a shard without one would differ in what it
 //!   cannot reach, not in what it forgot to install.
+//! - Parallel's hosted MCP server owns its tool list and may be unavailable
+//!   or change it independently of agentd. The wiring snapshot records the
+//!   local service and tools but omits provider-owned tool discovery; the
+//!   Parallel capability's own tests check the server URL and configuration.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
@@ -80,6 +84,7 @@ fn config_for(id: &str) -> Option<Value> {
         "dreaming" => json!({
             "destinations": [{ "mount": "/memory/user", "path": "/notes.md" }]
         }),
+        "roles" => json!({ "role_set": "Maintainers" }),
         "sandbox_desktop" => json!({
             "provider": "daytona",
             "provider_config": { "desktop": true }
@@ -209,7 +214,20 @@ async fn a_shard_turn_gets_the_wiring_its_manifest_records() {
                         .cloned()
                         .unwrap_or_default()
                         .into_iter()
-                        .filter(|t| t != "wiring")
+                        .filter(|t| {
+                            if t == "wiring" {
+                                return false;
+                            }
+                            if id.as_str() != "parallel_search" {
+                                return true;
+                            }
+                            // These come from live provider discovery, not
+                            // from agentd's capability wiring.
+                            !t.as_str().is_some_and(|name| {
+                                name.starts_with("mcp_parallel__")
+                                    || matches!(name, "list_mcp_resources" | "read_mcp_resource")
+                            })
+                        })
                         .collect()
                 };
                 json!({

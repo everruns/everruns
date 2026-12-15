@@ -28,7 +28,7 @@
 // means nothing to an API caller reading the OpenAPI spec.
 
 use crate::kernel_imports::contracts::typed_id::{
-    AgentId, HarnessId, ModelId, PrincipalId, SessionId, VirtualUserId,
+    ActorId, AgentId, HarnessId, ModelId, PrincipalId, SessionId,
 };
 use crate::storage::UpdateField;
 use chrono::{DateTime, Utc};
@@ -63,9 +63,9 @@ pub struct SessionRow {
     #[sqlx(default)]
     pub agent_revision: Option<i64>,
     #[sqlx(default)]
-    pub virtual_user_id: Option<VirtualUserId>,
+    pub actor_id: Option<ActorId>,
     #[sqlx(default)]
-    pub playground_user_id: Option<VirtualUserId>,
+    pub playground_user_id: Option<ActorId>,
     pub owner_principal_id: PrincipalId,
     #[sqlx(default)]
     pub resolved_owner_user_id: Option<Uuid>,
@@ -273,7 +273,7 @@ pub struct UpdateSession {
     pub harness_id: Option<HarnessId>,
     pub title: Option<String>,
     pub goal: Option<String>,
-    pub virtual_user_id: UpdateField<VirtualUserId>,
+    pub actor_id: UpdateField<ActorId>,
     pub owner_principal_id: Option<PrincipalId>,
     pub resolved_owner_user_id: UpdateField<Uuid>,
     pub locale: Option<String>,
@@ -302,8 +302,8 @@ pub struct CreateSessionRow {
     pub agent_id: Option<AgentId>,
     /// Revision of the agent's history the session starts on.
     pub agent_revision: Option<i64>,
-    pub virtual_user_id: Option<VirtualUserId>,
-    pub playground_user_id: Option<VirtualUserId>,
+    pub actor_id: Option<ActorId>,
+    pub playground_user_id: Option<ActorId>,
     pub owner_principal_id: PrincipalId,
     pub resolved_owner_user_id: Option<Uuid>,
     pub title: Option<String>,
@@ -357,7 +357,7 @@ impl Default for CreateSessionRow {
             harness_id: None,
             agent_id: None,
             agent_revision: None,
-            virtual_user_id: None,
+            actor_id: None,
             playground_user_id: None,
             owner_principal_id: PrincipalId::new(),
             resolved_owner_user_id: None,
@@ -398,7 +398,7 @@ pub enum SessionListOrder {
 #[derive(Debug, Clone, Default)]
 pub struct SessionListFilters {
     pub side_chats_only: bool,
-    pub playground_user_id: Option<VirtualUserId>,
+    pub playground_user_id: Option<ActorId>,
     pub archived_only: bool,
     pub agent_id: Option<AgentId>,
     pub search: Option<String>,

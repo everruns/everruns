@@ -17,6 +17,14 @@ use uuid::Uuid;
 /// schedules for that long.
 pub const SESSION_SCHEDULE_CLAIM_LEASE_SECONDS: i32 = 30;
 
+/// The claim data plane v2 holds while it adopts a moved session's schedule
+/// into the session's shard (`domains::data_plane::schedules`). Unlike a
+/// scheduler's claim it does not age out: a create whose answer was lost may
+/// have reached the shard, and the control plane firing the row meanwhile
+/// would fire it twice. The adoption itself retries the row until the shard
+/// confirms it, or certainly refused it and the claim is released.
+pub const SESSION_SCHEDULE_ADOPTION_CLAIM: &str = "data-plane-adoption";
+
 #[derive(Debug, Clone, FromRow, serde::Serialize)]
 pub struct SessionScheduleRow {
     pub id: ScheduleId,

@@ -172,6 +172,7 @@ pub(super) fn ensure_trailing_newline(mut text: String) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::Value;
 
     /// A source standing in for whatever a host owns: two nouns, one nested,
     /// enough to exercise the tree without a server.

@@ -62,7 +62,7 @@ pub enum K8sCommand {
         #[command(flatten)]
         instance: InstanceArgs,
 
-        /// Only this part (server, worker, ui, proxy, nats, postgresql, ...)
+        /// Only this part (server, agentd, ui, proxy, nats, postgresql, ...)
         component: Option<String>,
 
         /// Print what is there and exit instead of following
@@ -189,7 +189,7 @@ pub struct UpArgs {
     #[arg(long = "values", short = 'f', value_name = "FILE")]
     pub values: Vec<PathBuf>,
 
-    /// Installs run data plane v2 only; v1 is refused (deprecated)
+    /// Installs run data plane v2 only; v1 is refused (retired)
     #[arg(long, hide = true)]
     pub data_plane: Option<String>,
 
@@ -514,23 +514,14 @@ async fn up(args: UpArgs) -> Result<()> {
     answers.image_tag = args.image_tag.clone();
     if known.ran_v1() {
         ui::detail(
-            "Data plane v1 is deprecated: new organizations now run on data plane v2. \
-             Organizations already on v1 keep running on the workers.",
+            "Data plane v1 is retired: the server moves organizations still on it, \
+             sessions and history included, to data plane v2 within a few minutes of starting.",
         );
     }
 
     let values = values::build(&known_value, &answers);
     let bundled = Known(&values).bundled_postgres();
-    let autoscaling = Known(&values).autoscaling()
-        || args
-            .set
-            .iter()
-            .any(|s| s.replace(' ', "") == "worker.autoscaling.enabled=true");
-    require(
-        &cluster_checks(&target, false, autoscaling),
-        first_install,
-        "Cluster",
-    )?;
+    require(&cluster_checks(&target, false), first_install, "Cluster")?;
 
     // The chart. A rerun keeps the deployed version; only `upgrade` moves it.
     let chart = match &args.chart {
@@ -1220,7 +1211,7 @@ fn doctor(args: &InstanceArgs) -> Result<()> {
     let target = record.target();
     let values = target.release_values()?.unwrap_or(Value::Null);
     let known = Known(&values);
-    let checks = cluster_checks(&target, known.bundled_postgres(), known.autoscaling());
+    let checks = cluster_checks(&target, known.bundled_postgres());
     ui::section("Cluster");
     for c in &checks {
         c.print();

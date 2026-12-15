@@ -90,6 +90,8 @@ fn a_move_installs_prepared_commits_in_the_directory_then_runs() {
         node: 1,
         ttl_ms: 1000,
         now_ms: 0,
+        claim_id: None,
+        injected_runtime: false,
     };
     assert!(matches!(apply(&mut b, claim), Response::Frozen));
 
@@ -114,6 +116,9 @@ fn a_move_installs_prepared_commits_in_the_directory_then_runs() {
     assert_eq!(
         a.forwarded[&session],
         Left {
+            history_branch: None,
+            mutation_revision: 0,
+            mutable_projection: false,
             shard: B,
             generation: 1
         }
@@ -367,6 +372,9 @@ fn an_abandoned_move_takes_the_session_back_above_the_move() {
     assert_eq!(
         b.forwarded[&session],
         Left {
+            history_branch: None,
+            mutation_revision: 0,
+            mutable_projection: false,
             shard: A,
             generation: 2
         }
@@ -434,6 +442,34 @@ fn a_slot_hand_over_keeps_the_newer_placement() {
             generation: 2
         }
     );
+}
+
+#[test]
+fn delayed_slot_cleanup_cannot_drop_a_readopted_copy() {
+    let session = SessionId::new();
+    let slot = slot_of(session);
+    let placed = Placed {
+        shard: A,
+        generation: 1,
+    };
+    let mut source = ShardState::default();
+    source.directory.insert(session, placed);
+    ok(apply(&mut source, Command::SealSlot { slot, to: B }));
+    ok(apply(&mut source, Command::DropSlot { slot }));
+    ok(apply(&mut source, Command::DropSlot { slot }));
+    assert!(!source.directory.contains_key(&session));
+
+    ok(apply(
+        &mut source,
+        Command::Adopt {
+            slot,
+            entries: vec![(session, placed)],
+        },
+    ));
+    // A delayed task or the recovery loop can retry the old cleanup.
+    ok(apply(&mut source, Command::DropSlot { slot }));
+    assert_eq!(source.directory.get(&session), Some(&placed));
+    assert!(!source.sealed.contains_key(&slot));
 }
 
 #[test]

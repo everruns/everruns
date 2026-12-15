@@ -182,33 +182,74 @@ impl Shipper {
             state.shipped
         };
         let mut shipped = match resume {
-            Some(shipped) => shipped,
-            None => self
-                .store
-                .shipped(self.shard, inc)
-                .await?
-                .iter()
-                .map(|(_, last)| *last)
-                .max()
-                .unwrap_or(0),
+            Some(shipped) => Some(shipped),
+            None => {
+                let ranges = self.store.shipped(self.shard, inc).await?;
+                // Older writers omitted the bootstrap membership at index0.
+                // Backfill its actual WAL entry while a live replica has it;
+                // never infer membership from a later protocol command.
+                if inc == 0 && !ranges.is_empty() && ranges.iter().all(|(first, _)| *first > 0) {
+                    let mut wal = self.wal.clone();
+                    let bootstrap = wal
+                        .try_get_log_entries(0..=0)
+                        .await
+                        .map_err(|error| anyhow::anyhow!("read bootstrap log: {error}"))?;
+                    if bootstrap
+                        .first()
+                        .is_some_and(|entry| entry.log_id.index == 0)
+                    {
+                        self.store
+                            .put_log(self.shard, inc, 0, 0, serde_json::to_vec(&bootstrap)?)
+                            .await?;
+                    } else {
+                        anyhow::ensure!(
+                            self.store
+                                .snapshot_copies(self.shard)
+                                .await?
+                                .iter()
+                                .any(|copy| copy.inc == inc),
+                            "bootstrap membership is absent from archived log and live WAL; recover an archived snapshot or surviving replica before shipping"
+                        );
+                    }
+                }
+                ranges.iter().map(|(_, last)| *last).max()
+            }
         };
-        while shipped < applied {
+        while shipped.is_none_or(|last| last < applied) {
+            let next = shipped.map_or(0, |last| last + 1);
             let mut wal = self.wal.clone();
             let entries: Vec<Entry> = wal
-                .try_get_log_entries(shipped + 1..=applied)
+                .try_get_log_entries(next..=applied)
                 .await
                 .map_err(|error| anyhow::anyhow!("read log: {error}"))?
                 .into_iter()
                 .take(MAX_ENTRIES)
                 .collect();
             let (Some(first), Some(last)) = (entries.first(), entries.last()) else {
+                anyhow::ensure!(
+                    self.store
+                        .snapshot_copies(self.shard)
+                        .await?
+                        .iter()
+                        .any(|copy| copy.inc == inc && copy.index >= applied),
+                    "log entries through {applied} are unavailable and no archived snapshot covers them"
+                );
+                shipped = Some(applied);
                 break;
             };
             let (first, last) = (first.log_id.index, last.log_id.index);
-            if first != shipped + 1 {
+            if first != next {
+                anyhow::ensure!(
+                    self.store
+                        .snapshot_copies(self.shard)
+                        .await?
+                        .iter()
+                        .any(|copy| copy.inc == inc && copy.index >= first.saturating_sub(1)),
+                    "log prefix before {first} has no archived snapshot; retry after archiving a covering snapshot"
+                );
                 tracing::warn!(
                     shard = self.shard,
-                    from = shipped + 1,
+                    from = next,
                     first,
                     "log before {first} was purged into a snapshot before it shipped"
                 );
@@ -217,14 +258,14 @@ impl Shipper {
             self.store
                 .put_log(self.shard, inc, first, last, bytes)
                 .await?;
-            shipped = last;
+            shipped = Some(last);
         }
         let mut state = self.state.lock();
-        state.shipped = Some(shipped);
-        if shipped >= applied {
+        state.shipped = shipped;
+        if shipped.is_some_and(|last| last >= applied) {
             state.pending_since = None;
         }
-        Ok(shipped)
+        Ok(shipped.unwrap_or(0))
     }
 
     /// Ship through `index` now, unless it already is. `latest` reads the
@@ -277,6 +318,10 @@ pub fn ships_first(command: &Command) -> bool {
         Command::Batch { commands } | Command::Chain { commands } => {
             commands.iter().any(ships_first)
         }
+        Command::AppendBatch { entries, .. } => entries.iter().any(|entry| matches!(
+            &entry.request.data, EventData::ToolStarted(started) if matches!(started.side_effect_class,
+                None | Some(SideEffectClass::AtMostOnce))
+        )),
         Command::Append { request, .. } => match &request.data {
             // An unknown tool is treated as the default class: not safe to
             // repeat.
@@ -294,7 +339,11 @@ pub fn ships_first(command: &Command) -> bool {
         | Command::Forward { .. }
         | Command::Drop { .. }
         | Command::Thaw { .. }
-        | Command::Revert { .. } => true,
+        | Command::Revert { .. }
+        | Command::RevertPrepare { .. }
+        | Command::FeedCustodyReady { .. }
+        | Command::DeleteSession { .. }
+        | Command::DeleteDirectory { .. } => true,
         _ => false,
     }
 }
@@ -313,7 +362,7 @@ mod tests {
     async fn ship_first_objects_are_an_interval_apart() {
         let dir = tempfile::tempdir().expect("tempdir");
         let wal = Wal::open(dir.path()).expect("wal");
-        append_durable(&wal, (1..=20).map(|index| entry(1, index)).collect()).await;
+        append_durable(&wal, (0..=20).map(|index| entry(1, index)).collect()).await;
         let store = Store::open("memory:///").expect("store");
         let shipper = Shipper::new(store.clone(), 0, wal);
         shipper.flush(5, 1, || 5).await.expect("first");
@@ -330,7 +379,7 @@ mod tests {
         assert!(started.elapsed() < FLUSH_EVERY / 2);
         assert_eq!(
             store.shipped(0, 1).await.expect("list"),
-            vec![(1, 5), (6, 20)]
+            vec![(0, 5), (6, 20)]
         );
     }
 
@@ -340,7 +389,7 @@ mod tests {
     async fn queued_writers_share_one_object() {
         let dir = tempfile::tempdir().expect("tempdir");
         let wal = Wal::open(dir.path()).expect("wal");
-        append_durable(&wal, (1..=20).map(|index| entry(1, index)).collect()).await;
+        append_durable(&wal, (0..=20).map(|index| entry(1, index)).collect()).await;
         let store = Store::open("memory:///").expect("store");
         let shipper = Arc::new(Shipper::new(store.clone(), 0, wal));
         let held = shipper.busy.lock().await;
@@ -355,7 +404,7 @@ mod tests {
         for writer in writers {
             writer.await.expect("join").expect("flush");
         }
-        assert_eq!(store.shipped(0, 1).await.expect("list"), vec![(1, 20)]);
+        assert_eq!(store.shipped(0, 1).await.expect("list"), vec![(0, 20)]);
         assert_eq!(shipper.shipped(), Some(20));
     }
 }

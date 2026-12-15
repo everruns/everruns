@@ -348,6 +348,10 @@ pub const NODE_ABOUT: &[(&str, &str)] = &[
         "Explicit, bounded permission to use a resource.",
     ),
     (
+        "roles",
+        "Role sets: who may give an agent work, approve held calls, assign roles.",
+    ),
+    (
         "rooms",
         "Conversations where people and agents talk; addressed agents wake.",
     ),
@@ -566,11 +570,11 @@ pub const NODE_ABOUT: &[(&str, &str)] = &[
         "Your own editable account profile, without credentials.",
     ),
     (
-        "virtual-users",
-        "Runtime accounts for consumers or services.",
+        "actors",
+        "People who use agents (end users), each with their own connections and profile.",
     ),
     (
-        "virtual-users self-profile",
+        "actors self-profile",
         "Your organization profile; changing account status requires management access.",
     ),
     (

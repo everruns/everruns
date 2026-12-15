@@ -5,7 +5,7 @@ use crate::domains::common::Command;
 use crate::domains::rooms;
 use crate::storage::{ApplicationParticipant, ApplicationRoom};
 use axum::extract::Query;
-use everruns_contracts::typed_id::{RoomId, VirtualUserId};
+use everruns_contracts::typed_id::{ActorId, RoomId};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -301,7 +301,7 @@ pub async fn create(
                     .application_room_member(
                         actor.account.org_id,
                         app,
-                        VirtualUserId::from_uuid(p.virtual_user_id),
+                        ActorId::from_uuid(p.actor_id),
                         room_id,
                         &p.name,
                     )
@@ -545,7 +545,7 @@ pub async fn execute(
                 .invite_application_room_member(
                     a.account.org_id,
                     app,
-                    VirtualUserId::from_uuid(p.virtual_user_id),
+                    ActorId::from_uuid(p.actor_id),
                     RoomId::from_uuid(r.room_id),
                     &p.name,
                 )
@@ -573,7 +573,7 @@ pub async fn execute(
                 sqlx::query("SELECT id FROM application_participants WHERE id=$1 FOR UPDATE").bind(a.participant.id).execute(db.database().tx_pool()).await.map_err(internal)?;
                 let retry:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM room_messages WHERE room_id=$1 AND source_ref=$2)").bind(r.room_id).bind(&reference).fetch_one(db.database().tx_pool()).await.map_err(internal)?;
                 if !retry {
-                    let count:i64=sqlx::query_scalar("SELECT count(*) FROM room_messages msg JOIN room_members author ON author.id=msg.author_member_id JOIN application_rooms r ON r.room_id=msg.room_id JOIN application_participants p ON p.application_id=r.application_id AND p.handle=author.handle WHERE r.application_id=$1 AND p.virtual_user_id=$2 AND author.kind IN ('guest','outside_agent') AND msg.created_at>now()-interval '1 hour'").bind(app.uuid()).bind(a.account.id.uuid()).fetch_one(db.database().tx_pool()).await.map_err(internal)?;
+                    let count:i64=sqlx::query_scalar("SELECT count(*) FROM room_messages msg JOIN room_members author ON author.id=msg.author_member_id JOIN application_rooms r ON r.room_id=msg.room_id JOIN application_participants p ON p.application_id=r.application_id AND p.handle=author.handle WHERE r.application_id=$1 AND p.actor_id=$2 AND author.kind IN ('guest','outside_agent') AND msg.created_at>now()-interval '1 hour'").bind(app.uuid()).bind(a.account.id.uuid()).fetch_one(db.database().tx_pool()).await.map_err(internal)?;
                     if count>=a.config.collaboration.max_posts_per_hour{return Err(StatusCode::TOO_MANY_REQUESTS);}
                 }
                 command.execute_idempotent(&ctx,Some(reference)).await.map_err(command_error)

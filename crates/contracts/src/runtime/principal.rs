@@ -9,7 +9,7 @@
 // EVE-837: the `Principal` aggregate entity moved to the `crates/server/src/records`
 // crate. The value types below stay in core because they are embedded by core
 // domain models: `PrincipalSummary` is a field of `Session`/`SessionSchedule`/
-// `VirtualUser`, and `PrincipalKind` backs that summary. EVE-845: the
+// `Actor`, and `PrincipalKind` backs that summary. EVE-845: the
 // `PrincipalStatus` lifecycle enum, which no core type embeds, moved to
 // `crates/server/src/records` alongside the `Principal` aggregate it describes.
 
@@ -21,24 +21,29 @@ use crate::runtime::typed_id::PrincipalId;
 #[cfg(feature = "openapi")]
 use utoipa::ToSchema;
 
-/// Class of principal that can hold permissions or own resources. `system`
-/// is reserved for platform-internal callers and is never minted via the
-/// public API.
+/// Class of principal that can hold permissions or own resources. The one
+/// `organization` principal per org is the root that non-person identities
+/// (agents, applications, the organization identity) hang off; it is never
+/// minted via the public API.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[cfg_attr(feature = "openapi", derive(ToSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum PrincipalKind {
     User,
-    VirtualUser,
-    System,
+    /// Stored before the actor rename as `virtual_user`.
+    #[serde(alias = "virtual_user")]
+    Actor,
+    /// Stored before the principal cleanup as `system`.
+    #[serde(alias = "system")]
+    Organization,
 }
 
 impl std::fmt::Display for PrincipalKind {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::User => write!(f, "user"),
-            Self::VirtualUser => write!(f, "virtual_user"),
-            Self::System => write!(f, "system"),
+            Self::Actor => write!(f, "actor"),
+            Self::Organization => write!(f, "organization"),
         }
     }
 }
@@ -46,15 +51,15 @@ impl std::fmt::Display for PrincipalKind {
 impl From<&str> for PrincipalKind {
     fn from(value: &str) -> Self {
         match value {
-            "virtual_user" => Self::VirtualUser,
-            "system" => Self::System,
+            "actor" | "virtual_user" => Self::Actor,
+            "organization" | "system" => Self::Organization,
             _ => Self::User,
         }
     }
 }
 
 /// Compact view of a principal — id + kind + the subject-id pointer back
-/// into the user/virtual-user row. Used wherever a full `Principal`
+/// into the user/actor row. Used wherever a full `Principal`
 /// would be redundant (e.g. as a sub-field of a session or audit record).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(ToSchema))]

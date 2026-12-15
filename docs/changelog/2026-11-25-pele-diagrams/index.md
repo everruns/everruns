@@ -3,6 +3,7 @@ title: "Faster Mermaid diagrams across the UI"
 description: "Mermaid diagrams now render with Pele throughout Everruns messages, descriptions, prompts, and Markdown file previews, with diagram zoom controls."
 date: "2026-11-25"
 products: [platform, cloud]
+release: "0.54.0"
 kind: improvement
 significance: minor
 surfaces: [ui]

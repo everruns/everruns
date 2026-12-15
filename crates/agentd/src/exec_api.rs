@@ -11,7 +11,7 @@ use axum::{Json, Router};
 
 use crate::node::Node;
 use crate::remote::{
-    ExecPropose, ExecProposed, PullReply, PullRequest, SessionDelta, ViewRequest, delta,
+    ExecPropose, ExecProposed, PullReply, PullRequest, SessionDelta, ViewRequest, delta_held,
 };
 
 type ApiError = (StatusCode, String);
@@ -47,6 +47,7 @@ async fn delta_at(
     node: &Node,
     session: everruns_contracts::typed_id::SessionId,
     since: Option<i32>,
+    files: Option<&crate::files::Mark>,
     index: u64,
 ) -> Result<SessionDelta, ApiError> {
     tokio::time::timeout(Duration::from_secs(10), node.shared.wait_applied(index))
@@ -54,7 +55,7 @@ async fn delta_at(
         .map_err(|_| unavailable("replica did not catch up"))?;
     let state = node.shared.state.read();
     let applied = *node.shared.applied.borrow();
-    Ok(delta(&state, applied, session, since))
+    Ok(delta_held(&state, applied, session, since, files))
 }
 
 async fn propose(
@@ -62,7 +63,7 @@ async fn propose(
     Json(body): Json<ExecPropose>,
 ) -> Result<Json<ExecProposed>, ApiError> {
     let (response, index) = node.propose(body.command).await.map_err(unavailable)?;
-    let delta = delta_at(&node, body.session, body.since, index).await?;
+    let delta = delta_at(&node, body.session, body.since, body.files.as_ref(), index).await?;
     Ok(Json(ExecProposed {
         response,
         index,
@@ -90,7 +91,7 @@ async fn view(
     }
     let index = body.min_index.max(node.shared.changed_at(body.session));
     Ok(Json(
-        delta_at(&node, body.session, body.since, index).await?,
+        delta_at(&node, body.session, body.since, body.files.as_ref(), index).await?,
     ))
 }
 
@@ -106,11 +107,29 @@ async fn pull(
             ..PullReply::default()
         }));
     }
+    // Record even a zero-credit heartbeat. An exhausted executor remains a
+    // valid future host, but observations from a previous leader term do not.
+    node.dispatch.observe_runtime_executor(
+        node.raft.metrics().borrow().current_term,
+        body.executor,
+        body.injected_runtime,
+        body.capacity,
+        body.quarantine,
+    );
+    if body.quarantine {
+        // Also with no credit: the presence that keeps quarantined turns here.
+        node.dispatch.quarantine_seen();
+    }
     if node.cfg.executors == crate::node::ExecutorMode::InNode || body.credits == 0 {
         return Ok(Json(PullReply::default()));
     }
     let pull = Pull {
-        ticket: node.dispatch.register(body.executor, body.credits),
+        ticket: node.dispatch.register_runtime(
+            body.executor,
+            body.credits,
+            body.quarantine,
+            body.injected_runtime,
+        ),
         node: node.clone(),
     };
     let ticket = &pull.ticket;

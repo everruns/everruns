@@ -49,6 +49,7 @@ impl Shard {
             keep_log: 256,
             executors: Default::default(),
             control_plane: None,
+            services: Default::default(),
         };
         let host = Arc::new(everruns_agentd_testkit::host());
         let served = tokio::spawn(async move {

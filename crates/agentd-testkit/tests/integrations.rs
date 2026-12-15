@@ -67,11 +67,14 @@ async fn a_channel_reaches_a_v2_session_and_its_events_reach_the_control_plane()
     // A Slack message: its thread and sender go with it, and the answer
     // says it did not steer a running turn, so the host owes a reply (the
     // turn starts when an executor takes it: `pending`).
+    let message_id = MessageId::new();
+    let metadata = json!({ "slack_thread_ts": "1700000000.0001" });
+    let actor = json!({ "actor_id": "U1", "actor_name": "Ann", "source": "slack" });
     let message = json!({
-        "id": MessageId::new(),
+        "id": message_id,
         "text": "ping",
-        "metadata": { "slack_thread_ts": "1700000000.0001" },
-        "external_actor": { "actor_id": "U1", "actor_name": "Ann", "source": "slack" },
+        "metadata": metadata,
+        "external_actor": actor,
     });
     let (status, admitted) = command(&fleet, &cp, ORG, &session, "messages", message).await;
     assert_eq!(status, StatusCode::OK, "{admitted}");
@@ -82,11 +85,36 @@ async fn a_channel_reaches_a_v2_session_and_its_events_reach_the_control_plane()
         .iter()
         .find(|e| e["type"] == "input.message")
         .unwrap();
-    let carried = input["data"]["message"].to_string();
+    // SSE is presentation history: it retains the sender but not private
+    // channel routing metadata. The CP's canonical read retains that body.
+    let public_message = &input["data"]["message"];
+    assert_eq!(public_message["id"], message_id.to_string());
+    assert_eq!(public_message["external_actor"], actor);
     assert!(
-        carried.contains("1700000000.0001") && carried.contains("\"U1\""),
-        "the thread and the sender: {carried}"
+        public_message["metadata"].get("slack_thread_ts").is_none(),
+        "private thread metadata in SSE: {public_message}"
     );
+    let (status, canonical) = cp
+        .call(
+            &fleet.base(),
+            reqwest::Method::GET,
+            &format!("/dp/v1/orgs/{ORG}/sessions/{session}/canonical-inputs?paged=1"),
+            &Value::Null,
+        )
+        .await
+        .unwrap();
+    assert_eq!(status, StatusCode::OK, "{canonical}");
+    let rows = canonical["events"].as_array().unwrap();
+    assert_eq!(rows.len(), 1, "{canonical}");
+    let canonical = &rows[0];
+    assert_eq!(canonical["event_type"], "input.message");
+    assert_eq!(canonical["id"], input["id"]);
+    assert_eq!(canonical["sequence"], input["sequence"]);
+    let carried = &canonical["data"]["message"];
+    assert_eq!(carried["id"], message_id.to_string());
+    assert_eq!(carried["content"], public_message["content"]);
+    assert_eq!(carried["metadata"], metadata);
+    assert_eq!(carried["external_actor"], actor);
     // Following again from the last sequence seen (a reconnect) starts
     // after it.
     let last = events.last().unwrap()["sequence"].as_i64().unwrap();

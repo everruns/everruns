@@ -11,7 +11,7 @@ Everruns uses envelope encryption with versioned keys. Key rotation is a multi-p
 
 1. **Deploy new key** alongside old key
 2. **Re-encrypt data** from old key to new key
-3. **Remove old key** after all data is migrated
+3. **Remove old key** only after all mutable data is migrated and no retained immutable input proof still requires it
 
 ## Prerequisites
 
@@ -132,7 +132,18 @@ WHERE api_key_encrypted::text LIKE '%"key_id":"kek-v1"%';
 
 ### Phase 5: Remove Old Key
 
-Once verified, remove the old key from configuration:
+Re-encryption verification covers mutable database columns only. CP admission
+receipts and retained DP input provenance seals keep their **original ciphertext**
+because it is part of a remote command's retry identity. They cannot be re-keyed
+in place. Keep every referenced old KEK configured for their owning session lifetime,
+including soft-deleted sessions; an offline backup of the key is not enough.
+
+When rotating again, `SECRETS_ENCRYPTION_KEYS_PREVIOUS` accepts a JSON array of
+additional versioned keys, combined with the legacy single previous key. Do not
+repeat a key ID across primary, singular and plural settings.
+
+Only after both mutable data and retained input proofs no longer require the old
+key may you remove it from configuration:
 
 ```bash
 # Remove the previous key
@@ -158,8 +169,8 @@ If old key was removed but some data wasn't migrated:
 
 1. Re-add the old key as `SECRETS_ENCRYPTION_KEY_PREVIOUS`
 2. Deploy
-3. Run the re-encryption CLI again
-4. Verify again before removing
+3. Run the re-encryption CLI again for mutable values; retained input proofs require the original KEK and cannot be rewritten
+4. Verify both mutable values and retained proof requirements before removing
 
 ## Monitoring
 
@@ -182,7 +193,7 @@ If a key is suspected compromised:
        -e SECRETS_ENCRYPTION_KEY_PREVIOUS="kek-v1:..." \
        everruns-admin reencrypt
    ```
-3. Remove compromised key as soon as all data is migrated
+3. Remove the compromised key only under the incident recovery plan: mutable re-encryption does not migrate immutable DP seals or CP admission receipts. Retire their owning data explicitly if the original key cannot remain available.
 4. Rotate any credentials that may have been exposed
 
 ## Key Storage Best Practices

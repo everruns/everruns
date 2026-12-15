@@ -53,4 +53,4 @@ The script exits non-zero if the agent answered without the app's tools.
   `{"tool_results": [{"tool_call_id": ..., "result": ...}]}` resumes the turn.
 - `turn.completed` ends it, with the answer's preview.
 
-The full guide is [Run agents with agentd](https://everruns.com/docs/getting-started/agentd/).
+The full guide is [Run agents with agentd](https://everruns.com/docs/agentd/quickstart/).

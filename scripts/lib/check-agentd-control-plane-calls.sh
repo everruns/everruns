@@ -35,6 +35,13 @@ if [ ! -d "$SRC" ]; then
   exit 1
 fi
 
+# Platform credential exchange belongs only to crates/edge, even in comments
+# or test helpers: the generic execution crate must not regain that coupling.
+if grep -R -n -F '/v1/platform/auth/token' "$SRC" --include='*.rs'; then
+  echo "Platform token exchange belongs to everruns-edge, outside generic agentd." >&2
+  exit 1
+fi
+
 ALLOWED=(
   "node_control.rs"   # the link: feed, allowances
 )

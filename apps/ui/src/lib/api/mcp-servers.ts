@@ -20,13 +20,6 @@ export const mcpServersCrudApi = createCrudApi<
   UpdateMcpServerRequest
 >("/v1/platform/mcp-servers");
 
-export const getMcpServers = mcpServersCrudApi.list;
-export const getMcpServer = mcpServersCrudApi.get;
-export const createMcpServer = mcpServersCrudApi.create;
-export const updateMcpServer = mcpServersCrudApi.update;
-export const deleteMcpServer = mcpServersCrudApi.delete;
-export const destroyMcpServer = mcpServersCrudApi.destroy;
-
 export async function getMcpServerCatalog(
   cursor?: string,
 ): Promise<{ data: McpServerCatalogEntry[]; next_cursor?: string | null }> {

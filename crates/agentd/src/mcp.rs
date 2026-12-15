@@ -30,12 +30,12 @@
 //!   the secret's next revision: every executor then uses the new token,
 //!   and the control plane gets it on the feed.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
 use everruns::hosting::services::{McpAuthProvider, McpAuthRequest, McpCredential};
-use everruns_contracts::typed_id::SessionId;
+use everruns_contracts::typed_id::{MessageId, SessionId};
 use everruns_core::mcp::oauth::{OAuthClient, TokenSet};
 use everruns_core::mcp::session_token::{
     SessionTokenAuthProvider, SessionTokenMinter, SessionTokenRequest, SessionTokenSigner,
@@ -74,6 +74,9 @@ pub struct PerTurnGrant {
     /// The attachment's OAuth provider (`mcp_oauth_<server>`).
     pub provider: String,
     pub acts_as: everruns_core::McpServerActsAs,
+    /// A discovered grant freezes its sampled input before any await. Static
+    /// manifest bindings use the open turn until the runtime binds one.
+    pub input: Option<MessageId>,
 }
 
 impl Bindings {
@@ -123,6 +126,7 @@ pub fn take_bindings(servers: &mut everruns_core::ScopedMcpServers) -> Bindings 
                 name.clone(),
                 PerTurnGrant {
                     provider,
+                    input: None,
                     acts_as: std::mem::take(&mut server.acts_as),
                 },
             );
@@ -166,9 +170,13 @@ pub struct OpenedSecret {
     pub data_key_id: String,
 }
 
-type Kept<T> = Mutex<HashMap<(String, String), (Instant, T)>>;
+type Kept<T> = Mutex<lru::LruCache<(String, String), (Instant, T)>>;
 
-/// One of the control plane's own servers (`injected::CONTROLLER_SERVERS`),
+fn cache_capacity() -> std::num::NonZeroUsize {
+    std::num::NonZeroUsize::new(10_000).unwrap_or(std::num::NonZeroUsize::MIN)
+}
+
+/// One of the control plane's own servers (declared by the operator),
 /// called for one session with session tokens.
 #[derive(Clone)]
 pub(crate) struct ControllerServer {
@@ -282,8 +290,8 @@ impl OrgMcp {
             material: OnceLock::new(),
             egress,
             holder: format!("mcp-{}", uuid::Uuid::new_v4().simple()),
-            bindings: Mutex::default(),
-            tokens: Mutex::default(),
+            bindings: Mutex::new(lru::LruCache::new(cache_capacity())),
+            tokens: Mutex::new(lru::LruCache::new(cache_capacity())),
             signer: Mutex::default(),
             resolve: Default::default(),
             refreshes: Default::default(),
@@ -332,7 +340,7 @@ impl OrgMcp {
             .map_err(|_| anyhow::anyhow!("MCP credential {binding} is not text"))?;
         self.bindings
             .lock()
-            .insert(slot, (Instant::now(), value.clone()));
+            .put(slot, (Instant::now(), value.clone()));
         Ok(value)
     }
 
@@ -368,7 +376,7 @@ impl OrgMcp {
             if fresh(&tokens) || tokens.refresh_token.is_none() {
                 self.tokens
                     .lock()
-                    .insert(slot, (Instant::now(), tokens.clone()));
+                    .put(slot, (Instant::now(), tokens.clone()));
                 return Ok(Some(tokens));
             }
             let lease = SecretOp::Lease {
@@ -381,7 +389,7 @@ impl OrgMcp {
                     let renewed = self.refresh(org, &secret_id, &opened, &tokens).await?;
                     self.tokens
                         .lock()
-                        .insert(slot, (Instant::now(), renewed.clone()));
+                        .put(slot, (Instant::now(), renewed.clone()));
                     return Ok(Some(renewed));
                 }
                 SecretReply::Missing => return Ok(None),
@@ -532,7 +540,7 @@ impl OrgMcp {
         }
         // The agent's own grant, else the turn's person's own server's
         // (`user_mcp.rs`), only at that server's address.
-        let person = || crate::user_mcp::grant(session, request.server_name, request.server_url);
+        let person = || self.turn_grant(session, request.server_name, request.server_url);
         if let Some(grant) = bindings
             .per_turn
             .get(request.server_name)
@@ -568,6 +576,19 @@ impl OrgMcp {
 }
 
 impl OrgMcp {
+    fn turn_grant(
+        &self,
+        session: uuid::Uuid,
+        server: &str,
+        url: Option<&str>,
+    ) -> Option<PerTurnGrant> {
+        crate::turn_mcp::grant(session, server, url)
+    }
+    pub(crate) fn has_turn_discovery(&self) -> bool {
+        self.material()
+            .is_ok_and(|material| material.turn_mcp_hook().is_some())
+    }
+
     /// The token the control plane hands out for `server`'s grant in the
     /// turn `session` has open, as the person who sent it. Never kept: the
     /// next turn may be another person's.
@@ -584,14 +605,31 @@ impl OrgMcp {
             tracing::warn!(%org, server, "no org for the turn's MCP grant");
             return Ok(None);
         };
-        Ok(lookups
-            .open_turn_mcp_token(
-                session,
-                &everruns_contracts::runtime::sanitize_mcp_server_name(server),
-                &grant.provider,
-                &grant.acts_as.to_string(),
-            )
-            .await?)
+        let prefix = everruns_contracts::runtime::sanitize_mcp_server_name(server);
+        let token = match grant.input {
+            Some(input) => {
+                lookups
+                    .mcp_token_for_input(
+                        session,
+                        &prefix,
+                        &grant.provider,
+                        &grant.acts_as.to_string(),
+                        input,
+                    )
+                    .await?
+            }
+            None => {
+                lookups
+                    .open_turn_mcp_token(
+                        session,
+                        &prefix,
+                        &grant.provider,
+                        &grant.acts_as.to_string(),
+                    )
+                    .await?
+            }
+        };
+        Ok(token)
     }
 }
 
@@ -632,8 +670,13 @@ impl OrgMcp {
             Acting::NoOne => (None, None),
         };
         let turn = turn.map(|message| message.uuid().to_string());
-        self.signer(&material)?
-            .sign_for_turn(request, Some(org), actor, turn)
+        self.signer(&material)?.sign_for_turn_with_labels(
+            request,
+            Some(org),
+            actor,
+            turn,
+            material.session_labels(session),
+        )
     }
 }
 
@@ -687,12 +730,10 @@ impl McpAuthProvider for AgentMcpAuth {
             subject: Some(ConnectionRequiredSubject::Agent),
             setup_url: None,
         };
-        let person = |provider: &str| {
-            ConnectionRequired::with_setup(
-                provider,
-                ConnectionRequiredSubject::User,
-                "/settings/connections",
-            )
+        let person = |provider: &str| ConnectionRequired {
+            provider: provider.to_owned(),
+            subject: Some(ConnectionRequiredSubject::User),
+            setup_url: None,
         };
         if self.bindings.oauth.contains_key(request.server_name) {
             return Some(agent());
@@ -703,9 +744,8 @@ impl McpAuthProvider for AgentMcpAuth {
             .get(request.server_name)
             .cloned()
             .or_else(|| {
-                request.session_id.and_then(|session| {
-                    crate::user_mcp::grant(session, request.server_name, request.server_url)
-                })
+                self.org
+                    .turn_grant(request.session_id?, request.server_name, request.server_url)
             })?;
         // `user_or_service` with no usable login at all: the agent's serves
         // everybody, so its managers are asked (as on the control plane).

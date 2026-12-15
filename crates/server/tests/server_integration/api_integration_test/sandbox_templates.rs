@@ -29,7 +29,7 @@ async fn raw_sandbox_bindings_are_rejected_on_agent_harness_and_session_writes()
         .json();
     for config in [
         json!({"provider": "daytona", "credential": {
-            "source": "session_user", "virtual_user_id": uuid::Uuid::new_v4()
+            "source": "session_user", "actor_id": uuid::Uuid::new_v4()
         }}),
         json!({"provider": "daytona", "provider_config": {
             "api_base": "https://attacker.invalid", "toolbox_base": "https://attacker.invalid"

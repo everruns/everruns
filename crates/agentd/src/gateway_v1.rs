@@ -88,6 +88,8 @@ pub fn routes() -> Router<Arc<Gateway>> {
         )
         // The session's SQL databases (`sqldb.rs`).
         .merge(crate::sqldb::gateway_routes())
+        .merge(crate::gateway_storage::routes())
+        .merge(crate::session_fork::routes())
         .route("/v1/sessions/{session}/{*feature}", any(not_yet))
 }
 
@@ -127,10 +129,14 @@ struct SendBody {
     id: Option<String>,
     #[serde(default)]
     metadata: Option<Value>,
+    /// Runtime controls for the turn (reasoning effort, model, speed).
+    #[serde(default)]
+    controls: Option<everruns_core::Controls>,
 }
 
 /// An input message's parts, inline images written to the session's
 /// files first (`gateway_input.rs`).
+#[allow(clippy::result_large_err)] // the Err is the caller's HTTP response
 async fn input_parts(
     gateway: &Gateway,
     session: SessionId,
@@ -221,15 +227,30 @@ async fn send(
     let sender = claims
         .and_then(|axum::Extension(claims)| uuid::Uuid::parse_str(&claims.sub).ok())
         .map(|user| user.to_string());
+    let controls = body.controls;
     let admitted = match crate::gateway_input::text_only(&parts) {
         Some(text) => {
             gateway
-                .admit_from(session, text, Vec::new(), Some(id), sender)
+                .admit_with(
+                    session,
+                    text,
+                    Vec::new(),
+                    Some(id),
+                    sender,
+                    controls.clone(),
+                )
                 .await
         }
         None => {
             gateway
-                .admit_from(session, String::new(), parts.clone(), Some(id), sender)
+                .admit_with(
+                    session,
+                    String::new(),
+                    parts.clone(),
+                    Some(id),
+                    sender,
+                    controls.clone(),
+                )
                 .await
         }
     };
@@ -242,6 +263,7 @@ async fn send(
         "sequence": 0,
         "role": "user",
         "content": parts,
+        "controls": controls,
         "metadata": body.metadata,
         "created_at": chrono::Utc::now(),
         "status": "accepted",
@@ -250,28 +272,6 @@ async fn send(
         Some(budget) => crate::gateway_wait::answer(&gateway, session, id, accepted, budget).await,
         None => (StatusCode::CREATED, Json(accepted)).into_response(),
     }
-}
-
-/// Every committed event of `session` after `after`.
-pub(crate) async fn read_events(
-    gateway: &Arc<Gateway>,
-    session: SessionId,
-    after: i32,
-) -> Result<Vec<Event>, ApiError> {
-    let gw = gateway.clone();
-    gateway
-        .with_shard(session, |shard| {
-            let gw = gw.clone();
-            async move {
-                gw.call::<Lookup<Vec<Event>>>(
-                    shard,
-                    &format!("/shard/sessions/{session}/events?after={after}"),
-                    None,
-                )
-                .await
-            }
-        })
-        .await
 }
 
 /// One byte-bounded page of `session`'s committed events in
@@ -330,7 +330,7 @@ pub(crate) fn message_of(event: &Event) -> Option<Value> {
         "output.message.completed" => "agent",
         _ => return None,
     };
-    let data = serde_json::to_value(&event.data).ok()?;
+    let data = serde_json::to_value(event.data.clone().into_public()).ok()?;
     let message = &data["message"];
     let mut out = json!({
         "id": message["id"],
@@ -697,9 +697,14 @@ async fn events(
             header::ACCESS_CONTROL_EXPOSE_HEADERS,
             HeaderValue::from_static("X-Total-Count, X-Has-More"),
         );
-        Ok::<_, ApiError>((headers, Json(json!({ "data": chosen }))).into_response())
+        Ok::<_, ApiError>((headers, Json(public_events_response(chosen))).into_response())
     };
     run.await.unwrap_or_else(IntoResponse::into_response)
+}
+
+/// Only the public response projects events; journal readers retain originals.
+fn public_events_response(events: Vec<Event>) -> Value {
+    json!({"data": events.into_iter().map(Event::into_public).collect::<Vec<_>>()})
 }
 
 /// `GET /v1/sessions/{id}/events/summary`: counts by type (by name), first
@@ -801,6 +806,7 @@ struct ApprovalsBody {
 async fn approvals(
     State(gateway): State<Arc<Gateway>>,
     Path(session): Path<String>,
+    claims: Option<axum::Extension<crate::org_token::OrgTokenClaims>>,
     Json(body): Json<ApprovalsBody>,
 ) -> Result<Json<Value>, ApiError> {
     let session = parse(&session)?;
@@ -811,7 +817,11 @@ async fn approvals(
         ));
     }
     let command = body.command_id.unwrap_or_else(uuid::Uuid::new_v4);
-    let body = json!({ "command": command, "decisions": body.decisions });
+    // Who answers comes from the verified org token, so a gate that depends
+    // on who answers (roles) can check them; the public body cannot say.
+    let authorizer =
+        claims.and_then(|axum::Extension(claims)| uuid::Uuid::parse_str(&claims.sub).ok());
+    let body = json!({ "command": command, "decisions": body.decisions, "authorizer": authorizer });
     Ok(Json(
         gateway.session_command(session, "approvals", &body).await?,
     ))
@@ -859,6 +869,10 @@ async fn sse(
 }
 
 #[cfg(test)]
+#[path = "gateway_v1_public_tests.rs"]
+mod public_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use everruns_core::events::{EventContext, SessionActivatedData};
@@ -898,8 +912,10 @@ mod tests {
 
     #[test]
     fn a_plain_read_stops_at_the_byte_bound_and_says_more() {
-        let one = crate::event_pages::json_size(&events(1)[0]);
-        let read = gathered("", events(10), one * 3);
+        // Timestamp precision varies. Measure the exact events being read.
+        let page = events(10);
+        let bound = page[..3].iter().map(crate::event_pages::json_size).sum();
+        let read = gathered("", page, bound);
         // Stops once past the bound: four events (the fourth crosses it).
         assert_eq!(seqs(&read.events), vec![1, 2, 3, 4]);
         assert!(read.more);
@@ -910,8 +926,9 @@ mod tests {
 
     #[test]
     fn a_newest_read_keeps_the_newest_within_the_bound() {
-        let one = crate::event_pages::json_size(&events(1)[0]);
-        let read = gathered("order_desc=true", events(10), one * 3 + 64);
+        let page = events(10);
+        let bound = page[7..].iter().map(crate::event_pages::json_size).sum();
+        let read = gathered("order_desc=true", page, bound);
         assert_eq!(seqs(&read.events), vec![8, 9, 10]);
         assert!(read.more, "older events were left out for size");
         let limited = gathered("limit=2", events(10), usize::MAX);

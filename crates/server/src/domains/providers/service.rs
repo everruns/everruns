@@ -74,7 +74,7 @@ impl ProviderService {
         let result = if let Some(resolver) = &self.provider_resolver {
             resolver.validate_api(driver, api)
         } else {
-            let registry = everruns_worker::create_driver_registry();
+            let registry = crate::worker_runtime::create_driver_registry();
             registry
                 .descriptor(driver)
                 .ok_or_else(|| BadRequestError::new("Provider driver is not registered"))?

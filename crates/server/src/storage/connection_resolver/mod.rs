@@ -15,7 +15,7 @@ use crate::kernel_imports::{
 use async_trait::async_trait;
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64_STANDARD};
 use chrono::{DateTime, Duration, Utc};
-use everruns_contracts::typed_id::{SessionId, VirtualUserId};
+use everruns_contracts::typed_id::{ActorId, SessionId};
 use everruns_core::connection_services::UserConnectionResolver;
 use moka::sync::Cache;
 use std::sync::Arc;
@@ -26,8 +26,8 @@ use uuid::Uuid;
 use super::backend::StorageBackend;
 use super::encryption::EncryptionService;
 use super::{
-    McpOAuthSessionCredentialsRow, UpdateOAuthConnectionTokens, UpsertMcpOAuthSessionCredentials,
-    VirtualUserConnectionRow,
+    ActorConnectionRow, McpOAuthSessionCredentialsRow, UpdateOAuthConnectionTokens,
+    UpsertMcpOAuthSessionCredentials,
 };
 use crate::auth::oauth::GitHubAppService;
 use crate::domains::mcp_servers::{McpServerOAuthSettings, McpServerService};
@@ -193,7 +193,7 @@ impl DbConnectionResolver {
     async fn runtime_subject(
         &self,
         session: SessionId,
-    ) -> Result<Option<everruns_contracts::typed_id::VirtualUserId>> {
+    ) -> Result<Option<everruns_contracts::typed_id::ActorId>> {
         // THREAT[TM-AUTHZ-021]: Shared transcripts and workspaces cannot receive private grants,
         // even when the operator selected their own identity. Service grants remain explicit.
         if self
@@ -217,7 +217,7 @@ impl DbConnectionResolver {
         &self,
         session: SessionId,
         provider: &str,
-    ) -> Result<Option<VirtualUserConnectionRow>> {
+    ) -> Result<Option<ActorConnectionRow>> {
         if let Some(message) = self.input_message_id
             && !self
                 .db
@@ -258,12 +258,12 @@ impl DbConnectionResolver {
         if agent.status != "active" {
             return Ok(None);
         };
-        let Some(id) = agent.virtual_user_id else {
+        let Some(id) = agent.actor_id else {
             return Ok(None);
         };
         let Some(v) = self
             .db
-            .get_virtual_user(s.org_id, id)
+            .get_actor(s.org_id, id)
             .await
             .map_err(|e| AgentLoopError::store(e.to_string()))?
         else {
@@ -273,7 +273,7 @@ impl DbConnectionResolver {
             return Ok(None);
         };
         self.db
-            .get_virtual_user_connection(id, provider)
+            .get_actor_connection(id, provider)
             .await
             .map_err(|e| AgentLoopError::store(e.to_string()))
     }
@@ -281,11 +281,11 @@ impl DbConnectionResolver {
         &self,
         session: SessionId,
         provider: &str,
-    ) -> Result<Option<VirtualUserConnectionRow>> {
+    ) -> Result<Option<ActorConnectionRow>> {
         if let Some(id) = self.runtime_subject(session).await? {
             return self
                 .db
-                .get_virtual_user_connection(id, provider)
+                .get_actor_connection(id, provider)
                 .await
                 .map_err(|e| AgentLoopError::store(e.to_string()));
         }
@@ -325,12 +325,12 @@ impl DbConnectionResolver {
         else {
             return Ok(None);
         };
-        let Some(identity_id) = agent.virtual_user_id.filter(|_| agent.status == "active") else {
+        let Some(identity_id) = agent.actor_id.filter(|_| agent.status == "active") else {
             return Ok(None);
         };
         let identity = self
             .db
-            .get_virtual_user(org_id, identity_id)
+            .get_actor(org_id, identity_id)
             .await
             .map_err(store)?
             .filter(|v| v.status == "active" && v.usage == "service");
@@ -343,7 +343,7 @@ impl DbConnectionResolver {
             };
             let Some(row) = self
                 .db
-                .get_virtual_user_connection(identity_id, &connection_provider)
+                .get_actor_connection(identity_id, &connection_provider)
                 .await
                 .map_err(store)?
             else {
@@ -355,7 +355,7 @@ impl DbConnectionResolver {
         }
         let Some(row) = self
             .db
-            .get_virtual_user_connection(identity_id, provider)
+            .get_actor_connection(identity_id, provider)
             .await
             .map_err(store)?
         else {
@@ -527,7 +527,7 @@ impl DbConnectionResolver {
         server_id: Uuid,
         credentials: McpOAuthSessionCredentialsRow,
     ) -> Result<Option<String>> {
-        if self.runtime_subject(session_id).await? != credentials.virtual_user_id {
+        if self.runtime_subject(session_id).await? != credentials.actor_id {
             return Ok(None);
         }
         if !self.needs_refresh(credentials.expires_at_encrypted.as_deref())? {
@@ -549,7 +549,7 @@ impl DbConnectionResolver {
         else {
             return Ok(None);
         };
-        if self.runtime_subject(session_id).await? != credentials.virtual_user_id {
+        if self.runtime_subject(session_id).await? != credentials.actor_id {
             return Ok(None);
         }
         if !self.needs_refresh(credentials.expires_at_encrypted.as_deref())? {
@@ -582,7 +582,7 @@ impl DbConnectionResolver {
             .rotate_runtime_session_grant(
                 &credentials,
                 UpsertMcpOAuthSessionCredentials {
-                    virtual_user_id: credentials.virtual_user_id,
+                    actor_id: credentials.actor_id,
                     session_id,
                     server_id,
                     access_token_encrypted: self
@@ -626,7 +626,7 @@ impl DbConnectionResolver {
         &self,
         scope: OAuthScope,
         server_id: Uuid,
-        row: VirtualUserConnectionRow,
+        row: ActorConnectionRow,
     ) -> Result<Option<String>> {
         if !self.authorize_connection(scope, &row, None).await? {
             return Ok(None);
@@ -655,7 +655,7 @@ impl DbConnectionResolver {
             .await?;
         let Some(row) = self
             .db
-            .get_virtual_user_connection(row.virtual_user_id, &row.provider)
+            .get_actor_connection(row.actor_id, &row.provider)
             .await
             .map_err(|e| AgentLoopError::store(format!("Failed to resolve identity grant: {e}")))?
         else {
@@ -756,7 +756,7 @@ impl DbConnectionResolver {
     async fn authorize_connection(
         &self,
         scope: OAuthScope,
-        row: &VirtualUserConnectionRow,
+        row: &ActorConnectionRow,
         github: Option<&everruns_contracts::runtime::GitHubAccess>,
     ) -> Result<bool> {
         use crate::domains::resource_access as access;
@@ -822,8 +822,8 @@ impl DbConnectionResolver {
                 org_id,
                 session_id: session.uuid(),
                 agent_id: agent.as_ref().map(|a| a.id.uuid()),
-                virtual_user_id: None,
-                service_user_id: agent.and_then(|a| a.virtual_user_id).map(|v| v.uuid()),
+                actor_id: None,
+                service_user_id: agent.and_then(|a| a.actor_id).map(|v| v.uuid()),
                 usage: selected,
                 private_access: false,
             }
@@ -879,7 +879,7 @@ impl DbConnectionResolver {
         &self,
         scope: OAuthScope,
         provider: &str,
-        row: VirtualUserConnectionRow,
+        row: ActorConnectionRow,
     ) -> Result<Option<String>> {
         if !self.authorize_connection(scope, &row, None).await? {
             return Ok(None);
@@ -1067,12 +1067,12 @@ impl UserConnectionResolver for DbConnectionResolver {
         {
             return Ok(None);
         }
-        let Some(owner) = credential.virtual_user_id else {
+        let Some(owner) = credential.actor_id else {
             return Ok(None);
         };
         let Some(identity) = self
             .db
-            .get_virtual_user(org_id, VirtualUserId::from_uuid(owner))
+            .get_actor(org_id, ActorId::from_uuid(owner))
             .await
             .map_err(|e| AgentLoopError::store(e.to_string()))?
         else {
@@ -1103,7 +1103,7 @@ impl UserConnectionResolver for DbConnectionResolver {
                 else {
                     return Ok(None);
                 };
-                if connection.virtual_user_id.uuid() != owner || connection.provider != provider {
+                if connection.actor_id.uuid() != owner || connection.provider != provider {
                     return Ok(None);
                 }
                 connection
@@ -1118,16 +1118,12 @@ impl UserConnectionResolver for DbConnectionResolver {
     async fn get_connection_token_for_connection(
         &self,
         connection_id: Uuid,
-        virtual_user_id: Uuid,
+        actor_id: Uuid,
         provider: &str,
     ) -> Result<Option<String>> {
         let row = self
             .db
-            .get_virtual_user_connection_by_id(
-                VirtualUserId::from_uuid(virtual_user_id),
-                connection_id,
-                provider,
-            )
+            .get_actor_connection_by_id(ActorId::from_uuid(actor_id), connection_id, provider)
             .await
             .map_err(|e| AgentLoopError::store(e.to_string()))?;
         row.and_then(|row| row.access_token_encrypted)
@@ -1172,14 +1168,14 @@ impl UserConnectionResolver for DbConnectionResolver {
                     .get_mcp_oauth_session_credentials(session, server)
                     .await
                     .map_err(|e| AgentLoopError::store(e.to_string()))?
-                    && grant.virtual_user_id == Some(id)
+                    && grant.actor_id == Some(id)
                 {
                     return self
                         .resolve_session_oauth_token(session, server, grant)
                         .await;
                 }
                 self.db
-                    .get_virtual_user_connection(id, provider)
+                    .get_actor_connection(id, provider)
                     .await
                     .map_err(|e| AgentLoopError::store(e.to_string()))?
             }
@@ -1260,7 +1256,7 @@ impl UserConnectionResolver for DbConnectionResolver {
                 .is_none();
         self.db
             .invalidate_mcp_service_connection_if_access_token_matches(
-                row.virtual_user_id,
+                row.actor_id,
                 provider,
                 access_token_encrypted,
                 session.org_id,
@@ -1311,7 +1307,7 @@ impl UserConnectionResolver for DbConnectionResolver {
                 .get_mcp_oauth_session_credentials(s, server)
                 .await
                 .map_err(|e| AgentLoopError::store(e.to_string()))?
-            && grant.virtual_user_id == Some(subject)
+            && grant.actor_id == Some(subject)
         {
             // PACT grants belong to this invocation's user without a persistent
             // connection. Discovery must cache their tools under the same user
@@ -1321,7 +1317,7 @@ impl UserConnectionResolver for DbConnectionResolver {
         Ok(self
             .selected_connection(s, p)
             .await?
-            .map(|r| r.virtual_user_id.uuid()))
+            .map(|r| r.actor_id.uuid()))
     }
     async fn get_connection_metadata(
         &self,

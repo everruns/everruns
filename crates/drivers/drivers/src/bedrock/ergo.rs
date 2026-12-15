@@ -1,14 +1,11 @@
 //! Ergo uses cross-region inference and always reasons. Keep these wire
 //! requirements in one place for Converse and ConverseStream.
-use aws_sdk_bedrockruntime::types::{
-    InferenceConfiguration, JsonSchemaDefinition, OutputConfig, OutputFormat,
-    OutputFormatStructure, OutputFormatType,
-};
 use everruns_contracts::{
     LlmCallConfig,
     error::{AgentLoopError, Result},
     model::ReasoningEffort,
 };
+use serde_json::{Map, Value, json};
 
 pub(super) fn is_ergo(model: &str) -> bool {
     matches!(
@@ -17,9 +14,7 @@ pub(super) fn is_ergo(model: &str) -> bool {
     )
 }
 
-pub(super) fn inference(
-    config: &LlmCallConfig,
-) -> Result<(InferenceConfiguration, Option<OutputConfig>)> {
+pub(super) fn inference(config: &LlmCallConfig) -> Result<(Value, Option<Value>)> {
     let ergo = is_ergo(&config.model);
     if ergo && config.model.rsplit('/').next() == Some("amazon.ergo-1.0") {
         return Err(AgentLoopError::config(
@@ -39,7 +34,7 @@ pub(super) fn inference(
                 ));
             }
         };
-        let mut output = OutputConfig::builder().effort(effort);
+        let mut output = json!({"effort": effort});
         if let Some(format) = &config.response_format {
             let everruns_contracts::structured_output::ResponseFormat::JsonSchema(format) = format
             else {
@@ -47,23 +42,16 @@ pub(super) fn inference(
                     "Unsupported Bedrock response format",
                 ));
             };
-            let schema = JsonSchemaDefinition::builder()
-                .name(&format.name)
-                .schema(format.schema.to_string())
-                .build()
-                .map_err(|error| {
-                    AgentLoopError::config(format!("Invalid Bedrock output schema: {error}"))
-                })?;
-            let format = OutputFormat::builder()
-                .r#type(OutputFormatType::JsonSchema)
-                .structure(OutputFormatStructure::JsonSchema(schema))
-                .build()
-                .map_err(|error| {
-                    AgentLoopError::config(format!("Invalid Bedrock output format: {error}"))
-                })?;
-            output = output.text_format(format);
+            // Converse takes the schema as a JSON string, not an object.
+            output["textFormat"] = json!({
+                "type": "json_schema",
+                "structure": {"jsonSchema": {
+                    "name": format.name,
+                    "schema": format.schema.to_string(),
+                }},
+            });
         }
-        Some(output.build())
+        Some(output)
     } else {
         None
     };
@@ -71,14 +59,14 @@ pub(super) fn inference(
     let max_tokens = max_tokens.map(i32::try_from).transpose().map_err(|_| {
         AgentLoopError::config("Bedrock max_tokens exceeds the supported integer range")
     })?;
-    Ok((
-        InferenceConfiguration::builder()
-            .set_temperature(if ergo { None } else { config.temperature })
-            // Honor explicit budgets. 8192 is a default, never an override of a cap.
-            .set_max_tokens(max_tokens)
-            .build(),
-        output,
-    ))
+    let mut inference = Map::new();
+    if let Some(temperature) = config.temperature.filter(|_| !ergo) {
+        inference.insert("temperature".into(), json!(temperature));
+    }
+    if let Some(max_tokens) = max_tokens {
+        inference.insert("maxTokens".into(), json!(max_tokens));
+    }
+    Ok((Value::Object(inference), output))
 }
 
 #[cfg(test)]
@@ -90,14 +78,14 @@ mod tests {
             let mut config = LlmCallConfig::new(model);
             config.temperature = Some(0.7);
             let (inference, output) = inference(&config).unwrap();
-            assert_eq!(inference.max_tokens(), Some(8192));
-            assert_eq!(inference.temperature(), None);
-            assert_eq!(output.unwrap().effort(), Some("medium"));
+            assert_eq!(inference["maxTokens"], 8192);
+            assert!(inference.get("temperature").is_none());
+            assert_eq!(output.unwrap()["effort"], "medium");
             config.max_tokens = Some(256);
             config.reasoning_effort = Some(ReasoningEffort::Max);
             let (inference, output) = super::inference(&config).unwrap();
-            assert_eq!(inference.max_tokens(), Some(256));
-            assert_eq!(output.unwrap().effort(), Some("max"));
+            assert_eq!(inference["maxTokens"], 256);
+            assert_eq!(output.unwrap()["effort"], "max");
             config.reasoning_effort = Some(ReasoningEffort::None);
             assert!(super::inference(&config).is_err());
         }
@@ -105,8 +93,8 @@ mod tests {
         let mut other = LlmCallConfig::new("amazon.nova-pro-v1:0");
         other.temperature = Some(0.5);
         let (inference, output) = inference(&other).unwrap();
-        assert_eq!(inference.temperature(), Some(0.5));
-        assert_eq!(inference.max_tokens(), None);
+        assert_eq!(inference["temperature"], 0.5);
+        assert!(inference.get("maxTokens").is_none());
         assert!(output.is_none());
     }
 }

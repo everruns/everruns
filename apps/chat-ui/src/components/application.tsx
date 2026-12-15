@@ -3,6 +3,7 @@ import { usePresentation } from "../presentation/provider";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { Chat } from "./chat";
+import { activateOffline, offlineGeneration, rejectOffline } from "../client/offline";
 import { ApplicationNavigation, type Resource } from "./application-navigation";
 import {
   FileWorkspace,
@@ -16,7 +17,9 @@ import { MarkdownRenderer } from "@everruns/workspace-ui/markdown";
 type Manifest = { name: string; description: string; resources: Resource[] };
 type RuntimeRoom = { slug: string; name: string; visibility: string };
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const epoch = offlineGeneration();
   const response = await fetch(`/api/application/${path}`, { cache: "no-store", ...init });
+  if ([401, 403, 404].includes(response.status)) rejectOffline(epoch);
   if (response.status === 401 || response.status === 403) throw new Error("Sign in to continue");
   if (!response.ok)
     throw new Error(
@@ -35,9 +38,31 @@ export function Application({ config }: { config: { name: string; description: s
   const [manifest, setManifest] = useState<Manifest>();
   const [error, setError] = useState("");
   useEffect(() => {
+    const epoch = offlineGeneration();
+    let stopped = false;
     request<Manifest>("manifest")
-      .then(setManifest)
+      .then((value) => {
+        if (stopped) return;
+        setManifest(value);
+        void fetch("/api/chat/recovery", { cache: "no-store" })
+          .then(async (response) => {
+            if (stopped) return;
+            if ([401, 403].includes(response.status)) {
+              rejectOffline(epoch);
+              return;
+            }
+            if (!response.ok) return;
+            const body = await response.json();
+            if (typeof body.scope === "string") activateOffline(body.scope, epoch);
+          })
+          .catch(() => {
+            /* The chat reports unavailable local storage. */
+          });
+      })
       .catch((e) => setError(e.message));
+    return () => {
+      stopped = true;
+    };
   }, []);
   const roomSlug = /^\/rooms\/([a-z][a-z0-9-]{1,46}[a-z0-9])$/.exec(pathname)?.[1];
   const selected =

@@ -14,7 +14,10 @@
 //!   the delivery log. Repository and custom-filter misses are recorded as
 //!   `filtered`, since those are the ones a user debugs.
 //! - **The App never wakes itself.** Events sent by the App's own bot are
-//!   dropped, so a comment the agent posts cannot trigger it again.
+//!   dropped, so a comment the agent posts cannot trigger it again. CI results
+//!   (`workflow_run`, `check_suite`, `check_run`, `status`) are the exception:
+//!   GitHub names the pusher as their sender, but the result is CI's, so an
+//!   agent can watch the checks on its own pull requests.
 //! - **CI results are events too.** `workflow_run` and `check_suite`
 //!   deliveries carry a `github.ci` object (workflow, branch, conclusion and a
 //!   normalized `outcome`) and a per-workflow-and-branch subject, so a watcher
@@ -38,7 +41,7 @@ use crate::storage::AgentRow;
 use crate::storage::AgentTriggerRow;
 use crate::storage::GitHubAppRow;
 use crate::storage::StorageBackend;
-use everruns_contracts::typed_id::{AgentId, TriggerId, VirtualUserId};
+use everruns_contracts::typed_id::{ActorId, AgentId, TriggerId};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
@@ -74,8 +77,9 @@ pub(super) async fn create_config(
     ctx: &Ctx,
     agent: &AgentRow,
     req: &CreateAgentTriggerRequest,
+    target: Option<super::record::ScheduleTriggerTarget>,
 ) -> Result<Value, CommandError> {
-    let identity_id = agent.virtual_user_id.ok_or_else(connect_first)?;
+    let identity_id = agent.actor_id.ok_or_else(connect_first)?;
     // The agent's own App, or a shared Everruns App link it chose: either has
     // a webhook that delivers events to this trigger.
     let has_app = ctx
@@ -85,7 +89,7 @@ pub(super) async fn create_config(
         .is_some();
     let chose_everruns_app = || async {
         ctx.db
-            .get_virtual_user_connection(identity_id, GITHUB_PROVIDER)
+            .get_actor_connection(identity_id, GITHUB_PROVIDER)
             .await
             .map(|row| row.is_some_and(|row| row.connection_type == EVERRUNS_APP_CONNECTION_TYPE))
     };
@@ -98,12 +102,16 @@ pub(super) async fn create_config(
         session_mode: req.session_mode,
         message: require_message(&req.message)?,
         filter: events::optional_filter(req.filter.clone())?,
+        target,
+        script: req.script.clone(),
     };
     to_value(&config)
 }
 
 /// Apply a partial update to a stored GitHub trigger config.
-pub(super) fn update_config(
+pub(super) async fn update_config(
+    ctx: &Ctx,
+    agent: &AgentRow,
     trigger: &AgentTrigger,
     req: &UpdateAgentTriggerRequest,
 ) -> Result<Value, CommandError> {
@@ -125,6 +133,32 @@ pub(super) fn update_config(
     }
     if let Some(filter) = &req.filter {
         config.filter = events::optional_filter(Some(filter.clone()))?;
+    }
+    match super::channel_target::requested(
+        req.target_channel_id.clone(),
+        req.target_binding_key.clone(),
+    )? {
+        Some(Some((channel_id, binding_key))) => {
+            config.target = Some(
+                super::channel_target::validate(
+                    ctx,
+                    AgentTriggerType::GitHub,
+                    agent,
+                    &channel_id,
+                    &binding_key,
+                )
+                .await?,
+            );
+        }
+        Some(None) => config.target = None,
+        None => {}
+    }
+    config.script =
+        super::script_target::updated(ctx, agent, req.script.clone(), config.script).await?;
+    if config.target.is_some() && config.script.is_some() {
+        return Err(CommandError::bad_request(
+            "A trigger that runs in a channel conversation cannot run a saved script",
+        ));
     }
     to_value(&config)
 }
@@ -244,7 +278,7 @@ pub(super) fn subscribes(config: &GitHubTriggerConfig, event: &str, action: Opti
 }
 
 /// Who one verified delivery may reach: the agents in one org whose service
-/// virtual user acts through the App that received it.
+/// actor acts through the App that received it.
 ///
 /// Decision: an agent App's webhook reaches the one identity that created the
 /// App; the shared Everruns App's webhook reaches every agent in the linking
@@ -256,8 +290,8 @@ pub struct GitHubDeliveryRecipients {
     /// The receiving App's bot (`<slug>[bot]`); its own events are dropped so
     /// an agent's comment never wakes it again. `None` when unknown.
     pub bot_login: Option<String>,
-    /// Service virtual users whose agents' GitHub triggers are candidates.
-    pub identities: Vec<VirtualUserId>,
+    /// Service actors whose agents' GitHub triggers are candidates.
+    pub identities: Vec<ActorId>,
     /// The shared App installation an org link received this delivery for;
     /// it wakes Agent source bindings that read through that link.
     pub org_link_installation: Option<i64>,
@@ -269,7 +303,7 @@ impl GitHubDeliveryRecipients {
         Self {
             org_id: app.org_id,
             bot_login: Some(format!("{}[bot]", app.slug)),
-            identities: vec![app.virtual_user_id],
+            identities: vec![app.actor_id],
             org_link_installation: None,
         }
     }
@@ -293,11 +327,18 @@ impl GitHubDeliveryRecipients {
     }
 }
 
-/// Whether the receiving App's own bot sent this event.
-fn sent_by_bot(bot_login: Option<&str>, payload: &Value) -> bool {
+/// Whether the receiving App's own bot sent this event. CI results never
+/// count: their sender is whoever pushed, not the author of the result.
+fn sent_by_bot(bot_login: Option<&str>, event: &str, payload: &Value) -> bool {
     let Some(bot_login) = bot_login else {
         return false;
     };
+    if matches!(
+        event,
+        "workflow_run" | "check_suite" | "check_run" | "status"
+    ) {
+        return false;
+    }
     payload
         .pointer("/sender/login")
         .and_then(Value::as_str)
@@ -309,6 +350,7 @@ pub async fn dispatch_github_delivery(
     db: &Arc<StorageBackend>,
     session_service: &SessionService,
     message_service: &MessageService,
+    host: events::ChannelHost<'_>,
     recipients: &GitHubDeliveryRecipients,
     delivery: &GitHubDelivery,
     request_id: Option<String>,
@@ -339,7 +381,11 @@ pub async fn dispatch_github_delivery(
         .await?;
     }
     if recipients.identities.is_empty()
-        || sent_by_bot(recipients.bot_login.as_deref(), &delivery.payload)
+        || sent_by_bot(
+            recipients.bot_login.as_deref(),
+            &delivery.event,
+            &delivery.payload,
+        )
     {
         return Ok(Vec::new());
     }
@@ -361,7 +407,7 @@ pub async fn dispatch_github_delivery(
             .filter(|agent| agent.status == "active" && !agent.exposures_suspended)
             .filter(|agent| {
                 agent
-                    .virtual_user_id
+                    .actor_id
                     .is_some_and(|id| recipients.identities.contains(&id))
             })
         else {
@@ -388,6 +434,7 @@ pub async fn dispatch_github_delivery(
                 agent: &agent,
                 config: &config,
             },
+            host,
             delivery,
             None,
             request_id.clone(),
@@ -414,11 +461,13 @@ pub(super) struct GitHubTarget<'a> {
 /// Hand one GitHub event to one trigger: repository scope, context, then the
 /// shared pipeline. A manual fire (`manual`) takes the same path, so it gets
 /// the same filter, message and per pull request session.
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn dispatch_to_trigger(
     db: &Arc<StorageBackend>,
     session_service: &SessionService,
     message_service: &MessageService,
     target: GitHubTarget<'_>,
+    host: events::ChannelHost<'_>,
     delivery: &GitHubDelivery,
     manual: Option<&super::manual::ManualFire>,
     request_id: Option<String>,
@@ -449,6 +498,12 @@ pub(super) async fn dispatch_to_trigger(
         .map(|repo| Value::String(repo.to_ascii_lowercase()))
         .unwrap_or(Value::Null);
     let source = super::manual::source_name(manual, "github");
+    // A manual fire's payload is made up by whoever fired it, so it names no
+    // sender; only a signed delivery does.
+    let sender = match manual {
+        Some(_) => None,
+        None => sender(db, row.org_id, &delivery.payload).await,
+    };
     let context = json!({
         "agent": { "id": agent.public_id, "name": agent.name },
         "trigger": { "id": row.id.to_string(), "type": "github" },
@@ -472,11 +527,14 @@ pub(super) async fn dispatch_to_trigger(
             session_mode: config.session_mode,
             filter: filter.as_ref(),
             session_source: crate::domains::sessions::record::SessionSource::Webhook,
-            script: None,
-            channel: None,
+            script: config.script.as_ref(),
+            // A trigger bound to a channel conversation speaks there: the
+            // conversation's session receives the event as its next message.
+            channel: host.run_in(config.target.as_ref()),
         },
         TriggerEvent {
             requested_by: manual.and_then(|f| f.requested_by),
+            sender,
             source,
             event_id: super::manual::event_id(manual, Some(delivery.delivery_id.clone())),
             event_type: Some(event_key(&delivery.event, action)),
@@ -486,6 +544,55 @@ pub(super) async fn dispatch_to_trigger(
         request_id,
     )
     .await
+}
+
+/// The GitHub user who sent a signed delivery, as an end user of the org
+/// (provider `github`, realm = the GitHub host, subject = their numeric id,
+/// which unlike a login never changes hands), with their association to the
+/// repository. `None` when the payload names no sender; a lookup failure is
+/// logged and the event still runs, attributed to no one.
+async fn sender(
+    db: &Arc<StorageBackend>,
+    org_id: i64,
+    payload: &Value,
+) -> Option<events::TriggerSender> {
+    let id = payload.pointer("/sender/id").and_then(Value::as_i64)?;
+    let login = payload
+        .pointer("/sender/login")
+        .and_then(Value::as_str)
+        .unwrap_or("GitHub user");
+    let realm = sender_realm(payload);
+    let user = db
+        .resolve_runtime_identity(crate::storage::runtime_identity::VerifiedRuntimeIdentity {
+            org_id,
+            provider: GITHUB_PROVIDER.into(),
+            realm,
+            subject: id.to_string(),
+            name: login.into(),
+            avatar_url: payload
+                .pointer("/sender/avatar_url")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            management_user_id: None,
+        })
+        .await
+        .inspect_err(|error| tracing::warn!(%error, "could not record the GitHub sender"))
+        .ok()?;
+    Some(events::TriggerSender {
+        actor_id: user.id,
+        association: everruns_core::triggers_github::author_association(payload),
+    })
+}
+
+/// The GitHub host a sender belongs to (`github.com`, or an Enterprise
+/// Server's), from their profile URL.
+fn sender_realm(payload: &Value) -> String {
+    payload
+        .pointer("/sender/html_url")
+        .and_then(Value::as_str)
+        .and_then(|url| url::Url::parse(url).ok())
+        .and_then(|url| url.host_str().map(str::to_ascii_lowercase))
+        .unwrap_or_else(|| "github.com".to_string())
 }
 
 #[cfg(test)]
@@ -627,6 +734,20 @@ mod tests {
     }
 
     #[test]
+    fn own_bot_events_are_dropped_except_ci_results() {
+        let bot = Some("acme-agent[bot]");
+        let from_bot = json!({"sender": {"login": "Acme-Agent[bot]"}});
+        let from_person = json!({"sender": {"login": "octocat"}});
+        assert!(sent_by_bot(bot, "issue_comment", &from_bot));
+        assert!(sent_by_bot(bot, "pull_request", &from_bot));
+        assert!(!sent_by_bot(bot, "issue_comment", &from_person));
+        assert!(!sent_by_bot(None, "issue_comment", &from_bot));
+        for ci in ["workflow_run", "check_suite", "check_run", "status"] {
+            assert!(!sent_by_bot(bot, ci, &from_bot), "{ci}");
+        }
+    }
+
+    #[test]
     fn subscription_matches_event_or_event_and_action() {
         let config = GitHubTriggerConfig {
             events: vec!["issue_comment".into(), "pull_request.opened".into()],
@@ -634,6 +755,8 @@ mod tests {
             session_mode: SessionBinding::Thread,
             message: "m".into(),
             filter: None,
+            target: None,
+            script: None,
         };
         assert!(subscribes(&config, "pull_request", Some("opened")));
         assert!(!subscribes(&config, "pull_request", Some("closed")));

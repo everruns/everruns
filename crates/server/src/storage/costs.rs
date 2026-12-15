@@ -6,6 +6,8 @@
 //! Decision: these read and write PostgreSQL directly, like
 //! `background_limits`, because costs are a server concern with no embedded
 //! or in-memory counterpart (the embedded host keeps no usage ledger).
+//! Queries use the transaction-aware pool: financial commands must reuse
+//! their current connection for journal, cost, policy and timezone operations.
 use super::StorageBackend;
 use anyhow::Result;
 use chrono::{DateTime, Utc};
@@ -134,7 +136,7 @@ impl StorageBackend {
              ORDER BY effective_from DESC, created_at DESC"
         )))
         .bind(org_id)
-        .fetch_all(self.database().pool())
+        .fetch_all(self.database().tx_pool())
         .await?)
     }
 
@@ -154,7 +156,7 @@ impl StorageBackend {
         .bind(org_id)
         .bind(meter)
         .bind(at)
-        .fetch_all(self.database().pool())
+        .fetch_all(self.database().tx_pool())
         .await?;
         Ok(rows.into_iter().filter(|row| !row.retired).collect())
     }
@@ -175,7 +177,7 @@ impl StorageBackend {
         .bind(input.retired)
         .bind(input.reason.as_deref())
         .bind(input.created_by)
-        .fetch_one(self.database().pool())
+        .fetch_one(self.database().tx_pool())
         .await?)
     }
 
@@ -185,7 +187,7 @@ impl StorageBackend {
         )))
         .bind(org_id)
         .bind(id)
-        .fetch_optional(self.database().pool())
+        .fetch_optional(self.database().tx_pool())
         .await?)
     }
 
@@ -209,7 +211,7 @@ impl StorageBackend {
         .bind(org_id)
         .bind(source_type)
         .bind(source_id)
-        .fetch_optional(self.database().pool())
+        .fetch_optional(self.database().tx_pool())
         .await?)
     }
 
@@ -223,7 +225,7 @@ impl StorageBackend {
              FROM usage_ledger WHERE journal_id = $1 AND budget_id IS NULL",
         )
         .bind(journal_id)
-        .fetch_one(self.database().pool())
+        .fetch_one(self.database().tx_pool())
         .await?;
         let priced = row.0.is_some() && (row.1.unwrap_or(0) > 0 || row.2.unwrap_or(0) == 0);
         Ok((
@@ -327,7 +329,7 @@ impl StorageBackend {
             .bind(filter.session_id)
             .bind(&filter.source)
             .bind(&filter.started_by)
-            .fetch_all(self.database().pool())
+            .fetch_all(self.database().tx_pool())
             .await?)
     }
 
@@ -403,7 +405,7 @@ impl StorageBackend {
         .bind(from)
         .bind(to)
         .bind(filter.agent_id).bind(filter.session_id).bind(&filter.source).bind(&filter.started_by)
-        .fetch_all(self.database().pool())
+        .fetch_all(self.database().tx_pool())
         .await?)
     }
 
@@ -422,7 +424,7 @@ impl StorageBackend {
         .bind(org_id)
         .bind(agent_id)
         .bind(from)
-        .fetch_one(self.database().pool())
+        .fetch_one(self.database().tx_pool())
         .await?;
         Ok((row.0.unwrap_or(0.0), row.1.unwrap_or(0)))
     }
@@ -448,7 +450,7 @@ impl StorageBackend {
         .bind(session_id)
         .bind(approved_by)
         .bind(window_started_at)
-        .execute(self.database().pool())
+        .execute(self.database().tx_pool())
         .await?;
         Ok(())
     }
@@ -468,7 +470,7 @@ impl StorageBackend {
         .bind(budget_id)
         .bind(session_id)
         .bind(window_started_at)
-        .fetch_optional(self.database().pool())
+        .fetch_optional(self.database().tx_pool())
         .await?;
         Ok(found.is_some())
     }
@@ -487,7 +489,7 @@ impl StorageBackend {
         .bind(budget_id)
         .bind(step_at)
         .bind(window_started_at)
-        .execute(self.database().pool())
+        .execute(self.database().tx_pool())
         .await?;
         Ok(result.rows_affected() > 0)
     }
@@ -498,7 +500,7 @@ impl StorageBackend {
             "SELECT user_id FROM organization_members WHERE org_id = $1 AND role IN ('owner', 'admin')",
         )
         .bind(org_id)
-        .fetch_all(self.database().pool())
+        .fetch_all(self.database().tx_pool())
         .await?)
     }
 
@@ -511,7 +513,7 @@ impl StorageBackend {
         let stored: Option<Option<String>> =
             sqlx::query_scalar("SELECT timezone FROM organization_settings WHERE org_id = $1")
                 .bind(org_id)
-                .fetch_optional(self.database().pool())
+                .fetch_optional(self.database().tx_pool())
                 .await?;
         Ok(stored.flatten())
     }
@@ -523,7 +525,7 @@ impl StorageBackend {
         )
         .bind(org_id)
         .bind(timezone)
-        .execute(self.database().pool())
+        .execute(self.database().tx_pool())
         .await?;
         Ok(())
     }
@@ -539,7 +541,7 @@ impl StorageBackend {
             "SELECT reconcile_sandbox_runtime_estimates(now() - interval '35 days', $1)",
         )
         .bind(limit)
-        .fetch_one(self.database().pool())
+        .fetch_one(self.database().tx_pool())
         .await?)
     }
 
@@ -570,7 +572,7 @@ impl StorageBackend {
             "#,
         )
         .bind(limit)
-        .fetch_all(self.database().pool())
+        .fetch_all(self.database().tx_pool())
         .await?)
     }
 }
@@ -628,7 +630,7 @@ impl StorageBackend {
             .bind(filter.session_id)
             .bind(&filter.source)
             .bind(&filter.started_by)
-            .fetch_all(self.database().pool())
+            .fetch_all(self.database().tx_pool())
             .await?)
     }
 }

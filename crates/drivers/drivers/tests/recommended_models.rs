@@ -81,7 +81,7 @@ fn spot_checks_match_requested_defaults() {
         .recommended_models(&DriverId::OpenAI)
         .expect("openai");
     assert_eq!(openai.coding_model, "gpt-6.2-sol");
-    assert_eq!(openai.research_model, "gpt-6.2-astra");
+    assert_eq!(openai.research_model, "gpt-6.3-astra");
     let anthropic = registry
         .recommended_models(&DriverId::Anthropic)
         .expect("anthropic");
@@ -94,13 +94,18 @@ fn spot_checks_match_requested_defaults() {
 }
 
 #[test]
-fn gpt_62_recommendations_keep_budget_and_protocol_boundaries() {
+fn gpt_6_recommendations_keep_budget_and_protocol_boundaries() {
     let registry = registered();
     for provider in [DriverId::OpenAI, DriverId::OpenRouter, DriverId::Vercel] {
         let models = registry.recommended_models(&provider).expect("covered");
         assert!(models.recommended_models.contains(&"gpt-6.2-sol"));
-        assert!(models.recommended_models.contains(&"gpt-6.2-astra"));
-        assert_eq!(models.research_model, "gpt-6.2-astra");
+        let research = if provider == DriverId::OpenAI {
+            "gpt-6.3-astra"
+        } else {
+            "gpt-6.2-astra"
+        };
+        assert!(models.recommended_models.contains(&research));
+        assert_eq!(models.research_model, research);
         assert_eq!(models.small_model, "gpt-6-luna");
         assert_eq!(models.chat_model, "gpt-6-luna");
     }

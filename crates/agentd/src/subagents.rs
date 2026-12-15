@@ -36,7 +36,7 @@
 //!   a node (its gateway) or an executor (one it keeps), so a child on
 //!   another shard is the same as one on this shard.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -54,7 +54,7 @@ use everruns_core::host::{HostBackends, SessionBuilder};
 use everruns_core::session::ExecutionSession;
 use everruns_core::{AgentDefinition, HarnessDefinition};
 
-use everruns_contracts::runtime::saved_scripts::SavedScripts;
+use everruns_contracts::runtime::runtime_authority::{PrepareChild, RuntimeAuthority};
 
 use crate::api::{Lookup, SessionView};
 use crate::gateway::Gateway;
@@ -92,60 +92,17 @@ pub(crate) async fn attach(session: SessionId, backends: HostBackends, port: Por
         return backends;
     };
     let lookups = crate::lookups::org_lookups(port.material(), session);
-    // The control plane's commands server: its linked control plane's
-    // well-known address, else the one the create sent.
-    let linked = port
-        .material()
-        .and_then(std::sync::Weak::upgrade)
-        .and_then(|m| {
-            m.controller_url(
-                session,
-                everruns_contracts::runtime::capabilities::injected::PLATFORM_COMMANDS,
-            )
-        });
-    let commands = port
-        .read(session, |s| {
-            s.platform
-                .servers
-                .get(everruns_contracts::runtime::capabilities::injected::PLATFORM_COMMANDS)
-                .cloned()
-        })
-        .await
-        .ok()
-        .flatten();
-    let commands = linked.or(commands);
-    let calls = commands.as_ref().map(|url| {
-        crate::platform_calls::PlatformCalls::new(crate::mcp::ControllerServer::for_session(
-            port.material(),
-            session,
-            everruns_contracts::runtime::capabilities::injected::PLATFORM_COMMANDS,
-            url,
-        ))
-    });
-    // The shell's saved scripts (`saved_scripts.rs`). A save is allowed here
-    // and decided by the control plane, which reads the agent's shell
-    // settings and the turn's person.
-    let scripts = commands
-        .zip(port.material().cloned())
-        .map(|(url, material)| SavedScripts {
-            store: Arc::new(crate::saved_scripts::ShardSavedScripts::new(
-                material, session, url,
-            )),
-            can_save: true,
-        });
-    let bind = calls.is_some();
-    // Detached peers: authorized by the control plane, for the turn's
-    // person. Without its commands server (a standalone shard) there is no
-    // one to authorize them, and the spawn is refused, as before.
-    let authority = calls
+    let runtime =
+        crate::runtime_authority::McpRuntimeAuthority::for_session(port.material(), session);
+    let authority = runtime
         .as_ref()
-        .map(|calls| Arc::new(ShardSessionCreation::new(session, calls.clone(), reach)));
+        .map(|runtime| Arc::new(ShardSessionCreation::new(session, runtime.clone(), reach)));
     let store: Arc<dyn PlatformStore> = Arc::new(ShardPlatformStore {
         parent: session,
         port,
         gateway,
         children: Default::default(),
-        calls,
+        runtime,
         lookups,
     });
     let mut backends = backends.with_platform_store_factory({
@@ -155,24 +112,31 @@ pub(crate) async fn attach(session: SessionId, backends: HostBackends, port: Por
     if let Some(authority) = authority {
         backends.extensions.authorities.session_creation = Some(authority);
     }
-    // The platform tools' calls run as the person of each turn's input
-    // message (`platform_calls.rs`): bind the store to it.
-    if bind {
-        let binding = Arc::new(crate::platform_calls::binding(store, scripts.clone()));
-        let inner = backends.tool_context_extensions_factory.take();
-        backends.tool_context_extensions_factory = Some(Arc::new(move |org, session| {
-            let mut extensions = inner
-                .as_ref()
-                .map(|factory| factory(org, session))
-                .unwrap_or_default();
-            extensions.insert(binding.clone());
-            if let Some(scripts) = &scripts {
-                extensions.insert(Arc::new(scripts.clone()));
-            }
-            extensions
-        }));
-    }
+    // Bind delegation identity to the exact input, independently of model tools.
+    let binding = Arc::new(everruns_core::tool_context::ExecutionServicesExt(Arc::new(
+        BindDelegationStore(store),
+    )));
+    let inner = backends.tool_context_extensions_factory.take();
+    backends.tool_context_extensions_factory = Some(Arc::new(move |org, session| {
+        let mut extensions = inner
+            .as_ref()
+            .map(|factory| factory(org, session))
+            .unwrap_or_default();
+        extensions.insert(binding.clone());
+        extensions
+    }));
     backends
+}
+
+struct BindDelegationStore(Arc<dyn PlatformStore>);
+impl everruns_core::tool_context::ExecutionServices for BindDelegationStore {
+    fn bind(&self, context: &mut everruns_core::tool_context::ToolContext, input: uuid::Uuid) {
+        if let Some(store) = self.0.for_execution(input) {
+            context
+                .extensions
+                .insert(Arc::new(everruns_capabilities::PlatformStoreExt(store)));
+        }
+    }
 }
 
 fn api(error: (axum::http::StatusCode, String)) -> AgentLoopError {
@@ -192,8 +156,8 @@ struct ShardPlatformStore {
     gateway: Arc<Gateway>,
     /// Children made by this activation, shared with its bound copies.
     children: Arc<parking_lot::Mutex<HashMap<SessionId, ExecutionSession>>>,
-    /// The platform tools' calls, when the control plane serves them.
-    calls: Option<crate::platform_calls::PlatformCalls>,
+    /// Operator-scoped child preparation, independent of model-facing tools.
+    runtime: Option<Arc<dyn RuntimeAuthority>>,
     /// The org's pushed settings, for a child's helper model.
     lookups: Option<crate::lookups::OrgLookups>,
 }
@@ -234,25 +198,6 @@ impl ShardPlatformStore {
                         .call::<Lookup<SessionView>>(
                             shard,
                             &format!("/shard/sessions/{session}"),
-                            None,
-                        )
-                        .await
-                }
-            })
-            .await
-            .map_err(api)
-    }
-
-    async fn events(&self, session: SessionId) -> Result<Vec<Event>> {
-        let gateway = self.gateway.clone();
-        self.gateway
-            .with_shard(session, move |shard| {
-                let gateway = gateway.clone();
-                async move {
-                    gateway
-                        .call::<Lookup<Vec<Event>>>(
-                            shard,
-                            &format!("/shard/sessions/{session}/events?after=0"),
                             None,
                         )
                         .await
@@ -351,7 +296,7 @@ impl ShardPlatformStore {
     /// The `model` a child's definition takes for its helper key: the
     /// parent's own for `same` (the session's model rides in its
     /// definition), else what the key resolves to in the org's helper
-    /// catalog, pushed with its config (`dataplane::HELPER_MODEL_SETTING`),
+    /// catalog, published in its typed runtime policy,
     /// with the control plane's own resolver. `None` keeps the child's
     /// agent model, also on a shard with no catalog (standalone).
     async fn helper_model(
@@ -359,7 +304,7 @@ impl ShardPlatformStore {
         parent: &Parent,
         helper: &everruns_core::helper_models::SpawnHelperModel,
     ) -> Result<Option<serde_json::Value>> {
-        use everruns_contracts::runtime::helper_models::{HelperCatalog, resolve_helper_binding};
+        use everruns_contracts::runtime::helper_models::resolve_helper_binding;
         use everruns_core::helper_models::HelperModelTarget;
         if helper.target == HelperModelTarget::Same {
             return Ok(parent.definition.get("model").cloned());
@@ -367,13 +312,11 @@ impl ShardPlatformStore {
         let Some(lookups) = &self.lookups else {
             return Ok(None);
         };
-        let Some(catalog) = lookups
-            .setting::<HelperCatalog>(everruns_contracts::dataplane::HELPER_MODEL_SETTING)
-            .await
-        else {
-            tracing::warn!("no helper model catalog yet; keeping the agent model");
+        let Some(policy) = lookups.policy().await? else {
+            tracing::warn!("no helper model policy yet; keeping the agent model");
             return Ok(None);
         };
+        let catalog = policy.helper_models;
         let preset = self
             .parent_card(parent)
             .await?
@@ -409,31 +352,34 @@ impl ShardPlatformStore {
         child: SessionId,
         request: ChildRequest<'_>,
     ) -> Result<Option<serde_json::Value>> {
-        let Some(calls) = &self.calls else {
+        let Some(runtime) = &self.runtime else {
             return Ok(None);
         };
-        let arguments = serde_json::json!({
-            "child_id": child.to_string(),
-            "agent_id": request.agent_id,
-            "harness_id": request.harness_id,
-            "title": request.title,
-            "locale": request.locale,
-            "detached": request.detached,
-        });
-        let Some(answer) = calls.session_operation("subagent_sandbox", arguments).await else {
-            return Ok(None);
-        };
-        let text = answer.map_err(|error| {
-            AgentLoopError::tool(format!(
-                "The subagent's sandbox could not be prepared: {error}"
-            ))
-        })?;
-        let answer: serde_json::Value = serde_json::from_str(&text)
-            .map_err(|_| AgentLoopError::store("the subagent sandbox answer did not parse"))?;
-        Ok(answer
-            .get("sandbox")
-            .filter(|entry| crate::sandbox::capability_entry(entry).is_some())
-            .cloned())
+        let answer = runtime
+            .prepare_child(
+                self.parent,
+                PrepareChild {
+                    child_id: child,
+                    agent_id: request.agent_id,
+                    harness_id: request.harness_id,
+                    title: request.title.map(str::to_owned),
+                    locale: request.locale.map(str::to_owned),
+                    detached: request.detached,
+                },
+            )
+            .await
+            .map_err(|error| {
+                AgentLoopError::tool(format!(
+                    "The subagent's sandbox could not be prepared: {error}"
+                ))
+            })?;
+        match answer.sandbox {
+            Some(entry) if crate::sandbox::capability_entry(&entry).is_some() => Ok(Some(entry)),
+            Some(_) => Err(AgentLoopError::store(
+                "the child preparation returned an invalid sandbox capability",
+            )),
+            None => Ok(None),
+        }
     }
 
     /// What a child of the parent's own agent runs, and its agent key.
@@ -459,8 +405,8 @@ impl ShardPlatformStore {
 
 /// What the control plane needs to record a child ([`ShardPlatformStore::child_sandbox`]).
 struct ChildRequest<'a> {
-    agent_id: Option<String>,
-    harness_id: String,
+    agent_id: Option<AgentId>,
+    harness_id: HarnessId,
     title: Option<&'a str>,
     locale: Option<&'a str>,
     detached: bool,
@@ -468,8 +414,8 @@ struct ChildRequest<'a> {
 
 fn id_of(request: &PlatformCreateSessionRequest) -> ChildRequest<'_> {
     ChildRequest {
-        agent_id: request.agent_id.map(|id| id.to_string()),
-        harness_id: request.harness_id.to_string(),
+        agent_id: request.agent_id,
+        harness_id: request.harness_id,
         title: request.title.as_deref(),
         locale: request.locale.as_deref(),
         detached: detached(request),
@@ -481,28 +427,24 @@ fn detached(request: &PlatformCreateSessionRequest) -> bool {
     request.parent_session_id.is_none() && request.forked_from_session_id.is_some()
 }
 
-/// The session creation authority of an activation: whether the turn's
-/// person may start a detached peer, asked of the control plane's commands
-/// server (`authorize_session_creation`), which reads the person from the
-/// call's token and checks `session.manage` with their current role, as a
-/// v1 worker's `AuthorizeSessionCreation` does. The budget root it answers
-/// becomes reachable to the activation's task registry (`tasks::Reach`),
-/// so the detached caps can count the root's tree on any shard.
+/// Delegation authority bound to the exact input. The operator's service
+/// supplies its budget root; the activation's reachability set then includes
+/// that tree for detached task limits and spend.
 pub(crate) struct ShardSessionCreation {
     session: SessionId,
-    calls: crate::platform_calls::PlatformCalls,
+    runtime: Arc<dyn RuntimeAuthority>,
     reach: crate::tasks::Reach,
 }
 
 impl ShardSessionCreation {
     pub(crate) fn new(
         session: SessionId,
-        calls: crate::platform_calls::PlatformCalls,
+        runtime: Arc<dyn RuntimeAuthority>,
         reach: crate::tasks::Reach,
     ) -> Self {
         Self {
             session,
-            calls,
+            runtime,
             reach,
         }
     }
@@ -519,7 +461,9 @@ impl everruns_contracts::runtime::delegation_services::SessionCreationAuthority
     {
         Some(Arc::new(Self {
             session: self.session,
-            calls: self.calls.bound(MessageId::from_uuid(input_message_id)),
+            runtime: self
+                .runtime
+                .for_execution(MessageId::from_uuid(input_message_id)),
             reach: self.reach.clone(),
         }))
     }
@@ -530,16 +474,11 @@ impl everruns_contracts::runtime::delegation_services::SessionCreationAuthority
                 "session-creation authority is scoped to the current session",
             ));
         }
-        let text = self
-            .calls
-            .turn_operation("authorize_session_creation", serde_json::json!({}))
-            .await?;
-        let answer: serde_json::Value = serde_json::from_str(&text)
-            .map_err(|_| AgentLoopError::store("the session creation answer did not parse"))?;
-        let root: SessionId = answer["budget_root_session_id"]
-            .as_str()
-            .and_then(|id| id.parse().ok())
-            .ok_or_else(|| AgentLoopError::store("the session creation answer has no root"))?;
+        let root = self
+            .runtime
+            .authorize_detached(session_id)
+            .await?
+            .budget_root_session_id;
         self.reach.add(root);
         Ok(root)
     }
@@ -557,10 +496,31 @@ fn text_of(event: &Event) -> Option<String> {
     (!text.is_empty()).then(|| text.join("\n"))
 }
 
+/// Retain recent messages without retaining the shard's full event history.
+fn collect_messages(messages: &mut VecDeque<PlatformMessage>, page: Vec<Event>, limit: usize) {
+    for event in page {
+        let role = match event.event_type.as_str() {
+            "input.message" => "user",
+            "output.message.completed" => "agent",
+            _ => continue,
+        };
+        let Some(content) = text_of(&event) else {
+            continue;
+        };
+        messages.push_back(PlatformMessage {
+            role: role.to_owned(),
+            content,
+            created_at: event.ts,
+        });
+        if messages.len() > limit {
+            messages.pop_front();
+        }
+    }
+}
+
 /// The outcome of the latest finished turn, as the platform store contract
 /// reports it; `None` while one runs or before any finished.
-fn outcome(events: &[Event]) -> Option<&'static str> {
-    let mut status = None;
+fn outcome(mut status: Option<&'static str>, events: &[Event]) -> Option<&'static str> {
     for event in events {
         status = match event.event_type.as_str() {
             everruns_core::TURN_STARTED => None,
@@ -574,47 +534,20 @@ fn outcome(events: &[Event]) -> Option<&'static str> {
     status
 }
 
-impl ShardPlatformStore {
-    async fn platform(&self, operation: &str, arguments: serde_json::Value) -> Result<String> {
-        match &self.calls {
-            Some(calls) => calls.call(operation, arguments).await,
-            None => Err(unsupported("platform commands without a control plane")),
-        }
-    }
-}
-
 #[async_trait]
 impl PlatformStore for ShardPlatformStore {
-    fn for_execution(&self, input_message_id: uuid::Uuid) -> Option<Arc<dyn PlatformStore>> {
-        let calls = self.calls.as_ref()?;
+    fn for_execution(&self, input: uuid::Uuid) -> Option<Arc<dyn PlatformStore>> {
         Some(Arc::new(Self {
             parent: self.parent,
             port: self.port.clone(),
             gateway: self.gateway.clone(),
             children: self.children.clone(),
-            calls: Some(calls.bound(MessageId::from_uuid(input_message_id))),
+            runtime: self
+                .runtime
+                .as_ref()
+                .map(|runtime| runtime.for_execution(MessageId::from_uuid(input))),
             lookups: self.lookups.clone(),
         }))
-    }
-
-    async fn platform_discover(&self, arguments: serde_json::Value) -> Result<String> {
-        self.platform("discover", arguments).await
-    }
-
-    async fn platform_query(&self, arguments: serde_json::Value) -> Result<String> {
-        self.platform("query", arguments).await
-    }
-
-    async fn platform_execute(&self, arguments: serde_json::Value) -> Result<String> {
-        self.platform("execute", arguments).await
-    }
-
-    async fn platform_run(&self, command: &str, params: serde_json::Value) -> Result<String> {
-        self.platform(
-            "run",
-            serde_json::json!({ "command": command, "params": params }),
-        )
-        .await
     }
 
     async fn get_harness(&self, id: HarnessId) -> Result<Option<HarnessDefinition>> {
@@ -821,28 +754,22 @@ impl PlatformStore for ShardPlatformStore {
         limit: Option<usize>,
     ) -> Result<Vec<PlatformMessage>> {
         self.own(session_id).await?;
-        let events = self.events(session_id).await?;
-        let mut messages: Vec<PlatformMessage> = events
-            .iter()
-            .filter_map(|event| {
-                let role = match event.event_type.as_str() {
-                    "input.message" => "user",
-                    "output.message.completed" => "agent",
-                    _ => return None,
-                };
-                Some(PlatformMessage {
-                    role: role.to_owned(),
-                    content: text_of(event)?,
-                    created_at: event.ts,
-                })
-            })
-            .collect();
-        // Most recent first, as the platform store contract reads them.
-        messages.reverse();
-        if let Some(limit) = limit {
-            messages.truncate(limit);
+        // The platform-store contract defaults to ten. Keep only the newest
+        // requested messages while the shard serves bounded event pages.
+        const MAX_MESSAGES: usize = 100;
+        let limit = limit.unwrap_or(10).min(MAX_MESSAGES);
+        if limit == 0 {
+            return Ok(Vec::new());
         }
-        Ok(messages)
+        let mut messages = VecDeque::new();
+        crate::gateway_v1::each_event_page(&self.gateway, session_id, 0, i32::MAX, |page| {
+            collect_messages(&mut messages, page, limit);
+            true
+        })
+        .await
+        .map_err(api)?;
+        // Most recent first, as the platform store contract reads them.
+        Ok(messages.into_iter().rev().collect())
     }
 
     async fn wait_for_idle(
@@ -856,13 +783,29 @@ impl PlatformStore for ShardPlatformStore {
             .unwrap_or(LONGEST_WAIT)
             .min(LONGEST_WAIT);
         let deadline = Instant::now() + limit;
+        let mut after = 0;
+        let mut status = None;
         loop {
             let view = self.view(session_id).await?;
             // Idle: nothing holds it, nothing waits, no call is out.
             if view.active.is_none() && view.inbox == 0 && view.detached == 0 {
-                let events = self.events(session_id).await?;
+                crate::gateway_v1::each_event_page(
+                    &self.gateway,
+                    session_id,
+                    after,
+                    view.last_sequence,
+                    |page| {
+                        if let Some(last) = page.last().and_then(|event| event.sequence) {
+                            after = last;
+                        }
+                        status = outcome(status, &page);
+                        true
+                    },
+                )
+                .await
+                .map_err(api)?;
                 // Admitted but not started yet reads as running.
-                if let Some(outcome) = outcome(&events) {
+                if let Some(outcome) = status {
                     return Ok(outcome.to_owned());
                 }
                 if view.turns_completed > 0 {

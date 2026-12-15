@@ -11,12 +11,12 @@ tags:
 
 # What data plane v2 guarantees
 
-The contract of agentd (the shard, executor and edge processes of
-[data plane v2](design.md)) in one place: what a caller can rely on once
+The contract of agentd execution and the separate Everruns platform edge of
+[data plane v2](design.md) in one place: what a caller can rely on once
 agentd answered, what each failure costs, and what is not promised. The
 mechanisms are in [design.md](design.md) ("Disaster recovery", "Executors",
 "Placement"); how each promise is checked is in [testing.md](testing.md).
-The public, operator-facing version is `docs/sre/agentd.md`. A change that
+The public, operator-facing version is `docs/agentd/operations.md`. A change that
 weakens a line here changes that page in the same PR.
 
 ## The commit point
@@ -31,6 +31,13 @@ its own durability figures do not carry over to agentd's.
 On restart, an active WAL segment may lose an uncommitted torn suffix, but
 recovery refuses to open it if the fsynced committed log ID is missing or
 corrupt. It does not truncate an acknowledged record into apparent success.
+If a live WAL write, rewrite, metadata save or fsync fails, that process
+fences the WAL immediately: Raft and the shipper cannot read its speculative
+in-memory entries or append again. A restart reopens only intact disk records.
+The separate `committed.json` restart hint is written at most once per second,
+with its file and parent directory synced on a blocking worker. It can lag the
+latest commit, so recovery still bounds it to entries present in the WAL and
+Raft learns newer commits from its leader.
 
 Three kinds of write must survive more than a quorum commit, because losing
 them would break a promise below rather than just lose recent history: a
@@ -79,6 +86,11 @@ behind stops admitting new turns until it catches up (`ship.rs`,
 - A replica installs a snapshot on local disk before publishing its state to
   readers. Session-change waiters track the exact applied log index, including
   when several entries apply in one batch or a snapshot replaces the state.
+- New local and archived snapshots carry a versioned header with the state
+  body's length and a SHA-256 of metadata and body. Truncation or corruption
+  fails before replay or installation. Older metadata-only snapshots remain
+  readable for restore; older readers ignore the additive header fields during
+  a mixed-version run.
 - Workspace file and SQL database reads are linearizable: any node answers,
   after catching up to the leader's read index (`api_files.rs`).
 - A session's event stream resumes from its cursor (`since_id`) with no gap
@@ -88,6 +100,9 @@ behind stops admitting new turns until it catches up (`ship.rs`,
   byte.
 - A content-addressed blob is verified against its SHA-256 name on read;
   corrupt bytes fail the read instead of reaching a caller.
+- New shipped log objects carry a format version, body length and SHA-256.
+  Restore verifies them before replaying entries; older raw JSON log objects
+  remain readable for retained restore points.
 - Agent definitions shared across sessions use a SHA-256 content key in new
   snapshots. The in-memory intern table checks full value equality before
   sharing; old snapshot definition references still resolve from their own
@@ -98,13 +113,25 @@ behind stops admitting new turns until it catches up (`ship.rs`,
 - **One writer per session.** An executor writes under an epoch; a stale
   executor's writes are refused (`Epochs` model). A move never leaves two
   live owners, and a late message of an earlier move changes nothing
-  (`Moves` model).
+  (`Moves` model). A claim carries a retry id and the shard retains a bounded
+  set of its replies, so a lost reply returns the original epoch instead of
+  creating another one or reporting a successful claim as busy. A release
+  likewise retains its reply, so a repeated release does not affect a newer
+  holder or finish the turn again.
+  A session value take has a request id and a bounded retained reply, so a
+  retry after a lost answer returns the first value without consuming a
+  value written later, even if the original lease has expired.
+  The shard leader stamps proposal time before batching or forwarding into
+  Raft. Executor clock skew cannot extend or prematurely expire a lease;
+  replicas use that committed time while applying.
 - **Turns outlive processes.** A turn continues after its executor dies or
   its shard's leader changes, from the session's log (`turn_resume.rs`).
   A turn whose holders keep dying without progress is sealed after a few
   epochs, never earlier. A seal ends message waits, closes live stream deltas,
   and reports a failed outcome to the control plane; cancellation sees no
-  running turn afterward.
+  running turn afterward. A failed background write stops subsequent writes
+  from that epoch, but release and forgiveness still reach Raft so the lease
+  can end and another executor can resume it.
 - **A started call is never run twice.** A call that is not safe to repeat
   runs only after its `tool.started` is in the object store (a ship-first
   write), so it is known after any failure, including the loss of every
@@ -121,6 +148,9 @@ behind stops admitting new turns until it catches up (`ship.rs`,
   instructions. The hosted control plane refuses leading-NUL secret values.
   Resolver sources are disabled unless the operator opts in, and use only the
   configured resolver URL without following redirects or per-secret overrides.
+  Resolver traffic passes through the host egress boundary with DNS-pinned
+  private-address refusal, a five-second timeout, a 64 KiB response ceiling,
+  and a 256-entry expiring secret cache.
   Standalone env and resolver source records sealed with the former in-band
   marker need to be pushed again after upgrading.
 - Feed records reach the control plane exactly once by id, in order,

@@ -57,7 +57,7 @@ jobs:
         include:
           # What the guide's .env selects.
           - stack: guide
-            profiles: scale,metrics
+            profiles: metrics
           # The lean default set, with no profiles.
           - stack: lean
             profiles: ""

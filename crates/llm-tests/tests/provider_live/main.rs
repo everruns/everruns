@@ -12,6 +12,7 @@
 //! ```
 
 mod anthropic_message_threads;
+mod anthropic_native_async;
 mod anthropic_parallel_tool_calls;
 mod decision_discovery;
 mod discovery;

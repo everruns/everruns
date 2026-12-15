@@ -671,7 +671,7 @@ mod tests {
             harness_id: None,
             agent_id: None,
             agent_revision: None,
-            virtual_user_id: None,
+            actor_id: None,
             owner_principal_id: PrincipalId::from_seed(1),
             resolved_owner_user_id: None,
             title: Some("session-fs write guard".to_string()),

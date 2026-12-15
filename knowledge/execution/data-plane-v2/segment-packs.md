@@ -17,6 +17,18 @@ the sweep), `store.rs` (`SegRef`, ranged reads), `sm.rs` (`Shared::flush`),
 `node_restore.rs` (`store_events`), `restore_points.rs` (sidecars beside
 snapshot copies, the legacy retirement marks) and `restore.rs` (pins).
 
+Retained feed history also owns packs after public session deletion. Its private
+custody pins protect them before a new snapshot is archived; archived snapshot
+sidecars include the retained descriptors too. The collector streams those pins
+and keeps them until explicit custody release or erase. Transport acknowledgement
+alone never releases them. This can retain an orphan after a crash between pinning
+and committing a history page, favouring storage over loss of acknowledged data.
+See [standalone lifecycle and feed custody](standalone-lifecycle.md).
+Immutable feed batch manifests have independent permanent pack pins too. Their
+history remains readable after Revert reuses a sequence, after move or deletion,
+and after the source incarnation retires. A missing escrow pack never selects
+the legacy current-history cover fallback. See [event custody](event-custody.md).
+
 What was built differs from the proposal below in three places:
 
 - **Legacy retirement stays for legacy segments.** A compaction that replaces
@@ -24,9 +36,11 @@ What was built differs from the proposal below in three places:
   deletes them as before; it no longer LISTs the session's prefix to find
   them, but takes them from the state. Pack entries get no marks. The
   retirement code goes once no state names a legacy segment.
-- **Sidecars come from the snapshot copy.** `put_snapshot` scans the copy's
-  state JSON for pack ids and writes the sidecar before the copy, so every
-  writer of a copy (a leader's archiver, a rebuild) writes one. The sweep
+- **Sidecars come from the snapshot copy.** Every writer of a copy writes
+  the sidecar before the copy: a rebuild's `put_snapshot` scans the copy's
+  state JSON for pack ids; a leader's archiver (`put_snapshot_file`) takes
+  them from the state it built or decoded the snapshot from, or scans the
+  file when another node's snapshot was installed. The sweep
   needs no internal API: a pack an old state still names is in every kept
   snapshot since, and a restore pins what it brought back
   (`packs-pinned/`) for a window plus the grace. A snapshot without a
@@ -41,6 +55,11 @@ What was built differs from the proposal below in three places:
   The serialized ID and object path keep their original shape so older
   replicas can still read new references. Restore pins share the stamp.
   See `crates/agentd/src/packs.rs`.
+- **New pack ranges are checksummed.** Each new `SegRef` carries format 2 and
+  SHA-256 digests for its events and context byte ranges. Ranged reads verify
+  the length and digest before decoding events; a corrupt or truncated pack
+  fails the read. Older references without a format or digest remain readable
+  until compaction replaces them. The pack object and range layout are unchanged.
 
 ## Why
 

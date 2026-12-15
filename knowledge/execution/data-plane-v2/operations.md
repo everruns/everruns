@@ -27,6 +27,11 @@ use (`--topology`, or `AGENTD_TOPOLOGY`), adds the shards registered since, and 
 `--json` prints the same as JSON. The answers come from `GET /shard/inspect` and
 `GET /shard/sessions/{id}/inspect` on the nodes (`inspect.rs`).
 
+`agentd k8s` and the main `everruns` CLI use the terminal UI module of
+`everruns-cli-contract`. That module is optional so server-side consumers of
+the command grammar do not pull in terminal dependencies. The binaries no
+longer include one another's source by filesystem path.
+
 ## SLO gauges
 
 Each node reports one-minute p99s as gauges next to its histograms, so a scraper that keeps
@@ -46,7 +51,7 @@ A minute with no samples reports 0. The worst minute in a longer period is the g
 A node past its container's memory limit is killed, and catching up after the restart needs more
 memory still, so a shard takes on less work before that (`pressure.rs`). Each node measures its
 resident set against its limit (`--memory-limit-mb`, else the container's) and asks the shard's
-other members for theirs every second; the worst node decides for the shard:
+other voters for theirs every second; the worst voter decides for the shard:
 On cgroup v2, the limit is the tightest `memory.max` from the process's own
 cgroup up to the root. The pressure loop and node usage API use that same
 limit, including when the container is nested beneath another memory limit.
@@ -60,6 +65,22 @@ Unloading events comes first and runs all the time (`memory_budget`); the levels
 when unloading is not enough. The gauges are `agentd_shard_memory_pressure` (share of the limit),
 `agentd_shard_overload_level` (0, 1, 2) and the `agentd_shard_shed_sessions_total` and `agentd_shard_shed_inputs_total`
 counters; a level change is logged at WARN.
+Each unload or snapshot shedding pass visits candidates in batches of 128
+under the shard state lock. It avoids per-session lock churn while allowing
+Raft apply and readers between batches.
+
+The node also sweeps its local last-touched and change-index maps once a
+minute. Entries for sessions no longer on this shard expire while recent
+publications stay until a newer state view can account for them.
+
+At 98% of its limit, or after 30 seconds at emergency pressure, a node
+announces a restart for three seconds. It restarts only while every Raft voter
+answers and no other voter is restarting, catching up, or first in the
+announcement order. This condition still holds after a long wait; restarting
+without it could take a second voter down and lose quorum. Learners do not
+gate a voter's restart. A voting node in a two-voter membership, or a joint
+transition that still depends on a singleton voter, also waits because that
+restart would lose quorum. A steady one-node shard can still restart itself.
 
 A shard that stays shedding has more sessions than its nodes hold: add a shard (new sessions go
 there and the rebalancer evens out the rest) or give the nodes more memory. Lowering the memory
@@ -81,6 +102,9 @@ placements, `agentd_shard_commit_stalled` 1 and `agentd_shard_overload_level` 2 
 starts and stops. Without that, every request waits out its proposal deadline, clients retry, and
 the waiting requests fill the nodes' memory (SaaS load run 43774871232: three shards stalled about
 20 minutes each, and three nodes were killed).
+The leader's proposal batcher bounds its pending queue to 1,024 commands;
+senders wait for capacity while Raft is stalled, so new proposals cannot grow
+that queue without limit.
 
 The usual cause is Raft missing its deadlines on a host that is short of CPU: openraft gives an
 append one heartbeat interval (300 ms) and a vote 1.5 s. Nodes serve Raft on their own listener
@@ -88,7 +112,18 @@ and threads (`--raft-port-offset`, deployed as port 7001 beside 7000; every memb
 use the same offset), so client load does not delay it. A stall that lasts means the host is
 oversubscribed: give the shards more CPU or move shards to another host.
 Non-success Raft HTTP responses surface as network errors with their status;
-they do not appear as JSON decode failures.
+they do not appear as JSON decode failures. Append and snapshot requests share
+receiver admission before body extraction: two appends may run, or one snapshot
+chunk exclusively. Excess bulk requests return retryable 503 without reading
+their bodies; votes and protocol probes stay outside this admission. Accepted
+body readers retain only a slot and weak node reference in the cancellable HTTP
+future. After parsing, dispatched RPCs retain their slot and actual node through
+completion even if their HTTP waiter disconnects. Stopping the serving owner
+closes all new Raft RPCs and refuses parsed requests not yet dispatched. Standalone
+runtime teardown still joins its workers and blocking writes before releasing
+its directory lease. This bounds concurrently decoded bulk work, not total
+connection memory, individual legacy entry size, or total process RSS. See
+[`network_payload.rs`](../../../crates/agentd/src/network_payload.rs).
 
 ## A node that rejoins far behind
 
@@ -128,6 +163,9 @@ itself resumes from the journal once its claim expires.
 2. Replace the node. When it comes back with its data directory, it catches up from the leader.
    When the data directory is gone, remove the member (`DELETE /v1/shards/{shard}/nodes/{node}`)
    and add a fresh one (`POST /v1/shards/{shard}/nodes`); it catches up from a snapshot.
+   The leader serializes member changes through learner catch-up and voter promotion.
+   Retrying a completed add with the same node address or a completed remove is safe;
+   an add with an existing voter's different address is rejected explicitly.
 3. `leader NONE` with fewer than two nodes answering means the shard lost its quorum and stops
    taking writes. Bring back a node that still has its data first. When two data
    directories are lost, stop the node that is left and rebuild the shard with
@@ -175,6 +213,12 @@ sessions out, running turns included, a share per round. `DELETE` on the same pa
 3. At zero sessions the shard can retire (`DELETE /v1/shards/{shard}`). Its directory slots move to
    the other shards first.
 
+After a directory slot is copied and reassigned, its old shard keeps a seal while
+gateways learn the new owner. The old shard's leader compares its sealed slots
+with a freshly read directory registry and reissues `DropSlot` after the grace
+period. This finishes cleanup even when the directory leader dies before its
+delayed cleanup task runs. If the registry cannot be read, cleanup waits.
+
 An executor drains on SIGTERM: it stops pulling, hands every running epoch back at its next step,
 and exits once none runs, or after 60 s when a turn cannot hand off (its shard does not answer);
 that turn resumes elsewhere once its claim expires. Another executor resumes each turn from the journal. Deleting an
@@ -202,3 +246,77 @@ The public listener starts only after the local shard elects and the install's
 group is enabled. TLS installations limit active connections to 512 and close
 handshakes that take more than 10 s; `gateway --install` supports the same
 certificate, key, and client CA options as `serve`.
+
+`agentd run <agent> <prompt>` and `agentd chat <agent>` are thin clients of
+the install's authenticated session create and `messages?wait=true` routes.
+They take the same URL and API key as `agentd push`, repeated session labels,
+and print only the agent's text. A failed or timed-out turn remains visible
+as a command error; the client does not retry a message with a new id.
+
+## Operator-declared turn MCP discovery
+
+`agentd executor` and `agentd serve` accept `--turn-mcp NAME=URL` (or
+`AGENTD_TURN_MCP`). `--credential-mcp NAME=URL` (or
+`AGENTD_CREDENTIAL_MCP`) independently selects a typed external credential
+service. Both flags accept only a capability name and HTTP(S) URL without URL
+credentials, query or fragment. The named discovery service implements the neutral
+[`turn_mcp_servers` contract](../../../crates/contracts/src/runtime/mcp_discovery.rs)
+and verifies agentd's published session-token JWKS and issuer. For the control
+plane implementation, use `turn_mcp` as the name and its versioned
+`/injected/turn_mcp/mcp` endpoint. Roll the controller first, then configure the
+executor or standalone install; process restart applies the change. No Raft
+protocol version or stored session needs to change.
+
+For example, an executor linked to a controller rooted at `https://cp.example/api`
+uses `--turn-mcp turn_mcp=https://cp.example/api/v1/injected/turn_mcp/mcp`.
+A custom trusted service can use its own name and public HTTP(S) endpoint;
+for example, pair it with
+`--credential-mcp vault=https://vault.example/credentials/mcp`. The credential
+service implements the fixed `credential` tool and closed typed operations in
+[the protocol](../../../crates/contracts/src/runtime/capabilities/injected.rs).
+Its JWT capability name is the configured name, so each service verifies its
+own authority. Its request arguments cannot override the service URL or identity.
+The hook flag never trusts a private origin by itself; only the existing
+operator-configured controller-origin policy allows private controller traffic.
+An authenticated standalone install signs with its persistent data-plane key.
+Raw in-node execution currently has no org-material signer; use an executor or
+`serve` for this hook.
+
+Discovery has a ten-second deadline and bounded context and reply sizes. A
+refusal yields no discovered servers for that turn and is not retried on every
+step. With an explicit hook, authentication, timeout or parsing failures do not
+switch to the legacy controller adapter. Remove the hook setting and restart to
+select legacy discovery deliberately. Returned credentials must be resolved
+headers or per-use grants, and stay in the activation only.
+
+## Mutable projection recovery
+
+A shard or session PIT restore creates a new opaque branch. Its resource and
+lease catalog is held behind a recovery fence until the CP verifies current
+directory placement and commits the quorum proof. The bounded recovery loop
+then publishes a complete baseline automatically. Historical org sessions
+restored below protocol four remain frozen until every voter is upgraded and
+protocol four is finalized; cancellation and local resource cleanup remain
+available. [Mutable projections](mutable-projections.md) owns the contract.
+
+CP proof validity uses the live PostgreSQL postmaster start/database name/OID
+identity, compared only by equality. Physical PostgreSQL PIT restarts and a
+logical restore into a newly created database change that identity and trigger
+automatic re-attestation. The tag is read fresh before processing and checked
+again by the core transaction, including after a reconnect.
+
+For a logical restore **into the same existing database on the same running
+postmaster**, pause CP feed workers and mutable reconcile requests, restore the
+data, invalidate the restored proofs with the following SQL, then resume the
+workers. This invalidation is part of that restore procedure; the unchanged
+server/database identity cannot identify replacement application tables.
+
+```sql
+UPDATE dp_mutable_floors
+SET proof_boot = NULL, reconcile_ticket = NULL, reconcile_until = NULL;
+```
+
+Keep the restored authority/floor/receipts: workers re-attest the actual current
+fleet before accepting any matching or obsolete mutable branch. No resource
+needs individual operator approval. Unknown authority or an unavailable fleet
+remains retryable in durable custody.

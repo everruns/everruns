@@ -23,7 +23,7 @@
 
 use std::sync::Arc;
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
@@ -53,10 +53,21 @@ type ApiError = (StatusCode, String);
 /// `/dp/v1` on a gateway.
 pub fn router(gateway: Arc<Gateway>) -> Router {
     Router::new()
+        .route("/dp/v1/capabilities", get(capabilities))
         .route("/dp/v1/orgs/{org}/config", get(position))
         .route("/dp/v1/orgs/{org}/config/{epoch}/{version}", put(config))
         .route("/dp/v1/orgs/{org}/sessions", post(org_session))
         .route("/dp/v1/orgs/{org}/session-checks", post(org_session_check))
+        .route(
+            "/dp/v1/orgs/{org}/sessions/{session}/feed-events",
+            get(crate::deleted_history::gateway_http),
+        )
+        .route(
+            "/dp/v1/orgs/{org}/sessions/{session}/storage-batch",
+            post(org_session_storage_batch).layer(axum::extract::DefaultBodyLimit::max(
+                session_commands::STORAGE_BATCH_MAX_BYTES,
+            )),
+        )
         .route(
             "/dp/v1/orgs/{org}/sessions/{session}/sse",
             get(org_session_sse),
@@ -78,6 +89,26 @@ pub fn router(gateway: Arc<Gateway>) -> Router {
         .with_state(gateway)
 }
 
+async fn capabilities(State(gateway): State<Arc<Gateway>>) -> Json<crate::dp::LinkCapabilities> {
+    let mut capabilities = crate::dp::LinkCapabilities::data_plane();
+    if gateway.install().is_some() {
+        // A standalone gateway also consumes its nodes' feed. Keep one route
+        // owner and advertise only the install consumer's implemented methods.
+        capabilities
+            .features
+            .extend(crate::install_stream::control_capabilities(&gateway).features);
+    }
+    if runtime_ready::fleet(&gateway).await {
+        capabilities
+            .features
+            .insert(crate::dp::INJECTED_RUNTIME_SERVICES.into());
+    }
+    Json(capabilities)
+}
+
+#[path = "runtime_ready.rs"]
+mod runtime_ready;
+
 /// The directory shard's reads, and `/dp/v1` org admin, on a node.
 pub fn shard_router(node: Arc<Node>) -> Router {
     Router::new()
@@ -92,6 +123,7 @@ pub fn shard_router(node: Arc<Node>) -> Router {
             get(shard_catalog_harness),
         )
         .route("/shard/orgs/{org}/full", get(shard_full))
+        .route("/shard/orgs/{org}/taps", get(shard_taps))
         .route("/shard/orgs/{org}/commands/{command}", get(shard_command))
         .route("/shard/orgs/{org}/diff", post(shard_diff))
         .route("/shard/orgs/{org}/leftovers", get(shard_leftovers))
@@ -104,10 +136,15 @@ pub fn shard_router(node: Arc<Node>) -> Router {
             get(shard_data_key).post(shard_data_key),
         )
         .route(
+            "/shard/orgs/{org}/runtime-policy",
+            get(shard_runtime_policy).post(shard_runtime_policy),
+        )
+        .route(
             "/shard/orgs/{org}/connections/{connection}",
             get(shard_connection).post(shard_connection),
         )
         .route("/shard/orgs/{org}/sessions", get(shard_org_sessions))
+        .route("/shard/orgs/{org}/session-ids", get(shard_org_session_ids))
         .route(
             "/shard/sessions/labelled",
             post(crate::install::shard_labelled),
@@ -166,6 +203,16 @@ async fn config(
             StatusCode::BAD_REQUEST,
             "the path's epoch and version must match the body's".into(),
         ));
+    }
+    for change in update.changes.iter().filter(|change| {
+        change.get("kind").and_then(serde_json::Value::as_str) == Some("RuntimePolicy")
+    }) {
+        let _: crate::dp::ConfigChange = serde_json::from_value(change.clone()).map_err(|_| {
+            (
+                StatusCode::BAD_REQUEST,
+                "invalid typed runtime policy".into(),
+            )
+        })?;
     }
     let directory = gateway.directory_shard()?;
     let command = Command::Config {
@@ -277,7 +324,10 @@ async fn prepared(
     // The session's own starter files, then its capabilities' inline files
     // (`capability_files.rs`), both written only where absent.
     let mut initial_files = body.initial_files.clone();
-    initial_files.extend(crate::capability_files::starter_files(&package));
+    initial_files.extend(crate::capability_files::starter_files(
+        &package,
+        &gateway.capability_registry(),
+    ));
     Ok((package, initial_files))
 }
 
@@ -374,6 +424,11 @@ async fn org_session_command(
         ));
     }
     let session = owned_session(&gateway, &org, &session).await?;
+    if command == session_commands::STORAGE_BATCH.name {
+        return crate::gateway_storage_batch::apply(&gateway, session, body)
+            .await
+            .map(Json);
+    }
     let body = if command == session_commands::DEFINITION.name {
         redefinition(&gateway, &org, session, body).await?
     } else {
@@ -382,6 +437,17 @@ async fn org_session_command(
     Ok(Json(
         gateway.session_command(session, &command, &body).await?,
     ))
+}
+
+async fn org_session_storage_batch(
+    State(gateway): State<Arc<Gateway>>,
+    Path((org, session)): Path<(String, String)>,
+    Json(body): Json<serde_json::Value>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let session = owned_session(&gateway, &org, &session).await?;
+    crate::gateway_storage_batch::apply(&gateway, session, body)
+        .await
+        .map(Json)
 }
 
 /// The `definition` command's body for the shard: the control plane sends
@@ -660,7 +726,14 @@ async fn export(
     if ack.accepted && before.is_none() {
         let store = node.cfg.store.clone();
         tokio::spawn(async move {
-            let status = match write_export(&gateway, &store, &org, &body.export_id).await {
+            let status = match write_export(
+                gateway.clone(),
+                store.clone(),
+                org.clone(),
+                body.export_id.clone(),
+            )
+            .await
+            {
                 Ok(()) => CommandStatus {
                     command_id: body.command_id.clone(),
                     state: "done".into(),
@@ -694,48 +767,245 @@ pub struct ExportedSession {
     pub events: Vec<everruns_core::events::Event>,
 }
 
+#[derive(serde::Deserialize)]
+struct OrgSessionIdsQuery {
+    after: Option<String>,
+    #[serde(default = "org_session_page_limit")]
+    limit: usize,
+}
+
+fn org_session_page_limit() -> usize {
+    128
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct OrgSessionIdsPage {
+    sessions: Vec<everruns_contracts::typed_id::SessionId>,
+    next_cursor: Option<String>,
+}
+
+fn page_org_session_ids(
+    ids: impl IntoIterator<Item = everruns_contracts::typed_id::SessionId>,
+    after: Option<&str>,
+    limit: usize,
+) -> OrgSessionIdsPage {
+    let mut page = std::collections::BTreeMap::new();
+    let mut more = false;
+    for id in ids {
+        let key = id.to_string();
+        if after.is_some_and(|after| key.as_str() <= after) {
+            continue;
+        }
+        page.insert(key, id);
+        if page.len() > limit {
+            page.pop_last();
+            more = true;
+        }
+    }
+    let next_cursor = more
+        .then(|| page.last_key_value().map(|(id, _)| id.clone()))
+        .flatten();
+    OrgSessionIdsPage {
+        sessions: page.into_values().collect(),
+        next_cursor,
+    }
+}
+
+#[cfg(test)]
+mod export_page_tests {
+    use super::*;
+
+    #[test]
+    fn session_id_pages_cover_each_session_once() {
+        let ids: Vec<_> = (0..300)
+            .map(|_| everruns_contracts::typed_id::SessionId::new())
+            .collect();
+        let mut seen = std::collections::HashSet::new();
+        let mut cursor = None;
+        loop {
+            let page = page_org_session_ids(ids.clone(), cursor.as_deref(), 128);
+            assert!(page.sessions.len() <= 128);
+            for id in page.sessions {
+                assert!(seen.insert(id));
+            }
+            match page.next_cursor {
+                Some(next) => cursor = Some(next),
+                None => break,
+            }
+        }
+        assert_eq!(seen.len(), ids.len());
+    }
+}
+
+/// A bounded page of an org's session ids. Export reads each session's
+/// events through the byte-bounded event-page route, not this listing.
+async fn shard_org_session_ids(
+    State(node): State<Arc<Node>>,
+    Path(org): Path<String>,
+    Query(query): Query<OrgSessionIdsQuery>,
+) -> Result<Json<OrgSessionIdsPage>, ApiError> {
+    leader_only(&node)?;
+    let after = query
+        .after
+        .as_deref()
+        .map(everruns_contracts::typed_id::SessionId::parse)
+        .transpose()
+        .map_err(|error| (StatusCode::BAD_REQUEST, error.to_string()))?
+        .map(|id| id.to_string());
+    let limit = query.limit.clamp(1, 128);
+    let state = node.shared.state.read();
+    let ids = state
+        .sessions
+        .iter()
+        .filter(|(_, session)| session.tenant.as_deref() == Some(org.as_str()))
+        .map(|(id, _)| *id);
+    Ok(Json(page_org_session_ids(ids, after.as_deref(), limit)))
+}
+
 async fn write_export(
+    gateway: Arc<Gateway>,
+    store: crate::store::Store,
+    org: String,
+    export_id: String,
+) -> anyhow::Result<()> {
+    let runtime = tokio::runtime::Handle::current();
+    tokio::task::spawn_blocking(move || {
+        write_export_blocking(&runtime, &gateway, &store, &org, &export_id)
+    })
+    .await?
+}
+
+/// Export uses one blocking worker for tar/zstd and disk I/O. The worker
+/// enters the async runtime only for bounded shard pages and the multipart
+/// upload; it never holds the whole org or archive in memory.
+fn write_export_blocking(
+    runtime: &tokio::runtime::Handle,
     gateway: &Gateway,
     store: &crate::store::Store,
     org: &str,
     export_id: &str,
 ) -> anyhow::Result<()> {
+    use std::io::{Seek, Write};
+
     let topology = gateway.topology().map_err(|(_, e)| anyhow::anyhow!(e))?;
     let directory = topology.directory_shard;
-    let config: Option<serde_json::Value> = gateway
-        .call(directory, &format!("/shard/orgs/{org}/full"), None)
-        .await
+    let config: Option<serde_json::Value> = runtime
+        .block_on(gateway.call(directory, &format!("/shard/orgs/{org}/full"), None))
         .map_err(|(_, e)| anyhow::anyhow!(e))?;
-    let mut tar = tar::Builder::new(Vec::new());
-    let mut add = |name: &str, bytes: &[u8]| -> anyhow::Result<()> {
-        let mut header = tar::Header::new_gnu();
-        header.set_size(bytes.len() as u64);
-        header.set_mode(0o644);
-        header.set_cksum();
-        tar.append_data(&mut header, name, bytes)?;
-        Ok(())
-    };
-    add("config.json", &serde_json::to_vec(&config)?)?;
+    let compressed = tempfile::tempfile()?;
+    let mut tar = tar::Builder::new(zstd::Encoder::new(compressed, 3)?);
+    let config_bytes = serde_json::to_vec(&config)?;
+    let mut header = tar::Header::new_gnu();
+    header.set_size(config_bytes.len() as u64);
+    header.set_mode(0o644);
+    header.set_cksum();
+    tar.append_data(&mut header, "config.json", config_bytes.as_slice())?;
     for shard in topology.shards.keys() {
-        let sessions: Vec<ExportedSession> = gateway
-            .call(*shard, &format!("/shard/orgs/{org}/sessions"), None)
-            .await
-            .map_err(|(_, e)| anyhow::anyhow!(e))?;
-        for session in sessions {
-            add(
-                &format!("sessions/{}.json", session.session),
-                &serde_json::to_vec(&session.events)?,
-            )?;
+        let mut cursor: Option<String> = None;
+        loop {
+            let path = match &cursor {
+                Some(cursor) => format!("/shard/orgs/{org}/session-ids?after={cursor}"),
+                None => format!("/shard/orgs/{org}/session-ids"),
+            };
+            let page: OrgSessionIdsPage = match runtime.block_on(gateway.call(*shard, &path, None))
+            {
+                Ok(page) => page,
+                Err((_, error)) if cursor.is_none() && error.contains("404 Not Found") => {
+                    // Older shard binaries have only the full-session route.
+                    // Keep exports working during a rolling upgrade; once
+                    // every shard is new, the path above stays bounded.
+                    tracing::warn!(shard = *shard, "org export using legacy session read");
+                    let sessions: Vec<ExportedSession> = runtime
+                        .block_on(gateway.call(
+                            *shard,
+                            &format!("/shard/orgs/{org}/sessions"),
+                            None,
+                        ))
+                        .map_err(|(_, e)| anyhow::anyhow!(e))?;
+                    for session in sessions {
+                        let bytes = serde_json::to_vec(&session.events)?;
+                        let mut header = tar::Header::new_gnu();
+                        header.set_size(bytes.len() as u64);
+                        header.set_mode(0o644);
+                        header.set_cksum();
+                        tar.append_data(
+                            &mut header,
+                            format!("sessions/{}.json", session.session),
+                            bytes.as_slice(),
+                        )?;
+                    }
+                    break;
+                }
+                Err((_, error)) => return Err(anyhow::anyhow!(error)),
+            };
+            for session in page.sessions {
+                let view: crate::api::Lookup<crate::api::SessionView> = runtime
+                    .block_on(gateway.call(*shard, &format!("/shard/sessions/{session}"), None))
+                    .map_err(|(_, e)| anyhow::anyhow!(e))?;
+                let crate::api::Lookup::Here(view) = view else {
+                    anyhow::bail!("session {session} moved during org export");
+                };
+                let to = view.last_sequence;
+                let mut events_file = tempfile::tempfile()?;
+                events_file.write_all(b"[")?;
+                let mut after = 0;
+                let mut first = true;
+                loop {
+                    let path =
+                        format!("/shard/sessions/{session}/events/page?after={after}&to={to}");
+                    let reply: crate::api::Lookup<crate::event_pages::EventPage> = runtime
+                        .block_on(gateway.call(*shard, &path, None))
+                        .map_err(|(_, e)| anyhow::anyhow!(e))?;
+                    let crate::api::Lookup::Here(events) = reply else {
+                        anyhow::bail!("session {session} moved during org export");
+                    };
+                    let last = events.events.last().and_then(|event| event.sequence);
+                    for event in events.events {
+                        if !first {
+                            events_file.write_all(b",")?;
+                        }
+                        serde_json::to_writer(&mut events_file, &event)?;
+                        first = false;
+                    }
+                    if !events.more {
+                        anyhow::ensure!(
+                            last.unwrap_or(after) >= to,
+                            "event page for {session} ended before sequence {to}"
+                        );
+                        break;
+                    }
+                    anyhow::ensure!(
+                        last.is_some_and(|last| last > after),
+                        "event page for {session} did not advance"
+                    );
+                    after = last.unwrap_or(after);
+                }
+                events_file.write_all(b"]")?;
+                let len = events_file.stream_position()?;
+                events_file.rewind()?;
+                let mut header = tar::Header::new_gnu();
+                header.set_size(len);
+                header.set_mode(0o644);
+                header.set_cksum();
+                tar.append_data(
+                    &mut header,
+                    format!("sessions/{session}.json"),
+                    &mut events_file,
+                )?;
+            }
+            match page.next_cursor {
+                Some(next) if cursor.as_ref() != Some(&next) => cursor = Some(next),
+                Some(_) => anyhow::bail!("org session page did not advance"),
+                None => break,
+            }
         }
     }
-    let tar = tar.into_inner()?;
-    let compressed = zstd::encode_all(tar.as_slice(), 3)?;
-    store
-        .put_object(
-            &format!("orgs/{org}/exports/{export_id}.tar.zst"),
-            compressed,
-        )
-        .await
+    let mut compressed = tar.into_inner()?.finish()?;
+    compressed.rewind()?;
+    runtime.block_on(store.put_object_file(
+        &format!("orgs/{org}/exports/{export_id}.tar.zst"),
+        tokio::fs::File::from_std(compressed),
+    ))
 }
 
 async fn command_status(
@@ -808,6 +1078,90 @@ async fn shard_leftovers(
     Ok(Json(
         state.orgs.orgs.get(&org).and_then(|c| c.leftovers.clone()),
     ))
+}
+
+/// A bounded local applied snapshot, not the directory's desired policy.
+/// Poll each replica when qualifying propagation; this read never finalizes,
+/// proposes or waits for a leader's read index. The enclosing node listener
+/// applies its existing private fleet-token check to every /shard route.
+async fn shard_taps(
+    State(node): State<Arc<Node>>,
+    Path(org): Path<String>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    if org.len() > 1024 {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "organization id exceeds diagnostic bound".into(),
+        ));
+    }
+    let state = node.shared.state.read();
+    let types = applied_tap_types(&state, &org)?;
+    Ok(Json(
+        serde_json::json!({"shard":node.cfg.shard,"node":node.cfg.node_id,
+        "applied":state.last_applied.map_or(0,|id|id.index),"types":types}),
+    ))
+}
+
+fn applied_tap_types(state: &crate::state::ShardState, org: &str) -> Result<Vec<String>, ApiError> {
+    let types = state
+        .orgs
+        .taps
+        .get(org)
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    // THREAT[TM-DOS-064]: do not clone arbitrary authenticated config payloads.
+    // Refusal changes no policy and emits no incomplete readiness snapshot.
+    if types.len() > 256
+        || types
+            .iter()
+            .try_fold(0usize, |bytes, name| bytes.checked_add(name.len()))
+            .is_none_or(|bytes| bytes > 64 * 1024)
+    {
+        return Err((
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "applied tap snapshot exceeds diagnostic bounds".into(),
+        ));
+    }
+    Ok(types.to_vec())
+}
+
+#[cfg(test)]
+mod applied_tap_tests {
+    use super::*;
+
+    #[test]
+    fn desired_policy_does_not_masquerade_as_applied_taps_or_leak_other_orgs() {
+        let mut state = crate::state::ShardState::default();
+        let mut config = crate::control::OrgConfig::default();
+        config.policy.events = vec!["turn.completed".into()];
+        state.orgs.orgs.insert("org-a".into(), config);
+        state
+            .orgs
+            .taps
+            .insert("org-b".into(), vec!["tool.completed".into()]);
+        assert!(applied_tap_types(&state, "org-a").unwrap().is_empty());
+        state
+            .orgs
+            .taps
+            .insert("org-a".into(), vec!["turn.completed".into()]);
+        assert_eq!(
+            applied_tap_types(&state, "org-a").unwrap(),
+            vec!["turn.completed"]
+        );
+        assert!(applied_tap_types(&state, "missing").unwrap().is_empty());
+    }
+
+    #[test]
+    fn oversized_applied_policies_are_refused_without_a_partial_snapshot() {
+        let mut state = crate::state::ShardState::default();
+        for types in [vec!["x".to_owned(); 257], vec!["x".repeat(64 * 1024 + 1)]] {
+            state.orgs.taps.insert("org-a".into(), types);
+            assert_eq!(
+                applied_tap_types(&state, "org-a").unwrap_err().0,
+                StatusCode::PAYLOAD_TOO_LARGE
+            );
+        }
+    }
 }
 
 /// `org`'s whole config without its data key (an export).
@@ -1074,4 +1428,21 @@ mod session_definition_tests {
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert!(message.starts_with("definition: "), "{message}");
     }
+}
+
+/// Whole typed runtime policy; never decoded from a connection identifier.
+async fn shard_runtime_policy(
+    State(node): State<Arc<Node>>,
+    Path(org): Path<String>,
+) -> Result<Json<Option<everruns_contracts::runtime::runtime_policy::RuntimePolicy>>, ApiError> {
+    leader_only(&node)?;
+    Ok(Json(
+        node.shared
+            .state
+            .read()
+            .orgs
+            .orgs
+            .get(&org)
+            .and_then(|config| config.runtime_policy.clone()),
+    ))
 }

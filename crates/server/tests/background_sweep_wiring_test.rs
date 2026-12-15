@@ -36,7 +36,6 @@ fn configure_server_environment(database_url: &str) {
         std::env::set_var("DATABASE_BACKGROUND_ACQUIRE_TIMEOUT_SECS", "10");
         std::env::set_var("DEPLOYMENT_GRADE", "dev");
         std::env::set_var("AUTH_MODE", "none");
-        std::env::set_var("WORKER_GRPC_AUTH_TOKEN", "background-sweep-wiring-test");
         std::env::set_var("TOOL_RESULT_TIMEOUT_SECS", "0");
         // Production waits 15s/30s for the first scheduler poll and timeout
         // sweep; the wiring under test is the same at 1s.
@@ -67,7 +66,6 @@ async fn start_real_server() -> (JoinHandle<anyhow::Result<()>>, ServerContext) 
         api_prefix: String::new(),
         cors_origins: vec![],
         addr: "127.0.0.1:0".to_string(),
-        grpc_addr: "127.0.0.1:0".to_string(),
     };
     let (context_tx, context_rx) = tokio::sync::oneshot::channel();
     let mut server = tokio::spawn(
@@ -94,7 +92,7 @@ async fn create_test_session(
     db.create_principal(CreatePrincipalRow {
         id: principal_id,
         org_id: DEFAULT_ORG_ID,
-        kind: "system".to_string(),
+        kind: "organization".to_string(),
         subject_id: Some(Uuid::now_v7()),
         parent_principal_id: None,
         resolved_user_id: None,
@@ -140,7 +138,7 @@ async fn create_test_session(
         harness_id: Some(harness.id),
         agent_id: None,
         agent_revision: None,
-        virtual_user_id: None,
+        actor_id: None,
         owner_principal_id: principal_id,
         resolved_owner_user_id: None,
         title: Some(label.to_string()),
@@ -312,8 +310,52 @@ async fn run_background_sweep_regression(database_url: &str) {
     )
     .await;
 
+    // No worker runs here, yet the control plane activities a worker used to
+    // claim still run: the server's cluster job pool takes them.
+    wait_for_control_plane_activity(&observer, database_url).await;
+
     server.abort();
     let _ = server.await;
+}
+
+/// Enqueue a leased-resource sweep, as its minute schedule does, and wait
+/// for the server (no worker anywhere) to complete it.
+async fn wait_for_control_plane_activity(observer: &sqlx::PgPool, database_url: &str) {
+    use everruns_durable::{
+        ActivityOptions, PostgresWorkflowEventStore, TaskDefinition, TaskQueue,
+    };
+    let store_pool = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .connect(database_url)
+        .await
+        .expect("connect durable store pool");
+    let task_id = PostgresWorkflowEventStore::new(store_pool)
+        .enqueue_task(TaskDefinition {
+            workflow_id: None,
+            activity_id: format!("leased-resource-cleanup-{}", Uuid::now_v7()),
+            activity_type: "leased_resource_cleanup".to_string(),
+            input: json!({ "batch_size": 25, "stale_after_seconds": 300, "retry_after_seconds": 60 }),
+            options: ActivityOptions::default(),
+        })
+        .await
+        .expect("enqueue leased-resource sweep");
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let status: String =
+            sqlx::query_scalar("SELECT status FROM durable_task_queue WHERE id = $1")
+                .bind(task_id)
+                .fetch_one(observer)
+                .await
+                .expect("read sweep task");
+        if status == "completed" {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "leased-resource sweep was not run without a worker (status {status})"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
 }
 
 #[test]

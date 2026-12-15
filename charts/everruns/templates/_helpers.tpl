@@ -118,7 +118,7 @@ reviewer on the data plane. */}}
 {{- end }}
 {{- end -}}
 
-{{/* Env entries for isolated sandboxes, on server and workers. */}}
+{{/* Env entries for isolated sandboxes, on the server. */}}
 {{- define "everruns.sandboxEnv" -}}
 {{- with .Values.sandboxes.kubernetes }}
 {{- if .enabled }}
@@ -165,7 +165,7 @@ reviewer on the data plane. */}}
 {{- end }}
 {{- end -}}
 
-{{/* The ServiceAccount server and workers run as when they manage sandboxes. */}}
+{{/* The ServiceAccount the server runs as when it manages sandboxes. */}}
 {{- define "everruns.sandboxServiceAccount" -}}
 {{- include "everruns.serverServiceAccount" . | default "default" -}}
 {{- end -}}
@@ -345,7 +345,6 @@ capabilities and Memory there (INJECTED_CAPABILITIES_BASE_URL). */}}
 
 {{/* The server's side of the data plane: new organizations go to the bundled shard. */}}
 {{- define "everruns.serverDataPlaneEnv" -}}
-- { name: EVERRUNS_DATA_PLANE, value: v2 }
 - { name: EVERRUNS_DEFAULT_DATA_PLANE, value: local }
 - { name: EVERRUNS_DEFAULT_DATA_PLANE_URL, value: {{ printf "http://%s-gateway:7000" (include "everruns.name" (list . "agentd")) | quote }} }
 - { name: INJECTED_CAPABILITIES_BASE_URL, value: {{ printf "http://%s:9000/api/v1" (include "everruns.name" (list . "server")) | quote }} }

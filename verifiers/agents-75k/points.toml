@@ -107,7 +107,7 @@ unit = "sessions/s"
 cheapest = "L2"
 scales = "shared"
 built_from = "load_profile.py ramp: open-loop creates at the goal ramp rate"
-watches = ["crates/agentd/src/edge.rs", "crates/agentd/src/api_session.rs"]
+watches = ["crates/edge/src/router.rs", "crates/agentd/src/api_session.rs"]
 
 [[point]]
 id = "B4"
@@ -142,7 +142,7 @@ unit = "turns/s at 3 shards / (3 x at 1 shard)"
 cheapest = "L2"
 scales = "shared"
 built_from = "scale.py over 1, 2, 3 shards"
-watches = ["crates/agentd/src/edge.rs", "crates/agentd/src/dp.rs", "crates/agentd/src/dispatch.rs"]
+watches = ["crates/edge/src/router.rs", "crates/agentd/src/dp.rs", "crates/agentd/src/dispatch.rs"]
 
 [[point]]
 id = "C1"
@@ -598,7 +598,7 @@ direction = "pass"
 cheapest = "L2"
 scales = "per_shard"
 built_from = "scripts/agentd/prove_store_outage.py"
-watches = ["crates/agentd/src/ship.rs", "crates/agentd/src/store_throttle.rs"]
+watches = ["crates/agentd/src/ship.rs", "crates/agentd/src/store_throttle.rs", "crates/agentd/src/store.rs", "crates/agentd/src/hosting.rs", "crates/everruns/src/engine/hosting.rs", "crates/core/src/host/session_actor/turn.rs", "scripts/agentd/prove_store_outage.py", "verifiers/agents-75k/checks/reliability.py"]
 
 [[point]]
 id = "U12"

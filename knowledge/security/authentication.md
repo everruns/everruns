@@ -666,7 +666,7 @@ Token validation is a fresh-state boundary: `auth_user_from_claims` reloads the 
 
 Nullable `external_id` columns on the `users` and `organizations` tables (added in `001_base_schema.sql` and `007_v0.8.6.sql`) map external provider IDs to internal IDs. OSS: unused (NULL). SaaS: populated by auth backend sync.
 
-See `crates/server/src/storage/` for lookup/upsert methods: `get_user_by_external_id()`, `get_organization_by_external_id()`, `upsert_org_by_external_id()`, `ensure_membership()`.
+See `crates/server/src/storage/` for lookup/membership methods: `get_user_by_external_id()`, `ensure_membership()`.
 
 ### UI Context Exports
 

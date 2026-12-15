@@ -52,7 +52,7 @@ Streaming text and tool calls produce `output.message.delta` and `tool.started` 
 
 ## How the Platform resumes a turn
 
-The Platform runs each session as an **actor** on [agentd](/sre/agentd/), not as a queue of separate reason and tool tasks. Sending a message commits it to the session's shard, which hands the turn to an executor. The executor drives the whole reason–act loop and writes the outcomes needed for recovery to the session's log on the shard.
+The Platform runs each session as an **actor** on [agentd](/agentd/operations/), not as a queue of separate reason and tool tasks. Sending a message commits it to the session's shard, which hands the turn to an executor. The executor drives the whole reason–act loop and writes the outcomes needed for recovery to the session's log on the shard.
 
 If the executor stops, another executor folds the recorded turn history to continue. Recorded model responses and tool results are reused. An unfinished tool call is retried only when its declared side-effect class permits it or it never started; otherwise its outcome is recorded as interrupted and unknown. Recovery does not make an external side effect exactly-once.
 

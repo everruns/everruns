@@ -69,16 +69,18 @@ rendered as horizontal tabs below the header on desktop:
 
 | Tab | Content |
 |-----|---------|
-| Start here | The chooser between Framework, self-hosted, and Everruns Cloud; the Docker Compose and Cloud quickstarts; concepts; tutorials |
+| Start here | The chooser between Framework, agentd, self-hosted Platform, and Everruns Demo; quickstarts; concepts; tutorials |
 | Framework | The in-process Rust Framework |
-| Platform | What self-hosted and Everruns Cloud share: features, how-to guides, advanced topics, explanation; plus self-hosted operations |
+| agentd | Standalone and data-plane runtime: overview, quickstart, production & HA, HTTP API, guarantees & operations |
+| Platform | What self-hosted and Everruns Demo share: architecture, features, how-to guides, explanation; plus self-hosted operations |
 | Reference | Event reference, harness and capability catalog, integrations and providers, dev-grade-only experiments, API reference (OpenAPI) |
+| Changelog | Dated product changes and release feeds |
 
-Why these four: the first question a reader has is which Everruns they are
-using. The three ways of running it appear in the same order and with the same
-names everywhere (README, llms.txt, chooser, badges): Framework, Self-hosted,
-Everruns Demo. The demo uses app.everruns.com; the existing `cloud` target ID
-and quickstart URL remain stable for links and metadata.
+Why these: the first question a reader has is which Everruns they are
+using. The four ways of running it appear in the same order and with the same
+names everywhere (chooser, docs home, llms.txt): Framework, agentd, Self-hosted
+Platform, Everruns Demo. The demo uses app.everruns.com; the existing `cloud`
+target ID and quickstart URL remain stable for links and metadata.
 
 Capabilities and integrations registered only at the development deployment
 grade sit in one "Experimental (dev grade)" group rather than beside the

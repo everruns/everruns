@@ -1,9 +1,8 @@
 import { render, screen } from "@testing-library/react";
 import { AgentRow } from "@/components/agents/home/agent-row";
 import { ChannelRow } from "@/components/agents/home/channel-row";
-import { ChannelRow as IntegrationsChannelRow } from "@/components/agents/channels/channel-row";
 import type { OrgExposure } from "@/hooks/use-org-exposures";
-import type { Agent, AgentChannel } from "@/lib/api/types";
+import type { Agent } from "@/lib/api/types";
 
 jest.mock("next/link", () => ({
   __esModule: true,
@@ -81,33 +80,5 @@ describe("agent and channel links", () => {
       "title",
       "Publish opens this channel to callers.",
     );
-  });
-});
-
-describe("channel publish switch", () => {
-  it("publishes a disabled channel in one step", () => {
-    render(
-      <IntegrationsChannelRow
-        channel={
-          {
-            id: "appchan_slack",
-            channel_type: "webhook",
-            channel_config: {},
-            enabled: false,
-            status: "disabled",
-            created_at: "2026-10-01T00:00:00Z",
-            updated_at: "2026-10-01T00:00:00Z",
-          } as AgentChannel
-        }
-        expanded={false}
-        onToggle={() => undefined}
-        onPublishChange={() => undefined}
-      />,
-    );
-
-    expect(screen.queryByRole("switch", { name: "Enabled" })).not.toBeInTheDocument();
-    expect(
-      screen.getByRole("switch", { name: /Publish Webhook channel. Publish opens this channel/ }),
-    ).toBeEnabled();
   });
 });

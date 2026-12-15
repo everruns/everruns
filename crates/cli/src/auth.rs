@@ -36,7 +36,6 @@ pub struct Profile {
 
 /// Resolved credentials (from env var or credential file)
 #[derive(Debug, Clone)]
-#[allow(dead_code)]
 pub struct ResolvedCredentials {
     pub api_key: String,
     pub api_url: String,

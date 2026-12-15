@@ -212,6 +212,15 @@ impl Lease {
         self.renew().await
     }
 
+    /// A held tool wait polls often; bound legacy authority reads to once per second.
+    /// Push-fed actors still observe admitted input from the renewer immediately.
+    pub(crate) async fn refresh_pending_input(&self) -> Result<()> {
+        if self.since_renewed() < Duration::from_secs(1) {
+            return Ok(());
+        }
+        self.refresh().await
+    }
+
     /// The holder entered a phase that writes nothing: start the bound.
     pub(crate) fn arm_watchdog(&self) {
         *self

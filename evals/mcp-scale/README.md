@@ -61,6 +61,20 @@ The 10,000-tool rows are synthetic offline stress only. The live model compariso
 
 The [MCP Scale Eval Checks workflow](../../.github/workflows/mcp-scale-evals.yml) runs deterministic tests, catalog enumeration, and this stress matrix without model credentials. Each successful run publishes its measurements in the `mcp-scale-stress` artifact.
 
+### Opt-in Ember 1.1 smoke
+
+With a development `OPENROUTER_API_KEY` in the environment, run
+`./run-ember-free-smoke.sh` from this directory (requires Cargo, curl, and jq).
+It checks the public pricing inventory for the exact
+`meta/muse-ember-1.1:free` model before sending synthetic data. Then it runs
+one serial, read-only ticket fixture through native Framework MCP and checks
+the fixture score and checks for reported charges. Endpoint availability and
+free quota can change; if zero pricing cannot be verified before the run,
+the case fails, or a charge is reported, the command fails. Incomplete
+provider cost coverage is reported as `null`, not as measured $0. It never substitutes
+the paid model, Spark Contributor, or a different provider integration. CI only runs
+the wrapper against stubs; the study defaults are unchanged.
+
 ## Recorded live evidence
 
 The canonical serial qualification contains 54 Muse 1.3 Contributor trials: 36 read-only ticket and staged rollback trials at 600/2,000 tools on one server, plus 18 description-only disambiguation trials at 600/2,000 tools on ten servers. Each arm spans native, CLI, and hybrid with three trials per cell. All 54 passed both the task and state scorers; there were no subject failures, provider errors, or skips. A separate post-fix smoke passed one CLI read-only case and one CLI rollback case at 2,000 tools.

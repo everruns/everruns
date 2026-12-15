@@ -142,7 +142,7 @@ async fn an_org_asks_for_what_it_uses_and_its_events_are_scored_once() {
         ],
     };
     for _ in 0..2 {
-        let ack = feed::ingest(
+        let ack = ingest_and_process(
             &cp,
             &budgets,
             &[listener.clone(), counting.clone()],
@@ -202,13 +202,53 @@ async fn a_warehouse_org_gets_every_event_in_hourly_files() {
         records: vec![tapped(5, ORG, session, event.clone())],
     };
     let budgets = BudgetService::new(cp.db.clone());
-    feed::ingest(&cp, &budgets, &[], batch).await.unwrap();
+    ingest_and_process(&cp, &budgets, &[], batch).await.unwrap();
     let hour = chrono::DateTime::parse_from_rfc3339(event["ts"].as_str().unwrap())
         .unwrap()
         .format("date=%Y-%m-%d/hour=%H")
         .to_string();
     let key = warehouse::key(&org_public(ORG), &hour, &source, 1, (5, 0));
     let gz = store.get(&key).await.unwrap().expect("the hour's file");
+    let mut text = String::new();
+    std::io::Read::read_to_string(&mut flate2::read::GzDecoder::new(&gz[..]), &mut text).unwrap();
+    let line: Value = serde_json::from_str(text.trim()).unwrap();
+    assert_eq!(line["id"], event["id"]);
+
+    // The pointer has no reachable shard in this test. Export must consume
+    // the range fetched during listener delivery instead of reading it again.
+    let pointer_source = format!("shard-pointer-{}", uuid::Uuid::new_v4().simple());
+    let pointer = FeedBatch {
+        source: pointer_source.clone(),
+        data_plane: "dp-1".into(),
+        incarnation: 1,
+        records: vec![FeedRecord {
+            index: 6,
+            ordinal: 0,
+            org_id: org_public(ORG),
+            at_unix_ms: chrono::Utc::now().timestamp_millis(),
+            labels: Default::default(),
+            record: Record::Events {
+                session_id: session.to_string(),
+                from: 7,
+                to: 8,
+                types: vec!["*".into()],
+                history_branch: None,
+                custody: None,
+            },
+        }],
+    };
+    let mut fetched = feed::WarehouseEvents::default();
+    fetched.fetched.insert((6, 0), vec![event.clone()]);
+    warehouse::export(&cp, &pointer, (0, 0), (6, 0), &mut fetched)
+        .await
+        .unwrap();
+    assert!(fetched.fetched.is_empty());
+    let pointer_key = warehouse::key(&org_public(ORG), &hour, &pointer_source, 1, (6, 0));
+    let gz = store
+        .get(&pointer_key)
+        .await
+        .unwrap()
+        .expect("cached pointer's hour file");
     let mut text = String::new();
     std::io::Read::read_to_string(&mut flate2::read::GzDecoder::new(&gz[..]), &mut text).unwrap();
     let line: Value = serde_json::from_str(text.trim()).unwrap();
@@ -249,6 +289,12 @@ async fn room_conversation_messages_reach_the_posting_listener() {
         wanted
             .iter()
             .any(|kind| kind == everruns_contracts::runtime::events::CONVERSATION_MESSAGE)
+    );
+    // Agents' problem reports open Health issues on the control plane.
+    assert!(
+        wanted
+            .iter()
+            .any(|kind| kind == everruns_contracts::runtime::events::AGENT_PROBLEM_REPORTED)
     );
     let event = Event::new(
         session,

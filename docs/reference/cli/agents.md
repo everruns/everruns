@@ -486,6 +486,7 @@ everruns agents upsert [OPTIONS] --name <name> --system-prompt <system_prompt> [
 | `--display-name <DISPLAY_NAME>` | Human-readable display name shown in UI. Falls back to `name` when absent. |
 | `-H`, `--harness <HARNESS_NAME>` | Addressable harness name. |
 | `--harness-id <HARNESS_ID>` | Harness ID used as this agent's base execution environment. |
+| `--identity-id <IDENTITY_ID>` | The agent's own identity (service account). |
 | `--initial-files <INITIAL_FILES>` | Starter files copied into each new session for this agent. |
 | `--intro-markdown <INTRO_MARKDOWN>` | Markdown intro shown as an intro box on a fresh Platform Chat thread. Images are allowed. |
 | `--localizations <LOCALIZATIONS>` | Locale-keyed display overlays. |
@@ -499,7 +500,6 @@ everruns agents upsert [OPTIONS] --name <name> --system-prompt <system_prompt> [
 | `--owner-agent-id <OWNER_AGENT_ID>` | Agent this one is created as part of ("Created here" on that agent's Agents tab). |
 | `--parallel-tool-calls` | Request-level parallel tool calling preference (EVE-598). |
 | `--sandbox-policy <SANDBOX_POLICY>` |  |
-| `--service-virtual-user-id <SERVICE_VIRTUAL_USER_ID>` |  |
 | `--short-description <SHORT_DESCRIPTION>` | One-line description in simplified Markdown, shown below the chat title once the intro is hid... |
 | `--starters <STARTERS>` | Conversation starters for a fresh Platform Chat thread. |
 | `--system-prompt <SYSTEM_PROMPT>` | Required. The system prompt that defines the agent's behavior and capabilities. This is sent as the fir... |
@@ -1683,8 +1683,8 @@ everruns agents triggers create [OPTIONS] --agent-id <agent_id> --message <messa
 | `--script <SCRIPT>` |  |
 | `--session-mode <SESSION_MODE>` | What identity keys a session, for every exposure and every transport. One enum replaces the ... One of `per_thread`, `per_channel`, `per_user`, `shared_session`, `session_per_invocation`. |
 | `--subject-template <SUBJECT_TEMPLATE>` | Webhook and MCP event: template for the event subject. |
-| `--target-binding-key <TARGET_BINDING_KEY>` | Schedule only: the conversation on `target_channel_id`, keyed the way the channel binds sessi... |
-| `--target-channel-id <TARGET_CHANNEL_ID>` | Schedule only: the agent's channel whose conversation each run speaks in, instead of a sessio... |
+| `--target-binding-key <TARGET_BINDING_KEY>` | Schedule and GitHub only: the conversation on `target_channel_id`, keyed the way the channel ... |
+| `--target-channel-id <TARGET_CHANNEL_ID>` | Schedule and GitHub only: the agent's channel whose conversation each run speaks in, instead ... |
 | `--timezone <TIMEZONE>` | IANA timezone identifier for cron evaluation (default `UTC`). |
 | `--token <TOKEN>` | Shared secret for webhook triggers. |
 | `--trigger-type <TRIGGER_TYPE>` | The kind of event that fires an agent trigger. One of `schedule`, `webhook`, `github`, `mcp_event`. |

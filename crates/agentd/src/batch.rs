@@ -13,6 +13,10 @@ use crate::types::Raft;
 
 const MAX_BATCH: usize = 1024;
 
+/// Pending proposals while Raft writes are stalled. Commands arrive here
+/// after large payloads have been split into bounded parts.
+const QUEUED: usize = 1024;
+
 /// Bytes of commands one entry may carry.
 ///
 /// Decision: openraft gives each AppendEntries one heartbeat interval
@@ -90,7 +94,7 @@ pub fn write_metrics(w: &mut crate::prom::Writer) {
 
 #[derive(Clone)]
 pub struct Batcher {
-    tx: mpsc::UnboundedSender<(Command, usize, Reply)>,
+    tx: mpsc::Sender<(Command, usize, Reply)>,
 }
 
 impl Batcher {
@@ -115,8 +119,16 @@ impl Batcher {
         W: Fn(Command) -> F + Send + Sync + 'static,
         F: std::future::Future<Output = Result<(Response, u64), String>> + Send + 'static,
     {
+        Self::spawn_with_capacity(write, window, QUEUED)
+    }
+
+    fn spawn_with_capacity<W, F>(write: W, window: std::time::Duration, queued: usize) -> Self
+    where
+        W: Fn(Command) -> F + Send + Sync + 'static,
+        F: std::future::Future<Output = Result<(Response, u64), String>> + Send + 'static,
+    {
         let write = Arc::new(write);
-        let (tx, mut rx) = mpsc::unbounded_channel::<(Command, usize, Reply)>();
+        let (tx, mut rx) = mpsc::channel::<(Command, usize, Reply)>(queued);
         tokio::spawn(async move {
             let permits = Arc::new(Semaphore::new(IN_FLIGHT));
             // When the last batch was cut (see [`BATCH_WINDOW`]).
@@ -225,6 +237,7 @@ impl Batcher {
         let (reply, rx) = oneshot::channel();
         self.tx
             .send((command, size, reply))
+            .await
             .map_err(|_| anyhow::anyhow!("batcher stopped"))?;
         rx.await
             .map_err(|_| anyhow::anyhow!("batcher dropped the proposal"))?
@@ -325,6 +338,76 @@ mod tests {
             "a lone command waited {:?}",
             started.elapsed()
         );
+    }
+
+    #[tokio::test]
+    async fn stalled_raft_writes_backpressure_new_proposals() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let gate = Arc::new(Semaphore::new(0));
+        let started = Arc::new(AtomicUsize::new(0));
+        let batcher = Batcher::spawn_with_capacity(
+            {
+                let gate = gate.clone();
+                let started = started.clone();
+                move |_| {
+                    let gate = gate.clone();
+                    let started = started.clone();
+                    async move {
+                        started.fetch_add(1, Ordering::SeqCst);
+                        let _permit = gate.acquire().await.map_err(|error| error.to_string())?;
+                        Ok((Response::Ok, 1))
+                    }
+                }
+            },
+            std::time::Duration::ZERO,
+            2,
+        );
+        let submit = || {
+            let batcher = batcher.clone();
+            tokio::spawn(async move { batcher.submit(command()).await })
+        };
+        let first = submit();
+        tokio::time::timeout(std::time::Duration::from_secs(3), async {
+            while started.load(Ordering::SeqCst) < 1 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("first Raft write did not start");
+        let second = submit();
+        tokio::time::timeout(std::time::Duration::from_secs(3), async {
+            while started.load(Ordering::SeqCst) < 2 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("second Raft write did not start");
+        let third = submit();
+        let fourth = submit();
+        let fifth = submit();
+        tokio::time::timeout(std::time::Duration::from_secs(3), async {
+            while batcher.tx.capacity() > 0 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("proposal queue did not fill");
+        let mut sixth = submit();
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_millis(50), &mut sixth)
+                .await
+                .is_err(),
+            "proposal bypassed the full queue"
+        );
+        gate.add_permits(6);
+        for proposal in [first, second, third, fourth, fifth, sixth] {
+            tokio::time::timeout(std::time::Duration::from_secs(3), proposal)
+                .await
+                .expect("proposal remained blocked after Raft resumed")
+                .expect("proposal task failed")
+                .expect("proposal failed");
+        }
     }
 
     #[test]

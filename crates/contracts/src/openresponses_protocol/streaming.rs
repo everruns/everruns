@@ -197,7 +197,7 @@ impl ToolCallStream {
             let field = |key: &str| item.get(key).and_then(|v| v.as_str()).unwrap_or("");
             let (id, call_id) = (field("id"), field("call_id"));
             // Unfinished items stay recorded but unexecutable (TM-LLM-041).
-            if item.get("status").and_then(|s| s.as_str()) == Some("completed") {
+            if function_call_finished(item, response) {
                 self.observe_item(id, call_id, field("name"), field("arguments"));
                 self.mark_complete(id, call_id);
             } else {
@@ -312,6 +312,17 @@ impl ToolCallStream {
                     );
                     return None;
                 };
+                // A blank argument string runs as `{}`. That is right for a
+                // tool without inputs, but it is also what a gateway that lost
+                // the body looks like, and the tool then fails on a missing
+                // field with nothing in the logs to say where `{}` came from.
+                if tc.arguments.trim().is_empty() {
+                    tracing::warn!(
+                        tool = %tc.name,
+                        call_id = %tc.call_id,
+                        "OpenResponses: tool call finished with no arguments, running it with {{}}"
+                    );
+                }
                 Some(ToolCall {
                     id: tc.call_id.clone(),
                     name: tc.name.clone(),
@@ -319,6 +330,23 @@ impl ToolCallStream {
                 })
             })
             .collect()
+    }
+}
+
+/// Whether a terminal response lists a function call as finished.
+///
+/// OpenRouter's non-streaming Muse responses list the first call with
+/// `status: completed` and every later call of the same response with no
+/// status at all. Those calls are as finished as the response that carries
+/// them, so a missing status counts as finished when the response itself
+/// completed. Any explicit status other than `completed`, or a missing one in
+/// a response that did not complete, stays unfinished (TM-LLM-041).
+pub(crate) fn function_call_finished(item: &Value, response: &Value) -> bool {
+    match item.get("status") {
+        None | Some(Value::Null) => {
+            response.get("status").and_then(Value::as_str) == Some("completed")
+        }
+        Some(status) => status.as_str() == Some("completed"),
     }
 }
 

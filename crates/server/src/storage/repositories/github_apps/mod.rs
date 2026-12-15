@@ -4,16 +4,16 @@ pub(super) mod rows;
 use rows::*;
 
 use super::Database;
-use crate::kernel_imports::contracts::typed_id::VirtualUserId;
+use crate::kernel_imports::contracts::typed_id::ActorId;
 use anyhow::Result;
 use uuid::Uuid;
 
-const COLUMNS: &str = "id, org_id, virtual_user_id, app_id, slug, name, html_url, owner_login, client_id, client_secret_encrypted, private_key_encrypted, webhook_secret_encrypted, created_by_user_id, created_at, updated_at";
+const COLUMNS: &str = "id, org_id, actor_id, app_id, slug, name, html_url, owner_login, client_id, client_secret_encrypted, private_key_encrypted, webhook_secret_encrypted, created_by_user_id, created_at, updated_at";
 
 impl Database {
     pub async fn create_github_app(&self, input: CreateGitHubAppRow) -> Result<GitHubAppRow> {
         let sql = format!(
-            "INSERT INTO github_apps (id, org_id, virtual_user_id, app_id, slug, name, html_url, owner_login, client_id, client_secret_encrypted, private_key_encrypted, webhook_secret_encrypted, created_by_user_id)
+            "INSERT INTO github_apps (id, org_id, actor_id, app_id, slug, name, html_url, owner_login, client_id, client_secret_encrypted, private_key_encrypted, webhook_secret_encrypted, created_by_user_id)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
              RETURNING {COLUMNS}"
         );
@@ -21,7 +21,7 @@ impl Database {
             sqlx::query_as::<_, GitHubAppRow>(sqlx::AssertSqlSafe(sql.as_str()))
                 .bind(input.id)
                 .bind(input.org_id)
-                .bind(input.virtual_user_id)
+                .bind(input.actor_id)
                 .bind(input.app_id)
                 .bind(&input.slug)
                 .bind(&input.name)
@@ -53,14 +53,13 @@ impl Database {
     pub async fn get_github_app_for_identity(
         &self,
         org_id: i64,
-        virtual_user_id: VirtualUserId,
+        actor_id: ActorId,
     ) -> Result<Option<GitHubAppRow>> {
-        let sql =
-            format!("SELECT {COLUMNS} FROM github_apps WHERE org_id = $1 AND virtual_user_id = $2");
+        let sql = format!("SELECT {COLUMNS} FROM github_apps WHERE org_id = $1 AND actor_id = $2");
         Ok(
             sqlx::query_as::<_, GitHubAppRow>(sqlx::AssertSqlSafe(sql.as_str()))
                 .bind(org_id)
-                .bind(virtual_user_id)
+                .bind(actor_id)
                 .fetch_optional(&self.pool)
                 .await?,
         )
@@ -70,7 +69,7 @@ impl Database {
     /// should live: installation accounts of the org's `github` connections
     /// (per-agent Apps and the shared deployment App alike) and the owners of
     /// its Apps. Stored data only, scoped to `org_id` through the connection's
-    /// virtual user. Not deduplicated; callers fold case.
+    /// actor. Not deduplicated; callers fold case.
     pub async fn list_known_github_accounts(
         &self,
         org_id: i64,
@@ -79,8 +78,8 @@ impl Database {
             "SELECT login, account_type FROM (
                  SELECT c.provider_username AS login,
                         c.provider_metadata->>'account_type' AS account_type
-                   FROM virtual_user_connections c
-                   JOIN virtual_users v ON v.id = c.virtual_user_id
+                   FROM actor_connections c
+                   JOIN actors v ON v.id = c.actor_id
                   WHERE v.org_id = $1
                     AND v.status <> 'deleted'
                     AND c.provider = 'github'

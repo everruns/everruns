@@ -5,6 +5,7 @@ date: 2026-12-01
 kind: feature
 significance: major
 products: [platform, cloud, framework]
+release: "0.54.0"
 cloud: 2026-12-02
 surfaces: [ui, api, cli, agent, code]
 links:

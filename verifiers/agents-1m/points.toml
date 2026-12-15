@@ -105,7 +105,7 @@ unit = "fitted peak / goal shards"
 cheapest = "L2"
 scales = "shared"
 built_from = "scale.py plus a Universal Scalability Law fit"
-watches = ["crates/agentd/src/edge.rs", "crates/agentd/src/dp.rs", "crates/agentd/src/dispatch.rs"]
+watches = ["crates/edge/src/router.rs", "crates/agentd/src/dp.rs", "crates/agentd/src/dispatch.rs"]
 
 # X. Cells working together (25)
 [[point]]
@@ -118,7 +118,7 @@ unit = "lookup p99 ms"
 cheapest = "L1"
 scales = "shared"
 built_from = "in-process 1M-session directory test (new)"
-watches = ["crates/agentd/src/edge.rs", "crates/agentd/src/edge_commands.rs"]
+watches = ["crates/edge/src/router.rs", "crates/edge/src/commands.rs"]
 
 [[point]]
 id = "X2"
@@ -130,7 +130,7 @@ unit = "ms added p99"
 cheapest = "L1"
 scales = "shared"
 built_from = "edge router forwarding at the 1M turn rate, in process (new)"
-watches = ["crates/agentd/src/edge.rs", "crates/agentd/src/edge_commands.rs", "crates/agentd/src/gateway.rs"]
+watches = ["crates/edge/src/router.rs", "crates/edge/src/commands.rs", "crates/agentd/src/gateway.rs"]
 
 [[point]]
 id = "X3"
@@ -142,7 +142,7 @@ unit = "ms move p99 (a lost or repeated message fails it)"
 cheapest = "L2"
 scales = "shared"
 built_from = "moves under drive load across shards (new)"
-watches = ["crates/agentd/src/moves.rs", "crates/agentd/src/state_session.rs", "crates/agentd/src/gateway.rs", "crates/agentd/src/edge.rs"]
+watches = ["crates/agentd/src/moves.rs", "crates/agentd/src/state_session.rs", "crates/agentd/src/gateway.rs", "crates/edge/src/router.rs"]
 
 [[point]]
 id = "X4"
@@ -172,7 +172,7 @@ direction = "pass"
 cheapest = "L1"
 scales = "shared"
 built_from = "directory and edge router under shard churn, in process (new)"
-watches = ["crates/agentd/src/edge.rs", "crates/agentd/src/edge_commands.rs", "crates/agentd/src/cluster.rs"]
+watches = ["crates/edge/src/router.rs", "crates/edge/src/commands.rs", "crates/agentd/src/cluster.rs"]
 
 [[point]]
 id = "X7"

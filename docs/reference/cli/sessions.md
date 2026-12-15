@@ -111,7 +111,7 @@ everruns sessions create [OPTIONS]
 | `--title <TITLE>` | Session title. |
 | `--locale <LOCALE>` | Session locale (BCP 47, e.g. uk-UA) |
 | `--model <MODEL>` | Model ID override (e.g. model_xxx) |
-| `--virtual-user <VIRTUAL_USER>` | Resident virtual user ID for unattended/background execution. |
+| `--identity <ACTOR>` | Resident identity ID for unattended/background execution. |
 | `--system-prompt <SYSTEM_PROMPT>` | Session-level system prompt override. |
 | `-t`, `--tag <TAGS>` | Session tag. Repeat for each, or pass one JSON array of strings. Repeatable. |
 | `--capability <REF[=JSON]>` | Session capability (repeatable). Format: REF or REF=JSON_CONFIG. Repeatable. |
@@ -449,11 +449,11 @@ everruns sessions update [OPTIONS] [SESSION]
 |---|---|
 | `--session <SESSION_ID>` | Session's prefixed public identifier. |
 | `--goal <GOAL>` | Updated session objective. |
+| `--identity-id <IDENTITY_ID>` | Optional resident identity used for unattended/background execution. |
 | `--locale <LOCALE>` | Session locale (BCP 47, e.g. |
 | `--model-id <MODEL_ID>` | Model for this session's turns. |
 | `--tags <TAGS>` | Tags for organizing and filtering sessions. Comma-separated or a JSON array of strings. Repeatable. |
 | `--title <TITLE>` | Human-readable title for the session. |
-| `--virtual-user-id <VIRTUAL_USER_ID>` | Optional resident virtual user used for unattended/background execution. |
 
 Output: one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field.
 

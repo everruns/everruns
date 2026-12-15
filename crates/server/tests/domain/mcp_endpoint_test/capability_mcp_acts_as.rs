@@ -13,8 +13,8 @@ use everruns_server::storage::{
     CreateAgentRow, CreateDeclarativeCapabilityRow, CreateHarnessRow, CreateMcpServerRow,
     CreateSessionRow, StorageBackend,
 };
+use everruns_server::worker_runtime::WorkerAdapters;
 use everruns_server::{DirectWorkerAdapters, EventDelivery};
-use everruns_worker::WorkerAdapters;
 use serde_json::json;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
@@ -168,7 +168,7 @@ fn adapters(
         provider_resolver,
         mcp_service,
         registry,
-        everruns_worker::create_driver_registry(),
+        everruns_server::worker_runtime::create_driver_registry(),
         sqldb_store,
     )
     .with_connection_resolver(Arc::new(ActingResolver))
@@ -272,7 +272,7 @@ async fn create_agent_and_session(
             harness_id: Some(harness_id),
             agent_id: Some(agent.id),
             agent_revision: None,
-            virtual_user_id: None,
+            actor_id: None,
             owner_principal_id: PrincipalId::from_seed(1),
             resolved_owner_user_id: Some(db.create_test_user(Uuid::now_v7()).await),
             title: None,

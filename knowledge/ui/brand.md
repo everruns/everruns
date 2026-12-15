@@ -58,8 +58,7 @@ up `18.09` to reach `256`. Exact gradient/stop values live in the source SVGs.)
 | Variant | Canvas | Notes |
 |---------|--------|-------|
 | Standard color / mono | 512, transparent | canonical geometry above |
-| Railway avatar (`template-icon.svg`) | 512, navy `#0A1636` rounded square (rx 112) | rings `r=116` stroke `28`, white `#F8FAFC` + gold; centers `256,192` / `188,288` / `324,288` |
-| OG banner (`og-image.svg`, `generate-og-image.mjs`) | 1200×630 social card | logo placed via group transform; rings centroid-centered internally, transform compensates so banner layout is unchanged |
+| OG banner (`generate-og-image.mjs`) | 1200×630 social card | logo placed via group transform; rings centroid-centered internally, transform compensates so banner layout is unchanged |
 
 #### Source files (edit these)
 
@@ -67,15 +66,14 @@ up `18.09` to reach `256`. Exact gradient/stop values live in the source SVGs.)
 |---------|---------|
 | `logo.svg`, `apps/ui/public/logo.svg`, `apps/docs/src/assets/logo.svg`, `apps/docs/public/favicon.svg`, `apps/ui/src/app/icon.svg` | color (identical) |
 | `logo-mono.svg`, `plugins/everruns/assets/everruns-small.svg` | mono (identical) |
-| `infra/railway/template-icon.svg` | Railway avatar |
-| `apps/docs/src/assets/og-image.svg`, `apps/docs/scripts/generate-og-image.mjs` (`LOGO_SMALL`) | OG banner |
+| `apps/docs/scripts/generate-og-image.mjs` (`LOGO_SMALL`) | OG banner |
 
 #### Derived rasters (regenerate after editing source)
 
 | Raster | Source | Regenerate |
 |--------|--------|-----------|
 | `logo-1024.png` | `logo.svg` | render `logo.svg` at 1024×1024 (sharp) |
-| `apps/docs/public/og-image.png` | `og-image.svg` | `cd apps/docs && node scripts/generate-og-image.mjs` (also runs in `prebuild`) |
+| `apps/docs/public/og-image.png` | `apps/docs/scripts/generate-og-image.mjs` | `cd apps/docs && node scripts/generate-og-image.mjs` (also runs in `prebuild`) |
 | `apps/ui/src/app/favicon.ico` | `icon.svg` | render at 16/32/48 → ICO |
 | GitHub org avatar | `logo-1024.png` | upload manually in org settings |
 

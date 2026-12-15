@@ -66,6 +66,8 @@ jobs:
         run: cargo fmt --check
       - name: Run deterministic tests
         run: cargo test --locked
+      - name: Check the manual Ember smoke entry point offline
+        run: ./test-ember-free-smoke.sh
       - name: Validate offline fixture catalog
         run: cargo run --locked -- --offline-catalog
       - name: Measure catalog search under stress

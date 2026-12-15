@@ -11,7 +11,7 @@ const iconEntries = [
   ["chat", "Chat", icons.ChatIcon],
   ["playground", "Playground", icons.PlaygroundIcon],
   ["harness", "Harness", icons.HarnessDomainIcon],
-  ["virtualUser", "Virtual user", icons.VirtualUserIcon],
+  ["virtualUser", "Actor", icons.VirtualUserIcon],
   ["session", "Session", icons.SessionIcon],
   ["room", "Room", icons.RoomIcon],
   ["exposure", "Exposure", icons.ExposureIcon],

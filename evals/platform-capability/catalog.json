@@ -599,10 +599,12 @@
               },
               "deferred": {
                 "description": "Whether the server's tools are listed only when the model asks for\nthem through tool search (`false`, the default, lists them at turn\nstart).",
+                "example": true,
                 "type": "boolean"
               },
               "description": {
                 "description": "Searchable server context supplied by its attachment or catalog. It is\nmetadata, not an instruction or a credential.",
+                "example": "Issue tracker tools",
                 "type": [
                   "string",
                   "null"
@@ -632,6 +634,11 @@
                 },
                 "type": "object"
               },
+              "native_tool_names": {
+                "description": "Controller-owned injected servers may retain native model tool names.\nEvery call still routes to its exact namespaced MCP operation.",
+                "example": false,
+                "type": "boolean"
+              },
               "oauth_provider_id": {
                 "description": "Provider id used to resolve a user-scoped bearer token.",
                 "type": [
@@ -645,6 +652,7 @@
               },
               "tool_discovery": {
                 "description": "Whether to discover tool definitions live from this server.",
+                "example": true,
                 "type": "boolean"
               },
               "tool_labels": {
@@ -672,6 +680,7 @@
               },
               "url": {
                 "description": "URL of the remote MCP server endpoint. Required for HTTP transport;\nempty/ignored for stdio.",
+                "example": "https://mcp.example.com/mcp",
                 "type": "string"
               },
               "use": {
@@ -1391,6 +1400,41 @@
     "output_shape": "unknown",
     "path": "/v1/platform/sessions/{session_id}/archive",
     "positional_arg": null,
+    "read_only": false
+  },
+  {
+    "category": "roles",
+    "cli": "roles assign",
+    "description": "Give a role of a role set to an actor (a person) or an agent. Org membership is untouched.",
+    "input_schema": {
+      "description": "Give a role to an actor (a person) or an agent.",
+      "properties": {
+        "holder": {
+          "description": "The holder: an actor (`identity_...`) or an agent (`agent_...`).",
+          "type": "string"
+        },
+        "id": {
+          "description": "The role set (`roleset_...`).",
+          "type": "string"
+        },
+        "role": {
+          "description": "Role name in the set.",
+          "example": "Maintainer",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "role",
+        "holder"
+      ],
+      "type": "object"
+    },
+    "method": "POST",
+    "name": "assign_role",
+    "output_shape": "unknown",
+    "path": "/v1/platform/role-sets/{id}/assignments",
+    "positional_arg": "id",
     "read_only": false
   },
   {
@@ -2394,6 +2438,76 @@
     "read_only": false
   },
   {
+    "category": "actors",
+    "cli": "actors create",
+    "description": "Create a new actor (org-scoped runtime account for a consumer or service).",
+    "input_schema": {
+      "$defs": {
+        "ActorUsage": {
+          "description": "Actor is a durable virtual principal.",
+          "enum": [
+            "end_user",
+            "service"
+          ],
+          "type": "string"
+        }
+      },
+      "description": "Create an organization-scoped runtime account.",
+      "properties": {
+        "avatar_url": {
+          "description": "Profile image URL.",
+          "example": "https://example.com/avatar.png",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "description": {
+          "description": "Human-readable description. Safe to render in user-facing messages.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "locale": {
+          "description": "Locale used for agent-facing defaults.",
+          "example": "en-US",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "Human-readable name. Safe to render in user-facing messages.",
+          "example": "Ops Bot",
+          "type": "string"
+        },
+        "timezone": {
+          "description": "IANA time zone used for agent-facing defaults.",
+          "example": "America/Los_Angeles",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "usage": {
+          "$ref": "#/$defs/ActorUsage",
+          "description": "Runtime purpose; service accounts may be attached to agents."
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "method": "POST",
+    "name": "create_actor",
+    "output_shape": "object",
+    "path": "/v1/platform/actors",
+    "positional_arg": null,
+    "read_only": false
+  },
+  {
     "category": "agents",
     "cli": "agents create",
     "description": "Create a new agent with a name, system prompt, and optional capabilities. Agent name must contain only lowercase letters, digits, and hyphens (e.g. joke-telling-agent).",
@@ -2454,10 +2568,12 @@
               },
               "deferred": {
                 "description": "Whether the server's tools are listed only when the model asks for\nthem through tool search (`false`, the default, lists them at turn\nstart).",
+                "example": true,
                 "type": "boolean"
               },
               "description": {
                 "description": "Searchable server context supplied by its attachment or catalog. It is\nmetadata, not an instruction or a credential.",
+                "example": "Issue tracker tools",
                 "type": [
                   "string",
                   "null"
@@ -2487,6 +2603,11 @@
                 },
                 "type": "object"
               },
+              "native_tool_names": {
+                "description": "Controller-owned injected servers may retain native model tool names.\nEvery call still routes to its exact namespaced MCP operation.",
+                "example": false,
+                "type": "boolean"
+              },
               "oauth_provider_id": {
                 "description": "Provider id used to resolve a user-scoped bearer token.",
                 "type": [
@@ -2500,6 +2621,7 @@
               },
               "tool_discovery": {
                 "description": "Whether to discover tool definitions live from this server.",
+                "example": true,
                 "type": "boolean"
               },
               "tool_labels": {
@@ -2527,6 +2649,7 @@
               },
               "url": {
                 "description": "URL of the remote MCP server endpoint. Required for HTTP transport;\nempty/ignored for stdio.",
+                "example": "https://mcp.example.com/mcp",
                 "type": "string"
               },
               "use": {
@@ -3089,7 +3212,7 @@
             },
             "credential": {
               "$ref": "#/$defs/SessionSandboxCredential",
-              "description": "Provider credential source. User and Agent bindings are resolved to an\nexact virtual user when the Session starts; organization bindings also\npin the exact connection."
+              "description": "Provider credential source. User and Agent bindings are resolved to an\nexact actor when the Session starts; organization bindings also\npin the exact connection."
             },
             "kind": {
               "$ref": "#/$defs/SandboxTargetKind",
@@ -3166,6 +3289,15 @@
         "SessionSandboxCredential": {
           "description": "Non-secret, session-pinned credential binding.",
           "properties": {
+            "actor_id": {
+              "description": "Exact actor owner for user, Agent, and organization grants. Stored\ntemplates and leases written before the actor rename say `virtual_user_id`.",
+              "example": "00000000-0000-0000-0000-000000000001",
+              "format": "uuid",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "connection_id": {
               "description": "Exact connection for organization grants, which may have several\naccounts for one provider.",
               "example": "00000000-0000-0000-0000-000000000002",
@@ -3178,15 +3310,6 @@
             "source": {
               "$ref": "#/$defs/SessionSandboxCredentialSource",
               "description": "Identity scope from which the provider credential is resolved."
-            },
-            "virtual_user_id": {
-              "description": "Exact virtual-user owner for user, Agent, and organization grants.",
-              "example": "00000000-0000-0000-0000-000000000001",
-              "format": "uuid",
-              "type": [
-                "string",
-                "null"
-              ]
             }
           },
           "required": [
@@ -3475,6 +3598,13 @@
             "null"
           ]
         },
+        "identity_id": {
+          "description": "The agent's own identity (service account).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "initial_files": {
           "description": "Starter files copied into each new session for this agent.",
           "example": [
@@ -3583,12 +3713,6 @@
             {
               "type": "null"
             }
-          ]
-        },
-        "service_virtual_user_id": {
-          "type": [
-            "string",
-            "null"
           ]
         },
         "short_description": {
@@ -4104,7 +4228,7 @@
               ]
             },
             "target_binding_key": {
-              "description": "Schedule only: the conversation on `target_channel_id`, keyed the way\nthe channel binds sessions: `slack:user:{user_id}` (a direct message)\nor `slack:channel:{channel_id}` (top-level posts).",
+              "description": "Schedule and GitHub only: the conversation on `target_channel_id`, keyed the way\nthe channel binds sessions: `slack:user:{user_id}` (a direct message)\nor `slack:channel:{channel_id}` (top-level posts).",
               "example": "slack:user:U0123ABCD",
               "type": [
                 "string",
@@ -4112,7 +4236,7 @@
               ]
             },
             "target_channel_id": {
-              "description": "Schedule only: the agent's channel whose conversation each run speaks\nin, instead of a session of the trigger's own. Needs\n`target_binding_key`.",
+              "description": "Schedule and GitHub only: the agent's channel whose conversation each run speaks\nin, instead of a session of the trigger's own. Needs\n`target_binding_key`.",
               "example": "appchan_01933b5a000070008000000000000001",
               "type": [
                 "string",
@@ -4157,6 +4281,10 @@
             },
             "wake_agent_on_failure": {
               "description": "When the run fails or stops, hand the result to the agent's model,\nwhich then answers in the same turn. Off: the run only records it.",
+              "type": "boolean"
+            },
+            "wake_agent_on_output": {
+              "description": "When the run finishes cleanly and printed something on stdout, hand\nthat output to the agent's model, which then answers in the same turn.\nA script that prints nothing ends the turn without a model call, so a\ncheap check can watch every event and wake the agent only on a finding.",
               "type": "boolean"
             }
           },
@@ -5906,6 +6034,14 @@
         "SimulatedUser": {
           "description": "A model that plays the user for a multistep case.",
           "properties": {
+            "actor_id": {
+              "description": "Actor the simulator speaks as, so the agent sees that end\nuser's identity, connections and memory.",
+              "example": "identity_01933b5a000070008000000000000001",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "done_when": {
               "description": "When the user stops: the simulator ends the conversation once this\nholds. Defaults to \"the goal is met or clearly cannot be\".",
               "example": "The agent opened a refund ticket with the right order number.",
@@ -5942,14 +6078,6 @@
               "description": "Who the user is, what they know and how they write.",
               "example": "Small shop owner charged twice for the Pro plan. Writes short messages. Gives the order number ORD-48213 only when asked.",
               "type": "string"
-            },
-            "virtual_user_id": {
-              "description": "Virtual user the simulator speaks as, so the agent sees that end\nuser's identity, connections and memory.",
-              "example": "identity_01933b5a000070008000000000000001",
-              "type": [
-                "string",
-                "null"
-              ]
             }
           },
           "required": [
@@ -6474,10 +6602,12 @@
               },
               "deferred": {
                 "description": "Whether the server's tools are listed only when the model asks for\nthem through tool search (`false`, the default, lists them at turn\nstart).",
+                "example": true,
                 "type": "boolean"
               },
               "description": {
                 "description": "Searchable server context supplied by its attachment or catalog. It is\nmetadata, not an instruction or a credential.",
+                "example": "Issue tracker tools",
                 "type": [
                   "string",
                   "null"
@@ -6507,6 +6637,11 @@
                 },
                 "type": "object"
               },
+              "native_tool_names": {
+                "description": "Controller-owned injected servers may retain native model tool names.\nEvery call still routes to its exact namespaced MCP operation.",
+                "example": false,
+                "type": "boolean"
+              },
               "oauth_provider_id": {
                 "description": "Provider id used to resolve a user-scoped bearer token.",
                 "type": [
@@ -6520,6 +6655,7 @@
               },
               "tool_discovery": {
                 "description": "Whether to discover tool definitions live from this server.",
+                "example": true,
                 "type": "boolean"
               },
               "tool_labels": {
@@ -6547,6 +6683,7 @@
               },
               "url": {
                 "description": "URL of the remote MCP server endpoint. Required for HTTP transport;\nempty/ignored for stdio.",
+                "example": "https://mcp.example.com/mcp",
                 "type": "string"
               },
               "use": {
@@ -7157,7 +7294,7 @@
           ]
         },
         "service_connection_provider": {
-          "description": "Connection provider whose connection on an agent's service virtual user\nsupplies the service credential (currently `github`: the agent's GitHub\nApp installation). Only allowed for MCP hosts that accept that\nprovider's tokens.",
+          "description": "Connection provider whose connection on an agent's service actor\nsupplies the service credential (currently `github`: the agent's GitHub\nApp installation). Only allowed for MCP hosts that accept that\nprovider's tokens.",
           "example": "github",
           "type": [
             "string",
@@ -9020,6 +9157,109 @@
     "read_only": false
   },
   {
+    "category": "roles",
+    "cli": "roles create-set",
+    "description": "Create a role set: named roles, which may steer the agent, which may assign which, and rules that give a role by binding (provider + realm).",
+    "input_schema": {
+      "$defs": {
+        "RoleDefinition": {
+          "description": "One role of a set.",
+          "properties": {
+            "can_assign": {
+              "description": "Roles of the same set that holders may assign and remove.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "can_steer": {
+              "description": "Whether holders may give the agent work (start turns).",
+              "type": "boolean"
+            },
+            "description": {
+              "description": "What the role is for, shown to people and to the agent.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "description": "Role name, unique in its set (any case).",
+              "example": "Maintainer",
+              "type": "string"
+            },
+            "rules": {
+              "description": "Rules that give the role without an assignment.",
+              "items": {
+                "$ref": "#/$defs/RoleRule"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "type": "object"
+        },
+        "RoleRule": {
+          "description": "A rule that gives a role to everyone with an active binding of this\nprovider and realm: `slack` + a workspace's team id, `everruns` + the org\nid for console members, `github` + an owner.",
+          "properties": {
+            "provider": {
+              "description": "Binding provider, e.g. `slack`.",
+              "example": "slack",
+              "type": "string"
+            },
+            "realm": {
+              "description": "Binding realm, e.g. a Slack team id.",
+              "example": "T024BE7LD",
+              "type": "string"
+            }
+          },
+          "required": [
+            "provider",
+            "realm"
+          ],
+          "type": "object"
+        }
+      },
+      "description": "The fields of a role set a create or an update writes.",
+      "properties": {
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "everyone_steers": {
+          "description": "Whether people holding no role of the set may give the agent work.",
+          "type": "boolean"
+        },
+        "name": {
+          "description": "Set name, unique in the org (any case).",
+          "example": "Repository",
+          "type": "string"
+        },
+        "roles": {
+          "description": "The set's roles. On update, the full list: a role left out is\narchived and its assignments stop counting.",
+          "items": {
+            "$ref": "#/$defs/RoleDefinition"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "method": "POST",
+    "name": "create_role_set",
+    "output_shape": "object",
+    "path": "/v1/platform/role-sets",
+    "positional_arg": null,
+    "read_only": false
+  },
+  {
     "category": "rooms",
     "cli": "rooms create",
     "description": "Create a room where people and agents talk. The caller becomes its first owner; members can be added in the same call.",
@@ -9379,7 +9619,7 @@
           "description": "Authorized owner and usage of a credential. Ownership does not grant access to other consumers.",
           "properties": {
             "owner_id": {
-              "description": "Agent or session ID, or virtual-user ID (`me` by default); omit for organization scope.",
+              "description": "Agent or session ID, or actor ID (`me` by default); omit for organization scope.",
               "type": [
                 "string",
                 "null"
@@ -9483,7 +9723,7 @@
           "enum": [
             "session",
             "agent",
-            "virtual_user",
+            "actor",
             "organization"
           ],
           "type": "string"
@@ -9687,10 +9927,12 @@
               },
               "deferred": {
                 "description": "Whether the server's tools are listed only when the model asks for\nthem through tool search (`false`, the default, lists them at turn\nstart).",
+                "example": true,
                 "type": "boolean"
               },
               "description": {
                 "description": "Searchable server context supplied by its attachment or catalog. It is\nmetadata, not an instruction or a credential.",
+                "example": "Issue tracker tools",
                 "type": [
                   "string",
                   "null"
@@ -9720,6 +9962,11 @@
                 },
                 "type": "object"
               },
+              "native_tool_names": {
+                "description": "Controller-owned injected servers may retain native model tool names.\nEvery call still routes to its exact namespaced MCP operation.",
+                "example": false,
+                "type": "boolean"
+              },
               "oauth_provider_id": {
                 "description": "Provider id used to resolve a user-scoped bearer token.",
                 "type": [
@@ -9733,6 +9980,7 @@
               },
               "tool_discovery": {
                 "description": "Whether to discover tool definitions live from this server.",
+                "example": true,
                 "type": "boolean"
               },
               "tool_labels": {
@@ -9760,6 +10008,7 @@
               },
               "url": {
                 "description": "URL of the remote MCP server endpoint. Required for HTTP transport;\nempty/ignored for stdio.",
+                "example": "https://mcp.example.com/mcp",
                 "type": "string"
               },
               "use": {
@@ -10227,7 +10476,7 @@
             },
             "credential": {
               "$ref": "#/$defs/SessionSandboxCredential",
-              "description": "Provider credential source. User and Agent bindings are resolved to an\nexact virtual user when the Session starts; organization bindings also\npin the exact connection."
+              "description": "Provider credential source. User and Agent bindings are resolved to an\nexact actor when the Session starts; organization bindings also\npin the exact connection."
             },
             "kind": {
               "$ref": "#/$defs/SandboxTargetKind",
@@ -10304,6 +10553,15 @@
         "SessionSandboxCredential": {
           "description": "Non-secret, session-pinned credential binding.",
           "properties": {
+            "actor_id": {
+              "description": "Exact actor owner for user, Agent, and organization grants. Stored\ntemplates and leases written before the actor rename say `virtual_user_id`.",
+              "example": "00000000-0000-0000-0000-000000000001",
+              "format": "uuid",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "connection_id": {
               "description": "Exact connection for organization grants, which may have several\naccounts for one provider.",
               "example": "00000000-0000-0000-0000-000000000002",
@@ -10316,15 +10574,6 @@
             "source": {
               "$ref": "#/$defs/SessionSandboxCredentialSource",
               "description": "Identity scope from which the provider credential is resolved."
-            },
-            "virtual_user_id": {
-              "description": "Exact virtual-user owner for user, Agent, and organization grants.",
-              "example": "00000000-0000-0000-0000-000000000001",
-              "format": "uuid",
-              "type": [
-                "string",
-                "null"
-              ]
             }
           },
           "required": [
@@ -10614,6 +10863,14 @@
             "null"
           ]
         },
+        "identity_id": {
+          "description": "Optional resident identity used for unattended/background execution.",
+          "example": "identity_01933b5a00007000800000000000001",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "initial_files": {
           "description": "Starting files for a new file tree (additive to agent/harness files).\nMatching paths override earlier layers. Rejected when attaching workspace_id.",
           "example": [
@@ -10676,7 +10933,7 @@
           ]
         },
         "playground_user_id": {
-          "description": "Fixed Playground end user. Defaults to the caller's linked virtual user. Only valid with source=playground.",
+          "description": "Fixed Playground end user. Defaults to the caller's linked actor. Only valid with source=playground.",
           "type": [
             "string",
             "null"
@@ -10752,14 +11009,6 @@
             "$ref": "#/$defs/ToolDefinition"
           },
           "type": "array"
-        },
-        "virtual_user_id": {
-          "description": "Optional resident virtual user used for unattended/background execution.",
-          "example": "identity_01933b5a00007000800000000000001",
-          "type": [
-            "string",
-            "null"
-          ]
         }
       },
       "type": "object"
@@ -10875,76 +11124,6 @@
     "read_only": false
   },
   {
-    "category": "virtual_users",
-    "cli": "virtual-users create",
-    "description": "Create a new virtual user (org-scoped runtime account for a consumer or service).",
-    "input_schema": {
-      "$defs": {
-        "VirtualUserUsage": {
-          "description": "VirtualUser is a durable virtual principal.",
-          "enum": [
-            "end_user",
-            "service"
-          ],
-          "type": "string"
-        }
-      },
-      "description": "Create an organization-scoped runtime account.",
-      "properties": {
-        "avatar_url": {
-          "description": "Profile image URL.",
-          "example": "https://example.com/avatar.png",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "description": {
-          "description": "Human-readable description. Safe to render in user-facing messages.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "locale": {
-          "description": "Locale used for agent-facing defaults.",
-          "example": "en-US",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "name": {
-          "description": "Human-readable name. Safe to render in user-facing messages.",
-          "example": "Ops Bot",
-          "type": "string"
-        },
-        "timezone": {
-          "description": "IANA time zone used for agent-facing defaults.",
-          "example": "America/Los_Angeles",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "usage": {
-          "$ref": "#/$defs/VirtualUserUsage",
-          "description": "Runtime purpose; service accounts may be attached to agents."
-        }
-      },
-      "required": [
-        "name"
-      ],
-      "type": "object"
-    },
-    "method": "POST",
-    "name": "create_virtual_user",
-    "output_shape": "object",
-    "path": "/v1/platform/virtual-users",
-    "positional_arg": null,
-    "read_only": false
-  },
-  {
     "category": "files",
     "cli": "sessions fs create",
     "description": "Create a file or directory in the session filesystem.",
@@ -11017,6 +11196,30 @@
     "output_shape": "object",
     "path": "/v1/platform/sessions/{session_id}/fs/{path}",
     "positional_arg": null,
+    "read_only": false
+  },
+  {
+    "category": "actors",
+    "cli": "actors delete",
+    "description": "Archive an actor (soft delete). Can be restored.",
+    "input_schema": {
+      "description": "Archive an actor (soft delete).",
+      "properties": {
+        "id": {
+          "description": "Prefixed public identifier. See [ID Schema](https://everruns.com/docs/advanced/id-schema/).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "method": "DELETE",
+    "name": "delete_actor",
+    "output_shape": "unknown",
+    "path": "/v1/platform/actors/{identity_id}",
+    "positional_arg": "id",
     "read_only": false
   },
   {
@@ -11464,6 +11667,30 @@
     "read_only": false
   },
   {
+    "category": "roles",
+    "cli": "roles delete-set",
+    "description": "Archive a role set. Agents that still name it hold no role and nobody may steer them until they name another set.",
+    "input_schema": {
+      "description": "Archive a role set.",
+      "properties": {
+        "id": {
+          "description": "Prefixed public identifier (`roleset_...`).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "method": "DELETE",
+    "name": "delete_role_set",
+    "output_shape": "unknown",
+    "path": "/v1/platform/role-sets/{id}",
+    "positional_arg": "id",
+    "read_only": false
+  },
+  {
     "category": "rooms",
     "cli": "rooms files delete",
     "description": "Delete a file from a room's shared folder. Its versions stay: it can be read at an earlier version or restored.",
@@ -11701,30 +11928,6 @@
     "read_only": false
   },
   {
-    "category": "virtual_users",
-    "cli": "virtual-users delete",
-    "description": "Archive a virtual user (soft delete). Can be restored.",
-    "input_schema": {
-      "description": "Archive a virtual user (soft delete).",
-      "properties": {
-        "id": {
-          "description": "Prefixed public identifier. See [ID Schema](https://everruns.com/docs/advanced/id-schema/).",
-          "type": "string"
-        }
-      },
-      "required": [
-        "id"
-      ],
-      "type": "object"
-    },
-    "method": "DELETE",
-    "name": "delete_virtual_user",
-    "output_shape": "unknown",
-    "path": "/v1/platform/virtual-users/{identity_id}",
-    "positional_arg": "id",
-    "read_only": false
-  },
-  {
     "category": "workspaces",
     "cli": "workspaces delete",
     "description": "Archive a Workspace (soft-delete).",
@@ -11777,6 +11980,30 @@
     "output_shape": "object",
     "path": "/v1/platform/sessions/{session_id}/fs/{path}",
     "positional_arg": null,
+    "read_only": false
+  },
+  {
+    "category": "actors",
+    "cli": "actors destroy",
+    "description": "Permanently delete an actor.",
+    "input_schema": {
+      "description": "Permanently delete an actor.",
+      "properties": {
+        "id": {
+          "description": "Prefixed public identifier. See [ID Schema](https://everruns.com/docs/advanced/id-schema/).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "method": "POST",
+    "name": "destroy_actor",
+    "output_shape": "unknown",
+    "path": "/v1/platform/actors/{identity_id}/delete",
+    "positional_arg": "id",
     "read_only": false
   },
   {
@@ -11895,30 +12122,6 @@
     "name": "destroy_skill",
     "output_shape": "unknown",
     "path": "/v1/platform/skills/{id}/delete",
-    "positional_arg": "id",
-    "read_only": false
-  },
-  {
-    "category": "virtual_users",
-    "cli": "virtual-users destroy",
-    "description": "Permanently delete a virtual user.",
-    "input_schema": {
-      "description": "Permanently delete a virtual user.",
-      "properties": {
-        "id": {
-          "description": "Prefixed public identifier. See [ID Schema](https://everruns.com/docs/advanced/id-schema/).",
-          "type": "string"
-        }
-      },
-      "required": [
-        "id"
-      ],
-      "type": "object"
-    },
-    "method": "POST",
-    "name": "destroy_virtual_user",
-    "output_shape": "unknown",
-    "path": "/v1/platform/virtual-users/{identity_id}/delete",
     "positional_arg": "id",
     "read_only": false
   },
@@ -13155,6 +13358,30 @@
     "output_shape": "object",
     "path": "/v1/platform/users/{id}/profile",
     "positional_arg": null,
+    "read_only": true
+  },
+  {
+    "category": "actors",
+    "cli": "actors get",
+    "description": "Get a single actor by ID.",
+    "input_schema": {
+      "description": "Get a single actor by ID.",
+      "properties": {
+        "id": {
+          "description": "Prefixed public identifier. See [ID Schema](https://everruns.com/docs/advanced/id-schema/).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "method": "GET",
+    "name": "get_actor",
+    "output_shape": "object",
+    "path": "/v1/platform/actors/{identity_id}",
+    "positional_arg": "id",
     "read_only": true
   },
   {
@@ -14395,8 +14622,8 @@
     "read_only": true
   },
   {
-    "category": "virtual_users",
-    "cli": "virtual-users self-profile get",
+    "category": "actors",
+    "cli": "actors self-profile get",
     "description": "Read your own organization profile.",
     "input_schema": {
       "description": "Read the active organization profile bound to the signed-in account.",
@@ -14411,9 +14638,9 @@
       "type": "object"
     },
     "method": "GET",
-    "name": "get_own_virtual_user_profile",
+    "name": "get_own_actor_profile",
     "output_shape": "object",
-    "path": "/v1/virtual-users/{id}/self-profile",
+    "path": "/v1/actors/{id}/self-profile",
     "positional_arg": null,
     "read_only": true
   },
@@ -14485,6 +14712,30 @@
     "name": "get_provider",
     "output_shape": "object",
     "path": "/v1/platform/providers/{id}",
+    "positional_arg": "id",
+    "read_only": true
+  },
+  {
+    "category": "roles",
+    "cli": "roles get-set",
+    "description": "Get a role set and its roles.",
+    "input_schema": {
+      "description": "Get one role set.",
+      "properties": {
+        "id": {
+          "description": "Prefixed public identifier (`roleset_...`).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "method": "GET",
+    "name": "get_role_set",
+    "output_shape": "object",
+    "path": "/v1/platform/role-sets/{id}",
     "positional_arg": "id",
     "read_only": true
   },
@@ -15649,30 +15900,6 @@
     "read_only": true
   },
   {
-    "category": "virtual_users",
-    "cli": "virtual-users get",
-    "description": "Get a single virtual user by ID.",
-    "input_schema": {
-      "description": "Get a single virtual user by ID.",
-      "properties": {
-        "id": {
-          "description": "Prefixed public identifier. See [ID Schema](https://everruns.com/docs/advanced/id-schema/).",
-          "type": "string"
-        }
-      },
-      "required": [
-        "id"
-      ],
-      "type": "object"
-    },
-    "method": "GET",
-    "name": "get_virtual_user",
-    "output_shape": "object",
-    "path": "/v1/platform/virtual-users/{identity_id}",
-    "positional_arg": "id",
-    "read_only": true
-  },
-  {
     "category": "workspaces",
     "cli": "workspaces get",
     "description": "Fetch a Workspace by its public ID.",
@@ -15756,7 +15983,7 @@
               ]
             },
             "consumer_id": {
-              "description": "Consumer agent, session, or virtual-user ID; omit for organization scope.",
+              "description": "Consumer agent, session, or actor ID; omit for organization scope.",
               "type": [
                 "string",
                 "null"
@@ -15826,7 +16053,7 @@
           "enum": [
             "session",
             "agent",
-            "virtual_user",
+            "actor",
             "organization"
           ],
           "type": "string"
@@ -16530,6 +16757,77 @@
     "path": "/v1/platform/sessions/{session_id}/participants/{participant_id}",
     "positional_arg": null,
     "read_only": false
+  },
+  {
+    "category": "actors",
+    "cli": "actors list",
+    "description": "List actors by usage and search. Supports pagination (limit/offset) and include_archived.",
+    "input_schema": {
+      "$defs": {
+        "ActorUsage": {
+          "description": "Actor is a durable virtual principal.",
+          "enum": [
+            "end_user",
+            "service"
+          ],
+          "type": "string"
+        }
+      },
+      "description": "List actors. Supports search and include_archived.",
+      "properties": {
+        "include_archived": {
+          "description": "Include archived runtime accounts.",
+          "example": false,
+          "type": "boolean"
+        },
+        "limit": {
+          "description": "Maximum results per page, capped at the platform pagination limit.",
+          "example": 20,
+          "format": "int32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "offset": {
+          "description": "Zero-based page offset.",
+          "example": 0,
+          "format": "int32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "search": {
+          "description": "Search runtime names and descriptions.",
+          "example": "Alex",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "usage": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/ActorUsage",
+              "description": "Account purpose filter. Without one, only end users (people) are listed;\nagents' own service identities need `usage=service`."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "method": "GET",
+    "name": "list_actors",
+    "output_shape": "paginated",
+    "path": "/v1/platform/actors",
+    "positional_arg": null,
+    "read_only": true
   },
   {
     "category": "agent_channels",
@@ -17801,6 +18099,30 @@
     "read_only": true
   },
   {
+    "category": "roles",
+    "cli": "roles of",
+    "description": "List the roles an actor (a person) or an agent holds in every role set, assigned or given by a rule.",
+    "input_schema": {
+      "description": "The roles an actor or an agent holds in every role set.",
+      "properties": {
+        "holder": {
+          "description": "An actor (`identity_...`) or an agent (`agent_...`).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "holder"
+      ],
+      "type": "object"
+    },
+    "method": "GET",
+    "name": "list_holder_roles",
+    "output_shape": "array",
+    "path": "/v1/platform/role-holders/{holder}/roles",
+    "positional_arg": "holder",
+    "read_only": true
+  },
+  {
     "category": "images",
     "cli": "images list",
     "description": "List uploaded images. Supports pagination (limit/offset).",
@@ -18723,6 +19045,52 @@
     "read_only": true
   },
   {
+    "category": "roles",
+    "cli": "roles holders",
+    "description": "List the actors and agents each role of a set is assigned to. People a rule gives a role to are not listed; the role's rules say who they are.",
+    "input_schema": {
+      "description": "List who holds each role of a set by assignment.",
+      "properties": {
+        "id": {
+          "description": "Prefixed public identifier (`roleset_...`).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "method": "GET",
+    "name": "list_role_holders",
+    "output_shape": "array",
+    "path": "/v1/platform/role-sets/{id}/holders",
+    "positional_arg": "id",
+    "read_only": true
+  },
+  {
+    "category": "roles",
+    "cli": "roles sets",
+    "description": "List the organization's role sets and their roles. An agent uses one through its `roles` capability.",
+    "input_schema": {
+      "description": "List the org's role sets with their roles.",
+      "properties": {
+        "include_archived": {
+          "description": "Include archived role sets.",
+          "example": false,
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "method": "GET",
+    "name": "list_role_sets",
+    "output_shape": "array",
+    "path": "/v1/platform/role-sets",
+    "positional_arg": null,
+    "read_only": true
+  },
+  {
     "category": "rooms",
     "cli": "rooms events",
     "description": "Read a room's change feed in order. It covers posts, edits, reactions, members and agent wakes; poll with after=next_after.",
@@ -19379,7 +19747,7 @@
           "description": "Authorized owner and usage of a credential. Ownership does not grant access to other consumers.",
           "properties": {
             "owner_id": {
-              "description": "Agent or session ID, or virtual-user ID (`me` by default); omit for organization scope.",
+              "description": "Agent or session ID, or actor ID (`me` by default); omit for organization scope.",
               "type": [
                 "string",
                 "null"
@@ -19413,7 +19781,7 @@
           "enum": [
             "session",
             "agent",
-            "virtual_user",
+            "actor",
             "organization"
           ],
           "type": "string"
@@ -20174,77 +20542,6 @@
     "read_only": true
   },
   {
-    "category": "virtual_users",
-    "cli": "virtual-users list",
-    "description": "List virtual users by usage and search. Supports pagination (limit/offset) and include_archived.",
-    "input_schema": {
-      "$defs": {
-        "VirtualUserUsage": {
-          "description": "VirtualUser is a durable virtual principal.",
-          "enum": [
-            "end_user",
-            "service"
-          ],
-          "type": "string"
-        }
-      },
-      "description": "List virtual users. Supports search and include_archived.",
-      "properties": {
-        "include_archived": {
-          "description": "Include archived runtime accounts.",
-          "example": false,
-          "type": "boolean"
-        },
-        "limit": {
-          "description": "Maximum results per page, capped at the platform pagination limit.",
-          "example": 20,
-          "format": "int32",
-          "minimum": 0,
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "offset": {
-          "description": "Zero-based page offset.",
-          "example": 0,
-          "format": "int32",
-          "minimum": 0,
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "search": {
-          "description": "Search runtime names and descriptions.",
-          "example": "Alex",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "usage": {
-          "oneOf": [
-            {
-              "$ref": "#/$defs/VirtualUserUsage",
-              "description": "Immutable account purpose filter."
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "type": "object"
-    },
-    "method": "GET",
-    "name": "list_virtual_users",
-    "output_shape": "paginated",
-    "path": "/v1/platform/virtual-users",
-    "positional_arg": null,
-    "read_only": true
-  },
-  {
     "category": "files",
     "cli": "sessions fs list",
     "description": "Get the root directory listing of session files.",
@@ -20749,10 +21046,12 @@
               },
               "deferred": {
                 "description": "Whether the server's tools are listed only when the model asks for\nthem through tool search (`false`, the default, lists them at turn\nstart).",
+                "example": true,
                 "type": "boolean"
               },
               "description": {
                 "description": "Searchable server context supplied by its attachment or catalog. It is\nmetadata, not an instruction or a credential.",
+                "example": "Issue tracker tools",
                 "type": [
                   "string",
                   "null"
@@ -20782,6 +21081,11 @@
                 },
                 "type": "object"
               },
+              "native_tool_names": {
+                "description": "Controller-owned injected servers may retain native model tool names.\nEvery call still routes to its exact namespaced MCP operation.",
+                "example": false,
+                "type": "boolean"
+              },
               "oauth_provider_id": {
                 "description": "Provider id used to resolve a user-scoped bearer token.",
                 "type": [
@@ -20795,6 +21099,7 @@
               },
               "tool_discovery": {
                 "description": "Whether to discover tool definitions live from this server.",
+                "example": true,
                 "type": "boolean"
               },
               "tool_labels": {
@@ -20822,6 +21127,7 @@
               },
               "url": {
                 "description": "URL of the remote MCP server endpoint. Required for HTTP transport;\nempty/ignored for stdio.",
+                "example": "https://mcp.example.com/mcp",
                 "type": "string"
               },
               "use": {
@@ -21232,10 +21538,12 @@
               },
               "deferred": {
                 "description": "Whether the server's tools are listed only when the model asks for\nthem through tool search (`false`, the default, lists them at turn\nstart).",
+                "example": true,
                 "type": "boolean"
               },
               "description": {
                 "description": "Searchable server context supplied by its attachment or catalog. It is\nmetadata, not an instruction or a credential.",
+                "example": "Issue tracker tools",
                 "type": [
                   "string",
                   "null"
@@ -21265,6 +21573,11 @@
                 },
                 "type": "object"
               },
+              "native_tool_names": {
+                "description": "Controller-owned injected servers may retain native model tool names.\nEvery call still routes to its exact namespaced MCP operation.",
+                "example": false,
+                "type": "boolean"
+              },
               "oauth_provider_id": {
                 "description": "Provider id used to resolve a user-scoped bearer token.",
                 "type": [
@@ -21278,6 +21591,7 @@
               },
               "tool_discovery": {
                 "description": "Whether to discover tool definitions live from this server.",
+                "example": true,
                 "type": "boolean"
               },
               "tool_labels": {
@@ -21305,6 +21619,7 @@
               },
               "url": {
                 "description": "URL of the remote MCP server endpoint. Required for HTTP transport;\nempty/ignored for stdio.",
+                "example": "https://mcp.example.com/mcp",
                 "type": "string"
               },
               "use": {
@@ -21920,10 +22235,12 @@
               },
               "deferred": {
                 "description": "Whether the server's tools are listed only when the model asks for\nthem through tool search (`false`, the default, lists them at turn\nstart).",
+                "example": true,
                 "type": "boolean"
               },
               "description": {
                 "description": "Searchable server context supplied by its attachment or catalog. It is\nmetadata, not an instruction or a credential.",
+                "example": "Issue tracker tools",
                 "type": [
                   "string",
                   "null"
@@ -21953,6 +22270,11 @@
                 },
                 "type": "object"
               },
+              "native_tool_names": {
+                "description": "Controller-owned injected servers may retain native model tool names.\nEvery call still routes to its exact namespaced MCP operation.",
+                "example": false,
+                "type": "boolean"
+              },
               "oauth_provider_id": {
                 "description": "Provider id used to resolve a user-scoped bearer token.",
                 "type": [
@@ -21966,6 +22288,7 @@
               },
               "tool_discovery": {
                 "description": "Whether to discover tool definitions live from this server.",
+                "example": true,
                 "type": "boolean"
               },
               "tool_labels": {
@@ -21993,6 +22316,7 @@
               },
               "url": {
                 "description": "URL of the remote MCP server endpoint. Required for HTTP transport;\nempty/ignored for stdio.",
+                "example": "https://mcp.example.com/mcp",
                 "type": "string"
               },
               "use": {
@@ -22529,6 +22853,41 @@
     "output_shape": "object",
     "path": "/v1/platform/sessions/{session_id}/messages/{message_id}/reactions/{emoji}",
     "positional_arg": "session_id",
+    "read_only": false
+  },
+  {
+    "category": "roles",
+    "cli": "roles remove",
+    "description": "Take an assigned role from an actor or an agent. A role a rule gives stays until the rule or the binding goes.",
+    "input_schema": {
+      "description": "Take a role from an actor or an agent.",
+      "properties": {
+        "holder": {
+          "description": "The holder: an actor (`identity_...`) or an agent (`agent_...`).",
+          "type": "string"
+        },
+        "id": {
+          "description": "The role set (`roleset_...`).",
+          "type": "string"
+        },
+        "role": {
+          "description": "Role name in the set.",
+          "example": "Maintainer",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "role",
+        "holder"
+      ],
+      "type": "object"
+    },
+    "method": "POST",
+    "name": "remove_role",
+    "output_shape": "unknown",
+    "path": "/v1/platform/role-sets/{id}/assignments/remove",
+    "positional_arg": "id",
     "read_only": false
   },
   {
@@ -25227,6 +25586,103 @@
     "read_only": false
   },
   {
+    "category": "actors",
+    "cli": "actors update",
+    "description": "Update an actor. Only provided fields are changed.",
+    "input_schema": {
+      "$defs": {
+        "ActorStatus": {
+          "description": "Actor lifecycle status.",
+          "enum": [
+            "active",
+            "archived",
+            "deleted"
+          ],
+          "type": "string"
+        },
+        "UpdateActorRequest": {
+          "description": "Update a runtime account profile or its management lifecycle.",
+          "properties": {
+            "avatar_url": {
+              "description": "Profile image URL.",
+              "example": "https://example.com/avatar.png",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "description": {
+              "description": "Human-readable description. Safe to render in user-facing messages.",
+              "example": "Support team member",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "locale": {
+              "description": "Locale used for agent-facing defaults.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "description": "Human-readable name. Safe to render in user-facing messages.",
+              "example": "Alex",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "status": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/ActorStatus",
+                  "description": "Current lifecycle status."
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timezone": {
+              "description": "IANA time zone used for agent-facing defaults.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "type": "object"
+        }
+      },
+      "allOf": [
+        {
+          "$ref": "#/$defs/UpdateActorRequest"
+        },
+        {
+          "properties": {
+            "id": {
+              "description": "Prefixed public identifier. See [ID Schema](https://everruns.com/docs/advanced/id-schema/).",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "type": "object"
+        }
+      ],
+      "description": "Update an actor. Only provided fields are changed."
+    },
+    "method": "PATCH",
+    "name": "update_actor",
+    "output_shape": "object",
+    "path": "/v1/platform/actors/{identity_id}",
+    "positional_arg": "id",
+    "read_only": false
+  },
+  {
     "category": "agents",
     "cli": "agents update",
     "description": "Update an agent. Only provided fields are changed.",
@@ -25290,10 +25746,12 @@
               },
               "deferred": {
                 "description": "Whether the server's tools are listed only when the model asks for\nthem through tool search (`false`, the default, lists them at turn\nstart).",
+                "example": true,
                 "type": "boolean"
               },
               "description": {
                 "description": "Searchable server context supplied by its attachment or catalog. It is\nmetadata, not an instruction or a credential.",
+                "example": "Issue tracker tools",
                 "type": [
                   "string",
                   "null"
@@ -25323,6 +25781,11 @@
                 },
                 "type": "object"
               },
+              "native_tool_names": {
+                "description": "Controller-owned injected servers may retain native model tool names.\nEvery call still routes to its exact namespaced MCP operation.",
+                "example": false,
+                "type": "boolean"
+              },
               "oauth_provider_id": {
                 "description": "Provider id used to resolve a user-scoped bearer token.",
                 "type": [
@@ -25336,6 +25799,7 @@
               },
               "tool_discovery": {
                 "description": "Whether to discover tool definitions live from this server.",
+                "example": true,
                 "type": "boolean"
               },
               "tool_labels": {
@@ -25363,6 +25827,7 @@
               },
               "url": {
                 "description": "URL of the remote MCP server endpoint. Required for HTTP transport;\nempty/ignored for stdio.",
+                "example": "https://mcp.example.com/mcp",
                 "type": "string"
               },
               "use": {
@@ -25925,7 +26390,7 @@
             },
             "credential": {
               "$ref": "#/$defs/SessionSandboxCredential",
-              "description": "Provider credential source. User and Agent bindings are resolved to an\nexact virtual user when the Session starts; organization bindings also\npin the exact connection."
+              "description": "Provider credential source. User and Agent bindings are resolved to an\nexact actor when the Session starts; organization bindings also\npin the exact connection."
             },
             "kind": {
               "$ref": "#/$defs/SandboxTargetKind",
@@ -26002,6 +26467,15 @@
         "SessionSandboxCredential": {
           "description": "Non-secret, session-pinned credential binding.",
           "properties": {
+            "actor_id": {
+              "description": "Exact actor owner for user, Agent, and organization grants. Stored\ntemplates and leases written before the actor rename say `virtual_user_id`.",
+              "example": "00000000-0000-0000-0000-000000000001",
+              "format": "uuid",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "connection_id": {
               "description": "Exact connection for organization grants, which may have several\naccounts for one provider.",
               "example": "00000000-0000-0000-0000-000000000002",
@@ -26014,15 +26488,6 @@
             "source": {
               "$ref": "#/$defs/SessionSandboxCredentialSource",
               "description": "Identity scope from which the provider credential is resolved."
-            },
-            "virtual_user_id": {
-              "description": "Exact virtual-user owner for user, Agent, and organization grants.",
-              "example": "00000000-0000-0000-0000-000000000001",
-              "format": "uuid",
-              "type": [
-                "string",
-                "null"
-              ]
             }
           },
           "required": [
@@ -26320,6 +26785,13 @@
                 "null"
               ]
             },
+            "identity_id": {
+              "description": "The agent's own identity (service account).",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "initial_files": {
               "description": "Starter files copied into each new session for this agent.",
               "example": [
@@ -26436,12 +26908,6 @@
                 {
                   "type": "null"
                 }
-              ]
-            },
-            "service_virtual_user_id": {
-              "type": [
-                "string",
-                "null"
               ]
             },
             "short_description": {
@@ -26697,6 +27163,10 @@
             },
             "wake_agent_on_failure": {
               "description": "When the run fails or stops, hand the result to the agent's model,\nwhich then answers in the same turn. Off: the run only records it.",
+              "type": "boolean"
+            },
+            "wake_agent_on_output": {
+              "description": "When the run finishes cleanly and printed something on stdout, hand\nthat output to the agent's model, which then answers in the same turn.\nA script that prints nothing ends the turn without a model call, so a\ncheap check can watch every event and wake the agent only on a finding.",
               "type": "boolean"
             }
           },
@@ -28312,6 +28782,14 @@
         "SimulatedUser": {
           "description": "A model that plays the user for a multistep case.",
           "properties": {
+            "actor_id": {
+              "description": "Actor the simulator speaks as, so the agent sees that end\nuser's identity, connections and memory.",
+              "example": "identity_01933b5a000070008000000000000001",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "done_when": {
               "description": "When the user stops: the simulator ends the conversation once this\nholds. Defaults to \"the goal is met or clearly cannot be\".",
               "example": "The agent opened a refund ticket with the right order number.",
@@ -28348,14 +28826,6 @@
               "description": "Who the user is, what they know and how they write.",
               "example": "Small shop owner charged twice for the Pro plan. Writes short messages. Gives the order number ORD-48213 only when asked.",
               "type": "string"
-            },
-            "virtual_user_id": {
-              "description": "Virtual user the simulator speaks as, so the agent sees that end\nuser's identity, connections and memory.",
-              "example": "identity_01933b5a000070008000000000000001",
-              "type": [
-                "string",
-                "null"
-              ]
             }
           },
           "required": [
@@ -28805,10 +29275,12 @@
               },
               "deferred": {
                 "description": "Whether the server's tools are listed only when the model asks for\nthem through tool search (`false`, the default, lists them at turn\nstart).",
+                "example": true,
                 "type": "boolean"
               },
               "description": {
                 "description": "Searchable server context supplied by its attachment or catalog. It is\nmetadata, not an instruction or a credential.",
+                "example": "Issue tracker tools",
                 "type": [
                   "string",
                   "null"
@@ -28838,6 +29310,11 @@
                 },
                 "type": "object"
               },
+              "native_tool_names": {
+                "description": "Controller-owned injected servers may retain native model tool names.\nEvery call still routes to its exact namespaced MCP operation.",
+                "example": false,
+                "type": "boolean"
+              },
               "oauth_provider_id": {
                 "description": "Provider id used to resolve a user-scoped bearer token.",
                 "type": [
@@ -28851,6 +29328,7 @@
               },
               "tool_discovery": {
                 "description": "Whether to discover tool definitions live from this server.",
+                "example": true,
                 "type": "boolean"
               },
               "tool_labels": {
@@ -28878,6 +29356,7 @@
               },
               "url": {
                 "description": "URL of the remote MCP server endpoint. Required for HTTP transport;\nempty/ignored for stdio.",
+                "example": "https://mcp.example.com/mcp",
                 "type": "string"
               },
               "use": {
@@ -29605,7 +30084,7 @@
               ]
             },
             "service_connection_provider": {
-              "description": "Connection provider whose connection on an agent's service virtual user\nsupplies the service credential (`github`). An empty string clears it.",
+              "description": "Connection provider whose connection on an agent's service actor\nsupplies the service credential (`github`). An empty string clears it.",
               "example": "github",
               "type": [
                 "string",
@@ -31425,12 +31904,21 @@
     "read_only": false
   },
   {
-    "category": "virtual_users",
-    "cli": "virtual-users self-profile update",
+    "category": "actors",
+    "cli": "actors self-profile update",
     "description": "Update your own organization profile without changing lifecycle.",
     "input_schema": {
       "$defs": {
-        "UpdateVirtualUserRequest": {
+        "ActorStatus": {
+          "description": "Actor lifecycle status.",
+          "enum": [
+            "active",
+            "archived",
+            "deleted"
+          ],
+          "type": "string"
+        },
+        "UpdateActorRequest": {
           "description": "Update a runtime account profile or its management lifecycle.",
           "properties": {
             "avatar_url": {
@@ -31467,7 +31955,7 @@
             "status": {
               "oneOf": [
                 {
-                  "$ref": "#/$defs/VirtualUserStatus",
+                  "$ref": "#/$defs/ActorStatus",
                   "description": "Current lifecycle status."
                 },
                 {
@@ -31484,20 +31972,11 @@
             }
           },
           "type": "object"
-        },
-        "VirtualUserStatus": {
-          "description": "Virtual user lifecycle status.",
-          "enum": [
-            "active",
-            "archived",
-            "deleted"
-          ],
-          "type": "string"
         }
       },
       "allOf": [
         {
-          "$ref": "#/$defs/UpdateVirtualUserRequest"
+          "$ref": "#/$defs/UpdateActorRequest"
         },
         {
           "properties": {
@@ -31514,9 +31993,9 @@
       "description": "Update the signed-in organization profile without changing its lifecycle."
     },
     "method": "PATCH",
-    "name": "update_own_virtual_user_profile",
+    "name": "update_own_actor_profile",
     "output_shape": "object",
-    "path": "/v1/virtual-users/{id}/self-profile",
+    "path": "/v1/actors/{id}/self-profile",
     "positional_arg": null,
     "read_only": false
   },
@@ -31766,6 +32245,129 @@
     "output_shape": "object",
     "path": "/v1/platform/providers/{id}",
     "positional_arg": null,
+    "read_only": false
+  },
+  {
+    "category": "roles",
+    "cli": "roles update-set",
+    "description": "Replace a role set's name, description, steering default and roles. A role kept by name keeps its holders; a role left out is archived and its assignments stop counting.",
+    "input_schema": {
+      "$defs": {
+        "RoleDefinition": {
+          "description": "One role of a set.",
+          "properties": {
+            "can_assign": {
+              "description": "Roles of the same set that holders may assign and remove.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "can_steer": {
+              "description": "Whether holders may give the agent work (start turns).",
+              "type": "boolean"
+            },
+            "description": {
+              "description": "What the role is for, shown to people and to the agent.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "description": "Role name, unique in its set (any case).",
+              "example": "Maintainer",
+              "type": "string"
+            },
+            "rules": {
+              "description": "Rules that give the role without an assignment.",
+              "items": {
+                "$ref": "#/$defs/RoleRule"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "type": "object"
+        },
+        "RoleRule": {
+          "description": "A rule that gives a role to everyone with an active binding of this\nprovider and realm: `slack` + a workspace's team id, `everruns` + the org\nid for console members, `github` + an owner.",
+          "properties": {
+            "provider": {
+              "description": "Binding provider, e.g. `slack`.",
+              "example": "slack",
+              "type": "string"
+            },
+            "realm": {
+              "description": "Binding realm, e.g. a Slack team id.",
+              "example": "T024BE7LD",
+              "type": "string"
+            }
+          },
+          "required": [
+            "provider",
+            "realm"
+          ],
+          "type": "object"
+        },
+        "RoleSetInput": {
+          "description": "The fields of a role set a create or an update writes.",
+          "properties": {
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "everyone_steers": {
+              "description": "Whether people holding no role of the set may give the agent work.",
+              "type": "boolean"
+            },
+            "name": {
+              "description": "Set name, unique in the org (any case).",
+              "example": "Repository",
+              "type": "string"
+            },
+            "roles": {
+              "description": "The set's roles. On update, the full list: a role left out is\narchived and its assignments stop counting.",
+              "items": {
+                "$ref": "#/$defs/RoleDefinition"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "type": "object"
+        }
+      },
+      "allOf": [
+        {
+          "$ref": "#/$defs/RoleSetInput"
+        },
+        {
+          "properties": {
+            "id": {
+              "description": "Prefixed public identifier (`roleset_...`).",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "type": "object"
+        }
+      ],
+      "description": "Replace a role set's fields and roles."
+    },
+    "method": "PUT",
+    "name": "update_role_set",
+    "output_shape": "object",
+    "path": "/v1/platform/role-sets/{id}",
+    "positional_arg": "id",
     "read_only": false
   },
   {
@@ -32177,6 +32779,14 @@
                 "null"
               ]
             },
+            "identity_id": {
+              "description": "Optional resident identity used for unattended/background execution.",
+              "example": "identity_01933b5a00007000800000000000001",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "locale": {
               "description": "Session locale (BCP 47, e.g. `uk-UA`).",
               "example": "uk-UA",
@@ -32209,14 +32819,6 @@
             "title": {
               "description": "Human-readable title for the session.",
               "example": "Updated session title",
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "virtual_user_id": {
-              "description": "Optional resident virtual user used for unattended/background execution.",
-              "example": "identity_01933b5a00007000800000000000001",
               "type": [
                 "string",
                 "null"
@@ -32421,103 +33023,6 @@
     "read_only": false
   },
   {
-    "category": "virtual_users",
-    "cli": "virtual-users update",
-    "description": "Update a virtual user. Only provided fields are changed.",
-    "input_schema": {
-      "$defs": {
-        "UpdateVirtualUserRequest": {
-          "description": "Update a runtime account profile or its management lifecycle.",
-          "properties": {
-            "avatar_url": {
-              "description": "Profile image URL.",
-              "example": "https://example.com/avatar.png",
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "description": {
-              "description": "Human-readable description. Safe to render in user-facing messages.",
-              "example": "Support team member",
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "locale": {
-              "description": "Locale used for agent-facing defaults.",
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "name": {
-              "description": "Human-readable name. Safe to render in user-facing messages.",
-              "example": "Alex",
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "status": {
-              "oneOf": [
-                {
-                  "$ref": "#/$defs/VirtualUserStatus",
-                  "description": "Current lifecycle status."
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "timezone": {
-              "description": "IANA time zone used for agent-facing defaults.",
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          "type": "object"
-        },
-        "VirtualUserStatus": {
-          "description": "Virtual user lifecycle status.",
-          "enum": [
-            "active",
-            "archived",
-            "deleted"
-          ],
-          "type": "string"
-        }
-      },
-      "allOf": [
-        {
-          "$ref": "#/$defs/UpdateVirtualUserRequest"
-        },
-        {
-          "properties": {
-            "id": {
-              "description": "Prefixed public identifier. See [ID Schema](https://everruns.com/docs/advanced/id-schema/).",
-              "type": "string"
-            }
-          },
-          "required": [
-            "id"
-          ],
-          "type": "object"
-        }
-      ],
-      "description": "Update a virtual user. Only provided fields are changed."
-    },
-    "method": "PATCH",
-    "name": "update_virtual_user",
-    "output_shape": "object",
-    "path": "/v1/platform/virtual-users/{identity_id}",
-    "positional_arg": "id",
-    "read_only": false
-  },
-  {
     "category": "workspaces",
     "cli": "workspaces update",
     "description": "Update a Workspace's mutable fields.",
@@ -32714,10 +33219,12 @@
               },
               "deferred": {
                 "description": "Whether the server's tools are listed only when the model asks for\nthem through tool search (`false`, the default, lists them at turn\nstart).",
+                "example": true,
                 "type": "boolean"
               },
               "description": {
                 "description": "Searchable server context supplied by its attachment or catalog. It is\nmetadata, not an instruction or a credential.",
+                "example": "Issue tracker tools",
                 "type": [
                   "string",
                   "null"
@@ -32747,6 +33254,11 @@
                 },
                 "type": "object"
               },
+              "native_tool_names": {
+                "description": "Controller-owned injected servers may retain native model tool names.\nEvery call still routes to its exact namespaced MCP operation.",
+                "example": false,
+                "type": "boolean"
+              },
               "oauth_provider_id": {
                 "description": "Provider id used to resolve a user-scoped bearer token.",
                 "type": [
@@ -32760,6 +33272,7 @@
               },
               "tool_discovery": {
                 "description": "Whether to discover tool definitions live from this server.",
+                "example": true,
                 "type": "boolean"
               },
               "tool_labels": {
@@ -32787,6 +33300,7 @@
               },
               "url": {
                 "description": "URL of the remote MCP server endpoint. Required for HTTP transport;\nempty/ignored for stdio.",
+                "example": "https://mcp.example.com/mcp",
                 "type": "string"
               },
               "use": {
@@ -33021,6 +33535,13 @@
                 "null"
               ]
             },
+            "identity_id": {
+              "description": "The agent's own identity (service account).",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "initial_files": {
               "description": "Starter files copied into each new session for this agent.",
               "example": [
@@ -33129,12 +33650,6 @@
                 {
                   "type": "null"
                 }
-              ]
-            },
-            "service_virtual_user_id": {
-              "type": [
-                "string",
-                "null"
               ]
             },
             "short_description": {
@@ -33604,7 +34119,7 @@
             },
             "credential": {
               "$ref": "#/$defs/SessionSandboxCredential",
-              "description": "Provider credential source. User and Agent bindings are resolved to an\nexact virtual user when the Session starts; organization bindings also\npin the exact connection."
+              "description": "Provider credential source. User and Agent bindings are resolved to an\nexact actor when the Session starts; organization bindings also\npin the exact connection."
             },
             "kind": {
               "$ref": "#/$defs/SandboxTargetKind",
@@ -33681,6 +34196,15 @@
         "SessionSandboxCredential": {
           "description": "Non-secret, session-pinned credential binding.",
           "properties": {
+            "actor_id": {
+              "description": "Exact actor owner for user, Agent, and organization grants. Stored\ntemplates and leases written before the actor rename say `virtual_user_id`.",
+              "example": "00000000-0000-0000-0000-000000000001",
+              "format": "uuid",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "connection_id": {
               "description": "Exact connection for organization grants, which may have several\naccounts for one provider.",
               "example": "00000000-0000-0000-0000-000000000002",
@@ -33693,15 +34217,6 @@
             "source": {
               "$ref": "#/$defs/SessionSandboxCredentialSource",
               "description": "Identity scope from which the provider credential is resolved."
-            },
-            "virtual_user_id": {
-              "description": "Exact virtual-user owner for user, Agent, and organization grants.",
-              "example": "00000000-0000-0000-0000-000000000001",
-              "format": "uuid",
-              "type": [
-                "string",
-                "null"
-              ]
             }
           },
           "required": [

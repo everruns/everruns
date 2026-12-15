@@ -21,7 +21,7 @@ use super::{
     user_connections::{CreateApiKeyConnectionRequest, VerifyConnectionResponse},
 };
 
-pub type AppState = super::virtual_user_connections::AppState;
+pub type AppState = super::actor_connections::AppState;
 
 /// Connector capabilities whose connectors can hold organization accounts.
 const ORGANIZATION_ACCOUNT_CAPABILITIES: [&str; 3] = [

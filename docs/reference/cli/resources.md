@@ -27,8 +27,8 @@ everruns resources grants grant [OPTIONS] --consumer-scope <consumer_scope> --id
 | Flag | Description |
 |---|---|
 | `--constraints <CONSTRAINTS>` |  |
-| `--consumer-id <CONSUMER_ID>` | Consumer agent, session, or virtual-user ID; omit for organization scope. |
-| `--consumer-scope <CONSUMER_SCOPE>` | Required. Ownership or consumer scope. One of `session`, `agent`, `virtual_user`, `organization`. |
+| `--consumer-id <CONSUMER_ID>` | Consumer agent, session, or actor ID; omit for organization scope. |
+| `--consumer-scope <CONSUMER_SCOPE>` | Required. Ownership or consumer scope. One of `session`, `agent`, `actor`, `organization`. |
 | `--expires-at <EXPIRES_AT>` | Absolute grant expiry in UTC; omit for a grant that lasts until revoked. |
 | `--id <ID>` | Required. Credential binding or native connection resource identifier. |
 | `--usage <USAGE>` | Required. Invocation identity under which a credential may be used; identities never fall back to each ... One of `user`, `service`. |

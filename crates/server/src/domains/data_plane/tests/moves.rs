@@ -11,6 +11,7 @@ use crate::domains::data_plane::moves::{self, Moved};
 use crate::storage::{
     CreateEventRow, CreateSessionFileRow, UpsertSessionKeyValue, UpsertSessionSecret,
 };
+use everruns_contracts::typed_id::SessionId;
 
 /// A v1 session of `ORG` that talked: a question, an answer that called a
 /// tool, a second question; a value, a secret, a bound secret, two files.
@@ -124,6 +125,43 @@ fn commands(seen: &Stub, session: &str, command: &str) -> Vec<Value> {
         .filter(|(s, c, _)| s == session && c == command)
         .map(|(_, _, body)| body.clone())
         .collect()
+}
+
+#[tokio::test]
+async fn a_move_batches_values_and_session_bound_secrets() {
+    let (cp, seen, _) = control_plane().await;
+    seen.lock().capabilities = Some(dp::LinkCapabilities::data_plane());
+    let session = v1_session(&cp).await;
+    let Moved::Done(report) = moves::move_session(&cp, ORG, session.id, Duration::from_secs(5))
+        .await
+        .unwrap()
+    else {
+        panic!("moved");
+    };
+    assert_eq!((report.values, report.secrets), (1, 1));
+    let public = session.id.to_string();
+    assert!(commands(&seen, &public, "storage").is_empty());
+    let batches = commands(&seen, &public, "storage-batch");
+    assert_eq!(batches.len(), 1);
+    let ops = batches[0]["operations"].as_array().unwrap();
+    assert_eq!(ops.len(), 2);
+    assert!(
+        ops.iter()
+            .any(|op| op["key"] == "plan" && op["value"] == "step 2")
+    );
+    let secret = ops.iter().find(|op| op["kind"] == "set_secret").unwrap();
+    let org = cp.db.dp_org(ORG).await.unwrap().unwrap();
+    let plain = seal::open_session_secret(
+        &cp.data_key(&org).unwrap(),
+        &org.data_key_id,
+        &org_public(ORG),
+        &public,
+        "API_TOKEN",
+        secret["sealed"].as_str().unwrap(),
+    )
+    .unwrap();
+    assert_eq!(plain, "s3cret");
+    assert!(!report.left_behind.is_empty(), "bound secrets stay behind");
 }
 
 #[tokio::test]
@@ -304,8 +342,62 @@ async fn a_session_in_a_turn_is_not_moved_and_an_org_moves_the_rest() {
 
 #[tokio::test]
 async fn a_batch_enables_v1_orgs_moves_their_sessions_and_leaves_other_planes_alone() {
-    let (cp, _, _) = control_plane().await;
+    // First agent publication uses the process request context. Its persisted
+    // link credentials must use that same application KEK, while the two
+    // data planes still receive independent wrapping keys and tokens.
+    let db = Arc::new(StorageBackend::test_database());
+    let process_cp = ControlPlane::from_env(db.clone());
+    let cp = ControlPlane::new(
+        db,
+        process_cp.encryption.clone(),
+        Link {
+            token: None,
+            dp_key: Some(seal::random_key()),
+        },
+    );
+    let (url, _) = stub().await;
+    cp.db
+        .dp_upsert_data_plane("dp-1", &url, &url)
+        .await
+        .unwrap();
+    enable_org(&cp, ORG, "dp-1").await.unwrap();
+    use base64::Engine as _;
+    // Materialize the bootstrap authority before registering an independent plane.
+    credentials::configure(
+        &cp,
+        "dp-1",
+        credentials::CredentialInput {
+            dp_key: base64::engine::general_purpose::STANDARD.encode(cp.link.dp_key.unwrap()),
+            token: format!("first-{}", uuid::Uuid::new_v4()),
+        },
+    )
+    .await
+    .unwrap();
+    assert!(
+        credentials::link_for(&process_cp, "dp-1")
+            .await
+            .unwrap()
+            .dp_key
+            == cp.link.dp_key,
+        "the first publisher opens the registered plane's own wrapping key"
+    );
     let idle = v1_session(&cp).await;
+    let first_key = cp
+        .db
+        .engine_agent_key(
+            ORG,
+            idle.harness_id.unwrap().uuid(),
+            idle.agent_id.map(|id| id.uuid()),
+        )
+        .await
+        .unwrap();
+    assert!(
+        cp.db
+            .engine_agent_current(&first_key)
+            .await
+            .unwrap()
+            .is_none()
+    );
     // ORG is on dp-1 already; ORG + 1 is still v1; ORG + 2 is on dp-2.
     let v1_org = ORG + 1;
     let stub = cp.db.dp_data_plane("dp-1").await.unwrap().unwrap().url;
@@ -313,6 +405,16 @@ async fn a_batch_enables_v1_orgs_moves_their_sessions_and_leaves_other_planes_al
         .dp_upsert_data_plane("dp-2", &stub, &stub)
         .await
         .unwrap();
+    credentials::configure(
+        &cp,
+        "dp-2",
+        credentials::CredentialInput {
+            dp_key: base64::engine::general_purpose::STANDARD.encode(seal::random_key()),
+            token: format!("second-{}", uuid::Uuid::new_v4()),
+        },
+    )
+    .await
+    .unwrap();
     enable_org(&cp, ORG + 2, "dp-2").await.unwrap();
 
     let reports = moves::move_orgs(
@@ -644,65 +746,191 @@ async fn a_v2_forks_files_come_from_a_snapshot_or_file_by_file() {
     );
 }
 
-/// `everruns-dataplane to-v1`: an org placed on a data plane that never ran a
-/// session there goes back to v1, keeping its row; one with sessions stays;
-/// the default placement does not take it again; enabling it puts it back.
-#[tokio::test]
-async fn an_org_without_v2_sessions_goes_back_to_v1_and_can_return() {
-    use crate::storage::ReturnToV1;
-    let (cp, _, _) = control_plane().await;
-    let empty = ORG + 1;
-    enable_org(&cp, empty, "dp-1").await.unwrap();
-    let now = chrono::Utc::now();
-    let session = everruns_contracts::typed_id::SessionId::new().to_string();
-    cp.db
-        .dp_upsert_session_summary(crate::storage::DpSessionSummary {
-            session_id: &session,
-            org_id: ORG,
-            data_plane_id: "dp-1",
-            agent_id: "agent",
-            session_version: 0,
-            title: "",
-            status: "started",
-            turns: 0,
-            cost_micros: 0,
-            created_at: now,
-            last_activity_at: now,
-        })
+/// Set `session`'s v1 turn state: its status, and an actor runnable since
+/// `ago` (none with `None`), leased by a live worker with `leased`. Nothing
+/// touched the session for `ago` either.
+async fn v1_turn(
+    cp: &ControlPlane,
+    session: SessionId,
+    status: &str,
+    ago: Option<chrono::TimeDelta>,
+    leased: bool,
+) {
+    let pool = cp.db.pool();
+    let at = chrono::Utc::now() - ago.unwrap_or_default();
+    sqlx::query("ALTER TABLE sessions DISABLE TRIGGER update_sessions_updated_at")
+        .execute(pool)
         .await
         .unwrap();
-    let on_plane = cp.db.dp_plane_orgs("dp-1").await.unwrap();
+    sqlx::query("UPDATE sessions SET status = $2, updated_at = $3 WHERE id = $1")
+        .bind(session)
+        .bind(status)
+        .bind(at)
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query("ALTER TABLE sessions ENABLE TRIGGER update_sessions_updated_at")
+        .execute(pool)
+        .await
+        .unwrap();
+    if ago.is_some() {
+        sqlx::query(
+            "INSERT INTO session_actors
+                    (session_id, org_id, runnable_since, inbox_seq, lease_holder, lease_expires_at)
+             VALUES ($1, $2, $3, 1, $4, $5)",
+        )
+        .bind(session)
+        .bind(ORG)
+        .bind(at)
+        .bind(leased.then_some("worker-1"))
+        .bind(leased.then(|| chrono::Utc::now() + chrono::TimeDelta::minutes(5)))
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+}
+
+/// The event service and the logged-reasons memory a retirement run takes.
+fn retirement(
+    cp: &ControlPlane,
+) -> (
+    crate::services::EventService,
+    std::sync::Mutex<std::collections::HashMap<SessionId, String>>,
+) {
+    (
+        crate::services::EventService::new(
+            cp.db.clone(),
+            crate::live_updates::event_delivery::EventDelivery::in_memory(),
+        ),
+        Default::default(),
+    )
+}
+
+/// The v1 retirement job (`retire_v1`): what v1 still holds moves to v2 on
+/// its own. A turn no worker will finish is ended first, with the cancel a
+/// person would record; a turn a worker holds, one that may still start,
+/// and one waiting on tool results wait; archived sessions stay; an org on
+/// no data plane is placed on the default one; a second run finds nothing.
+#[tokio::test]
+async fn the_v1_retirement_job_moves_what_v1_still_holds() {
+    use crate::domains::data_plane::default_plane::DefaultDataPlane;
+    use crate::domains::data_plane::retire_v1;
+    let (cp, _, _) = control_plane().await;
+    let url = cp.db.dp_data_plane("dp-1").await.unwrap().unwrap().url;
+    let plane = DefaultDataPlane {
+        id: "dp-1".into(),
+        url,
+    };
+    let (events, seen) = retirement(&cp);
+    let idle = v1_session(&cp).await.id;
+    let stranded = v1_session(&cp).await.id;
+    v1_turn(
+        &cp,
+        stranded,
+        "active",
+        Some(chrono::TimeDelta::minutes(10)),
+        false,
+    )
+    .await;
+    let held = v1_session(&cp).await.id;
+    v1_turn(
+        &cp,
+        held,
+        "active",
+        Some(chrono::TimeDelta::minutes(10)),
+        true,
+    )
+    .await;
+    let fresh = v1_session(&cp).await.id;
+    v1_turn(&cp, fresh, "active", Some(chrono::TimeDelta::zero()), false).await;
+    let parked = v1_session(&cp).await.id;
+    v1_turn(&cp, parked, "waiting_for_tool_results", None, false).await;
+    let archived = v1_session(&cp).await.id;
+    sqlx::query("UPDATE sessions SET archived_at = now() WHERE id = $1")
+        .bind(archived)
+        .execute(cp.db.pool())
+        .await
+        .unwrap();
+    // An org on no data plane, sent back by the retired `to-v1`.
+    let returned = ORG + 1;
+    enable_org(&cp, returned, "dp-1").await.unwrap();
+    sqlx::query("UPDATE dp_orgs SET returned_at = now() WHERE org_id = $1")
+        .bind(returned)
+        .execute(cp.db.pool())
+        .await
+        .unwrap();
+    assert!(cp.db.dp_org(returned).await.unwrap().is_none());
+    let on_v1 = cp.db.dp_orgs_on_v1(1000).await.unwrap();
     assert!(
-        on_plane.contains(&ORG) && on_plane.contains(&empty),
-        "{on_plane:?}"
+        on_v1.contains(&ORG) && on_v1.contains(&returned),
+        "{on_v1:?}"
     );
 
+    let done = retire_v1::run(&cp, &plane, &events, Duration::from_secs(60), &seen)
+        .await
+        .unwrap();
     assert_eq!(
-        cp.db.dp_return_org_to_v1(ORG).await.unwrap(),
-        ReturnToV1::HasSessions(1)
+        (done.moved, done.ended, done.waiting),
+        (2, 1, 3),
+        "{done:?}"
     );
-    assert!(cp.db.dp_org(ORG).await.unwrap().is_some());
+    assert!(done.enabled >= 1 && done.failed == 0, "{done:?}");
+    let on_plane = |id| sessions::runs_on_data_plane(&cp, ORG, id);
+    assert!(on_plane(idle).await.unwrap());
+    assert!(on_plane(stranded).await.unwrap());
+    for id in [held, fresh, parked, archived] {
+        assert!(!on_plane(id).await.unwrap(), "{id} stays on v1");
+    }
     assert_eq!(
-        cp.db.dp_return_org_to_v1(empty).await.unwrap(),
-        ReturnToV1::Returned("dp-1".into())
+        cp.db.dp_org(returned).await.unwrap().unwrap().data_plane_id,
+        "dp-1"
     );
-    assert!(cp.db.dp_org(empty).await.unwrap().is_none());
-    assert!(!cp.db.dp_plane_orgs("dp-1").await.unwrap().contains(&empty));
-    assert_eq!(
-        cp.db.dp_return_org_to_v1(empty).await.unwrap(),
-        ReturnToV1::NotOnDataPlane
-    );
-    assert!(
-        !cp.db
-            .dp_orgs_to_place(1000, None)
+    // The stranded turn was ended as a person's cancel would end it.
+    let kinds: Vec<String> =
+        sqlx::query_scalar("SELECT event_type FROM events WHERE session_id = $1 ORDER BY sequence")
+            .bind(stranded)
+            .fetch_all(cp.db.pool())
             .await
-            .unwrap()
-            .contains(&empty),
-        "a returned org keeps its row, so the default plane does not take it again"
+            .unwrap();
+    assert!(
+        kinds.iter().any(|k| k == "turn.cancelled") && kinds.iter().any(|k| k == "session.idled"),
+        "{kinds:?}"
     );
 
-    let row = enable_org(&cp, empty, "dp-1").await.unwrap();
-    assert_eq!(row.data_plane_id, "dp-1");
-    assert!(!row.enabled, "delivered again from scratch");
-    assert!(cp.db.dp_plane_orgs("dp-1").await.unwrap().contains(&empty));
+    // The worker's turn ends; the next run moves it, and nothing else.
+    sqlx::query("DELETE FROM session_actors WHERE session_id = $1")
+        .bind(held)
+        .execute(cp.db.pool())
+        .await
+        .unwrap();
+    cp.db.set_session_status(ORG, held, "idle").await.unwrap();
+    let again = retire_v1::run(&cp, &plane, &events, Duration::from_secs(60), &seen)
+        .await
+        .unwrap();
+    assert_eq!(
+        (again.moved, again.ended, again.enabled),
+        (1, 0, 0),
+        "{again:?}"
+    );
+    assert!(on_plane(held).await.unwrap());
+}
+
+/// A run stops taking work at its budget and leaves the rest for the next.
+#[tokio::test]
+async fn a_v1_retirement_run_stops_at_its_budget() {
+    use crate::domains::data_plane::default_plane::DefaultDataPlane;
+    use crate::domains::data_plane::retire_v1;
+    let (cp, _, _) = control_plane().await;
+    let url = cp.db.dp_data_plane("dp-1").await.unwrap().unwrap().url;
+    let plane = DefaultDataPlane {
+        id: "dp-1".into(),
+        url,
+    };
+    let (events, seen) = retirement(&cp);
+    let idle = v1_session(&cp).await.id;
+    let done = retire_v1::run(&cp, &plane, &events, Duration::ZERO, &seen)
+        .await
+        .unwrap();
+    assert!(done.out_of_time && done.moved == 0, "{done:?}");
+    assert!(!sessions::runs_on_data_plane(&cp, ORG, idle).await.unwrap());
 }

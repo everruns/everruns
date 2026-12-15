@@ -24,8 +24,8 @@ tags:
 > below records the original problem state that motivated the extraction.
 
 The MCP client already works on the control plane: org-managed and scoped
-`mcpServers` are discovered and executed by `everruns-worker` /
-`everruns-server`. Originally the **in-process runtime could not reach any of
+`mcpServers` are discovered and executed by the server (then `everruns-worker` /
+`everruns-server`). Originally the **in-process runtime could not reach any of
 it**: the dependency direction is `core ← runtime ← worker ← server`, the live
 MCP client (`call_mcp_tool`, `fetch_mcp_tools`, auth resolution) lived in
 `worker`/`server`, and the runtime hardcoded `mcp_tool_definitions: vec![]`. The
@@ -213,6 +213,27 @@ and lives alongside the trait, explicit user config still cannot mint
 connection tokens; only capability-contributed servers and the host-injected
 auth provider can.
 
+#### Outbound workload authorization (experimental)
+
+The optional [WAG provider](../../crates/core/src/mcp/oauth/protocol/wag.rs)
+implements the [MCP workload federation profile](https://github.com/modelcontextprotocol/ext-auth/blob/main/specification/experimental/workload-identity-federation.mdx)
+for trusted embedded hosts. Enable `mcp-wag` and dedicate a client to the
+verified agent's service connection. The host supplies a live policy, scoped
+egress without redirects, a registered issuer and an approved target. Portable
+declarations cannot request signing. The [control plane](../execution/injected-capabilities.md) can enable it for operator-approved sessions.
+
+Discovery and invocation each recheck the binding, verify both sets of metadata
+against the approved destination, and exchange a fresh assertion. The protected
+resource must equal the HTTP endpoint. The provider refuses other credentials,
+user identities and changes to approved scopes. The host must never substitute
+personal credentials after a denial. Revocation blocks subsequent operations.
+An access token already issued remains subject to the external server's expiry
+and revocation policy.
+
+The [offline integration tests](../../crates/core/src/mcp/oauth/protocol/wag/tests.rs)
+verify signatures against the published public key and exercise the MCP client
+through simulated egress, including denial after revocation.
+
 ### D4, Runtime wiring (discovery + execution)
 
 Two integration points in `crates/core/src/host`:
@@ -314,7 +335,7 @@ OAuth protocol, callback, and credential-resolver changes select the worker gRPC
 identity contracts in PR CI. Refresh fixtures use the current bound grant envelope;
 legacy records separately prove reconnection is required before any network request.
 The selection lives in [focused CI](../../.github/scripts/ci/focused.py), with the
-boundary exercised by [gRPC tests](../../crates/server/tests/domain/mcp_acts_as_grpc_test.rs).
+boundary exercised by gRPC tests.
 
 - **`everruns-core` (`mcp` feature) unit/integration**: against a `wiremock` HTTP MCP server,
   `tools/list`, `tools/call`, SSE vs plain JSON, image extraction, error

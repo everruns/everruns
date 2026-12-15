@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use everruns_contracts::dataplane::{Connection, RefreshOwner};
@@ -60,6 +60,10 @@ impl Directory {
 impl OrgMaterial for Directory {
     fn tenant(&self, session: SessionId) -> Option<String> {
         self.sessions.lock().get(&session).cloned()
+    }
+
+    fn session_labels(&self, _session: SessionId) -> BTreeMap<String, String> {
+        BTreeMap::from([("team".into(), "blue".into())])
     }
 
     fn data_plane_key(&self) -> Option<Key> {
@@ -265,6 +269,7 @@ async fn a_person_acting_server_asks_for_the_open_turns_token_each_time() {
     assert_eq!(
         bindings.per_turn.get("My Notes"),
         Some(&PerTurnGrant {
+            input: None,
             provider: "mcp_oauth_notes".into(),
             acts_as: everruns_core::McpServerActsAs::User,
         })
@@ -298,7 +303,7 @@ async fn a_person_acting_server_asks_for_the_open_turns_token_each_time() {
         required.subject,
         Some(everruns_contracts::ConnectionRequiredSubject::User)
     );
-    assert_eq!(required.setup_url.as_deref(), Some("/settings/connections"));
+    assert_eq!(required.setup_url, None);
     // A server with no login of anyone's asks nobody.
     assert!(auth.sign_in_required(&request("plain", session)).is_none());
 }
@@ -464,6 +469,7 @@ async fn an_injected_capabilitys_server_gets_a_session_token_naming_the_session_
     let claims = verifier.verify(token, AUDIENCE, CAP).unwrap();
     assert_eq!(claims.sub, session.uuid().to_string());
     assert_eq!(claims.grp.as_deref(), Some(ORG));
+    assert_eq!(claims.labels.get("team").map(String::as_str), Some("blue"));
     assert_eq!(claims.act, None, "no person opened the turn");
     // The person who opened the turn, as the session's record has it.
     directory.senders.lock().insert(session, "usr_1".into());

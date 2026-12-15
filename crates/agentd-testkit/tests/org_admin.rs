@@ -158,6 +158,19 @@ async fn the_link_and_the_gateway_take_only_tokens_they_trust() {
     let session = created["id"].as_str().unwrap().to_owned();
     let (status, _) = as_caller(
         &fleet,
+        Some(&mine),
+        Method::PUT,
+        &format!("/v1/sessions/{session}/storage/values/tool_approval%2Fmode"),
+        json!({ "value": "auto" }),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::NOT_FOUND,
+        "hosted storage needs CP policy"
+    );
+    let (status, _) = as_caller(
+        &fleet,
         Some(&theirs),
         Method::GET,
         &format!("/v1/sessions/{session}"),
@@ -331,6 +344,15 @@ async fn an_export_lands_in_the_store_and_a_replay_is_stored_once() {
         names.contains(&format!("sessions/{session}.json")),
         "{names:?}"
     );
+    let exported: Vec<Value> =
+        serde_json::from_slice(&tar_entry(&tar, &format!("sessions/{session}.json"))).unwrap();
+    assert!(exported.len() > 1, "export omitted the session's history");
+    assert!(
+        exported
+            .iter()
+            .all(|event| event["sequence"].as_i64().is_some()),
+        "export contains an unsequenced event"
+    );
 
     // Replay the whole archived feed: the control plane stores nothing twice.
     fleet
@@ -379,4 +401,108 @@ fn tar_names(tar: &[u8]) -> Vec<String> {
         .unwrap()
         .map(|e| e.unwrap().path().unwrap().display().to_string())
         .collect()
+}
+
+fn tar_entry(tar: &[u8], name: &str) -> Vec<u8> {
+    use std::io::Read;
+
+    let mut archive = tar::Archive::new(tar);
+    let mut entry = archive
+        .entries()
+        .unwrap()
+        .map(Result::unwrap)
+        .find(|entry| entry.path().unwrap().as_ref() == std::path::Path::new(name))
+        .expect("exported session entry");
+    let mut bytes = Vec::new();
+    entry.read_to_end(&mut bytes).unwrap();
+    bytes
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn canonical_inputs_are_exact_link_only_rows_while_public_history_stays_projected() {
+    let (fleet, cp) = linked(true).await;
+    let mine = cp.org_token(ORG, "sessions:write").unwrap();
+    let (status, created) = as_caller(
+        &fleet,
+        Some(&mine),
+        Method::POST,
+        "/v1/sessions",
+        json!({"org":ORG,"agent_ref":"helper"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let session = created["id"].as_str().unwrap();
+    let input = everruns_contracts::typed_id::MessageId::new();
+    let metadata = json!({"everruns_trusted_provenance":"private-cp-canary","_channel_id":"private-channel-canary","custom":{"public":"visible"}});
+    let actor = json!({"actor_id":"U_PRIVATE","source":"slack"});
+    let (status, admitted) = as_caller(
+        &fleet,
+        Some(LINK),
+        Method::POST,
+        &format!("/dp/v1/orgs/{ORG}/sessions/{session}/messages"),
+        json!({"id":input,"text":"go","metadata":metadata,"external_actor":actor}),
+    )
+    .await;
+    assert!(status.is_success(), "{admitted}");
+    wait_turns(&fleet, &mine, session, 1).await;
+    let path = format!(
+        "/dp/v1/orgs/{ORG}/sessions/{session}/canonical-inputs?paged=1&types=turn.completed"
+    );
+    for token in [None, Some("wrong"), Some(mine.as_str())] {
+        let (status, _) = as_caller(&fleet, token, Method::GET, &path, Value::Null).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+    let (status, _) = as_caller(
+        &fleet,
+        Some(LINK),
+        Method::GET,
+        &path.replace(&format!("/orgs/{ORG}/"), "/orgs/org-b/"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, rows) = as_caller(&fleet, Some(LINK), Method::GET, &path, Value::Null).await;
+    assert_eq!(status, StatusCode::OK, "{rows}");
+    let rows = rows["events"].as_array().unwrap();
+    assert_eq!(
+        rows.len(),
+        1,
+        "canonical read cannot include other event types"
+    );
+    assert_eq!(rows[0]["event_type"], "input.message");
+    assert_eq!(rows[0]["data"]["message"]["id"], input.to_string());
+    assert_eq!(rows[0]["data"]["message"]["metadata"], metadata);
+    assert_eq!(rows[0]["data"]["message"]["external_actor"], actor);
+    assert!(rows[0]["sequence"].as_i64().unwrap() > 0);
+    for (token, path) in [
+        (
+            LINK,
+            format!("/dp/v1/orgs/{ORG}/sessions/{session}/events?paged=1"),
+        ),
+        (LINK, format!("/dp/v1/orgs/{ORG}/sessions/{session}/log")),
+        (mine.as_str(), format!("/v1/sessions/{session}/events")),
+        (mine.as_str(), format!("/v1/sessions/{session}/messages")),
+    ] {
+        let (status, public) =
+            as_caller(&fleet, Some(token), Method::GET, &path, Value::Null).await;
+        assert_eq!(status, StatusCode::OK, "{public}");
+        let public = public.to_string();
+        assert!(
+            !public.contains("private-cp-canary") && !public.contains("private-channel-canary"),
+            "{public}"
+        );
+        assert!(
+            public.contains("visible"),
+            "reviewed public metadata survives: {public}"
+        );
+    }
+    let (status, _) = as_caller(
+        &fleet,
+        Some(&mine),
+        Method::GET,
+        &format!("/v1/sessions/{session}/canonical-inputs"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
 }

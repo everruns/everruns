@@ -5,9 +5,10 @@ date: 2026-12-04
 kind: fix
 significance: notable
 products: [platform]
+release: "0.54.0"
 surfaces: [operations, api]
 links:
-  docs: [/sre/agentd/]
+  docs: [/agentd/operations/]
 ---
 
 agentd now refuses to open a shard log whose active tail lost a committed
@@ -18,4 +19,4 @@ timestamps continue to advance shard time.
 
 If a node reports committed-log corruption, recover it from a healthy replica
 or restore point rather than removing its log files. See
-[Data plane (agentd)](/sre/agentd/) for durability and recovery guidance.
+[Data plane (agentd)](/agentd/operations/) for durability and recovery guidance.

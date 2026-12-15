@@ -114,6 +114,7 @@ async fn shard() -> Shard {
         keep_log: 256,
         executors: Default::default(),
         control_plane: None,
+        services: Default::default(),
     };
     let node = Node::start(
         cfg,
@@ -244,7 +245,7 @@ async fn a_sessions_databases_live_in_its_shard_and_the_api_reads_them_there() {
         .node
         .shared
         .store
-        .get_blob(&notes.sha256)
+        .get_blob(None, &notes.sha256)
         .await
         .unwrap();
     assert_eq!(bytes.len() as u64, notes.size);

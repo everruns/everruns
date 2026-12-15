@@ -1,26 +1,32 @@
 %%{init: {'look': 'handDrawn'}}%%
 graph LR
-    subgraph Your["Your Application"]
-        App[Your App]
+    Clients[Callers<br/>App · SDK · CLI · UI]
+    Proxy[Reverse Proxy<br/>one URL · TLS]
+
+    subgraph CP["Control Plane (off the turn path)"]
+        API[API Server<br/>REST · MCP · auth · orgs · agents]
+        PG[(PostgreSQL 17<br/>config · budgets · summaries)]
+        Worker[Background Worker<br/>triggers · schedules · cleanup]
     end
 
-    subgraph CP["Control Plane"]
-        API[API server + PostgreSQL]
+    subgraph DP["Data Plane — agentd (hot turn path)"]
+        Edge[Edge<br/>routes sessions]
+        Shards[Raft Shards<br/>Leader + Followers<br/>log · files · SQLite]
+        Executors[Stateless Executors<br/>epoch-fenced turns]
+        Store[(Object Store — S3<br/>10 s shipping · ship-first · 7 d PITR)]
     end
 
-    subgraph DP["Data Plane (agentd)"]
-        Edge[Edge]
-        Shards[Shards]
-        Executors[Executors]
-    end
+    Providers[LLM Providers<br/>OpenAI · Anthropic · ...]
+    Tools[Tools, MCP & Sandboxes]
 
-    subgraph LLM["LLM Providers"]
-        Providers[OpenAI / Anthropic / ...]
-    end
-
-    App -->|Manage| API
-    App -->|Sessions / SSE| Edge
+    Clients --> Proxy
+    Proxy -->|Manage /api/*| API
+    API --- PG
+    API <-->|gRPC| Worker
+    Proxy -->|Sessions & SSE| Edge
     Edge --> Shards
-    Executors <--> Shards
+    Shards <-->|claim / commit| Executors
+    Shards -.->|10 s segments + ship-first| Store
     Executors --> Providers
+    Executors --> Tools
     API -.->|config push / usage feed| Shards

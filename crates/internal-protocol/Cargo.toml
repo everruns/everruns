@@ -1,5 +1,7 @@
 # Internal Protocol (gRPC)
-# Decision: gRPC for worker <-> control plane communication
+# Decision: gRPC for custom worker <-> control plane communication; the
+# trusted v1 worker service is retired, and its message types remain shared
+# wire shapes (agentd's control plane commands) until the protocol is slimmed.
 # Decision: Uses tonic for gRPC
 # Decision: Proto definitions mirror Rust types in core crate
 #
@@ -8,7 +10,7 @@
 #   1. Edit the proto file
 #   2. Run: cargo build -p everruns-internal-protocol
 #   3. Rust types are regenerated automatically in target/debug/build/everruns-internal-protocol-*/out/
-#   4. Update grpc_service.rs (server) and grpc_adapters.rs (worker) to use new types
+#   4. Update the server's users (worker_link, custom_workers) to use new types
 
 [package]
 name = "everruns-internal-protocol"

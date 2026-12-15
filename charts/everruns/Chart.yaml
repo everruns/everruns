@@ -1,6 +1,6 @@
 apiVersion: v2
 name: everruns
-description: Self-hosted Everruns Platform (API server, data plane v2, background workers, UI) on Kubernetes.
+description: Self-hosted Everruns Platform (API server, data plane v2, UI) on Kubernetes.
 type: application
 # The release publishes the chart with --version and --app-version set to the
 # release, so the published chart runs that release's images. From a checkout

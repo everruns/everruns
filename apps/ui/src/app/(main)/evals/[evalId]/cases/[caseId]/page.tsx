@@ -318,7 +318,7 @@ function ConversationEditor({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value={ANONYMOUS}>{ui("No virtual user")}</SelectItem>
+                  <SelectItem value={ANONYMOUS}>{ui("No actor")}</SelectItem>
                   {(virtualUsers ?? []).map((user) => (
                     <SelectItem key={user.id} value={user.id}>
                       {user.name}

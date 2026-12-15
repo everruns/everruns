@@ -15,7 +15,9 @@
 //!   the shard's own routes (proposals, Raft) are never reachable from
 //!   outside, whatever address the API listens on.
 //! - The install is its own shards' control plane (`install_stream.rs`):
-//!   the node is linked to it over loopback with a token made at start, so
+//!   the node is linked to it over loopback with a private token kept in
+//!   `<data>/fleet.token` (mode 0600), so local operators can recover a lost
+//!   controller without exposing recovery authority on the public API, and
 //!   spend is metered per group and the feed becomes the stream with no
 //!   second mechanism.
 //! - The data plane key, which wraps every group's data key, comes from
@@ -32,6 +34,7 @@
 //!   detected provider key is pushed as an install secret bound to its
 //!   provider, read by the executor at the turn.
 
+use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -46,6 +49,9 @@ use crate::install_auth::Auth;
 use crate::node::{ExecutorMode, NodeConfig};
 use crate::node_control::{ControlPlane, DpKey};
 
+#[path = "serve_runtime.rs"]
+mod lifetime;
+
 pub struct ServeConfig {
     pub data: PathBuf,
     pub listen: SocketAddr,
@@ -59,6 +65,11 @@ pub struct ServeConfig {
     /// Turns run at once.
     pub slots: usize,
     pub memory_budget_mb: u64,
+    /// Operator-named MCP service roots.
+    pub services: BTreeMap<String, String>,
+    /// Operator-declared turn MCP discovery.
+    pub turn_mcp: Option<crate::turn_mcp::McpServiceHook>,
+    pub credential_mcp: Option<crate::turn_mcp::McpServiceHook>,
     /// TLS for the public port (`install_tls.rs`).
     pub tls: Option<crate::install_tls::TlsFiles>,
 }
@@ -78,6 +89,7 @@ pub struct Served {
     pub install: Arc<Install>,
     executor: Arc<crate::executor::Executor>,
     tasks: Vec<tokio::task::JoinHandle<anyhow::Result<()>>>,
+    runtime: Option<lifetime::Owner>,
 }
 
 impl Served {
@@ -99,10 +111,19 @@ impl Served {
         for task in &mut self.tasks {
             let _ = task.await;
         }
+        // Retain ownership across this await: cancellation still runs Drop,
+        // which joins the same closer before the data directory can reopen.
+        if let Some(runtime) = &self.runtime {
+            runtime.shutdown().await;
+        }
+        self.runtime.take();
     }
 
     pub fn stop(&self) {
         self.executor.drain();
+        if let Some(runtime) = &self.runtime {
+            runtime.stop();
+        }
         for task in &self.tasks {
             task.abort();
         }
@@ -198,6 +219,13 @@ async fn public_metrics(
 
 /// Start an install; it runs until [`Served`] is dropped or stopped.
 pub async fn start(cfg: ServeConfig, host: Arc<dyn Host>) -> anyhow::Result<Served> {
+    let (runtime, handle) = lifetime::Owner::start(&cfg.data).await?;
+    let mut served = handle.spawn(start_on_runtime(cfg, host)).await??;
+    served.runtime = Some(runtime);
+    Ok(served)
+}
+
+async fn start_on_runtime(cfg: ServeConfig, host: Arc<dyn Host>) -> anyhow::Result<Served> {
     if cfg.dev {
         anyhow::ensure!(
             cfg.listen.ip().is_loopback(),
@@ -242,8 +270,7 @@ pub async fn start(cfg: ServeConfig, host: Arc<dyn Host>) -> anyhow::Result<Serv
         path: topology_path,
     };
 
-    use base64::Engine as _;
-    let link_token = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(seal::random_key());
+    let link_token = crate::controller::serve_fleet_token(&cfg.data)?;
     let auth = cfg.auth.clone();
     let install = Install::new(
         INSTALL,
@@ -252,6 +279,12 @@ pub async fn start(cfg: ServeConfig, host: Arc<dyn Host>) -> anyhow::Result<Serv
         Some(store.clone()),
         auth.clone(),
     );
+    let gateway = crate::gateway::Gateway::new(source.clone());
+    gateway.set_capability_registry(host.capability_registry());
+    gateway.set_capability_catalog(host.capability_catalog());
+    gateway.set_link_token(Some(link_token.clone()));
+    gateway.set_dp_key(Some(dp_key));
+    gateway.set_install(install.clone());
     let node_cfg = NodeConfig {
         shard: 0,
         node_id: 1,
@@ -278,9 +311,10 @@ pub async fn start(cfg: ServeConfig, host: Arc<dyn Host>) -> anyhow::Result<Serv
             jwks_url: None,
             dp_key: Some(DpKey(dp_key)),
         }),
+        services: cfg.services.clone(),
     };
     let node_host = host.clone();
-    let executor = crate::executor::Executor::start(
+    let executor = crate::executor::Executor::start_with_gateway(
         crate::executor::ExecutorConfig {
             id: crate::remote::EXECUTOR_IDS,
             topology: source.clone(),
@@ -288,25 +322,29 @@ pub async fn start(cfg: ServeConfig, host: Arc<dyn Host>) -> anyhow::Result<Serv
             slots: cfg.slots,
             mirror_sessions: 1024,
             pull_wait: Duration::from_secs(1),
-            dream_sweep: Duration::from_secs(60),
             memory_limit: 0,
             control_plane: None,
+            services: cfg.services.clone(),
+            turn_mcp: cfg.turn_mcp.clone(),
+            credential_mcp: cfg.credential_mcp.clone(),
             link_token: Some(link_token.clone()),
+            quarantine: false,
         },
         host,
+        gateway.clone(),
     )?;
     executor.set_dp_key(dp_key);
     executor.spawn();
     let mut tasks = Vec::new();
-    let node_source = source.clone();
+    let node_gateway = gateway.clone();
     let token: crate::node_control::LinkToken = Some(Arc::from(link_token.as_str()));
     tasks.push(tokio::spawn(async move {
-        crate::cli::serve_node_with(
+        crate::cli::serve_node_with_gateway(
             node_cfg,
             node_host,
-            node_source,
             internal,
             false,
+            node_gateway,
             move |gateway| {
                 crate::install_stream::control_plane(gateway).layer(
                     axum::middleware::from_fn_with_state(
@@ -319,10 +357,6 @@ pub async fn start(cfg: ServeConfig, host: Arc<dyn Host>) -> anyhow::Result<Serv
         .await
     }));
 
-    let gateway = crate::gateway::Gateway::new(source);
-    gateway.set_link_token(Some(link_token));
-    gateway.set_dp_key(Some(dp_key));
-    gateway.set_install(install.clone());
     // Do not expose the public listener until Raft can serve the install's
     // group. If the node stops during startup, surface its error instead of
     // leaving an apparently healthy but unusable API behind.
@@ -347,7 +381,9 @@ pub async fn start(cfg: ServeConfig, host: Arc<dyn Host>) -> anyhow::Result<Serv
         .layer(axum::middleware::from_fn_with_state(
             auth,
             crate::install_auth::check,
-        ));
+        ))
+        // The file service checks its own per-sandbox tokens, not API keys.
+        .merge(crate::fsd::Fsd::new(gateway.clone(), store.clone()).router());
     tracing::info!(%addr, dev = cfg.dev, "agentd serving");
     let tls = cfg.tls.clone();
     tasks.push(tokio::spawn(async move {
@@ -365,6 +401,7 @@ pub async fn start(cfg: ServeConfig, host: Arc<dyn Host>) -> anyhow::Result<Serv
         install,
         executor,
         tasks,
+        runtime: None,
     })
 }
 

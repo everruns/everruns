@@ -12,7 +12,7 @@ and Server support this option; agentd runs it on executors.
 | | |
 |---|---|
 | Capability | `python_code_mode` |
-| Cargo feature | `monty` on `everruns`, `everruns-server`, `everruns-worker`, or `everruns-agentd` |
+| Cargo feature | `monty` on `everruns`, `everruns-server`, or `everruns-agentd` |
 | Category / risk | Execution / High |
 | Runtime | Monty **1.5.0**, disposable subprocesses |
 | Default launcher | `/usr/local/bin/everruns-monty-worker` |
@@ -125,7 +125,7 @@ export EVERRUNS_MONTY_BIN="$MONTY_INSTALL_ROOT/bin/everruns-monty-worker"
 ```
 
 Use the Everruns integration version matching your application. Install on the
-machines that execute turns: Framework hosts, workers, and agentd executors
+machines that execute turns: Framework hosts and agentd executors
 (including the executor in standalone `agentd serve`). A control-plane-only
 server or Raft-only shard does not execute Python. This opt-in feature and its
 runtime are not added to the standard release images automatically; build the
@@ -144,16 +144,14 @@ omits Everruns' kernel boundary; use that only under an independently hardened
 execution host. Model arguments and agent capability config cannot choose the
 binary or weaken its limits.
 
-The bridge and worker are pinned together at 1.5.0 to support Everruns' Rust
-1.96 toolchain. Monty 1.6/1.7 require Rust 1.98. Keep these dependencies and the
-installed worker aligned when upgrading; an arbitrary newer runtime is not a
-supported replacement.
+The bridge and worker are pinned together at 1.5.0 against the Monty subprocess
+protocol and types. Keep these dependencies and the installed worker aligned
+when upgrading; an arbitrary newer runtime is not a supported replacement.
 
 ## Persistence by platform
 
 | Platform | Private checkpoint and effect storage |
 |---|---|
-| Server workers | The host's durable tool-result store |
 | agentd | Session-owned Raft records; move and restore with the session, outside its public feed |
 | Framework without a platform store | A private persistent directory selected by `EVERRUNS_MONTY_STATE_DIR` |
 | Custom Framework host | Inject a `CodeExecutionStore`/`CodeExecutionJournal` backed by trusted durable storage |

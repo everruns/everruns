@@ -90,7 +90,7 @@ Repeat step 2 with each of the following direct URL shapes to confirm the
 fallback works for every top-level entity with a detail route. Each case
 should switch to the owning org and render the detail view — the fallback is
 installed once in the shared CRUD detail hook (`useDetail`) and in
-`useSession` / `useVirtualUser`, so all of the below should behave
+`useSession` / `useActor`, so all of the below should behave
 identically.
 
 - `/agents/<agent_id>`

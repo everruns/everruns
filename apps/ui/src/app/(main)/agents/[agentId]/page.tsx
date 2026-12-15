@@ -16,6 +16,7 @@ import { AgentSourcePanel } from "@/components/agents/agent-source";
 import { useAgentSource } from "@/hooks/use-agent-source";
 import { exportAgentPackage } from "@/lib/api/agents";
 import { AgentMembersTab, agentMembers } from "@/components/agents/agent-members-tab";
+import { AgentAccessTab } from "@/components/agents/agent-access-tab";
 
 // Agent page: one layout for reading and editing an agent.
 //
@@ -248,7 +249,7 @@ function AgentDetailContent({ params }: { params: Promise<{ agentId: string }> }
   } = useAgentStatsBreakdown(activeTab === "stats" ? agentId : undefined, statsPeriod);
   const { data: mcpAttachments } = useAgentMcpAttachments(agentId);
   const { data: credentials } = useAgentCredentials(agentId);
-  const { data: serviceAccount } = useVirtualUser(agent?.service_virtual_user_id || undefined);
+  const { data: serviceAccount } = useVirtualUser(agent?.identity_id || undefined);
   const { data: latestHealth } = useLatestHealthCheckRun(agentId);
   const {
     data: channels,
@@ -616,9 +617,7 @@ function AgentDetailContent({ params }: { params: Promise<{ agentId: string }> }
     {
       id: "service",
       label: ui("Service account"),
-      summary: agent.service_virtual_user_id
-        ? (serviceAccount?.name ?? ui("Assigned"))
-        : ui("On first use"),
+      summary: agent.identity_id ? (serviceAccount?.name ?? ui("Assigned")) : ui("On first use"),
     },
     {
       id: "files",
@@ -1078,6 +1077,7 @@ function AgentDetailContent({ params }: { params: Promise<{ agentId: string }> }
                     />
                   )}
                   {shownTab === "agents" && <AgentMembersTab agent={agent} canEdit={canEdit} />}
+                  {shownTab === "access" && <AgentAccessTab agent={agent} canEdit={canEdit} />}
                   {shownTab === "integrations" && (
                     <AgentIntegrationsPanel
                       agent={agent}

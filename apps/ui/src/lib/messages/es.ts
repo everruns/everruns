@@ -49,8 +49,48 @@ import { messages as catalog18 } from "./es/settings-01";
 import { messages as catalog19 } from "./es/settings-02";
 import { messages as catalog20 } from "./es/semantic";
 import { messages as externalWorker } from "./es/external-agent";
+import { messages as roles } from "./es/roles";
+import { messages as linking } from "./es/linking";
 export const messages: Readonly<Record<string, string>> = Object.assign(
   Object.create(null),
+  {
+    "Signing key created": "Clave de firma creada",
+    "Access approved": "Acceso aprobado",
+    "Access revoked": "Acceso revocado",
+    "Grant signed": "Autorización firmada",
+    "Tools discovered": "Herramientas detectadas",
+    "Discovery failed": "Error de detección",
+    "Tool called": "Herramienta invocada",
+    "Tool call failed": "Error al invocar la herramienta",
+    "Access denied": "Acceso denegado",
+    "No matching activity": "No hay actividad coincidente",
+    "Register the issuer and JWKS with the partner before approving an agent.":
+      "Registra el emisor y el JWKS con el proveedor antes de aprobar un agente.",
+    "A new key can be created every five minutes. Previous public keys remain available for ten minutes.":
+      "Puedes crear una clave cada cinco minutos. Las claves públicas anteriores siguen disponibles durante diez minutos.",
+    Confirm: "Confirmar",
+    "MCP workload identity": "Identidad de carga de trabajo MCP",
+    "Rotate signing key": "Rotar clave de firma",
+    "Create signing key": "Crear clave de firma",
+    Issuer: "Emisor",
+    Scopes: "Permisos",
+    "Approve agent access": "Aprobar acceso del agente",
+    "Anyone who can run this agent can use its approved tools. Review the revision before granting access.":
+      "Quien ejecute este agente podrá usar sus herramientas aprobadas. Revisa la versión antes de conceder acceso.",
+    "Resource URL": "URL del recurso",
+    "Authorization server": "Servidor de autorización",
+    "Token endpoint": "Endpoint de tokens",
+    "Target account (optional)": "Cuenta de destino (opcional)",
+    "Scopes (space-separated)": "Permisos separados por espacios",
+    "Tools (space-separated)": "Herramientas separadas por espacios",
+    "Scheduled sessions only": "Solo sesiones programadas",
+    "Trigger ID (optional)": "ID del activador (opcional)",
+    "Change failed. Check the revision, policy and key rotation interval.":
+      "Error al guardar. Comprueba la revisión, la política y el intervalo de rotación de claves.",
+    "Workload activity": "Actividad de la carga de trabajo",
+  },
+  linking,
+  roles,
   agentSetup,
   onboardingModels,
   modelDefaults,

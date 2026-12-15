@@ -3,7 +3,7 @@
 {{- /*
 Isolated sandboxes: one pod per agent sandbox in their own namespace.
 
-Decision: the server and workers get a Role in the sandbox namespace only,
+Decision: the server gets a Role in the sandbox namespace only,
 never cluster-wide: pods (and pods/proxy, for servers outside the cluster),
 volume claims, secrets and network policies there, nothing else. The sandbox
 pods themselves get no service account token.

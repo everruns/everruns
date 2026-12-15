@@ -29,6 +29,7 @@ use jsonwebtoken::jwk::{Jwk, JwkSet};
 use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 /// Allowed clock skew between the data plane and the server, in seconds.
@@ -148,6 +149,24 @@ impl SessionTokenSigner {
         actor: Option<SessionActor>,
         turn: Option<String>,
     ) -> Result<String> {
+        self.sign_for_turn_with_labels(request, group, actor, turn, BTreeMap::new())
+    }
+
+    /// Sign the session's recorded labels along with its turn context.
+    pub fn sign_for_turn_with_labels(
+        &self,
+        request: &SessionTokenRequest,
+        group: Option<String>,
+        actor: Option<SessionActor>,
+        turn: Option<String>,
+        labels: BTreeMap<String, String>,
+    ) -> Result<String> {
+        // A large session label map must not turn an MCP Authorization header
+        // into an unbounded request. Refuse it explicitly instead of dropping
+        // labels from the signed context.
+        if serde_json::to_vec(&labels)?.len() > 4 * 1024 {
+            bail!("session labels exceed the 4 KiB session token limit");
+        }
         let now = now_secs();
         let claims = SessionTokenClaims {
             iss: self.issuer.clone(),
@@ -155,6 +174,7 @@ impl SessionTokenSigner {
             sub: request.session_id.to_string(),
             cap: request.capability_id.clone(),
             grp: group,
+            labels,
             act: actor,
             turn,
             iat: now,
@@ -359,6 +379,25 @@ mod tests {
     }
 
     #[test]
+    fn signs_session_labels_and_rejects_oversized_context() {
+        let signer = SessionTokenSigner::generate("https://dp.example").unwrap();
+        let request = request();
+        let labels = BTreeMap::from([("team".into(), "blue".into())]);
+        let token = signer
+            .sign_for_turn_with_labels(&request, None, None, None, labels.clone())
+            .unwrap();
+        let claims = verifier_for(&signer).verify(&token, AUD, CAP).unwrap();
+        assert_eq!(claims.labels, labels);
+
+        let oversized = BTreeMap::from([("team".into(), "x".repeat(4096))]);
+        assert!(
+            signer
+                .sign_for_turn_with_labels(&request, None, None, None, oversized)
+                .is_err()
+        );
+    }
+
+    #[test]
     fn rejects_other_audience_capability_issuer_and_key() {
         let signer = SessionTokenSigner::generate("https://dp.example").unwrap();
         let token = signer.sign(&request(), None).unwrap();
@@ -402,6 +441,7 @@ mod tests {
             sub: "s".into(),
             cap: CAP.into(),
             grp: None,
+            labels: BTreeMap::new(),
             act: None,
             turn: None,
             iat: past,
