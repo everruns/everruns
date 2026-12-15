@@ -129,6 +129,9 @@ struct SendBody {
     id: Option<String>,
     #[serde(default)]
     metadata: Option<Value>,
+    /// Runtime controls for the turn (reasoning effort, model, speed).
+    #[serde(default)]
+    controls: Option<everruns_core::Controls>,
 }
 
 /// An input message's parts, inline images written to the session's
@@ -224,15 +227,30 @@ async fn send(
     let sender = claims
         .and_then(|axum::Extension(claims)| uuid::Uuid::parse_str(&claims.sub).ok())
         .map(|user| user.to_string());
+    let controls = body.controls;
     let admitted = match crate::gateway_input::text_only(&parts) {
         Some(text) => {
             gateway
-                .admit_from(session, text, Vec::new(), Some(id), sender)
+                .admit_with(
+                    session,
+                    text,
+                    Vec::new(),
+                    Some(id),
+                    sender,
+                    controls.clone(),
+                )
                 .await
         }
         None => {
             gateway
-                .admit_from(session, String::new(), parts.clone(), Some(id), sender)
+                .admit_with(
+                    session,
+                    String::new(),
+                    parts.clone(),
+                    Some(id),
+                    sender,
+                    controls.clone(),
+                )
                 .await
         }
     };
@@ -245,6 +263,7 @@ async fn send(
         "sequence": 0,
         "role": "user",
         "content": parts,
+        "controls": controls,
         "metadata": body.metadata,
         "created_at": chrono::Utc::now(),
         "status": "accepted",

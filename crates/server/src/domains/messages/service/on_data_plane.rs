@@ -101,6 +101,9 @@ pub(super) async fn create(
                 "parts": content,
                 "metadata": metadata,
                 "external_actor": req.external_actor,
+                // The turn reads reasoning effort, model and speed from
+                // its last user message's controls, as on v1.
+                "controls": req.controls,
                 // The person who sent it, so the turn's platform tools act
                 // as them; none for a platform message (the shard's
                 // `senders.rs`), as v1 records the invocation.
