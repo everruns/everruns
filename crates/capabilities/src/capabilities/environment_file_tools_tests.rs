@@ -4,7 +4,7 @@ use everruns_core::host::{InMemorySessionFileStore, InMemorySessionStorageStore}
 use everruns_core::session_files::SessionFileSystem;
 use everruns_core::tools::Tool;
 
-use super::super::environment_tools::EnvironmentWriteFileTool;
+use super::super::environment_tools::{EnvironmentWriteFileTool, shell_escape};
 use super::*;
 
 fn config() -> Value {
@@ -274,4 +274,15 @@ async fn list_directory_rejects_bad_paging_before_touching_the_sandbox() {
         matches!(&result, ToolExecutionResult::ToolError(m) if m.contains("inside /workspace")),
         "{result:?}"
     );
+}
+
+#[test]
+fn directory_alias_preserves_repo_paths_and_rejects_escapes() {
+    assert_eq!(workspace_path("/repos/").unwrap(), "/repos");
+    assert_eq!(workspace_path("/repos/app").unwrap(), "/repos/app");
+    assert_eq!(
+        workspace_path("/repos-old").unwrap(),
+        "/workspace/repos-old"
+    );
+    assert!(workspace_path("/repos/app/../..").is_err());
 }

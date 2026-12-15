@@ -198,6 +198,28 @@ impl ShardFiles {
         }
     }
 
+    /// Check the current sandbox without loading the workspace or opening
+    /// the provider secret. Replacing or deleting that secret revokes access.
+    // THREAT[TM-FS-027]: check the live binding even for unexpired grants.
+    pub(crate) async fn mount_active(
+        &self,
+        session: SessionId,
+        access: &crate::api_files::MountAccess,
+    ) -> Result<bool> {
+        use everruns_contracts::session_sandbox::SESSION_SANDBOX_SECRET_NAME;
+        self.inner
+            .read(session, |state| {
+                state.tenant == access.tenant
+                    && state
+                        .authority
+                        .secrets
+                        .get(SESSION_SANDBOX_SECRET_NAME)
+                        .and_then(|stored| crate::sandbox_mount::stored_binding(stored))
+                        == Some(access.binding)
+            })
+            .await
+    }
+
     pub(crate) async fn entry(&self, session: SessionId, path: &str) -> Result<Option<Entry>> {
         self.inner
             .read_files(session, |s| s.files.entries.get(path).cloned())

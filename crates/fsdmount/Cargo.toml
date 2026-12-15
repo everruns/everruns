@@ -16,6 +16,7 @@ workspace = true
 # binary into every sandbox that mounts, so it stays small: FUSE, a blocking
 # HTTP client and JSON.
 [dependencies]
+bytes.workspace = true
 fuser = { version = "0.19", default-features = false }
 libc.workspace = true
 reqwest.workspace = true
