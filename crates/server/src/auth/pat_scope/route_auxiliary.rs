@@ -40,11 +40,11 @@ pub const UNDOCUMENTED_ROUTES: &[(&str, &str, RouteAccess)] = &[
     ("GET", "/v1/platform/user/connections/providers", Read),
     ("GET", "/v1/platform/user/preferences", Read),
     ("GET", "/v1/platform/user/preferences/{key}", Read),
-    ("GET", "/v1/platform/virtual-users/config", Read),
-    ("GET", "/v1/virtual-users/me/mcp-connections", Read),
+    ("GET", "/v1/platform/actors/config", Read),
+    ("GET", "/v1/actors/me/mcp-connections", Read),
     (
         "GET",
-        "/v1/platform/virtual-users/{identity_id}/connections/github/repositories",
+        "/v1/platform/actors/{identity_id}/connections/github/repositories",
         Read,
     ),
     ("POST", "/v1/platform/sessions/{session_id}/fs/_/grep", Read),
@@ -86,7 +86,7 @@ pub const UNDOCUMENTED_ROUTES: &[(&str, &str, RouteAccess)] = &[
     ("GET", "/v1/github/apps/{app_row_id}/setup", Never),
     (
         "POST",
-        "/v1/platform/virtual-users/{identity_id}/connections/github/app",
+        "/v1/platform/actors/{identity_id}/connections/github/app",
         Never,
     ),
     ("GET", "/v1/platform/slack/install", Never),

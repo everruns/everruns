@@ -43,7 +43,7 @@ impl UserConnectionResolver for PinnedResolver {
             credential.source,
             SessionSandboxCredentialSource::SessionUser
         );
-        assert_eq!(credential.virtual_user_id, Some(Uuid::nil()));
+        assert_eq!(credential.actor_id, Some(Uuid::nil()));
         Ok(Some("test-pinned-token".into()))
     }
 
@@ -79,7 +79,7 @@ async fn fixture() -> (
     }))
     .unwrap();
     let mut spec = crate::domains::sandbox_templates::resolution::resolve_spec(&template).unwrap();
-    spec.target.credential.virtual_user_id = Some(Uuid::nil());
+    spec.target.credential.actor_id = Some(Uuid::nil());
     // The wire fixture replaces transport after validating the authored
     // template. A caller cannot configure a Daytona management endpoint.
     spec.target.options["api_base"] = json!(provider.uri());

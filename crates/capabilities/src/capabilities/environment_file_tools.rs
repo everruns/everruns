@@ -17,7 +17,7 @@ use everruns_core::truncation_info::{TruncationInfo, TruncationReason};
 use serde_json::{Map, Value, json};
 
 use super::environment_tools::{
-    EnvironmentReadFileTool, exec, exec_result, read_result, shell_escape,
+    EnvironmentReadFileTool, REPOS_ALIAS, exec_files, exec_result, is_repos_path, read_result,
 };
 use super::session_sandbox::parse_config;
 use crate::session_sandbox::{SessionSandboxReadFileResponse, session_sandbox_tool_hints};
@@ -72,21 +72,26 @@ pub(super) async fn read_session_vfs_fallback(
     ))
 }
 
-/// The model-facing `/workspace/...` spelling of a path argument. `exec`
-/// translates it to the provider's root.
-fn workspace_path(input: &str) -> Result<String, String> {
+/// Normalize a model path before resolving it against the running sandbox.
+pub(super) fn workspace_path(input: &str) -> Result<String, String> {
+    let root = if is_repos_path(input) {
+        REPOS_ALIAS
+    } else {
+        "/workspace"
+    };
     let relative = input
-        .strip_prefix("/workspace/")
-        .or_else(|| (input == "/workspace").then_some(""))
-        .unwrap_or_else(|| input.trim_start_matches('/'))
+        .strip_prefix(root)
+        .filter(|suffix| suffix.is_empty() || suffix.starts_with('/'))
+        .unwrap_or(input)
+        .trim_start_matches('/')
         .trim_end_matches('/');
     if relative.split('/').any(|part| part == "..") {
-        return Err("Path must stay inside /workspace".to_string());
+        return Err(format!("Path must stay inside {root}"));
     }
     Ok(if relative.is_empty() || relative == "." {
-        "/workspace".to_string()
+        root.to_string()
     } else {
-        format!("/workspace/{relative}")
+        format!("{root}/{relative}")
     })
 }
 
@@ -404,8 +409,7 @@ impl Tool for EnvironmentListDirectoryTool {
     }
 
     fn description(&self) -> &str {
-        "List the files and directories directly inside a /workspace directory in the active \
-         Environment, sorted by name, with size and type."
+        "List entries under /workspace or a mounted sandbox's /repos, sorted by name, with size and type."
     }
 
     fn parameters_schema(&self) -> Value {
@@ -415,7 +419,7 @@ impl Tool for EnvironmentListDirectoryTool {
                 "path": {
                     "type": "string",
                     "default": "/workspace",
-                    "description": "Directory to list (e.g. '/workspace/src'). Defaults to /workspace."
+                    "description": "Directory to list (e.g. '/workspace/src' or '/repos/app'). Defaults to /workspace."
                 },
                 "offset": {"type": "integer", "minimum": 0, "default": 0},
                 "limit": {
@@ -475,30 +479,27 @@ impl Tool for EnvironmentListDirectoryTool {
             Err(error) => return ToolExecutionResult::tool_error(error),
         };
 
-        let command = list_command(&shell_escape(&path), offset, offset.saturating_add(limit));
-        match exec(
+        match exec_files(
             &config,
             context,
-            command,
-            None,
-            Some(LIST_TIMEOUT_MS),
-            // The command pages its own output; the lines are parsed, so a byte
-            // cut would drop or split entries.
-            "full".to_string(),
-            false,
+            Some(&path),
+            |dir| list_command(dir, offset, offset.saturating_add(limit)),
+            LIST_TIMEOUT_MS,
         )
         .await
         {
-            Ok(response) if response.exit_code == 0 => {
+            Ok((path, response)) if response.exit_code == 0 => {
                 listing_result(&path, parse_listing(&response.stdout, &path), offset, limit)
             }
-            Ok(response) => match list_session_vfs_fallback(context, &path, offset, limit).await {
-                Some(result) => result,
-                None if response.exit_code == 2 => {
-                    ToolExecutionResult::tool_error(format!("Directory not found: {path}"))
+            Ok((path, response)) => {
+                match list_session_vfs_fallback(context, &path, offset, limit).await {
+                    Some(result) => result,
+                    None if response.exit_code == 2 => {
+                        ToolExecutionResult::tool_error(format!("Directory not found: {path}"))
+                    }
+                    None => exec_result(response, None),
                 }
-                None => exec_result(response, None),
-            },
+            }
             Err(error) => error,
         }
     }

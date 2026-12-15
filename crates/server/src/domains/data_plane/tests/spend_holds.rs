@@ -82,7 +82,7 @@ async fn a_sessions_own_budget_holds_it_on_its_shard_until_topped_up() {
 
     // No budget of its own: the org's money is the shard's allowance, and
     // nothing is pushed.
-    feed::ingest(
+    ingest_and_process(
         &cp,
         &budgets,
         &[],
@@ -107,7 +107,7 @@ async fn a_sessions_own_budget_holds_it_on_its_shard_until_topped_up() {
         })
         .await
         .unwrap();
-    feed::ingest(
+    ingest_and_process(
         &cp,
         &budgets,
         &[],

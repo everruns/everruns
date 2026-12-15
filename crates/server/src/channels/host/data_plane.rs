@@ -85,10 +85,20 @@ pub(super) async fn find(
 
 /// The body of the data plane's `messages` command for `message`.
 pub(super) fn message_body(id: MessageId, message: &InputMessage) -> Value {
+    let mut metadata = message.metadata.clone();
+    // The host owns origin metadata, but a previous stamp is never a new
+    // authority assertion. Normalize causal hints before binding this input.
+    everruns_core::causal::sanitize_input_metadata(&mut metadata);
+    if let Some(values) = metadata.as_mut() {
+        values.remove(everruns_core::message::TRUSTED_PROVENANCE_METADATA_KEY);
+        if values.is_empty() {
+            metadata = None;
+        }
+    }
     json!({
         "id": id,
         "parts": message.content,
-        "metadata": message.metadata,
+        "metadata": metadata,
         "external_actor": message.external_actor,
     })
 }
@@ -106,8 +116,10 @@ pub(super) fn outcome(id: MessageId, reply: &Value) -> SendOutcome {
 impl DpSession {
     pub(super) async fn send(
         &self,
+        cp: &crate::domains::data_plane::ControlPlane,
         message: &InputMessage,
         stable_id: Option<uuid::Uuid>,
+        provenance: &Value,
     ) -> Result<SendOutcome, ChannelError> {
         crate::domains::data_plane::attachments::stage(
             &self.db,
@@ -120,14 +132,31 @@ impl DpSession {
         .await
         .map_err(|error| other(error.context("the attachments were not copied to the session")))?;
         let id = stable_id.map(MessageId::from_uuid).unwrap_or_default();
+        let mut body = message_body(id, message);
+        if let Some(stamp) = crate::domains::messages::trusted_provenance::seal_for_plane(
+            cp,
+            self.plane.as_ref(),
+            crate::domains::messages::trusted_provenance::Input {
+                org: self.org_id,
+                session: self.session,
+                message: id,
+                parts: &body["parts"],
+                metadata: &body["metadata"],
+                actor: &body["external_actor"],
+            },
+            provenance,
+        )
+        .await
+        .map_err(other)?
+        {
+            if body["metadata"].is_null() {
+                body["metadata"] = json!({});
+            }
+            body["metadata"][everruns_core::message::TRUSTED_PROVENANCE_METADATA_KEY] = stamp;
+        }
         let reply = self
             .plane
-            .session_command(
-                &self.org,
-                self.session,
-                &session_commands::MESSAGES,
-                &message_body(id, message),
-            )
+            .session_command(&self.org, self.session, &session_commands::MESSAGES, &body)
             .await
             .map_err(|error| other(error.context("the data plane did not take the message")))?;
         Ok(outcome(id, &reply))
@@ -236,6 +265,44 @@ mod tests {
         assert_eq!(body["metadata"]["thread_ts"], "1700000000.0001");
         assert_eq!(body["parts"][0]["text"], "look at this");
         assert_eq!(body["parts"][1]["type"], "file");
+    }
+
+    #[test]
+    fn a_host_input_keeps_its_origin_but_replaces_stamps_and_sanitizes_causal_hints() {
+        let origin = json!({"kind":"task_wake"});
+        let message = InputMessage::user("scheduled work")
+            .with_metadata(
+                everruns_core::message::MESSAGE_ORIGIN_METADATA_KEY,
+                origin.clone(),
+            )
+            .with_metadata(
+                everruns_core::message::TRUSTED_PROVENANCE_METADATA_KEY,
+                json!("old-stamp"),
+            )
+            .with_metadata(
+                everruns_core::causal::TURN_TRACEPARENT_KEY,
+                json!("untrusted"),
+            )
+            .with_metadata(
+                everruns_core::causal::CAUSAL_LINKS_KEY,
+                json!([{"baggage":"invalid"}]),
+            )
+            .with_metadata("source", json!("schedule"));
+        let id = MessageId::new();
+        let body = message_body(id, &message);
+        assert_eq!(body["id"], json!(id));
+        assert_eq!(
+            body["metadata"][everruns_core::message::MESSAGE_ORIGIN_METADATA_KEY],
+            origin
+        );
+        assert_eq!(body["metadata"]["source"], "schedule");
+        for key in [
+            everruns_core::message::TRUSTED_PROVENANCE_METADATA_KEY,
+            everruns_core::causal::TURN_TRACEPARENT_KEY,
+            everruns_core::causal::CAUSAL_LINKS_KEY,
+        ] {
+            assert!(body["metadata"].get(key).is_none(), "{body}");
+        }
     }
 
     #[test]

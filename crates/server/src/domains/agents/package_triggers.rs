@@ -1,5 +1,6 @@
 //! Channels and triggers in agent packages: their names, and triggers' export
-//! and import.
+//! and import. Scripts follow the same source ownership
+//! (`package_scripts`).
 //!
 //! Decisions:
 //! - Packages match channels and triggers by name. One that was never named
@@ -160,7 +161,7 @@ pub(crate) async fn adopt(ctx: &Ctx, agent: &Agent) -> Result<(), CommandError> 
                 .await?;
         }
     }
-    Ok(())
+    super::package_scripts::adopt(ctx, agent).await
 }
 
 /// After a source applied `package`: archive triggers it no longer names, and
@@ -172,6 +173,7 @@ pub(crate) async fn release_removed(
     two_way: bool,
 ) -> Result<(), CommandError> {
     let m = &package.manifest;
+    // Triggers first: an archived script would fail a trigger still naming it.
     for t in triggers(ctx, AgentId::from_uuid(agent.internal_id)).await? {
         if t.row.package_name.is_some() && !m.triggers.contains_key(&t.name) {
             DeleteAgentTrigger {
@@ -198,7 +200,7 @@ pub(crate) async fn release_removed(
             }
         }
     }
-    Ok(())
+    super::package_scripts::release_removed(ctx, agent, package).await
 }
 
 /// Keys a stored trigger config holds that never travel in a package.

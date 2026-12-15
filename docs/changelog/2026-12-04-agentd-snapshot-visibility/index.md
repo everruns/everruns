@@ -8,7 +8,7 @@ products: [platform]
 release: "0.54.0"
 surfaces: [api]
 links:
-  docs: [/sre/agentd/]
+  docs: [/agentd/operations/]
 ---
 
 When a shard installed a snapshot, it could expose the new state before saving
@@ -19,4 +19,4 @@ Session change waits also use the exact applied log index after a snapshot or
 a batch of entries. This prevents waits from expecting an index the shard has
 not applied yet.
 
-See the [agentd operations guide](/sre/agentd/) for shard management.
+See the [agentd operations guide](/agentd/operations/) for shard management.

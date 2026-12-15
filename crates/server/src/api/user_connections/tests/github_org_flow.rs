@@ -1,7 +1,7 @@
 // Org admin links for the shared Everruns GitHub App (D3): admin-only routes,
 // the install and ownership proof reused from the person flow, an admin
 // re-check on the callback, one org per installation, and the closed member
-// path for agents' service virtual users.
+// path for agents' service actors.
 
 use super::github_installation_ownership::{
     ATTACKER_INSTALLATION, VICTIM_INSTALLATION, github_state, location, mock_github,
@@ -11,7 +11,7 @@ use crate::auth::backend::AuthBackend;
 use crate::auth::middleware::{AuthError, AuthMethod, OrgAdmin, OrgContext};
 use crate::auth::routes::AuthConfigResponse;
 use crate::domains::organizations::record::OrgMembership;
-use crate::storage::{CreateOrganizationRow, CreateVirtualUserRow};
+use crate::storage::{CreateActorRow, CreateOrganizationRow};
 use axum::body::Body;
 use axum::http::Request;
 use everruns_core::{DEFAULT_ORG_ID, DEFAULT_ORG_PUBLIC_ID};
@@ -554,10 +554,10 @@ async fn members_cannot_attach_the_shared_app_to_an_agent_directly() {
     let github = MockServer::start().await;
     let state = github_state(&github).await;
     let user_id = user_with_role(&state, OrgRole::Member).await;
-    let service = VirtualUserId::new();
+    let service = ActorId::new();
     state
         .db
-        .create_virtual_user(CreateVirtualUserRow {
+        .create_actor(CreateActorRow {
             usage: "service".to_string(),
             org_id: DEFAULT_ORG_ID,
             id: service,

@@ -169,53 +169,6 @@ Named benches distinguish different test scenarios. Comparisons only match runs 
 | `burst` | Burst capacity | High concurrency, low messages |
 | `subagent-fanout` | Governed subagent tree fan-out: root sessions spawn background child tasks, selected children spawn grandchildren, and all tasks settle or fail through the session-task registry. Track root turn latency, task terminal latency, orphan/reaper counts, and cap-rejection rate. | Small tree first (for example 10 roots x 4 children x 2 grandchildren), then scale breadth until `max_active_descendant_tasks` is approached |
 
-## Self-hosted Turn Latency Bench
-
-[`crates/server/benches/turn_latency.rs`](../../crates/server/benches/turn_latency.rs)
-is the load test's counterpart that needs no running stack: it starts the
-production server (`ServerAppBuilder`) and a standalone worker
-(`WorkerAppBuilder`, over gRPC as in a deployment) in one process against
-PostgreSQL, which it migrates, then drives turns over HTTP with an llmsim
-model that answers at once. One turn is `POST /v1/platform/sessions/{id}/messages`, the
-worker claiming its steps over gRPC, and `turn.completed`. It reports per turn,
-as p50/p95/p99, the client's wall time to receiving `turn.completed` on the
-session's SSE stream (`e2e`; one stream per session, as the UI holds, because
-polling the events endpoint added about ten HTTP requests per turn and their
-database reads), `input.message` to `turn.completed` from the event
-timestamps (`server`), and `input.message` to `turn.started` (`pickup`), at one
-session and at eight concurrent sessions of five turns each.
-
-Why it exists: the durable benches measure the queue and the facade's
-`turn_backends` measures the turn backends in process, but neither crosses
-HTTP, the server's persistence and the gRPC hop to the worker, which is where a
-platform turn's overhead lives.
-
-```bash
-DATABASE_URL=postgres://... cargo bench -p everruns-server --bench turn_latency
-just bench-turn-latency --smoke    # five turns; DATABASE_URL defaults to the local test DB
-```
-
-It also reports the statements PostgreSQL executed and their execution time
-per turn, from `pg_stat_statements` reset at the start of each scenario
-(`--top <n>` lists the statements costing the most time). Wall times on a
-shared box swing by tens of percent between runs, while statements per turn
-barely move, so they are the reliable signal that the platform's database
-work changed. The extension must be preloaded
-(`shared_preload_libraries=pg_stat_statements`); without it those columns
-read `n/a`.
-
-`--summary <file>` appends one JSON line per scenario (bench
-`server_turn_latency`) in the shape of the durable benches' baseline, and
-`--moniker` labels it. It is a bench target, so `cargo test` never runs it;
-the `server-turn-latency` job of
-[`durable-bench.yml`](../../.github/workflows/durable-bench.yml) runs it
-weekly against PostgreSQL with `pg_stat_statements` loaded and
-`pg_stat_statements.track=all`, so statements inside trigger functions count
-(compare runs only under the same setting). It fails a
-scenario whose throughput drops more than 30% below
-`turn_latency_baseline.jsonl`, or whose statements per turn grow more than 15%
-over it; latency is reported, not gated.
-
 ## Justfile Profiles
 
 Profiles set session/message/concurrency defaults. CLI args pass through.
@@ -356,7 +309,7 @@ A long session behaves like it would against a hosted provider, so soak runs see
 
 ## Load Testing a Hosted Deployment, and Baselines
 
-The October 2026 capacity work used three layers. Each answered a different question, and none is settled as the right method; replace any of them when a better one appears. The [local stress bench](#local-stress-bench) adds a fourth that needs no deployment.
+The October 2026 capacity work used three layers. Each answered a different question, and none is settled as the right method; replace any of them when a better one appears. A local stress bench later added a fourth that needed no deployment ([retired with v1](#retired-v1-harnesses)).
 
 1. **`turn_latency` bench (local).** Statements per turn is the number to compare between commits. It is stable run to run, unlike wall time.
 2. **Local stack under a driver.** A release build of the agent dev stack, driven by many concurrent sessions over the public API with `scripts/load-test.py`. An instant llmsim model with no marker measures platform overhead; scenario markers measure capacity under realistic turns. This shows where queueing starts (worker slots, the per-IP API limit) before touching production.
@@ -434,122 +387,23 @@ More gaps found on 2026-11-09. A driver outside the cluster lost 7 to 26% of its
 The capacity work on data plane v1 (workers, with PostgreSQL as the only record) stopped here by decision. The three 2026-11-09 rows above are the reference a later change, or [data plane v2](../execution/data-plane-v2/index.md), compares against.
 
 - **What it holds.** A turn costs about 100 ms of PostgreSQL CPU, so a 2 vCPU database at 70% runs about 14 turns a second: roughly 500 continuously busy agents on the hosted mix. A burst of 1,000 completes without a failed turn, with the slowest turns waiting about 100 s for a worker.
-- **Distance to 8,000 agents on that hardware.** Against the [8k budget](#local-stress-bench): PostgreSQL CPU is 16 times over, statements 7 times, WAL syncs 2 times. Application CPU is 1.4 times over the budget in `metrics.PROD`, which assumes the node pool grown to its limit; on the three 2 vCPU nodes that ran the hosted test it is 6 times over.
+- **Distance to 8,000 agents on that hardware.** Against the 8k budget of the [retired stress bench](#retired-v1-harnesses): PostgreSQL CPU is 16 times over, statements 7 times, WAL syncs 2 times. Application CPU is 1.4 times over the budget in `metrics.PROD`, which assumes the node pool grown to its limit; on the three 2 vCPU nodes that ran the hosted test it is 6 times over.
 - **Why cutting stopped.** Five steps (#5257, #5262, #5268, #5272, #5278) took statements per turn from 364 to 213 and PostgreSQL CPU only from 114 to 99 ms: the statements removed were the cheap ones. What remains is the design: a turn appends about 30 event rows (about 170 KB of WAL, model requests included), 74 capability usage rows and about 45 bookkeeping updates. Events must reach the database promptly, the database is the only record and nothing is purged, so those writes stay.
 - **Stored data is its own wall.** At about 0.1 MB per turn, 8,000 busy agents store about 2 TB a day. The bench has no budget for stored data per turn yet; add one before the next capacity claim.
 - **Reading the bench rows.** The bench opens a new session every three turns, and session setup is about a third of its statement time, so its per-turn costs overstate a long-lived session. The worker binary in these runs predates #5272 and #5278; the server binary matches #5278.
 - **Parked.** Skipping the PostgreSQL `NOTIFY` for task wake-ups when NATS carries them removed the notify lock from commits, yet raised overhead per model call (66 to 80 ms at 100 agents, 796 to 918 ms at 500), because the queue moved to WAL writes on the turn path. Retry it only after WAL per turn drops.
 
-## Local Stress Bench
+## Retired v1 harnesses
 
-`scripts/stress/` (`just stress`) answers "what does one agent turn cost the
-platform, and which settings change it" without production. The October 2026
-capacity work found each wall on the hosted deployment first, one deploy per
-experiment. Most of what those fixes changed (commits, WAL and statements per
-turn, CPU per turn) costs the same locally, so the bench measures them in
-minutes and sweeps settings with no deploy and no risk to users. Production
-stays the final check after a deploy.
-
-- **Topology.** Release binaries in the deployment's shape: two API servers and
-  two gRPC workers by default, through the chaos harness's `Topology`. The
-  bench starts its own PostgreSQL (with `pg_stat_statements`, `track=all`),
-  NATS with JetStream and Valkey, so it can restart PostgreSQL between sweep
-  points with different settings. Every point gets a fresh database.
-- **Load.** The hosted mix (`luna-agent=3,sol-agent=2,muse-agent=2,long-tool=1`,
-  three messages, 5 s think) through `scripts/load-test.py`, one driver process
-  per server, so one Python event loop never caps the run.
-- **Per turn.** Commits, WAL KB and syncs, statements and their execution time,
-  and CPU milliseconds of PostgreSQL, the servers and the workers, from counter
-  deltas over the run. Overhead per model call and pickup come from the
-  persisted events, with the same definitions as the hosted runs. Database load
-  is sampled from `pg_stat_activity` twice a second, as average and peak active
-  sessions split by wait event, the shape RDS Performance Insights reports.
-- **Warm-up.** One session and turn run before anything is measured. The first
-  session on a fresh database creates the user's principals; hundreds of
-  sessions starting together all miss that read and queue on one row lock, a
-  first-use cost a long-lived database never pays. Background work is then
-  measured idle for `--idle-seconds` and subtracted from the per-turn numbers.
-- **Prod-shaped mode.** `--cpus postgres=0,server=1-2,worker=3` pins each role
-  with `taskset`. `--fsync-delay-ms` preloads a shim (`fsync_delay.c`) that
-  delays every PostgreSQL `fsync` and `fdatasync`, so commits pay a
-  network-disk flush the way RDS does. `--prod-shaped` sets both: a quarter of
-  the cores for PostgreSQL, half for the servers, the rest for the workers, and
-  a 1 ms flush. The 1 ms is an assumption, not measured from RDS. Tune it until
-  the bench's WAL wait share matches Performance Insights before reading
-  absolute latencies from it. Ratios between sweep points are the reliable
-  output.
-- **Sweeps.** `--sweep env:KEY=a,b` (server and worker environment),
-  `--sweep pg:KEY=a,b` (PostgreSQL settings) and `--sweep arg:NAME=a,b` (bench
-  arguments such as `servers` or `fsync-delay-ms`). `--sweep flag:NAME=off,on`
-  (or a fixed `--flag NAME=on`) enrols the bench org in a platform-managed
-  feature flag: `flag:engine_hosting=off,on` compares the worker host with the
-  Engine lane (data plane v2 step 4) on the same load, and the
-  `engine_sessions` column shows how many sessions actually ran on the Engine.
-  Repeated axes form a grid. One server (`--servers 1`) needs no NATS, so the
-  bench runs without `nats-server` when it is not installed.
-  Results go to `target/stress/<time>/results.jsonl` and a Markdown table.
-  Each point also writes `statements.tsv` (every statement, per turn, with its
-  WAL) and `tables.tsv` (row writes per table, per turn): a cut is checked
-  against what it was meant to remove, not just the totals.
-
-Each run is one machine, so absolute throughput tracks its cores, not
-production's. Compare per-turn costs and the ratios between points, and keep
-`cpus`, `fsync_delay_ms`, the mix and the revision with each result. The bench
-exits non-zero when a turn fails or is sealed, a driver reports errors, or a
-server or worker log shows an incident (`metrics.INCIDENTS`: a lost lease, a
-failed lease renewal, a sealed turn, a dropped gRPC connection or a database
-deadlock). Incidents are counted because the platform recovers from them: a
-turn whose lease is lost restarts from its log and still completes, so the
-turn counts alone read "0 failed" while hundreds of turns restarted (500 agents,
-2026-11-06).
-- **8k budget.** Every run also prints each per-turn cost against its budget
-  for 8,000 parallel agents on today's production (`metrics.BUDGET_8K`), and a
-  "fits 8k" verdict that holds only when every measured cost is under budget.
-  A budget is a production capacity run at 70%, divided by the 8k turn rate
-  (the hosted mix: a turn about every 36 s per agent, 222 turns a second,
-  6,900 running). The capacities live in `metrics.PROD`: database CPU,
-  statements, WAL syncs and bytes, server and worker CPU, worker memory per
-  running turn (RSS growth over the run's peak of running turns) and NATS
-  replay bytes per turn (JetStream `/jsz`). Update `PROD` when production
-  changes size; a cut that lowers its row is the proof it worked.
-
-`scripts/test-stress-bench.sh` covers sweep parsing, turn accounting, incident
-counting, the 8k budget and the fsync shim without binaries.
-
-What the bench cannot see: when PostgreSQL is the bottleneck, as it is on one
-machine, the server is never the side that falls behind, so failures that need
-a fast database and a lagging server (the gRPC `too_many_data_frames` GOAWAY of
-2026-11-06) reproduce only in production or in a targeted unit test that stalls
-the server (`worker_link::grpc_service::http2`).
-
-## Chaos Harness
-
-`scripts/chaos/` (Python 3 stdlib, `just chaos`) answers a question the benches above do not: are turns still correct when processes die under load? It runs a multi-process topology from release binaries against already running PostgreSQL, NATS with JetStream, and Valkey (`PORT_PREFIX=433`), drives it only through the public HTTP API, SIGKILLs processes on a schedule, and then asserts over the persisted event log.
-
-- **Topology.** Two API servers and three gRPC workers (`DEV_MODE=false`, `AUTH_MODE=none`), workers spread round robin over the servers' gRPC ports. JetStream is required: without it each server falls back to in-process event delivery, a session's SSE stream on one server misses the events the other server persists, and the approval driver never sees the request it must answer, so that session stays parked and reads as a lost turn. The harness refuses to start unless every server reports `nats` event delivery, and fails the run if a restarted server comes back without it. Each process logs to its own file in the run directory, with a marker line at every start and kill. Provider keys are stripped from the environment, so only llmsim can answer.
-- **Load.** N sessions (default 200) round robin over both servers, in a fixed mix: plain turns, tool turns (llmsim scenario markers), a second message sent mid-turn (steering), tool approvals (`tool_approval` capability in protective mode), and cancels followed by a new message. Each message carries a `client_message_id`, so a retry after a killed server is deduplicated by the server.
-- **Hosts.** `--flag engine_hosting=on` runs every session on the Engine lane
-  (data plane v2 step 4) instead of the worker host, with the same load, kills
-  and assertions, and fails a session that has no Engine session records, so a
-  silent fallback to the worker host cannot pass as an Engine run.
-- **Chaos.** `--chaos "kill:worker-0@15,restart:worker-0@21,kill:server-1@35,restart:server-1@41"` by default; `--no-chaos` runs the same load with no kills.
-- **API pressure.** `--api-pressure N` runs N threads of back-to-back list reads, optionally starting `--api-pressure-delay` seconds in and lasting `--api-pressure-duration` seconds, so running turns share small request pools with clients. With `--no-chaos`, any worker "lease renewal timed out", "Actor lease lost" or "Sealing a session turn" line fails the run: nothing kills a holder, so a lost lease is control-plane contention. Reproduction of the 2026-11-24 production lease loss (prod pools `DATABASE_POOL_MAX=2 DATABASE_POOL_MIN=2 DATABASE_BACKGROUND_POOL_MAX=4`, 20 tools sessions, 256 threads from 8 s for 60 s, PostgreSQL behind a 2 ms latency proxy so local reads hold connections like prod's): the pre-liveness-pool build lost 19 and 5 leases in two runs, the liveness-pool build none in two runs, with more pool contention.
-- **Assertions.** Every user message gets exactly one completed turn, or a cancelled one when it was cancelled. No turn has two terminal events, and no events follow a terminal event, apart from session lifecycle events and the cancel note. No duplicate assistant output, and every steered message is read by a later reason step. Every session ends idle. No session runs on two workers at once: on the step engine this is checked from worker task spans; on the actor runtime it is checked from `session_actors` lease samples (fence order, takeovers before expiry) and from per-worker activity spans in the logs. The run prints PASS or FAIL with counts and offending session ids, and exits non-zero on FAIL.
-
-  Actor completion and release debug records are part of this oracle: they distinguish
-  separate activations and voluntary handoffs between database samples. A handoff is
-  first matched against the database's lease journal (`session_actor_lease_history`
-  releases, by holder and fence), because a worker killed right after its release RPC
-  never logs the acknowledgement the server already committed. The default log
-  filter covers both worker fleet discovery and the shared core session actor driver;
-  custom `--rust-log` filters must retain these records.
-- **Metrics.** Turns per second, end-to-end latency p50/p95/p99 per session kind, pickup latency, recovery time per kill (when the last turn open at the kill ended), and PostgreSQL statements per terminal turn (`pg_stat_statements`, when it is preloaded).
-
-- **CI.** `ci.yml`'s chaos job runs both hosts on the shared CI binaries
-  (main batches, harness changes, and changes to the Engine lane or its
-  server-side records). [`chaos.yml`](../../.github/workflows/chaos.yml) runs it at 60 sessions with the kill schedule on pull requests that touch the server, worker, core or internal protocol crates (or the harness), and on demand. It builds release binaries with the low-memory settings (no LTO, 16 codegen units, no debug info) under its own cache key and gates only on the assertions; latency and statement counts go to the job summary, since shared runners are too noisy to gate on them.
-
-The harness reads `session_actors` and the `durable_workflow_instances` session mapping directly; everything else goes through the API. Run artifacts (`result.json`, `runs.json`, per-process logs) stay in the run directory for evidence.
+The turn-latency bench (`crates/server/benches/turn_latency.rs`), the engine simulator bench, the
+local stress bench (`scripts/stress/`, `just stress`) and the chaos harness (`scripts/chaos/`,
+`just chaos`) drove v1 workers over gRPC, and went with them on 2026-12-10
+([Retiring data plane v1](../execution/data-plane-v2/v1-retirement.md)). Their method stays the
+reference for a v2 equivalent: release binaries in the deployment's shape, a fresh database per
+sweep point, per-turn costs (statements, WAL, CPU) compared against a budget derived from a
+production capacity run at 70%, and kills under load asserting every turn still completes.
+Data plane v2's own qualification (shard chaos, the 75k gate) lives with
+[Data plane v2 testing](../execution/data-plane-v2/testing.md).
 
 ## Related Testing Specs
 

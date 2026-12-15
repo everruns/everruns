@@ -81,7 +81,7 @@ fn resource_frames(resource: Value) -> Result<Vec<Value>> {
         if matches!(
             item["type"].as_str(),
             Some("function_call" | "custom_tool_call")
-        ) && item["status"] != "completed"
+        ) && !super::streaming::function_call_finished(item, &resource)
         {
             // The terminal resource counts truncated calls as dropped. A
             // synthetic done frame would incorrectly make them executable.

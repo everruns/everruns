@@ -1,10 +1,10 @@
 use crate::domains::change_history::Change;
 use crate::domains::common::{Ctx, dispatch, *};
-use crate::storage::{CreateSessionRow, CreateVirtualUserRow, StorageBackend};
+use crate::storage::{CreateActorRow, CreateSessionRow, StorageBackend};
 use everruns_contracts::error::Result as CoreResult;
 use everruns_contracts::runtime::ServiceApiKeyConnection;
 use everruns_contracts::session_sandbox::SessionSandboxCredential;
-use everruns_contracts::typed_id::{PrincipalId, SessionId, VirtualUserId};
+use everruns_contracts::typed_id::{ActorId, PrincipalId, SessionId};
 use everruns_core::connection_services::UserConnectionResolver;
 use everruns_core::organization::OrgRole;
 use everruns_core::{Caller, DEFAULT_ORG_ID};
@@ -19,8 +19,8 @@ const SESSION_COMMANDS: [&str; 5] = [
     "worker_get_service_api_key_connection",
     "worker_get_connection_user",
 ];
-const VIRTUAL_USER_COMMANDS: [&str; 2] = [
-    "worker_get_virtual_user_connection_token",
+const ACTOR_COMMANDS: [&str; 2] = [
+    "worker_get_actor_connection_token",
     "worker_get_connection_token_for_connection",
 ];
 
@@ -116,9 +116,9 @@ async fn session(db: &Arc<StorageBackend>, org_id: i64) -> SessionId {
     .id
 }
 
-async fn virtual_user(db: &Arc<StorageBackend>, org_id: i64) -> Uuid {
-    let id = VirtualUserId::new();
-    db.create_virtual_user(CreateVirtualUserRow {
+async fn actor(db: &Arc<StorageBackend>, org_id: i64) -> Uuid {
+    let id = ActorId::new();
+    db.create_actor(CreateActorRow {
         usage: "service".to_string(),
         org_id,
         id,
@@ -154,15 +154,15 @@ fn session_params(session_id: SessionId, input: Option<Uuid>) -> Value {
     })
 }
 
-fn virtual_user_params(owner: Uuid) -> Value {
-    json!({ "virtual_user_id": owner, "connection_id": Uuid::new_v4(), "provider": "daytona" })
+fn actor_params(owner: Uuid) -> Value {
+    json!({ "actor_id": owner, "connection_id": Uuid::new_v4(), "provider": "daytona" })
 }
 
 #[tokio::test]
 async fn lookups_run_through_the_servers_resolver() {
     let db = Arc::new(StorageBackend::test_database());
     let session_id = session(&db, DEFAULT_ORG_ID).await;
-    let owner = virtual_user(&db, DEFAULT_ORG_ID).await;
+    let owner = actor(&db, DEFAULT_ORG_ID).await;
     let resolver = Recording {
         owner: Some(owner),
         ..Default::default()
@@ -214,9 +214,9 @@ async fn lookups_run_through_the_servers_resolver() {
     .await
     .unwrap();
     assert_eq!(user, json!(owner));
-    for name in VIRTUAL_USER_COMMANDS {
+    for name in ACTOR_COMMANDS {
         assert_eq!(
-            run(&ctx, name, virtual_user_params(owner)).await.unwrap(),
+            run(&ctx, name, actor_params(owner)).await.unwrap(),
             json!(TOKEN)
         );
     }
@@ -277,13 +277,13 @@ async fn without_a_resolver_lookups_are_unavailable() {
 }
 
 /// THREAT[TM-TENANT-001]: a worker acting for one org cannot read another
-/// org's connection tokens by naming its session or virtual user. The RPCs
-/// these replace took the session or virtual user alone.
+/// org's connection tokens by naming its session or actor. The RPCs
+/// these replace took the session or actor alone.
 #[tokio::test]
-async fn another_orgs_session_or_virtual_user_is_not_found() {
+async fn another_orgs_session_or_actor_is_not_found() {
     let db = Arc::new(StorageBackend::test_database());
     let foreign_session = session(&db, DEFAULT_ORG_ID).await;
-    let foreign_owner = virtual_user(&db, DEFAULT_ORG_ID).await;
+    let foreign_owner = actor(&db, DEFAULT_ORG_ID).await;
     let resolver = Recording::default();
     let ctx = worker_ctx(db, DEFAULT_ORG_ID + 1, &resolver);
 
@@ -296,8 +296,8 @@ async fn another_orgs_session_or_virtual_user_is_not_found() {
             "{name}: {error:?}"
         );
     }
-    for name in VIRTUAL_USER_COMMANDS {
-        let error = run(&ctx, name, virtual_user_params(foreign_owner))
+    for name in ACTOR_COMMANDS {
+        let error = run(&ctx, name, actor_params(foreign_owner))
             .await
             .expect_err(name);
         assert!(
@@ -312,12 +312,12 @@ async fn another_orgs_session_or_virtual_user_is_not_found() {
 }
 
 /// THREAT[TM-AUTHZ-002]: connection tokens are not a person's API. An owner,
-/// who passes every session and virtual-user policy, is still refused.
+/// who passes every session and actor policy, is still refused.
 #[tokio::test]
 async fn a_person_cannot_run_internal_commands() {
     let db = Arc::new(StorageBackend::test_database());
     let session_id = session(&db, DEFAULT_ORG_ID).await;
-    let owner_id = virtual_user(&db, DEFAULT_ORG_ID).await;
+    let owner_id = actor(&db, DEFAULT_ORG_ID).await;
     let owner = Caller {
         is_internal: false,
         user_id: Some(Uuid::nil()),
@@ -337,8 +337,8 @@ async fn a_person_cannot_run_internal_commands() {
             "{name}: {error:?}"
         );
     }
-    for name in VIRTUAL_USER_COMMANDS {
-        let error = run(&ctx, name, virtual_user_params(owner_id))
+    for name in ACTOR_COMMANDS {
+        let error = run(&ctx, name, actor_params(owner_id))
             .await
             .expect_err(name);
         assert!(
@@ -363,7 +363,7 @@ fn internal_commands_are_on_no_public_surface_and_record_nothing() {
     let contracts = crate::services::command_catalog::cli_tree::contracts();
     assert!(discovered.contains(&"list_user_connections"));
 
-    for name in SESSION_COMMANDS.into_iter().chain(VIRTUAL_USER_COMMANDS) {
+    for name in SESSION_COMMANDS.into_iter().chain(ACTOR_COMMANDS) {
         let desc = inventory::iter::<CommandDescriptor>
             .into_iter()
             .find(|desc| (desc.meta)().name == name)
@@ -416,7 +416,7 @@ async fn tokens_stay_out_of_logs() {
         .finish();
     let db = Arc::new(StorageBackend::test_database());
     let session_id = session(&db, DEFAULT_ORG_ID).await;
-    let owner = virtual_user(&db, DEFAULT_ORG_ID).await;
+    let owner = actor(&db, DEFAULT_ORG_ID).await;
     let resolver = Recording::default();
     let ctx = worker_ctx(db, DEFAULT_ORG_ID, &resolver);
     let exercise = async {
@@ -425,8 +425,8 @@ async fn tokens_stay_out_of_logs() {
                 .await
                 .unwrap();
         }
-        for name in VIRTUAL_USER_COMMANDS {
-            run(&ctx, name, virtual_user_params(owner)).await.unwrap();
+        for name in ACTOR_COMMANDS {
+            run(&ctx, name, actor_params(owner)).await.unwrap();
         }
         run(
             &ctx,

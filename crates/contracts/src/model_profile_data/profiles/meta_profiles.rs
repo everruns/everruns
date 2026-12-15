@@ -31,7 +31,7 @@ pub(super) fn meta_profile_data(model_id: &str) -> Option<ModelProfile> {
         cost_tiers: vec![],
     };
 
-    // Muse Ember is Standard-only and has a long-context rate card: a request
+    // Muse Ember 1.0 is Standard-only and has a long-context rate card: a request
     // over 200K input tokens bills entirely at the higher rates.
     let muse_ember_cost = ModelCost {
         input: 0.10,
@@ -48,11 +48,29 @@ pub(super) fn meta_profile_data(model_id: &str) -> Option<ModelProfile> {
     };
 
     // Effort levels Meta accepts, probed against api.meta.ai on 2026-10-12
-    // (Ember and Spark 1.1 on 2026-11-09). No Muse model accepts `none`
+    // (Ember 1.0 and Spark 1.1 on 2026-11-09; Ember 1.1 on 2026-12-08).
+    // No Muse model accepts `none`
     // (HTTP 400). `max` is accepted on Ember, Wonder and 1.3, including the
     // 1.3 Contributor tier, although Meta's docs say otherwise; the API is
-    // the authority here. 1.1 and 1.2 stop at `xhigh`.
+    // the authority here. Spark 1.1 and 1.2 stop at `xhigh`.
     let (name, family, release_date, description, cost, max_effort) = match model_id {
+        // Source: https://dev.meta.ai/docs/muse-ember and
+        // https://research.meta.ai/blog/muse-ember-1-1 (2026-12-08).
+        // List prices, independent of the free launch week. No context tiers.
+        "muse-ember-1.1" => (
+            "Muse Ember 1.1",
+            "muse-ember",
+            "2026-12-08",
+            "Meta's efficient execution model, with improved agentic task completion, coding subtasks, and document and image understanding over Ember 1.0. Flat pricing at every context length. Prompts and completions are not used to train Meta models.",
+            ModelCost {
+                input: 0.07,
+                output: 0.35,
+                cache_read: Some(0.002),
+                cache_write: None,
+                cost_tiers: vec![],
+            },
+            true,
+        ),
         "muse-ember-1.0" => (
             "Muse Ember",
             "muse-ember",
@@ -113,13 +131,13 @@ pub(super) fn meta_profile_data(model_id: &str) -> Option<ModelProfile> {
     };
     // Ember caps a single response at 512K tokens; the other API models
     // document only the joint context budget.
-    let output = if model_id == "muse-ember-1.0" {
+    let output = if matches!(model_id, "muse-ember-1.0" | "muse-ember-1.1") {
         524_288
     } else {
         1_048_576
     };
     // Meta documents `max` as Ember's default when no effort is sent.
-    let default_effort = if model_id == "muse-ember-1.0" {
+    let default_effort = if matches!(model_id, "muse-ember-1.0" | "muse-ember-1.1") {
         ReasoningEffort::Max
     } else {
         ReasoningEffort::Medium

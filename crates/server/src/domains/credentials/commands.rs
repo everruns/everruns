@@ -64,7 +64,7 @@ impl Command for ListScopedCredentials {
 }
 #[command(
     name="create_scoped_credential",category="credentials",description="Declare an HTTP or MCP write-only credential binding. The owner provisions its value in the secure Credentials UI.",method="POST",path="/v1/platform/credential-bindings",policy=CREDENTIAL_MANAGE,
-    cli = CliRoute::new(&["credential-bindings"], "create").with_examples(&[CliExample::new("Declare personal mailbox access without putting a value in the command", "everruns credential-bindings create --scope virtual_user --owner-id me --usage user --name MAIL_TOKEN --label 'Mailbox API' --binding '{\"url\":\"https://mail.example/api\",\"auth\":{\"type\":\"bearer\"}}'")]),
+    cli = CliRoute::new(&["credential-bindings"], "create").with_examples(&[CliExample::new("Declare personal mailbox access without putting a value in the command", "everruns credential-bindings create --scope actor --owner-id me --usage user --name MAIL_TOKEN --label 'Mailbox API' --binding '{\"url\":\"https://mail.example/api\",\"auth\":{\"type\":\"bearer\"}}'")]),
 )]
 impl Command for domain::CreateScopedCredential {
     type Output = Uuid;

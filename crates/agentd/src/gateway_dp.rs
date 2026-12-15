@@ -59,6 +59,16 @@ pub fn router(gateway: Arc<Gateway>) -> Router {
         .route("/dp/v1/orgs/{org}/sessions", post(org_session))
         .route("/dp/v1/orgs/{org}/session-checks", post(org_session_check))
         .route(
+            "/dp/v1/orgs/{org}/sessions/{session}/feed-events",
+            get(crate::deleted_history::gateway_http),
+        )
+        .route(
+            "/dp/v1/orgs/{org}/sessions/{session}/storage-batch",
+            post(org_session_storage_batch).layer(axum::extract::DefaultBodyLimit::max(
+                session_commands::STORAGE_BATCH_MAX_BYTES,
+            )),
+        )
+        .route(
             "/dp/v1/orgs/{org}/sessions/{session}/sse",
             get(org_session_sse),
         )
@@ -79,9 +89,25 @@ pub fn router(gateway: Arc<Gateway>) -> Router {
         .with_state(gateway)
 }
 
-async fn capabilities() -> Json<crate::dp::LinkCapabilities> {
-    Json(crate::dp::LinkCapabilities::data_plane())
+async fn capabilities(State(gateway): State<Arc<Gateway>>) -> Json<crate::dp::LinkCapabilities> {
+    let mut capabilities = crate::dp::LinkCapabilities::data_plane();
+    if gateway.install().is_some() {
+        // A standalone gateway also consumes its nodes' feed. Keep one route
+        // owner and advertise only the install consumer's implemented methods.
+        capabilities
+            .features
+            .extend(crate::install_stream::control_capabilities(&gateway).features);
+    }
+    if runtime_ready::fleet(&gateway).await {
+        capabilities
+            .features
+            .insert(crate::dp::INJECTED_RUNTIME_SERVICES.into());
+    }
+    Json(capabilities)
 }
+
+#[path = "runtime_ready.rs"]
+mod runtime_ready;
 
 /// The directory shard's reads, and `/dp/v1` org admin, on a node.
 pub fn shard_router(node: Arc<Node>) -> Router {
@@ -97,6 +123,7 @@ pub fn shard_router(node: Arc<Node>) -> Router {
             get(shard_catalog_harness),
         )
         .route("/shard/orgs/{org}/full", get(shard_full))
+        .route("/shard/orgs/{org}/taps", get(shard_taps))
         .route("/shard/orgs/{org}/commands/{command}", get(shard_command))
         .route("/shard/orgs/{org}/diff", post(shard_diff))
         .route("/shard/orgs/{org}/leftovers", get(shard_leftovers))
@@ -107,6 +134,10 @@ pub fn shard_router(node: Arc<Node>) -> Router {
         .route(
             "/shard/orgs/{org}/data-key",
             get(shard_data_key).post(shard_data_key),
+        )
+        .route(
+            "/shard/orgs/{org}/runtime-policy",
+            get(shard_runtime_policy).post(shard_runtime_policy),
         )
         .route(
             "/shard/orgs/{org}/connections/{connection}",
@@ -172,6 +203,16 @@ async fn config(
             StatusCode::BAD_REQUEST,
             "the path's epoch and version must match the body's".into(),
         ));
+    }
+    for change in update.changes.iter().filter(|change| {
+        change.get("kind").and_then(serde_json::Value::as_str) == Some("RuntimePolicy")
+    }) {
+        let _: crate::dp::ConfigChange = serde_json::from_value(change.clone()).map_err(|_| {
+            (
+                StatusCode::BAD_REQUEST,
+                "invalid typed runtime policy".into(),
+            )
+        })?;
     }
     let directory = gateway.directory_shard()?;
     let command = Command::Config {
@@ -283,7 +324,10 @@ async fn prepared(
     // The session's own starter files, then its capabilities' inline files
     // (`capability_files.rs`), both written only where absent.
     let mut initial_files = body.initial_files.clone();
-    initial_files.extend(crate::capability_files::starter_files(&package));
+    initial_files.extend(crate::capability_files::starter_files(
+        &package,
+        &gateway.capability_registry(),
+    ));
     Ok((package, initial_files))
 }
 
@@ -380,6 +424,11 @@ async fn org_session_command(
         ));
     }
     let session = owned_session(&gateway, &org, &session).await?;
+    if command == session_commands::STORAGE_BATCH.name {
+        return crate::gateway_storage_batch::apply(&gateway, session, body)
+            .await
+            .map(Json);
+    }
     let body = if command == session_commands::DEFINITION.name {
         redefinition(&gateway, &org, session, body).await?
     } else {
@@ -388,6 +437,17 @@ async fn org_session_command(
     Ok(Json(
         gateway.session_command(session, &command, &body).await?,
     ))
+}
+
+async fn org_session_storage_batch(
+    State(gateway): State<Arc<Gateway>>,
+    Path((org, session)): Path<(String, String)>,
+    Json(body): Json<serde_json::Value>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let session = owned_session(&gateway, &org, &session).await?;
+    crate::gateway_storage_batch::apply(&gateway, session, body)
+        .await
+        .map(Json)
 }
 
 /// The `definition` command's body for the shard: the control plane sends
@@ -1020,6 +1080,90 @@ async fn shard_leftovers(
     ))
 }
 
+/// A bounded local applied snapshot, not the directory's desired policy.
+/// Poll each replica when qualifying propagation; this read never finalizes,
+/// proposes or waits for a leader's read index. The enclosing node listener
+/// applies its existing private fleet-token check to every /shard route.
+async fn shard_taps(
+    State(node): State<Arc<Node>>,
+    Path(org): Path<String>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    if org.len() > 1024 {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "organization id exceeds diagnostic bound".into(),
+        ));
+    }
+    let state = node.shared.state.read();
+    let types = applied_tap_types(&state, &org)?;
+    Ok(Json(
+        serde_json::json!({"shard":node.cfg.shard,"node":node.cfg.node_id,
+        "applied":state.last_applied.map_or(0,|id|id.index),"types":types}),
+    ))
+}
+
+fn applied_tap_types(state: &crate::state::ShardState, org: &str) -> Result<Vec<String>, ApiError> {
+    let types = state
+        .orgs
+        .taps
+        .get(org)
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    // THREAT[TM-DOS-064]: do not clone arbitrary authenticated config payloads.
+    // Refusal changes no policy and emits no incomplete readiness snapshot.
+    if types.len() > 256
+        || types
+            .iter()
+            .try_fold(0usize, |bytes, name| bytes.checked_add(name.len()))
+            .is_none_or(|bytes| bytes > 64 * 1024)
+    {
+        return Err((
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "applied tap snapshot exceeds diagnostic bounds".into(),
+        ));
+    }
+    Ok(types.to_vec())
+}
+
+#[cfg(test)]
+mod applied_tap_tests {
+    use super::*;
+
+    #[test]
+    fn desired_policy_does_not_masquerade_as_applied_taps_or_leak_other_orgs() {
+        let mut state = crate::state::ShardState::default();
+        let mut config = crate::control::OrgConfig::default();
+        config.policy.events = vec!["turn.completed".into()];
+        state.orgs.orgs.insert("org-a".into(), config);
+        state
+            .orgs
+            .taps
+            .insert("org-b".into(), vec!["tool.completed".into()]);
+        assert!(applied_tap_types(&state, "org-a").unwrap().is_empty());
+        state
+            .orgs
+            .taps
+            .insert("org-a".into(), vec!["turn.completed".into()]);
+        assert_eq!(
+            applied_tap_types(&state, "org-a").unwrap(),
+            vec!["turn.completed"]
+        );
+        assert!(applied_tap_types(&state, "missing").unwrap().is_empty());
+    }
+
+    #[test]
+    fn oversized_applied_policies_are_refused_without_a_partial_snapshot() {
+        let mut state = crate::state::ShardState::default();
+        for types in [vec!["x".to_owned(); 257], vec!["x".repeat(64 * 1024 + 1)]] {
+            state.orgs.taps.insert("org-a".into(), types);
+            assert_eq!(
+                applied_tap_types(&state, "org-a").unwrap_err().0,
+                StatusCode::PAYLOAD_TOO_LARGE
+            );
+        }
+    }
+}
+
 /// `org`'s whole config without its data key (an export).
 async fn shard_full(
     State(node): State<Arc<Node>>,
@@ -1284,4 +1428,21 @@ mod session_definition_tests {
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert!(message.starts_with("definition: "), "{message}");
     }
+}
+
+/// Whole typed runtime policy; never decoded from a connection identifier.
+async fn shard_runtime_policy(
+    State(node): State<Arc<Node>>,
+    Path(org): Path<String>,
+) -> Result<Json<Option<everruns_contracts::runtime::runtime_policy::RuntimePolicy>>, ApiError> {
+    leader_only(&node)?;
+    Ok(Json(
+        node.shared
+            .state
+            .read()
+            .orgs
+            .orgs
+            .get(&org)
+            .and_then(|config| config.runtime_policy.clone()),
+    ))
 }

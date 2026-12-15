@@ -152,7 +152,7 @@ async fn persistent_capture_requires_exact_one_off_consent_and_replays_are_safe(
     let ctx = context(db.clone());
     let session = new_session(&db).await;
     let alice = invoke(&db, session, Some("alice")).await;
-    let request = plan(ResourceScope::VirtualUser);
+    let request = plan(ResourceScope::Actor);
     let preparation: CapturePreparation = serde_json::from_value(
         service::execute(&ctx, alice, "prepare", json!(request))
             .await
@@ -341,16 +341,20 @@ async fn service_agent(
     db: &StorageBackend,
 ) -> (
     everruns_contracts::typed_id::AgentId,
-    everruns_contracts::typed_id::VirtualUserId,
+    everruns_contracts::typed_id::ActorId,
 ) {
-    use everruns_contracts::typed_id::{AgentId, VirtualUserId};
+    use everruns_contracts::typed_id::{ActorId, AgentId};
     let agent = AgentId::from_uuid(db.create_test_agent(DEFAULT_ORG_ID, Uuid::now_v7()).await);
-    let user = VirtualUserId::new();
-    sqlx::query("INSERT INTO virtual_users(id,org_id,name,usage) VALUES($1,$2,'Credential service','service')")
-        .bind(user)
-        .bind(DEFAULT_ORG_ID)
-        .execute(db.pool()).await.unwrap();
-    sqlx::query("UPDATE agents SET virtual_user_id=$2 WHERE id=$1")
+    let user = ActorId::new();
+    sqlx::query(
+        "INSERT INTO actors(id,org_id,name,usage) VALUES($1,$2,'Credential service','service')",
+    )
+    .bind(user)
+    .bind(DEFAULT_ORG_ID)
+    .execute(db.pool())
+    .await
+    .unwrap();
+    sqlx::query("UPDATE agents SET actor_id=$2 WHERE id=$1")
         .bind(agent)
         .bind(user)
         .execute(db.pool())
@@ -469,7 +473,7 @@ async fn explicit_org_grants_follow_the_responder_and_revocation_blocks_next_use
     assert!(audit >= 4);
 }
 #[tokio::test]
-async fn virtual_user_mcp_bindings_inject_only_for_their_identity_and_exact_endpoint() {
+async fn actor_mcp_bindings_inject_only_for_their_identity_and_exact_endpoint() {
     let db = Arc::new(StorageBackend::test_database());
     let ctx = context(db.clone());
     let (agent, user) = service_agent(&db).await;
@@ -479,7 +483,7 @@ async fn virtual_user_mcp_bindings_inject_only_for_their_identity_and_exact_endp
         &ctx,
         management::CreateScopedCredential {
             owner: management::CredentialOwnerInput {
-                scope: ResourceScope::VirtualUser,
+                scope: ResourceScope::Actor,
                 owner_id: Some(user.to_string()),
                 usage: CredentialUsage::Service,
             },
@@ -539,10 +543,7 @@ async fn credential_consent_requires_the_proved_person_even_for_an_org_owner() {
     db.add_organization_member(DEFAULT_ORG_ID, alice_id, "owner")
         .await
         .unwrap();
-    let alice = db
-        .default_virtual_user(DEFAULT_ORG_ID, alice_id)
-        .await
-        .unwrap();
+    let alice = db.default_actor(DEFAULT_ORG_ID, alice_id).await.unwrap();
     let bob_id = db.create_test_user(Uuid::now_v7()).await;
     db.add_organization_member(DEFAULT_ORG_ID, bob_id, "owner")
         .await
@@ -562,14 +563,9 @@ async fn credential_consent_requires_the_proved_person_even_for_an_org_owner() {
         session_id: session,
         input_message_id: input,
     };
-    let prep = service::execute(
-        &runtime,
-        inv,
-        "prepare",
-        json!(plan(ResourceScope::VirtualUser)),
-    )
-    .await
-    .unwrap();
+    let prep = service::execute(&runtime, inv, "prepare", json!(plan(ResourceScope::Actor)))
+        .await
+        .unwrap();
     let ticket: Uuid = prep["ticket"].as_str().unwrap().parse().unwrap();
     let mut alice_ctx = runtime.clone();
     alice_ctx.caller.user_id = Some(alice_id);

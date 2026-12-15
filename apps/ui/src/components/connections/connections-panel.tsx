@@ -147,7 +147,7 @@ function AvailableProviderRow({
   const ui = useUiTranslations();
   const handleConnect = () => {
     if (provider.connection_type === "oauth") {
-      window.location.href = `${getBackendUrl()}/v1/platform/virtual-users/${identityId}/connections/${encodeURIComponent(provider.provider_id)}/authorize?return_to=${encodeURIComponent(window.location.pathname)}`;
+      window.location.href = `${getBackendUrl()}/v1/platform/actors/${identityId}/connections/${encodeURIComponent(provider.provider_id)}/authorize?return_to=${encodeURIComponent(window.location.pathname)}`;
     } else {
       onConnectApiKey(provider);
     }
@@ -246,7 +246,7 @@ export function ConnectionsPanel({ identityId = "me" }: { identityId?: string })
         <div className="mb-4">
           <h2 className="text-xl font-semibold">{ui("Connections")}</h2>
           <p className="text-sm text-muted-foreground">
-            {ui("Connections belong to this virtual user in the current organization.")}
+            {ui("Connections belong to this actor in the current organization.")}
           </p>
         </div>
 

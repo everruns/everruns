@@ -21,6 +21,7 @@ impl ConversationSender for SlackConversationSender {
         files: &[OutgoingFile],
         input_message_id: MessageId,
         tool_call_id: &str,
+        reply_to: Option<&str>,
     ) -> Result<Option<ConversationDelivery>, ToolExecutionResult> {
         match self
             .0
@@ -35,6 +36,7 @@ impl ConversationSender for SlackConversationSender {
                         content: file.content.clone(),
                     })
                     .collect(),
+                reply_to: reply_to.map(str::to_owned),
             })
             .await
         {

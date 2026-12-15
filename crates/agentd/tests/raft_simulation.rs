@@ -464,6 +464,7 @@ async fn run(seed: u64) {
     assert!(matches!(admitted, Response::Value { .. }), "{admitted:?}");
     let claim_id = EventId::new();
     let claim = Command::Claim {
+        injected_runtime: false,
         session: actor,
         holder: "sim-executor".into(),
         node: 1,

@@ -20,6 +20,7 @@ impl ShardState {
         changes: &mut Vec<Change>,
     ) -> Response {
         let index = self.last_applied.map_or(0, |l| l.index);
+        let active4 = self.active_protocol_version() >= 4;
         let Some(state) = self.sessions.get_mut(&session) else {
             return self.missing(session);
         };
@@ -34,7 +35,8 @@ impl ShardState {
             release_id.as_ref(),
         );
         if fresh && state.turns_completed() > before {
-            self.feed.turn_finished(index, &session.to_string(), state);
+            self.feed
+                .turn_finished(index, &session.to_string(), state, active4);
             self.turns_finished.extend(state.last_turn_ms());
         }
         if fresh {

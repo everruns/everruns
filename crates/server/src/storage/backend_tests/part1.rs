@@ -940,10 +940,8 @@ async fn test_session_connections_never_use_management_owner_lineage() {
     db.add_organization_member(DEFAULT_ORG_ID, other.id, "member")
         .await
         .unwrap();
-    db.create_test_virtual_user_with_id(DEFAULT_ORG_ID, other.id)
-        .await;
-    db.create_test_virtual_user_with_id(DEFAULT_ORG_ID, owner.id)
-        .await;
+    db.create_test_actor_with_id(DEFAULT_ORG_ID, other.id).await;
+    db.create_test_actor_with_id(DEFAULT_ORG_ID, owner.id).await;
 
     let session = db
         .create_session(CreateSessionRow {
@@ -1075,8 +1073,7 @@ async fn test_session_connections_never_use_management_owner_lineage() {
 async fn test_unpin_session_is_scoped_by_org() {
     let db = StorageBackend::test_database();
     let user_id = db.create_test_user(Uuid::now_v7()).await;
-    db.create_test_virtual_user_with_id(DEFAULT_ORG_ID, user_id)
-        .await;
+    db.create_test_actor_with_id(DEFAULT_ORG_ID, user_id).await;
 
     let session = db
         .create_session(CreateSessionRow {

@@ -37,7 +37,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::api::{ShardReply, reply_of};
-use crate::files::{Change, Entry};
+use crate::files::{Change, Content, Entry};
 use crate::hosting::files::{ShardFiles, info};
 use crate::node::Node;
 
@@ -148,6 +148,33 @@ pub enum FsOp {
     /// copy of the files; refused when
     /// the files add up to more than [`SNAPSHOT_MAX`].
     Snapshot,
+    /// Only mount requests use the executor's sandbox binding. Even a
+    /// commit crosses a read barrier before checking the current binding.
+    Mount {
+        access: MountAccess,
+        request: MountOp,
+    },
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct MountAccess {
+    pub tenant: Option<String>,
+    pub binding: uuid::Uuid,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum MountOp {
+    /// Check access before staging a blob in the tenant's store.
+    Authorize,
+    Tree,
+    /// One consistent entry, including inline data or the blob reference.
+    Meta {
+        path: String,
+    },
+    Commit {
+        changes: Vec<Change>,
+    },
 }
 
 /// The most a snapshot carries, decoded.
@@ -163,6 +190,7 @@ impl FsOp {
                 | FsOp::Grep { .. }
                 | FsOp::Search { .. }
                 | FsOp::Snapshot
+                | FsOp::Mount { .. }
         )
     }
 }
@@ -247,6 +275,40 @@ async fn fs(
     Ok(Json(reply))
 }
 
+/// The top-level folder each of the session's Memory mounts hangs in
+/// (`/memory` for `/memory/user`), listed at the root as the control plane
+/// lists it for a v1 session. Its files live in the control plane, which the
+/// edge sends `/memory` paths to (`edge::route`); only knowledge and the
+/// routing-only `/application` mounts stay out, as on the control plane.
+fn memory_roots(
+    session: SessionId,
+    entries: &BTreeMap<String, Entry>,
+    mounts: &[String],
+) -> Vec<FileInfo> {
+    let mut roots: Vec<&str> = mounts
+        .iter()
+        .filter_map(|mount| mount.strip_prefix("/memory/").map(|_| "/memory"))
+        .collect();
+    roots.dedup();
+    roots
+        .into_iter()
+        .filter(|root| !entries.contains_key(*root))
+        .map(|root| {
+            let dir = Entry {
+                dir: true,
+                readonly: false,
+                encoding: "text".into(),
+                content: Content::None,
+                size: 0,
+                version: 0,
+                created_ms: 0,
+                updated_ms: 0,
+            };
+            info(session, root, &dir)
+        })
+        .collect()
+}
+
 /// An error as the caller's failure, or as where the session is.
 fn outcome(error: AgentLoopError) -> Result<FsResult, ShardReply> {
     match error {
@@ -301,7 +363,7 @@ async fn put(
     change: impl FnOnce(crate::files::Content) -> Change,
     content: &str,
 ) -> everruns_contracts::error::Result<Value> {
-    let staged = files.stage(content).await?;
+    let staged = files.stage(session, content).await?;
     files.commit(session, vec![change(staged)]).await
 }
 
@@ -335,9 +397,13 @@ async fn run(
             let path = path_of(&path);
             let entries = files.entries(session).await?;
             if path == "/" {
-                return Ok(done(
-                    json!({ "data": listing(session, &entries, "/", recursive) }),
+                let mut data = listing(session, &entries, "/", recursive);
+                data.extend(memory_roots(
+                    session,
+                    &entries,
+                    &files.memory_mounts(session).await?,
                 ));
+                return Ok(done(json!({ "data": data })));
             }
             match entries.get(&path) {
                 None => failed(StatusCode::NOT_FOUND, "Not found"),
@@ -367,7 +433,7 @@ async fn run(
                 out.push(json!({
                     "path": path,
                     "encoding": entry.encoding,
-                    "content": files.content(entry).await?.unwrap_or_default(),
+                    "content": files.content(session, entry).await?.unwrap_or_default(),
                     "readonly": entry.readonly,
                 }));
             }
@@ -383,7 +449,7 @@ async fn run(
                 Some(entry) => done(json!({
                     "name": FileInfo::name_from_path(&path),
                     "encoding": entry.encoding,
-                    "content": files.content(&entry).await?.unwrap_or_default(),
+                    "content": files.content(session, &entry).await?.unwrap_or_default(),
                 })),
             }
         }
@@ -472,7 +538,7 @@ async fn run(
             if let Some(expected) = &expected_content {
                 let encoding = expected_encoding.as_deref().unwrap_or("text");
                 if entry.encoding != encoding
-                    || files.content(&entry).await?.as_deref() != Some(expected.as_str())
+                    || files.content(session, &entry).await?.as_deref() != Some(expected.as_str())
                 {
                     return Ok(failed(
                         StatusCode::CONFLICT,
@@ -642,7 +708,7 @@ async fn run(
                 changes.push(Change::Put {
                     path,
                     encoding: file.encoding,
-                    content: files.stage(&file.content).await?,
+                    content: files.stage(session, &file.content).await?,
                     size,
                     readonly: file.is_readonly,
                     if_absent: true,
@@ -654,6 +720,61 @@ async fn run(
                 files.commit(session, changes).await?;
             }
             done(json!({ "seeded": count }))
+        }
+        FsOp::Mount { access, request } => {
+            if !files.mount_active(session, &access).await? {
+                return Ok(failed(StatusCode::UNAUTHORIZED, "inactive sandbox mount"));
+            }
+            match request {
+                MountOp::Authorize => done(()),
+                MountOp::Meta { path } => match files.entry(session, &path).await? {
+                    Some(entry) => done(entry),
+                    None => failed(StatusCode::NOT_FOUND, "Not found"),
+                },
+                MountOp::Tree => {
+                    let (version, entries) = files.snapshot(session).await?;
+                    let list: Vec<Value> = entries
+                        .into_iter()
+                        .map(|(path, e)| {
+                            json!({
+                                "path": path, "dir": e.dir, "readonly": e.readonly,
+                                "encoding": e.encoding, "size": e.size, "version": e.version,
+                                "updated_ms": e.updated_ms,
+                            })
+                        })
+                        .collect();
+                    done(json!({ "version": version, "entries": list }))
+                }
+                MountOp::Commit { changes } => {
+                    if changes.is_empty() {
+                        return Ok(failed(StatusCode::BAD_REQUEST, "no changes"));
+                    }
+                    if let Some(path) = changes.iter().find_map(|c| match c {
+                        Change::Put { path, .. }
+                        | Change::Create { path, .. }
+                        | Change::Delete { path, .. }
+                        | Change::Mkdir { path }
+                        | Change::Mark { path, .. } => reserved(path).then(|| path.clone()),
+                        Change::Move { from, to } | Change::Copy { from, to } => {
+                            (reserved(from) || reserved(to)).then(|| to.clone())
+                        }
+                    }) {
+                        return Ok(failed(
+                            StatusCode::FORBIDDEN,
+                            format!("reserved path: {path}"),
+                        ));
+                    }
+                    let reply = files.commit(session, changes).await?;
+                    let result = &reply["results"][0];
+                    if result["read_only"] == true {
+                        failed(StatusCode::FORBIDDEN, "read-only path")
+                    } else if result["not_empty"] == true {
+                        failed(StatusCode::CONFLICT, "directory not empty")
+                    } else {
+                        done(reply)
+                    }
+                }
+            }
         }
         FsOp::Search {
             pattern,

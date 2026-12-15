@@ -209,7 +209,7 @@ export function AgentTemplateSetup({
                   (
                   <Link
                     className="text-primary underline"
-                    href={`/virtual-users/${github.identity_id}`}
+                    href={`/identities/${github.identity_id}`}
                   >
                     {ui("open it")} <ExternalLink className="inline size-3" />
                   </Link>

@@ -1,30 +1,30 @@
 ---
 title: Start here
-description: Choose how you run Everruns, the Framework, a self-hosted Platform, or Everruns Demo, and go to the right first page.
+description: Choose how you run Everruns (Framework, agentd, self-hosted Platform, or Everruns Demo) and go to the right first page.
 sidebar:
   label: Start here
 ---
 
-Everruns is a durable agentic harness engine built on Rust. You can use it in
-three ways. They run the same agent model (agents, sessions, capabilities,
-events) and differ in what you operate.
+Everruns is a durable agentic harness engine built on Rust. You can run it in
+four ways. They share the same agent model (agents, sessions, capabilities,
+events) and differ in how much infrastructure you operate.
 
-![One agent, three places to run it: the Framework embeds the everruns crate in your Rust process, the self-hosted Platform runs the control plane, the agentd data plane and PostgreSQL on your infrastructure, and Everruns Demo is the same Platform hosted at app.everruns.com. The self-hosted Platform and Demo share one API: REST, SDKs, CLI, UI and MCP.](../images/concepts/run-modes.svg)
+![One agent, four places to run it: the Framework embeds the everruns crate in your Rust process; agentd runs standalone as a durable session backend over HTTP and SSE; the self-hosted Platform adds the control plane, PostgreSQL, channels, and UI on top of agentd; and Everruns Demo is the same Platform hosted at app.everruns.com.](../images/concepts/run-modes.svg)
 
-| | Framework | Self-hosted | Everruns Demo |
-|---|---|---|---|
-| **For** | Rust developers who want agents inside their own application | Teams that need the full Platform on their own infrastructure | Anyone who wants the Platform without operating it |
-| **You operate** | Your application process. No server, database, or worker | The Platform: API server, agentd, PostgreSQL, UI | Nothing. Everruns runs the Platform at [app.everruns.com](https://app.everruns.com) |
-| **You talk to it through** | The `everruns` Rust crate, in process | The REST API, SDKs, CLI, UI, and MCP | The REST API, SDKs, CLI, UI, and MCP |
-| **Cost** | Free and open source (MIT). You pay your model provider | Free and open source (MIT). You pay for your infrastructure and model providers | Available promotional credit for built-in models, or your own provider keys. No credit purchases or top-ups |
-| **First page** | [Framework quickstart](/framework/quickstart/) | [On your machine](/getting-started/run-locally/), [Docker Compose](/getting-started/docker-compose/) or [Kubernetes](/getting-started/kubernetes/) | [Everruns Demo quickstart](/getting-started/cloud/) |
+| | Framework | `agentd` | Self-hosted Platform | Everruns Demo |
+|---|---|---|---|---|
+| **For** | Rust developers embedding agents inside their own binary | Teams building their own app/auth/UI who want a durable agent backend | Teams that want multi-tenant orgs, channels, and an operator UI on their own infrastructure | Anyone who wants to try the Platform without operating it |
+| **You operate** | Your application process. No server, database, or daemon | One `agentd` binary (or 3-node Raft shards + executors + S3 for HA) | Control plane (API server, PostgreSQL, UI) + `agentd` data plane | Nothing. Everruns runs the Platform at [app.everruns.com](https://app.everruns.com) |
+| **You talk to it through** | The `everruns` Rust crate, in process | HTTP API, SSE stream, and `agentd` CLI | The REST API, SDKs, CLI, UI, and MCP | The REST API, SDKs, CLI, UI, and MCP |
+| **Cost** | Free and open source (MIT). You pay your model provider | Free and open source (MIT). You pay for your infrastructure and model providers | Free and open source (MIT). You pay for your infrastructure and model providers | Available promotional credit for built-in models, or your own provider keys. No credit purchases or top-ups |
+| **First page** | [Framework quickstart](/framework/quickstart/) | [agentd overview](/agentd/) & [quickstart](/agentd/quickstart/) | [On your machine](/getting-started/run-locally/), [Docker Compose](/getting-started/docker-compose/), or [Kubernetes](/getting-started/kubernetes/) | [Everruns Demo quickstart](/getting-started/cloud/) |
 
-Pages across these docs carry an **Applies to** row under the title that names
-which of the three the page covers.
+Pages across the Platform docs carry an **Applies to** row under the title that
+names which targets a feature covers.
 
 :::tip[Set it up with your agent]
 Give your coding agent the Everruns skill, then ask it to install Everruns or
-build with the Framework. It covers all three ways.
+build with the Framework.
 
 ```bash
 npx skills add everruns/everruns
@@ -49,12 +49,27 @@ println!("{}", session.send_and_wait("Say hello.").await?.response);
 Next: [Framework quickstart](/framework/quickstart/), which sets up the crate
 and runs this program end to end.
 
-## Self-hosted
+## agentd
+
+Run `agentd` on its own as a durable backend for your own application, the way
+you run a database. Push agent definitions and model keys in, create labeled
+sessions, send messages, and read one ordered stream of events, usage, and cost
+out. No users, organizations, UI, or billing: your app owns identity and
+policy, and `agentd` handles durable execution, spend caps, and crash recovery.
+
+```bash
+agentd serve --dev --data ./agentd-data
+```
+
+Next: [agentd overview](/agentd/) and [agentd quickstart](/agentd/quickstart/).
+
+## Self-hosted Platform
 
 Run the full Platform on infrastructure you control: the API server,
-[agentd](/sre/agentd/) (the data plane that holds and runs sessions), PostgreSQL,
-and the management UI. Use it when you need remote clients, multi-tenant
-organizations, or durable execution that survives a process restart, and want to keep the deployment and data in your own environment.
+[agentd](/agentd/) (the data plane that holds and runs sessions), PostgreSQL,
+and the management UI. Use it when you need multi-tenant organizations, user
+auth, Slack/webhook/schedule channels, and an operator console in your own
+environment.
 
 ```bash
 brew install everruns/tap/everruns
@@ -68,7 +83,7 @@ Pick the page for where it runs:
 - [Docker Compose](/getting-started/docker-compose/): the same stack set up by
   hand on a server.
 - [Kubernetes](/getting-started/kubernetes/): the official Helm chart, with your
-  own PostgreSQL and workers that can scale on queue depth.
+  own PostgreSQL and scalable `agentd` shards and executors.
 
 Operators continue with [Environment variables](/sre/environment-variables/).
 

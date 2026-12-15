@@ -183,7 +183,7 @@ mod tests {
             .default_runtime_owner_principal(&caller, None)
             .await
             .expect("runtime ownership must be ready before background seeding");
-        assert_eq!(owner.kind, "virtual_user");
+        assert_eq!(owner.kind, "actor");
         assert_eq!(owner.resolved_user_id, Some(ANONYMOUS_USER_ID));
         assert_eq!(
             db.get_organization_member(DEFAULT_ORG_ID, ANONYMOUS_USER_ID)

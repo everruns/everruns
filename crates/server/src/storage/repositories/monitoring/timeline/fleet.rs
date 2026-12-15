@@ -180,6 +180,7 @@ pub struct TimelineShardBucketRow {
 #[derive(Debug, Clone, FromRow)]
 pub struct ShardLatestRow {
     pub shard: String,
+    pub label: Option<String>,
     pub data_plane: String,
     pub minute: DateTime<Utc>,
     pub leader: Option<String>,
@@ -252,14 +253,23 @@ impl Database {
     /// Store a shard's minute report. Returns false when the minute was
     /// already reported (a repeat from a new leader), which changes nothing.
     pub async fn monitoring_record_shard_report(&self, r: &ShardMinuteReport) -> Result<bool> {
+        self.monitoring_record_shard_report_with_owner(r, None)
+            .await
+    }
+
+    async fn monitoring_record_shard_report_with_owner(
+        &self,
+        r: &ShardMinuteReport,
+        report_id: Option<&str>,
+    ) -> Result<bool> {
         let minute = timeline_minute(r.minute);
         let mut tx = self.pool.begin().await?;
         let first: Option<String> = sqlx::query_scalar(
             r#"INSERT INTO monitoring_shard_minutes AS c (shard, minute, data_plane, reported, leader,
                 nodes, nodes_answering, sessions, running, queued, resumed, rss_peak_bytes,
                 memory_limit_bytes, cpu_peak_cores, cpu_limit_cores, admit_p99_ms, ship_lag_p99_ms,
-                raft_term, forwarded)
-            VALUES ($1, $2, $3, TRUE, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+                raft_term, forwarded, population_report_id)
+            VALUES ($1, $2, $3, TRUE, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
             ON CONFLICT (shard, minute) DO UPDATE SET data_plane = EXCLUDED.data_plane, reported = TRUE,
                 leader = EXCLUDED.leader, nodes = EXCLUDED.nodes,
                 nodes_answering = EXCLUDED.nodes_answering, sessions = EXCLUDED.sessions,
@@ -268,7 +278,8 @@ impl Database {
                 memory_limit_bytes = EXCLUDED.memory_limit_bytes,
                 cpu_peak_cores = EXCLUDED.cpu_peak_cores, cpu_limit_cores = EXCLUDED.cpu_limit_cores,
                 admit_p99_ms = EXCLUDED.admit_p99_ms, ship_lag_p99_ms = EXCLUDED.ship_lag_p99_ms,
-                raft_term = EXCLUDED.raft_term, forwarded = EXCLUDED.forwarded
+                raft_term = EXCLUDED.raft_term, forwarded = EXCLUDED.forwarded,
+                population_report_id = EXCLUDED.population_report_id
             WHERE NOT c.reported
             RETURNING shard"#,
         )
@@ -290,6 +301,7 @@ impl Database {
         .bind(r.ship_lag_p99_ms)
         .bind(r.raft_term)
         .bind(r.forwarded)
+        .bind(report_id)
         .fetch_optional(&mut *tx)
         .await?;
         if first.is_none() {
@@ -329,6 +341,64 @@ impl Database {
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
+        Ok(true)
+    }
+
+    /// Add a bounded part to the single report chosen for this minute.
+    /// Must share the worker transaction with its durable inbox deletion.
+    pub async fn monitoring_record_shard_report_fragment(
+        &self,
+        r: &ShardMinuteReport,
+        report_id: &str,
+    ) -> Result<bool> {
+        anyhow::ensure!(
+            crate::storage::transaction::in_transaction(),
+            "Health fragment requires transaction"
+        );
+        let minute = timeline_minute(r.minute);
+        let chosen: Option<String> = sqlx::query_scalar(
+            "SELECT report_id FROM monitoring_shard_report_owners WHERE shard=$1 AND minute=$2",
+        )
+        .bind(&r.shard)
+        .bind(minute)
+        .fetch_optional(&self.pool)
+        .await?;
+        anyhow::ensure!(
+            chosen.is_some(),
+            "Health report was not admitted before processing"
+        );
+        if chosen.as_deref() != Some(report_id) {
+            return Ok(false);
+        }
+        let mut header = r.clone();
+        header.orgs.clear();
+        self.monitoring_record_shard_report_with_owner(&header, Some(report_id))
+            .await?;
+        let owner: Option<String>=sqlx::query_scalar("SELECT population_report_id FROM monitoring_shard_minutes WHERE shard=$1 AND minute=$2 FOR UPDATE")
+            .bind(&r.shard).bind(minute).fetch_one(&self.pool).await?;
+        if owner.as_deref() != Some(report_id) {
+            return Ok(false);
+        }
+        let ids: Vec<i64> = r.orgs.iter().map(|o| o.0).collect();
+        let values = |field: fn(&(i64, i64, i64, i64, i64)) -> i64| {
+            r.orgs.iter().map(field).collect::<Vec<_>>()
+        };
+        sqlx::query(r#"WITH input AS (
+            SELECT DISTINCT ON (u.org_id) u.* FROM UNNEST($3::bigint[],$4::bigint[],$5::bigint[],$6::bigint[],$7::bigint[])
+                AS u(org_id,sessions,running,queued,agents) JOIN organizations o USING(org_id)
+        ), fresh AS (
+            INSERT INTO monitoring_shard_population_receipts(shard,minute,org_id)
+            SELECT $1,$2,org_id FROM input ORDER BY org_id ON CONFLICT DO NOTHING RETURNING org_id
+        ), contributions AS (SELECT input.* FROM input JOIN fresh USING(org_id)), totals AS (
+            SELECT $8::bigint AS org_id,0::bigint AS reports,0::bigint AS sessions,0::bigint AS running,0::bigint AS queued,COALESCE(sum(agents),0)::bigint AS agents FROM contributions
+            UNION ALL SELECT org_id,1,sessions,running,queued,agents FROM contributions WHERE org_id<>$8 AND sessions>0
+        ) INSERT INTO monitoring_minutes AS m(org_id,minute,dp_reports,dp_sessions,dp_running,dp_queued,dp_agents_working)
+        SELECT org_id,$2,reports,sessions,running,queued,agents FROM totals
+        ON CONFLICT(org_id,minute) DO UPDATE SET dp_reports=m.dp_reports+EXCLUDED.dp_reports,
+            dp_sessions=m.dp_sessions+EXCLUDED.dp_sessions,dp_running=m.dp_running+EXCLUDED.dp_running,
+            dp_queued=m.dp_queued+EXCLUDED.dp_queued,dp_agents_working=m.dp_agents_working+EXCLUDED.dp_agents_working"#)
+            .bind(&r.shard).bind(minute).bind(ids).bind(values(|o|o.1)).bind(values(|o|o.2))
+            .bind(values(|o|o.3)).bind(values(|o|o.4)).bind(PLATFORM_ORG).execute(&self.pool).await?;
         Ok(true)
     }
 
@@ -567,14 +637,40 @@ impl Database {
     /// Each shard's newest report from the last week.
     pub async fn monitoring_shards_latest(&self) -> Result<Vec<ShardLatestRow>> {
         Ok(sqlx::query_as(
-            r#"SELECT DISTINCT ON (shard) shard, data_plane, minute, leader, nodes, nodes_answering,
-                sessions, running, queued, resumed, rss_peak_bytes, memory_limit_bytes,
-                cpu_peak_cores, cpu_limit_cores, admit_p99_ms, ship_lag_p99_ms, raft_term
-            FROM monitoring_shard_minutes WHERE reported AND minute > now() - interval '7 days'
-            ORDER BY shard, minute DESC"#,
+            r#"SELECT DISTINCT ON (c.shard) c.shard, o.source AS label, c.data_plane, c.minute, c.leader, c.nodes, c.nodes_answering,
+                c.sessions, c.running, c.queued, c.resumed, c.rss_peak_bytes, c.memory_limit_bytes,
+                c.cpu_peak_cores, c.cpu_limit_cores, c.admit_p99_ms, c.ship_lag_p99_ms, c.raft_term
+            FROM monitoring_shard_minutes c LEFT JOIN dp_link_feed_owners o ON o.cursor_source=c.shard
+            WHERE c.reported AND c.minute > now() - interval '7 days'
+            ORDER BY c.shard, c.minute DESC"#,
         )
         .fetch_all(&self.pool)
         .await?)
+    }
+
+    /// Detail is scoped to a registered source authority, never to an
+    /// ambiguous local shard label shared by independent planes.
+    pub async fn monitoring_shard_detail_scope(
+        &self,
+        cursor: &str,
+    ) -> Result<Option<(String, Vec<String>)>> {
+        let owner: Option<(String, String)> = sqlx::query_as(
+            "SELECT source,data_plane_id FROM dp_link_feed_owners WHERE cursor_source=$1",
+        )
+        .bind(cursor)
+        .fetch_optional(&self.pool)
+        .await?;
+        let Some((source, plane)) = owner else {
+            return Ok(None);
+        };
+        let mut planes:Vec<String>=sqlx::query_scalar("SELECT alias_data_plane_id FROM dp_link_credential_aliases WHERE data_plane_id=$1 ORDER BY alias_data_plane_id")
+            .bind(&plane).fetch_all(&self.pool).await?;
+        planes.push(plane);
+        let label = source
+            .strip_prefix("shard-")
+            .and_then(|id| id.parse::<u32>().ok())
+            .map_or(source.clone(), |id| id.to_string());
+        Ok(Some((label, planes)))
     }
 
     /// Leader changes of shards inside the range, as timeline markers.

@@ -49,8 +49,48 @@ import { messages as catalog18 } from "./de/settings-01";
 import { messages as catalog19 } from "./de/settings-02";
 import { messages as catalog20 } from "./de/semantic";
 import { messages as externalWorker } from "./de/external-agent";
+import { messages as roles } from "./de/roles";
+import { messages as linking } from "./de/linking";
 export const messages: Readonly<Record<string, string>> = Object.assign(
   Object.create(null),
+  {
+    "Signing key created": "Signaturschlüssel erstellt",
+    "Access approved": "Zugriff genehmigt",
+    "Access revoked": "Zugriff widerrufen",
+    "Grant signed": "Berechtigung signiert",
+    "Tools discovered": "Werkzeuge gefunden",
+    "Discovery failed": "Erkennung fehlgeschlagen",
+    "Tool called": "Werkzeug aufgerufen",
+    "Tool call failed": "Werkzeugaufruf fehlgeschlagen",
+    "Access denied": "Zugriff verweigert",
+    "No matching activity": "Keine passende Aktivität",
+    "Register the issuer and JWKS with the partner before approving an agent.":
+      "Registrieren Sie Aussteller und JWKS beim Partner, bevor Sie einen Agenten freigeben.",
+    "A new key can be created every five minutes. Previous public keys remain available for ten minutes.":
+      "Alle fünf Minuten kann ein neuer Schlüssel erstellt werden. Bisherige öffentliche Schlüssel bleiben zehn Minuten verfügbar.",
+    Confirm: "Bestätigen",
+    "MCP workload identity": "MCP-Workload-Identität",
+    "Rotate signing key": "Signaturschlüssel wechseln",
+    "Create signing key": "Signaturschlüssel erstellen",
+    Issuer: "Aussteller",
+    Scopes: "Berechtigungen",
+    "Approve agent access": "Agentenzugriff genehmigen",
+    "Anyone who can run this agent can use its approved tools. Review the revision before granting access.":
+      "Alle, die diesen Agenten ausführen können, haben Zugriff auf seine genehmigten Werkzeuge. Prüfen Sie die Version vor der Freigabe.",
+    "Resource URL": "Ressourcen-URL",
+    "Authorization server": "Autorisierungsserver",
+    "Token endpoint": "Token-Endpunkt",
+    "Target account (optional)": "Zielkonto (optional)",
+    "Scopes (space-separated)": "Berechtigungen (durch Leerzeichen getrennt)",
+    "Tools (space-separated)": "Werkzeuge (durch Leerzeichen getrennt)",
+    "Scheduled sessions only": "Nur geplante Sitzungen",
+    "Trigger ID (optional)": "Auslöser-ID (optional)",
+    "Change failed. Check the revision, policy and key rotation interval.":
+      "Änderung fehlgeschlagen. Prüfen Sie Version, Richtlinie und Schlüsselwechselintervall.",
+    "Workload activity": "Workload-Aktivität",
+  },
+  linking,
+  roles,
   agentSetup,
   onboardingModels,
   modelDefaults,

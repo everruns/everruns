@@ -94,9 +94,9 @@ loop explicit and embeddable:
 
 ## Choose how you run Everruns
 
-| Framework | Self-hosted platform |
-| --- | --- |
-| Start here. Embed Everruns in the Rust application you are building; you own the process, deployment, integrations, and data path.<br><br>[Framework quickstart →](https://everruns.com/docs/framework/quickstart/) | Run the shared runtime in infrastructure you manage when you need a control plane, server, workers, UI, remote API, and durable execution.<br><br>[On your machine →](https://everruns.com/docs/getting-started/run-locally/) · [Docker Compose →](https://everruns.com/docs/getting-started/docker-compose/) · [Kubernetes →](https://everruns.com/docs/getting-started/kubernetes/) · [Architecture →](https://everruns.com/docs/explanation/architecture/) |
+| Framework | `agentd` | Self-hosted platform |
+| --- | --- | --- |
+| Embed Everruns inside your own Rust binary; you own the process, deployment, integrations, and data path.<br><br>[Framework quickstart →](https://everruns.com/docs/framework/quickstart/) | Run the standalone durable agent daemon behind your own app: push agents and keys, run labeled sessions, read one stream, scale to Raft shards and S3.<br><br>[agentd overview →](https://everruns.com/docs/agentd/) · [Quickstart →](https://everruns.com/docs/agentd/quickstart/) | Run the full platform in infrastructure you manage when you need a control plane, `agentd` data plane, PostgreSQL, channels, UI, and durable execution.<br><br>[On your machine →](https://everruns.com/docs/getting-started/run-locally/) · [Docker Compose →](https://everruns.com/docs/getting-started/docker-compose/) · [Kubernetes →](https://everruns.com/docs/getting-started/kubernetes/) · [Architecture →](https://everruns.com/docs/explanation/architecture/) |
 
 ### Set it up with your agent
 
@@ -130,8 +130,8 @@ same open-source code and is a demo, not a hosted service.
 
 ### Platform capabilities
 
-The Platform, self-hosted or on the demo instance, adds durable execution, a stateless worker
-pool, a web UI, and a remote API. It also publishes agents to Slack, web chat,
+The Platform, self-hosted or on the demo instance, adds durable execution, a data plane that
+scales across shards, a web UI, and a remote API. It also publishes agents to Slack, web chat,
 A2A, webhooks, schedules, voice, HTTP, and MCP; manages organizations and
 permissions; and supports observation, budgeting, and evaluation.
 
@@ -172,7 +172,7 @@ durable execution, and channel integrations, each with a documented mitigation
 and, where feasible, test coverage.
 
 - [Threat model](./knowledge/security/threat-model.md) — full analysis, mitigation status, and accepted risks
-- [Security testing](./knowledge/security/security-testing.md) — threat-model tests, failure injection, DeepSec scanning, and supply-chain checks
+- [Security testing](./knowledge/security/security-testing.md) — threat-model tests, failure injection, and supply-chain checks
 - [Security policy](./SECURITY.md) — report a vulnerability
 
 ## Contributing

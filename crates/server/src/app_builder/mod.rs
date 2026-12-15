@@ -34,7 +34,7 @@ mod health;
 
 use anyhow::{Context, Result};
 use axum::{Json, Router, routing::get};
-use everruns_core::{ErrorReporter, EventListener, NoopErrorReporter, SharedErrorReporter};
+use everruns_core::{ErrorReporter, EventListener, SharedErrorReporter};
 use everruns_durable::{PostgresWorkflowEventStore, WorkflowEventStore};
 use sqlx::PgPool;
 use std::future::Future;
@@ -356,7 +356,6 @@ impl ServerAppBuilder {
             database_url,
             database_unpooled_url,
             task_broadcaster,
-            actor_wakeups,
         } = crate::setup::storage_init::init_storage(&self.config, migrations).await?;
 
         // Background loops draw from a pool of their own (EVE-1081). Prod had
@@ -766,7 +765,7 @@ impl ServerAppBuilder {
         .with_org_rate_limiter(org_rate_limiter.clone())
         .with_slack_provisioner(slack_provisioner.clone())
         .with_provider_services(providers_state.provider_services());
-        let virtual_user_connections_state = api::virtual_user_connections::AppState::new(
+        let actor_connections_state = api::actor_connections::AppState::new(
             db.clone(),
             encryption.clone(),
             auth_state.clone(),
@@ -868,7 +867,8 @@ impl ServerAppBuilder {
             public_chat_enabled: feature_flags.public_chat,
             mcp_event_triggers: mcp_event_triggers.clone(),
             egress: host_composition.egress_service(),
-        });
+        })
+        .await;
         let session_files_state = api::session_files::AppState::new(
             db.clone(),
             event_service.clone(),
@@ -1057,6 +1057,11 @@ impl ServerAppBuilder {
             auth_state.clone(),
             self.channel_auth_verifier.clone(),
         );
+        let workload_routes = crate::injected::workload::routes(
+            auth_state.clone(),
+            channel_states.injected.clone(),
+            db.clone(),
+        );
         let (channel_api_routes, channel_root_routes) = channel_states.into_routes(&api_state);
         let agent_source_ctx = api::mcp_endpoint::domain_context(
             everruns_core::Caller::internal(0),
@@ -1093,13 +1098,11 @@ impl ServerAppBuilder {
                 encryption: encryption.clone(),
                 verifier: self.channel_auth_verifier.clone().unwrap_or_default(),
             }))
-            .merge(api::virtual_users::routes(api_state.clone()))
+            .merge(api::actors::routes(api_state.clone()))
             .merge(api::organization_connections::routes(
-                virtual_user_connections_state.clone(),
+                actor_connections_state.clone(),
             ))
-            .merge(api::virtual_user_connections::routes(
-                virtual_user_connections_state,
-            ))
+            .merge(api::actor_connections::routes(actor_connections_state))
             .merge(api::agent_channels::routes(agent_triggers_state.clone()))
             .merge(api::external_agents::routes(agent_triggers_state.clone()))
             .merge(api::agent_triggers::routes(agent_triggers_state))
@@ -1117,6 +1120,7 @@ impl ServerAppBuilder {
             .merge(api::providers::routes(providers_state))
             .merge(api::mcp_servers::routes(api_state.clone()))
             .merge(api::model_presets::routes(api_state.clone()))
+            .merge(api::roles::routes(api_state.clone()))
             .merge(api::plugins::routes(plugins_state))
             .merge(api::capabilities::routes(capabilities_state))
             .merge(api::session_files::routes(session_files_state))
@@ -1138,6 +1142,7 @@ impl ServerAppBuilder {
             .merge(api::extractions::routes(api_state.clone()))
             .merge(api::skills::routes(api_state.clone()))
             .merge(api::organizations::routes(organizations_state))
+            .merge(workload_routes)
             .merge(api::org_invitations::routes(org_invitations_state))
             .merge(api::task_webhooks::routes(api_state.clone()))
             .merge(api::org_feature_flags::routes(
@@ -1310,13 +1315,7 @@ impl ServerAppBuilder {
         // =====================================================================
         // Phase 7: Background tasks
         // =====================================================================
-        let error_reporter: SharedErrorReporter = self
-            .error_reporter
-            .clone()
-            .unwrap_or_else(|| Arc::new(NoopErrorReporter));
-        if self.error_reporter.is_some() {
-            tracing::info!("Embedder error reporter installed");
-        }
+        let error_reporter = background::error_reporter(self.error_reporter.clone());
 
         let server_context = ServerContext {
             db: db.clone(),
@@ -1357,14 +1356,13 @@ impl ServerAppBuilder {
             slack_provisioner: slack_provisioner.clone(),
             channels: channel_recovery.clone(),
         };
+        let worker_jobs = background::job_adapters(&worker_link, &budget_service, &durable_store);
+        background::spawn_data_plane_dreaming(
+            &mut supervisor,
+            worker_link.clone(),
+            budget_service.clone(),
+        );
         if !self.config.dev_mode {
-            background::spawn_grpc_server(
-                &mut supervisor,
-                &self.config.grpc_addr,
-                worker_link,
-                task_broadcaster.clone(),
-            )?;
-
             // -- Stale task reclamation (everruns_durable::maintenance) --
             crate::background::durable_reaper::spawn_stale_task_reaper(
                 &mut supervisor,
@@ -1385,25 +1383,6 @@ impl ServerAppBuilder {
                 driver_registry.clone(),
                 encryption.clone(),
             );
-        } else if let Some(shared_store) = shared_durable_store {
-            background::spawn_dev_task_worker(
-                &mut supervisor,
-                shared_store,
-                worker_link,
-                background::DevWorkerExtras {
-                    budget_service: budget_service.clone(),
-                    durable_store: durable_store.clone(),
-                    connection_resolver: optional_connection_resolver(
-                        &db,
-                        &encryption,
-                        &auth_config,
-                        host_composition.egress_service(),
-                    ),
-                    actor_wakeups,
-                },
-            );
-        } else {
-            tracing::info!("DEV MODE: gRPC server disabled, no task worker available");
         }
 
         // Channel deliveries a restart cut off resume here. Slack's host
@@ -1435,7 +1414,7 @@ impl ServerAppBuilder {
         // -- Durable task scheduler (both prod and dev) --
         let cluster_jobs_store = background_scheduler_store.clone();
         if let Some(store) = background_scheduler_store {
-            crate::background::system_schedules::ensure_worker_schedules(&store).await;
+            crate::background::system_schedules::ensure_system_schedules(&store).await;
             let scheduler = everruns_durable::DurableScheduler::with_defaults(
                 store,
                 format!("scheduler-{}", uuid::Uuid::now_v7()),
@@ -1444,6 +1423,13 @@ impl ServerAppBuilder {
             tracing::info!("Durable task scheduler started");
         }
 
+        background::spawn_data_plane_feed(
+            &mut supervisor,
+            background_db.clone(),
+            encryption.clone(),
+            background_event_service.listeners().to_vec(),
+            host_composition.egress_service(),
+        );
         health::start(&mut supervisor, background_db.clone(), encryption.clone()).await;
 
         // MCP event trigger subscriptions are renewed before their refreshBefore.
@@ -1471,6 +1457,7 @@ impl ServerAppBuilder {
                 ),
                 driver_registry: driver_registry.clone(),
                 session_sandbox_service: session_sandbox_service.clone(),
+                worker_jobs,
                 egress: host_composition.egress_service(),
                 channels: channel_recovery.clone(),
             },

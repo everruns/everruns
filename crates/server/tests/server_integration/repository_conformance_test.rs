@@ -34,7 +34,7 @@ pub(crate) async fn create_test_principal(repo: &StorageBackend, label: &str) ->
     repo.create_principal(CreatePrincipalRow {
         id: PrincipalId::new(),
         org_id: DEFAULT_ORG_ID,
-        kind: "system".to_string(),
+        kind: "organization".to_string(),
         subject_id: Some(Uuid::now_v7()),
         parent_principal_id: None,
         resolved_user_id: None,
@@ -58,7 +58,7 @@ pub(crate) fn session_input(owner_principal_id: PrincipalId, label: &str) -> Cre
         harness_id: None,
         agent_id: None,
         agent_revision: None,
-        virtual_user_id: None,
+        actor_id: None,
         owner_principal_id,
         resolved_owner_user_id: None,
         title: Some(format!("conformance-{label}")),
@@ -325,7 +325,7 @@ async fn run_agent_trigger_conformance(
             execution_harness_id: None,
             execution_owner_principal_id: None,
             execution_resolved_owner_user_id: None,
-            execution_virtual_user_id: None,
+            execution_actor_id: None,
         })
         .await
         .expect("create agent trigger");

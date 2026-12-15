@@ -26,25 +26,40 @@ pub const SPEND_FOR: Duration = Duration::from_secs(60);
 /// What `org_id`'s usage policies still allow, in micros (`None`: no cap).
 pub async fn cap_micros(cp: &ControlPlane, org_id: i64) -> anyhow::Result<Option<i64>> {
     let public = everruns_core::org_public_id_from_internal(org_id);
+    let lookup = crate::storage::repositories::BudgetSubjectLookup {
+        org_public_id: Some(&public),
+        ..Default::default()
+    };
     let budgets = cp
         .db
-        .get_active_budgets_for_subjects(
-            org_id,
-            crate::storage::repositories::BudgetSubjectLookup {
-                session_id: None,
-                agent_id: None,
-                user_id: None,
-                org_public_id: Some(&public),
-                trigger_id: None,
-                channel_id: None,
-                schedule_id: None,
-                org_unattended_id: None,
-                eval_run_id: None,
-            },
-        )
+        .list_budgets_for_subjects(org_id, lookup.clone())
         .await?;
+    let service = crate::domains::budgets::BudgetService::new(cp.db.clone());
+    let timezone = cp
+        .db
+        .org_timezone(org_id)
+        .await?
+        .and_then(|name| name.parse().ok())
+        .unwrap_or(chrono_tz::Tz::UTC);
+    for budget in budgets.into_iter().filter(|b| b.currency == "usd") {
+        if service.maybe_reset_period_in(budget, timezone).await.status == "paused" {
+            // A failed reset/reload is represented as a paused check. Preserve
+            // that refusal even if a subsequent read happens to succeed.
+            return Ok(Some(0));
+        }
+    }
+    // Rollover can lose a CAS to concurrent policy edits. Compute from one
+    // complete SQL snapshot, never a mix of initial and individually reloaded
+    // policies which may have allowed spend at no point in time.
+    let budgets = cp.db.list_budgets_for_subjects(org_id, lookup).await?;
     let mut cap: Option<i64> = None;
-    for budget in budgets.iter().filter(|b| b.currency == "usd") {
+    for budget in budgets.into_iter().filter(|b| b.currency == "usd") {
+        // Exhaustion/paused enforcement is still a cap, not absence of one.
+        // The existing period-reset policy can reactivate a new window first.
+        if matches!(budget.status.as_str(), "paused" | "exhausted") {
+            cap = Some(0);
+            continue;
+        }
         let policy = budget.usage_policy();
         let Some(stop) = policy
             .effective_steps(budget.limit, budget.soft_limit)
@@ -67,38 +82,73 @@ pub async fn answer(
     org_id: i64,
     request: &AllowanceRequest,
 ) -> anyhow::Result<AllowanceGrant> {
-    let org = cp
-        .db
-        .dp_org(org_id)
+    answer_for(cp, org_id, request, None)
         .await?
-        .ok_or_else(|| anyhow::anyhow!("org {org_id} is not on a data plane"))?;
-    let cap = cap_micros(cp, org_id).await?;
-    let answer = cp
-        .db
-        .dp_allowance(DpAllowanceAsk {
-            org_id,
-            request_id: &request.request_id,
-            shard: &request.shard,
-            want_micros: request.want_micros.max(0),
-            settlements: request
-                .settlements
-                .iter()
-                .map(|s| DpSettlement {
-                    grant_id: &s.grant_id,
-                    used_micros: s.used_micros,
-                    reserved_micros: s.reserved_micros,
-                    closed: s.closed,
+        .ok_or_else(|| anyhow::anyhow!("org {org_id} is not on a data plane"))
+}
+
+/// The authenticated plane is rechecked against the locked placement at the
+/// financial decision point; an earlier HTTP routing read is not authority.
+pub async fn answer_authenticated(
+    cp: &ControlPlane,
+    org_id: i64,
+    request: &AllowanceRequest,
+    plane: &str,
+) -> anyhow::Result<Option<AllowanceGrant>> {
+    answer_for(cp, org_id, request, Some(plane)).await
+}
+
+async fn answer_for(
+    cp: &ControlPlane,
+    org_id: i64,
+    request: &AllowanceRequest,
+    expected_plane: Option<&str>,
+) -> anyhow::Result<Option<AllowanceGrant>> {
+    let result = crate::storage::transaction::scope(
+        &cp.db,
+        async {
+            // Lock before reading policies: a committed feed debit must not
+            // make the later exposure calculation use an older, larger cap.
+            let Some((placement, state)) = cp.db.dp_lock_allowance_org(org_id).await? else {
+                return Ok(None);
+            };
+            if let Some(expected) = expected_plane
+                && !super::credentials::same_plane(cp, expected, &placement).await?
+            {
+                return Ok(None);
+            }
+            let cap = cap_micros(cp, org_id).await?;
+            let answer = cp
+                .db
+                .dp_allowance(DpAllowanceAsk {
+                    org_id,
+                    request_id: &request.request_id,
+                    shard: &request.shard,
+                    want_micros: request.want_micros.max(0),
+                    settlements: request
+                        .settlements
+                        .iter()
+                        .map(|s| DpSettlement {
+                            grant_id: &s.grant_id,
+                            used_micros: s.used_micros,
+                            reserved_micros: s.reserved_micros,
+                            closed: s.closed,
+                        })
+                        .collect(),
+                    cap_micros: cap,
+                    refuse: (state == "suspended").then_some("suspended"),
+                    spend_until: chrono::Utc::now() + SPEND_FOR,
+                    per_call_micros: None,
                 })
-                .collect(),
-            cap_micros: cap,
-            refuse: (org.state == "suspended").then_some("suspended"),
-            spend_until: chrono::Utc::now() + SPEND_FOR,
-            per_call_micros: None,
-        })
-        .await?;
-    let grant = serde_json::from_value(answer)?;
-    // Backstop for out-of-band budget changes. A shard has only five seconds
-    // to receive its grant, so held-session DB and shard calls run afterward.
-    super::spend_holds::queue_refresh_org(cp, org_id);
-    Ok(grant)
+                .await?;
+            Ok(Some(serde_json::from_value(answer)?))
+        },
+        |error| error,
+    )
+    .await?;
+    // No external spend refresh is retained by the monetary transaction.
+    if result.is_some() {
+        super::spend_holds::queue_refresh_org(cp, org_id);
+    }
+    Ok(result)
 }

@@ -12,7 +12,7 @@
  * 8. Capabilities (client-side filter over cached list)
  * 9. ID-based lookup (detects prefixed IDs and provides direct navigation)
  * 10. Evals (client-side filter over cached list)
- * 11. Virtual Users (client-side filter over cached list)
+ * 11. Identities (client-side filter over cached list)
  * 12. Memories, knowledge collections, plugins, and observers
  *
  * All entity searches are client-side over already-fetched React Query data.
@@ -66,7 +66,7 @@ import { settingsNavigationSections } from "@/lib/settings-navigation";
 export type SearchResultCategory =
   | "navigation"
   | "agent"
-  | "virtual_user"
+  | "actor"
   | "session"
   | "harness"
   | "skill"
@@ -135,9 +135,9 @@ const ID_PREFIX_MAP: Record<
     flag: "observers",
   },
   identity_: {
-    category: "virtual_user",
-    label: "Virtual User",
-    path: "/virtual-users",
+    category: "actor",
+    label: "Actor",
+    path: "/identities",
   },
 };
 
@@ -583,18 +583,18 @@ export function useGlobalSearch(query: string) {
       }
     }
 
-    // 11. Virtual Users
+    // 11. Identities
     let identityCount = 0;
     for (const identity of virtualUsers) {
       if (identityCount >= MAX_PER_CATEGORY) break;
-      if (matchesTokens(tokens, identity.name, identity.description, identity.id, "virtual user")) {
+      if (matchesTokens(tokens, identity.name, identity.description, identity.id, "actor")) {
         results.push({
           id: `identity:${identity.id}`,
-          category: "virtual_user",
+          category: "actor",
           icon: VirtualUserIcon,
           title: identity.name,
-          subtitle: `Virtual Users > ${identity.name}`,
-          href: `/virtual-users/${identity.id}`,
+          subtitle: `Identities > ${identity.name}`,
+          href: `/identities/${identity.id}`,
         });
         identityCount++;
       }

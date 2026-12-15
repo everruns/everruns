@@ -35,6 +35,9 @@ use url::Url;
 
 use crate::egress::{EgressRequest, EgressRequestKind, EgressService};
 
+#[cfg(feature = "mcp-wag")]
+pub mod wag;
+
 /// Refresh this long before a token actually expires, so a request issued at
 /// the edge of validity does not race the clock.
 pub const DEFAULT_REFRESH_SKEW_SECONDS: i64 = 60;

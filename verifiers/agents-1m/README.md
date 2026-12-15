@@ -106,6 +106,10 @@ against the profile.
 
 ## Importing a cloud run
 
+Cloud turn counts must reconcile with completed driver reports and their
+workload. Re-import legacy evidence to qualify it. A one-group fault cannot
+demonstrate recovery in every shard group.
+
 ```bash
 verify --import-run 45197793040 --commit <everruns sha of the image> --record
 ```

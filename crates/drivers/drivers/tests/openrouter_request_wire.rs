@@ -160,7 +160,7 @@ async fn capture_request_body(config: &LlmCallConfig) -> serde_json::Value {
 }
 
 #[tokio::test]
-async fn sends_routing_controls_and_session_id() {
+async fn sends_routing_controls_and_keeps_session_id_out_of_the_root() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
         .respond_with(
@@ -236,8 +236,12 @@ async fn sends_routing_controls_and_session_id() {
             "max_price": { "prompt": 1.0, "completion": 2.0 }
         })
     );
-    // Session-tracking key is forwarded at the request root for OpenRouter.
-    assert_eq!(body["session_id"], "session_abc123");
+    // OpenRouter serves a root `session_id` (or `x-session-id`) through its
+    // router-side tool deferral, which drops parallel calls and their
+    // arguments. The id travels only in `metadata`.
+    assert!(body.get("session_id").is_none());
+    assert!(requests[0].headers.get("x-session-id").is_none());
+    assert_eq!(body["metadata"]["session_id"], "session_abc123");
 }
 
 #[tokio::test]

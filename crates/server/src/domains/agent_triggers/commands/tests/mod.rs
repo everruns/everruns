@@ -266,64 +266,18 @@ fn create_req(cron: &str, message: &str, enabled: bool) -> CreateAgentTriggerReq
 }
 
 #[tokio::test]
-async fn resolve_trigger_execution_context_preserves_migrated_app_context() {
+async fn resolve_trigger_execution_context_keeps_migrated_harness_and_runs_as_the_agent() {
     let db = Arc::new(StorageBackend::test_database());
-    let agent_harness_id = everruns_contracts::typed_id::HarnessId::from_seed(10);
+    let (public_id, _) = seed_agent(&db).await;
+    let agent = db
+        .get_agent_by_public_id(DEFAULT_ORG_ID, &public_id)
+        .await
+        .unwrap()
+        .expect("seeded agent");
     let app_harness_id = everruns_contracts::typed_id::HarnessId::from_seed(20);
-    let owner_principal_id = everruns_contracts::typed_id::PrincipalId::from_seed(30);
-    let resolved_owner_user_id = Some(uuid::Uuid::from_u128(40));
-    let virtual_user_id = Some(everruns_contracts::typed_id::VirtualUserId::from_uuid(
-        uuid::Uuid::from_u128(50),
-    ));
     let now = chrono::Utc::now();
-    let agent = crate::storage::AgentRow {
-        model_role: None,
-        model_preset: None,
-        completion_check: Default::default(),
-        localizations: Default::default(),
-        avatar_id: None,
-        id: AgentId::from_uuid(uuid::Uuid::from_u128(70)),
-        public_id: AgentId::from_uuid(uuid::Uuid::from_u128(71)).to_string(),
-        org_id: DEFAULT_ORG_ID,
-        name: "trigger-agent".to_string(),
-        display_name: None,
-        description: None,
-        intro_markdown: None,
-        short_description: None,
-        starters: serde_json::json!([]),
-        system_prompt: String::new(),
-        default_model_id: None,
-        harness_id: agent_harness_id,
-        harness_source: "explicit".to_string(),
-        virtual_user_id: None,
-        forked_from_agent_id: None,
-        root_agent_id: None,
-        owner_agent_id: None,
-        tags: vec![],
-        status: "active".to_string(),
-        exposures_suspended: false,
-        created_at: now,
-        updated_at: now,
-        archived_at: None,
-        deleted_at: None,
-        initial_files: serde_json::json!([]),
-        tools: serde_json::json!([]),
-        mcp_servers: serde_json::json!({}),
-        network_access: None,
-        max_iterations: None,
-        parallel_tool_calls: None,
-        max_output_tokens: None,
-        communication: String::new(),
-        environments: None,
-        total_input_tokens: 0,
-        total_output_tokens: 0,
-        total_cache_read_tokens: 0,
-        total_cache_creation_tokens: 0,
-        total_actual_cost_usd: 0.0,
-        total_estimated_cost_usd: 0.0,
-        total_cost_usd: 0.0,
-        is_built_in: false,
-    };
+    // A migrated schedule still carries the old app's snapshot; only its
+    // harness survives. Who acts is always the agent's own identity.
     let trigger = crate::storage::AgentTriggerRow {
         id: everruns_contracts::typed_id::TriggerId::from_uuid(uuid::Uuid::from_u128(80)),
         org_id: DEFAULT_ORG_ID,
@@ -335,9 +289,13 @@ async fn resolve_trigger_execution_context_preserves_migrated_app_context() {
         enabled: true,
         durable_schedule_id: None,
         execution_harness_id: Some(app_harness_id),
-        execution_owner_principal_id: Some(owner_principal_id),
-        execution_resolved_owner_user_id: resolved_owner_user_id,
-        execution_virtual_user_id: virtual_user_id,
+        execution_owner_principal_id: Some(everruns_contracts::typed_id::PrincipalId::from_seed(
+            30,
+        )),
+        execution_resolved_owner_user_id: Some(uuid::Uuid::from_u128(40)),
+        execution_actor_id: Some(everruns_contracts::typed_id::ActorId::from_uuid(
+            uuid::Uuid::from_u128(50),
+        )),
         status: "active".to_string(),
         created_at: now,
         updated_at: now,
@@ -349,11 +307,15 @@ async fn resolve_trigger_execution_context_preserves_migrated_app_context() {
     let context = resolve_trigger_execution_context(&db, DEFAULT_ORG_ID, &agent, &trigger)
         .await
         .expect("resolve migrated context");
+    let (identity, owner) = ensure_identity_for_agent(&db, DEFAULT_ORG_ID, &agent)
+        .await
+        .unwrap();
 
     assert_eq!(context.harness_id, app_harness_id);
-    assert_eq!(context.owner_principal_id, owner_principal_id);
-    assert_eq!(context.resolved_owner_user_id, resolved_owner_user_id);
-    assert_eq!(context.virtual_user_id, virtual_user_id);
+    assert_eq!(context.actor_id, Some(identity));
+    assert_eq!(agent.actor_id, Some(identity));
+    assert_eq!(context.owner_principal_id, owner.id);
+    assert_eq!(context.resolved_owner_user_id, owner.resolved_user_id);
 }
 
 #[tokio::test]
@@ -406,7 +368,7 @@ async fn dispatch_trigger_message_uses_preserved_harness() {
             harness_id: Some(preserved_harness.id),
             agent_id: Some(agent.id),
             agent_revision: None,
-            virtual_user_id: None,
+            actor_id: None,
             owner_principal_id: owner.id,
             resolved_owner_user_id: owner.resolved_user_id,
             title: Some("preserved app trigger".to_string()),
@@ -469,6 +431,7 @@ async fn dispatch_trigger_message_uses_preserved_harness() {
         script: "triage".to_string(),
         input: Some(serde_json::json!({"repo": "x"})),
         wake_agent_on_failure: true,
+        wake_agent_on_output: false,
     };
     dispatch_trigger_message(
         &message_service,
@@ -802,151 +765,6 @@ async fn binding_torn_down_on_delete() {
     );
 }
 
-// ---- ensure_identity_for_agent (EVE-758) --------------------------------
-
-/// Full `AgentRow` for identity tests (the helper above returns only ids).
-async fn seed_agent_row(db: &Arc<StorageBackend>) -> crate::storage::AgentRow {
-    let (public_id, _) = seed_agent(db).await;
-    db.get_agent_by_public_id(DEFAULT_ORG_ID, &public_id)
-        .await
-        .unwrap()
-        .expect("seeded agent row")
-}
-
-#[tokio::test]
-async fn ensure_identity_for_agent_creates_and_links_when_none() {
-    let db = Arc::new(StorageBackend::test_database());
-    let agent = seed_agent_row(&db).await;
-    assert!(agent.virtual_user_id.is_none());
-
-    let (identity_id, owner) = ensure_identity_for_agent(&db, DEFAULT_ORG_ID, &agent)
-        .await
-        .expect("lazily create identity");
-
-    // The trigger session owner is the agent's own identity principal.
-    assert_eq!(owner.kind, "virtual_user");
-    // The agent row is now linked to the freshly-created identity.
-    let linked = db
-        .get_agent(DEFAULT_ORG_ID, agent.id)
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(linked.virtual_user_id, Some(identity_id));
-}
-
-#[tokio::test]
-async fn ensure_identity_for_agent_is_idempotent_across_fires() {
-    let db = Arc::new(StorageBackend::test_database());
-    let agent = seed_agent_row(&db).await;
-
-    let (first, _) = ensure_identity_for_agent(&db, DEFAULT_ORG_ID, &agent)
-        .await
-        .expect("first fire");
-    // Second fire re-reads the (now linked) agent, mirroring the real path.
-    let agent = db
-        .get_agent(DEFAULT_ORG_ID, agent.id)
-        .await
-        .unwrap()
-        .unwrap();
-    let (second, _) = ensure_identity_for_agent(&db, DEFAULT_ORG_ID, &agent)
-        .await
-        .expect("second fire");
-
-    assert_eq!(first, second, "same identity reused on subsequent fires");
-}
-
-#[tokio::test]
-async fn ensure_identity_for_agent_never_overrides_explicit_identity() {
-    use crate::storage::CreateVirtualUserRow;
-    use everruns_contracts::typed_id::VirtualUserId;
-
-    let db = Arc::new(StorageBackend::test_database());
-    let mut agent = seed_agent_row(&db).await;
-
-    let explicit = VirtualUserId::new();
-    db.create_virtual_user(CreateVirtualUserRow {
-        usage: "service".to_string(),
-        org_id: DEFAULT_ORG_ID,
-        id: explicit,
-        name: "Explicit".to_string(),
-        description: None,
-        avatar_url: None,
-        locale: None,
-        timezone: None,
-    })
-    .await
-    .unwrap();
-    assert!(
-        db.set_virtual_user_id(DEFAULT_ORG_ID, agent.id, explicit)
-            .await
-            .unwrap()
-    );
-    agent.virtual_user_id = Some(explicit);
-
-    let (identity_id, owner) = ensure_identity_for_agent(&db, DEFAULT_ORG_ID, &agent)
-        .await
-        .expect("resolve explicit identity");
-
-    assert_eq!(identity_id, explicit, "explicit identity is returned as-is");
-    assert_eq!(owner.kind, "virtual_user");
-    let linked = db
-        .get_agent(DEFAULT_ORG_ID, agent.id)
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(
-        linked.virtual_user_id,
-        Some(explicit),
-        "explicit identity is never overridden"
-    );
-
-    // A guarded set on an already-linked agent is a no-op.
-    assert!(
-        !db.set_virtual_user_id(DEFAULT_ORG_ID, agent.id, VirtualUserId::new())
-            .await
-            .unwrap(),
-        "set_virtual_user_id refuses to override an existing link"
-    );
-}
-
-#[tokio::test]
-async fn ensure_identity_for_agent_rejects_archived_linked_identity() {
-    use crate::storage::CreateVirtualUserRow;
-    use everruns_contracts::typed_id::VirtualUserId;
-
-    let db = Arc::new(StorageBackend::test_database());
-    let mut agent = seed_agent_row(&db).await;
-
-    let identity_id = VirtualUserId::new();
-    db.create_virtual_user(CreateVirtualUserRow {
-        usage: "service".to_string(),
-        org_id: DEFAULT_ORG_ID,
-        id: identity_id,
-        name: "Archived".to_string(),
-        description: None,
-        avatar_url: None,
-        locale: None,
-        timezone: None,
-    })
-    .await
-    .unwrap();
-    db.set_virtual_user_id(DEFAULT_ORG_ID, agent.id, identity_id)
-        .await
-        .unwrap();
-    db.delete_virtual_user(DEFAULT_ORG_ID, identity_id)
-        .await
-        .unwrap();
-    agent.virtual_user_id = Some(identity_id);
-
-    let err = ensure_identity_for_agent(&db, DEFAULT_ORG_ID, &agent)
-        .await
-        .expect_err("archived identity must not own new trigger sessions");
-    assert!(
-        err.to_string().contains("is not active"),
-        "unexpected error: {err:#}"
-    );
-}
-
 /// EVE-1005: one `SessionBinding` now spans messaging and invocations, so the
 /// constraint that used to be carried by the type system — triggers simply had
 /// no `per_thread` to express — has to be enforced at write time instead.
@@ -1251,6 +1069,8 @@ async fn delivery_history_is_bounded_per_trigger() {
                 subject: None,
                 status: "dispatched".to_string(),
                 reason: None,
+                sender_actor_id: None,
+                sender_association: None,
             },
         )
         .await
@@ -1297,9 +1117,12 @@ fn github_delivery(
         payload: serde_json::json!({
             "action": action,
             "number": 7,
-            "pull_request": {"number": 7, "title": "Fix", "html_url": "https://x/pull/7"},
+            "pull_request": {
+                "number": 7, "title": "Fix", "html_url": "https://x/pull/7",
+                "user": {"id": 1001}, "author_association": "MEMBER",
+            },
             "repository": {"full_name": repo},
-            "sender": {"login": sender},
+            "sender": {"login": sender, "id": 1001, "html_url": format!("https://github.com/{sender}")},
         }),
     }
 }
@@ -1335,7 +1158,7 @@ async fn github_trigger_needs_the_identitys_app_and_routes_its_deliveries() {
         .create_github_app(CreateGitHubAppRow {
             id: uuid::Uuid::new_v4(),
             org_id: DEFAULT_ORG_ID,
-            virtual_user_id: identity_id,
+            actor_id: identity_id,
             app_id: 42,
             slug: "pr-summarizer".to_string(),
             name: "pr-summarizer".to_string(),
@@ -1395,6 +1218,18 @@ async fn github_trigger_needs_the_identitys_app_and_routes_its_deliveries() {
     let [events::TriggerEventOutcome::Dispatched(first)] = opened.as_slice() else {
         panic!("opened PR must dispatch, got {opened:?}");
     };
+    // The delivery names the GitHub person who sent it, as an end user.
+    let (sender_name, usage, association): (String, String, Option<String>) = sqlx::query_as(
+        "SELECT v.name, v.usage, d.sender_association FROM agent_trigger_deliveries d
+         JOIN actors v ON v.id = d.sender_actor_id AND v.org_id = d.org_id
+         WHERE d.event_id = 'd1'",
+    )
+    .fetch_one(db.pool())
+    .await
+    .expect("delivery records its sender");
+    assert_eq!(sender_name, "octo");
+    assert_eq!(usage, "end_user");
+    assert_eq!(association.as_deref(), Some("MEMBER"));
     let redelivered = fire(github_delivery(
         "d1",
         "pull_request",

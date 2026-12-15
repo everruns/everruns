@@ -7,6 +7,8 @@ pub mod files;
 mod image_store;
 mod internal_commands;
 use image_store::DirectImageArtifactStore;
+mod data_plane_maintenance;
+mod data_plane_tasks;
 pub(crate) mod mcp;
 mod message_projection;
 mod model_selection;
@@ -46,6 +48,8 @@ use crate::max_iterations;
 use crate::services::{EventService, ProviderResolverService};
 use crate::storage::{AgentCapabilityRow, AgentRow, UpdateSession};
 use crate::storage::{EncryptionService, StorageBackend};
+use crate::worker_runtime::mcp_executor::McpServerInfo;
+use crate::worker_runtime::worker_adapters::{TurnContext, WorkerAdapters};
 use async_trait::async_trait;
 use everruns_capabilities::capabilities::{
     PluginsInvoker, PoppyInvoker, UserMcpCallInvoker as UserMcpInvoker,
@@ -66,105 +70,21 @@ use everruns_core::session_file::{
 };
 use everruns_core::session_services;
 use everruns_durable::WorkflowEventStore;
-use everruns_worker::mcp_executor::McpServerInfo;
-use everruns_worker::worker_adapters::{TurnContext, WorkerAdapters};
 pub(crate) use internal_commands::store_error;
 use std::collections::HashMap;
 use std::sync::Arc;
 use uuid::Uuid;
 
-pub(crate) struct DirectBudgetChecker {
-    pub(crate) budget_service: Arc<BudgetService>,
-    pub(crate) org_id: i64,
-    pub(crate) agent_id: Option<String>,
-}
+mod budget_checker;
+pub(crate) use budget_checker::DirectBudgetChecker;
+use budget_checker::DirectProviderCredentialStore;
 
-struct DirectProviderCredentialStore {
-    provider_resolver: Arc<ProviderResolverService>,
-    org_id: i64,
-}
-
-#[async_trait]
-impl BudgetChecker for DirectBudgetChecker {
-    async fn check_budgets(&self, session_id: &str) -> Result<BudgetToolResponse> {
-        let all_budgets = self
-            .budget_service
-            .list_budgets_for_session_hierarchy(self.org_id, session_id, self.agent_id.as_deref())
-            .await;
-
-        if all_budgets.is_empty() {
-            return Ok(BudgetToolResponse {
-                status: "no_budgets".to_string(),
-                budgets: vec![],
-                hint: Some(
-                    "No budgets are configured for this session. You can proceed without budget constraints.".to_string(),
-                ),
-            });
-        }
-
-        let check = self
-            .budget_service
-            .check_budgets_for_session(self.org_id, session_id, self.agent_id.as_deref())
-            .await;
-
-        let budgets = all_budgets
-            .into_iter()
-            .map(|budget| {
-                let percent_remaining = if budget.limit > 0.0 {
-                    (budget.balance / budget.limit * 100.0).clamp(0.0, 100.0)
-                } else {
-                    100.0
-                };
-
-                BudgetSummary {
-                    budget_id: Some(BudgetId::from_uuid(budget.id).to_string()),
-                    currency: budget.currency,
-                    limit: budget.limit,
-                    balance: budget.balance,
-                    soft_limit: budget.soft_limit,
-                    percent_remaining: (percent_remaining * 10.0).round() / 10.0,
-                    status: budget.status,
-                }
-            })
-            .collect::<Vec<_>>();
-
-        let status = match check.action.as_str() {
-            "stop" => "exhausted",
-            "pause" => "paused",
-            "warn" => "warning",
-            _ => "active",
-        }
-        .to_string();
-
-        let hint = if status == "active" {
-            let min_pct = budgets
-                .iter()
-                .map(|budget| budget.percent_remaining)
-                .min_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal))
-                .unwrap_or(100.0);
-            if min_pct < 50.0 {
-                Some(format!(
-                    "{min_pct}% of budget remaining. Consider prioritizing task completion."
-                ))
-            } else {
-                Some(format!("{min_pct}% of budget remaining."))
-            }
-        } else {
-            check.message.clone()
-        };
-
-        Ok(BudgetToolResponse {
-            status,
-            budgets,
-            hint,
-        })
-    }
-}
-
-/// Direct storage-backed worker adapters for in-process worker
 #[derive(Clone)]
 pub struct DirectWorkerAdapters {
     input_message_id: Option<Uuid>,
+    /// External maintenance may read only a bounded committed history window.
+    data_plane_maintenance: bool,
+    maintenance_before_sequence: Option<i64>,
     pub(crate) db: Arc<StorageBackend>,
     event_service: Arc<EventService>,
     budget_service: Option<Arc<BudgetService>>,
@@ -196,7 +116,7 @@ pub struct DirectWorkerAdapters {
     org_rate_limiter: Option<Arc<crate::auth::rate_limit::OrgRateLimiter>>,
     provider_services: Option<crate::domains::providers::ProviderServices>,
     pub(crate) quota: crate::domains::session_files::limits::QuotaLimits,
-    engine_routes: Arc<everruns_worker::engine_sessions::EngineRoutes>,
+    engine_routes: Arc<crate::worker_runtime::engine_sessions::EngineRoutes>,
 }
 
 impl DirectWorkerAdapters {
@@ -560,6 +480,15 @@ impl WorkerAdapters for DirectWorkerAdapters {
     }
 
     async fn load_messages(&self, session_id: Uuid) -> Result<Vec<RuntimeMessage>> {
+        if self.data_plane_maintenance
+            && let Some(history) = self
+                .data_plane_history(everruns_core::MessageQuery::new(SessionId::from_uuid(
+                    session_id,
+                )))
+                .await?
+        {
+            return Ok(history.messages);
+        }
         let events = self
             .event_service
             .list_message_events(session_id)
@@ -580,6 +509,11 @@ impl WorkerAdapters for DirectWorkerAdapters {
         &self,
         query: everruns_core::MessageQuery,
     ) -> Result<everruns_core::MessageHistory> {
+        if self.data_plane_maintenance
+            && let Some(history) = self.data_plane_history(query.clone()).await?
+        {
+            return Ok(history);
+        }
         everruns_core::MessageRetriever::load_filtered_history(
             &crate::storage::DbMessageRetriever::new(self.db.clone()),
             query,
@@ -592,6 +526,11 @@ impl WorkerAdapters for DirectWorkerAdapters {
     // =========================================================================
 
     async fn emit_event(&self, request: EventRequest) -> Result<Event> {
+        if self.data_plane_maintenance
+            && let Some(event) = self.emit_data_plane_metadata(&request).await?
+        {
+            return Ok(event);
+        }
         self.event_service
             .emit(request)
             .await
@@ -601,7 +540,7 @@ impl WorkerAdapters for DirectWorkerAdapters {
     async fn emit_events_fenced(
         &self,
         requests: Vec<EventRequest>,
-        fence: &everruns_worker::ActorFence,
+        fence: &crate::worker_runtime::ActorFence,
     ) -> Result<Option<Event>> {
         self.emit_fenced(requests, fence).await
     }
@@ -609,7 +548,7 @@ impl WorkerAdapters for DirectWorkerAdapters {
     async fn emit_events_fenced_all(
         &self,
         requests: Vec<EventRequest>,
-        fence: &everruns_worker::ActorFence,
+        fence: &crate::worker_runtime::ActorFence,
     ) -> Result<Vec<Event>> {
         self.emit_fenced_all(requests, fence).await
     }
@@ -799,7 +738,7 @@ impl WorkerAdapters for DirectWorkerAdapters {
         path: &str,
         content: &str,
     ) -> Result<bool> {
-        everruns_worker::internal_commands::dreaming::create_artifact(
+        crate::worker_runtime::internal_commands::dreaming::create_artifact(
             &self.internal_commands(org),
             SessionId::from_uuid(session),
             path,
@@ -813,7 +752,7 @@ impl WorkerAdapters for DirectWorkerAdapters {
         session_id: Uuid,
         mount: &str,
     ) -> Result<Option<everruns_core::dreaming::DreamMemoryScope>> {
-        everruns_worker::internal_commands::dreaming::memory_scope(
+        crate::worker_runtime::internal_commands::dreaming::memory_scope(
             &self.internal_commands(org_id),
             SessionId::from_uuid(session_id),
             mount,
@@ -1159,7 +1098,7 @@ impl WorkerAdapters for DirectWorkerAdapters {
     fn dreaming_store(&self) -> Option<Arc<dyn everruns_core::dreaming::DreamingStore>> {
         let adapters = self.clone();
         Some(Arc::new(
-            everruns_worker::internal_commands::dreaming::CommandDreamingStore {
+            crate::worker_runtime::internal_commands::dreaming::CommandDreamingStore {
                 transport: Arc::new(move |org| Arc::new(adapters.internal_commands(org))),
             },
         ))
@@ -1206,7 +1145,7 @@ impl WorkerAdapters for DirectWorkerAdapters {
         org_id: i64,
     ) -> Option<Arc<dyn everruns_contracts::knowledge::KnowledgeRuntime>> {
         Some(Arc::new(
-            everruns_worker::internal_commands::knowledge::CommandKnowledgeRuntime::new(
+            crate::worker_runtime::internal_commands::knowledge::CommandKnowledgeRuntime::new(
                 self.internal_commands(org_id),
             ),
         ))
@@ -1268,7 +1207,16 @@ impl WorkerAdapters for DirectWorkerAdapters {
         &self,
         org_id: i64,
     ) -> Option<Arc<dyn everruns_core::session_task::SessionTaskRegistry>> {
-        Some(self.command_session_task_registry(org_id))
+        let local = self.command_session_task_registry(org_id);
+        Some(if self.data_plane_maintenance {
+            Arc::new(data_plane_tasks::ExternalTasks {
+                db: self.db.clone(),
+                org: org_id,
+                local,
+            })
+        } else {
+            local
+        })
     }
 
     fn schedule_store(&self, org_id: i64) -> Arc<dyn session_services::SessionScheduleStore> {
@@ -1478,11 +1426,11 @@ impl WorkerAdapters for DirectWorkerAdapters {
             .map_err(|e| store_error(format!("Failed to prune terminal session tasks: {e}")))
     }
 
-    fn actor_lease_store(&self) -> Arc<dyn everruns_worker::ActorLeaseStore> {
+    fn actor_lease_store(&self) -> Arc<dyn crate::worker_runtime::ActorLeaseStore> {
         engine_sessions::lease_store(self)
     }
 
-    fn engine_link(&self) -> Option<everruns_worker::engine_sessions::EngineLink> {
+    fn engine_link(&self) -> Option<crate::worker_runtime::engine_sessions::EngineLink> {
         Some(engine_sessions::link(self))
     }
 }

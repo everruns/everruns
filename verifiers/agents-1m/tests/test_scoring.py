@@ -151,6 +151,8 @@ class Headlines(unittest.TestCase):
     def test_proven_agents_is_the_largest_cloud_run_with_gates_passed(self):
         ok = run([e("A1", "L3", True), e("A4", "L3", 0)], agents=72_537, levels=["L3"])
         bad = run([e("A1", "L3", True), e("A4", "L3", 3)], agents=90_000, levels=["L3"])
+        self.assertEqual(CFG.hooks.proven_agents(CFG, [ok, bad]), 0)
+        ok["entries"][0]["reconciled"] = True
         self.assertEqual(CFG.hooks.proven_agents(CFG, [ok, bad]), 72_537)
 
     def test_milestones_need_gates_and_targets_met(self):

@@ -12,12 +12,18 @@ use async_trait::async_trait;
 use std::collections::HashMap;
 
 /// A resolved credential to apply to an outbound MCP request.
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct McpCredential {
     /// Full `Authorization` header value, e.g. `"Bearer xyz"`.
     pub authorization: Option<String>,
     /// Additional headers to merge onto the request.
     pub headers: HashMap<String, String>,
+}
+
+impl std::fmt::Debug for McpCredential {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("McpCredential").finish_non_exhaustive()
+    }
 }
 
 impl McpCredential {
@@ -56,6 +62,11 @@ pub struct McpAuthRequest<'a> {
 /// Resolves (and, in stateful implementations, refreshes) MCP credentials.
 #[async_trait]
 pub trait McpAuthProvider: Send + Sync {
+    /// Reject incompatible connection settings before acquiring a credential.
+    fn validate_connection(&self, _connection: &super::McpConnection) -> anyhow::Result<()> {
+        Ok(())
+    }
+
     async fn authorization(
         &self,
         request: &McpAuthRequest<'_>,

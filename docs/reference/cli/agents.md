@@ -486,6 +486,7 @@ everruns agents upsert [OPTIONS] --name <name> --system-prompt <system_prompt> [
 | `--display-name <DISPLAY_NAME>` | Human-readable display name shown in UI. Falls back to `name` when absent. |
 | `-H`, `--harness <HARNESS_NAME>` | Addressable harness name. |
 | `--harness-id <HARNESS_ID>` | Harness ID used as this agent's base execution environment. |
+| `--identity-id <IDENTITY_ID>` | The agent's own identity (service account). |
 | `--initial-files <INITIAL_FILES>` | Starter files copied into each new session for this agent. |
 | `--intro-markdown <INTRO_MARKDOWN>` | Markdown intro shown as an intro box on a fresh Platform Chat thread. Images are allowed. |
 | `--localizations <LOCALIZATIONS>` | Locale-keyed display overlays. |
@@ -499,7 +500,6 @@ everruns agents upsert [OPTIONS] --name <name> --system-prompt <system_prompt> [
 | `--owner-agent-id <OWNER_AGENT_ID>` | Agent this one is created as part of ("Created here" on that agent's Agents tab). |
 | `--parallel-tool-calls` | Request-level parallel tool calling preference (EVE-598). |
 | `--sandbox-policy <SANDBOX_POLICY>` |  |
-| `--service-virtual-user-id <SERVICE_VIRTUAL_USER_ID>` |  |
 | `--short-description <SHORT_DESCRIPTION>` | One-line description in simplified Markdown, shown below the chat title once the intro is hid... |
 | `--starters <STARTERS>` | Conversation starters for a fresh Platform Chat thread. |
 | `--system-prompt <SYSTEM_PROMPT>` | Required. The system prompt that defines the agent's behavior and capabilities. This is sent as the fir... |

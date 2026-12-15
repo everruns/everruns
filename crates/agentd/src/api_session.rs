@@ -8,7 +8,7 @@
 
 use std::sync::Arc;
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -72,6 +72,10 @@ pub fn router(node: Arc<Node>) -> Router {
         .route("/shard/sessions/{session}/schedules", post(schedules))
         .route("/shard/sessions/{session}/tasks", post(tasks))
         .route("/shard/sessions/{session}/task", post(task))
+        .route(
+            "/shard/sessions/{session}/task-state",
+            post(external_tasks::call),
+        )
         .route("/shard/sessions/{session}/push-configs", post(push_configs))
         .route("/shard/sessions/{session}/record", post(record))
         .route(
@@ -82,8 +86,16 @@ pub fn router(node: Arc<Node>) -> Router {
             "/shard/sessions/{session}/storage",
             get(storage).post(change_storage),
         )
+        .route(
+            "/shard/sessions/{session}/storage/value",
+            get(storage_value),
+        )
         .route("/shard/sessions/{session}/secrets", get(secrets))
         .route("/shard/sessions/{session}/prompt-parts", get(prompt_parts))
+        .route(
+            "/shard/sessions/{session}/retained-state",
+            get(retained_state::read).post(retained_state::retire),
+        )
         .route("/shard/sessions/{session}/sender", post(sender))
         .route("/shard/sessions/{session}/activate", post(activate))
         .route("/shard/sessions/{session}/spend-hold", post(spend_hold))
@@ -124,6 +136,10 @@ async fn open_turn(node: &Node, id: SessionId) -> Result<TurnId, ShardReply> {
 struct Approvals {
     command: uuid::Uuid,
     decisions: Vec<ToolApprovalAnswer>,
+    /// The answering person from the caller's verified org token, set by the
+    /// gateway (never by the public body).
+    #[serde(default)]
+    authorizer: Option<uuid::Uuid>,
 }
 
 /// Answer the approvals the session's turn is parked on, atomically.
@@ -137,7 +153,7 @@ async fn approvals(
         let handle = resume(&node, id).await?;
         let turn = open_turn(&node, id).await?;
         let response = handle
-            .submit_approvals(body.command, turn, body.decisions)
+            .submit_approvals_as(body.command, turn, body.decisions, body.authorizer)
             .await
             .map_err(reply_of)?;
         Ok::<_, ShardReply>(ShardReply::Ok {
@@ -399,6 +415,19 @@ pub(crate) async fn platform(
     action: crate::platform::Op,
 ) -> Result<ShardReply, ApiError> {
     use crate::state::Command;
+    let potential = matches!(&action,crate::platform::Op::CreateSchedule {schedule} if schedule.enabled)
+        || matches!(&action,crate::platform::Op::UpdateSchedule {change,..} if change.enabled==Some(true) && !change.deleted);
+    if potential && node.shared.state.read().active_protocol_version() >= 4 {
+        let gateway = node.gateway.get().ok_or((
+            StatusCode::SERVICE_UNAVAILABLE,
+            "schedule quota gateway is unavailable".into(),
+        ))?;
+        return match crate::schedule_quota_client::execute(gateway, id, action).await {
+            Ok(value) => Ok(ShardReply::Ok { value }),
+            Err((StatusCode::LOCKED, _)) => Ok(ShardReply::Frozen),
+            Err(error) => Err(error),
+        };
+    }
     let command = Command::Platform {
         session: id,
         action,
@@ -550,6 +579,26 @@ async fn storage(
         id,
         crate::session_storage::listed,
     )))
+}
+
+/// Read one value without serializing the session's entire storage map.
+async fn storage_value(
+    State(node): State<Arc<Node>>,
+    Path(session): Path<String>,
+    Query(query): Query<StorageValueQuery>,
+) -> Result<Json<Lookup<Option<String>>>, ApiError> {
+    let id = parse(&session)?;
+    crate::api_files::read_barrier(&node)
+        .await
+        .map_err(|error| (StatusCode::SERVICE_UNAVAILABLE, error.to_string()))?;
+    Ok(Json(crate::api::lookup(&node, id, |state| {
+        state.authority.values.get(&query.key).cloned()
+    })))
+}
+
+#[derive(Deserialize)]
+struct StorageValueQuery {
+    key: String,
 }
 
 /// The session's secrets as stored, sealed (`session_storage.rs`), for
@@ -860,3 +909,9 @@ async fn sender(
         Lookup::Missing => ShardReply::NotFound,
     }))
 }
+
+#[path = "api_retained_state.rs"]
+mod retained_state;
+
+#[path = "api_external_tasks.rs"]
+mod external_tasks;

@@ -221,7 +221,7 @@ impl ChannelSessionPort for ServerChannelPort {
                 CreateSessionRequest {
                     agent_id: context.agent_id,
                     harness_id: Some(context.harness_id),
-                    virtual_user_id: context.virtual_user_id,
+                    actor_id: context.actor_id,
                     title: Some(request.title),
                     tags: [
                         format!("ingress:{}", context.public_id),
@@ -258,7 +258,7 @@ impl ChannelSessionPort for ServerChannelPort {
         } = scope(channel)?;
         let session = session_id(session)?;
         let mut message = message;
-        let client_message_id = if scope(channel)?.channel.channel_type == ChannelType::Email {
+        let email_intake_id = if scope(channel)?.channel.channel_type == ChannelType::Email {
             message
                 .metadata
                 .as_ref()
@@ -268,13 +268,19 @@ impl ChannelSessionPort for ServerChannelPort {
         } else {
             None
         };
+        let client_message_id = scope(channel)?
+            .stable_input_id
+            .map(|id| id.uuid())
+            .or(email_intake_id);
         // A session schedule's fire keeps the id its budget and invocation
         // records name (`slack::session_schedules`).
         let scheduled_message_id =
             crate::channels::slack::session_schedules::take_scheduled_message_id(
                 &mut message.metadata,
             );
-        if let Some(intake) = client_message_id {
+        // A durable input id also names Slack schedule messages. Only the
+        // email intake receipt authorizes consuming an inbox delivery.
+        if let Some(intake) = email_intake_id {
             let email: crate::channels::email::EmailChannelConfig =
                 serde_json::from_value(scope(channel)?.channel.channel_config.clone())
                     .map_err(anyhow::Error::from)?;
@@ -290,7 +296,7 @@ impl ChannelSessionPort for ServerChannelPort {
         let mut event_metadata = execution_metadata::channel_message_metadata(
             context.public_id,
             context.owner_principal_id,
-            context.virtual_user_id,
+            context.actor_id,
         );
         if let (Some(thread_key), Some(actor)) =
             (participant_thread_key, message.external_actor.clone())
@@ -313,8 +319,55 @@ impl ChannelSessionPort for ServerChannelPort {
             }
         }
         let client_message_id = client_message_id.or(scheduled_message_id);
+        // Roles: the speaker may give this agent work only when a role lets
+        // them (`roles::steer`); their identity is the turn's person.
+        let uses_roles =
+            crate::domains::roles::steer::uses_roles(&self.db, context.agent_internal_id).await?;
+        let speaker = match (uses_roles, subject) {
+            (true, Some(principal)) => self
+                .db
+                .get_principal(context.org_id, principal)
+                .await?
+                .filter(|p| p.kind == "actor" && p.status == "active")
+                .and_then(|p| p.subject_id)
+                .map(everruns_contracts::typed_id::ActorId::from_uuid),
+            _ => None,
+        };
+        if uses_roles
+            && let Some(reason) = crate::domains::roles::steer::refusal(
+                &self.db,
+                context.org_id,
+                context.agent_internal_id,
+                speaker,
+            )
+            .await?
+        {
+            return Err(ChannelError::Unauthorized(reason));
+        }
         if let Some(dp) = super::data_plane::find(&self.messages, context.org_id, session).await? {
-            return dp.send(&message, client_message_id).await;
+            // A v2 shard admits the message without the control plane, so
+            // record whose turn it is here, as v1 does on admission: the
+            // turn's credential and role lookups read it.
+            let id = client_message_id
+                .unwrap_or_else(|| everruns_contracts::typed_id::MessageId::default().uuid());
+            if let Some(speaker) = speaker {
+                self.db
+                    .record_runtime_invocation_with(
+                        context.org_id,
+                        session,
+                        id,
+                        Some(speaker),
+                        None,
+                        Some(context.agent_internal_id),
+                        crate::storage::runtime_identity::InvocationRows {
+                            default_subject: None,
+                            responder: None,
+                        },
+                    )
+                    .await?;
+            }
+            let cp = self.messages.data_plane();
+            return dp.send(&cp, &message, Some(id), &event_metadata).await;
         }
         let tags = (!message.tags.is_empty()).then_some(message.tags);
         let created = self

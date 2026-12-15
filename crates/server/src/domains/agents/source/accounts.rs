@@ -139,8 +139,8 @@ async fn personal(ctx: &Ctx) -> Result<PersonalSourceAccount, CommandError> {
     };
     let login = ctx
         .db
-        .get_virtual_user_connection_by_id(
-            VirtualUserId::from_uuid(access.identity),
+        .get_actor_connection_by_id(
+            ActorId::from_uuid(access.identity),
             access.connection,
             "github",
         )
@@ -202,7 +202,7 @@ async fn organization(ctx: &Ctx) -> Result<OrganizationSourceAccount, CommandErr
         accounts.push(login);
         let access = SourceAccess {
             account: SourceAccountKind::Organization,
-            identity: link.virtual_user_id.uuid(),
+            identity: link.actor_id.uuid(),
             connection: link.id,
             installation: link.installation_id,
         };

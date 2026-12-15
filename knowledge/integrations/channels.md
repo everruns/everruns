@@ -296,6 +296,29 @@ next input as untrusted reference context. Platform events cannot change executa
 agent configuration. Slack bindings are always thread-scoped. See the
 [public guide](../../docs/framework/slack-services.md) for explicit lifetime limits.
 
+## Scheduled delivery handoff
+
+A data-plane schedule occurrence keeps its stable input identity across an
+uncertain admission. The server's channel store atomically transfers that
+occurrence into pending reply delivery and records its producer receipt before
+starting delivery. Completed pending rows can be removed without reopening the
+occurrence on a stale scheduler retry. Admission and input sealing happen before
+this short transaction, so an independent durable admission receipt never waits
+for a second connection held by the handoff. Failed transfers remain eligible for
+retry; attempt counts do not prove that an uncertain admission was rejected.
+The [fault tests](../../crates/server/src/background/session_scheduler/data_plane_fires/tests.rs)
+exercise lost admission replies, receipt rollback and concurrent stale claims.
+
+A stable admission identity belongs to any channel; it does not identify an
+email intake receipt. The [server port](../../crates/server/src/channels/host/port.rs)
+checks email receipt authority only for actual email intake metadata, independently
+of the canonical input id. Production-port regressions cover stable Slack ids,
+original actors and server-authored provenance on both execution planes.
+
+Durable channel-targeted agent triggers use this host handoff with their own
+prepared occurrence receipt. Their transaction and retry contract belongs to
+[Agent Triggers](../runtime-resources/agent-triggers.md#event-pipeline).
+
 ## Output delivery checkpoints
 
 A driver can require host-owned output checkpoints. The shared delivery loop then

@@ -504,7 +504,7 @@ async fn agent_channel_summaries_are_page_scoped_and_exclude_triggers() {
                 auth_encrypted: None,
                 enabled,
                 status: status.into(),
-                virtual_user_id: None,
+                actor_id: None,
                 owner_principal_id: everruns_contracts::typed_id::PrincipalId::from_seed(1).uuid(),
                 resolved_owner_user_id: None,
             },

@@ -1,7 +1,7 @@
 ---
 type: Specification
 title: Worker history cache
-description: A gRPC worker keeps each session's message history and reads only the messages after the last sequence it holds.
+description: Retired with data plane v1. A gRPC worker kept each session's message history and read only the messages after the last sequence it held.
 tags:
   - execution
   - performance
@@ -9,6 +9,10 @@ tags:
 ---
 
 # Worker history cache
+
+> **Retired (2026-12-10).** The gRPC worker and this cache were removed with data plane v1
+> ([Retiring data plane v1](data-plane-v2/v1-retirement.md)). Kept as the record of the design;
+> agentd executors read history from the session's shard.
 
 ## Problem
 

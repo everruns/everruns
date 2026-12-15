@@ -8,6 +8,7 @@ pub(crate) fn domain_context(caller: Caller, state: &AppState) -> crate::domains
         state.encryption.clone(),
         state.auth.permission_resolver.clone(),
     )
+    .with_egress_service(state.egress.clone())
     .with_connector_registry(state.connector_registry.clone())
     .with_org_rate_limiter(state.org_rate_limiter.clone())
     .with_session_service(state.session_service.clone())
@@ -45,6 +46,7 @@ pub(crate) fn mcp_ctx(org: &ResolvedOrg, state: &AppState) -> Ctx {
         state.encryption.clone(),
         state.auth.permission_resolver.clone(),
     )
+    .with_egress_service(state.egress.clone())
     .with_feature_flags(org.feature_flags.clone())
     .with_org_rate_limiter(state.org_rate_limiter.clone())
     .with_slack_provisioner(state.slack_provisioner.clone())
@@ -202,6 +204,19 @@ mod tests {
         assert!(ctx.model_service.is_some(), "model service missing");
     }
 
+    fn test_org() -> ResolvedOrg {
+        ResolvedOrg {
+            org_id: everruns_core::DEFAULT_ORG_ID,
+            public_id: "org_test".into(),
+            name: "Test".into(),
+            user_id: None,
+            role: OrgRole::Owner,
+            is_platform_user: false,
+            feature_flags: Default::default(),
+            read_only: false,
+        }
+    }
+
     #[tokio::test]
     async fn rest_data_plane_context_retains_registered_event_listeners() {
         let state = state_with_provider_services();
@@ -213,6 +228,24 @@ mod tests {
             &state.event_service.listeners()[0]
         ));
         assert!(api.data_plane().unwrap().egress.is_some());
+        // Injected calls use internal_ctx, not ApiState's separate egress
+        // accessor. Losing this service silently chooses direct provider HTTP.
+        let org = test_org();
+        for (surface, ctx) in [
+            ("domain", domain_context(Caller::from(&org), &state)),
+            ("MCP", mcp_ctx(&org, &state)),
+            (
+                "injected/internal",
+                api.internal_ctx(org.org_id, org.feature_flags.clone()),
+            ),
+        ] {
+            assert!(
+                ctx.egress_service
+                    .as_ref()
+                    .is_some_and(|egress| Arc::ptr_eq(egress, &state.egress)),
+                "{surface} command context lost the configured egress service"
+            );
+        }
     }
 
     /// Provider commands dispatched over MCP (and the generic command adapter,
@@ -223,16 +256,7 @@ mod tests {
     #[tokio::test]
     async fn mcp_contexts_carry_provider_services() {
         let state = state_with_provider_services();
-        let org = ResolvedOrg {
-            org_id: everruns_core::DEFAULT_ORG_ID,
-            public_id: "org_test".into(),
-            name: "Test".into(),
-            user_id: None,
-            role: OrgRole::Owner,
-            is_platform_user: false,
-            feature_flags: Default::default(),
-            read_only: false,
-        };
+        let org = test_org();
 
         assert_provider_services(&domain_context(Caller::from(&org), &state));
         assert_provider_services(&mcp_ctx(&org, &state));

@@ -773,6 +773,7 @@ async fn send_message_now(
         }
     }
     match send_api_message(
+        &state.db,
         &state.message_service,
         &context,
         &auth.channel,

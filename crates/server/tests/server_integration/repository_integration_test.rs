@@ -21,11 +21,11 @@ use everruns_server::api::common::Pagination;
 use everruns_server::setup::org_init;
 use everruns_server::storage::UpdateField;
 use everruns_server::storage::{
-    CreateAgentCapabilityRow, CreateAgentHealthCheckRunRow, CreateAgentRow,
-    CreateDeclarativeCapabilityRow, CreateEvalRow, CreateEventRow, CreateHarnessRow,
-    CreateImageRow, CreateMcpServerRow, CreateModelRow, CreateOrganizationRow, CreatePrincipalRow,
-    CreateProviderRow, CreateSessionFileRow, CreateSessionRow, CreateSessionScheduleRow,
-    CreateUserRow, CreateVirtualUserConnectionRow, Database, SessionListFilters, StorageBackend,
+    CreateActorConnectionRow, CreateAgentCapabilityRow, CreateAgentHealthCheckRunRow,
+    CreateAgentRow, CreateDeclarativeCapabilityRow, CreateEvalRow, CreateEventRow,
+    CreateHarnessRow, CreateImageRow, CreateMcpServerRow, CreateModelRow, CreateOrganizationRow,
+    CreatePrincipalRow, CreateProviderRow, CreateSessionFileRow, CreateSessionRow,
+    CreateSessionScheduleRow, CreateUserRow, Database, SessionListFilters, StorageBackend,
     UpdateAgent, UpdateAgentHealthCheckRunRow, UpdateDeclarativeCapability, UpdateEvalRow,
     UpdateMcpServer, UpdateModel, UpdateOrganization, UpdateOrganizationSettings, UpdateProvider,
     UpdateSession, UpdateSessionFile, UpdateSessionScheduleRow,
@@ -116,7 +116,7 @@ async fn create_test_principal(
         .create_principal(CreatePrincipalRow {
             id: everruns_contracts::typed_id::PrincipalId::new(),
             org_id,
-            kind: "system".to_string(),
+            kind: "organization".to_string(),
             subject_id: Some(Uuid::now_v7()),
             parent_principal_id: None,
             resolved_user_id: None,

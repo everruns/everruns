@@ -37,6 +37,7 @@ import {
 } from "@/components/ui/table";
 import { HarnessSelect } from "@/components/harnesses/harness-select";
 import { EgressAllowlistSettings } from "@/components/organizations/egress-allowlist-settings";
+import { AdminWorkloadSettings } from "@/components/organizations/workload-settings";
 import { QualityMonitoringSettings } from "@/components/organizations/quality-monitoring-settings";
 import { EverrunsGitHubAppSettings } from "@/components/organizations/everruns-github-app-settings";
 import {
@@ -544,6 +545,7 @@ export default function OrganizationPage() {
             </SettingsGroup>
 
             <EgressAllowlistSettings />
+            <AdminWorkloadSettings />
             {organization && (
               <QualityMonitoringSettings
                 key={organization.id}

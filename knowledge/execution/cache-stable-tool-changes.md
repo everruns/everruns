@@ -183,7 +183,7 @@ Context is rebuilt on every reasoning step (`crates/core/src/runtime_context.rs`
 |---|---|---|
 | Generic `tool_search` reveal rewrites the stub | `crates/core/src/builtins/tool_search.rs` (`DeferSchemaHook`) | the conversation: `tool_search` results and recorded stubs (was process memory until step 5) |
 | Deferral threshold: when the tool count crosses 15, every deferrable tool flips between stub and full | same file, `transform` | recomputed each step |
-| Deferred MCP server revealed: the placeholder disappears and the server's tools are inserted mid-list | `crates/contracts/src/runtime/mcp_deferred.rs`, `crates/worker/src/reveal_storage.rs` | session record `mcp_reveal:*` |
+| Deferred MCP server revealed: the placeholder disappears and the server's tools are inserted mid-list | `crates/contracts/src/runtime/mcp_deferred.rs`, `crates/server/src/worker_runtime/reveal_storage.rs` | session record `mcp_reveal:*` |
 | ARD or chat-scoped MCP attach; A2A targets change `spawn_agent` and its prompt | `crates/core/src/ard_attachment.rs` | session records |
 | MCP `tools/list`: scoped servers without a preset are fetched live on every turn load; a failed fetch silently drops the server's tools; order is whatever the server returns | `crates/server/src/domains/mcp_servers/scoped_mcp/`, `crates/core/src/host/mcp_cache.rs` | live, or caches with TTL |
 | Host tools that come and go (`report_result` with child tasks, coordinator and worker tools, MCP resource tools) | `crates/capabilities/src/host_extension.rs`, `crates/core/src/host/host/reason_surface.rs` | recomputed each step |

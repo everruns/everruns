@@ -8,7 +8,7 @@ products: [platform]
 release: "0.54.0"
 surfaces: [operations, cli, api]
 links:
-  docs: [/getting-started/agentd/]
+  docs: [/agentd/quickstart/]
 ---
 
 Standalone `agentd serve` now opens its public API after its shard is ready.
@@ -24,5 +24,5 @@ agentd serve --data ./agentd-data --api-keys-file ./keys/api-keys \
   --tls-cert ./tls/server.crt --tls-key ./tls/server.key
 ```
 
-See [Run agents with agentd](/getting-started/agentd/) for setup and
+See [Run agents with agentd](/agentd/quickstart/) for setup and
 authentication details.

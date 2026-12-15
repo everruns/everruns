@@ -10,8 +10,8 @@ async fn service_grant(
 ) {
     fixture
         .db
-        .upsert_virtual_user_connection(CreateVirtualUserConnectionRow {
-            virtual_user_id: fixture.identity_id,
+        .upsert_actor_connection(CreateActorConnectionRow {
+            actor_id: fixture.identity_id,
             provider: fixture.provider.clone(),
             connection_type: "oauth".to_string(),
             provider_user_id: None,
@@ -66,7 +66,7 @@ async fn an_expired_unbound_service_grant_is_marked_without_a_refresh_request() 
     let row = || async {
         fixture
             .db
-            .get_virtual_user_connection(fixture.identity_id, &fixture.provider)
+            .get_actor_connection(fixture.identity_id, &fixture.provider)
             .await
             .unwrap()
             .unwrap()
@@ -185,7 +185,7 @@ async fn repeated_rejections_mark_the_grant_and_keep_it() {
         .unwrap();
     let row = fixture
         .db
-        .get_virtual_user_connection(fixture.identity_id, &fixture.provider)
+        .get_actor_connection(fixture.identity_id, &fixture.provider)
         .await
         .unwrap()
         .expect("kept");

@@ -113,7 +113,13 @@ async fn agent_installation_is_scoped_revocable_and_not_a_management_credential(
         )
         .await
         .assert_status(StatusCode::CONFLICT);
-    let bindings:i64=sqlx::query_scalar("SELECT count(*) FROM virtual_user_bindings WHERE provider='application_agent' AND realm=$1").bind(app["id"].as_str().unwrap()).fetch_one(&server.pool).await.unwrap();
+    let bindings: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM actor_bindings WHERE provider='application_agent' AND realm=$1",
+    )
+    .bind(app["id"].as_str().unwrap())
+    .fetch_one(&server.pool)
+    .await
+    .unwrap();
     assert_eq!(
         bindings, 1,
         "failed enrollment rolls back its identity binding too"
@@ -440,12 +446,12 @@ async fn agents_collaborate_with_durable_deliveries_and_revision_checked_files()
         pending["data"][0]["message"]["id"], message["id"],
         "deliveries use the same reply IDs as room messages"
     );
-    let creator: uuid::Uuid = alice["participant"]["virtual_user_id"]
+    let creator: uuid::Uuid = alice["participant"]["identity_id"]
         .as_str()
         .unwrap()
         .parse()
         .unwrap();
-    sqlx::query("DELETE FROM virtual_users WHERE id=$1")
+    sqlx::query("DELETE FROM actors WHERE id=$1")
         .bind(creator)
         .execute(&server.pool)
         .await

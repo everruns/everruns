@@ -28,7 +28,7 @@ fn config(url: &str, extra: Value) -> SessionSandboxConfig {
         provider: "boxd".into(),
         credential: SessionSandboxCredential {
             source: SessionSandboxCredentialSource::SessionUser,
-            virtual_user_id: Some(uuid::Uuid::nil()),
+            actor_id: Some(uuid::Uuid::nil()),
             connection_id: None,
         },
         provider_config,

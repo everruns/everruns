@@ -5,6 +5,16 @@ import { useApplicationNavigation } from "./application-navigation";
 import { usePresentation } from "../presentation/provider";
 
 import { apiPath } from "./api-path";
+import {
+  api,
+  withoutModelChoice,
+  type Config,
+  type Session,
+  type Event,
+  type FileInfo,
+  type FileContent,
+  type Work,
+} from "./chat-api";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { MessageContent } from "./message-content";
 import { FilePreview, downloadFile } from "./file-preview";
@@ -19,13 +29,23 @@ import {
   type ReactionsByMessage,
 } from "./reactions";
 import { SharedChat } from "./shared-chat";
-import { QuestionForm, SecretQuestionForm, type Question } from "./question-form";
-import { SignInCard, connectAccount, type SignInNeeded } from "./sign-in-card";
+import { ChatRequests } from "./chat-requests";
 import { Account } from "./account";
 import { Customizations } from "./customizations";
 import { PublishedLanding, PublishedView, useWorkChatView } from "./published-view";
 import { consumeSse, streamFailure } from "../client/sse";
 import { presentViewer, type Viewer } from "../profile";
+import { useOnline } from "../client/connection";
+import { useDrawer } from "../client/drawer";
+import {
+  activateOffline,
+  clearOffline,
+  forgetOfflineChat,
+  offlineGeneration,
+  readOffline,
+  rejectOffline,
+  saveOfflineChat,
+} from "../client/offline";
 import {
   recoveryKey,
   readRecovery,
@@ -36,96 +56,6 @@ import {
   type PendingMessage,
 } from "../client/recovery";
 
-// A recovered send may still name a model. Work Chat uses the Agent's model.
-function withoutModelChoice(body: unknown): unknown {
-  if (!body || typeof body !== "object") return body;
-  const record = body as { controls?: Record<string, unknown> };
-  if (!record.controls || !("model_id" in record.controls)) return body;
-  const { model_id: _model, ...controls } = record.controls;
-  return { ...record, controls };
-}
-
-type Config = {
-  name: string;
-  description?: string;
-  logo?: string;
-  interface_mode: "single_with_threads" | "multi_chat";
-  features: { threads: boolean; files: boolean };
-  view_placement?: "none" | "panel" | "page";
-};
-type Session = {
-  id: string;
-  title?: string;
-  parent_session_id?: string;
-  status: string;
-  archived?: boolean;
-  pinned?: boolean;
-  pending_approvals?: Array<{
-    tool_call_id: string;
-    answerable: boolean;
-    tool_name?: string;
-    arguments?: unknown;
-  }>;
-  pending_questions?: Array<{ tool_call_id: string; questions: Question[] }>;
-  /** Sign-ins the latest turn stopped on (`subject: user` is this person's own). */
-  sign_in_needed?: SignInNeeded[];
-};
-type Event = {
-  id?: string;
-  sequence?: number;
-  type: string;
-  data: Record<string, unknown>;
-};
-type FileInfo = {
-  name: string;
-  path: string;
-  is_directory: boolean;
-  is_readonly?: boolean;
-};
-type FileContent = FileInfo & {
-  content?: string;
-  encoding?: string;
-  revision?: string;
-};
-type Work = {
-  id: string;
-  title?: string;
-  kind: string;
-  state: string;
-  summary?: string;
-  links?: { child_session_id?: string };
-};
-async function api<T>(
-  path: string,
-  method = "GET",
-  body?: unknown,
-  idempotencyKey?: string,
-): Promise<T> {
-  const response = await fetch(apiPath(`${path}`), {
-    method,
-    headers:
-      body === undefined
-        ? {}
-        : {
-            "Content-Type": "application/json",
-            "Idempotency-Key": idempotencyKey ?? crypto.randomUUID(),
-          },
-    body: body === undefined ? undefined : JSON.stringify(body),
-    cache: "no-store",
-  });
-  if (response.status === 401) throw new Error("Sign in to continue");
-  if (!response.ok) {
-    const data = await response.json().catch(() => null);
-    const detail =
-      typeof data?.detail === "string"
-        ? data.detail
-        : typeof data?.error === "string"
-          ? data.error
-          : "The request could not be completed";
-    throw new Error(detail);
-  }
-  return response.json();
-}
 export function Chat({ config, embedded = false }: { config: Config; embedded?: boolean }) {
   const { t } = usePresentation();
   const [entry, setEntry] = useState<{ share: string | null; chat: boolean }>();
@@ -144,6 +74,7 @@ export function Chat({ config, embedded = false }: { config: Config; embedded?: 
 }
 function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
   const { t, locale } = usePresentation();
+  const online = useOnline();
   const navigation = useApplicationNavigation();
   const [sessions, setSessions] = useState<Session[]>([]),
     [selected, setSelected] = useState<string | null>(null),
@@ -163,16 +94,34 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
   const newConversationKey = useRef<string | undefined>(undefined);
   const currentRef = useRef({ selected, scope: recoveryScope, draft });
   currentRef.current = { selected, scope: recoveryScope, draft };
-  const localKey = recoveryScope ? recoveryKey(recoveryScope, selected ?? "new") : undefined;
+  const newDraftId = embedded
+    ? `new:${typeof location !== "undefined" ? location.pathname : ""}`
+    : "new";
+  const localKey = recoveryScope ? recoveryKey(recoveryScope, selected ?? newDraftId) : undefined;
   const selectionKey = localKey ?? `memory:${selected ?? "new"}`;
   const store = (key: string, value: { draft: string; pending?: PendingMessage }) => {
     if (retired.current) return;
+    if (embedded && recoveryScope) {
+      try {
+        const saved = readOffline();
+        if (
+          saved?.scope !== recoveryScope ||
+          (selected && saved.removed?.[selected] !== undefined)
+        ) {
+          setStorageError(true);
+          return;
+        }
+      } catch {
+        setStorageError(true);
+      }
+    }
     const previous = recoveryRecords.current.get(key);
     recoveryRecords.current.set(key, value);
     if (!key.startsWith("memory:")) {
       try {
-        if (!storageError && previous?.pending === value.pending) saveDraft(key, value.draft);
-        else saveRecovery(key, value);
+        if (!storageError && previous?.pending === value.pending)
+          saveDraft(key, value.draft, embedded);
+        else saveRecovery(key, value, embedded);
         setStorageError(false);
       } catch {
         setStorageError(true);
@@ -180,12 +129,26 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
     }
   };
   useEffect(() => {
+    const epoch = offlineGeneration();
+    let stopped = false;
     api<{ scope?: string | null }>("chat/recovery")
       .then((value) => {
+        if (stopped || (offlineGeneration() !== epoch && readOffline()?.scope !== value.scope))
+          return;
+        if (embedded && value.scope) {
+          try {
+            activateOffline(value.scope, epoch);
+          } catch {
+            setStorageError(true);
+          }
+        }
         setRecoveryScope(value.scope ?? null);
         setStorageError(!value.scope);
       })
       .catch(failRecovery);
+    return () => {
+      stopped = true;
+    };
     function failRecovery(error: unknown) {
       setRecoveryScope(null);
       setStorageError(true);
@@ -202,7 +165,7 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
     };
     if (localKey) {
       try {
-        value = readRecovery(localKey);
+        value = readRecovery(localKey, embedded);
         setStorageError(false);
       } catch {
         setStorageError(true);
@@ -233,6 +196,7 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
   const [upload, setUpload] = useState<File[]>([]),
     [sidebar, setSidebar] = useState(false),
     [customizing, setCustomizing] = useState(false);
+  const drawer = useDrawer(sidebar, () => setSidebar(false));
   const [search, setSearch] = useState(""),
     [archived, setArchived] = useState(false),
     [nextPage, setNextPage] = useState<string | null>(null);
@@ -251,6 +215,7 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
     generation = useRef(0),
     lastSequence = useRef(0);
   const fail = useCallback((error: unknown) => {
+    if (!navigator.onLine) return;
     const text = error instanceof Error ? error.message : "Chat temporarily unavailable";
     if (text === "Sign in to continue") {
       // The signed-out card is the sign-in prompt. An alert would stack a second one.
@@ -386,6 +351,7 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
       while (!stopped) {
         try {
           controller = new AbortController();
+          const loginEpoch = offlineGeneration();
           const response = await fetch(
             apiPath(`sessions/${selected}/sse?after_sequence=${lastSequence.current}`),
             { signal: controller.signal },
@@ -396,6 +362,13 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
           }
           if (!response.ok) {
             if ([401, 403, 404].includes(response.status)) {
+              if (response.status === 404) {
+                try {
+                  forgetOfflineChat(selected, loginEpoch);
+                } catch {
+                  /* Report the access error below. */
+                }
+              } else rejectOffline(loginEpoch);
               report(
                 new Error(
                   response.status === 401
@@ -458,6 +431,7 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
     end.current?.scrollIntoView({ behavior: "smooth" });
   }, [events.length]);
   const create = async () => {
+    if (!navigator.onLine) return;
     try {
       setError(null);
       const chat = await api<Session>("sessions", "POST", {});
@@ -472,6 +446,7 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
     const submittedFiles = fromWidget ? [] : upload;
     if (
       retired.current ||
+      !navigator.onLine ||
       busyRef.current ||
       !conversationsReady ||
       session?.archived ||
@@ -542,7 +517,7 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
           draft: recoveryRecords.current.get(key)?.draft ?? submittedDraft,
           pending: submission,
         });
-        if (!selected && scope) store(recoveryKey(scope, "new"), { draft: "" });
+        if (!selected && scope) store(recoveryKey(scope, newDraftId), { draft: "" });
         if (
           currentRef.current.scope === scope &&
           (currentRef.current.selected === id || currentRef.current.selected === null)
@@ -643,7 +618,7 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
     }
   };
   const addFiles = (incoming: FileList | File[]) => {
-    if (busy) return;
+    if (busy || !navigator.onLine) return;
     const files = [...upload, ...Array.from(incoming)];
     if (files.length > 3 || files.reduce((size, file) => size + file.size, 0) > 4 * 1024 * 1024) {
       fail(new Error("Attach up to 3 files, totaling at most 4 MB"));
@@ -653,6 +628,30 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
   };
   const ordered = orderedEvents(events);
   const messages = conversationMessages(ordered);
+  useEffect(() => {
+    if (
+      !embedded ||
+      !recoveryScope ||
+      !selected ||
+      session?.id !== selected ||
+      accessDenied.current
+    )
+      return;
+    const timer = setTimeout(() => {
+      try {
+        saveOfflineChat(recoveryScope, {
+          id: selected,
+          path: location.pathname,
+          name: config.name,
+          title: session.title || config.name,
+          messages: conversationMessages(events),
+        });
+      } catch {
+        setStorageError(true);
+      }
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [embedded, recoveryScope, selected, session, events, config.name]);
   const reactionsSeen = reactionVersion(ordered);
   const turnWork = workForMessages(ordered);
   const turnState = ordered.findLast((event) =>
@@ -688,6 +687,10 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
   const choose = (id: string) => {
     const url = new URL(window.location.href);
     url.searchParams.set("session", id);
+    if (embedded && !navigator.onLine) {
+      window.location.assign(url);
+      return;
+    }
     window.history.pushState(null, "", url);
     setSelected(id);
     setConversationsReady(true);
@@ -699,7 +702,7 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
     setCustomizing(false);
     setWork([]);
   };
-  const customizationAction = signedIn && (
+  const customizationAction = signedIn && online && (
     <button
       className={customizing ? "row customize selected" : "row customize"}
       onClick={() => {
@@ -721,7 +724,7 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
         </div>
       )}
       {config.interface_mode === "multi_chat" ? (
-        <button className="primary" onClick={create}>
+        <button className="primary" disabled={!online} onClick={create}>
           {t("＋ New chat")}
         </button>
       ) : (
@@ -812,12 +815,14 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
           {viewer ? <Account viewer={viewer} /> : <span>{t("Work Chat")}</span>}
           {signedIn ? (
             <button
+              disabled={!online}
               onClick={async () => {
                 retired.current = true;
                 accessDenied.current = true;
                 setRecoveryScope(null);
                 setSignedIn(false);
                 clearRecovery();
+                clearOffline();
                 recoveryRecords.current.clear();
                 setDraft("");
                 setPending(undefined);
@@ -855,13 +860,34 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
       {embedded ? (
         navigation?.target && createPortal(sidebarContent, navigation.target)
       ) : (
-        <aside className={sidebar ? "sidebar open" : "sidebar"}>{sidebarContent}</aside>
+        <>
+          {sidebar && (
+            <button
+              className="navigation-backdrop standalone-backdrop"
+              aria-label={t("Close navigation")}
+              onClick={() => setSidebar(false)}
+            />
+          )}
+          <aside
+            ref={drawer}
+            className={sidebar ? "sidebar open" : "sidebar"}
+            role={sidebar ? "dialog" : undefined}
+            aria-label={sidebar ? t("Chats") : undefined}
+            aria-modal={sidebar ? true : undefined}
+          >
+            <button className="application-close-navigation" onClick={() => setSidebar(false)}>
+              {t("Close navigation")}
+            </button>
+            {sidebarContent}
+          </aside>
+        </>
       )}
       {customizing && <Customizations onBack={() => setCustomizing(false)} />}
-      <main hidden={customizing}>
+      <main hidden={customizing} inert={!embedded && sidebar}>
         <header>
           <button
             className="mobile-menu"
+            aria-expanded={embedded ? undefined : sidebar}
             aria-label={t("Toggle chats")}
             onClick={() => (embedded ? navigation?.open() : setSidebar(!sidebar))}
           >
@@ -869,10 +895,10 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
           </button>
           <div>
             <strong>{session?.title || config.name}</strong>
-            <small>{running ? t("Working") : t("Ready")}</small>
+            <small>{!online ? t("Offline copy") : running ? t("Working") : t("Ready")}</small>
           </div>
           <div className="header-actions">
-            {selected && (
+            {selected && online && (
               <details className="conversation-menu">
                 <summary aria-label={t("Chat actions")}>•••</summary>
                 <div>
@@ -943,7 +969,11 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
             )}
 
             {config.view_placement === "page" && agentView && (
-              <a className="published-page-link" href="/" aria-label={agentView.title}>
+              <a
+                className="published-page-link"
+                href={embedded ? location.pathname : "/"}
+                aria-label={agentView.title}
+              >
                 {t("View page")}
               </a>
             )}
@@ -974,6 +1004,7 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
             </button>
             {config.features.files && (
               <button
+                disabled={!online}
                 onClick={() => {
                   setPanel(panel === "files" ? null : "files");
                   browse(path);
@@ -1055,7 +1086,7 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
                     text={message.text}
                     streaming={running && message.id === messages.at(-1)?.id}
                     onMessage={
-                      !session?.archived && !running && !busy
+                      online && !session?.archived && !running && !busy
                         ? (text) => send(text, { fromWidget: true })
                         : undefined
                     }
@@ -1069,7 +1100,7 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
                     }
                   />
                 </ChatMessage>
-                {message.id.startsWith("message_") && (
+                {online && message.id.startsWith("message_") && (
                   <ReactionBar
                     reactions={reactions.get(message.id) ?? []}
                     onToggle={(emoji, add) => react(message.id, emoji, add)}
@@ -1104,99 +1135,21 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
               ))}
             </div>
           )}
-          {session?.pending_approvals?.map((approval) => (
-            <section className="request" key={approval.tool_call_id}>
-              <strong>
-                {approval.answerable
-                  ? t("Approve {name}?", { name: approval.tool_name ?? "" })
-                  : t("Waiting for operator approval")}
-              </strong>
-              {approval.answerable && (
-                <>
-                  <pre>{JSON.stringify(approval.arguments, null, 2)}</pre>
-                  <button
-                    onClick={() =>
-                      api(`sessions/${selected}/tool-approvals`, "POST", {
-                        decisions: [
-                          {
-                            tool_call_id: approval.tool_call_id,
-                            decision: "allow",
-                          },
-                        ],
-                      }).catch(fail)
-                    }
-                  >
-                    {t("Allow once")}
-                  </button>
-                  <button
-                    onClick={() =>
-                      api(`sessions/${selected}/tool-approvals`, "POST", {
-                        decisions: [
-                          {
-                            tool_call_id: approval.tool_call_id,
-                            decision: "reject",
-                          },
-                        ],
-                      }).catch(fail)
-                    }
-                  >
-                    {t("Reject")}
-                  </button>
-                </>
-              )}
-            </section>
-          ))}
-          {session?.pending_questions?.map((request) =>
-            request.questions.length === 1 && request.questions[0].kind === "secret" ? (
-              <SecretQuestionForm
-                key={request.tool_call_id}
-                question={request.questions[0]}
-                onSave={(value) =>
-                  api(`sessions/${selected}/secret-answer`, "POST", {
-                    tool_call_id: request.tool_call_id,
-                    question_id: request.questions[0].id,
-                    value,
-                  })
-                    .then(() => {})
-                    .catch(fail)
-                }
-                onDecline={() =>
-                  api(`sessions/${selected}/question-answers`, "POST", {
-                    tool_call_id: request.tool_call_id,
-                    status: "declined",
-                    answers: [],
-                  })
-                    .then(() => {})
-                    .catch(fail)
-                }
-              />
-            ) : (
-            <QuestionForm
-              key={request.tool_call_id}
-              questions={request.questions}
-              onSubmit={(answers) =>
-                api(`sessions/${selected}/question-answers`, "POST", {
-                  tool_call_id: request.tool_call_id,
-                  status: "answered",
-                  answers,
-                })
-                  .then(() => {})
-                  .catch(fail)
-              }
-            />
-            ),
-          )}
-          {session?.sign_in_needed?.map((need) => (
-            <SignInCard
-              key={`sign-in:${need.server}`}
-              need={need}
-              onConnect={() => connectAccount(need.provider).catch(fail)}
-              onRetry={(text) => send(text, { fromWidget: true })}
-            />
-          ))}
+          <ChatRequests
+            session={session}
+            selected={selected}
+            online={online}
+            fail={fail}
+            send={(text) => send(text, { fromWidget: true })}
+          />
           <div ref={end} />
         </section>
         <div className="composer-area">
+          {!online && (
+            <p className="offline-status" role="status">
+              {t("Offline · You can read saved chats and write drafts")}
+            </p>
+          )}
           {notice && (
             <p role="status" className="notice">
               {t(notice)}
@@ -1222,7 +1175,7 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
               )}
               <button
                 type="button"
-                disabled={busy}
+                disabled={busy || !online}
                 onClick={() => void send(draft, { retry: true })}
               >
                 {t("Retry message")}
@@ -1232,7 +1185,7 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
               </button>
             </div>
           )}
-          {error && (
+          {error && online && (
             <div role="alert" className="error">
               {t(error)}
             </div>
@@ -1256,6 +1209,7 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
               onSubmit={() => send()}
               disabled={!conversationsReady || !!session?.archived || recoveryScope === undefined}
               canSubmit={
+                online &&
                 !busy &&
                 !pending &&
                 !session?.archived &&
@@ -1264,15 +1218,16 @@ function WorkChat({ config, embedded }: { config: Config; embedded: boolean }) {
               }
               busy={busy}
               active={
-                running ||
-                !!session?.pending_questions?.length ||
-                !!session?.pending_approvals?.length
+                online &&
+                (running ||
+                  !!session?.pending_questions?.length ||
+                  !!session?.pending_approvals?.length)
               }
               onStop={() => {
                 void api(`sessions/${selected}/cancel`, "POST", {}).catch(fail);
               }}
               placeholder={t("Ask anything, or describe the work…")}
-              onAddFiles={addFiles}
+              onAddFiles={online ? addFiles : undefined}
               hasAttachments={upload.length > 0}
               onPaste={(event) => {
                 if (event.clipboardData.files.length) {

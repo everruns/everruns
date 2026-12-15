@@ -132,6 +132,7 @@ pub(super) async fn dispatch_webhook(
     };
     let event = events::TriggerEvent {
         requested_by: manual.and_then(|f| f.requested_by),
+        sender: None,
         source,
         event_id,
         event_type: None,

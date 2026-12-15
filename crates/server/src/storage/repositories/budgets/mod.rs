@@ -254,9 +254,12 @@ impl Database {
     /// or `Calendar` window has elapsed.
     pub async fn reset_budget_period(
         &self,
-        id: Uuid,
+        expected: &BudgetRow,
         period_started_at: chrono::DateTime<chrono::Utc>,
     ) -> Result<Option<BudgetRow>> {
+        // A caller checked expiry from this snapshot. Another checker may
+        // already have reset and debited the next window, or an operator may
+        // have edited it. Never overwrite either with a stale reset.
         let row = sqlx::query_as::<_, BudgetRow>(
             r#"
             UPDATE budgets
@@ -267,12 +270,27 @@ impl Database {
                        ELSE status
                    END
              WHERE id = $1
+               AND period_started_at IS NOT DISTINCT FROM $3
+               AND period IS NOT DISTINCT FROM $4
+               AND "limit" = $5 AND status = $6 AND balance = $7
+               AND policy = $8 AND soft_limit IS NOT DISTINCT FROM $9
+               AND updated_at = $10
+               AND created_at = $11
          RETURNING id, org_id, subject_type, subject_id, currency, "limit", soft_limit,
                    balance, period, period_started_at, metadata, policy, status, created_at, updated_at
             "#,
         )
-        .bind(id)
+        .bind(expected.id)
         .bind(period_started_at)
+        .bind(expected.period_started_at)
+        .bind(&expected.period)
+        .bind(expected.limit)
+        .bind(&expected.status)
+        .bind(expected.balance)
+        .bind(&expected.policy)
+        .bind(expected.soft_limit)
+        .bind(expected.updated_at)
+        .bind(expected.created_at)
         .fetch_optional(&self.pool)
         .await?;
         Ok(row)

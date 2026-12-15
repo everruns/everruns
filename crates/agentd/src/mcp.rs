@@ -35,7 +35,7 @@ use std::sync::{Arc, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
 use everruns::hosting::services::{McpAuthProvider, McpAuthRequest, McpCredential};
-use everruns_contracts::typed_id::SessionId;
+use everruns_contracts::typed_id::{MessageId, SessionId};
 use everruns_core::mcp::oauth::{OAuthClient, TokenSet};
 use everruns_core::mcp::session_token::{
     SessionTokenAuthProvider, SessionTokenMinter, SessionTokenRequest, SessionTokenSigner,
@@ -74,6 +74,9 @@ pub struct PerTurnGrant {
     /// The attachment's OAuth provider (`mcp_oauth_<server>`).
     pub provider: String,
     pub acts_as: everruns_core::McpServerActsAs,
+    /// A discovered grant freezes its sampled input before any await. Static
+    /// manifest bindings use the open turn until the runtime binds one.
+    pub input: Option<MessageId>,
 }
 
 impl Bindings {
@@ -123,6 +126,7 @@ pub fn take_bindings(servers: &mut everruns_core::ScopedMcpServers) -> Bindings 
                 name.clone(),
                 PerTurnGrant {
                     provider,
+                    input: None,
                     acts_as: std::mem::take(&mut server.acts_as),
                 },
             );
@@ -172,7 +176,7 @@ fn cache_capacity() -> std::num::NonZeroUsize {
     std::num::NonZeroUsize::new(10_000).unwrap_or(std::num::NonZeroUsize::MIN)
 }
 
-/// One of the control plane's own servers (`injected::CONTROLLER_SERVERS`),
+/// One of the control plane's own servers (declared by the operator),
 /// called for one session with session tokens.
 #[derive(Clone)]
 pub(crate) struct ControllerServer {
@@ -536,7 +540,7 @@ impl OrgMcp {
         }
         // The agent's own grant, else the turn's person's own server's
         // (`user_mcp.rs`), only at that server's address.
-        let person = || crate::user_mcp::grant(session, request.server_name, request.server_url);
+        let person = || self.turn_grant(session, request.server_name, request.server_url);
         if let Some(grant) = bindings
             .per_turn
             .get(request.server_name)
@@ -572,6 +576,19 @@ impl OrgMcp {
 }
 
 impl OrgMcp {
+    fn turn_grant(
+        &self,
+        session: uuid::Uuid,
+        server: &str,
+        url: Option<&str>,
+    ) -> Option<PerTurnGrant> {
+        crate::turn_mcp::grant(session, server, url)
+    }
+    pub(crate) fn has_turn_discovery(&self) -> bool {
+        self.material()
+            .is_ok_and(|material| material.turn_mcp_hook().is_some())
+    }
+
     /// The token the control plane hands out for `server`'s grant in the
     /// turn `session` has open, as the person who sent it. Never kept: the
     /// next turn may be another person's.
@@ -588,14 +605,31 @@ impl OrgMcp {
             tracing::warn!(%org, server, "no org for the turn's MCP grant");
             return Ok(None);
         };
-        Ok(lookups
-            .open_turn_mcp_token(
-                session,
-                &everruns_contracts::runtime::sanitize_mcp_server_name(server),
-                &grant.provider,
-                &grant.acts_as.to_string(),
-            )
-            .await?)
+        let prefix = everruns_contracts::runtime::sanitize_mcp_server_name(server);
+        let token = match grant.input {
+            Some(input) => {
+                lookups
+                    .mcp_token_for_input(
+                        session,
+                        &prefix,
+                        &grant.provider,
+                        &grant.acts_as.to_string(),
+                        input,
+                    )
+                    .await?
+            }
+            None => {
+                lookups
+                    .open_turn_mcp_token(
+                        session,
+                        &prefix,
+                        &grant.provider,
+                        &grant.acts_as.to_string(),
+                    )
+                    .await?
+            }
+        };
+        Ok(token)
     }
 }
 
@@ -710,9 +744,8 @@ impl McpAuthProvider for AgentMcpAuth {
             .get(request.server_name)
             .cloned()
             .or_else(|| {
-                request.session_id.and_then(|session| {
-                    crate::user_mcp::grant(session, request.server_name, request.server_url)
-                })
+                self.org
+                    .turn_grant(request.session_id?, request.server_name, request.server_url)
             })?;
         // `user_or_service` with no usable login at all: the agent's serves
         // everybody, so its managers are asked (as on the control plane).

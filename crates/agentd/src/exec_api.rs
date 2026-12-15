@@ -107,11 +107,29 @@ async fn pull(
             ..PullReply::default()
         }));
     }
+    // Record even a zero-credit heartbeat. An exhausted executor remains a
+    // valid future host, but observations from a previous leader term do not.
+    node.dispatch.observe_runtime_executor(
+        node.raft.metrics().borrow().current_term,
+        body.executor,
+        body.injected_runtime,
+        body.capacity,
+        body.quarantine,
+    );
+    if body.quarantine {
+        // Also with no credit: the presence that keeps quarantined turns here.
+        node.dispatch.quarantine_seen();
+    }
     if node.cfg.executors == crate::node::ExecutorMode::InNode || body.credits == 0 {
         return Ok(Json(PullReply::default()));
     }
     let pull = Pull {
-        ticket: node.dispatch.register(body.executor, body.credits),
+        ticket: node.dispatch.register_runtime(
+            body.executor,
+            body.credits,
+            body.quarantine,
+            body.injected_runtime,
+        ),
         node: node.clone(),
     };
     let ticket = &pull.ticket;

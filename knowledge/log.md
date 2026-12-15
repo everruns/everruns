@@ -1,6 +1,389 @@
 # Everruns Knowledge Update Log
 
+## 2026-12-15
+
+- [Data plane file system](execution/data-plane-v2/fs.md) records mount generation
+  checks, protected paths, atomic replacement, bounded caching and recovery,
+  and how sandbox tools search local checkouts. The [threat model](security/threat-model.md)
+  covers retired mount grants and host-owned paths under TM-FS-027.
+
+- [Managed workload identity](execution/injected-capabilities.md#workload-identity-for-remote-mcp) adds self-service organization keys, approval management, rotation and activity history.
+
+- [Injected capabilities](execution/injected-capabilities.md) serve approved remote MCP tools under the agent service identity.
+
+- [Runtime MCP](integrations/runtime-mcp.md) adds opt-in outbound workload
+  authorization for trusted hosts, including policy and credential boundaries.
+
+## 2026-12-12
+
+- [LLM drivers](foundations/llm-drivers.md) records the OpenAI Research
+  recommendation and speed options for GPT-6.3 Astra.
+
+## 2026-12-10
+
+- [LlmSim](foundations/llm-drivers.md) keeps scripted tool retries distinct
+  from calls already recorded before a restart.
+
+- [CI build time](project/ci-build-time.md) records separate mixed-version build
+  directories and the persisted trigger check under server-owned background jobs.
+
+- [Injected capabilities](execution/injected-capabilities.md) makes concurrent
+  refresh claimers observe committed receipts before selecting their own batch.
+
+- [All-in-one mode](execution/data-plane-v2/all-in-one.md) composes the product
+  host and its authenticated control-plane capability catalog in process.
+
+- [Retiring data plane v1](execution/data-plane-v2/v1-retirement.md): the worker turn loop, the
+  trusted worker gRPC link and the worker binary are removed; the control plane's background jobs
+  run on the server and a single-process install is `everruns-server all-in-one`. Architecture,
+  threat model, durable engine and deployment concepts drop the worker process.
+
+- [Retiring data plane v1](execution/data-plane-v2/v1-retirement.md) becomes a decision: installs
+  still on v1 are moved by a server cluster job (stranded turns ended first), `to-v1` and the v1
+  opt-outs are gone, and the worker turn loop goes in a second PR.
+
+- [Native async tools](execution/native-async-tools.md) adds a separate
+  Messages-style coordinator at shared turn boundaries, with authority-backed
+  protocol state, source validation, original-call results and bounded progress.
+
+- [CI build time](project/ci-build-time.md) gives production tools the server
+  build's bounded headroom and process telemetry after a cold tools build
+  exhausted its deadline without a compiler diagnostic.
+
+- [Channel handoff](integrations/channels.md#scheduled-delivery-handoff) separates
+  stable admission identity from email intake authority; prepared Slack inputs
+  retain their real ids, actors and provenance through the production port.
+
+- [Injected capabilities](execution/injected-capabilities.md) preserves the host
+  egress service through domain, MCP and internal command contexts, preventing
+  injected provider actions from silently selecting a direct transport.
+
+- [Data plane testing](execution/data-plane-v2/testing.md) separates exact private
+  canonical inputs for CP authorization from projected public events, messages
+  and SSE; the dedicated read retains bounded, tenant-checked journal access.
+
+- [Data plane testing](execution/data-plane-v2/testing.md) keeps managed-model
+  fixtures on their real credential path and preserves the hosted entry point's
+  established allocator policy during catalog composition. Detached authority
+  qualification explicitly composes the native delegate below the retired
+  model-tool syntax while retaining the real input and CP budget authority.
+
+## 2026-12-09
+
+- [Claude asynchronous tools implementation plan](execution/claude-async-tools-plan.md)
+  records the current provider and runtime gaps, transcript and steering
+  requirements, host durability boundaries and staged acceptance gates.
+
+- [Engine sessions](framework/engine-durable-sessions.md) requires recovery
+  fixtures to end the old writer before abandoning its epoch; mock phases are
+  bounded so an invalid process-death simulation cannot hang the whole suite.
+
+- [CI build time](project/ci-build-time.md) exports a valid process-test
+  executable after ordinary producer tests fail, preserving exact same-run
+  inventory and the required failing unit result.
+
+- [Data plane testing](execution/data-plane-v2/testing.md) distinguishes the
+  upstream actor rename cutover from the current actor-aware rolling proof;
+  pre-rename protocol3 evidence does not cover its changed principal writer.
+
+- [Threat model](security/threat-model.md) records credential-free durable
+  channel preparation, current authority checks and atomic producer custody.
+
+- [Data plane testing](execution/data-plane-v2/testing.md) requires the same-run
+  authenticated task worker to execute a first durable channel occurrence,
+  preserving its stable input, committed binding and provider delivery evidence.
+
+- [Engine sessions](framework/engine-durable-sessions.md) retains dispatched
+  appends through interrupted waits and settles them before cancellation reads
+  the journal, preventing competing terminal events within one valid epoch.
+
+- [Agent triggers](runtime-resources/agent-triggers.md) commits credential-free
+  v2 channel intent and conversation before remote admission, reuses the original
+  input on retry, and commits its completed receipt with host reply custody.
+
+- [CI build time](project/ci-build-time.md) preserves independent process
+  qualification after an unrelated unit failure while keeping both results
+  required and their artifacts bound to the same run.
+
+- [Injected capabilities](execution/injected-capabilities.md) retains each CP input's
+  exact encrypted provenance stamp before remote admission, preserving concurrent
+  retries through request rollback and KEK rotation without changing Raft identity;
+  its CP intent projection ignores only the shared causal telemetry hints.
+
+- [CI build time](project/ci-build-time.md) reserves server-only PostgreSQL
+  completion headroom after steady repository-test progress reached the old
+  deadline; all persistence suites and other shard budgets remain required.
+
+- [Channels](integrations/channels.md) atomically hand scheduled occurrences
+  into reply delivery before provider work starts, preventing stale retries from
+  reopening completed output while retaining uncertain admissions for retry.
+
+- [CP/DP protocol](execution/data-plane-v2/cp-dp-protocol.md) retains channel
+  schedule occurrences across rolling readers, flag-only session images and
+  missing projections, with custody and its receipt in the same transaction.
+
+- [Data plane testing](execution/data-plane-v2/testing.md) retains owned child
+  exit statuses and reserves normal-scenario handoff headroom before requiring
+  both actual direct-threshold controlled restarts; the stalled-peer pressure
+  interval and all load, memory, ledger and no-overlap requirements remain.
+
+- [Data plane testing](execution/data-plane-v2/testing.md) stages and verifies
+  the old executable before retiring only its workspace build artifacts, keeping
+  mixed-version builds from reusing old same-version contract metadata.
+
+- [Injected capabilities](execution/injected-capabilities.md) keeps product image
+  role commands compatible with older published images while generic binaries
+  remain neutral, and scopes typed runtime payloads to the contracts runtime feature.
+
+- [Data plane testing](execution/data-plane-v2/testing.md) distinguishes
+  hydration/acquisition wait from apply timing and lock-held duration, so
+  throughput changes cannot be mistaken for a uniform queue-wait improvement.
+
+- [Data plane testing](execution/data-plane-v2/testing.md) gates generic and
+  hosted executable composition on same-run inventories, nineteen native cases,
+  mocked harness controls and edge CLI help, reusing existing CI binary builds.
+
+- [Data plane testing](execution/data-plane-v2/testing.md) requires both history
+  custody and Runtime5 process cases from the same inventoried executable in CI,
+  with selected-case, revision, digest and positive-execution checks.
+
+- [Data plane testing](execution/data-plane-v2/testing.md) drives the Emergency
+  fixture from actual product pressure feedback rather than fractional VmRSS,
+  retaining its real pending timer, below-98% pause bound and both restart gates.
+
+- [CI build time](project/ci-build-time.md) requests additional SDK-cleanup
+  headroom for broad focused foundation tests after a restored Rust cache and
+  selected target graph exhausted disk during linking; other groups retain their
+  existing preparation threshold and all tests remain required.
+
+- [CI build time](project/ci-build-time.md) gives the broad llm-core unit leg a
+  bounded sixty-minute budget after its build and passing serial suites exhausted
+  forty minutes before qualification artifact packaging; other unit legs keep
+  their existing budget and the cancelled run remains incomplete.
+
+- [Injected capabilities](execution/injected-capabilities.md) carries native role
+  authority through the typed credential port while preserving the [Roles](runtime-resources/roles.md)
+  exact-turn speaker and verified one-off approver rules.
+
+- [Data plane testing](execution/data-plane-v2/testing.md) asks the caught-up prior
+  binary to campaign during real mixed-version leader deaths, while retaining
+  the bounded elections and actual old-leader turn requirement.
+
+- [Data plane testing](execution/data-plane-v2/testing.md) settles all previous
+  restart recoveries before classifying new exits, retaining readiness evidence
+  without a replica-id ordering bias in the no-overlap check; unchecked startup
+  pressure remains behind until the catch-up observation is available, and zero-RSS
+  peers cannot authorize a restart or receive a leadership handoff.
+
+- [Data plane testing](execution/data-plane-v2/testing.md) distinguishes the normal
+  Raft stop during an enabled memory restart from genuine storage failures and
+  panics, preserving fatal-fence priority over a controlled exit.
+
+- [Data plane v2 testing](execution/data-plane-v2/testing.md) follows the existing
+  Emergency hysteresis when selecting an announced stalled-restart candidate,
+  and releases synthetic peer ballast only after the complete pressure hold.
+
+- [Immutable event custody](execution/data-plane-v2/event-custody.md) distinguishes
+  an absent manifest from a storage outage, refusing unknown digests promptly
+  while preserving retries and fail-closed reads for referenced payloads.
+
+- [Virtual users](runtime-resources/virtual-users.md): "Naming: actors": API,
+  commands, CLI and schema types say actor; the list shows people only.
+
+- [Virtual users](runtime-resources/virtual-users.md): "Who speaks": each agent
+  key has an application identity that speaks its key-only turns without being
+  a person; GitHub trigger deliveries record the sender as an end user with
+  their `author_association`.
+
+## 2026-12-08
+
+- [Roles](runtime-resources/roles.md) adds org role sets on actors and agents:
+  steer gate, per-agent restricted tools held for role holders, role-checked
+  one-off approvals and recursive assignment.
+
+- Runtime5 conversation delivery uses a neutral exact-input sender and the current
+  CP dispatcher, with CP-only authenticated canonical-input envelopes; qualification
+  adds local-provider earlier-thread/wake delivery and direct-DP/copy forgery cases.
+  See [injected capabilities](execution/injected-capabilities.md#conversation-sender).
+
+- [Virtual users](runtime-resources/virtual-users.md): every agent has exactly
+  one service identity, created with it, never shared or rebound, archived and
+  restored with it; channels and triggers act as the agent's live identity
+  instead of a snapshot.
+- [Data plane testing](execution/data-plane-v2/testing.md) waits for bounded, fleet-authenticated applied tap snapshots on every replica before exercising deferred observer custody; desired directory policy alone is not propagation readiness.
+
+- [Standalone lifecycle](execution/data-plane-v2/standalone-lifecycle.md) binds its node and executor worker lifetime to an owned runtime and exclusive local data-directory lease, preventing overlapping WAL writers during restart or cancellation.
+
+- [Disaster recovery](execution/data-plane-v2/design.md#disaster-recovery) preserves bootstrap membership and current-entry replay positions, backfills only actual WAL authority, and refuses modern replay without a provable base.
+- [Applications](integrations/applications.md) defines per-host PWA installation,
+  capability-detected native prompts, bounded offline chat text and durable drafts,
+  explicit online sends, login-scoped clearing and mobile qualification across themes,
+  chat modes and view placements, with production-build offline cold launches in CI.
+- Standalone discovery has one authenticated route owner; archive-backed multipart Health closes oversized feed delivery without a hosted inbox database.
+
+- [Collection calibration](execution/data-plane-v2/design.md) now uses one stable applied-event sampling path across roles, with monotonic serialized EMA publication and unchanged sampling rate/weight/factor; bounded contention still permits dropped observations.
+- [Live stream buffer lifetime](execution/data-plane-v2/design.md) releases unused delta-channel backing when its last subscription exits; generation-safe cleanup preserves reconnects without relying on future traffic.
+
+- [Injected capabilities](execution/injected-capabilities.md) now separate the
+  portable runtime from hosted composition, freeze per-turn credentials to the
+  admitted input, and require protocol 5 plus fresh executor capacity before
+  durable conversion. Control-plane producers deploy first; monotonic floors
+  and pre-mutation downgrade guards protect required definitions and policy.
+
+- [Data plane v2 design](execution/data-plane-v2/design.md) and
+  [testing](execution/data-plane-v2/testing.md) separate nominal collection
+  capacity/slack from sampled event attribution, preserve those diagnostics in
+  soak samples, and reclaim oversized drained Event vector backing with bounded
+  moves/headroom. The original remainder target and gate formula stay unchanged;
+  sampled jemalloc profiling is an explicit diagnostic run.
+
+- [Runtime authority and typed policy](execution/data-plane-v2/cp-dp-protocol.md#runtime-authority-and-typed-policy) separate fixed delegation decisions and pushed policy from platform command transport; protocol5 negotiation installs policy before runtime definitions.
+- [Mutable projections](execution/data-plane-v2/mutable-projections.md) now
+  authorize opaque restore branches through current registered fleet quorum
+  proof, fence slow probe tickets and invalidate CP PIT proofs using the live
+  PostgreSQL database identity. The [operations contract](execution/data-plane-v2/operations.md)
+  includes same-database logical restore invalidation.
+
+- [Mutable projections](execution/data-plane-v2/mutable-projections.md) fence
+  resource and lease mirrors with session revisions, durable snapshot floors
+  and bounded receipts. [Schedule quota](execution/data-plane-v2/schedule-quota.md)
+  reserves organization capacity in the directory and reauthorizes restored
+  schedules before resuming their pending trigger.
+
+- [Data plane v2 design](execution/data-plane-v2/design.md) and
+  [testing](execution/data-plane-v2/testing.md) give Everruns-specific edge
+  routing/token exchange/command envelopes their own `everruns-edge` process,
+  retain native agentd independence and preserve a fixed-sibling legacy launcher.
+  Local startup, packaging and qualification follow the new binary boundary.
+
+- [Budgeting](security/budgeting.md) and
+  [data plane testing](execution/data-plane-v2/testing.md) compare-and-set
+  period resets against their observed policy snapshot, preserving new-window
+  debits and operator edits when a stale checker retries.
+
+- [Event custody](execution/data-plane-v2/event-custody.md) specifies bounded
+  offworker read/resolve/pack/calibration admission, logarithmic immutable index
+  seeks, and active4 stale-flush branch fencing; [testing](execution/data-plane-v2/testing.md)
+  records the actual jumbo/timer, cancellation, delayed-Revert and index-count
+  contracts awaiting combined qualification. Memory thresholds remain unchanged.
+
+- [CP/DP protocol](execution/data-plane-v2/cp-dp-protocol.md) and
+  [testing](execution/data-plane-v2/testing.md) distinguish durable asynchronous
+  feed custody from transactional per-org core work and bounded external effects,
+  with capacity budgets, wake isolation and absolute fenced lease deadlines.
+- [CP/DP protocol](execution/data-plane-v2/cp-dp-protocol.md) separates logical
+  summary receipts from latest projections, preserves accepted mutable inbox
+  order, locks mirrors against CP deletion and fences older CLI return-to-v1.
+- [CP/DP protocol](execution/data-plane-v2/cp-dp-protocol.md) binds deferred event
+  reads to the original plane/history tuple, withholds legacy prefix Ack until
+  bounded effects finish, retains completed receipts and spools valid jumbo pages.
+
+- [Immutable feed event custody](execution/data-plane-v2/event-custody.md) binds
+  branch-specific event ranges to retained checked packs before fast feed Ack,
+  fences destructive history changes until custody seals, and requires legacy
+  pointers to drain before finalizing protocol four.
+
+- [Data plane v2](execution/data-plane-v2/design.md) records authenticated
+  controller handoff and private fleet recovery, preserving group state and
+  refusing stale ownership changes; [testing](execution/data-plane-v2/testing.md)
+  covers restart, protocol gating, local recovery, and private token storage.
+- [Standalone session lifecycle and feed history custody](execution/data-plane-v2/standalone-lifecycle.md)
+  defines atomic record updates, irreversible identifiers, resumable deletion,
+  scoped credential cleanup, and private retained history with explicit pack custody.
+
+- [Data plane v2 design](execution/data-plane-v2/design.md),
+  [testing](execution/data-plane-v2/testing.md) and the
+  [threat model](security/threat-model.md) describe bounded standalone forks,
+  consistent source capture, child-bound credentials, exactly-once scoped setup
+  and a durable closed-to-ready transition with same-id retry recovery.
+
+- [CP/DP protocol](execution/data-plane-v2/cp-dp-protocol.md),
+  [testing](execution/data-plane-v2/testing.md) and the
+  [threat model](security/threat-model.md) serialize allowance cap reads with
+  financial exposure under locked organization ownership and preserve
+  exhausted/paused caps through existing period rollover.
+
+- [CP/DP protocol](execution/data-plane-v2/cp-dp-protocol.md) binds cached
+  allowance retries to the authenticated organization and rejects cross-org
+  identity collisions without committing grants or settlements.
+
+- [Data plane v2 design](execution/data-plane-v2/design.md) bounds concurrent
+  WAL decoding separately from mutation ordering. Cancellation keeps blocking
+  read slots owned, pinned views survive concurrent purge/rewrite, and final
+  health checks preserve corruption fencing; deterministic tests cover each.
+
+- [Data plane v2 testing](execution/data-plane-v2/testing.md) bounds replication
+  reads from encoded WAL locations before decoding, preserves full apply reads,
+  and removes the extra network sizing serialization. Soak summaries retain
+  the driver's measured throughput and latency quantiles.
+
+- [Committed shard event batches](execution/data-plane-v2/event-batches.md) removes
+  predicted journal sequences, bounds atomic commands by encoded bytes and count,
+  retains canonical retry receipts with semantic terminal identity, and keeps
+  cancellation-safe ownership until commitment and materialization. Legacy writes
+  stay awaited until the protocol-4 all-member ratchet.
+
+- [Data plane v2 design](execution/data-plane-v2/design.md) and
+  [testing](execution/data-plane-v2/testing.md) page archived feeds through
+  bounded range reads and ordered overlap merging, cap standalone stream
+  scanning/expansion, and stream oversized Health populations through
+  digest-bound parts and explicit authenticated public references without
+  inventing feed ordinals or truncating populations.
+
+  [monitoring](operations/monitoring.md) retain one Health primary identity
+  through bounded negotiated population custody, explicit root finalization,
+  original-shape legacy transport and idempotent fragment recovery. Persisted
+  monitoring and detail queries distinguish independent plane authorities from
+  their shared local shard labels.
+
+- [CP/DP protocol](execution/data-plane-v2/cp-dp-protocol.md) and
+  [testing](execution/data-plane-v2/testing.md) distinguish durable feed custody
+  from independently retried per-org billing/projections and external effects,
+  with transactional monetary receipts, backlog budgets, fenced leases, bounded
+  event-page checkpoints and historical pointer ownership through deletion.
+
+- [Data plane v2 design](execution/data-plane-v2/design.md) and
+  [testing](execution/data-plane-v2/testing.md) keep buffered group flushes,
+  commit-index hints and WAL diagnostic/snapshot-spacing mutex waits off
+  heartbeat workers, while retaining concurrent append batching and error
+  fencing for every group callback.
+
+- [Data plane v2 file system](execution/data-plane-v2/fs.md) records the
+  as-built mount mode (fsd, fsdmount, which sandboxes mount, `/repos`), the
+  live Daytona check, idle workspace lists leaving shard memory behind
+  protocol 3, and per-org blob keys.
+
+- [Providers](foundations/providers.md) keeps Ember 1.1 as the Meta small-model
+  recommendation while preserving explicit Ember 1.0 and gateway alias pricing.
+
 ## 2026-12-07
+
+- [Data plane v2 design](execution/data-plane-v2/design.md) and
+  [testing](execution/data-plane-v2/testing.md) retain a disk index instead of
+  parsed WAL payloads, keep disk backlog separate from resident accounting,
+  and test read corruption, pinned purge reads and partial EIO/ENOSPC writes.
+
+- [CP/DP protocol](execution/data-plane-v2/cp-dp-protocol.md),
+  [injected capabilities](execution/injected-capabilities.md) and the
+  [threat model](security/threat-model.md) bind encrypted link credentials and
+  JWT verification to each registered plane's organizations, preserve live rename
+  aliases, and isolate feed cursors, usage identities and summary updates.
+
+- [CI build time](project/ci-build-time.md) caches the actual Cargo target
+  used by both binaries in the agentd mixed-version proof, preserving compiled
+  dependencies instead of caching an unused repository target directory.
+
+- [CI build time](project/ci-build-time.md) removes the core crate's unused
+  documentation-presence build script, avoiding rebuilds on unrelated docs edits.
+
+- [CI build time](project/ci-build-time.md) gives the foundation test group
+  bounded cold-build headroom after its forty-minute limit cancelled a run
+  during documentation tests with no reported test failures.
+
+- [Data plane v2 design](execution/data-plane-v2/design.md) and
+  [threat model](security/threat-model.md) require the private fleet token on
+  standalone node-side gateway routes and an install caller on standalone
+  storage values, closing a loopback bypass of public install authentication.
 
 - [Data plane v2 design](execution/data-plane-v2/design.md) and
   [threat model](security/threat-model.md) sign recorded session labels into
@@ -10,9 +393,30 @@
   journal's settled-result byte total while decoding legacy snapshots, before
   Raft apply takes the state write lock.
 
+- [Data plane v2 design](execution/data-plane-v2/design.md) exposes
+  standalone single-key session storage reads, writes, and deletes through
+  the shard's existing authority storage.
+
 - [Data plane v2 testing](execution/data-plane-v2/testing.md) extends the
   three-node Raft simulation with session creation, input, claim, and fenced
   writes, checking acknowledged records after rejoin and store-only restore.
+
+- [Data plane v2 design](execution/data-plane-v2/design.md) batches attachment
+  staging through the move/fork file seeder, bounded by encoded bytes and
+  file count while retaining org-scoped reads and shard refusal handling.
+
+- [Data plane v2 design](execution/data-plane-v2/design.md) and
+  [CP/DP protocol](execution/data-plane-v2/cp-dp-protocol.md) batch move and
+  fork storage imports, retain destination-bound secret sealing and older
+  gateway compatibility, and use existing Raft commands under byte/count limits.
+
+- [Data plane v2 testing](execution/data-plane-v2/testing.md) waits for
+  terminal events in follower views after a successful turn wait, preserving
+  outcome assertions when consecutive requests reach different replicas.
+
+- [CI build time](project/ci-build-time.md) scopes local Clippy to changed
+  packages and their reverse Cargo dependencies, keeps both rename owners,
+  and retains full-workspace fallbacks and the full CI lint gate.
 
 - [Data plane v2 design](execution/data-plane-v2/design.md) pages org export
   session ids and events, streams tar/zstd through temporary files, and
@@ -47,6 +451,8 @@
 - [Data plane v2 guarantees](execution/data-plane-v2/guarantees.md) replay
   session value take replies by request id across lost responses and lease
   expiry, without consuming a later write.
+- [Data plane v2 testing](execution/data-plane-v2/testing.md) tightens the
+  shard soak's unaccounted-memory gate to 45% after two green load runs.
 
 - [Data plane v2 design](execution/data-plane-v2/design.md) discovers due
   provider leases from shard leaders rather than executor mirrors, retaining
@@ -131,6 +537,10 @@
 - [Data plane v2 operations](execution/data-plane-v2/operations.md) adds
   standalone `agentd run` and `agentd chat` clients for the install's
   existing session API.
+
+- [Data plane v2 design](execution/data-plane-v2/design.md) freezes gateway
+  session detail and wait responses in an explicit v1 DTO, preserving existing
+  diagnostics without exposing future internal shard fields automatically.
 
 ## 2026-12-06
 

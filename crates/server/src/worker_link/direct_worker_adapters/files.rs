@@ -2,9 +2,8 @@
 //!
 //! Bodies for the `WorkerAdapters` file methods. A trait impl cannot span
 //! modules, so the work lives here as inherent methods and the trait impl in
-//! `super` (`direct_worker_adapters`) forwards to them — the same split
-//! `grpc_service::worker` uses, and what keeps the parent file under the
-//! source-size ratchet.
+//! `super` (`direct_worker_adapters`) forwards to them, which keeps the parent
+//! file under the source-size ratchet.
 
 use super::{DirectWorkerAdapters, store_error};
 use everruns_contracts::error::Result;

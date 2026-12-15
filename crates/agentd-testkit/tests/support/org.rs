@@ -68,7 +68,12 @@ pub async fn org_fleet(events: &[&str]) -> (Fleet, FakeCp) {
         .await
         .unwrap();
     assert_eq!(ack, ConfigAck::Ok { applied_version: 1 });
-    fleet.executor(1).set_dp_key(dp_key);
+    fleet
+        .executor_with_host(
+            1,
+            everruns_agentd_testkit::host_with_catalog(cp.runtime_catalog()),
+        )
+        .set_dp_key(dp_key);
     // Its injected servers verify the session tokens the executor signs.
     cp.trust_data_plane(&dp_key);
     // Every shard's leader reads the org's tapped types with the tenants

@@ -112,7 +112,18 @@ and threads (`--raft-port-offset`, deployed as port 7001 beside 7000; every memb
 use the same offset), so client load does not delay it. A stall that lasts means the host is
 oversubscribed: give the shards more CPU or move shards to another host.
 Non-success Raft HTTP responses surface as network errors with their status;
-they do not appear as JSON decode failures.
+they do not appear as JSON decode failures. Append and snapshot requests share
+receiver admission before body extraction: two appends may run, or one snapshot
+chunk exclusively. Excess bulk requests return retryable 503 without reading
+their bodies; votes and protocol probes stay outside this admission. Accepted
+body readers retain only a slot and weak node reference in the cancellable HTTP
+future. After parsing, dispatched RPCs retain their slot and actual node through
+completion even if their HTTP waiter disconnects. Stopping the serving owner
+closes all new Raft RPCs and refuses parsed requests not yet dispatched. Standalone
+runtime teardown still joins its workers and blocking writes before releasing
+its directory lease. This bounds concurrently decoded bulk work, not total
+connection memory, individual legacy entry size, or total process RSS. See
+[`network_payload.rs`](../../../crates/agentd/src/network_payload.rs).
 
 ## A node that rejoins far behind
 
@@ -241,3 +252,71 @@ the install's authenticated session create and `messages?wait=true` routes.
 They take the same URL and API key as `agentd push`, repeated session labels,
 and print only the agent's text. A failed or timed-out turn remains visible
 as a command error; the client does not retry a message with a new id.
+
+## Operator-declared turn MCP discovery
+
+`agentd executor` and `agentd serve` accept `--turn-mcp NAME=URL` (or
+`AGENTD_TURN_MCP`). `--credential-mcp NAME=URL` (or
+`AGENTD_CREDENTIAL_MCP`) independently selects a typed external credential
+service. Both flags accept only a capability name and HTTP(S) URL without URL
+credentials, query or fragment. The named discovery service implements the neutral
+[`turn_mcp_servers` contract](../../../crates/contracts/src/runtime/mcp_discovery.rs)
+and verifies agentd's published session-token JWKS and issuer. For the control
+plane implementation, use `turn_mcp` as the name and its versioned
+`/injected/turn_mcp/mcp` endpoint. Roll the controller first, then configure the
+executor or standalone install; process restart applies the change. No Raft
+protocol version or stored session needs to change.
+
+For example, an executor linked to a controller rooted at `https://cp.example/api`
+uses `--turn-mcp turn_mcp=https://cp.example/api/v1/injected/turn_mcp/mcp`.
+A custom trusted service can use its own name and public HTTP(S) endpoint;
+for example, pair it with
+`--credential-mcp vault=https://vault.example/credentials/mcp`. The credential
+service implements the fixed `credential` tool and closed typed operations in
+[the protocol](../../../crates/contracts/src/runtime/capabilities/injected.rs).
+Its JWT capability name is the configured name, so each service verifies its
+own authority. Its request arguments cannot override the service URL or identity.
+The hook flag never trusts a private origin by itself; only the existing
+operator-configured controller-origin policy allows private controller traffic.
+An authenticated standalone install signs with its persistent data-plane key.
+Raw in-node execution currently has no org-material signer; use an executor or
+`serve` for this hook.
+
+Discovery has a ten-second deadline and bounded context and reply sizes. A
+refusal yields no discovered servers for that turn and is not retried on every
+step. With an explicit hook, authentication, timeout or parsing failures do not
+switch to the legacy controller adapter. Remove the hook setting and restart to
+select legacy discovery deliberately. Returned credentials must be resolved
+headers or per-use grants, and stay in the activation only.
+
+## Mutable projection recovery
+
+A shard or session PIT restore creates a new opaque branch. Its resource and
+lease catalog is held behind a recovery fence until the CP verifies current
+directory placement and commits the quorum proof. The bounded recovery loop
+then publishes a complete baseline automatically. Historical org sessions
+restored below protocol four remain frozen until every voter is upgraded and
+protocol four is finalized; cancellation and local resource cleanup remain
+available. [Mutable projections](mutable-projections.md) owns the contract.
+
+CP proof validity uses the live PostgreSQL postmaster start/database name/OID
+identity, compared only by equality. Physical PostgreSQL PIT restarts and a
+logical restore into a newly created database change that identity and trigger
+automatic re-attestation. The tag is read fresh before processing and checked
+again by the core transaction, including after a reconnect.
+
+For a logical restore **into the same existing database on the same running
+postmaster**, pause CP feed workers and mutable reconcile requests, restore the
+data, invalidate the restored proofs with the following SQL, then resume the
+workers. This invalidation is part of that restore procedure; the unchanged
+server/database identity cannot identify replacement application tables.
+
+```sql
+UPDATE dp_mutable_floors
+SET proof_boot = NULL, reconcile_ticket = NULL, reconcile_until = NULL;
+```
+
+Keep the restored authority/floor/receipts: workers re-attest the actual current
+fleet before accepting any matching or obsolete mutable branch. No resource
+needs individual operator approval. Unknown authority or an unavailable fleet
+remains retryable in durable custody.

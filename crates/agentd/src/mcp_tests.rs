@@ -269,6 +269,7 @@ async fn a_person_acting_server_asks_for_the_open_turns_token_each_time() {
     assert_eq!(
         bindings.per_turn.get("My Notes"),
         Some(&PerTurnGrant {
+            input: None,
             provider: "mcp_oauth_notes".into(),
             acts_as: everruns_core::McpServerActsAs::User,
         })

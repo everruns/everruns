@@ -6,12 +6,12 @@ use axum::{
     http::{header, request::Parts},
 };
 use base64::Engine;
-use everruns_contracts::typed_id::VirtualUserId;
+use everruns_contracts::typed_id::ActorId;
 
 #[derive(Debug, Clone)]
 pub struct RuntimeAccount {
     pub org_id: i64,
-    pub id: VirtualUserId,
+    pub id: ActorId,
     pub management: Option<ResolvedOrg>,
     pub channel_id: Option<String>,
     pub application_id: Option<everruns_contracts::typed_id::ApplicationId>,
@@ -30,7 +30,7 @@ impl RuntimeAccount {
             .parse()
             .map_err(|_| AuthError::unauthorized("Invalid runtime credential"))?;
         let user = db
-            .get_virtual_user(claims.org_id, id)
+            .get_actor(claims.org_id, id)
             .await
             .map_err(|_| AuthError::internal("Runtime identity unavailable"))?
             .ok_or_else(|| AuthError::unauthorized("Runtime account unavailable"))?;
@@ -70,7 +70,7 @@ impl RuntimeAccount {
                 return Err(AuthError::unauthorized("Application access revoked"));
             }
             if !db
-                .list_virtual_user_bindings(claims.org_id, id)
+                .list_actor_bindings(claims.org_id, id)
                 .await
                 .map_err(|_| AuthError::internal("Runtime identity unavailable"))?
                 .iter()
@@ -109,7 +109,7 @@ impl RuntimeAccount {
             return Err(AuthError::unauthorized("Application credential required"));
         }
         if !db
-            .list_virtual_user_bindings(claims.org_id, id)
+            .list_actor_bindings(claims.org_id, id)
             .await
             .map_err(|_| AuthError::internal("Runtime identity unavailable"))?
             .iter()
@@ -130,9 +130,9 @@ impl RuntimeAccount {
         db: &crate::storage::StorageBackend,
         resolver: &dyn everruns_core::PermissionResolver,
         raw: &str,
-    ) -> Result<VirtualUserId, crate::domains::common::CommandError> {
+    ) -> Result<ActorId, crate::domains::common::CommandError> {
         if let Some(org) = &self.management {
-            return crate::domains::virtual_users::connection_target(
+            return crate::domains::actors::connection_target(
                 db,
                 resolver,
                 &everruns_core::Caller::from(org),
@@ -247,7 +247,7 @@ impl RuntimeAccount {
             .is_none_or(|allowed| allowed.contains(provider)))
     }
     pub fn permits_self(&self, raw: &str) -> bool {
-        raw == "me" || raw.parse::<VirtualUserId>().ok() == Some(self.id)
+        raw == "me" || raw.parse::<ActorId>().ok() == Some(self.id)
     }
 }
 impl<S> FromRequestParts<S> for RuntimeAccount
@@ -292,7 +292,7 @@ where
             .as_ref()
             .ok_or_else(|| AuthError::internal("Runtime identity unavailable"))?;
         let user = db
-            .default_virtual_user(org.org_id, management.id)
+            .default_actor(org.org_id, management.id)
             .await
             .map_err(|_| AuthError::internal("Runtime identity unavailable"))?;
         Ok(Self {

@@ -213,7 +213,7 @@ export const queryKeys = {
     pending: () => ["invitations", "pending"] as const,
   },
 
-  // Virtual User Connection queries
+  // Actor Connection queries
   identityConnections: {
     all: ["identity-connections"] as const,
     list: (identityId: string) => ["identity-connections", identityId] as const,

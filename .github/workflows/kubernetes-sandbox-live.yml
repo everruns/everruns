@@ -66,6 +66,9 @@ jobs:
       - name: Build the guest
         run: |
           sudo apt-get update && sudo apt-get install -y --no-install-recommends musl-tools
+          # rust-toolchain.toml pins a newer toolchain than the setup action
+          # installs, so add the musl target to the one cargo actually uses.
+          rustup target add x86_64-unknown-linux-musl
           cargo build --locked --release -p everruns-integrations --features sandbox-guest \
             --bin everruns-sandbox-guest --target x86_64-unknown-linux-musl
 

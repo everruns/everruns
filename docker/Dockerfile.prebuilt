@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.4
 #
 # Runtime images assembled from pre-built binaries. This is the Dockerfile
-# behind every published everruns-server, -worker, -admin and agentd image.
+# behind every published everruns-server, -admin and agentd image.
 #
 # Expects the binaries in the build context under ./bin/<TARGETARCH>/, where
 # TARGETARCH is amd64 or arm64, so a single multi-platform build picks the
@@ -20,6 +20,9 @@
 # binaries the build-binaries job already compiled. Those are linked on the
 # GitHub runner (newer glibc than distroless), so CI only builds the images and
 # never runs them.
+
+# The console image the all-in-one target copies from (global: FROM reads it).
+ARG UI_IMAGE=ghcr.io/everruns/everruns-ui:latest
 
 # ============================================================================
 # Server runtime (distroless)
@@ -45,30 +48,21 @@ ENV HTTP_ADDR=0.0.0.0:9000
 
 CMD ["/app/everruns-server"]
 
-# ============================================================================
-# Worker runtime (distroless)
-# ============================================================================
-FROM gcr.io/distroless/cc-debian12:nonroot@sha256:9dac0a79194e45a7da0158a9c6da57b217585af0786db3845d1f0ec1a0dd182f AS worker
-
-ARG TARGETARCH
-
-WORKDIR /app
-
-COPY --chmod=0755 bin/${TARGETARCH}/everruns-worker /app/everruns-worker
-
-ENV RUST_LOG=info
-
-CMD ["/app/everruns-worker"]
-
 # Empty state directories for the shard image. Distroless has no shell to
 # mkdir with, so they are made here and copied in owned by nonroot (65532).
 FROM --platform=$BUILDPLATFORM debian:bookworm-slim AS shard-dirs
-RUN mkdir -p /out/data /out/store
+ARG TARGETARCH
+RUN mkdir -p /out/data /out/store /out/fsdmount
+# fsd hands the sandbox mount client out by `uname -m` name
+# (crates/agentd/src/fsd.rs, `AGENTD_FSDMOUNT_DIR`).
+COPY bin/${TARGETARCH}/fsdmount /tmp/fsdmount
+RUN case "$TARGETARCH" in amd64) a=x86_64 ;; arm64) a=aarch64 ;; *) exit 1 ;; esac \
+ && install -m 0755 /tmp/fsdmount "/out/fsdmount/fsdmount-$a"
 
 # ============================================================================
-# Data plane v2 runtime (distroless): one binary, roles chosen by the first
-# argument: `node` (a shard's Raft node, gateway on 7000), `executor` (runs
-# turns, 7001), `edge` (routes session calls, 7100) and `serve` (a whole
+# Product data plane image (distroless): hosted composition by default,
+# with a separate generic /app/agentd executable. Roles use the first argument: `node` (a shard's Raft node, gateway on 7000), `executor` (runs
+# turns, 7001) and `serve` (a whole
 # install on its own, 7700: infra/agentd, charts/agentd).
 # ============================================================================
 FROM gcr.io/distroless/cc-debian12:nonroot@sha256:9dac0a79194e45a7da0158a9c6da57b217585af0786db3845d1f0ec1a0dd182f AS shard
@@ -78,6 +72,8 @@ ARG TARGETARCH
 WORKDIR /app
 
 COPY --chmod=0755 bin/${TARGETARCH}/agentd /app/agentd
+COPY --chmod=0755 bin/${TARGETARCH}/agentd-hosted /app/agentd-hosted
+COPY --chmod=0755 bin/${TARGETARCH}/everruns-edge /app/everruns-edge
 
 # Docker seeds a new named volume from the image path it mounts over, owner
 # included. Without these, Compose's agentd_data and agentd_store volumes come
@@ -85,6 +81,7 @@ COPY --chmod=0755 bin/${TARGETARCH}/agentd /app/agentd
 # Kubernetes sets fsGroup instead (charts/agentd, charts/everruns).
 COPY --from=shard-dirs --chown=65532:65532 /out/data /data
 COPY --from=shard-dirs --chown=65532:65532 /out/store /store
+COPY --from=shard-dirs /out/fsdmount /app/fsdmount
 
 EXPOSE 7000
 EXPOSE 7001
@@ -93,7 +90,7 @@ EXPOSE 7700
 
 ENV RUST_LOG=info,openraft=warn
 
-ENTRYPOINT ["/app/agentd"]
+ENTRYPOINT ["/app/agentd-hosted"]
 
 # ============================================================================
 # Admin runtime (migrations, key rotation). See docs/sre/admin-container.md.
@@ -130,3 +127,42 @@ USER admin
 
 ENTRYPOINT ["/app/entrypoint.sh"]
 CMD ["help"]
+
+# ============================================================================
+# All-in-one (`ghcr.io/everruns/everruns`): the API, a data plane, the console
+# and a bundled PostgreSQL in one container, one port, one volume
+# (`everruns-server all-in-one`, knowledge/execution/data-plane-v2/all-in-one.md).
+#
+# The console comes from the UI image of the same commit (UI_IMAGE); Node.js
+# runs it, so the base is Node's Debian image (glibc, like the server binary)
+# rather than distroless. PostgreSQL's binaries download into the volume on
+# the first start; give DATABASE_URL to use your own database instead.
+# ============================================================================
+FROM ${UI_IMAGE} AS ui-files
+
+FROM node:26-bookworm-slim AS everruns
+
+ARG TARGETARCH
+
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /data && chown node:node /data
+
+WORKDIR /app
+
+COPY --chmod=0755 bin/${TARGETARCH}/everruns-server /app/everruns-server
+COPY --from=ui-files /app /app/ui
+
+# PostgreSQL refuses to run as root; the image's `node` user owns /data.
+USER node
+
+ENV RUST_LOG=info
+ENV EVERRUNS_DATA_DIR=/data
+ENV EVERRUNS_LISTEN=0.0.0.0:9300
+ENV EVERRUNS_PG_CACHE=/data/postgres-binaries
+
+VOLUME /data
+EXPOSE 9300
+
+ENTRYPOINT ["/app/everruns-server"]
+CMD ["all-in-one"]

@@ -24,7 +24,7 @@ use chrono::{DateTime, Utc};
 use everruns_contracts::execution_phase::ExecutionPhase;
 use everruns_contracts::runtime::work_report::WorkReport;
 use everruns_contracts::tool_types::ToolApprovalRequired;
-use everruns_contracts::typed_id::{PrincipalId, SessionId, VirtualUserId};
+use everruns_contracts::typed_id::{ActorId, PrincipalId, SessionId};
 use everruns_core::Event;
 use everruns_core::builtins::ask_user::ASK_USER_TOOL_NAME;
 use everruns_core::events::{
@@ -55,10 +55,10 @@ use crate::storage::{SessionRow, StorageBackend};
 use std::sync::Arc;
 
 /// One of the application's users, or one of the customer's, as Everruns
-/// knows them: an end-user virtual user and its principal.
+/// knows them: an end-user actor and its principal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EndUser {
-    pub virtual_user_id: VirtualUserId,
+    pub actor_id: ActorId,
     pub principal_id: PrincipalId,
 }
 
@@ -131,7 +131,7 @@ impl ApiCaller {
     pub fn rate_scope(&self) -> String {
         match self.identity {
             CallerIdentity::Key { key_id } => agent_key_public_id(key_id),
-            CallerIdentity::EndUser { user, .. } => user.virtual_user_id.to_string(),
+            CallerIdentity::EndUser { user, .. } => user.actor_id.to_string(),
         }
     }
 
@@ -140,7 +140,7 @@ impl ApiCaller {
     pub fn session_tags(&self, channel: &IngressChannel) -> Vec<String> {
         let identity = match self.identity {
             CallerIdentity::Key { key_id } => format!("api_key:{}", agent_key_public_id(key_id)),
-            CallerIdentity::EndUser { user, .. } => format!("api_user:{}", user.virtual_user_id),
+            CallerIdentity::EndUser { user, .. } => format!("api_user:{}", user.actor_id),
         };
         vec![format!("api_channel:{}", channel.public_id), identity]
     }
@@ -261,23 +261,47 @@ pub async fn resolve_end_user(
 pub async fn end_user_principal(
     db: &Arc<StorageBackend>,
     org_id: i64,
-    virtual_user_id: VirtualUserId,
+    actor_id: ActorId,
     status: &str,
 ) -> anyhow::Result<Option<EndUser>> {
     if status != "active" {
         return Ok(None);
     }
     let principals = crate::domains::users::PrincipalService::new(db.clone());
-    let parent = principals
-        .ensure_system_principal(org_id, "external-users")
-        .await?;
+    let parent = principals.ensure_org_principal(org_id).await?;
     let principal = principals
-        .ensure_virtual_user_principal(org_id, virtual_user_id, parent.id)
+        .ensure_actor_principal(org_id, actor_id, parent.id)
         .await?;
     Ok(Some(EndUser {
-        virtual_user_id,
+        actor_id,
         principal_id: principal.id,
     }))
+}
+
+/// The principal an agent key's application speaks as on a turn it starts
+/// without an end user; `None` when the key or its identity is gone.
+///
+/// Decision: the application is a speaker, not a person. It is recorded as
+/// the turn's subject so the conversation shows who spoke and roles can
+/// attach to it, while tools that act as the person (`actsAs: user`) and
+/// the agent's own service connections behave as on an unattended turn
+/// (`runtime_invocation_subject` returns only end users).
+pub async fn application_principal(
+    db: &Arc<StorageBackend>,
+    org_id: i64,
+    key_id: Uuid,
+) -> anyhow::Result<Option<PrincipalId>> {
+    let Some(identity) = db.agent_key_application(org_id, key_id).await? else {
+        return Ok(None);
+    };
+    let principals = crate::domains::users::PrincipalService::new(db.clone());
+    let parent = principals.ensure_org_principal(org_id).await?;
+    Ok(Some(
+        principals
+            .ensure_actor_principal(org_id, identity, parent.id)
+            .await?
+            .id,
+    ))
 }
 
 /// Whether `session` belongs to `caller` on `channel`.
@@ -333,7 +357,7 @@ pub struct AgentSessionView {
     /// Sign-ins the latest turn stopped on: an MCP server or connection
     /// nobody is signed in to. Only `GET …/sessions/{id}` reads it. A
     /// published chat shows a Connect button for `subject: user`
-    /// (`POST /v1/virtual-users/me/connections/{provider}/authorize`).
+    /// (`POST /v1/actors/me/connections/{provider}/authorize`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sign_in_needed: Option<Vec<crate::domains::sessions::sign_in::SignInNeededView>>,
 }
@@ -407,7 +431,7 @@ pub async fn create_api_session(
                 harness_name: None,
                 agent_id: context.agent_id,
                 agent_name: None,
-                virtual_user_id: context.virtual_user_id,
+                actor_id: context.actor_id,
                 title,
                 goal: None,
                 locale: None,
@@ -509,6 +533,7 @@ pub fn check_api_message(message: &InputMessage, has_files: bool) -> Result<(), 
 /// [`receive_files`]: crate::domains::messages::intake::receive_files
 #[allow(clippy::too_many_arguments)]
 pub async fn send_api_message(
+    db: &Arc<StorageBackend>,
     message_service: &MessageService,
     context: &IngressContext,
     channel: &IngressChannel,
@@ -532,14 +557,23 @@ pub async fn send_api_message(
         metadata.insert("api_key_id".into(), json!(agent_key_public_id(key_id)));
     }
     if let Some(user) = caller.end_user_id() {
-        metadata.insert(
-            "api_end_user".into(),
-            json!(user.virtual_user_id.to_string()),
-        );
+        metadata.insert("api_end_user".into(), json!(user.actor_id.to_string()));
     }
+    let speaker = match caller.identity {
+        CallerIdentity::EndUser { user, .. } => Some(user.principal_id),
+        CallerIdentity::Key { key_id } => {
+            let principal = application_principal(db, context.org_id, key_id)
+                .await
+                .map_err(CommandError::internal)?;
+            if let Some(principal) = principal {
+                metadata.insert("api_application".into(), json!(principal.to_string()));
+            }
+            principal
+        }
+    };
     Ok(Box::pin(message_service.create(
         CreateMessageContext {
-            runtime_subject_principal_id: caller.end_user_id().map(|user| user.principal_id),
+            runtime_subject_principal_id: speaker,
             org_id: context.org_id,
             user_id: None,
             harness_id: context.harness_id.uuid(),
@@ -548,7 +582,7 @@ pub async fn send_api_message(
             event_metadata: Some(execution_metadata::channel_message_metadata(
                 context.public_id,
                 context.owner_principal_id,
-                context.virtual_user_id,
+                context.actor_id,
             )),
             request_id,
         },

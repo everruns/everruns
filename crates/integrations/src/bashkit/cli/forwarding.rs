@@ -28,7 +28,7 @@ use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use everruns_contracts::runtime::tool_context::ToolContext;
-use everruns_contracts::runtime::tools::{CliSpelling, Tool, ToolExecutionResult};
+use everruns_contracts::runtime::tools::{CliSpelling, Tool};
 
 /// How many forwarded invocations one shell execution may make.
 ///
@@ -44,7 +44,7 @@ pub struct ForwardingBuiltin {
     root: String,
     script_parameter: String,
     tool: Arc<dyn Tool>,
-    context: ToolContext,
+    runtime: Arc<crate::bashkit::shell_code_mode::ToolsBuiltin>,
     invocations: AtomicUsize,
 }
 
@@ -54,7 +54,7 @@ impl ForwardingBuiltin {
             root: spelling.root.to_string(),
             script_parameter: spelling.script_parameter.to_string(),
             tool,
-            context,
+            runtime: crate::bashkit::shell_code_mode::ToolsBuiltin::new(&context),
             invocations: AtomicUsize::new(0),
         }
     }
@@ -109,25 +109,10 @@ impl bashkit::Builtin for ForwardingBuiltin {
         }
         let line = forwarded_command_line(&self.root, ctx.args);
         let arguments = serde_json::json!({ self.script_parameter.clone(): line });
-        match self
-            .tool
-            .execute_with_context(arguments, &self.context)
-            .await
-        {
-            ToolExecutionResult::Success(value)
-            | ToolExecutionResult::SuccessWithImages { result: value, .. } => Ok(ExecResult::ok(
-                ensure_trailing_newline(render_output(value)),
-            )),
-            // An unusable command must not read as success, and the message is
-            // the tool's own: it already sanitized what may reach the model.
-            ToolExecutionResult::ToolError(message) => {
-                Ok(ExecResult::err(ensure_trailing_newline(message), 1))
-            }
-            other => Ok(ExecResult::err(
-                ensure_trailing_newline(format!("{} failed: {other:?}", self.root)),
-                1,
-            )),
-        }
+        Ok(self
+            .runtime
+            .forward(self.tool.clone(), arguments, &ctx)
+            .await)
     }
 
     fn llm_hint(&self) -> Option<&'static str> {
@@ -135,24 +120,27 @@ impl bashkit::Builtin for ForwardingBuiltin {
     }
 }
 
-/// Tool results are JSON; a string result is the command's own stdout and must
-/// not reach the shell wrapped in quotes, or `jq` downstream sees a string.
-fn render_output(value: Value) -> String {
-    match value {
-        Value::String(text) => text,
-        other => other.to_string(),
-    }
-}
-
 /// The first registered tool that declares a CLI spelling, if any.
 pub fn forwarding_builtin_for(context: &ToolContext) -> Option<ForwardingBuiltin> {
-    let registry = context.tool_registry.as_ref()?;
-    let mut named: Vec<&str> = registry.tool_names();
+    let registry = context.tool_registry.as_ref();
+    let mut named: Vec<&str> = registry
+        .map(|registry| registry.tool_names())
+        .unwrap_or_default();
     // Deterministic: a registry is a hash map, and two tools declaring a
     // spelling must not install in arbitrary order.
     named.sort_unstable();
     for name in named {
-        let tool = registry.get(name)?;
+        let tool = registry?.get(name)?;
+        if let Some(spelling) = tool.cli_spelling() {
+            return Some(ForwardingBuiltin::new(
+                spelling,
+                tool.clone(),
+                context.clone(),
+            ));
+        }
+    }
+    let declared = context.extension::<everruns_contracts::runtime::tools::RuntimeCliTools>()?;
+    for tool in &declared.0 {
         if let Some(spelling) = tool.cli_spelling() {
             return Some(ForwardingBuiltin::new(
                 spelling,
@@ -216,14 +204,5 @@ mod forwarding_tests {
         assert_eq!(line, r#"everruns agents create --name 'it'\''s; rm -rf /'"#);
         let line = forwarded_command_line("everruns", &["--name".into(), "$(whoami)".into()]);
         assert_eq!(line, "everruns --name '$(whoami)'");
-    }
-
-    #[test]
-    fn a_string_result_reaches_the_shell_as_stdout() {
-        assert_eq!(
-            render_output(Value::String("{\"id\":1}".into())),
-            "{\"id\":1}"
-        );
-        assert_eq!(render_output(serde_json::json!({"id": 1})), "{\"id\":1}");
     }
 }

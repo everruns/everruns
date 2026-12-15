@@ -1,4 +1,4 @@
-//! The in-process worker's side of `everruns_worker::internal_commands`.
+//! The in-process worker's side of `crate::worker_runtime::internal_commands`.
 //!
 //! A gRPC worker reaches an internal command through `ExecuteCommand`; the
 //! in-process worker dispatches the same command here, as the same caller
@@ -8,6 +8,11 @@
 
 use super::DirectWorkerAdapters;
 use crate::kernel_imports::Caller;
+use crate::worker_runtime::internal_commands::{
+    CommandConnectionResolver, CommandLeasedResourceStore, CommandPoppyInvoker,
+    CommandSessionResourceRegistry, CommandSessionScheduleStore, CommandSessionStorageStore,
+    CommandSessionTaskRegistry, InternalCommandTransport,
+};
 use async_trait::async_trait;
 use everruns_contracts::error::{AgentLoopError, Result};
 use everruns_core::connection_services::UserConnectionResolver;
@@ -17,11 +22,6 @@ use everruns_core::session_services::{
 };
 use everruns_core::session_task::SessionTaskRegistry;
 use everruns_internal_protocol::proto;
-use everruns_worker::internal_commands::{
-    CommandConnectionResolver, CommandLeasedResourceStore, CommandPoppyInvoker,
-    CommandSessionResourceRegistry, CommandSessionScheduleStore, CommandSessionStorageStore,
-    CommandSessionTaskRegistry, InternalCommandTransport,
-};
 use serde_json::Value;
 use std::sync::Arc;
 
@@ -48,7 +48,7 @@ impl DirectWorkerAdapters {
     /// `get_session_info`'s spend, through the same internal commands.
     pub(super) fn session_spend(&self, org_id: i64) -> SpendReader {
         Some(Arc::new(
-            everruns_worker::internal_commands::CommandSessionSpendReader::new(
+            crate::worker_runtime::internal_commands::CommandSessionSpendReader::new(
                 self.internal_commands(org_id),
             ),
         ))
@@ -124,7 +124,7 @@ impl DirectWorkerAdapters {
         session_id: everruns_contracts::typed_id::SessionId,
     ) -> Arc<dyn everruns_capabilities::capabilities::PluginsInvoker> {
         Arc::new(
-            everruns_worker::internal_commands::CommandPluginsInvoker::new(
+            crate::worker_runtime::internal_commands::CommandPluginsInvoker::new(
                 self.internal_commands(org_id),
                 session_id,
             ),
@@ -184,9 +184,7 @@ impl InternalCommandTransport for DirectInternalCommands {
                 Ok(json) => Ok(serde_json::from_str(&json).map_err(|error| {
                     AgentLoopError::store(format!("Failed to decode command response: {error}"))
                 })?),
-                Err(error) => Err(crate::worker_link::grpc_service::command_error_to_proto(
-                    error,
-                )),
+                Err(error) => Err(crate::worker_link::grpc::command_error_to_proto(error)),
             },
         )
     }

@@ -25,22 +25,24 @@ async fn a_shards_subagent_gets_a_record_under_its_parent() {
     let child = SessionId::new();
 
     let now = chrono::Utc::now().timestamp_millis();
-    // Not yet the data plane's: held back while fresh, so the feed sends it
-    // again; skipped once its parent has had long enough to arrive.
+    // Missing parent placement remains a durable dependency even when the
+    // source record predates a long control-plane outage.
     assert!(
         subagents::record(&cp, ORG, &child.to_string(), &origin, now)
             .await
             .is_err()
     );
-    subagents::record(
-        &cp,
-        ORG,
-        &child.to_string(),
-        &origin,
-        now - subagents::PARENT_WAIT_MS - 1,
-    )
-    .await
-    .unwrap();
+    assert!(
+        subagents::record(
+            &cp,
+            ORG,
+            &child.to_string(),
+            &origin,
+            now - 24 * 60 * 60 * 1000,
+        )
+        .await
+        .is_err()
+    );
     assert!(cp.db.get_session(ORG, child).await.unwrap().is_none());
 
     sessions::created(&cp, ORG, parent.id, harness, None, &[], None)
@@ -263,7 +265,7 @@ async fn a_child_of_another_agent_gets_its_own_pinned_sandbox() {
     );
     let secret = everruns_contracts::dataplane::sandbox_key_secret(
         "daytona",
-        pinned.spec.target.credential.virtual_user_id,
+        pinned.spec.target.credential.actor_id,
         pinned.spec.target.credential.connection_id,
     );
     assert_eq!(

@@ -145,6 +145,16 @@ person's rights and by which tools the agent has.
 | Repository sync (memory, knowledge, agents) | `service`, on the org's service virtual user; an Agent source may instead use the configuring person's own sign-in ([agent sources](../runtime-resources/agent-sources.md)), never the Agent's runtime identity | `contents: read`; Agent source two-way sync writes `contents: write` directly to the branch |
 | Triggers and channel replies | `service` | Inbound needs no token; replies use the channel's write permissions |
 
+A session's own service token is also capped by its agent. An identity's App
+is often shared by several agents (a coordinator and a developer), and its
+grant is the union of what they need. A token minted for one agent's session
+holds at most what that agent's capabilities and MCP servers need
+(`agent_app_needs`), intersected with the installation's grant and the use's
+own request (`session_token_permissions` in `github_apps.rs`), so a hostile
+pull request comment cannot make a read-only coordinator merge. When the needs
+cannot be read the mint fails closed; when the installation's grant is not
+recorded yet the use's request stands, as before.
+
 ### 4. Inbound: listening and talking
 
 Every App identity has one webhook; the shared App gets a deployment route that

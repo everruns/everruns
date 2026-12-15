@@ -145,7 +145,7 @@ async fn validate_embedding_model_id(
         .provider_type
         .parse()
         .expect("DriverId::from_str is infallible");
-    let registry = everruns_worker::create_driver_registry();
+    let registry = crate::worker_runtime::create_driver_registry();
     if !registry.supports(&provider_type, ServiceKind::Embeddings) {
         return Err(CommandError::bad_request(format!(
             "Embedding model provider '{}' does not support embeddings",

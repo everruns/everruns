@@ -211,6 +211,15 @@ impl Install {
         org: &str,
     ) -> Result<(seal::Key, String), ApiError> {
         self.ensure_group(gateway, org).await?;
+        self.existing_data_key(gateway, org).await
+    }
+
+    /// Read an established group's key without creating or enabling a group.
+    pub(crate) async fn existing_data_key(
+        &self,
+        gateway: &Gateway,
+        org: &str,
+    ) -> Result<(seal::Key, String), ApiError> {
         let directory = gateway.directory_shard()?;
         let wrapped: Option<crate::control::WrappedKey> = gateway
             .call(directory, &format!("/shard/orgs/{org}/data-key"), None)
@@ -376,6 +385,7 @@ async fn pushing(
 pub fn routes() -> Router<Arc<Gateway>> {
     Router::new()
         .merge(crate::inspect::routes())
+        .merge(crate::controller::routes())
         .route("/v1/agents", get(list_agents))
         .route(
             "/v1/agents/{agent}",
@@ -966,6 +976,8 @@ pub struct ListQuery {
 /// One session in a list.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Listed {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
     pub id: String,
     pub agent: String,
     pub labels: BTreeMap<String, String>,
@@ -1109,6 +1121,7 @@ pub async fn shard_labelled(
         .map(|(id, s)| Listed {
             id: id.to_string(),
             agent: s.agent.clone(),
+            title: s.record.title.clone(),
             labels: s.labels.clone(),
             created_ms: s.created_ms,
             running: s.authority.executing(now),
@@ -1151,6 +1164,7 @@ mod list_tests {
             .map(|created_ms| Listed {
                 id: everruns_contracts::typed_id::SessionId::new().to_string(),
                 agent: "test".into(),
+                title: None,
                 labels: BTreeMap::new(),
                 created_ms,
                 running: false,

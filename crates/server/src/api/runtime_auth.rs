@@ -25,7 +25,7 @@ pub fn routes(state: AppState) -> Router {
         .route("/v1/e/{channel_id}/runtime-auth", post(exchange))
         .with_state(state)
 }
-#[utoipa::path(summary = "Exchange verified channel authentication for a bounded runtime credential.", post, path = "/v1/channels/{channel_id}/runtime-auth", params(("channel_id" = String, Path)),  responses((status = 200, description = "Success", body = serde_json::Value), (status = 400, description = "An agent key without an End-User id"), (status = 401, description = "Authentication required"), (status = 403, description = "Permission denied")), tag = "virtual-users")]
+#[utoipa::path(summary = "Exchange verified channel authentication for a bounded runtime credential.", post, path = "/v1/channels/{channel_id}/runtime-auth", params(("channel_id" = String, Path)),  responses((status = 200, description = "Success", body = serde_json::Value), (status = 400, description = "An agent key without an End-User id"), (status = 401, description = "Authentication required"), (status = 403, description = "Permission denied")), tag = "actors")]
 async fn exchange(
     State(state): State<AppState>,
     Path(endpoint): Path<String>,
@@ -185,7 +185,7 @@ async fn mint_identity(
     }
     let bindings = state
         .db
-        .list_virtual_user_bindings(context.org_id, user.id)
+        .list_actor_bindings(context.org_id, user.id)
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let binding = bindings
@@ -200,7 +200,7 @@ async fn mint_identity(
         .generate_runtime_token(context.org_id, user.id, endpoint, binding.id)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(Json(
-        serde_json::json!({"access_token":token,"token_type":"Bearer","expires_in":900,"virtual_user_id":user.id}),
+        serde_json::json!({"access_token":token,"token_type":"Bearer","expires_in":900,"actor_id":user.id}),
     ))
 }
 
