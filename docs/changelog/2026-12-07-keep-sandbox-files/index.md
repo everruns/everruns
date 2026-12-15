@@ -8,6 +8,7 @@ products: [platform, cloud]
 surfaces: [agent]
 links:
   docs: [/features/sandbox-templates/]
+release: "0.55.0"
 ---
 
 A managed sandbox's disk is now scratch space. The session's files still go

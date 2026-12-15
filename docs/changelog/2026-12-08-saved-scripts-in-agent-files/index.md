@@ -8,6 +8,7 @@ products: [platform, cloud]
 surfaces: [agent]
 links:
   docs: [/how-to/define-agents-as-files/#saved-scripts]
+release: "0.55.0"
 ---
 
 A trigger that runs a saved script used to depend on a script you created

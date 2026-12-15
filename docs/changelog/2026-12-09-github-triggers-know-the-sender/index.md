@@ -8,6 +8,7 @@ products: [platform, cloud]
 surfaces: [api]
 links:
   docs: [/features/agent-triggers/]
+release: "0.55.0"
 ---
 
 Anyone who can comment on a public repository can wake an agent that listens to

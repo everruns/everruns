@@ -8,6 +8,7 @@ products: [platform, cloud]
 surfaces: [agent]
 links:
   docs: [/features/agent-triggers/#run-a-saved-script]
+release: "0.55.0"
 ---
 
 Agents that watch GitHub read a lot of text strangers write, and most events
