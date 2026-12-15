@@ -4,7 +4,7 @@
 //! session.
 //!
 //! Decisions:
-//! - Whole files. A read fetches the file once per open; a write edits the
+//! - Whole files. Clean reads can share bytes for one listing; a write edits the
 //!   open copy and stores it whole on flush, fsync or close. That is when a
 //!   write is durable, as on any network file system, and it matches the
 //!   service's commits, which are per file.
@@ -22,6 +22,7 @@
 pub mod fuse;
 pub mod remote;
 
+use bytes::Bytes;
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -30,6 +31,12 @@ pub use remote::{Remote, RemoteError, TreeEntry};
 
 /// How long a listing serves lookups before it is fetched again.
 pub const TREE_TTL: Duration = Duration::from_secs(1);
+
+/// Same decoded limit as agentd's files::FILE_MAX. Check before loading,
+/// converting offsets to usize, or allocating a sparse write's gap.
+pub const FILE_MAX: u64 = 256 * 1024 * 1024;
+const OPEN_BYTES_MAX: usize = 512 * 1024 * 1024;
+const CACHE_BYTES_MAX: usize = 16 * 1024 * 1024;
 
 /// The root folder's inode.
 pub const ROOT: u64 = 1;
@@ -52,12 +59,17 @@ struct Tree {
     at: Instant,
     /// Path to entry; folders implied by a file's path are added.
     entries: HashMap<String, TreeEntry>,
+    // Clean bytes live only as long as this listing. A mutation or a
+    // refresh drops both together, including external changes after TTL.
+    contents: HashMap<String, Bytes>,
+    cached: usize,
 }
 
 struct Handle {
     path: String,
     /// The file's bytes, once read or written.
-    data: Option<Vec<u8>>,
+    data: Option<Bytes>,
+    revision: u64,
     dirty: bool,
 }
 
@@ -69,6 +81,33 @@ struct State {
     next_ino: u64,
     handles: HashMap<u64, Handle>,
     next_fh: u64,
+    // Count shared bytes once per handle to allow a private edit later.
+    buffered: usize,
+}
+
+impl State {
+    fn charge(&mut self, old: usize, new: usize) -> Result<(), Errno> {
+        let total = self.buffered - old + new;
+        if total > OPEN_BYTES_MAX {
+            return Err(libc::ENOMEM);
+        }
+        self.buffered = total;
+        Ok(())
+    }
+
+    fn edit(&mut self, fh: u64, size: usize, truncate: bool) -> Result<&mut Handle, Errno> {
+        let old = self
+            .handles
+            .get(&fh)
+            .and_then(|h| h.data.as_ref())
+            .ok_or(libc::EBADF)?
+            .len();
+        self.charge(old, if truncate { size } else { size.max(old) })?;
+        let handle = self.handles.get_mut(&fh).ok_or(libc::EBADF)?;
+        handle.dirty = true;
+        handle.revision += 1;
+        Ok(handle)
+    }
 }
 
 /// The mounted folder's logic over a [`Remote`].
@@ -147,6 +186,8 @@ impl<R: Remote> Fs<R> {
         state.tree = Some(Tree {
             at: Instant::now(),
             entries,
+            contents: HashMap::new(),
+            cached: 0,
         });
         Ok(state)
     }
@@ -261,7 +302,8 @@ impl<R: Remote> Fs<R> {
             fh,
             Handle {
                 path: node.path,
-                data: truncate.then(Vec::new),
+                data: truncate.then(Bytes::new),
+                revision: 0,
                 dirty: truncate,
             },
         );
@@ -274,7 +316,9 @@ impl<R: Remote> Fs<R> {
         valid_name(name)?;
         let parent = self.path(parent)?;
         let path = join(&parent, name);
-        self.remote.write(&path, &[]).map_err(|e| e.errno())?;
+        self.remote
+            .write(&path, Bytes::new())
+            .map_err(|e| e.errno())?;
         self.invalidate();
         let node = self.stat(&path)?;
         let mut state = self.lock();
@@ -284,7 +328,8 @@ impl<R: Remote> Fs<R> {
             fh,
             Handle {
                 path,
-                data: Some(Vec::new()),
+                data: Some(Bytes::new()),
+                revision: 0,
                 dirty: false,
             },
         );
@@ -293,20 +338,42 @@ impl<R: Remote> Fs<R> {
 
     /// Load the handle's bytes if it has none yet.
     fn loaded(&self, fh: u64) -> Result<(), Errno> {
-        let path = {
+        let (path, listing, cached) = {
             let state = self.lock();
             let handle = state.handles.get(&fh).ok_or(libc::EBADF)?;
             if handle.data.is_some() {
                 return Ok(());
             }
-            handle.path.clone()
+            if handle.path.is_empty() {
+                return Err(libc::ESTALE);
+            }
+            let tree = state.tree.as_ref().filter(|t| t.at.elapsed() < TREE_TTL);
+            (
+                handle.path.clone(),
+                tree.map(|t| t.at),
+                tree.and_then(|t| t.contents.get(&handle.path).cloned()),
+            )
         };
-        let bytes = self.remote.read(&path).map_err(|e| e.errno())?;
+        let bytes = match cached {
+            Some(bytes) => bytes,
+            None => self.remote.read(&path).map_err(|e| e.errno())?,
+        };
+        if bytes.len() as u64 > FILE_MAX {
+            return Err(libc::EFBIG);
+        }
         let mut state = self.lock();
-        if let Some(handle) = state.handles.get_mut(&fh)
-            && handle.data.is_none()
-        {
-            handle.data = Some(bytes);
+        if state.handles.get(&fh).ok_or(libc::EBADF)?.data.is_none() {
+            state.charge(0, bytes.len())?;
+            if let Some(tree) = &mut state.tree
+                && Some(tree.at) == listing
+                && tree.cached + bytes.len() <= CACHE_BYTES_MAX
+                && tree.contents.len() < 256
+                && !tree.contents.contains_key(&path)
+            {
+                tree.cached += bytes.len();
+                tree.contents.insert(path, bytes.clone());
+            }
+            state.handles.get_mut(&fh).ok_or(libc::EBADF)?.data = Some(bytes);
         }
         Ok(())
     }
@@ -319,29 +386,35 @@ impl<R: Remote> Fs<R> {
             .get(&fh)
             .and_then(|h| h.data.as_ref())
             .ok_or(libc::EBADF)?;
-        let start = (offset as usize).min(data.len());
+        let start = offset.min(data.len() as u64) as usize;
         let end = start.saturating_add(size as usize).min(data.len());
         Ok(data[start..end].to_vec())
     }
 
     pub fn write(&self, fh: u64, offset: u64, bytes: &[u8]) -> Result<u32, Errno> {
+        let end = offset
+            .checked_add(bytes.len() as u64)
+            .filter(|end| *end <= FILE_MAX)
+            .ok_or(libc::EFBIG)? as usize;
         self.loaded(fh)?;
         let mut state = self.lock();
-        let handle = state.handles.get_mut(&fh).ok_or(libc::EBADF)?;
-        let data = handle.data.get_or_insert_with(Vec::new);
-        let end = (offset as usize)
-            .checked_add(bytes.len())
-            .ok_or(libc::EFBIG)?;
+        let handle = state.edit(fh, end, false)?;
+        // Reuse a unique allocation. A cached or in-flight copy stays
+        // immutable while this handle makes its own edits.
+        let mut data = bytes::BytesMut::from(handle.data.take().unwrap_or_default());
         if data.len() < end {
             data.resize(end, 0);
         }
         data[offset as usize..end].copy_from_slice(bytes);
-        handle.dirty = true;
+        handle.data = Some(data.freeze());
         Ok(bytes.len() as u32)
     }
 
     /// Set the open file's (or, with no handle, the stored file's) size.
     pub fn truncate(&self, ino: u64, fh: Option<u64>, size: u64) -> Result<(), Errno> {
+        if size > FILE_MAX {
+            return Err(libc::EFBIG);
+        }
         let fh = match fh {
             Some(fh) => fh,
             None => {
@@ -353,25 +426,32 @@ impl<R: Remote> Fs<R> {
         };
         self.loaded(fh)?;
         let mut state = self.lock();
-        let handle = state.handles.get_mut(&fh).ok_or(libc::EBADF)?;
-        let data = handle.data.get_or_insert_with(Vec::new);
+        let handle = state.edit(fh, size as usize, true)?;
+        let mut data = Vec::from(handle.data.take().unwrap_or_default());
         data.resize(size as usize, 0);
-        handle.dirty = true;
+        data.shrink_to_fit();
+        handle.data = Some(data.into());
         Ok(())
     }
 
     /// Store the open file if it changed.
     pub fn flush(&self, fh: u64) -> Result<(), Errno> {
-        let (path, data) = {
+        let (path, data, revision) = {
             let state = self.lock();
             let handle = state.handles.get(&fh).ok_or(libc::EBADF)?;
-            if !handle.dirty {
+            if !handle.dirty || handle.path.is_empty() {
                 return Ok(());
             }
-            (handle.path.clone(), handle.data.clone().unwrap_or_default())
+            (
+                handle.path.clone(),
+                handle.data.clone().ok_or(libc::EBADF)?,
+                handle.revision,
+            )
         };
-        self.remote.write(&path, &data).map_err(|e| e.errno())?;
-        if let Some(handle) = self.lock().handles.get_mut(&fh) {
+        self.remote.write(&path, data).map_err(|e| e.errno())?;
+        if let Some(handle) = self.lock().handles.get_mut(&fh)
+            && handle.revision == revision
+        {
             handle.dirty = false;
         }
         self.invalidate();
@@ -381,7 +461,10 @@ impl<R: Remote> Fs<R> {
     /// Close the handle, storing what changed first.
     pub fn release(&self, fh: u64) -> Result<(), Errno> {
         let flushed = self.flush(fh);
-        self.lock().handles.remove(&fh);
+        let mut state = self.lock();
+        if let Some(data) = state.handles.remove(&fh).and_then(|h| h.data) {
+            state.buffered -= data.len();
+        }
         flushed
     }
 
@@ -428,6 +511,17 @@ impl<R: Remote> Fs<R> {
         to_parent: u64,
         to_name: &str,
     ) -> Result<(), Errno> {
+        self.rename_with(parent, name, to_parent, to_name, false)
+    }
+
+    fn rename_with(
+        &self,
+        parent: u64,
+        name: &str,
+        to_parent: u64,
+        to_name: &str,
+        no_replace: bool,
+    ) -> Result<(), Errno> {
         valid_name(to_name)?;
         let from = join(&self.path(parent)?, name);
         let to = join(&self.path(to_parent)?, to_name);
@@ -435,23 +529,38 @@ impl<R: Remote> Fs<R> {
         if node.dir {
             return Err(libc::EXDEV);
         }
-        if let Ok(target) = self.stat(&to) {
-            if target.dir {
-                return Err(libc::EISDIR);
-            }
-            // POSIX rename replaces the target.
-            self.remote.delete(&to, false).map_err(|e| e.errno())?;
+        if from == to {
+            return if no_replace {
+                Err(libc::EEXIST)
+            } else {
+                Ok(())
+            };
         }
-        self.remote.rename(&from, &to).map_err(|e| e.errno())?;
+        if self.stat(&to).is_ok_and(|target| target.dir) {
+            return Err(libc::EISDIR);
+        }
+        self.remote.rename(&from, &to, no_replace).map_err(|e| {
+            if no_replace && e.status == Some(409) {
+                libc::EEXIST
+            } else {
+                e.errno()
+            }
+        })?;
         let mut state = self.lock();
         state.tree = None;
         if let Some(ino) = state.inodes.remove(&from) {
-            state.inodes.insert(to.clone(), ino);
+            if let Some(old) = state.inodes.insert(to.clone(), ino) {
+                state.paths.remove(&old);
+            }
             state.paths.insert(ino, to.clone());
         }
         for handle in state.handles.values_mut() {
             if handle.path == from {
                 handle.path = to.clone();
+            } else if handle.path == to {
+                // An open handle to the displaced inode must never flush
+                // over its replacement. Empty paths cannot name a file.
+                handle.path.clear();
             }
         }
         Ok(())

@@ -9,7 +9,7 @@ use everruns_core::tools::{Tool, ToolExecutionResult};
 use everruns_core::truncation_info::TruncationInfo;
 use serde_json::{Value, json};
 
-use super::environment_file_tools::read_session_vfs_fallback;
+use super::environment_file_tools::{read_session_vfs_fallback, workspace_path};
 use super::session_sandbox::{
     parse_config, provider_for_config, sandbox_exec_hint, sandbox_exec_output_mode,
     sandbox_exec_output_schema,
@@ -202,14 +202,75 @@ fn parse_timeout(arguments: &Value) -> Result<Option<u64>, ToolExecutionResult> 
     }
 }
 
-pub(super) async fn exec(
+/// Parsed tools pass their working directory separately. Never rewrite a
+/// literal in a search pattern (or the matched text) as a shell path.
+pub(super) async fn exec_files(
+    config: &SessionSandboxConfig,
+    context: &ToolContext,
+    directory: Option<&str>,
+    command: impl FnOnce(&str) -> String,
+    timeout_ms: u64,
+) -> Result<(String, SessionSandboxExecResponse), ToolExecutionResult> {
+    let provider = provider_for_config(config)?;
+    let state = ensure_session_sandbox_running(context, config).await?;
+    let instance = &state.instance;
+    let (display, resolved) =
+        search_directory(instance, directory).map_err(ToolExecutionResult::tool_error)?;
+    let mut response = provider
+        .exec(
+            context,
+            config,
+            instance,
+            &SessionSandboxExecRequest {
+                command: command(&shell_escape(&resolved)),
+                // Run the explicit cd from the provider's default directory.
+                // Even an initial chdir to /workspace can wake FUSE.
+                cwd: None,
+                timeout_ms: Some(timeout_ms),
+                output_mode: "full".into(),
+            },
+        )
+        .await?;
+    response.stderr = canonicalize_output(&response.stderr, instance);
+    if !response.success {
+        response.stdout = canonicalize_output(&response.stdout, instance);
+        response.raw_output = response
+            .raw_output
+            .map(|raw| canonicalize_output(&raw, instance));
+    }
+    Ok((display, response))
+}
+
+fn search_directory(
+    instance: &SessionSandboxInstance,
+    directory: Option<&str>,
+) -> Result<(String, String), String> {
+    let mounted = repos_root(instance).is_some();
+    let path = directory.unwrap_or(if mounted { REPOS_ALIAS } else { "/workspace" });
+    let resolved = resolve_workspace_path(instance, path)?;
+    let display = if !mounted && is_repos_path(path) {
+        format!("/workspace{path}")
+    } else {
+        path.to_string()
+    };
+    Ok((display, resolved))
+}
+
+pub(super) fn is_repos_path(path: &str) -> bool {
+    path == REPOS_ALIAS || path.starts_with("/repos/")
+}
+
+fn search_result(directory: &str, line: &str) -> String {
+    format!("{directory}/{}", line.strip_prefix("./").unwrap_or(line))
+}
+
+async fn exec_shell(
     config: &SessionSandboxConfig,
     context: &ToolContext,
     command: String,
     cwd: Option<String>,
     timeout_ms: Option<u64>,
     output_mode: String,
-    checkpoint: bool,
 ) -> Result<SessionSandboxExecResponse, ToolExecutionResult> {
     let provider = provider_for_config(config)?;
     let mut state = ensure_session_sandbox_running(context, config).await?;
@@ -236,17 +297,15 @@ pub(super) async fn exec(
     response.raw_output = response
         .raw_output
         .map(|raw| canonicalize_output(&raw, &instance));
-    if checkpoint {
-        checkpoint_session_sandbox(context, provider.as_ref(), config, &mut state).await?;
-        // Only a command the agent reads in full (`bash`) carries the notice
-        // of a replaced sandbox; the parsed helpers (glob, grep, listing)
-        // would drop it, so it waits for the next command.
-        if let Some(notice) = take_replacement_notice(context, &mut state).await {
-            response.hint = Some(match response.hint.take() {
-                Some(hint) => format!("{notice}\n\n{hint}"),
-                None => notice.to_string(),
-            });
-        }
+    checkpoint_session_sandbox(context, provider.as_ref(), config, &mut state).await?;
+    // Only a command the agent reads in full (`bash`) carries the notice
+    // of a replaced sandbox; the parsed helpers (glob, grep, listing)
+    // would drop it, so it waits for the next command.
+    if let Some(notice) = take_replacement_notice(context, &mut state).await {
+        response.hint = Some(match response.hint.take() {
+            Some(hint) => format!("{notice}\n\n{hint}"),
+            None => notice.to_string(),
+        });
     }
     Ok(response)
 }
@@ -373,14 +432,13 @@ impl Tool for EnvironmentBashTool {
             Err(error) => return error,
         };
         let cwd = arguments.get("cwd").and_then(Value::as_str);
-        match exec(
+        match exec_shell(
             &config,
             context,
             command.to_string(),
             cwd.map(ToString::to_string),
             timeout_ms,
             sandbox_exec_output_mode(&arguments),
-            true,
         )
         .await
         {
@@ -741,6 +799,49 @@ impl Tool for EnvironmentEditFileTool {
     }
 }
 
+fn glob_command(
+    pattern: &str,
+    limit: usize,
+) -> Result<(&'static str, String), ToolExecutionResult> {
+    let (directory, normalized) = if is_repos_path(pattern) {
+        (
+            REPOS_ALIAS,
+            pattern[REPOS_ALIAS.len()..].trim_start_matches('/'),
+        )
+    } else {
+        (
+            "/workspace",
+            pattern
+                .strip_prefix("/workspace/")
+                .unwrap_or(pattern.trim_start_matches('/')),
+        )
+    };
+    if normalized.split('/').any(|part| part == "..") {
+        return Err(ToolExecutionResult::tool_error(
+            "Pattern must stay inside the search directory",
+        ));
+    }
+    let predicate = if normalized.contains('/') {
+        format!("-path {}", shell_escape(&format!("./{normalized}")))
+    } else {
+        format!("-name {}", shell_escape(normalized))
+    };
+    let fetch_limit = limit + 1;
+    let command = format!("find . -type f {predicate} -print | sort | head -n {fetch_limit}");
+    Ok((directory, command))
+}
+
+fn grep_command(pattern: &str, glob: Option<&str>, limit: usize) -> String {
+    let include = glob
+        .map(|value| format!(" --include={}", shell_escape(value)))
+        .unwrap_or_default();
+    let fetch_limit = limit + 1;
+    format!(
+        "grep -rInE{include} -- {} . | head -n {fetch_limit}",
+        shell_escape(pattern)
+    )
+}
+
 #[derive(Clone)]
 pub struct EnvironmentGlobTool(Value);
 
@@ -772,7 +873,7 @@ impl Tool for EnvironmentGlobTool {
     }
 
     fn description(&self) -> &str {
-        "List files under /workspace matching a shell glob."
+        "List files matching a shell glob under /workspace (default) or /repos on mounted sandboxes."
     }
 
     fn parameters_schema(&self) -> Value {
@@ -813,43 +914,30 @@ impl Tool for EnvironmentGlobTool {
             Ok(value) => value,
             Err(error) => return error,
         };
-        let normalized = pattern
-            .strip_prefix("/workspace/")
-            .unwrap_or(pattern.trim_start_matches('/'));
-        if normalized.split('/').any(|part| part == "..") {
-            return ToolExecutionResult::tool_error("Pattern must stay inside /workspace");
-        }
-        let predicate = if normalized.contains('/') {
-            format!("-path {}", shell_escape(&format!("./{normalized}")))
-        } else {
-            format!("-name {}", shell_escape(normalized))
+        let (directory, command) = match glob_command(pattern, limit) {
+            Ok(query) => query,
+            Err(error) => return error,
         };
-        let fetch_limit = limit + 1;
-        let command = format!("find . -type f {predicate} -print | sort | head -n {fetch_limit}");
-        match exec(
+        match exec_files(
             &config,
             context,
-            command,
-            None,
-            Some(SEARCH_TIMEOUT_MS),
-            // The command bounds its own output with `head`; the lines are
-            // parsed, so a byte cut would drop or split results.
-            "full".to_string(),
-            false,
+            Some(directory),
+            |dir| format!("cd {dir} || exit 2; {command}"),
+            SEARCH_TIMEOUT_MS,
         )
         .await
         {
-            Ok(response) if response.exit_code == 0 => {
+            Ok((directory, response)) if response.exit_code == 0 => {
                 let mut paths = response
                     .stdout
                     .lines()
-                    .map(|line| format!("/workspace/{}", line.trim_start_matches("./")))
+                    .map(|line| search_result(&directory, line))
                     .collect::<Vec<_>>();
                 let truncated = paths.len() > limit;
                 paths.truncate(limit);
                 ToolExecutionResult::success(json!({"paths": paths, "truncated": truncated}))
             }
-            Ok(response) => exec_result(response, None),
+            Ok((directory, response)) => exec_result(response, Some(&directory)),
             Err(error) => error,
         }
     }
@@ -890,7 +978,7 @@ impl Tool for EnvironmentGrepTool {
     }
 
     fn description(&self) -> &str {
-        "Search UTF-8 files under /workspace with an extended regular expression."
+        "Search UTF-8 files with an extended regular expression. Defaults to /repos on mounted sandboxes and /workspace elsewhere."
     }
 
     fn parameters_schema(&self) -> Value {
@@ -899,6 +987,7 @@ impl Tool for EnvironmentGrepTool {
             "properties": {
                 "pattern": {"type": "string"},
                 "glob": {"type": "string"},
+                "path": {"type": "string", "description": "Directory to search, e.g. /repos/app or /workspace/notes. Relative paths start in /workspace."},
                 "limit": {"type": "integer", "minimum": 1, "maximum": MAX_SEARCH_LIMIT, "default": DEFAULT_SEARCH_LIMIT}
             },
             "required": ["pattern"],
@@ -932,40 +1021,39 @@ impl Tool for EnvironmentGrepTool {
             Ok(value) => value,
             Err(error) => return error,
         };
-        let include = arguments
-            .get("glob")
-            .and_then(Value::as_str)
-            .map(|value| format!(" --include={}", shell_escape(value)))
-            .unwrap_or_default();
-        let fetch_limit = limit + 1;
-        let command = format!(
-            "grep -RInE{include} -- {} . | head -n {fetch_limit}",
-            shell_escape(pattern)
+        let directory = match arguments.get("path") {
+            None => None,
+            Some(Value::String(path)) => match workspace_path(path) {
+                Ok(path) => Some(path),
+                Err(error) => return ToolExecutionResult::tool_error(error),
+            },
+            Some(_) => return ToolExecutionResult::tool_error("path must be a directory name"),
+        };
+        let command = grep_command(
+            pattern,
+            arguments.get("glob").and_then(Value::as_str),
+            limit,
         );
-        match exec(
+        match exec_files(
             &config,
             context,
-            command,
-            None,
-            Some(SEARCH_TIMEOUT_MS),
-            // The command bounds its own output with `head`; the lines are
-            // parsed, so a byte cut would drop or split results.
-            "full".to_string(),
-            false,
+            directory.as_deref(),
+            |dir| format!("cd {dir} || exit 2; {command}"),
+            SEARCH_TIMEOUT_MS,
         )
         .await
         {
-            Ok(response) if matches!(response.exit_code, 0 | 1) => {
+            Ok((directory, response)) if matches!(response.exit_code, 0 | 1) => {
                 let mut matches = response
                     .stdout
                     .lines()
-                    .map(|line| line.replacen("./", "/workspace/", 1))
+                    .map(|line| search_result(&directory, line))
                     .collect::<Vec<_>>();
                 let truncated = matches.len() > limit;
                 matches.truncate(limit);
                 ToolExecutionResult::success(json!({"matches": matches, "truncated": truncated}))
             }
-            Ok(response) => exec_result(response, None),
+            Ok((directory, response)) => exec_result(response, Some(&directory)),
             Err(error) => error,
         }
     }
@@ -983,6 +1071,82 @@ mod tests {
     use everruns_core::tools::Tool;
 
     use super::*;
+
+    #[test]
+    fn search_defaults_to_local_disk_and_preserves_the_display_root() {
+        let mut instance = SessionSandboxInstance {
+            workspace_path: Some("/home/daytona/workspace".into()),
+            ..Default::default()
+        };
+        assert_eq!(search_directory(&instance, None).unwrap().0, "/workspace");
+        assert_eq!(
+            search_directory(&instance, Some("/repos/app")).unwrap().0,
+            "/workspace/repos/app"
+        );
+        instance.metadata = json!({crate::session_sandbox::MOUNT_KEY: {"mode":"mount"}});
+        assert_eq!(
+            search_directory(&instance, None).unwrap(),
+            ("/repos".into(), "/home/daytona/repos".into())
+        );
+        let (directory, provider) = search_directory(&instance, Some("/repos/app")).unwrap();
+        assert_eq!(provider, "/home/daytona/repos/app");
+        assert_eq!(
+            search_result(&directory, "./.hidden:1:./match"),
+            "/repos/app/.hidden:1:./match"
+        );
+        assert_eq!(
+            search_directory(&instance, Some("/workspace")).unwrap().0,
+            "/workspace"
+        );
+        assert!(search_directory(&instance, Some("/repos/../x")).is_err());
+    }
+
+    #[test]
+    fn glob_and_grep_search_the_requested_tree_with_real_shell_commands() {
+        let base = std::env::temp_dir().join(format!("search-{}", uuid::Uuid::new_v4()));
+        let ws = base.join("workspace");
+        let repo = base.join("repos/app");
+        std::fs::create_dir_all(&ws).unwrap();
+        std::fs::create_dir_all(&repo).unwrap();
+        std::fs::write(ws.join("note.rs"), "TODO workspace").unwrap();
+        std::fs::write(repo.join("main.rs"), "TODO ./repo").unwrap();
+        let instance = SessionSandboxInstance {
+            workspace_path: Some(ws.to_string_lossy().into_owned()),
+            metadata: json!({crate::session_sandbox::MOUNT_KEY: {"mode":"mount"}}),
+            ..Default::default()
+        };
+        let run = |dir: Option<&str>, cmd: &str| {
+            let (display, resolved) = search_directory(&instance, dir).unwrap();
+            let output = std::process::Command::new("sh")
+                .arg("-c")
+                .arg(cmd)
+                .current_dir(resolved)
+                .output()
+                .unwrap();
+            assert!(output.status.success());
+            String::from_utf8(output.stdout)
+                .unwrap()
+                .lines()
+                .map(|line| search_result(&display, line))
+                .collect::<Vec<_>>()
+        };
+        let (dir, command) = glob_command("/repos/app/*.rs", 10).unwrap();
+        assert_eq!(run(Some(dir), &command), ["/repos/app/main.rs"]);
+        let (dir, command) = glob_command("*.rs", 10).unwrap();
+        assert_eq!(run(Some(dir), &command), ["/workspace/note.rs"]);
+        assert!(glob_command("/repos/../*.rs", 10).is_err());
+        let command = grep_command("TODO", Some("*.rs"), 10);
+        assert_eq!(run(None, &command), ["/repos/app/main.rs:1:TODO ./repo"]);
+        assert_eq!(
+            run(Some("/repos/app"), &command),
+            ["/repos/app/main.rs:1:TODO ./repo"]
+        );
+        assert_eq!(
+            run(Some("/workspace"), &command),
+            ["/workspace/note.rs:1:TODO workspace"]
+        );
+        std::fs::remove_dir_all(base).unwrap();
+    }
 
     #[test]
     fn maps_model_workspace_paths_to_the_provider_workspace() {
