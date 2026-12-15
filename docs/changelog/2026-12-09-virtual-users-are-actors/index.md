@@ -8,6 +8,7 @@ products: [platform, cloud, cli]
 surfaces: [api, cli]
 links:
   docs: [/getting-started/concepts/]
+release: "0.55.0"
 ---
 
 People who use agents are now called **actors**. The management API moves from

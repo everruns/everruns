@@ -8,6 +8,7 @@ products: [platform, cloud]
 surfaces: [agent, api, cli, ui]
 links:
   docs: [/capabilities/roles/]
+release: "0.55.0"
 ---
 
 Put an agent in a public Slack channel and it hears from everyone. Until now,

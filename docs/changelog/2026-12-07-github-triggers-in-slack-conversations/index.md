@@ -8,6 +8,7 @@ products: [platform]
 surfaces: [api, cli]
 links:
   docs: [/features/agent-triggers/#run-in-a-slack-conversation]
+release: "0.55.0"
 ---
 
 A coordinator agent woken by GitHub used to get a fresh session per event, or

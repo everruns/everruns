@@ -8,6 +8,7 @@ products: [platform, cloud]
 surfaces: [ui]
 links:
   docs: [/features/applications/]
+release: "0.55.0"
 ---
 
 Published [Applications](/features/applications/#install-on-your-desktop) can now

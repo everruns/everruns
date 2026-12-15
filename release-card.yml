@@ -1,21 +1,21 @@
-version: 0.54.0
-date: 2026-12-06
+version: 0.55.0
+date: 2026-12-15
 headline:
-  - Agent memory,
-  - Applications.
+  - everruns serve,
+  - Roles.
 summary:
-  - Agents remember decisions and start others.
-  - Publish Applications, answer in Discord.
+  - All of Everruns in one process, on one port.
+  - Only the right people can make agents merge.
 highlights:
-  - title: Agent memory
-    description: Decisions and rules kept as Markdown.
-    source: "#5690"
-  - title: Spawn agents and Threads
-    description: Two ways for an agent to start others.
-    source: "#5654"
-  - title: Applications
-    description: Publish Agents, Rooms and Memory together.
-    source: "#5677"
-  - title: Discord and email
-    description: Mention an agent in Discord or mail it.
-    source: "#5735"
+  - title: everruns serve
+    description: API, data plane, console, one port.
+    source: "#6017"
+  - title: Roles
+    description: Tools that need a maintainer.
+    source: "#6000"
+  - title: GitHub sensors
+    description: Scripts wake the agent on findings.
+    source: "#5996"
+  - title: Guardrails watch
+    description: Untrusted text checked, risky steps held.
+    source: "#5993"

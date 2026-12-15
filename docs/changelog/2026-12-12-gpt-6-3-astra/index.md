@@ -8,6 +8,7 @@ products: [platform, framework]
 surfaces: [api]
 links:
   docs: [/providers/openai/, /providers/#organization-research-model]
+release: "0.55.0"
 ---
 
 When [Automatic research selection](/providers/#organization-research-model)

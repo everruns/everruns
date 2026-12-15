@@ -8,6 +8,7 @@ products: [platform]
 surfaces: [ui]
 links:
   docs: [/built-ins/harnesses/platform-chat/]
+release: "0.55.0"
 ---
 
 A chat could show “This chat couldn't be shown” after a Markdown link or diagram

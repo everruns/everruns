@@ -7,6 +7,147 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.55.0] - 2026-12-15
+
+Changelog: https://everruns.com/docs/changelog/2026-12-15-everruns-0-55-0/
+
+### Highlights
+
+- **All of Everruns in one process** - `everruns serve` starts the API, the data plane, the file service, the console and a bundled PostgreSQL in one process on one port, with no Docker, and `ghcr.io/everruns/everruns` ships the same thing as one image with one volume ([changelog](https://everruns.com/docs/changelog/2026-12-10-everruns-serve/), [#6017](https://github.com/everruns/everruns/pull/6017), [#6016](https://github.com/everruns/everruns/pull/6016)).
+- **Roles decide who can make an agent merge** - Organizations define role sets and each agent names the tools that need a role, so anyone in a Slack channel can ask but only a maintainer can merge; every agent gets an identity of its own, and people prove they own a Slack or GitHub account so agents treat it as them ([changelog](https://everruns.com/docs/changelog/2026-12-08-roles/), [changelog](https://everruns.com/docs/changelog/2026-12-10-link-slack-and-github-accounts/), [#6000](https://github.com/everruns/everruns/pull/6000), [#6008](https://github.com/everruns/everruns/pull/6008), [#5999](https://github.com/everruns/everruns/pull/5999), [#6024](https://github.com/everruns/everruns/pull/6024)).
+- **GitHub agents that read less and can do less** - GitHub triggers can run a saved script that wakes the agent only when it prints a finding, each session's GitHub token holds only its own agent's rights, triggers know who sent the event, and events can land in the agent's Slack conversation ([changelog](https://everruns.com/docs/changelog/2026-12-08-github-sensors-and-scoped-tokens/), [changelog](https://everruns.com/docs/changelog/2026-12-09-github-triggers-know-the-sender/), [changelog](https://everruns.com/docs/changelog/2026-12-07-github-triggers-in-slack-conversations/), [#5996](https://github.com/everruns/everruns/pull/5996), [#6001](https://github.com/everruns/everruns/pull/6001), [#5955](https://github.com/everruns/everruns/pull/5955)).
+- **Guardrails watch untrusted text** - Results from tools you mark untrusted lose hidden text, arrive labelled as outside data and get a prompt-injection check beside the turn, and only the steps you mark as hold points, such as merging or posting, wait for it ([changelog](https://everruns.com/docs/changelog/2026-12-08-guardrail-watch-hold-points/), [#5993](https://github.com/everruns/everruns/pull/5993)).
+- **Install Applications, read and draft offline** - Install a published Application from its URL, read recent chats and write drafts without a connection, with layouts built for phones ([changelog](https://everruns.com/docs/changelog/2026-12-08-install-applications-on-desktop/), [#5995](https://github.com/everruns/everruns/pull/5995)).
+- **Agents say what's broken, and Claude tools keep running** - Agents turn "my token is refused" into a Health issue with a report_problem tool and get a wrap-up notice ten minutes before a turn's two-hour limit, and selected Claude tools keep running while the agent answers new messages ([changelog](https://everruns.com/docs/changelog/2026-12-09-agents-report-problems/), [changelog](https://everruns.com/docs/changelog/2026-12-10-claude-async-tool-results/), [#6003](https://github.com/everruns/everruns/pull/6003), [#6018](https://github.com/everruns/everruns/pull/6018)).
+
+### Upgrade Notes
+
+- Data plane v1 is retired. The worker binary, its image, and the worker services in Docker Compose and the Helm chart are gone; the API server runs agent triggers, scheduled channels and sandbox lease cleanup itself. On upgrade, the server moves organizations and sessions still on v1 to v2 on its own. `EVERRUNS_DATA_PLANE=v1`, `EVERRUNS_DEFAULT_DATA_PLANE_SINCE` and `dataplane to-v1` are removed, and `--data-plane v1` is refused ([moving from v1](https://everruns.com/docs/agentd/operations/#moving-from-data-plane-v1), [#6023](https://github.com/everruns/everruns/pull/6023), [#6028](https://github.com/everruns/everruns/pull/6028), [#6016](https://github.com/everruns/everruns/pull/6016)).
+- Virtual users are now actors. The API moves from `/v1/platform/virtual-users` to `/v1/platform/actors` and from `/v1/virtual-users/me` to `/v1/actors/me`, the CLI from `everruns virtual-users` to `everruns actors`, and fields to `actor_id` and `identity_id` (requests still accept the old names). Self-hosted installs rename the database on upgrade ([changelog](https://everruns.com/docs/changelog/2026-12-09-virtual-users-are-actors/), [#6004](https://github.com/everruns/everruns/pull/6004), [#6005](https://github.com/everruns/everruns/pull/6005), [#6009](https://github.com/everruns/everruns/pull/6009)).
+
+### What's Changed
+
+- fix(github): merging agents get Contents write ([#6040](https://github.com/everruns/everruns/pull/6040)) by [@chaliy](https://github.com/chaliy)
+- test(evals): add manual free Ember smoke ([#6038](https://github.com/everruns/everruns/pull/6038)) by [@chaliy](https://github.com/chaliy)
+- feat(models): default OpenAI research to GPT-6.3 Astra ([#6037](https://github.com/everruns/everruns/pull/6037)) by [@chaliy](https://github.com/chaliy)
+- feat(agentd-hosted): compose the product capabilities over a deployment's own host ([#6036](https://github.com/everruns/everruns/pull/6036)) by [@chaliy](https://github.com/chaliy)
+- fix(github): stream pull request checkouts into session files in batches ([#6035](https://github.com/everruns/everruns/pull/6035)) by [@chaliy](https://github.com/chaliy)
+- feat(agentd): extract injected runtime capabilities ([#6006](https://github.com/everruns/everruns/pull/6006)) by [@chaliy](https://github.com/chaliy)
+- perf: replace the AWS SDK and kube clients with small SigV4 and REST clients ([#6031](https://github.com/everruns/everruns/pull/6031)) by [@chaliy](https://github.com/chaliy)
+- feat(agentd): let a distribution run its own web search on executors ([#6033](https://github.com/everruns/everruns/pull/6033)) by [@chaliy](https://github.com/chaliy)
+- refactor(server)!: fold the worker crate into the server ([#6032](https://github.com/everruns/everruns/pull/6032)) by [@chaliy](https://github.com/chaliy)
+- perf: cut ~90 MB of embedded docs media and rare grammars from the server ([#6029](https://github.com/everruns/everruns/pull/6029)) by [@chaliy](https://github.com/chaliy)
+- feat(worker)!: remove the data plane v1 worker turn loop, binary and deployments ([#6028](https://github.com/everruns/everruns/pull/6028)) by [@chaliy](https://github.com/chaliy)
+- fix(durable): read one execution for the schedule pending check ([#6030](https://github.com/everruns/everruns/pull/6030)) by [@chaliy](https://github.com/chaliy)
+- fix(dataplane): keep the feed workers to half the background pool ([#6027](https://github.com/everruns/everruns/pull/6027)) by [@chaliy](https://github.com/chaliy)
+- fix(ui): Classic sidebar opens chats full screen ([#6026](https://github.com/everruns/everruns/pull/6026)) by [@chaliy](https://github.com/chaliy)
+- feat(actors): self-service linking of Slack and GitHub accounts ([#6024](https://github.com/everruns/everruns/pull/6024)) by [@chaliy](https://github.com/chaliy)
+- ci: run workflow tests and the channel budget E2E on data plane v2 ([#6025](https://github.com/everruns/everruns/pull/6025)) by [@chaliy](https://github.com/chaliy)
+- chore(deps): bump rust from 1.100.0-slim-bookworm to 1.100.1-slim-bookworm in /docker ([#5992](https://github.com/everruns/everruns/pull/5992)) by [@dependabot](https://github.com/apps/dependabot)
+- feat(data-plane): retire v1: move what it still holds to v2 on its own ([#6023](https://github.com/everruns/everruns/pull/6023)) by [@chaliy](https://github.com/chaliy)
+- fix(openrouter): stop sending session_id, which loses tool call arguments ([#6022](https://github.com/everruns/everruns/pull/6022)) by [@chaliy](https://github.com/chaliy)
+- feat: run all of Everruns in one process with `everruns serve` ([#6017](https://github.com/everruns/everruns/pull/6017)) by [@chaliy](https://github.com/chaliy)
+- feat(dataplane): run the file service as its own deployment ([#6021](https://github.com/everruns/everruns/pull/6021)) by [@chaliy](https://github.com/chaliy)
+- feat(tools): support Claude asynchronous tool results ([#6018](https://github.com/everruns/everruns/pull/6018)) by [@chaliy](https://github.com/chaliy)
+- ci(docker): let one main snapshot become latest; fit the everruns-server build in runner memory ([#6013](https://github.com/everruns/everruns/pull/6013)) by [@chaliy](https://github.com/chaliy)
+- feat(actors): agent identities hang off the organization principal; record created_by ([#6020](https://github.com/everruns/everruns/pull/6020)) by [@chaliy](https://github.com/chaliy)
+- fix(dataplane): an edited agent reaches v2 sessions after their first turn ([#6019](https://github.com/everruns/everruns/pull/6019)) by [@chaliy](https://github.com/chaliy)
+- feat(server): run agent triggers, scheduled channels and the lease sweep without workers ([#6016](https://github.com/everruns/everruns/pull/6016)) by [@chaliy](https://github.com/chaliy)
+- fix(dataplane): a busy retry keeps a held schedule move ([#6015](https://github.com/everruns/everruns/pull/6015)) by [@chaliy](https://github.com/chaliy)
+- fix(dataplane): a held schedule move is retried past its due time and kept on a failed retry ([#6014](https://github.com/everruns/everruns/pull/6014)) by [@chaliy](https://github.com/chaliy)
+- feat(agentd): add protocol-four custody and standalone lifecycle ([#6002](https://github.com/everruns/everruns/pull/6002)) by [@chaliy](https://github.com/chaliy)
+- feat(actors): rename the database and code from virtual users to actors ([#6009](https://github.com/everruns/everruns/pull/6009)) by [@chaliy](https://github.com/chaliy)
+- fix(dataplane): a schedule move whose answer was lost keeps its claim ([#6011](https://github.com/everruns/everruns/pull/6011)) by [@chaliy](https://github.com/chaliy)
+- feat(dataplane): one schedule store per v2 session, custom workers stay on the control plane, move-orgs all-v1 ([#6010](https://github.com/everruns/everruns/pull/6010)) by [@chaliy](https://github.com/chaliy)
+- feat(roles): Identities console with Actors and Roles tabs, agent Access tab ([#6008](https://github.com/everruns/everruns/pull/6008)) by [@chaliy](https://github.com/chaliy)
+- feat(core): state turn call and time limits in the system prompt ([#6007](https://github.com/everruns/everruns/pull/6007)) by [@chaliy](https://github.com/chaliy)
+- feat(actors): API fields name the actor or identity ([#6005](https://github.com/everruns/everruns/pull/6005)) by [@chaliy](https://github.com/chaliy)
+- feat(actors): virtual users are actors in the API, CLI and schema ([#6004](https://github.com/everruns/everruns/pull/6004)) by [@chaliy](https://github.com/chaliy)
+- feat(roles): role-based actors for sessions ([#6000](https://github.com/everruns/everruns/pull/6000)) by [@chaliy](https://github.com/chaliy)
+- feat(core): agents report problems; wrap-up notice before the time limit ([#6003](https://github.com/everruns/everruns/pull/6003)) by [@chaliy](https://github.com/chaliy)
+- feat(identity): agent keys speak as their application; GitHub deliveries record the sender ([#6001](https://github.com/everruns/everruns/pull/6001)) by [@chaliy](https://github.com/chaliy)
+- docs(agentd): improve readability, explain cells and horizontal scaling ([#5990](https://github.com/everruns/everruns/pull/5990)) by [@chaliy](https://github.com/chaliy)
+- feat(agents): one identity per agent, created with it and never shared ([#5999](https://github.com/everruns/everruns/pull/5999)) by [@chaliy](https://github.com/chaliy)
+- chore(deps): bump the cargo group with 5 updates (with fixes) ([#5998](https://github.com/everruns/everruns/pull/5998)) by [@everruns-housekeeping](https://github.com/apps/everruns-housekeeping)
+- feat(agents): saved scripts travel in agent packages and GitHub sync ([#5997](https://github.com/everruns/everruns/pull/5997)) by [@chaliy](https://github.com/chaliy)
+- feat(applications): installable offline apps with mobile layouts ([#5995](https://github.com/everruns/everruns/pull/5995)) by [@chaliy](https://github.com/chaliy)
+- feat(github): scoped session tokens and GitHub trigger sensors ([#5996](https://github.com/everruns/everruns/pull/5996)) by [@chaliy](https://github.com/chaliy)
+- fix(agentd): reclaim stream buffers and ratchet memory soak ([#5941](https://github.com/everruns/everruns/pull/5941)) by [@chaliy](https://github.com/chaliy)
+- feat(guardrails): watch untrusted tool results and hold risky steps ([#5993](https://github.com/everruns/everruns/pull/5993)) by [@chaliy](https://github.com/chaliy)
+- fix(slack): agents report back after wake-ups and answer where the person asked ([#5991](https://github.com/everruns/everruns/pull/5991)) by [@chaliy](https://github.com/chaliy)
+- feat(meta): support Muse Ember 1.1 ([#5989](https://github.com/everruns/everruns/pull/5989)) by [@chaliy](https://github.com/chaliy)
+- docs(changelog): fold yolop memory on Everruns into the 2026-12-08 entry ([#5988](https://github.com/everruns/everruns/pull/5988)) by [@chaliy](https://github.com/chaliy)
+- fix(budgets): fence allowance caps and period rollover ([#5986](https://github.com/everruns/everruns/pull/5986)) by [@chaliy](https://github.com/chaliy)
+- fix(server): a renamed data plane keeps its environment link ([#5987](https://github.com/everruns/everruns/pull/5987)) by [@chaliy](https://github.com/chaliy)
+- fix(agentd): mount session files in a folder of their own on Daytona ([#5985](https://github.com/everruns/everruns/pull/5985)) by [@chaliy](https://github.com/chaliy)
+- test(agentd): model-check shard protocols on the real state machine ([#5982](https://github.com/everruns/everruns/pull/5982)) by [@chaliy](https://github.com/chaliy)
+- fix(deps): patch glob (GHSA-c6wh-w8c3-cv3g, GHSA-qxr8-q827-836c) ([#5984](https://github.com/everruns/everruns/pull/5984)) by [@everruns-housekeeping](https://github.com/apps/everruns-housekeeping)
+- fix(agentd): isolate plane trust and bound WAL replication ([#5978](https://github.com/everruns/everruns/pull/5978)) by [@chaliy](https://github.com/chaliy)
+- fix(agentd): start a node without a second copy of its snapshot ([#5981](https://github.com/everruns/everruns/pull/5981)) by [@chaliy](https://github.com/chaliy)
+- fix(deps): patch minimatch (GHSA-cf2h-pxjq-68xw, GHSA-c859-jr93-m5j4) ([#5983](https://github.com/everruns/everruns/pull/5983)) by [@everruns-housekeeping](https://github.com/apps/everruns-housekeeping)
+- fix(agentd): keep workspace commit replies out of shard memory ([#5980](https://github.com/everruns/everruns/pull/5980)) by [@chaliy](https://github.com/chaliy)
+- fix(deps): patch cross-spawn (GHSA-ghv9-86vm-4v8m, GHSA-w3gc-668g-rf8f, GHSA-m6qr-m48x-3xhh) ([#5979](https://github.com/everruns/everruns/pull/5979)) by [@everruns-housekeeping](https://github.com/apps/everruns-housekeeping)
+- docs(agentd): add example docs, crate logo assets, and remove v1/knowledge links ([#5977](https://github.com/everruns/everruns/pull/5977)) by [@chaliy](https://github.com/chaliy)
+- feat(agentd): session files mount into sandboxes (fsd + fsdmount), per-org blobs, lists out of memory ([#5969](https://github.com/everruns/everruns/pull/5969)) by [@chaliy](https://github.com/chaliy)
+- fix(build): avoid core rebuilds for unrelated docs ([#5976](https://github.com/everruns/everruns/pull/5976)) by [@chaliy](https://github.com/chaliy)
+- perf(agentd): batch move and fork storage imports ([#5974](https://github.com/everruns/everruns/pull/5974)) by [@chaliy](https://github.com/chaliy)
+- chore(docs): sync site chrome from everruns.com ([#5975](https://github.com/everruns/everruns/pull/5975)) by [@chaliy](https://github.com/chaliy)
+- docs(agentd): consolidate agentd docs and upgrade architecture diagrams ([#5973](https://github.com/everruns/everruns/pull/5973)) by [@chaliy](https://github.com/chaliy)
+- feat(agentd): version session responses and fix CI timeout ([#5967](https://github.com/everruns/everruns/pull/5967)) by [@chaliy](https://github.com/chaliy)
+- docs(changelog): yolop stops opening sessions saved before SQLite ([#5971](https://github.com/everruns/everruns/pull/5971)) by [@chaliy](https://github.com/chaliy)
+- perf(agentd): batch attachments and scope local Rust lint ([#5970](https://github.com/everruns/everruns/pull/5970)) by [@chaliy](https://github.com/chaliy)
+- chore(ci): remove the .deepsec scanning workspace ([#5972](https://github.com/everruns/everruns/pull/5972)) by [@everruns-housekeeping](https://github.com/apps/everruns-housekeeping)
+- feat(agentd): serve standalone session storage safely ([#5959](https://github.com/everruns/everruns/pull/5959)) by [@chaliy](https://github.com/chaliy)
+- feat(sandbox): disposable sandboxes, keep_file, replacement notice ([#5960](https://github.com/everruns/everruns/pull/5960)) by [@chaliy](https://github.com/chaliy)
+- fix(ui): keep chat visible during markdown updates ([#5968](https://github.com/everruns/everruns/pull/5968)) by [@chaliy](https://github.com/chaliy)
+- fix(agentd): quarantine executor announces itself to every shard ([#5966](https://github.com/everruns/everruns/pull/5966)) by [@chaliy](https://github.com/chaliy)
+- docs(changelog): Yolop coordinates with Everruns threads ([#5962](https://github.com/everruns/everruns/pull/5962)) by [@chaliy](https://github.com/chaliy)
+- fix(agentd): faster executor memory check and quarantine for turns that kill executors ([#5950](https://github.com/everruns/everruns/pull/5950)) by [@chaliy](https://github.com/chaliy)
+- perf(agentd): hydrate legacy code journal size before apply ([#5958](https://github.com/everruns/everruns/pull/5958)) by [@chaliy](https://github.com/chaliy)
+- chore: remove dead code, unused deps, obsolete RPCs and retired infra ([#5957](https://github.com/everruns/everruns/pull/5957)) by [@chaliy](https://github.com/chaliy)
+- feat(agentd): resolve services and sign session context ([#5952](https://github.com/everruns/everruns/pull/5952)) by [@chaliy](https://github.com/chaliy)
+- feat(triggers): run GitHub triggers in the agent's Slack conversation ([#5955](https://github.com/everruns/everruns/pull/5955)) by [@chaliy](https://github.com/chaliy)
+- chore(deps): bump lru from 0.18.5 to 0.19.2 in the cargo group across 1 directory ([#5945](https://github.com/everruns/everruns/pull/5945)) by [@dependabot](https://github.com/apps/dependabot)
+- chore(deps-dev): bump @playwright/test from 1.65.0 to 1.65.1 (with fixes) ([#5956](https://github.com/everruns/everruns/pull/5956)) by [@everruns-housekeeping](https://github.com/apps/everruns-housekeeping)
+- refactor(agentd): leave connection prompts to control plane ([#5951](https://github.com/everruns/everruns/pull/5951)) by [@chaliy](https://github.com/chaliy)
+- fix(agentd): scope personal MCP grants to active turns ([#5949](https://github.com/everruns/everruns/pull/5949)) by [@chaliy](https://github.com/chaliy)
+- fix(triggers): limit event triggers before they run ([#5953](https://github.com/everruns/everruns/pull/5953)) by [@chaliy](https://github.com/chaliy)
+- fix(slack): post session schedule replies in the session's Slack conversation ([#5954](https://github.com/everruns/everruns/pull/5954)) by [@chaliy](https://github.com/chaliy)
+- perf(agentd): page org exports and stream archive uploads ([#5948](https://github.com/everruns/everruns/pull/5948)) by [@chaliy](https://github.com/chaliy)
+- test(agentd): exercise session writes in Raft fault simulation ([#5947](https://github.com/everruns/everruns/pull/5947)) by [@chaliy](https://github.com/chaliy)
+- test(agentd): stabilize wiring snapshot for hosted MCP ([#5942](https://github.com/everruns/everruns/pull/5942)) by [@chaliy](https://github.com/chaliy)
+- fix(agentd): stamp proposal time on shard leader ([#5938](https://github.com/everruns/everruns/pull/5938)) by [@chaliy](https://github.com/chaliy)
+- docs(changelog): yolop composer editing and terminal status ([#5946](https://github.com/everruns/everruns/pull/5946)) by [@chaliy](https://github.com/chaliy)
+- chore(deps): bump the cargo group with 45 updates (with fixes) ([#5944](https://github.com/everruns/everruns/pull/5944)) by [@everruns-housekeeping](https://github.com/apps/everruns-housekeeping)
+- perf(dataplane): batch feed org membership reads ([#5943](https://github.com/everruns/everruns/pull/5943)) by [@chaliy](https://github.com/chaliy)
+- feat(dataplane): negotiate optional link capabilities ([#5940](https://github.com/everruns/everruns/pull/5940)) by [@chaliy](https://github.com/chaliy)
+- fix(agentd): replay session value takes by request id ([#5931](https://github.com/everruns/everruns/pull/5931)) by [@chaliy](https://github.com/chaliy)
+- fix(deps): patch serde_json RawValue advisory in all locks ([#5937](https://github.com/everruns/everruns/pull/5937)) by [@chaliy](https://github.com/chaliy)
+- fix(agentd): replay lease release replies by request id ([#5930](https://github.com/everruns/everruns/pull/5930)) by [@chaliy](https://github.com/chaliy)
+- fix(agentd): sweep leases from authoritative shard state ([#5936](https://github.com/everruns/everruns/pull/5936)) by [@chaliy](https://github.com/chaliy)
+- perf(agentd): share standalone gateway topology polling ([#5922](https://github.com/everruns/everruns/pull/5922)) by [@chaliy](https://github.com/chaliy)
+- refactor(agentd): share terminal UI through CLI contract ([#5925](https://github.com/everruns/everruns/pull/5925)) by [@chaliy](https://github.com/chaliy)
+- fix(agentd): replay lease claim replies by request id ([#5929](https://github.com/everruns/everruns/pull/5929)) by [@chaliy](https://github.com/chaliy)
+- feat(agentd): run and chat with standalone agents ([#5924](https://github.com/everruns/everruns/pull/5924)) by [@chaliy](https://github.com/chaliy)
+- feat(agentd): page standalone session listings across shards ([#5919](https://github.com/everruns/everruns/pull/5919)) by [@chaliy](https://github.com/chaliy)
+- feat(agentd): inspect installed fleet by URL ([#5921](https://github.com/everruns/everruns/pull/5921)) by [@chaliy](https://github.com/chaliy)
+- fix(agentd): hard-cap executor credential caches ([#5917](https://github.com/everruns/everruns/pull/5917)) by [@chaliy](https://github.com/chaliy)
+- test(agentd): prove live mixed-binary protocol upgrade ([#5909](https://github.com/everruns/everruns/pull/5909)) by [@chaliy](https://github.com/chaliy)
+- perf(agentd): read tenant and placement via Raft index ([#5918](https://github.com/everruns/everruns/pull/5918)) by [@chaliy](https://github.com/chaliy)
+- fix(agentd): bound secret resolver egress and cache ([#5912](https://github.com/everruns/everruns/pull/5912)) by [@chaliy](https://github.com/chaliy)
+- perf(agentd): journal workspace paths during apply ([#5910](https://github.com/everruns/everruns/pull/5910)) by [@chaliy](https://github.com/chaliy)
+- fix(agentd): hard-cap edge routing caches ([#5916](https://github.com/everruns/everruns/pull/5916)) by [@chaliy](https://github.com/chaliy)
+- fix(agentd): serve standalone session resources ([#5914](https://github.com/everruns/everruns/pull/5914)) by [@chaliy](https://github.com/chaliy)
+- feat(agentd): gate protocol ratchet on member support ([#5908](https://github.com/everruns/everruns/pull/5908)) by [@chaliy](https://github.com/chaliy)
+- fix(core): never send an attachment to the model as a non-image ([#5915](https://github.com/everruns/everruns/pull/5915)) by [@chaliy](https://github.com/chaliy)
+- fix(agentd): page subagent event reads ([#5913](https://github.com/everruns/everruns/pull/5913)) by [@chaliy](https://github.com/chaliy)
+- fix(agentd): stream Raft snapshot transfer through files ([#5911](https://github.com/everruns/everruns/pull/5911)) by [@chaliy](https://github.com/chaliy)
+- fix(agentd): offload WAL disk writes from Raft runtime ([#5906](https://github.com/everruns/everruns/pull/5906)) by [@chaliy](https://github.com/chaliy)
+
+### Crate Releases
+
+All published crates ship at the platform version 0.55.0. No published crate was retired or absorbed this cycle (`everruns-worker`, folded into the server, was never published).
+
 ## [0.54.0] - 2026-12-06
 
 Changelog: https://everruns.com/docs/changelog/2026-12-06-everruns-0-54-0/

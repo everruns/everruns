@@ -8,6 +8,7 @@ products: [platform, cloud, framework]
 surfaces: [api, code]
 links:
   docs: [/providers/meta/]
+release: "0.55.0"
 ---
 
 Everruns supports **Muse Ember 1.1** (`muse-ember-1.1`) and recommends it for the
