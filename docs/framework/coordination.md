@@ -152,3 +152,45 @@ turn; if it is mid-turn, the update steers that turn.
 [`examples/coordinator-agent`](https://github.com/everruns/everruns/tree/main/examples/coordinator-agent)
 runs a launch coordinator on `gpt-6.2-sol` with two threads, one on itself
 and one on a copywriter, that write their drafts to a shared workspace.
+
+## Separate local thread workspaces
+
+With the `local` feature, `AgentBuilder::thread_workspaces` lets a trusted host
+provision a workspace for each new thread or spawned agent. Implement
+`threads::ThreadWorkspaceProvider`: `create` receives the new session id,
+parent session id and title, and returns an isolated `WorkspaceHead`.
+`backend` returns the backend that can reopen that head. For example, a host
+can use `LocalGitWorkspace` to create one Git worktree per child.
+
+```rust
+// Requires everruns features: local.
+use std::sync::Arc;
+use everruns::threads::{ThreadWorkspaceProvider, Threads};
+use everruns::{Agent, BuildError, LocalConfig, Model};
+
+fn coordinator(workspaces: Arc<dyn ThreadWorkspaceProvider>) -> Result<Agent, BuildError> {
+    Agent::builder()
+        .instructions("Hand each piece of work to a thread.")
+        .model(Model::simulated("Ready."))
+        .capability(Threads::new())
+        .local(LocalConfig::new("./.everruns"))
+        .thread_workspaces(workspaces)
+        .build()
+}
+```
+
+Provision roots outside the parent's workspace and disjoint from sibling roots.
+Use the session id as durable identity; treat the title as display text. File
+tools and `host_shell` commands use the selected head's filesystem, including
+its command working directory and containment root. Explicit extra writable
+roots and approval policies still apply. Shell approval requests include the
+requesting session id so a shared prompt surface can identify the thread.
+
+The Framework persists the binding before exposing the child. After restart,
+rebuild the agent with the same provider/backend, attach the session id, and
+call `Engine::resume`. Resume reopens the recorded head without calling
+`create`; the backend must reject invalid or unavailable bindings rather than
+provisioning replacement storage. Provider state and worktrees must outlive
+processes. Existing sessions retain their bindings, and profiles without this
+opt-in retain their shared default workspace. Hosted profiles continue to use
+their registered Environment factories.

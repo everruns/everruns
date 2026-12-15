@@ -2,6 +2,10 @@
 
 ## 2026-12-15
 
+- [Threads](runtime-resources/threads.md) adds opt-in host-provisioned isolated
+  workspace heads for local children, durable reopening and session-attributed
+  shell approvals.
+
 - [Data plane file system](execution/data-plane-v2/fs.md) records mount generation
   checks, protected paths, atomic replacement, bounded caching and recovery,
   and how sandbox tools search local checkouts. The [threat model](security/threat-model.md)

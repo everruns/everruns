@@ -369,6 +369,24 @@ Coordinator, on either data plane (`hidden_reason_capabilities`).
 - serve: `#[agent]` `.member("name")` becomes `.spawns("name")` or
   `.threads_with("name")`.
 
+Local Framework hosts may opt in to an isolated workspace per child through the
+[typed workspace provider](../../crates/everruns/src/threads.rs). The host
+provisions a backend-owned head under the new session's stable identity; its
+credential-free binding is persisted before the child is exposed. File tools
+and host-shell working directories and containment use that head's filesystem.
+Roots must be disjoint from parent and siblings; explicit host writable-root
+policy remains in force. Resume only reopens the recorded head, with missing,
+corrupt or unavailable bindings failing closed rather than provisioning a new
+head. The host reinstalls the backend and preserves its state across restarts.
+Existing sessions retain their bindings and profiles without the opt-in retain
+the shared default. Hosted profiles keep their Environment factory contract.
+Workspace selection belongs to the session Environment, rather than a mutated
+Agent or local profile: children share host task/session state while their
+filesystem authority stays separate. Shell approvals carry the requesting
+session id for a shared prompt surface.
+See the [acceptance tests](../../crates/everruns/src/threads/workspace_tests.rs)
+and [public setup guide](../../docs/framework/coordination.md).
+
 ## UI (mockups before building)
 
 - Agent page: the Agents tab becomes the settings of whichever of Spawn

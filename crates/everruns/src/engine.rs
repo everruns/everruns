@@ -41,7 +41,7 @@ pub(crate) use session_overlay::reconcile_session_record;
 /// The runtime resources owned by an [`Engine`].
 pub(crate) struct EngineBackends {
     pub(crate) host: HostBackends,
-    binding_store: Arc<dyn EnvironmentBindingStore>,
+    pub(crate) binding_store: Arc<dyn EnvironmentBindingStore>,
     harness_binding_store: Arc<dyn HarnessBindingStore>,
     /// Legacy-lane ownership marker (EVE-1298).
     pub(crate) cutover: Arc<dyn LegacyCutoverStore>,

@@ -407,6 +407,8 @@ pub struct Agent {
     continuation_limits: Option<everruns_core::completion_check::ContinuationLimits>,
     pub(crate) memory_directories: Vec<(String, PathBuf, bool)>,
     workspace_root: Option<PathBuf>,
+    #[cfg(feature = "local")]
+    pub(crate) thread_workspaces: Option<Arc<dyn crate::threads::ThreadWorkspaceProvider>>,
     default_workspace: crate::default_workspace::DefaultWorkspace,
     workspace_policy: everruns_core::WorkspacePolicy,
     #[cfg(feature = "native-services")]
@@ -1227,6 +1229,8 @@ pub struct AgentBuilder {
     continuation_limits: Option<everruns_core::completion_check::ContinuationLimits>,
     pub(crate) memory_directories: Vec<(String, PathBuf, bool)>,
     workspace_root: Option<PathBuf>,
+    #[cfg(feature = "local")]
+    pub(crate) thread_workspaces: Option<Arc<dyn crate::threads::ThreadWorkspaceProvider>>,
     workspace_policy: everruns_core::WorkspacePolicy,
     workspace_backends: Vec<Arc<dyn WorkspaceBackend>>,
     #[cfg(feature = "native-services")]
