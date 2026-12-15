@@ -146,10 +146,11 @@ impl SessionPlane {
     pub async fn canonical_inputs_page(
         &self,
         from: i32,
+        to: i32,
         messages: &[String],
         last: Option<usize>,
     ) -> anyhow::Result<SessionEventPage> {
-        let query = events_query(from, i32::MAX, &[INPUT_MESSAGE], messages, last);
+        let query = events_query(from, to, &[INPUT_MESSAGE], messages, last);
         let value = self
             .plane
             .session_read(
