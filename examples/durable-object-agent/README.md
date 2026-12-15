@@ -3,8 +3,7 @@
 This shared Agent module imports `everruns` and uses ordinary `Agent`, tools and
 `Engine` session APIs on native and Wasm. `ObjectHosting` supplies coherent
 session authority and activation. Rust owns lifecycle, planning and recovery;
-JavaScript supplies storage, alarms and provider fetch. The
-[celld bootstrap](../celld-engine) imports this same application.
+JavaScript supplies storage, alarms and provider fetch.
 
 ## Run with a real model
 
@@ -79,15 +78,9 @@ Cloudflare qualification uses `test/qualify-cloudflare.sh` from the adapter Work
 It deploys a uniquely named temporary Worker with a fresh random credential,
 runs only synthetic data, and removes its Worker and namespace afterward. It
 requires explicit deployment authorization and a configured Cloudflare account.
-Run `npm run test:isolate` and `npm run test:celld` in the adapter Worker
-folder after building. Celld qualification requires `celld` 0.6.2 and `s3s-fs`
-0.14.1 (`cargo install s3s-fs --version 0.14.1 --features binary --locked`).
-The harness starts three nodes, uses replicated fleet durability, kills the
-owner with SIGKILL and stops all its processes. Its S3 filesystem emulator is
-serialized to make conditional writes atomic; no cloud credentials are used.
-The orphan-alarm scan is set to one second, so the test's quiet interval bounds
-recovery independently of application requests. Logs remain at the printed path.
+Run `npm run test:isolate` in the adapter Worker folder after building to qualify
+against local `workerd`.
 
-Cloudflare service qualification and the local celld fleet qualify their tested failure modes;
+Cloudflare service qualification qualifies its tested failure modes;
 production bucket consistency, resource limits and account policy remain deployment
 responsibilities.

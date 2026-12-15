@@ -85,6 +85,5 @@ storage or orchestration cross into [custom backends](/framework/custom-backends
 - [Serve AG-UI](/framework/ag-ui/), stream a session to CopilotKit or any AG-UI 1.0 client from your own HTTP server.
 - [A2A](/framework/a2a/), serve Framework agents to other agents over A2A 1.0, and delegate work to remote A2A agents.
 - [Serve on AgentCore](/framework/serve-agentcore/) (experimental), deploy a serve app to Amazon Bedrock AgentCore Runtime.
-- [Serve on celld](/framework/serve-celld/) (experimental), run a serve app durably on celld, self-hosted Durable Objects.
 
 [Application services](/framework/service-integrations/) covers authenticated integrations, data services, durable event triggers, and portable evaluation/trace APIs.
