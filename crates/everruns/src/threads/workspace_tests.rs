@@ -9,7 +9,7 @@ use serde_json::json;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-struct Provider {
+struct GitThreadWorkspaces {
     workspace: Workspace,
     backend: Arc<dyn WorkspaceBackend>,
     calls: AtomicUsize,
@@ -18,7 +18,7 @@ struct Provider {
 }
 
 #[async_trait]
-impl ThreadWorkspaceProvider for Provider {
+impl ThreadWorkspaceProvider for GitThreadWorkspaces {
     fn backend(&self) -> Arc<dyn WorkspaceBackend> {
         self.backend.clone()
     }
@@ -41,7 +41,7 @@ impl ThreadWorkspaceProvider for Provider {
     }
 }
 
-async fn git_provider(root: &Path, shared: bool) -> Arc<Provider> {
+async fn git_provider(root: &Path, shared: bool) -> Arc<GitThreadWorkspaces> {
     let repo = root.join("repo");
     let initialize = !repo.exists();
     std::fs::create_dir_all(&repo).unwrap();
@@ -74,7 +74,7 @@ async fn git_provider(root: &Path, shared: bool) -> Arc<Provider> {
         );
     }
     let backend = Arc::new(LocalGitWorkspace::new(root.join("heads")).unwrap());
-    Arc::new(Provider {
+    Arc::new(GitThreadWorkspaces {
         workspace: Workspace::open(backend.clone(), repo.to_string_lossy())
             .await
             .unwrap(),
@@ -108,7 +108,7 @@ fn writer(finish: bool) -> Model {
     Model::simulated_with_config(LlmSimConfig::scripted(turns))
 }
 
-fn agent(root: &Path, provider: Option<Arc<Provider>>, model: Model) -> Agent {
+fn agent(root: &Path, provider: Option<Arc<GitThreadWorkspaces>>, model: Model) -> Agent {
     let mut builder = Agent::builder()
         .instructions("Work.")
         .model(model)
