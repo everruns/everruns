@@ -8,7 +8,8 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::engine::{
-    ActivityOutcome, HostFacts, TurnLifecycleEffect, TurnPlan, TurnState, plan_next_turn,
+    ActivityOutcome, HostFacts, TurnLifecycleEffect, TurnPlan, TurnState, plan_after_act,
+    plan_after_process_input,
 };
 
 /// One engine decision and the ordered lifecycle effects it requires.
@@ -61,19 +62,17 @@ impl TurnExecution {
         self.state
     }
 
-    fn apply_plan(&mut self, plan: &TurnPlan) {
-        match plan {
-            TurnPlan::ScheduleReason(next) => self.state = next.clone(),
-            TurnPlan::ScheduleAct(plan) => {
-                let mut next = (*plan.resume_state).clone();
-                next.previous_response_id = plan.previous_response_id.clone();
-                next.iteration = plan.iteration;
-                next.request_id = plan.request_id.clone();
-                self.state = next;
-            }
-            TurnPlan::WaitForToolResults { resume } => self.state = resume.clone(),
-            TurnPlan::Complete { .. } => {}
-        }
+    pub(crate) fn advance_reason(
+        &mut self,
+        result: super::ReasonResult,
+        decision: super::turn::ReasonDecision,
+        pending: usize,
+        now: DateTime<Utc>,
+        facts: Option<super::ActSchedulingFacts>,
+    ) -> ExecutionTransition {
+        let (plan, effects) =
+            super::turn::advance_reason(&mut self.state, result, decision, pending, now, facts);
+        ExecutionTransition { plan, effects }
     }
 }
 
@@ -89,21 +88,35 @@ impl Execution for TurnExecution {
         now: DateTime<Utc>,
         facts: HostFacts,
     ) -> ExecutionTransition {
-        // A terminal reason plan carries no resume state because the driver has
-        // nothing left to schedule. Preserve the reason summary in the owned
-        // execution nevertheless, so in-memory inspection and durable terminal
-        // checkpoints observe the same final counters and output metadata.
-        let terminal_reason_state = match &outcome {
-            ActivityOutcome::Reason(reason) => Some(self.state.with_reason_summary(reason)),
-            _ => None,
+        let (plan, effects) = match outcome {
+            ActivityOutcome::ProcessInput { turn_id } => (
+                plan_after_process_input(&self.state, turn_id, now),
+                Vec::new(),
+            ),
+            ActivityOutcome::Reason(result) => {
+                let decision = super::turn::ReasonDecision::decide(&self.state, &result, now);
+                return self.advance_reason(
+                    *result,
+                    decision,
+                    pending_user_message_count,
+                    now,
+                    facts.act_scheduling,
+                );
+            }
+            ActivityOutcome::Act(outcome) => plan_after_act(
+                &self.state,
+                now,
+                outcome,
+                facts.setup_connection_hint_enabled,
+                facts.url_elicitation_hint_enabled,
+                facts.ask_user_hint_enabled,
+                facts.ask_user_calls,
+            ),
         };
-        let (plan, effects) =
-            plan_next_turn(&self.state, outcome, pending_user_message_count, now, facts);
-        self.apply_plan(&plan);
-        if matches!(plan, TurnPlan::Complete { .. })
-            && let Some(terminal_reason_state) = terminal_reason_state
+        if let TurnPlan::ScheduleReason(next) | TurnPlan::WaitForToolResults { resume: next } =
+            &plan
         {
-            self.state = terminal_reason_state;
+            self.state = next.clone();
         }
         ExecutionTransition { plan, effects }
     }
@@ -153,6 +166,33 @@ mod tests {
 
         assert!(matches!(transition.plan, TurnPlan::ScheduleReason(_)));
         assert_eq!(execution.state().turn_id, Some(turn_id));
+    }
+
+    #[test]
+    fn review_crossing_the_deadline_cannot_schedule_another_request() {
+        use crate::engine::{MAX_TURN_DURATION, ReasonResult, turn::ReasonDecision};
+        use everruns_contracts::turn::TurnStopReason;
+        let now = Utc::now();
+        let mut execution = TurnExecution::new(TurnState {
+            started_at: Some(now),
+            ..state()
+        });
+        let reason = ReasonResult {
+            success: true,
+            max_iterations: 5,
+            ..ReasonResult::default()
+        };
+        let decision = ReasonDecision::decide(execution.state(), &reason, now);
+        assert_eq!(decision, ReasonDecision::CheckCompletion);
+        let transition =
+            execution.advance_reason(reason, decision, 1, now + MAX_TURN_DURATION, None);
+        assert!(matches!(
+            transition.plan,
+            TurnPlan::Complete {
+                stop_reason: TurnStopReason::MaxTurnRequests,
+                ..
+            }
+        ));
     }
 
     #[test]

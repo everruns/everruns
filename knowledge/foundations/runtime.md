@@ -59,7 +59,7 @@ own backends through the same contracts.
 - `everruns-core` (`engine` feature) owns the abstract execution contract, serializable turn
   machine, Input/Reason/Act algorithms, phase values, portable execution hooks,
   tool scheduler, and pure turn planning.
-- `everruns-core` (`host` feature) owns the immediate `InProcessExecution` driver,
+- `everruns-core` (`host` feature) owns the shared turn driver,
   embedder-facing orchestration, in-memory stores, turn
   execution, store-backed snapshot/context loading, lifecycle and dependency
   probing, provider/driver resolution, command completion, runtime seeding
@@ -216,7 +216,7 @@ Required behavior:
 7. Platform workers must execute their per-phase host composition
    through `everruns-core` (`host` feature) instead of maintaining a separate execution loop in
    the worker crate: since the actor cutover they run a whole turn with
-   core's `drive_turn` and resume one with its log fold
+   core's turn driver and resume one with its log fold
    (`actor_runtime`).
 8. Platform workers must use engine-owned turn planning for input, reason
    and act, steering continuation, dependency-blocked completion, and

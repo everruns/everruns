@@ -219,8 +219,7 @@ process should use `everruns-core` (`host` feature).
 
 - `InProcessRuntimeBuilder`
 - in-memory session/filesystem/storage/event backends
-- turn execution via `everruns_core::engine::TurnExecution` and
-  `everruns_core::host::InProcessExecution`
+- turn execution via `everruns_core::engine::TurnExecution`
 - direct seeding of harnesses, agents, sessions, and files
 - engine-owned Input/Reason/Act algorithms composed by the host
 
@@ -379,8 +378,8 @@ The core crate provides DB-agnostic agent abstractions with pluggable backends:
 state machine, concrete `InputAtom`, `ReasonAtom`, and `ActAtom` algorithms,
 their phase values, post-act helpers, tool scheduler, infrastructure hooks, and
 pure turn planner. There is no generic public `Atom` trait. `everruns-core` (`host` feature)
-retains state in `InProcessExecution`; an agentd executor drives the same
-`TurnExecution` with `drive_turn` under a session lease and resumes it by
+retains state in `TurnExecution`. An agentd executor drives the same
+machine under a session lease and resumes it by
 folding the session log. Hosts inject core/provider contracts and keep
 deployment composition outside the engine.
 

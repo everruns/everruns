@@ -6,6 +6,7 @@
 // never touches a store, socket, process, event bus, or `Utc::now()` — the host
 // resolves those facts, passes `now` in, and performs the returned effects.
 
+use super::interaction::ActDecision;
 use crate::engine::{ActInput, ExecutionContext, ReasonResult};
 use crate::events::{TokenUsage, TurnCompletedData};
 use chrono::{DateTime, Utc};
@@ -234,15 +235,11 @@ fn add_usage(current: &mut Option<TokenUsage>, next: &TokenUsage) {
 }
 
 impl TurnState {
-    pub(crate) fn with_reason_summary(&self, reason_result: &ReasonResult) -> Self {
-        let mut next = self.clone();
-        next.llm_call_count = next.llm_call_count.saturating_add(
-            reason_result
-                .native_counts
-                .as_ref()
-                .map_or(1, |counts| counts.llm_calls),
-        );
-        next.tool_call_count = next.tool_call_count.saturating_add(
+    fn record_reason(&mut self, reason_result: &ReasonResult) {
+        self.llm_call_count = self
+            .llm_call_count
+            .saturating_add(reason_result.model_calls());
+        self.tool_call_count = self.tool_call_count.saturating_add(
             reason_result
                 .native_counts
                 .as_ref()
@@ -251,17 +248,20 @@ impl TurnState {
                 }),
         );
         if let Some(usage) = &reason_result.usage {
-            add_usage(&mut next.cumulative_usage, usage);
+            add_usage(&mut self.cumulative_usage, usage);
         }
-        if next.time_to_first_token_ms.is_none() {
-            next.time_to_first_token_ms = reason_result.time_to_first_token_ms;
+        if self.time_to_first_token_ms.is_none() {
+            self.time_to_first_token_ms = reason_result.time_to_first_token_ms;
         }
-        next.final_message_id = reason_result.output_message_id;
+        self.final_message_id = reason_result.output_message_id;
         // An explicit agent's text is working notes, never an answer to preview.
         if !reason_result.commentary {
-            next.final_answer_preview = preview_final_answer(&reason_result.text);
+            self.final_answer_preview = preview_final_answer(&reason_result.text);
         }
-        next
+        // Replaying a cached native receipt costs no provider request.
+        if reason_result.native_counts.is_some() {
+            self.iteration = self.llm_call_count.max(1);
+        }
     }
 
     /// Wall-clock duration since `started_at`, measured against the host-supplied
@@ -304,16 +304,45 @@ fn classify_reason_failure(reason_result: &ReasonResult) -> UserFacingError {
     from_error
 }
 
-/// Does this reason outcome schedule an act phase?
-///
-/// The host consults this predicate to decide whether to resolve
-/// [`ActSchedulingFacts`] (a session fetch) before calling [`plan_after_reason`]
-/// — the same condition under which the original planner fetched the session.
-/// The reason planner branches on this same function, so the rule has exactly
-/// one definition.
+/// A reason has one disposition before the host touches the inbox. Only
+/// CheckCompletion can be redirected by a review or a last-minute message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ReasonDecision {
+    Failed,
+    Park,
+    Limit,
+    Act,
+    Continue,
+    CheckCompletion,
+}
+
+impl ReasonDecision {
+    pub(crate) fn decide(state: &TurnState, result: &ReasonResult, now: DateTime<Utc>) -> Self {
+        Self::classify(state, result, turn_out_of_time(state, now))
+    }
+
+    fn classify(state: &TurnState, result: &ReasonResult, timed_out: bool) -> Self {
+        if !result.success {
+            Self::Failed
+        } else if result.waiting_for_tool_results {
+            // A remote provider still holds its call open, even at the limit.
+            Self::Park
+        } else if timed_out || turn_requests_exhausted(state, result) {
+            Self::Limit
+        } else if result.has_tool_calls {
+            Self::Act
+        } else if result.truncation_retry || result.send_reminder || result.async_tools_pending {
+            Self::Continue
+        } else {
+            Self::CheckCompletion
+        }
+    }
+}
+
+/// Clock-free eligibility for hosts that prefetch act facts. The planner
+/// additionally checks the deadline at the reason boundary.
 pub fn reason_schedules_act(state: &TurnState, reason_result: &ReasonResult) -> bool {
-    let max_turn_requests_reached = turn_requests_exhausted(state, reason_result);
-    reason_result.has_tool_calls && reason_result.success && !max_turn_requests_reached
+    ReasonDecision::classify(state, reason_result, false) == ReasonDecision::Act
 }
 
 /// Longest a turn keeps scheduling model calls. A turn that reaches it ends
@@ -357,7 +386,10 @@ fn turn_limits_block(max_calls: usize) -> String {
 fn turn_requests_exhausted(state: &TurnState, reason_result: &ReasonResult) -> bool {
     let max = reason_result.max_iterations as u32;
     (reason_result.native_counts.is_none() && state.iteration >= max)
-        || state.with_reason_summary(reason_result).llm_call_count >= max
+        || state
+            .llm_call_count
+            .saturating_add(reason_result.model_calls())
+            >= max
 }
 
 fn turn_out_of_time(state: &TurnState, now: DateTime<Utc>) -> bool {
@@ -380,27 +412,10 @@ pub fn plan_next_turn(
     now: DateTime<Utc>,
     facts: HostFacts,
 ) -> (TurnPlan, Vec<TurnLifecycleEffect>) {
-    match outcome {
-        ActivityOutcome::ProcessInput { turn_id } => {
-            (plan_after_process_input(state, turn_id, now), Vec::new())
-        }
-        ActivityOutcome::Reason(reason_result) => plan_after_reason(
-            state,
-            *reason_result,
-            pending_user_message_count,
-            now,
-            facts.act_scheduling,
-        ),
-        ActivityOutcome::Act(outcome) => plan_after_act(
-            state,
-            now,
-            outcome,
-            facts.setup_connection_hint_enabled,
-            facts.url_elicitation_hint_enabled,
-            facts.ask_user_hint_enabled,
-            facts.ask_user_calls.clone(),
-        ),
-    }
+    use super::{Execution, TurnExecution};
+    let transition =
+        TurnExecution::new(state.clone()).advance(outcome, pending_user_message_count, now, facts);
+    (transition.plan, transition.effects)
 }
 
 /// Plan the reason step that follows a completed `process_input` activity.
@@ -433,105 +448,104 @@ pub fn plan_after_reason(
     now: DateTime<Utc>,
     act_scheduling: Option<ActSchedulingFacts>,
 ) -> (TurnPlan, Vec<TurnLifecycleEffect>) {
-    // A cached native receipt can re-enter the planner after recovery without
-    // another provider request. Its replay must not consume a request iteration.
-    let counted_state = reason_result
-        .native_counts
-        .as_ref()
-        .map(|counts| TurnState {
-            iteration: state.llm_call_count.saturating_add(counts.llm_calls).max(1),
-            ..state.clone()
-        });
-    let state = counted_state.as_ref().unwrap_or(state);
-    let response_id = reason_result.response_id.clone();
-    let summarized_state = state.with_reason_summary(&reason_result);
-    let max_turn_requests_reached =
-        turn_requests_exhausted(state, &reason_result) || turn_out_of_time(state, now);
+    let decision = ReasonDecision::decide(state, &reason_result, now);
+    advance_reason(
+        &mut state.clone(),
+        reason_result,
+        decision,
+        pending_user_message_count,
+        now,
+        act_scheduling,
+    )
+}
 
-    // A remote tool loop paused on a tool call (EVE-1124). Checked before
-    // anything else: the provider still holds that call open, so neither a
-    // steering message nor the iteration cap may end or advance the turn.
-    if reason_result.success && reason_result.waiting_for_tool_results {
-        let next = TurnState {
-            previous_response_id: response_id,
-            iteration: state.iteration.saturating_add(1),
-            ..summarized_state
-        };
-        return (
-            TurnPlan::WaitForToolResults { resume: next },
-            vec![TurnLifecycleEffect::WaitingForToolResults],
-        );
-    }
-
-    if reason_schedules_act(state, &reason_result) && !max_turn_requests_reached {
-        let facts = act_scheduling.unwrap_or_default();
-        let plan = ActPlan {
-            input: ActInput {
-                org_id: Some(state.org_id),
-                context: ExecutionContext {
-                    session_id: state.session_id,
-                    turn_id: state.turn_id.unwrap_or_default(),
-                    input_message_id: state.input_message_id,
-                    exec_id: ExecId::new(),
-                    workspace_id: facts.workspace_id,
-                    tool_calls_message_id: reason_result.output_message_id,
+/// Commit the decision to the checkpoint exactly once, including on completion.
+pub(super) fn advance_reason(
+    state: &mut TurnState,
+    reason_result: ReasonResult,
+    decision: ReasonDecision,
+    pending_user_message_count: usize,
+    now: DateTime<Utc>,
+    act_scheduling: Option<ActSchedulingFacts>,
+) -> (TurnPlan, Vec<TurnLifecycleEffect>) {
+    // Completion review or a session read may have crossed the deadline.
+    // No new work can start then, but an open provider call must still park.
+    let decision = match decision {
+        ReasonDecision::Act | ReasonDecision::Continue | ReasonDecision::CheckCompletion
+            if turn_out_of_time(state, now) =>
+        {
+            ReasonDecision::Limit
+        }
+        other => other,
+    };
+    state.record_reason(&reason_result);
+    match decision {
+        ReasonDecision::Park => {
+            state.previous_response_id = reason_result.response_id;
+            state.iteration = state.iteration.saturating_add(1);
+            return (
+                TurnPlan::WaitForToolResults {
+                    resume: state.clone(),
                 },
-                harness_id: state.harness_id,
-                agent_id: state.agent_id,
-                tool_calls: reason_result.tool_calls,
-                tool_definitions: reason_result.tool_definitions,
-                locale: reason_result.locale,
-                blueprint_id: facts.blueprint_id,
-                network_access: reason_result.network_access,
-                // Request-level parallel tool calling preference, carried
-                // from agent config through the reason path (EVE-598).
-                parallel_tool_calls: reason_result.parallel_tool_calls,
-            },
-            previous_response_id: response_id,
-            iteration: state.iteration,
-            request_id: state.request_id.clone(),
-            resume_state: Box::new(summarized_state),
-        };
-        return (TurnPlan::ScheduleAct(plan), Vec::new());
-    }
-
-    // The generation lost tool calls to truncation and the output-truncation
-    // gate retries: the model was told its calls did not run, so it gets
-    // another generation even though it asked for nothing runnable. The
-    // response id is already cleared, so the retry does not chain onto the
-    // cut-off response.
-    let retry_truncation = reason_result.success && reason_result.truncation_retry;
-    // An explicit agent answered a person only in notes: one more generation,
-    // with a reminder to send it (`reason::send_reminder`).
-    let remind_to_send = reason_result.success && reason_result.send_reminder;
-    if (retry_truncation
-        || remind_to_send
-        || (reason_result.success
-            && (pending_user_message_count > 0 || reason_result.async_tools_pending)))
-        && !max_turn_requests_reached
-    {
-        if pending_user_message_count > 1 {
-            info!(
-                session_id = %state.session_id,
-                pending_user_message_count,
-                "multiple steering messages arrived during turn"
+                vec![TurnLifecycleEffect::WaitingForToolResults],
             );
         }
+        ReasonDecision::Act => {
+            state.previous_response_id = reason_result.response_id;
+            let facts = act_scheduling.unwrap_or_default();
+            let plan = ActPlan {
+                input: ActInput {
+                    org_id: Some(state.org_id),
+                    context: ExecutionContext {
+                        session_id: state.session_id,
+                        turn_id: state.turn_id.unwrap_or_default(),
+                        input_message_id: state.input_message_id,
+                        exec_id: ExecId::new(),
+                        workspace_id: facts.workspace_id,
+                        tool_calls_message_id: reason_result.output_message_id,
+                    },
+                    harness_id: state.harness_id,
+                    agent_id: state.agent_id,
+                    tool_calls: reason_result.tool_calls,
+                    tool_definitions: reason_result.tool_definitions,
+                    locale: reason_result.locale,
+                    blueprint_id: facts.blueprint_id,
+                    network_access: reason_result.network_access,
+                    // Request-level parallel tool calling preference, carried
+                    // from agent config through the reason path (EVE-598).
+                    parallel_tool_calls: reason_result.parallel_tool_calls,
+                },
+                previous_response_id: state.previous_response_id.clone(),
+                iteration: state.iteration,
+                request_id: state.request_id.clone(),
+                resume_state: Box::new(state.clone()),
+            };
+            return (TurnPlan::ScheduleAct(plan), Vec::new());
+        }
 
-        let next = TurnState {
-            previous_response_id: response_id,
-            iteration: state.iteration.saturating_add(1),
-            ..summarized_state
-        };
-        return (TurnPlan::ScheduleReason(next), Vec::new());
+        ReasonDecision::Failed | ReasonDecision::Limit => {}
+        ReasonDecision::CheckCompletion if pending_user_message_count == 0 => {}
+        ReasonDecision::Continue | ReasonDecision::CheckCompletion => {
+            if pending_user_message_count > 1 {
+                info!(
+                    session_id = %state.session_id,
+                    pending_user_message_count,
+                    "multiple steering messages arrived during turn"
+                );
+            }
+
+            state.previous_response_id = reason_result.response_id;
+            state.iteration = state.iteration.saturating_add(1);
+            return (TurnPlan::ScheduleReason(state.clone()), Vec::new());
+        }
     }
 
-    let stop_reason = if !reason_result.success {
+    let stop_reason = if decision == ReasonDecision::Failed {
         match TurnStopReason::from_provider_finish_reason(reason_result.finish_reason.as_deref()) {
             TurnStopReason::Refusal => TurnStopReason::Refusal,
             _ => TurnStopReason::Error,
         }
-    } else if max_turn_requests_reached
+    } else if decision == ReasonDecision::Limit
         && (reason_result.has_tool_calls
             || pending_user_message_count > 0
             || reason_result.truncation_retry
@@ -543,53 +557,32 @@ pub fn plan_after_reason(
     };
 
     let turn_id = state.turn_id.unwrap_or_default();
-    let mut effects = Vec::new();
-
-    if reason_result.success {
-        effects.push(TurnLifecycleEffect::TurnCompleted {
-            input_message_id: state.input_message_id,
-            data: TurnCompletedData {
-                termination_reason: Some(stop_reason),
-                turn_id,
-                iterations: state.iteration,
-                duration_ms: summarized_state.duration_ms(now),
-                usage: summarized_state.cumulative_usage.clone(),
-                input_content: None,
-                final_message_id: summarized_state.final_message_id,
-                final_answer_preview: summarized_state.final_answer_preview.clone(),
-                time_to_first_token_ms: summarized_state.time_to_first_token_ms,
-                tool_call_count: Some(summarized_state.tool_call_count),
-                llm_call_count: Some(summarized_state.llm_call_count),
-                issue_count: Some(summarized_state.issue_count),
-                status: Some("completed".to_string()),
-                stop_reason: reason_result.finish_reason.clone(),
-            },
-        });
-        effects.push(TurnLifecycleEffect::SessionIdled {
+    let effects = if reason_result.success {
+        completion_effects(
+            state,
             turn_id,
-            input_message_id: state.input_message_id,
-            iterations: Some(state.iteration),
-            usage: summarized_state.cumulative_usage.clone(),
-        });
+            now,
+            stop_reason,
+            reason_result.finish_reason,
+        )
     } else {
         let user_error = classify_reason_failure(&reason_result);
-        effects.push(TurnLifecycleEffect::TurnFailedWithDisclosure {
-            turn_id,
-            input_message_id: state.input_message_id,
-            text: reason_result.text.clone(),
-            user_error: Some(user_error),
-            disclosure: reason_result.error_disclosure,
-        });
-    }
-
-    // turn_end lifecycle hooks (advisory). Fired once the turn reaches a
-    // terminal reason outcome on the strategy path.
-    effects.push(TurnLifecycleEffect::FireTurnEndHooks {
-        harness_id: state.harness_id,
-        agent_id: state.agent_id,
-        turn_id,
-        success: reason_result.success,
-    });
+        vec![
+            TurnLifecycleEffect::TurnFailedWithDisclosure {
+                turn_id,
+                input_message_id: state.input_message_id,
+                text: reason_result.text,
+                user_error: Some(user_error),
+                disclosure: reason_result.error_disclosure,
+            },
+            TurnLifecycleEffect::FireTurnEndHooks {
+                harness_id: state.harness_id,
+                agent_id: state.agent_id,
+                turn_id,
+                success: false,
+            },
+        ]
+    };
 
     (
         TurnPlan::Complete {
@@ -600,24 +593,48 @@ pub fn plan_after_reason(
     )
 }
 
-/// Whether an act outcome parks the turn, given the session's pause hints.
-///
-/// One definition, so every caller pauses on exactly the same conditions.
-pub fn act_pauses_turn(
-    outcome: ActOutcome,
-    setup_connection_hint_enabled: bool,
-    url_elicitation_hint_enabled: bool,
-    ask_user_hint_enabled: bool,
-) -> bool {
-    outcome.waiting_for_tool_results
-        && if outcome.waiting_for_tool_approval {
-            true
-        } else if outcome.waiting_for_ask_user {
-            ask_user_hint_enabled
-        } else {
-            setup_connection_hint_enabled
-                || (outcome.waiting_for_url_elicitation && url_elicitation_hint_enabled)
-        }
+/// Successful exits have one event order, whether the model answered
+/// or a tool requested soft approval.
+fn completion_effects(
+    state: &TurnState,
+    turn_id: TurnId,
+    now: DateTime<Utc>,
+    stop_reason: TurnStopReason,
+    finish_reason: Option<String>,
+) -> Vec<TurnLifecycleEffect> {
+    vec![
+        TurnLifecycleEffect::TurnCompleted {
+            input_message_id: state.input_message_id,
+            data: TurnCompletedData {
+                termination_reason: Some(stop_reason),
+                turn_id,
+                iterations: state.iteration,
+                duration_ms: state.duration_ms(now),
+                usage: state.cumulative_usage.clone(),
+                input_content: None,
+                final_message_id: state.final_message_id,
+                final_answer_preview: state.final_answer_preview.clone(),
+                time_to_first_token_ms: state.time_to_first_token_ms,
+                tool_call_count: Some(state.tool_call_count),
+                llm_call_count: Some(state.llm_call_count),
+                issue_count: Some(state.issue_count),
+                status: Some("completed".to_string()),
+                stop_reason: finish_reason,
+            },
+        },
+        TurnLifecycleEffect::SessionIdled {
+            turn_id,
+            input_message_id: state.input_message_id,
+            iterations: Some(state.iteration),
+            usage: state.cumulative_usage.clone(),
+        },
+        TurnLifecycleEffect::FireTurnEndHooks {
+            harness_id: state.harness_id,
+            agent_id: state.agent_id,
+            turn_id,
+            success: true,
+        },
+    ]
 }
 
 /// Plan the next step after an `act` activity finishes.
@@ -635,81 +652,33 @@ pub fn plan_after_act(
     ask_user_hint_enabled: bool,
     ask_user_calls: Vec<(String, serde_json::Value)>,
 ) -> (TurnPlan, Vec<TurnLifecycleEffect>) {
-    if outcome.blocked {
-        return (
-            TurnPlan::Complete {
-                stop_reason: TurnStopReason::EndTurn,
-                error: None,
-            },
-            Vec::new(),
-        );
-    }
-
-    if outcome.soft_approval_requested && !outcome.waiting_for_tool_results {
-        // The request itself is the pause. Another reason step can repeat it
-        // before a person has answered, creating competing approval cards.
-        let turn_id = state.turn_id.unwrap_or_default();
-        return (
-            TurnPlan::Complete {
-                stop_reason: TurnStopReason::EndTurn,
-                error: None,
-            },
-            vec![
-                TurnLifecycleEffect::TurnCompleted {
-                    input_message_id: state.input_message_id,
-                    data: TurnCompletedData {
-                        termination_reason: Some(TurnStopReason::EndTurn),
-                        turn_id,
-                        iterations: state.iteration,
-                        duration_ms: state.duration_ms(now),
-                        usage: state.cumulative_usage.clone(),
-                        input_content: None,
-                        final_message_id: state.final_message_id,
-                        final_answer_preview: state.final_answer_preview.clone(),
-                        time_to_first_token_ms: state.time_to_first_token_ms,
-                        tool_call_count: Some(state.tool_call_count),
-                        llm_call_count: Some(state.llm_call_count),
-                        issue_count: Some(state.issue_count),
-                        status: Some("completed".to_string()),
-                        stop_reason: None,
-                    },
-                },
-                TurnLifecycleEffect::SessionIdled {
-                    turn_id,
-                    input_message_id: state.input_message_id,
-                    iterations: Some(state.iteration),
-                    usage: state.cumulative_usage.clone(),
-                },
-                TurnLifecycleEffect::FireTurnEndHooks {
-                    harness_id: state.harness_id,
-                    agent_id: state.agent_id,
-                    turn_id,
-                    success: true,
-                },
-            ],
-        );
-    }
-
-    // A pause is only useful if the client on the other end can answer it. A
-    // URL elicitation waits on a consent card, so it needs a client that
-    // declared it renders one; everything else rides the `setup_connection`
-    // hint as before. Without the matching hint the turn continues and the
-    // elicitation reaches the user as an ordinary tool result instead.
-    // An `ask_user` pause needs its own hint for the same reason: a question
-    // nobody can render is not worth holding a turn for (EVE-1057). It does not
-    // ride `setup_connection`, because a client can be able to finish a
-    // connection setup and still have no way to draw a question.
-    //
-    // A hard tool-approval request is the exception that pauses regardless of
-    // hints (EVE-1140). Continuing would not let the gated call through — it
-    // already failed closed — but it would throw away the only chance a person
-    // has to approve it, and an API caller can answer without any card.
-    let should_pause_for_tool_results = act_pauses_turn(
+    let decision = ActDecision::decide(
         outcome,
         setup_connection_hint_enabled,
         url_elicitation_hint_enabled,
         ask_user_hint_enabled,
     );
+    if matches!(decision, ActDecision::Blocked | ActDecision::Complete) {
+        let stop_reason = TurnStopReason::EndTurn;
+        let effects = if decision == ActDecision::Complete {
+            completion_effects(
+                state,
+                state.turn_id.unwrap_or_default(),
+                now,
+                stop_reason,
+                None,
+            )
+        } else {
+            Vec::new()
+        };
+        return (
+            TurnPlan::Complete {
+                stop_reason,
+                error: None,
+            },
+            effects,
+        );
+    }
 
     let next = TurnState {
         iteration: state.iteration.saturating_add(1),
@@ -717,28 +686,14 @@ pub fn plan_after_act(
         ..state.clone()
     };
 
-    if should_pause_for_tool_results {
+    if decision == ActDecision::Park {
         return (
             TurnPlan::WaitForToolResults { resume: next },
             vec![TurnLifecycleEffect::WaitingForToolResults],
         );
     }
 
-    if outcome.waiting_for_tool_results {
-        info!(
-            session_id = %state.session_id,
-            waiting_for_url_elicitation = outcome.waiting_for_url_elicitation,
-            waiting_for_ask_user = outcome.waiting_for_ask_user,
-            waiting_for_tool_approval = outcome.waiting_for_tool_approval,
-            "no hint declares this client can answer the pause, continuing turn instead"
-        );
-    }
-
-    // A URL elicitation continuing unanswered reaches the model as an ordinary
-    // tool result, which reads correctly. An `ask_user` call would instead sit
-    // in the transcript with nothing answering it, so the defaults are applied
-    // here and the model is told plainly that nobody could be asked (EVE-1057).
-    let effects = if outcome.waiting_for_ask_user && !ask_user_calls.is_empty() {
+    let effects = if decision == ActDecision::AnswerDefaults && !ask_user_calls.is_empty() {
         vec![TurnLifecycleEffect::ResolveAskUserUnattended {
             turn_id: state.turn_id,
             input_message_id: state.input_message_id,

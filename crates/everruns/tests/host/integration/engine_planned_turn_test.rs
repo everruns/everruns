@@ -520,11 +520,10 @@ fn planner_state_survives_a_restart_between_every_step() {
         panic!("a reason with tool calls must schedule an act");
     };
 
-    // The host applies the plan's response id / iteration onto the resumed
-    // state, exactly as the durable worker does when it dequeues the act.
-    let mut resumed = round_trip(act_plan.resume_state.as_ref());
-    resumed.previous_response_id = act_plan.previous_response_id.clone();
-    resumed.iteration = act_plan.iteration;
+    // A serialized checkpoint is complete without copying fields off the plan.
+    let resumed = round_trip(act_plan.resume_state.as_ref());
+    assert_eq!(resumed.iteration, act_plan.iteration);
+    assert_eq!(resumed.previous_response_id, act_plan.previous_response_id);
     assert_eq!(resumed.previous_response_id.as_deref(), Some("resp_1"));
     assert_eq!(resumed.tool_call_count, 1);
     assert_eq!(resumed.llm_call_count, 1);

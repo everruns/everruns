@@ -30,16 +30,11 @@ pub(crate) struct ActorInbox<'a, H: ActorHosts> {
     pub(crate) hosts: &'a H,
     pub(crate) host: &'a H::Host,
     pub(crate) drive: &'a TurnDrive,
-    pub(crate) parked: AtomicBool,
     /// The driver's drain flag (`SessionActorDriver::hand_off_running_turns`).
     pub(crate) hand_off: &'a AtomicBool,
 }
 
 impl<H: ActorHosts> ActorInbox<'_, H> {
-    pub(crate) fn parked(&self) -> bool {
-        self.parked.load(Ordering::SeqCst)
-    }
-
     /// Learn the inbox's newest input (a renew unless the store pushes it,
     /// see `Lease::refresh`); a failed renew is the renewer's to judge, and
     /// the turn goes on with what it knows.
@@ -149,7 +144,7 @@ impl<H: ActorHosts> TurnInbox for ActorInbox<'_, H> {
         _client_tool_calls: Vec<ToolCall>,
         _resume: TurnState,
     ) -> Result<()> {
-        self.parked.store(true, Ordering::SeqCst);
+        // The actor receives the suspension directly from the driver.
         Ok(())
     }
 

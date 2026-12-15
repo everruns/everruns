@@ -311,3 +311,87 @@ async fn drive_turn_delivers_inbox_input_at_reason_boundaries_and_closes_on_fini
     let events = runtime.events().await.expect("events");
     assert_eq!(count_events(&events, "turn.completed"), 1);
 }
+
+/// No steering is queued when the first generation ends. Input arrives during
+/// its retry and must reach the next request of this same turn.
+#[tokio::test]
+async fn truncation_retry_keeps_steering_open() {
+    use everruns_contracts::driver_registry::{
+        ChatDriver, LlmCallConfig, LlmCompletionMetadata, LlmResponse, LlmResponseStream, Message,
+    };
+    use everruns_contracts::runtime_provider::{Provider, ProviderEndpoint};
+    use everruns_core::host::TurnSteering;
+
+    struct Driver {
+        step: AtomicUsize,
+        steering: TurnSteering,
+    }
+
+    #[async_trait]
+    impl ChatDriver for Driver {
+        async fn chat_completion_stream(
+            &self,
+            _: &ProviderEndpoint,
+            messages: Vec<Message>,
+            _: &LlmCallConfig,
+        ) -> Result<LlmResponseStream> {
+            let mut metadata = LlmCompletionMetadata::default();
+            metadata.finish_reason = Some("stop".into());
+            let text = match self.step.fetch_add(1, Ordering::SeqCst) {
+                0 => {
+                    metadata.finish_reason = Some("length".into());
+                    metadata.tool_calls_dropped = 1;
+                    "Partial"
+                }
+                1 => {
+                    self.steering
+                        .try_push(AcceptedTurnInput::new("Change direction"))
+                        .expect("steering must stay open during a retry");
+                    "Retried"
+                }
+                2 => {
+                    assert!(
+                        messages
+                            .iter()
+                            .any(|m| m.content_as_text().contains("Change direction"))
+                    );
+                    "Redirected"
+                }
+                _ => panic!("unexpected extra model request"),
+            };
+            Ok(LlmResponse {
+                text: text.into(),
+                reasoning: vec![],
+                tool_calls: None,
+                metadata,
+            }
+            .into_stream())
+        }
+    }
+
+    let steering = TurnSteering::new();
+    let driver = Driver {
+        step: AtomicUsize::new(0),
+        steering: steering.clone(),
+    };
+    let runtime = everruns::batteries::runtime_builder()
+        .provider_with_default_model(Provider::new("script", driver), "script")
+        .single_session(|s| s.harness("chat", "Help.").agent("agent", "Answer."))
+        .build()
+        .await
+        .unwrap();
+    let turn_id = TurnId::new();
+    let result = runtime
+        .run_steerable_turn(
+            runtime.default_session_id().unwrap(),
+            AcceptedTurnInput::new("Start"),
+            turn_id,
+            steering.clone(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(result.turn_id, turn_id);
+    assert_eq!(result.iterations, 3);
+    assert_eq!(result.response, "Redirected");
+    assert!(steering.try_push(AcceptedTurnInput::new("Next")).is_err());
+}

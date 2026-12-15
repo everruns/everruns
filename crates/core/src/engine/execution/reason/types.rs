@@ -133,6 +133,13 @@ pub struct ReasonResult {
 }
 
 impl ReasonResult {
+    /// A native loop can make several calls or replay a receipt without a call.
+    pub(crate) fn model_calls(&self) -> u32 {
+        self.native_counts
+            .as_ref()
+            .map_or(1, |counts| counts.llm_calls)
+    }
+
     /// An empty result carrying what the turn's snapshot decides about it
     /// after the reason step (today: whether tool-free answers are reviewed).
     pub(crate) fn for_snapshot(snapshot: &crate::ResolvedExecutionSnapshot) -> Self {
