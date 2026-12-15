@@ -117,11 +117,43 @@ pub struct WorkloadBinding {
     pub scopes: Vec<String>,
 }
 
+impl WorkloadBinding {
+    /// Validate the configured destination and scope ceiling without making network requests.
+    pub fn validate(&self) -> Result<()> {
+        https(&self.resource)?;
+        https(&self.authorization_server)?;
+        https(&self.token_endpoint)?;
+        ensure!(
+            !self.subject.trim().is_empty()
+                && self
+                    .target_account
+                    .as_ref()
+                    .is_none_or(|id| !id.trim().is_empty()),
+            "missing workload identity"
+        );
+        // RFC 6749 scope-token. Require an explicit, non-empty ceiling.
+        ensure!(
+            !self.scopes.is_empty()
+                && self.scopes.iter().all(|s| !s.is_empty()
+                    && s.bytes()
+                        .all(|c| matches!(c, 0x21 | 0x23..=0x5b | 0x5d..=0x7e))),
+            "invalid workload scopes"
+        );
+
+        Ok(())
+    }
+}
+
 /// Called on each logical operation, including discovery. Resolve from the
 /// active, verified agent and published attachment in the host's own context.
 /// Deny revoked, missing or ambiguous bindings. Never authorize by name alone.
 #[async_trait]
 pub trait WorkloadPolicy: Send + Sync {
+    /// Record issuance before the signed grant leaves the host.
+    async fn grant_signed(&self) -> Result<()> {
+        Ok(())
+    }
+
     async fn authorize(&self, session: Uuid, server_name: &str) -> Result<Arc<WorkloadBinding>>;
 }
 
@@ -204,26 +236,8 @@ impl McpAuthProvider for WorkloadAuthProvider {
             request.server_url == Some(&binding.resource),
             "workload resource mismatch"
         );
-        https(&binding.resource)?;
+        binding.validate()?;
         let issuer = https(&binding.authorization_server)?;
-        https(&binding.token_endpoint)?;
-        ensure!(
-            !binding.subject.trim().is_empty()
-                && binding
-                    .target_account
-                    .as_ref()
-                    .is_none_or(|id| !id.trim().is_empty()),
-            "missing workload identity"
-        );
-        // RFC 6749 scope-token. Require an explicit, non-empty ceiling.
-        ensure!(
-            !binding.scopes.is_empty()
-                && binding.scopes.iter().all(|s| !s.is_empty()
-                    && s.bytes()
-                        .all(|c| matches!(c, 0x21 | 0x23..=0x5b | 0x5d..=0x7e))),
-            "invalid workload scopes"
-        );
-
         let client = OAuthClient::new(self.egress.as_ref(), EgressRequestKind::Mcp);
         let resource = client
             .discover_protected_resource(&binding.resource)
@@ -255,6 +269,7 @@ impl McpAuthProvider for WorkloadAuthProvider {
 
         let scope = binding.scopes.join(" ");
         let assertion = binding.issuer.sign(&binding, &scope)?;
+        self.policy.grant_signed().await?;
         let form = BTreeMap::from([
             ("grant_type", GRANT.to_owned()),
             ("assertion", assertion),
