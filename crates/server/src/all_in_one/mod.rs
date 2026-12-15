@@ -26,6 +26,11 @@
 //!   printed on first start and kept in the secrets file.
 //! - The environment is written before the async runtime starts (`prepare`),
 //!   because setting variables while other threads read them is unsound.
+//! - A wrapping deployment (SaaS) runs its own server and data plane host
+//!   through [`run_with`]: it hands in its server future and the base
+//!   `StandardHost` its own agentd binary uses, so this mode composes the same
+//!   product as that deployment's separate processes. [`run`] is the OSS
+//!   composition of the two.
 //! - The data plane half needs the `all-in-one` cargo feature, which links
 //!   agentd into the server. It is off for the server's own test builds (agentd
 //!   monomorphized into the server's lib and lib-test ran CI runners out of
@@ -116,12 +121,45 @@ pub fn prepare(args: AllInOneArgs) -> Result<Prepared> {
 /// Run everything until the server stops (SIGTERM or Ctrl+C drains it).
 pub async fn run(prepared: Prepared, no_migrations: bool) -> Result<()> {
     #[cfg(feature = "all-in-one")]
-    return run_linked(prepared, no_migrations).await;
+    {
+        let mut config = crate::server::ServerConfig::from_env();
+        config.no_migrations = no_migrations;
+        let auth_config = crate::auth::AuthConfig::from_env();
+        let server = crate::ServerAppBuilder::new(config)
+            .auth(move |db, platform| {
+                Arc::new(crate::auth::BuiltinAuthBackend::new(
+                    auth_config,
+                    db,
+                    platform,
+                ))
+            })
+            .run();
+        run_with(prepared, server, everruns_agentd::StandardHost::new()).await
+    }
     #[cfg(not(feature = "all-in-one"))]
     {
         let _ = (prepared, no_migrations);
         bail!(NOT_BUILT)
     }
+}
+
+/// [`run`] with a deployment's own API server and data plane host.
+///
+/// `server` is the API, built after [`prepare`] so its configuration reads the
+/// environment this mode wrote; it must serve on `HTTP_ADDR`. `base_host` is
+/// the host the deployment's separate data plane processes start from; the
+/// product capabilities and the controller's catalog are composed over it
+/// here, as `everruns-agentd-hosted` does for those processes.
+#[cfg(feature = "all-in-one")]
+pub async fn run_with<F>(
+    prepared: Prepared,
+    server: F,
+    base_host: everruns_agentd::StandardHost,
+) -> Result<()>
+where
+    F: std::future::Future<Output = Result<()>> + Send + 'static,
+{
+    run_linked(prepared, server, base_host).await
 }
 
 #[cfg(feature = "all-in-one")]
@@ -216,7 +254,14 @@ fn prepare_linked(args: AllInOneArgs) -> Result<Prepared> {
 }
 
 #[cfg(feature = "all-in-one")]
-async fn run_linked(prepared: Prepared, no_migrations: bool) -> Result<()> {
+async fn run_linked<F>(
+    prepared: Prepared,
+    server: F,
+    base_host: everruns_agentd::StandardHost,
+) -> Result<()>
+where
+    F: std::future::Future<Output = Result<()>> + Send + 'static,
+{
     let Prepared {
         args,
         data,
@@ -241,20 +286,7 @@ async fn run_linked(prepared: Prepared, no_migrations: bool) -> Result<()> {
         None => None,
     };
 
-    let mut config = crate::server::ServerConfig::from_env();
-    config.no_migrations = no_migrations;
-    let auth_config = crate::auth::AuthConfig::from_env();
-    let mut server = tokio::spawn(
-        crate::ServerAppBuilder::new(config)
-            .auth(move |db, platform| {
-                Arc::new(crate::auth::BuiltinAuthBackend::new(
-                    auth_config,
-                    db,
-                    platform,
-                ))
-            })
-            .run(),
-    );
+    let mut server = tokio::spawn(server);
     let cp = format!("http://{control_plane}");
     tokio::select! {
         ready = wait_healthy(&cp) => ready?,
@@ -268,7 +300,8 @@ async fn run_linked(prepared: Prepared, no_migrations: bool) -> Result<()> {
     // the catalog from the API that just became healthy, before any turns run.
     let link_token = everruns_agentd::node_control::link_token()
         .context("all-in-one data plane requires its prepared link token")?;
-    let host = everruns_agentd_hosted::configured_host_for_controller(
+    let host = everruns_agentd_hosted::configured_host_for_controller_with(
+        base_host,
         &format!("{cp}{API_PREFIX}"),
         &link_token,
     )
