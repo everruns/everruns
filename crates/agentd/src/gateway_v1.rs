@@ -135,6 +135,8 @@ struct SendBody {
     /// keys are server-owned and stripped.
     #[serde(default)]
     metadata: Option<std::collections::HashMap<String, Value>>,
+    #[serde(default)]
+    controls: Option<everruns_core::Controls>,
 }
 
 /// An input message's parts, inline images written to the session's
@@ -242,7 +244,19 @@ async fn send(
         None => (String::new(), parts.clone()),
     };
     let admitted = gateway
-        .admit_with(session, text, rest, Some(id), sender, metadata.clone())
+        .admit_message(
+            session,
+            crate::api::MessageBody {
+                text,
+                parts: rest,
+                id,
+                sender,
+                metadata: metadata.clone(),
+                controls: body.controls.clone(),
+                origin: None,
+                external_actor: None,
+            },
+        )
         .await;
     if let Err(error) = admitted {
         return error.into_response();
@@ -254,6 +268,7 @@ async fn send(
         "role": "user",
         "content": parts,
         "metadata": metadata,
+        "controls": body.controls,
         "created_at": chrono::Utc::now(),
         "status": "accepted",
     });

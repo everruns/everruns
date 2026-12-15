@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use bytes::Bytes;
 use serde::Deserialize;
 
 /// One entry of the session's list.
@@ -65,11 +66,11 @@ impl RemoteError {
 /// What the mount needs of the file service.
 pub trait Remote: Send + Sync + 'static {
     fn tree(&self) -> Result<Vec<TreeEntry>, RemoteError>;
-    fn read(&self, path: &str) -> Result<Vec<u8>, RemoteError>;
-    fn write(&self, path: &str, bytes: &[u8]) -> Result<(), RemoteError>;
+    fn read(&self, path: &str) -> Result<Bytes, RemoteError>;
+    fn write(&self, path: &str, bytes: Bytes) -> Result<(), RemoteError>;
     fn delete(&self, path: &str, recursive: bool) -> Result<(), RemoteError>;
     fn mkdir(&self, path: &str) -> Result<(), RemoteError>;
-    fn rename(&self, from: &str, to: &str) -> Result<(), RemoteError>;
+    fn rename(&self, from: &str, to: &str, no_replace: bool) -> Result<(), RemoteError>;
 }
 
 /// Where the bearer token comes from.
@@ -183,19 +184,35 @@ impl Remote for Http {
         Ok(body.entries)
     }
 
-    fn read(&self, path: &str) -> Result<Vec<u8>, RemoteError> {
+    fn read(&self, path: &str) -> Result<Bytes, RemoteError> {
         let response = self.send(self.client.get(self.url("file", path)))?;
+        use std::io::Read;
+        let size = response.content_length().unwrap_or(0);
+        if size > crate::FILE_MAX {
+            return Err(RemoteError {
+                status: Some(413),
+                message: "file too large".into(),
+            });
+        }
+        let mut data = Vec::with_capacity(size as usize);
         response
-            .bytes()
-            .map(|b| b.to_vec())
+            .take(crate::FILE_MAX + 1)
+            .read_to_end(&mut data)
             .map_err(|e| RemoteError {
                 status: None,
                 message: e.to_string(),
-            })
+            })?;
+        if data.len() as u64 > crate::FILE_MAX {
+            return Err(RemoteError {
+                status: Some(413),
+                message: "file too large".into(),
+            });
+        }
+        Ok(data.into())
     }
 
-    fn write(&self, path: &str, bytes: &[u8]) -> Result<(), RemoteError> {
-        self.send(self.client.put(self.url("file", path)).body(bytes.to_vec()))
+    fn write(&self, path: &str, bytes: Bytes) -> Result<(), RemoteError> {
+        self.send(self.client.put(self.url("file", path)).body(bytes))
             .map(|_| ())
     }
 
@@ -209,11 +226,11 @@ impl Remote for Http {
             .map(|_| ())
     }
 
-    fn rename(&self, from: &str, to: &str) -> Result<(), RemoteError> {
+    fn rename(&self, from: &str, to: &str, no_replace: bool) -> Result<(), RemoteError> {
         self.send(
             self.client
                 .post(format!("{}/v1/fsd/rename", self.base))
-                .json(&serde_json::json!({ "from": from, "to": to })),
+                .json(&serde_json::json!({ "from": from, "to": to, "no_replace": no_replace })),
         )
         .map(|_| ())
     }

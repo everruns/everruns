@@ -8,6 +8,7 @@ products: [platform, cloud]
 surfaces: [agent]
 links:
   docs: [/capabilities/guardrails/#watch-and-hold-points]
+release: "0.55.0"
 ---
 
 An agent that reviews pull requests reads text anyone can write, and a comment

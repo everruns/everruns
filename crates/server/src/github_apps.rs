@@ -62,11 +62,13 @@ pub struct AppNeeds {
     /// Its `repositories` capability lets it push: a writable repository, or
     /// leave to add one.
     pub pushes_code: bool,
-    /// Its `github` capability lets it merge pull requests. An agent trusted to
-    /// merge green work may also re-run that work's failed CI jobs, so its App
-    /// asks for Actions write instead of read. Merging a pull request that
-    /// edits `.github/workflows/` also needs Workflows write: without it
-    /// GitHub refuses the merge with a 403, so a merging agent asks for it too.
+    /// Its `github` capability lets it merge pull requests. GitHub's merge
+    /// endpoint needs Contents write, so a merging agent asks for it even when
+    /// it never pushes. An agent trusted to merge green work may also re-run
+    /// that work's failed CI jobs, so its App asks for Actions write instead
+    /// of read. Merging a pull request that edits `.github/workflows/` also
+    /// needs Workflows write: without it GitHub refuses the merge with a 403,
+    /// so a merging agent asks for it too.
     pub reruns_ci: bool,
     /// A GitHub MCP server acting as the agent exposes Dependabot alert tools.
     pub reads_dependabot_alerts: bool,
@@ -100,7 +102,7 @@ impl AppNeeds {
 }
 
 /// Permissions an agent's App requests. Contents becomes writable only for an
-/// agent that pushes code, and Actions only for one that merges: every other
+/// agent that pushes code or merges, and Actions only for one that merges: every other
 /// agent keeps a read-only App, so a reviewer bot never gains push or CI
 /// rights it does not use.
 pub fn agent_permissions(needs: AppNeeds) -> Value {
@@ -109,6 +111,8 @@ pub fn agent_permissions(needs: AppNeeds) -> Value {
         permissions["contents"] = json!("write");
     }
     if needs.reruns_ci {
+        // PUT /pulls/{n}/merge is refused with 403 without Contents write.
+        permissions["contents"] = json!("write");
         permissions["actions"] = json!("write");
         permissions["workflows"] = json!("write");
     }
@@ -938,15 +942,16 @@ mod tests {
             missing_permissions(Some(all), pushes),
             vec!["contents:write"]
         );
-        // An agent that merges needs Actions write, so it can re-run failed
-        // jobs, and Workflows write, so a workflow-editing PR merges.
+        // An agent that merges needs Contents write (GitHub's merge endpoint),
+        // Actions write, so it can re-run failed jobs, and Workflows write, so
+        // a workflow-editing PR merges.
         let merges = AppNeeds {
             reruns_ci: true,
             ..AppNeeds::default()
         };
         assert_eq!(
             missing_permissions(Some(all), merges),
-            vec!["actions:write", "workflows:write"]
+            vec!["actions:write", "contents:write", "workflows:write"]
         );
         // An App created before CI triggers.
         assert_eq!(
@@ -1151,7 +1156,7 @@ mod tests {
         assert_eq!(merging["default_permissions"]["actions"], "write");
         assert_eq!(merging["default_permissions"]["workflows"], "write");
         assert!(manifest["default_permissions"].get("workflows").is_none());
-        assert_eq!(merging["default_permissions"]["contents"], "read");
+        assert_eq!(merging["default_permissions"]["contents"], "write");
         assert_eq!(manifest["public"], false);
         assert!(
             manifest["default_events"]
@@ -1426,5 +1431,25 @@ mod tests {
 
         // Unknown grants: no guess.
         assert!(session_token_permissions(None, &reviewer, &none).is_none());
+    }
+
+    #[test]
+    fn a_merging_agent_that_never_pushes_can_still_merge() {
+        // GitHub's merge endpoint needs Contents write. A merging agent
+        // without the `repositories` capability got Contents read and every
+        // merge failed with 403 (Housekeeping Developer, 2026-12-11).
+        let merger = agent_permissions(AppNeeds {
+            reruns_ci: true,
+            ..AppNeeds::default()
+        });
+        assert_eq!(merger["contents"], "write");
+        let installation = "actions:write,checks:read,contents:write,issues:write,metadata:read,pull_requests:write,workflows:write";
+        let asked = std::collections::BTreeMap::from([
+            ("contents".to_string(), "write".to_string()),
+            ("pull_requests".to_string(), "write".to_string()),
+        ]);
+        let got = session_token_permissions(Some(installation), &merger, &asked).unwrap();
+        assert_eq!(got["contents"], "write");
+        assert_eq!(got["pull_requests"], "write");
     }
 }

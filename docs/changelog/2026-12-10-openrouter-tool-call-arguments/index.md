@@ -8,6 +8,7 @@ products: [platform, framework, cloud]
 surfaces: [agent]
 links:
   docs: [/providers/openrouter/]
+release: "0.55.0"
 ---
 
 Since December 8, OpenRouter has answered requests that carry a `session_id`

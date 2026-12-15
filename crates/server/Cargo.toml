@@ -181,7 +181,7 @@ prost-types.workspace = true
 serde_urlencoded.workspace = true
 url.workspace = true
 
-everruns-core = { path = "../core", features = ["agent-package", "ag-ui", "ag-ui-projection", "builtins", "channel-auth", "channels", "direct-egress", "host", "mcp", "observability", "openapi", "session-token", "tree-sitter-outlines", "ui-capabilities", "voice", "engine", "actor-runtime"], default-features = false }
+everruns-core = { path = "../core", features = ["agent-package", "ag-ui", "ag-ui-projection", "builtins", "channel-auth", "channels", "direct-egress", "host", "mcp", "mcp-wag", "observability", "openapi", "session-token", "tree-sitter-outlines", "ui-capabilities", "voice", "engine", "actor-runtime"], default-features = false }
 everruns = { workspace = true, default-features = false, features = ["utility-llm", "sql-database", "bashkit"] }
 [dev-dependencies]
 # The OpenAI provider for the gated real-model Poppy test.

@@ -8,6 +8,7 @@ products: [framework, platform]
 surfaces: [agent, api]
 links:
   docs: [/capabilities/native-async-tools/]
+release: "0.55.0"
 ---
 
 Agents using supported Claude models can keep selected tools running while

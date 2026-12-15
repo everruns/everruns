@@ -1057,6 +1057,11 @@ impl ServerAppBuilder {
             auth_state.clone(),
             self.channel_auth_verifier.clone(),
         );
+        let workload_routes = crate::injected::workload::routes(
+            auth_state.clone(),
+            channel_states.injected.clone(),
+            db.clone(),
+        );
         let (channel_api_routes, channel_root_routes) = channel_states.into_routes(&api_state);
         let agent_source_ctx = api::mcp_endpoint::domain_context(
             everruns_core::Caller::internal(0),
@@ -1137,6 +1142,7 @@ impl ServerAppBuilder {
             .merge(api::extractions::routes(api_state.clone()))
             .merge(api::skills::routes(api_state.clone()))
             .merge(api::organizations::routes(organizations_state))
+            .merge(workload_routes)
             .merge(api::org_invitations::routes(org_invitations_state))
             .merge(api::task_webhooks::routes(api_state.clone()))
             .merge(api::org_feature_flags::routes(

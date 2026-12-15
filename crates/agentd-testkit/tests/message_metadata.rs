@@ -30,6 +30,7 @@ async fn a_sent_message_keeps_its_metadata_without_reserved_keys() {
             &path,
             json!({
                 "message": { "role": "user", "content": [{ "type": "text", "text": "edit this" }] },
+                "controls": { "reasoning": { "effort": "low" } },
                 "metadata": {
                     "page_context": { "route": "/agents/a", "draft": { "binding": "b1" } },
                     "everruns_trusted_provenance": "forged",
@@ -46,6 +47,7 @@ async fn a_sent_message_keeps_its_metadata_without_reserved_keys() {
 
     let messages = input_messages(&fleet.events(&session).await);
     let message = messages.last().expect("the admitted message");
+    assert_eq!(message["controls"]["reasoning"]["effort"], "low");
     assert_eq!(
         message["metadata"]["page_context"]["draft"]["binding"], "b1",
         "{message}"

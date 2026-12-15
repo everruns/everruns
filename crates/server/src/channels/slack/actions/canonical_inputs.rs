@@ -51,7 +51,7 @@ impl DbSlackActionInvoker {
         };
         let rows = tokio::time::timeout(
             std::time::Duration::from_secs(10),
-            plane.canonical_inputs_page(1, &[id.to_string()], None),
+            plane.canonical_inputs_page(1, i32::MAX, &[id.to_string()], None),
         )
         .await
         .map_err(failed)?
@@ -76,7 +76,7 @@ impl DbSlackActionInvoker {
         };
         let page = tokio::time::timeout(
             std::time::Duration::from_secs(10),
-            plane.canonical_inputs_page(from, &[], Some(1)),
+            plane.canonical_inputs_page(from, i32::MAX, &[], Some(1)),
         )
         .await
         .map_err(failed)?
@@ -99,31 +99,22 @@ impl DbSlackActionInvoker {
                 .map_err(failed);
         };
         tokio::time::timeout(std::time::Duration::from_secs(10), async {
-            let mut from = 1;
-            let mut recent = std::collections::VecDeque::new();
-            loop {
-                let page = plane
-                    .canonical_inputs_page(from, &[], None)
-                    .await
-                    .map_err(failed)?;
-                let next = page.events.last().map(|r| r.sequence.saturating_add(1));
-                for row in page.events {
-                    if row.data["message"]["metadata"]["_channel_id"] == endpoint {
-                        if recent.len() == 20 {
-                            recent.pop_front();
-                        }
-                        recent.push_back(projected(self, row)?);
+            let mut recent = Vec::new();
+            let mut to = i32::MAX;
+            while recent.len() < 20 {
+                let Some((page, next)) = newest_inputs(&plane, to).await? else {
+                    break;
+                };
+                for row in page.into_iter().rev() {
+                    if row.data["message"]["metadata"]["_channel_id"] == endpoint
+                        && recent.len() < 20
+                    {
+                        recent.push(projected(self, row)?);
                     }
                 }
-                if !page.more {
-                    break;
-                }
-                let next = next
-                    .filter(|n| *n > from)
-                    .ok_or_else(|| failed("cursor did not advance"))?;
-                from = next;
+                to = next;
             }
-            Ok(recent.into_iter().rev().collect())
+            Ok(recent)
         })
         .await
         .map_err(failed)?
@@ -148,14 +139,12 @@ impl DbSlackActionInvoker {
                 }));
         };
         tokio::time::timeout(std::time::Duration::from_secs(10), async {
-            let mut from = 1;
+            let mut to = i32::MAX;
             loop {
-                let page = plane
-                    .canonical_inputs_page(from, &[], None)
-                    .await
-                    .map_err(failed)?;
-                let next = page.events.last().map(|r| r.sequence.saturating_add(1));
-                for row in page.events {
+                let Some((page, next)) = newest_inputs(&plane, to).await? else {
+                    return Ok(None);
+                };
+                for row in page.into_iter().rev() {
                     let meta = &row.data["message"]["metadata"];
                     if meta["_channel_id"] == endpoint
                         && (meta["slack_ts"] == reference || meta["slack_thread_ts"] == reference)
@@ -168,16 +157,42 @@ impl DbSlackActionInvoker {
                         }
                     }
                 }
-                if !page.more {
-                    return Ok(None);
-                }
-                let next = next
-                    .filter(|n| *n > from)
-                    .ok_or_else(|| failed("cursor did not advance"))?;
-                from = next;
+                to = next;
             }
         })
         .await
         .map_err(failed)?
     }
+}
+
+/// Inputs one newest-first lookup page holds.
+const NEWEST_INPUTS_PAGE: usize = 100;
+
+/// The newest inputs at or before `to`, oldest first, and the bound for
+/// the page before them; `None` when none are left.
+///
+/// Decision (2026-12-15): the lookups walk back from the newest input. The
+/// conversation and the message a reply names are almost always recent, and
+/// walking forward from sequence 1 read a 35k-event session's whole log on
+/// every post, past the 10 s deadline, so every Slack post failed.
+async fn newest_inputs(
+    plane: &SessionPlane,
+    to: i32,
+) -> Result<Option<(Vec<SessionEventRow>, i32)>, SlackActionError> {
+    if to < 1 {
+        return Ok(None);
+    }
+    let page = plane
+        .canonical_inputs_page(1, to, &[], Some(NEWEST_INPUTS_PAGE))
+        .await
+        .map_err(failed)?;
+    let Some(first) = page.events.first().map(|row| row.sequence) else {
+        return Ok(None);
+    };
+    let next = if page.events.len() < NEWEST_INPUTS_PAGE {
+        0
+    } else {
+        first.saturating_sub(1)
+    };
+    Ok(Some((page.events, next)))
 }

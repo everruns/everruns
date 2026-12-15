@@ -4,9 +4,9 @@
 //!
 //! Decisions:
 //! - The shard stays the authority on names, versions and quotas; fsd is
-//!   stateless. It reads the session's list with one [`FsOp::Tree`] and
-//!   commits with one [`FsOp::Commit`], through the gateway like every
-//!   other session command.
+//!   stateless. A mount request checks the current sandbox at the shard.
+//!   Only an explicit listing reads the whole tree. A file read fetches
+//!   one entry, including inline data or a blob reference.
 //! - Contents go straight between fsd and the object store. A write over
 //!   [`INLINE_MAX`] is stored as a blob under the session's org first, so
 //!   the commit carries only its hash; a read of a blob comes from the store,
@@ -38,7 +38,7 @@ use hmac::{KeyInit, Mac};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::api_files::{FsOp, FsResult};
+use crate::api_files::{FsOp, FsResult, MountAccess, MountOp};
 use crate::files::{Change, Content, FILE_MAX, INLINE_MAX};
 use crate::gateway::Gateway;
 use crate::store::Store;
@@ -88,7 +88,13 @@ impl Fsd {
             .with_state(self.clone())
     }
 
-    async fn call(&self, session: SessionId, op: FsOp) -> Result<Value, ApiError> {
+    async fn call(&self, grant: &Grant, request: MountOp) -> Result<Value, ApiError> {
+        let session = grant.session;
+        let access = MountAccess {
+            tenant: grant.tenant.clone(),
+            binding: crate::sandbox_mount::binding(&grant.sandbox, grant.generation),
+        };
+        let op = FsOp::Mount { access, request };
         let body = serde_json::to_value(&op)
             .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
         let value = self.gateway.session_command(session, "fs", &body).await?;
@@ -100,6 +106,11 @@ impl Fsd {
             )),
             Err(error) => Err((StatusCode::BAD_GATEWAY, error.to_string())),
         }
+    }
+
+    async fn commit(&self, grant: &Grant, changes: Vec<Change>) -> Result<Json<Value>, ApiError> {
+        let reply = self.call(grant, MountOp::Commit { changes }).await?;
+        Ok(Json(json!({ "version": reply["version"] })))
     }
 
     async fn permits(&self, bytes: usize) -> Result<tokio::sync::SemaphorePermit<'_>, ApiError> {
@@ -120,7 +131,7 @@ pub fn signing_key() -> Vec<u8> {
 
 fn key_from(link_token: Option<&str>) -> Vec<u8> {
     let mut mac = hmac(link_token.unwrap_or("agentd-open-install").as_bytes());
-    mac.update(b"fsd token v1");
+    mac.update(b"fsd token v2");
     mac.finalize().into_bytes().to_vec()
 }
 
@@ -133,6 +144,8 @@ fn hmac(key: &[u8]) -> HmacSha256 {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Grant {
     pub session: SessionId,
+    pub tenant: Option<String>,
+    pub generation: uuid::Uuid,
     /// The sandbox the token was minted for (for logs and revocation).
     pub sandbox: String,
     /// Expiry, Unix milliseconds.
@@ -140,9 +153,18 @@ pub struct Grant {
 }
 
 /// A token for `sandbox` to reach `session`'s files until `ttl` from now.
-pub fn mint(key: &[u8], session: SessionId, sandbox: &str, ttl: Duration) -> String {
+pub fn mint(
+    key: &[u8],
+    session: SessionId,
+    tenant: Option<&str>,
+    sandbox: &str,
+    generation: uuid::Uuid,
+    ttl: Duration,
+) -> String {
     let grant = Grant {
         session,
+        tenant: tenant.map(str::to_owned),
+        generation,
         sandbox: sandbox.to_owned(),
         exp_ms: crate::node::now_ms() + ttl.as_millis() as i64,
     };
@@ -150,13 +172,14 @@ pub fn mint(key: &[u8], session: SessionId, sandbox: &str, ttl: Duration) -> Str
     let body = b64.encode(serde_json::to_vec(&grant).unwrap_or_default());
     let mut mac = hmac(key);
     mac.update(body.as_bytes());
-    format!("fsd1.{body}.{}", b64.encode(mac.finalize().into_bytes()))
+    format!("fsd2.{body}.{}", b64.encode(mac.finalize().into_bytes()))
 }
 
-/// The grant `token` carries, if it is ours and not expired.
+/// Check signature and expiry here. The shard checks the tenant and
+/// active generation on every call, including the commit after an upload.
 pub fn verify(key: &[u8], token: &str, now_ms: i64) -> Option<Grant> {
     let b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD;
-    let rest = token.strip_prefix("fsd1.")?;
+    let rest = token.strip_prefix("fsd2.")?;
     let (body, sig) = rest.split_once('.')?;
     let mut mac = <HmacSha256 as KeyInit>::new_from_slice(key).ok()?;
     mac.update(body.as_bytes());
@@ -180,11 +203,32 @@ fn path_of(raw: &str) -> Result<String, ApiError> {
     let path = format!("/{}", raw.trim_matches('/'));
     if path == "/"
         || path.split('/').any(|p| p == "." || p == "..")
+        || path.contains(['\\', '\0'])
         || path.contains("//")
         || path == "/_"
         || path.starts_with("/_/")
     {
         return Err((StatusCode::BAD_REQUEST, format!("not a file path: {raw}")));
+    }
+    Ok(path)
+}
+
+/// The mount is an untrusted writer, including when a path doesn't exist
+/// yet. Persisted tool outputs are host-owned in addition to the standard
+/// workspace exclusions.
+// THREAT[TM-FS-027]: creation and both sides of rename need the same checks.
+fn writable(raw: &str) -> Result<String, ApiError> {
+    static POLICY: std::sync::LazyLock<everruns_core::WorkspacePolicy> =
+        std::sync::LazyLock::new(everruns_core::WorkspacePolicy::read_write);
+    let path = path_of(raw)?;
+    let canonical = everruns_core::session_path::to_session_path(&path);
+    if !POLICY.permits_write(&path)
+        || canonical
+            .split('/')
+            .nth(1)
+            .is_some_and(|root| root.eq_ignore_ascii_case("outputs"))
+    {
+        return Err((StatusCode::FORBIDDEN, "read-only workspace path".into()));
     }
     Ok(path)
 }
@@ -212,19 +256,7 @@ async fn binary(Path(arch): Path<String>) -> Result<Response, ApiError> {
 /// `GET /v1/fsd/tree`: every entry, without contents.
 async fn tree(State(fsd): State<Arc<Fsd>>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
     let grant = grant(&fsd, &headers)?;
-    let mut tree = fsd.call(grant.session, FsOp::Tree).await?;
-    if let Some(obj) = tree.as_object_mut() {
-        // The org is fsd's business, not the mount's.
-        obj.remove("tenant");
-        if let Some(entries) = obj.get_mut("entries").and_then(Value::as_array_mut) {
-            for entry in entries {
-                if let Some(e) = entry.as_object_mut() {
-                    e.remove("blob");
-                }
-            }
-        }
-    }
-    Ok(Json(tree))
+    fsd.call(&grant, MountOp::Tree).await.map(Json)
 }
 
 /// `GET /v1/fsd/file/{path}`: the file's bytes, decoded.
@@ -235,43 +267,33 @@ async fn read(
 ) -> Result<Response, ApiError> {
     let grant = grant(&fsd, &headers)?;
     let path = path_of(&raw)?;
-    let tree = fsd.call(grant.session, FsOp::Tree).await?;
-    let entry = tree["entries"]
-        .as_array()
-        .and_then(|list| list.iter().find(|e| e["path"] == path.as_str()))
-        .cloned()
-        .ok_or((StatusCode::NOT_FOUND, "Not found".into()))?;
-    if entry["dir"] == true {
+    let entry: crate::files::Entry =
+        serde_json::from_value(fsd.call(&grant, MountOp::Meta { path }).await?)
+            .map_err(|error| (StatusCode::BAD_GATEWAY, error.to_string()))?;
+    if entry.dir {
         return Err((StatusCode::BAD_REQUEST, "is a directory".into()));
     }
-    let size = entry["size"].as_u64().unwrap_or(0) as usize;
-    let _permit = fsd.permits(size.max(1)).await?;
-    let encoding = entry["encoding"].as_str().unwrap_or("text").to_owned();
-    let content = match entry["blob"].as_str() {
-        Some(sha256) => {
-            let owner = tree["tenant"].as_str();
-            let bytes = fsd
-                .store
-                .get_blob(owner, sha256)
-                .await
-                .map_err(|e| (StatusCode::BAD_GATEWAY, e.to_string()))?;
-            String::from_utf8(bytes.to_vec())
-                .map_err(|_| (StatusCode::BAD_GATEWAY, "a stored file is not text".into()))?
-        }
-        None => {
-            let raw = fsd
-                .call(grant.session, FsOp::Raw { path: path.clone() })
-                .await?;
-            raw["content"].as_str().unwrap_or_default().to_owned()
-        }
+    let _permit = fsd.permits(entry.size as usize).await?;
+    let content = match entry.content {
+        Content::Blob { sha256 } => fsd
+            .store
+            .get_blob(grant.tenant.as_deref(), &sha256)
+            .await
+            .map_err(|e| (StatusCode::BAD_GATEWAY, e.to_string()))?,
+        Content::Inline { data } => Bytes::from(data),
+        Content::None => Bytes::new(),
     };
-    let bytes = everruns_core::SessionFile::decode_content(&content, &encoding).map_err(|_| {
-        (
-            StatusCode::BAD_GATEWAY,
-            "a stored file is not valid base64".into(),
+    let text = std::str::from_utf8(&content)
+        .map_err(|_| (StatusCode::BAD_GATEWAY, "a stored file is not text".into()))?;
+    let bytes = if entry.encoding == "text" {
+        content
+    } else {
+        Bytes::from(
+            everruns_core::SessionFile::decode_content(text, &entry.encoding)
+                .map_err(|_| (StatusCode::BAD_GATEWAY, "invalid stored encoding".into()))?,
         )
-    })?;
-    let version = entry["version"].as_u64().unwrap_or(0);
+    };
+    let version = entry.version;
     Ok((
         [
             (header::CONTENT_TYPE, "application/octet-stream".to_string()),
@@ -298,7 +320,7 @@ async fn write(
     body: Bytes,
 ) -> Result<Json<Value>, ApiError> {
     let grant = grant(&fsd, &headers)?;
-    let path = path_of(&raw)?;
+    let path = writable(&raw)?;
     if body.len() as u64 > FILE_MAX {
         return Err((
             StatusCode::PAYLOAD_TOO_LARGE,
@@ -318,10 +340,10 @@ async fn write(
     let content = if content.len() <= INLINE_MAX {
         Content::Inline { data: content }
     } else {
-        let tree = fsd.call(grant.session, FsOp::Tree).await?;
+        fsd.call(&grant, MountOp::Authorize).await?;
         let sha256 = fsd
             .store
-            .put_blob(tree["tenant"].as_str(), content.into_bytes())
+            .put_blob(grant.tenant.as_deref(), content.into_bytes())
             .await
             .map_err(|e| (StatusCode::BAD_GATEWAY, e.to_string()))?;
         Content::Blob { sha256 }
@@ -335,15 +357,7 @@ async fn write(
         if_absent: false,
         expected,
     };
-    let reply = fsd
-        .call(
-            grant.session,
-            FsOp::Commit {
-                changes: vec![change],
-            },
-        )
-        .await?;
-    Ok(Json(json!({ "version": reply["version"] })))
+    fsd.commit(&grant, vec![change]).await
 }
 
 #[derive(Deserialize, Default)]
@@ -352,8 +366,8 @@ struct RemoveQuery {
     recursive: bool,
 }
 
-/// `DELETE /v1/fsd/file/{path}`: a file, or a folder (`?recursive=true`
-/// for one that is not empty).
+/// `DELETE /v1/fsd/file/{path}`: a file or empty directory. Recursive
+/// removal would skip workspace policy checks on descendants.
 async fn remove(
     State(fsd): State<Arc<Fsd>>,
     Path(raw): Path<String>,
@@ -361,19 +375,14 @@ async fn remove(
     headers: HeaderMap,
 ) -> Result<Json<Value>, ApiError> {
     let grant = grant(&fsd, &headers)?;
+    if query.recursive {
+        return Err((StatusCode::FORBIDDEN, "recursive delete is disabled".into()));
+    }
     let change = Change::Delete {
-        path: path_of(&raw)?,
-        recursive: query.recursive,
+        path: writable(&raw)?,
+        recursive: false,
     };
-    let reply = fsd
-        .call(
-            grant.session,
-            FsOp::Commit {
-                changes: vec![change],
-            },
-        )
-        .await?;
-    Ok(Json(json!({ "version": reply["version"] })))
+    fsd.commit(&grant, vec![change]).await
 }
 
 /// `POST /v1/fsd/mkdir/{path}`: a folder and its parents.
@@ -384,23 +393,44 @@ async fn mkdir(
 ) -> Result<Json<Value>, ApiError> {
     let grant = grant(&fsd, &headers)?;
     let change = Change::Mkdir {
-        path: path_of(&raw)?,
+        path: writable(&raw)?,
     };
-    let reply = fsd
-        .call(
-            grant.session,
-            FsOp::Commit {
-                changes: vec![change],
-            },
-        )
-        .await?;
-    Ok(Json(json!({ "version": reply["version"] })))
+    fsd.commit(&grant, vec![change]).await
 }
 
 #[derive(Deserialize)]
 struct RenameBody {
     from: String,
     to: String,
+    #[serde(default)]
+    no_replace: bool,
+}
+
+/// Use the shard's existing atomic batch so older Raft replicas apply
+/// exactly the same changes. The empty put rejects a directory (even an
+/// empty one) or a read-only target. All three steps roll back together
+/// if the source is missing or cannot be moved.
+fn rename_changes(from: String, to: String, replace: bool) -> Vec<Change> {
+    let mut changes = Vec::new();
+    if replace {
+        changes.push(Change::Put {
+            path: to.clone(),
+            encoding: "text".into(),
+            content: Content::Inline {
+                data: String::new(),
+            },
+            size: 0,
+            readonly: false,
+            if_absent: false,
+            expected: None,
+        });
+        changes.push(Change::Delete {
+            path: to.clone(),
+            recursive: false,
+        });
+    }
+    changes.push(Change::Move { from, to });
+    changes
 }
 
 /// `POST /v1/fsd/rename`: move a file (contents travel by reference).
@@ -410,19 +440,14 @@ async fn rename(
     Json(body): Json<RenameBody>,
 ) -> Result<Json<Value>, ApiError> {
     let grant = grant(&fsd, &headers)?;
-    let change = Change::Move {
-        from: path_of(&body.from)?,
-        to: path_of(&body.to)?,
-    };
-    let reply = fsd
-        .call(
-            grant.session,
-            FsOp::Commit {
-                changes: vec![change],
-            },
-        )
-        .await?;
-    Ok(Json(json!({ "version": reply["version"] })))
+    let from = writable(&body.from)?;
+    let to = writable(&body.to)?;
+    if from == to && !body.no_replace {
+        let entry = fsd.call(&grant, MountOp::Meta { path: from }).await?;
+        return Ok(Json(json!({"version": entry["version"]})));
+    }
+    let changes = rename_changes(from, to, !body.no_replace);
+    fsd.commit(&grant, changes).await
 }
 
 #[cfg(test)]
@@ -433,10 +458,18 @@ mod tests {
     fn a_token_names_one_session_until_it_expires() {
         let key = key_from(Some("link"));
         let session = SessionId::new();
-        let token = mint(&key, session, "sbx-1", Duration::from_secs(60));
+        let token = mint(
+            &key,
+            session,
+            Some("org-test"),
+            "sbx-1",
+            uuid::Uuid::new_v4(),
+            Duration::from_secs(60),
+        );
         let now = crate::node::now_ms();
         let grant = verify(&key, &token, now).unwrap();
         assert_eq!(grant.session, session);
+        assert_eq!(grant.tenant.as_deref(), Some("org-test"));
         assert_eq!(grant.sandbox, "sbx-1");
         assert!(verify(&key, &token, now + 61_000).is_none(), "expired");
         assert!(
@@ -449,15 +482,92 @@ mod tests {
         let (_, sig) = rest.split_once('.').unwrap();
         let forged = Grant {
             session: SessionId::new(),
-            sandbox: "sbx-1".into(),
-            exp_ms: grant.exp_ms,
+            ..grant
         };
         let forged = format!(
-            "fsd1.{}.{sig}",
+            "fsd2.{}.{sig}",
             b64.encode(serde_json::to_vec(&forged).unwrap())
         );
         assert!(verify(&key, &forged, now).is_none());
         assert!(verify(&key, "garbage", now).is_none());
+    }
+
+    #[test]
+    fn mount_mutations_cannot_create_or_replace_runtime_artifacts() {
+        for path in [
+            "attachments/a",
+            "/Outputs/a",
+            "outputs",
+            "/workspace/outputs/log",
+            ".agents/skills/s/file",
+            ".background/a",
+            "background/a",
+            ".agent-runs/a",
+            ".tasks/x",
+            "notes/.ssh/key",
+        ] {
+            assert_eq!(
+                writable(path).unwrap_err().0,
+                StatusCode::FORBIDDEN,
+                "{path}"
+            );
+        }
+        assert!(writable("outputs-backup/x").is_ok());
+        assert!(writable("notes/report").is_ok());
+        assert!(path_of("attachments/input").is_ok());
+    }
+
+    #[test]
+    fn replacing_a_file_is_one_rollback_safe_commit() {
+        let mut files = crate::files::Files::default();
+        let put = |path: &str, data: &str, readonly| Change::Put {
+            path: path.into(),
+            content: Content::Inline { data: data.into() },
+            size: data.len() as u64,
+            encoding: "text".into(),
+            readonly,
+            if_absent: false,
+            expected: None,
+        };
+        files.commit(
+            "seed".into(),
+            vec![
+                put("/old", "original", false),
+                put("/tmp", "new", false),
+                put("/ro", "locked", true),
+                Change::Mkdir {
+                    path: "/dir".into(),
+                },
+            ],
+            1,
+        );
+        let before = files.entries.clone();
+        for (from, to) in [
+            ("/missing", "/old"),
+            ("/ro", "/old"),
+            ("/tmp", "/ro"),
+            ("/tmp", "/dir"),
+        ] {
+            let reply = files.commit(
+                format!("{from}-{to}"),
+                rename_changes(from.into(), to.into(), true),
+                2,
+            );
+            assert!(reply.get("refused").is_some(), "{reply}");
+            assert_eq!(files.entries, before);
+            assert_eq!(files.bytes, 17);
+            assert_eq!(files.inline_bytes(), 17);
+        }
+        let reply = files.commit(
+            "replace".into(),
+            rename_changes("/tmp".into(), "/old".into(), true),
+            3,
+        );
+        assert_eq!(reply["version"], 2);
+        assert_eq!(files.entries["/old"].content, before["/tmp"].content);
+        assert_eq!(files.bytes, 9);
+        assert_eq!(files.inline_bytes(), 9);
+        assert!(!files.entries.contains_key("/tmp"));
     }
 
     #[test]

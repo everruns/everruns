@@ -191,3 +191,34 @@ async fn a_large_message_is_kept_by_reference_and_read_whole() {
         .await;
     assert!(status >= 400, "{status} {refused}");
 }
+
+/// A message's runtime controls reach its turn: the turn reads reasoning
+/// effort, model and speed from its last user message, so a control
+/// dropped on admission silently ran every v2 turn without reasoning.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_messages_controls_reach_its_turn() {
+    let mut fleet = Fleet::start().await;
+    fleet.executor(1);
+    let session = fleet.create("echo").await;
+    let (status, _, sent) = fleet
+        .post_once(
+            &format!("/v1/sessions/{session}/messages"),
+            json!({
+                "text": "think about it",
+                "controls": { "reasoning": { "effort": "low" } },
+            }),
+        )
+        .await;
+    assert_eq!(status, 201, "{sent}");
+    assert_eq!(sent["controls"]["reasoning"]["effort"], "low", "{sent}");
+    fleet.turns(&session, 1).await;
+    let events = fleet.events(&session).await;
+    let input = events
+        .iter()
+        .find(|e| e["type"] == "input.message")
+        .expect("the message");
+    assert_eq!(
+        input["data"]["message"]["controls"]["reasoning"]["effort"], "low",
+        "{input}"
+    );
+}

@@ -38,24 +38,68 @@ pub async fn pass(cp: &ControlPlane, adapters: &DirectWorkerAdapters) -> anyhow:
         .bind(token).fetch_all(cp.db.background_pool()).await?;
     let count = rows.len();
     use futures::{StreamExt, stream};
-    stream::iter(rows).for_each_concurrent(4,|row| {
-        let cp=cp.clone();let adapters=adapters.clone();
-        async move {
-            let session=SessionId::from_uuid(row.get("session_id"));
-            let org:i64=row.get("org_id");let version:i64=row.get("requested_version");
-            let cursor:i32=row.get("after_sequence");let imported:bool=row.get("imported");
-            let result=tokio::time::timeout(Duration::from_secs(300),process(&cp,adapters,org,session,cursor,imported,token)).await;
-            let (next,done)=match result {
-                Ok(Ok(result))=>result,
-                Ok(Err(error))=>{tracing::warn!(%session,%error,"external dreaming deferred");(cursor,false)},
-                Err(_)=>{tracing::warn!(%session,"external dreaming timed out");(cursor,false)},
-            };
-            // Version CAS retains a wake that arrived during this worker's run.
-            let _=sqlx::query("UPDATE dp_dreaming_work SET after_sequence=GREATEST(after_sequence,$1),completed_version=CASE WHEN $2 THEN GREATEST(completed_version,$3) ELSE completed_version END,imported=CASE WHEN $2 THEN TRUE ELSE imported END,lease_token=NULL,leased_until=NULL,retry_at=now()+CASE WHEN $2 THEN interval '15 seconds' ELSE interval '60 seconds' END WHERE session_id=$4 AND org_id=$5 AND lease_token=$6 AND leased_until>now()")
-                .bind(next).bind(done).bind(version).bind(session.uuid()).bind(org).bind(token).execute(cp.db.background_pool()).await;
-        }
-    }).await;
+    stream::iter(rows)
+        .for_each_concurrent(4, |row| {
+            let cp = cp.clone();
+            let adapters = adapters.clone();
+            async move {
+                let session = SessionId::from_uuid(row.get("session_id"));
+                let org: i64 = row.get("org_id");
+                let version: i64 = row.get("requested_version");
+                let cursor: i32 = row.get("after_sequence");
+                let imported: bool = row.get("imported");
+                let result = tokio::time::timeout(
+                    Duration::from_secs(300),
+                    process(&cp, adapters, org, session, cursor, imported, token),
+                )
+                .await;
+                let (next, done) = match result {
+                    Ok(Ok(result)) => result,
+                    Ok(Err(error)) => {
+                        tracing::warn!(%session,%error,"external dreaming deferred");
+                        (cursor, false)
+                    }
+                    Err(_) => {
+                        tracing::warn!(%session,"external dreaming timed out");
+                        (cursor, false)
+                    }
+                };
+                let _ = release(
+                    cp.db.background_pool(),
+                    session,
+                    org,
+                    token,
+                    version,
+                    next,
+                    done,
+                )
+                .await;
+            }
+        })
+        .await;
     Ok(count)
+}
+
+/// Release a claimed session. A finished pass resets the failure count; a
+/// failed one backs off exponentially (1 minute doubling to 6 hours). A flat
+/// retry kept every persistently failing session (no writable destination,
+/// retained state missing from the log, a session gone from its plane) in a
+/// one-minute loop, and each pass re-reads the session, its agent, memory
+/// stores and the org's models: prod database egress rose 17x on 2026-12-13.
+/// A new completed turn still wakes the session at once (`observe`).
+///
+/// The version CAS retains a wake that arrived during this worker's run.
+async fn release(
+    pool: &sqlx::PgPool,
+    session: SessionId,
+    org: i64,
+    token: uuid::Uuid,
+    version: i64,
+    next: i32,
+    done: bool,
+) -> sqlx::Result<bool> {
+    Ok(sqlx::query("UPDATE dp_dreaming_work SET after_sequence=GREATEST(after_sequence,$1),completed_version=CASE WHEN $2 THEN GREATEST(completed_version,$3) ELSE completed_version END,imported=CASE WHEN $2 THEN TRUE ELSE imported END,failures=CASE WHEN $2 THEN 0 ELSE failures+1 END,lease_token=NULL,leased_until=NULL,retry_at=now()+CASE WHEN $2 THEN interval '15 seconds' ELSE LEAST(interval '60 seconds'*power(2,LEAST(failures,9)),interval '6 hours') END WHERE session_id=$4 AND org_id=$5 AND lease_token=$6 AND leased_until>now()")
+        .bind(next).bind(done).bind(version).bind(session.uuid()).bind(org).bind(token).execute(pool).await?.rows_affected()==1)
 }
 
 async fn process(
@@ -250,3 +294,6 @@ async fn cancel_unconfigured(
     }
     anyhow::bail!("maintenance cancellation contention")
 }
+
+#[cfg(test)]
+mod tests;
