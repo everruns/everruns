@@ -1,14 +1,14 @@
 ---
-title: Yolop drops its built-in shell sandbox
-description: Yolop no longer ships the opt-in Seatbelt, Landlock and AppContainer shell sandbox; run it in a container or VM when you want isolation.
+title: Yolop drops its shell sandbox and hard approval prompts
+description: Yolop no longer contains shell commands or blocks tools behind permission prompts; approval happens in the conversation, in the terminal and in editors.
 date: 2026-12-15
 kind: breaking
 significance: notable
 products: [yolop]
 surfaces: [cli]
 links:
-  prs: [everruns/yolop#983]
-  docs: [https://github.com/everruns/yolop/blob/main/docs/features/sandboxing/sandboxing.md]
+  prs: [everruns/yolop#983, everruns/yolop#984]
+  docs: [https://github.com/everruns/yolop/blob/main/docs/features/sandboxing/sandboxing.md, https://github.com/everruns/yolop/blob/main/docs/features/approvals.md]
 ---
 
 Yolop no longer contains the shell commands it runs. The opt-in sandbox
@@ -25,6 +25,18 @@ repository, or as a dedicated user with scoped credentials:
 docker run --rm -it -v "$PWD":/work -w /work my-dev-image yolop
 ```
 
-Existing settings files keep working: Yolop ignores the old keys. Approvals
-are unchanged, and durable memory changes still ask first. See
-[Shell isolation](https://github.com/everruns/yolop/blob/main/docs/features/sandboxing/sandboxing.md).
+Yolop also no longer blocks anything behind a permission prompt. Approval is
+soft only, in the terminal and in editors over ACP: the approval level
+(`protective`, `normal` or `off`) tells the agent when to stop and ask in the
+conversation, and each yes is recorded in the session log. What went away:
+
+- Editors no longer receive `session/request_permission` for tool calls.
+- Durable memory changes no longer open an approval prompt.
+- The terminal's y/a/n approval prompt, session grants and their revoke action
+  in `/permissions` are gone, and threads no longer relay approvals to their
+  coordinator.
+
+Existing settings files keep working: Yolop ignores the old keys, and saved
+sessions resume without the removed gates. See
+[Shell isolation](https://github.com/everruns/yolop/blob/main/docs/features/sandboxing/sandboxing.md)
+and [Approvals](https://github.com/everruns/yolop/blob/main/docs/features/approvals.md).
