@@ -1,7 +1,7 @@
 ---
 title: Revoke compromised data-plane org signing keys
 description: Data-plane operators can revoke compromised org signing keys, and gateways stop trusting cached signing keys when a refresh is overdue.
-date: 2026-12-03
+date: 2026-12-15
 kind: feature
 significance: minor
 products: [platform]
