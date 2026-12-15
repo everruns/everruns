@@ -422,7 +422,7 @@ Sources: [neutral contract](../../crates/contracts/src/runtime/mcp_conversation.
 
 ## Workload identity for remote MCP
 
-The [workload service](../../crates/server/src/injected/workload.rs) is opt-in.
+The [workload service](../../crates/server/src/injected/workload/mod.rs) is opt-in.
 It proxies allowlisted tools through the [runtime WAG provider](../integrations/runtime-mcp.md).
 The signed session selects the organization and session. The control plane
 resolves the current agent, service virtual user, ingress and approved history
