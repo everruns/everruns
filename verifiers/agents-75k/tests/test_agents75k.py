@@ -322,6 +322,18 @@ class CloudEvidence(unittest.TestCase):
         self.assertEqual(gate_streak(CFG, [prior, current], current), 2)
         self.assertEqual(gate_streak(CFG, [dict(prior, agents=24890)], current), 1)
         self.assertEqual(gate_streak(CFG, [prior], dict(current, entries=out.entries[:1])), 0)
+        for scenario in ("single stream", "missing shard group", "only one driver"):
+            data = copy.deepcopy(self.data)
+            if scenario == "single stream":
+                data["summary"]["streaming_sessions"] = 1
+            elif scenario == "missing shard group":
+                for row in data["samples"]:
+                    row["shards"].pop("2")
+            else:
+                data["summary"].update(drivers=1, reports=1, turn=[{"count": 725370}])
+            entries = cloud.import_run(data, "thin", "L4", 75000).entries
+            with self.subTest(scenario=scenario):
+                self.assertEqual(gate_streak(CFG, [prior], dict(current, entries=entries)), 0)
         self.data["summary"]["stream_errors"] = 1
         current["entries"] = cloud.import_run(self.data, "full", "L4", 75000).entries
         self.assertEqual(gate_streak(CFG, [prior], current), 0)

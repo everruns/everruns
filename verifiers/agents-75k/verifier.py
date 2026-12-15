@@ -20,6 +20,8 @@ from engine.report import fmt, latest_metric
 
 def gate_streak(cfg, runs, current):
     """Count distinct, fully observed attempts in event order. A partial drive breaks the streak."""
+    from checks.cloud import dispatch_inputs
+    expected = dispatch_inputs(cfg, cfg.goal["agents"]["total"], "")
     seen = set()
     streak = 0
     for run in sorted([current, *reversed(runs)], key=lambda r: r["at"], reverse=True):
@@ -34,6 +36,13 @@ def gate_streak(cfg, runs, current):
                 or not {"A1", "A4", "E1"} <= es.keys()
                 or not es["A1"].get("reconciled") or not es["A1"].get("streams_clean")
                 or not all(S.passes(cfg.point(pid), es[pid], cfg.target(cfg.point(pid))) for pid in ("A1", "A4", "E1"))):
+            break
+        # A clean subset cannot certify the full dispatch. Each driver
+        # truncates its own requested streaming count to whole sessions.
+        drivers = es["A1"].get("drivers") or 0
+        streams = es["A1"].get("streaming_sessions") or 0
+        if (drivers < int(expected["drivers"]) or (es["E1"].get("groups") or 0) < int(expected["cells"])
+                or not run["agents"] * float(expected["stream"]) - drivers < streams <= run["agents"]):
             break
         streak += 1
     return streak

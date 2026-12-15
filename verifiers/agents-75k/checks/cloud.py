@@ -112,14 +112,15 @@ def import_run(run, run_id, level, goal_agents):
     ooms = None if not kinds or kinds["unknown"] else kinds["oom"] + kinds["crash"]
     note = f"{s.get('errors')} errors over {s.get('turns_completed')} turns, {s.get('reports')}/{s.get('drivers')} drivers"
     out.add("A1", level, complete, note=note if complete else f"incomplete or failed: {note}", evidence=ev,
-            reconciled=True, streams_clean=evidence.streams_clean(s))
+            reconciled=True, streams_clean=evidence.streams_clean(s), drivers=s.get("drivers"),
+            streaming_sessions=s.get("streaming_sessions"))
     stream_kinds = (run.get("driver_totals") or {}).get("kinds", {})
     out.notes.append(f"Stream request errors: {s.get('stream_errors')} ({stream_kinds}). Counts alone do not prove delivery.")
     peak_log = max((n["log"] for r in rows for n in r["nodes"]), default=None)
     out.add("A4", level, ooms, peak_log_mb=peak_log, note=("unknown restart evidence" if ooms is None else
             ", ".join(f"{k} {v}" for k, v in restarts.items()) or "no restarts"), evidence=ev)
     recovered = complete and evidence.fault_covered(run, rows)
-    out.add("E1", level, recovered, note="all groups covered" if recovered else
+    out.add("E1", level, recovered, groups=shards if recovered else 0, note="all groups covered" if recovered else
             "missing completed work or observed node loss and catch-up for every shard group", evidence=ev)
     per_shard = peak_sessions / shards
     c1 = s["peak_node_rss_mb"] / per_shard * 1000
