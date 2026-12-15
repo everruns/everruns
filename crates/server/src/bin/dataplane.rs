@@ -468,7 +468,7 @@ async fn main() -> Result<()> {
                 let Some(next) = done.cursor else { break };
                 cursor = Some(next);
                 batches += 1;
-                if batches % 20 == 0 {
+                if batches.is_multiple_of(20) {
                     println!(
                         "... {} moved, {} kept, {} MiB -> {} MiB, at {next}",
                         total.moved,
