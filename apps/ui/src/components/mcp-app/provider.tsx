@@ -1,5 +1,5 @@
 "use client";
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { ConfirmationProvider } from "@/components/ui/confirmation-provider";
@@ -24,8 +24,6 @@ interface Bootstrap {
   feature_flags: FeatureFlags;
   read_only: boolean;
 }
-const WorkspaceContext = createContext<WorkspaceInit | null>(null);
-export const useMcpWorkspace = () => useContext(WorkspaceContext);
 
 export function McpAppProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
@@ -122,7 +120,7 @@ export function McpAppProvider({ children }: { children: ReactNode }) {
     <ThemeContext
       value={{ mode: hostTheme ?? theme.mode, theme: hostTheme ?? theme.theme, setMode: () => {} }}
     >
-      <WorkspaceContext key={org.public_id} value={init}>
+      <Fragment key={org.public_id}>
         <AuthContext value={auth}>
           <OrgContext
             value={{
@@ -145,7 +143,7 @@ export function McpAppProvider({ children }: { children: ReactNode }) {
             </FeatureFlagsContext>
           </OrgContext>
         </AuthContext>
-      </WorkspaceContext>
+      </Fragment>
     </ThemeContext>
   );
 }

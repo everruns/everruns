@@ -22,18 +22,6 @@ export async function listMembers(org: string): Promise<OrgMember[]> {
   return response.data.data;
 }
 
-export async function addMember(
-  org: string,
-  userId: string,
-  role: OrgRole = "member",
-): Promise<OrgMember> {
-  const response = await api.post<OrgMember>(`/v1/platform/orgs/${org}/members`, {
-    user_id: userId,
-    role,
-  });
-  return response.data;
-}
-
 export async function updateMemberRole(
   org: string,
   userId: string,

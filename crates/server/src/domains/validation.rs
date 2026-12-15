@@ -164,11 +164,6 @@ pub fn validate_agent_display_name(name: &str) -> Result<(), ValidationError> {
     Ok(())
 }
 
-/// Validate agent name size (legacy alias for display_name validation)
-pub fn validate_agent_name(name: &str) -> Result<(), ValidationError> {
-    validate_agent_display_name(name)
-}
-
 /// Names that cannot be used for user-created harnesses because they have
 /// special meaning (virtual aliases, future system harnesses).
 pub const RESERVED_HARNESS_NAMES: &[&str] = &["default"];
@@ -396,39 +391,6 @@ pub fn validate_create_agent_input(
     validate_initial_files(initial_files)?;
     // Slug name validated separately via validate_agent_name_format (returns typed error)
     let _ = name;
-    Ok(())
-}
-
-/// Validate all provided fields for UpdateAgentRequest
-pub fn validate_update_agent_input(
-    display_name: Option<&str>,
-    description: Option<&str>,
-    system_prompt: Option<&str>,
-    capabilities_count: Option<usize>,
-    initial_files: Option<&[InitialFile]>,
-) -> Result<(), ValidationError> {
-    if let Some(name) = display_name {
-        validate_agent_display_name(name)?;
-    }
-    if let Some(desc) = description
-        && desc.len() > MAX_AGENT_DESCRIPTION_BYTES
-    {
-        tracing::warn!(
-            "Agent description exceeds limit: {} bytes (max: {})",
-            desc.len(),
-            MAX_AGENT_DESCRIPTION_BYTES
-        );
-        return Err(ValidationError);
-    }
-    if let Some(prompt) = system_prompt {
-        validate_agent_system_prompt(prompt)?;
-    }
-    if let Some(count) = capabilities_count {
-        validate_agent_capabilities_count(count)?;
-    }
-    if let Some(initial_files) = initial_files {
-        validate_initial_files(initial_files)?;
-    }
     Ok(())
 }
 

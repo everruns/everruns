@@ -577,10 +577,6 @@ export interface CreatePersonalAccessTokenRequest {
   expires_in_days?: number;
 }
 
-export interface RefreshTokenRequest {
-  refresh_token: string;
-}
-
 export type {
   ConnectionFormField,
   ConnectionFormSchema,
@@ -1392,17 +1388,6 @@ export interface SessionModelChangedData {
   model_name: string;
 }
 
-/** Per-session compaction metrics */
-export interface SessionCompactionMetrics {
-  compaction_count: number;
-  total_messages_saved: number;
-  strategy_counts: Record<string, number>;
-  total_duration_ms: number;
-}
-
-/** Memory tier classification */
-export type MemoryTier = "hot" | "warm" | "cold";
-
 /** Union type for all event data types */
 export type EventData =
   | InputMessageData
@@ -1479,17 +1464,6 @@ export interface EventTypeMap {
 
 export type KnownEventType = keyof EventTypeMap;
 
-/** Type predicate: narrows an Event to one with a known type and correctly-typed data. */
-export function isEventOfType<T extends KnownEventType>(
-  event: Event,
-  type: T,
-): event is Event & {
-  type: T;
-  data: EventTypeMap[T];
-} {
-  return event.type === type;
-}
-
 /** Narrow event data after a switch/if on event.type (returns typed data or null). */
 export function getEventData<T extends KnownEventType>(
   event: Event,
@@ -1506,44 +1480,8 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/**
- * Type guard for ToolCallContent shape (tool-call-card, tool-activity-group).
- * Validates the essential fields at runtime.
- */
-export function isToolCallContent(value: unknown): value is {
-  id: string;
-  name: string;
-  display_name?: string;
-  arguments: Record<string, unknown>;
-} {
-  return (
-    isRecord(value) &&
-    typeof value.id === "string" &&
-    typeof value.name === "string" &&
-    isRecord(value.arguments)
-  );
-}
-
-/**
- * Type guard for ToolResultContent shape.
- */
-export function isToolResultContent(value: unknown): value is {
-  tool_call_id: string;
-  result?: unknown;
-  error?: string;
-} {
-  return isRecord(value) && typeof value.tool_call_id === "string";
-}
-
-export interface CreateEventRequest {
-  event_type: string;
-  data: Record<string, unknown>;
-}
-
 /** Allowed image content types */
 export const ALLOWED_IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"] as const;
-
-export type AllowedImageType = (typeof ALLOWED_IMAGE_TYPES)[number];
 
 /** Maximum image size in bytes (100 MB) */
 export const MAX_IMAGE_SIZE = 100 * 1024 * 1024;
@@ -1560,8 +1498,6 @@ export interface FileInfo {
 
 /** Allowed attachment content types: PDFs, and zips the server unpacks */
 export const ALLOWED_FILE_TYPES = ["application/pdf", "application/zip"] as const;
-
-export type AllowedFileType = (typeof ALLOWED_FILE_TYPES)[number];
 
 /** Allowed model-input file extensions */
 export const ALLOWED_FILE_EXTENSIONS = [".pdf", ".zip"] as const;
@@ -1600,68 +1536,12 @@ export interface KnowledgeIndex {
   deleted_at?: string | null;
 }
 
-export interface KnowledgeIndexDocument {
-  id: string;
-  index_id: string;
-  source_uri: string;
-  title?: string | null;
-  mime_type?: string | null;
-  content_hash?: string | null;
-  size_bytes?: number | null;
-  chunk_count: number;
-  last_seen_at?: string | null;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface CreateKnowledgeIndexRequest {
-  name: string;
-  description?: string;
-  /** Defaults to "github" on the server. */
-  source_type?: KnowledgeIndexSourceType;
-  source_config?: Record<string, unknown>;
-  /** Required. Must resolve to a model whose driver declares Embeddings. */
-  embedding_model_id: string;
-}
-
-export interface UpdateKnowledgeIndexRequest {
-  name?: string;
-  /** Set to null to clear the description. */
-  description?: string | null;
-  source_config?: Record<string, unknown>;
-  /** Required on the server; cannot be cleared. */
-  embedding_model_id?: string;
-}
-
 export interface ListKnowledgeIndexesParams {
   includeArchived?: boolean;
   search?: string;
 }
 
 // From legacy memory-types.ts; retained as UI compatibility over generated OpenAPI schemas.
-// Memory types
-export type MemoryStatus = "active" | "archived" | "deleted";
-
-export type MemorySourceType = "manual" | "github" | "git";
-
-export type MemorySyncStatus = "idle" | "pending" | "syncing" | "synced" | "failed";
-
-export type CreateMemorySource =
-  | {
-      type: "github";
-      repository: string;
-      branch?: string;
-      root_folder?: string;
-      sync_interval_secs?: number;
-    }
-  | {
-      type: "git";
-      url: string;
-      branch?: string;
-      root_folder?: string;
-      sync_interval_secs?: number;
-    };
-
 export interface ListMemoriesParams {
   includeArchived?: boolean;
   search?: string;
@@ -1743,38 +1623,12 @@ export function isToolCallPart(part: ContentPart): part is {
   return part.type === "tool_call";
 }
 
-export function isToolResultPart(part: ContentPart): part is {
-  type: "tool_result";
-  tool_call_id: string;
-  result?: unknown;
-  error?: string;
-} {
-  return part.type === "tool_result";
-}
-
 export function isImageFilePart(part: ContentPart): part is {
   type: "image_file";
   image_id: string;
   filename?: string;
 } {
   return part.type === "image_file";
-}
-
-export function isFilePart(part: ContentPart): part is {
-  type: "file";
-  file_id: string;
-  filename?: string;
-} {
-  return part.type === "file";
-}
-
-export function isResourcePart(part: ContentPart): part is Extract<
-  ContentPart,
-  {
-    type: "resource";
-  }
-> {
-  return part.type === "resource";
 }
 
 // Reasoning configuration for model controls
@@ -1844,17 +1698,6 @@ export interface CreateMessageRequest {
   addressed_participant_id?: string | null;
 }
 
-// Helper function to create a simple text message request
-export function createTextMessageRequest(text: string, controls?: Controls): CreateMessageRequest {
-  return {
-    message: {
-      role: "user",
-      content: [{ type: "text", text }],
-    },
-    controls,
-  };
-}
-
 // Helper function to extract text from content parts
 export function getTextFromContent(content: ContentPart[]): string {
   return content
@@ -1874,109 +1717,6 @@ export function getToolCallsFromContent(content: ContentPart[]): Array<{
     name: part.name,
     arguments: part.arguments,
   }));
-}
-
-// From legacy payment-types.ts; retained as UI compatibility over generated OpenAPI schemas.
-export type PaymentRail = "mpp_tempo" | "x402_base";
-
-export type PaymentOwnerType = "user" | "actor" | "organization";
-
-export type PaymentStatus = "active" | "disabled" | "pending" | "succeeded" | "failed" | "released";
-
-export interface PaymentAccount {
-  id: string;
-  organization_id: string;
-  owner_type: PaymentOwnerType;
-  owner_id: string;
-  rail: PaymentRail;
-  label: string;
-  public_address?: string | null;
-  status: PaymentStatus;
-  metadata: Record<string, unknown>;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface CreatePaymentAccountRequest {
-  owner_type: PaymentOwnerType;
-  owner_id: string;
-  rail: PaymentRail;
-  label: string;
-  public_address?: string | null;
-  private_key?: string;
-  metadata?: Record<string, unknown>;
-}
-
-export interface UpdatePaymentAccountRequest {
-  label?: string;
-  public_address?: string | null;
-  private_key?: string;
-  status?: "active" | "disabled";
-  metadata?: Record<string, unknown>;
-}
-
-export interface PaymentPolicy {
-  id: string;
-  organization_id: string;
-  payment_account_id: string;
-  subject_type: "user" | "actor" | "agent" | "app" | "session" | "org";
-  subject_id: string;
-  allowed_capabilities: string[];
-  allowed_hosts: string[];
-  rail_preference: PaymentRail[];
-  max_amount_usd_per_request?: number | null;
-  max_amount_usd_per_turn?: number | null;
-  max_amount_usd_per_day?: number | null;
-  require_approval_above_usd?: number | null;
-  status: PaymentStatus;
-  metadata: Record<string, unknown>;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface CreatePaymentPolicyRequest {
-  payment_account_id: string;
-  subject_type: PaymentPolicy["subject_type"];
-  subject_id: string;
-  allowed_capabilities: string[];
-  allowed_hosts: string[];
-  rail_preference: PaymentRail[];
-  max_amount_usd_per_request?: number | null;
-  max_amount_usd_per_turn?: number | null;
-  max_amount_usd_per_day?: number | null;
-  require_approval_above_usd?: number | null;
-  metadata?: Record<string, unknown>;
-}
-
-export interface UpdatePaymentPolicyRequest {
-  allowed_capabilities?: string[];
-  allowed_hosts?: string[];
-  rail_preference?: PaymentRail[];
-  max_amount_usd_per_request?: number | null;
-  max_amount_usd_per_turn?: number | null;
-  max_amount_usd_per_day?: number | null;
-  require_approval_above_usd?: number | null;
-  status?: "active" | "disabled";
-  metadata?: Record<string, unknown>;
-}
-
-export interface PaymentAttempt {
-  id: string;
-  organization_id: string;
-  payment_account_id?: string | null;
-  session_id?: string | null;
-  capability: string;
-  operation: string;
-  rail?: PaymentRail | null;
-  amount_usd: number;
-  currency: string;
-  target_url: string;
-  request_hash?: string | null;
-  status: PaymentStatus;
-  error_message?: string | null;
-  receipt: Record<string, unknown>;
-  created_at: string;
-  updated_at: string;
 }
 
 // From legacy plugin-types.ts; retained as UI compatibility over generated OpenAPI schemas.
@@ -2089,15 +1829,6 @@ export interface InstalledPlugin {
 export type * from "./provider-config-types";
 
 export type { Session, SessionStatus } from "./session-types";
-
-/** Session counts grouped by status */
-export interface SessionStats {
-  total: number;
-  active: number;
-  idle: number;
-  started: number;
-  waiting_for_tool_results: number;
-}
 
 export interface CreateSessionRequest {
   /** How the session was started. Clients may declare `chat`, `playground`, or `api`

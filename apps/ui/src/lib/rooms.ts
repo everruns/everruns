@@ -195,11 +195,6 @@ export function roomTotals(events: RoomEvent[], members: RoomMember[]) {
   return { messages, agentMessages, wakes, limited };
 }
 
-/** The handle written in the composer to mention a member. */
-export function mentionText(member: Pick<RoomMember, "handle">): string {
-  return `@${member.handle}`;
-}
-
 /** Handles mentioned in a draft, so the composer can say who will wake. */
 export function mentionedHandles(text: string): string[] {
   return [...text.matchAll(/(^|[^\w@])@([a-z0-9][a-z0-9_.-]*)/gi)].map((match) =>

@@ -83,10 +83,6 @@ export async function createRoom(request: CreateRoomRequest): Promise<Room> {
   return (await api.post<Room>("/v1/platform/rooms", request)).data;
 }
 
-export async function archiveRoom(roomId: string, archived: boolean): Promise<Room> {
-  return (await api.post<Room>(`${base(roomId)}/archive`, { archived })).data;
-}
-
 export async function listRoomMembers(roomId: string, includeLeft = true): Promise<RoomMember[]> {
   const params = new URLSearchParams({ include_left: String(includeLeft) });
   const response = await api.get<RoomMemberListResponse>(`${base(roomId)}/members?${params}`);

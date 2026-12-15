@@ -155,11 +155,6 @@ impl WorkspaceFileService {
         self.memory_mounts.route(session_id, path).await
     }
 
-    /// Drop a workspace's cached memory mounts (session deleted).
-    pub fn evict_memory_mounts(&self, workspace_id: Uuid) {
-        self.memory_mounts.evict(&workspace_id);
-    }
-
     pub fn with_virtual_registry(
         mut self,
         registry: Arc<crate::domains::session_files::virtual_mount_registry::VirtualMountRegistry>,

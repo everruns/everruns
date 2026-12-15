@@ -167,13 +167,6 @@ impl BuiltinAuthBackend {
         }
     }
 
-    /// Invalidate a cached personal access token entry by its hash.
-    pub async fn invalidate_personal_access_token_cache(&self, token_hash: &str) {
-        self.personal_access_token_cache
-            .invalidate(token_hash)
-            .await;
-    }
-
     /// Invalidate all cached personal access token entries (e.g. after user/org updates).
     pub fn invalidate_all_personal_access_token_cache(&self) {
         self.personal_access_token_cache.invalidate_all();

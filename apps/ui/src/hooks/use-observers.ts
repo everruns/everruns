@@ -19,7 +19,6 @@ export const useObservers = observerCrudHooks.useList;
 export const useObserver = observerCrudHooks.useDetail;
 export const useCreateObserver = observerCrudHooks.useCreate;
 export const useDeleteObserver = observerCrudHooks.useDelete;
-export const useDestroyObserver = observerCrudHooks.useDestroy;
 
 export function useUpdateObserver() {
   const mutation = observerCrudHooks.useUpdate();

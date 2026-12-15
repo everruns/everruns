@@ -135,13 +135,6 @@ pub struct ScoreSummaryRow {
     pub sessions: i64,
 }
 
-/// One observer's pass rate over a window, for its alert.
-#[derive(Debug, Clone, FromRow)]
-pub struct ObserverWindowRow {
-    pub scored: i64,
-    pub passed: i64,
-}
-
 /// How `summarize_trace_scores` groups.
 #[derive(Debug, Clone, Copy)]
 pub enum ScoreGroup {

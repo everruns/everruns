@@ -5,7 +5,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   createSession,
-  deleteSession,
   forkSession,
   getSession,
   getSessionResolvedModel,
@@ -13,10 +12,8 @@ import {
   getSessionCost,
   getSessionRun,
   getSessionFacets,
-  getSessionStats,
   listSessions,
   updateSession,
-  sendUserMessage,
   pinSession,
   unpinSession,
   archiveSession,
@@ -30,7 +27,6 @@ import type {
   CreateSessionRequest,
   ForkSessionRequest,
   UpdateSessionRequest,
-  Controls,
   Event,
   PaginationParams,
 } from "@/lib/api/types";
@@ -123,23 +119,6 @@ export function useSessionFacets(filters: SessionFilters, options: { enabled?: b
     queryKey: queryKeys.sessions.facets(org, serialized),
     queryFn: () => getSessionFacets(params),
     enabled: !!org && (options.enabled ?? true),
-  });
-
-  return {
-    ...query,
-    isLoading: orgLoading || query.isLoading,
-  };
-}
-
-/** Fetch session counts grouped by status for the current organization. */
-export function useSessionStats() {
-  const { currentOrg, isLoading: orgLoading } = useOrg();
-  const org = currentOrg?.public_id;
-
-  const query = useQuery({
-    queryKey: queryKeys.sessions.stats(org),
-    queryFn: () => getSessionStats(),
-    enabled: !!org,
   });
 
   return {
@@ -320,17 +299,6 @@ export function useForkSession() {
   });
 }
 
-export function useDeleteSession() {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: ({ sessionId }: { sessionId: string }) => deleteSession(sessionId),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.sessions.all() });
-    },
-  });
-}
-
 export function usePinSession() {
   const queryClient = useQueryClient();
   const { currentOrg } = useOrg();
@@ -390,30 +358,6 @@ export function useUnarchiveSession() {
       queryClient.invalidateQueries({ queryKey: queryKeys.sessions.all() });
       queryClient.invalidateQueries({
         queryKey: queryKeys.sessions.detail(org, sessionId),
-      });
-    },
-  });
-}
-
-export function useSendMessage() {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: ({
-      sessionId,
-      content,
-      controls,
-      addressedParticipantId,
-    }: {
-      sessionId: string;
-      content: string;
-      controls?: Controls;
-      addressedParticipantId?: string | null;
-    }) => sendUserMessage(sessionId, content, controls, addressedParticipantId),
-    onSuccess: (_, { sessionId }) => {
-      // Invalidate events query to refresh the message list
-      queryClient.invalidateQueries({
-        queryKey: queryKeys.events.list(sessionId),
       });
     },
   });

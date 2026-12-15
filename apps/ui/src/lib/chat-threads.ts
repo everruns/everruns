@@ -16,9 +16,6 @@ export const LEGACY_GLOBAL_CHAT_TAG = "global-chat";
 /** Managed Agent used by every platform conversation. */
 export const PLATFORM_CHAT_AGENT_NAME = "platform-chat";
 
-/** Legacy name retained for historical harness references. */
-export const PLATFORM_CHAT_HARNESS_NAME = "platform-chat";
-
 /** Most-recently-active threads shown under the sidebar's Chats entry. The cap
  *  is the point: live threads in the nav means the nav is never the same twice,
  *  so it must be bounded and stable. */

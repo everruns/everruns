@@ -4,8 +4,8 @@
 // API functions for uploading, retrieving, and deleting images.
 // Images can be attached to messages as image_file content parts.
 
-import { api, getApiBaseUrl, throwApiError } from "./client";
-import type { ImageUploadResponse, ImageInfo } from "./types";
+import { getApiBaseUrl, throwApiError } from "./client";
+import type { ImageUploadResponse } from "./types";
 import { ALLOWED_IMAGE_TYPES, MAX_IMAGE_SIZE } from "./types";
 import { withOrgHeader } from "./active-org";
 
@@ -81,23 +81,6 @@ export function getImageUrl(imageId: string): string {
  */
 export function getThumbnailUrl(imageId: string): string {
   return `${getApiBaseUrl()}/v1/platform/images/${imageId}/thumbnail`;
-}
-
-/**
- * Delete an image
- */
-export async function deleteImage(imageId: string): Promise<void> {
-  await api.delete(`/v1/platform/images/${imageId}`);
-}
-
-/**
- * List images
- */
-export async function listImages(limit: number = 50, offset: number = 0): Promise<ImageInfo[]> {
-  const response = await api.get<ImageInfo[]>(
-    `/v1/platform/images?limit=${limit}&offset=${offset}`,
-  );
-  return response.data;
 }
 
 /**

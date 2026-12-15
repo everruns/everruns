@@ -161,12 +161,6 @@ pub fn sanitized_internal_error(
     )
 }
 
-/// Log an external-service error and return a generic 502 tuple `(StatusCode, String)`.
-pub fn sanitized_bad_gateway(context: &str, error: &dyn std::fmt::Display) -> (StatusCode, String) {
-    tracing::error!("{context}: {error}");
-    (StatusCode::BAD_GATEWAY, "Bad gateway".to_string())
-}
-
 fn classify_anyhow_error(error: &anyhow::Error) -> Option<(StatusCode, Json<ErrorResponse>)> {
     let message = error.to_string();
     let lowered = message.to_ascii_lowercase();

@@ -16,7 +16,6 @@ import type {
   WebSearchDefaults,
 } from "@/lib/api/types";
 
-export const WEB_SEARCH_TOOL_NAME = "web_search";
 export const WEB_SEARCH_CAPABILITY_ID = "web_search";
 export const AUTOMATIC_NATIVE = "native";
 export const AUTOMATIC_FREE = "free";

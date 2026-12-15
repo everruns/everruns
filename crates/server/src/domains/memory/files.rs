@@ -9,7 +9,7 @@ use crate::storage::StorageBackend;
 use crate::storage::{
     CreateMemoryFileRow, MemoryFileInfoRow, MemoryFileRow, MemoryRow, UpdateMemoryFile,
 };
-use anyhow::{Result, anyhow};
+use anyhow::Result;
 use everruns_contracts::typed_id::MemoryId;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -447,15 +447,6 @@ fn normalize_path(path: &str) -> Result<String, MemoryFsError> {
         return Ok("/".to_string());
     }
     Ok(trimmed)
-}
-
-impl MemoryFsError {
-    pub fn into_anyhow(self) -> anyhow::Error {
-        match self {
-            MemoryFsError::Other(e) => e,
-            other => anyhow!(other.to_string()),
-        }
-    }
 }
 
 #[cfg(test)]

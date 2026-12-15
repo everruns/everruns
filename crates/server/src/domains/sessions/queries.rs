@@ -67,21 +67,6 @@ pub async fn resolve_session_harness_id(
         ))
 }
 
-pub async fn resolve_named_built_in_harness_id(
-    db: &StorageBackend,
-    org_id: i64,
-    harness_name: &str,
-) -> anyhow::Result<HarnessId> {
-    let harnesses = db.list_harnesses(org_id, Some(harness_name), false).await?;
-    harnesses
-        .into_iter()
-        .find(|h| h.is_built_in && h.name == harness_name)
-        .map(|h| h.id)
-        .context(format!(
-            "Built-in harness '{harness_name}' is not provisioned for org {org_id}"
-        ))
-}
-
 pub async fn get_session(
     ctx: &Ctx,
     session_id: everruns_contracts::typed_id::SessionId,

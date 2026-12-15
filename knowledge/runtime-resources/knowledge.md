@@ -75,7 +75,7 @@ Reviewed against OSS `origin/main` at `310d40221` on 2026-10-19:
 | Existing boundary | Reuse and gap |
 | --- | --- |
 | [Knowledge capabilities](../../crates/capabilities/src/capabilities/knowledge_base.rs) and [index capability](../../crates/capabilities/src/capabilities/knowledge_index.rs) | Separate bindings and search tools; consolidate behind one collection binding and retrieval service. |
-| [Index sync](../../crates/server/src/domains/knowledge_indexes/source_sync/mod.rs) | GitHub checkout, text-extension filtering, fresh document/chunk IDs, re-embedding every run and namespace replacement. Stored hashes do not make this incremental. Markkit is not used. |
+| Legacy index sync (retired & removed) | Previously did GitHub checkout, text-extension filtering, fresh document/chunk IDs, re-embedding every run and namespace replacement. Stored hashes did not make it incremental. Markkit was not used. |
 | [Index repository](../../crates/server/src/storage/repositories/knowledge_indexes/mod.rs) and [retrieval](../../crates/server/src/domains/knowledge_indexes/search/mod.rs) | PostgreSQL stores chunk text and retrieval hydrates it there. Originals and a mountable tree are not the index substrate. |
 | [Filesystem contract](../../crates/contracts/src/runtime/session_files.rs) and [MountFs](../../crates/contracts/src/runtime/mount_fs.rs) | Existing read, list, stat, grep and path authority. Add a knowledge-backed mount, not a parallel path resolver. |
 | [Bashkit adapter](../../crates/integrations/src/bashkit/mod.rs) | Already implements `SearchCapable`/`SearchProvider` for recursive grep. Ranked retrieval needs a separate host-supplied operation. |

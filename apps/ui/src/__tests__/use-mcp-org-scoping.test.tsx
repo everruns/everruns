@@ -31,7 +31,6 @@ jest.mock("@/lib/api/user-connections", () => ({
   getConnectionProviders: jest.fn(),
   getUserConnections: jest.fn(),
   getUserMcpConnections: (...args: unknown[]) => mockGetUserMcpConnections(...args),
-  verifyConnection: jest.fn(),
 }));
 
 function deferred<T>() {

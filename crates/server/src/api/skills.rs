@@ -23,7 +23,7 @@ use everruns_core::{
     validate_skill_md,
 };
 use serde::Deserialize;
-use utoipa::{IntoParams, ToSchema};
+use utoipa::ToSchema;
 
 // ============================================
 // Constants
@@ -49,15 +49,6 @@ pub struct ValidateSkillRequest {
 // ============================================
 // App State
 // ============================================
-
-/// Query parameters for listing skills.
-#[derive(Debug, Clone, Deserialize, IntoParams)]
-pub struct ListSkillsQuery {
-    /// Search by name or description (case-insensitive substring match).
-    pub search: Option<String>,
-    /// Include archived skills. Deleted skills never appear in lists.
-    pub include_archived: Option<bool>,
-}
 
 // ============================================
 // Helpers

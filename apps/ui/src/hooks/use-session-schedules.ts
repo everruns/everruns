@@ -2,12 +2,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  listSessionSchedules,
-  updateSessionSchedule,
-  deleteSessionSchedule,
-  triggerSessionSchedule,
-} from "@/lib/api/session-schedules";
+import { listSessionSchedules, updateSessionSchedule } from "@/lib/api/session-schedules";
 import type { UpdateSessionScheduleRequest } from "@/lib/api/types";
 import { queryKeys } from "@/lib/query-keys";
 import { useOrg } from "@/providers/org-provider";
@@ -43,36 +38,6 @@ export function useUpdateSessionSchedule() {
       scheduleId: string;
       request: UpdateSessionScheduleRequest;
     }) => updateSessionSchedule(sessionId, scheduleId, request),
-    onSuccess: (_, { sessionId }) => {
-      queryClient.invalidateQueries({
-        queryKey: queryKeys.sessionSchedules.list(sessionId),
-      });
-    },
-  });
-}
-
-/** Delete a schedule */
-export function useDeleteSessionSchedule() {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: ({ sessionId, scheduleId }: { sessionId: string; scheduleId: string }) =>
-      deleteSessionSchedule(sessionId, scheduleId),
-    onSuccess: (_, { sessionId }) => {
-      queryClient.invalidateQueries({
-        queryKey: queryKeys.sessionSchedules.list(sessionId),
-      });
-    },
-  });
-}
-
-/** Manually trigger a schedule */
-export function useTriggerSessionSchedule() {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: ({ sessionId, scheduleId }: { sessionId: string; scheduleId: string }) =>
-      triggerSessionSchedule(sessionId, scheduleId),
     onSuccess: (_, { sessionId }) => {
       queryClient.invalidateQueries({
         queryKey: queryKeys.sessionSchedules.list(sessionId),

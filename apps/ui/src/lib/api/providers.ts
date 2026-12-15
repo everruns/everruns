@@ -53,10 +53,6 @@ export async function updateProvider(
   return response.data;
 }
 
-export async function deleteProvider(providerId: string): Promise<void> {
-  await api.delete(`/v1/platform/providers/${providerId}`);
-}
-
 export async function syncProviderModels(providerId: string): Promise<SyncModelsResponse> {
   const response = await api.post<SyncModelsResponse>(
     `/v1/platform/providers/${providerId}/sync-models`,
@@ -120,13 +116,6 @@ export async function startProviderOAuth(
 // Model CRUD
 export async function getModels(): Promise<ModelWithProvider[]> {
   const response = await api.get<ListResponse<ModelWithProvider>>("/v1/platform/models");
-  return response.data.data;
-}
-
-export async function getProviderModels(providerId: string): Promise<Model[]> {
-  const response = await api.get<ListResponse<Model>>(
-    `/v1/platform/providers/${providerId}/models`,
-  );
   return response.data.data;
 }
 

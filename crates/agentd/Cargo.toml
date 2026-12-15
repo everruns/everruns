@@ -55,7 +55,6 @@ clap.workspace = true
 # `agentd k8s up` also uses dialoguer directly for questions.
 dialoguer.workspace = true
 console.workspace = true
-indicatif.workspace = true
 rand.workspace = true
 object_store.workspace = true
 url.workspace = true

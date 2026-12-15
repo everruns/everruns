@@ -7,7 +7,6 @@ import { api, throwApiError } from "./client";
 import { withOrgHeader } from "./active-org";
 import type {
   Session,
-  SessionStats,
   CreateSessionRequest,
   ForkSessionRequest,
   UpdateSessionRequest,
@@ -122,12 +121,6 @@ export async function getSessionFacets(
   return response.data;
 }
 
-/** Get session counts grouped by status */
-export async function getSessionStats(): Promise<SessionStats> {
-  const response = await api.get<SessionStats>("/v1/platform/sessions/stats");
-  return response.data;
-}
-
 export async function getSession(sessionId: string): Promise<Session> {
   const response = await api.get<Session>(`/v1/platform/sessions/${sessionId}`);
   return response.data;
@@ -179,10 +172,6 @@ export async function updateSession(
 ): Promise<Session> {
   const response = await api.patch<Session>(`/v1/platform/sessions/${sessionId}`, request);
   return response.data;
-}
-
-export async function deleteSession(sessionId: string): Promise<void> {
-  await api.delete(`/v1/platform/sessions/${sessionId}`);
 }
 
 /**

@@ -11,13 +11,8 @@ import { api, getApiBaseUrl } from "./client";
 import type {
   FileInfo,
   SessionFile,
-  FileStat,
-  GrepResult,
   CreateFileRequest,
   UpdateFileRequest,
-  MoveFileRequest,
-  CopyFileRequest,
-  GrepRequest,
   DeleteFileResponse,
   ListResponse,
 } from "./types";
@@ -33,10 +28,6 @@ function fsPath(workspaceId: string, path?: string): string {
   const normalizedPath = path.startsWith("/") ? path.slice(1) : path;
   const encodedPath = normalizedPath.split("/").map(encodeURIComponent).join("/");
   return `${base}/${encodedPath}`;
-}
-
-function actionPath(workspaceId: string, action: string): string {
-  return `/v1/platform/workspaces/${workspaceId}/fs/_/${action}`;
 }
 
 /**
@@ -103,12 +94,6 @@ export async function updateFile(
   return response.data;
 }
 
-/** Get file stat (metadata) */
-export async function statFile(workspaceId: string, path: string): Promise<FileStat> {
-  const response = await api.post<FileStat>(actionPath(workspaceId, "stat"), { path });
-  return response.data;
-}
-
 /** Delete a file or directory */
 export async function deleteFile(
   workspaceId: string,
@@ -132,41 +117,6 @@ export async function mkdir(workspaceId: string, path: string): Promise<SessionF
 }
 
 // ============================================
-// File Management Operations
-// ============================================
-
-/** Move/rename a file or directory */
-export async function moveFile(
-  workspaceId: string,
-  request: MoveFileRequest,
-): Promise<SessionFile> {
-  const response = await api.post<SessionFile>(actionPath(workspaceId, "move"), request);
-  return response.data;
-}
-
-/** Copy a file */
-export async function copyFile(
-  workspaceId: string,
-  request: CopyFileRequest,
-): Promise<SessionFile> {
-  const response = await api.post<SessionFile>(actionPath(workspaceId, "copy"), request);
-  return response.data;
-}
-
-// ============================================
-// Search Operations
-// ============================================
-
-/** Search files using grep-like pattern matching */
-export async function grepFiles(workspaceId: string, request: GrepRequest): Promise<GrepResult[]> {
-  const response = await api.post<ListResponse<GrepResult>>(
-    actionPath(workspaceId, "grep"),
-    request,
-  );
-  return response.data.data;
-}
-
-// ============================================
 // Utility Functions
 // ============================================
 
@@ -184,14 +134,6 @@ export function getFileExtension(path: string): string {
   const name = path.split("/").pop() ?? "";
   const ext = name.split(".").pop();
   return ext && ext !== name ? ext : "";
-}
-
-/** Get parent directory path */
-export function getParentPath(path: string): string | null {
-  if (path === "/") return null;
-  const parts = path.split("/").filter(Boolean);
-  parts.pop();
-  return parts.length === 0 ? "/" : `/${parts.join("/")}`;
 }
 
 /** Join path segments */

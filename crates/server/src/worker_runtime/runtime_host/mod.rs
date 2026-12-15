@@ -374,13 +374,6 @@ impl<A: WorkerAdapters> WorkerRuntimeHost<A> {
         self.write_behind.stored().await
     }
 
-    /// Share the phase's setup reads with the turn's other phases on this
-    /// worker (see `turn_reads`). Call before `prefetching`.
-    pub fn with_turn_reads(mut self, turn: crate::worker_runtime::turn_reads::TurnSlot) -> Self {
-        self.reads = self.reads.with_turn(turn);
-        self
-    }
-
     /// A new phase of the turn this host runs begins: memoize its setup
     /// afresh and start its reads (a worker running a whole turn on a session
     /// lease keeps one host for the turn; see `actor_runtime`).

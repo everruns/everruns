@@ -7,7 +7,6 @@ import {
   createApiKeyConnection,
   deleteUserConnection,
   getUserMcpConnections,
-  verifyConnection,
 } from "@/lib/api/user-connections";
 import { queryKeys } from "@/lib/query-keys";
 import { useOrg } from "@/providers/org-provider";
@@ -68,12 +67,6 @@ export function useCreateApiKeyConnection() {
         queryKey: queryKeys.userConnections.all,
       });
     },
-  });
-}
-
-export function useVerifyConnection() {
-  return useMutation({
-    mutationFn: (provider: string) => verifyConnection(provider),
   });
 }
 

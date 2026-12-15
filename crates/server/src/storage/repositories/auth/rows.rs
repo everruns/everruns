@@ -1,18 +1,8 @@
-// Auth session, personal access token, refresh token, CLI auth and MCP OAuth 2.1 rows.
+// Personal access token, refresh token, CLI auth and MCP OAuth 2.1 rows.
 
 use chrono::{DateTime, Utc};
 use sqlx::FromRow;
 use uuid::Uuid;
-
-/// Auth session row (legacy, kept for backwards compatibility)
-#[derive(Debug, Clone, FromRow)]
-pub struct AuthSessionRow {
-    pub id: Uuid,
-    pub user_id: Uuid,
-    pub token: String,
-    pub expires_at: DateTime<Utc>,
-    pub created_at: DateTime<Utc>,
-}
 
 /// Personal access token row from database
 #[derive(Debug, Clone, FromRow, everruns_server_macros::Columns)]
@@ -45,14 +35,6 @@ pub struct BoundRefreshTokenRow {
     pub user_id: Uuid,
     pub dbsc_alg: String,
     pub dbsc_public_jwk: serde_json::Value,
-}
-
-/// Input for creating an auth session (legacy)
-#[derive(Debug, Clone)]
-pub struct CreateAuthSessionRow {
-    pub user_id: Uuid,
-    pub token: String,
-    pub expires_at: DateTime<Utc>,
 }
 
 /// Input for creating a personal access token

@@ -529,11 +529,6 @@ pub async fn reconcile_built_in_harnesses_with_definitions(
     Ok(total)
 }
 
-/// Ensure org settings point at built-in default/base harnesses without overriding user changes.
-pub async fn sync_org_harness_settings(db: &StorageBackend, org_id: i64) -> Result<()> {
-    sync_org_harness_settings_with_definitions(db, org_id, &default_harness_definitions()).await
-}
-
 /// Ensure org settings point at platform-provided default/base harnesses without overriding user changes.
 pub async fn sync_org_harness_settings_with_definitions(
     db: &StorageBackend,
