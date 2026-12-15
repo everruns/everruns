@@ -223,6 +223,32 @@ pub trait ChannelStore: Send + Sync {
     }
 }
 
+/// Record an input the platform delivered: where its answer goes (so the
+/// agent's posts find it without searching the session's history,
+/// 2026-12-15) and, when it has one, its platform key. Failures only log:
+/// the input is already admitted.
+pub(crate) async fn record_inbound(
+    store: &dyn ChannelStore,
+    channel: &str,
+    message: &LinkedMessage,
+    message_key: Option<String>,
+    target: &DeliveryTarget,
+) {
+    let session_id = &message.session_id;
+    let key = message_key.as_deref();
+    if let Err(error) = store
+        .record_input_target(channel, message, key, target)
+        .await
+    {
+        tracing::warn!(%session_id, %error, "channel: could not record an input's reply target");
+    }
+    if let Some(key) = key
+        && let Err(error) = store.link_message(channel, key, message).await
+    {
+        tracing::warn!(%session_id, %error, "channel: could not link an inbound message");
+    }
+}
+
 /// A stored message, as a platform message key links to it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct LinkedMessage {

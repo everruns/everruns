@@ -1082,21 +1082,8 @@ impl ChannelHost {
                 session_id: session_id.clone(),
                 message_id: input_message_id.clone(),
             };
-            // Recorded at ingress so the agent's posts find where to answer
-            // without searching the session's history (2026-12-15).
-            if let Err(error) = self
-                .inner
-                .store
-                .record_input_target(name, &linked, message_key.as_deref(), &reply_to)
-                .await
-            {
-                warn!(%session_id, %error, "channel: could not record an input's reply target");
-            }
-            if let Some(key) = message_key
-                && let Err(error) = self.inner.store.link_message(name, &key, &linked).await
-            {
-                warn!(%session_id, %error, "channel: could not link an inbound message");
-            }
+            let store = self.inner.store.as_ref();
+            super::store::record_inbound(store, name, &linked, message_key, &reply_to).await;
         }
         let mut response = ChannelResponse::accepted(&session_id);
         response.body["created"] = json!(created);
