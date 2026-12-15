@@ -2,6 +2,8 @@
 
 ## 2026-12-15
 
+- [Managed workload identity](execution/injected-capabilities.md#workload-identity-for-remote-mcp) adds self-service organization keys, approval management, rotation and activity history.
+
 - [Injected capabilities](execution/injected-capabilities.md) serve approved remote MCP tools under the agent service identity.
 
 - [Runtime MCP](integrations/runtime-mcp.md) adds opt-in outbound workload

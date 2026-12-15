@@ -1,8 +1,11 @@
-//! Operator-approved MCP workloads. Only the control plane sees the signing
+//! Administrator-approved MCP workloads. Only the control plane sees the signing
 //! key, assertion and access token. Agents get prefixed tools via the existing
 //! placement-verified injected capability channel.
+mod admin;
+mod managed;
 use super::InjectedCapabilities;
 use crate::storage::StorageBackend;
+pub(crate) use admin::routes;
 use anyhow::{Result, anyhow, ensure};
 use async_trait::async_trait;
 use axum::{Json, extract::Path, http::StatusCode};
@@ -22,6 +25,7 @@ use everruns_core::mcp::{
 use everruns_core::organization::org_internal_id_from_public;
 use everruns_core::tool_context::ToolContext;
 use everruns_core::tools::Tool;
+use managed::{Event, Managed};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
@@ -45,12 +49,15 @@ struct IssuerConfig {
     bindings: PathBuf,
 }
 
-struct Tenant {
-    issuer: Arc<WorkloadIssuer>,
-    bindings: PathBuf,
+pub(super) enum Tenant {
+    Managed(Managed),
+    File {
+        issuer: Arc<WorkloadIssuer>,
+        bindings: PathBuf,
+    },
 }
 
-#[derive(Clone, Deserialize, PartialEq)]
+#[derive(Clone, serde::Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 struct Rule {
     agent: AgentId,
@@ -66,11 +73,44 @@ struct Rule {
     tools: BTreeSet<String>,
 }
 
-type Registry = HashMap<OrgId, Arc<Tenant>>;
+#[derive(Clone, Default)]
+pub(super) struct Registry {
+    files: HashMap<OrgId, Arc<Tenant>>,
+    platform: Option<Platform>,
+}
+
+#[derive(Clone)]
+struct Platform {
+    base: String,
+    pool: sqlx::PgPool,
+    encryption: Arc<crate::storage::EncryptionService>,
+}
+
+impl Registry {
+    // Resolution is side-effect free. Only an explicit admin request may
+    // provision the first key, even when the platform serves every org.
+    fn resolve(&self, org: OrgId) -> Option<Arc<Tenant>> {
+        let Some(platform) = &self.platform else {
+            return self.files.get(&org).cloned();
+        };
+        let internal = org_internal_id_from_public(org);
+        if internal <= 0
+            || org.to_string() != everruns_core::organization::org_public_id_from_internal(internal)
+        {
+            return None;
+        }
+        Some(Arc::new(Tenant::Managed(Managed {
+            org: internal,
+            issuer: format!("{}/workload-issuers/{org}", platform.base),
+            pool: platform.pool.clone(),
+            encryption: platform.encryption.clone(),
+        })))
+    }
+}
 
 async fn load(path: PathBuf) -> Result<Registry> {
     let configs: Vec<IssuerConfig> = serde_json::from_slice(&tokio::fs::read(path).await?)?;
-    let mut registry = Registry::new();
+    let mut registry = Registry::default();
     let mut issuers = BTreeSet::new();
     let mut keys = BTreeSet::new();
     for config in configs {
@@ -92,12 +132,15 @@ async fn load(path: PathBuf) -> Result<Registry> {
             keys.insert((jwk["x"].to_string(), jwk["y"].to_string())),
             "shared workload key"
         );
-        let tenant = Tenant {
+        let tenant = Tenant::File {
             issuer: Arc::new(issuer),
             bindings: config.bindings,
         };
         ensure!(
-            registry.insert(config.org, Arc::new(tenant)).is_none(),
+            registry
+                .files
+                .insert(config.org, Arc::new(tenant))
+                .is_none(),
             "duplicate organization"
         );
     }
@@ -108,11 +151,37 @@ pub(crate) async fn register(
     state: InjectedCapabilities,
     db: Arc<StorageBackend>,
     egress: Arc<dyn EgressService>,
+    encryption: Option<Arc<crate::storage::EncryptionService>>,
 ) -> InjectedCapabilities {
-    let Some(path) = std::env::var_os(CONFIG) else {
-        return state;
-    };
-    let Ok(registry) = load(path.into()).await else {
+    let registry = match std::env::var_os(CONFIG) {
+        Some(path) => load(path.into()).await,
+        None => Ok(Registry::default()),
+    }
+    .and_then(|mut registry| {
+        if let Some(base) = std::env::var_os("EVERRUNS_WORKLOAD_PUBLIC_BASE") {
+            let base = base
+                .into_string()
+                .map_err(|_| anyhow!("invalid workload base"))?;
+            let encryption = encryption.ok_or_else(|| anyhow!("missing encryption service"))?;
+            let url = url::Url::parse(&base)?;
+            ensure!(
+                base.starts_with("https://")
+                    && url.has_host()
+                    && !base.contains(['@', '?', '#', ' ', '\\'])
+                    && url.as_str().trim_end_matches('/') == base.trim_end_matches('/'),
+                "invalid public base"
+            );
+            // Separate modes avoid an operator-supplied issuer aliasing a managed tenant.
+            ensure!(registry.files.is_empty(), "mixed workload modes");
+            registry.platform = Some(Platform {
+                base: base.trim_end_matches('/').into(),
+                pool: db.pool().clone(),
+                encryption,
+            });
+        }
+        Ok(registry)
+    });
+    let Ok(registry) = registry else {
         tracing::error!("workload identity disabled: invalid issuer configuration");
         return state;
     };
@@ -125,13 +194,10 @@ fn install(
     egress: Arc<dyn EgressService>,
     registry: Registry,
 ) -> InjectedCapabilities {
-    if registry.is_empty() {
+    if registry.files.is_empty() && registry.platform.is_none() {
         return state;
     }
-    state.workload_keys = registry
-        .iter()
-        .map(|(org, tenant)| (*org, json!({"keys":[tenant.issuer.public_jwk()]})))
-        .collect();
+    state.workloads = registry.clone();
     let definition = InjectedCapabilityDefinition {
         capability: DeclarativeCapabilityDefinition {
             name: NAME.into(),
@@ -159,12 +225,18 @@ pub(super) async fn jwks(
     Path(org): Path<String>,
 ) -> Result<Json<Value>, StatusCode> {
     let org: OrgId = org.parse().map_err(|_| StatusCode::NOT_FOUND)?;
-    state
-        .workload_keys
-        .get(&org)
-        .cloned()
-        .map(Json)
-        .ok_or(StatusCode::NOT_FOUND)
+    let keys = match state.workloads.resolve(org).as_deref() {
+        Some(Tenant::File { issuer, .. }) => vec![json!(issuer.public_jwk())],
+        Some(Tenant::Managed(m)) => m
+            .keys()
+            .await
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?,
+        None => return Err(StatusCode::NOT_FOUND),
+    };
+    if keys.is_empty() {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    Ok(Json(json!({"keys":keys})))
 }
 
 struct Service {
@@ -210,16 +282,27 @@ impl Context {
         let Some(agent) = self.db.get_agent(org, agent_id).await? else {
             return Ok(None);
         };
-        let rules: Vec<Rule> =
-            serde_json::from_slice(&tokio::fs::read(&self.tenant.bindings).await?)
-                .map_err(|_| anyhow!("invalid workload policy"))?;
-        let mut matches = rules
-            .into_iter()
-            .filter(|r| r.agent.to_string() == agent.public_id);
-        let Some(rule) = matches.next() else {
-            return Ok(None);
+        let rule = match self.tenant.as_ref() {
+            Tenant::File { bindings, .. } => {
+                let rules: Vec<Rule> = serde_json::from_slice(&tokio::fs::read(bindings).await?)
+                    .map_err(|_| anyhow!("invalid workload policy"))?;
+                let mut matches = rules
+                    .into_iter()
+                    .filter(|r| r.agent.to_string() == agent.public_id);
+                let Some(rule) = matches.next() else {
+                    return Ok(None);
+                };
+                ensure!(matches.next().is_none(), "ambiguous workload binding");
+                rule
+            }
+            Tenant::Managed(m) => {
+                let Some(rule) = m.approved(&agent.public_id).await? else {
+                    return Ok(None);
+                };
+                ensure!(rule.agent.to_string() == agent.public_id, "invalid policy");
+                rule
+            }
         };
-        ensure!(matches.next().is_none(), "ambiguous workload binding");
         if rule.revision != revision
             || rule.tools.is_empty()
             || rule.source != row.source
@@ -260,8 +343,53 @@ struct Policy {
     rule: Rule,
 }
 
+impl Rule {
+    fn binding(&self, issuer: Arc<WorkloadIssuer>) -> WorkloadBinding {
+        WorkloadBinding {
+            issuer,
+            subject: self.actor.to_string(),
+            scopes: self.scopes.clone(),
+            resource: self.resource.clone(),
+            authorization_server: self.authorization_server.clone(),
+            token_endpoint: self.token_endpoint.clone(),
+            target_account: self.target_account.clone(),
+        }
+    }
+}
+
+impl Context {
+    async fn record(&self, event: &str, rule: Option<&Rule>, tool: Option<&str>) -> Result<()> {
+        if let Tenant::Managed(m) = self.tenant.as_ref() {
+            let mut conn = m.pool.acquire().await?;
+            m.log(
+                &mut conn,
+                event,
+                Event {
+                    agent: rule.map(|r| r.agent.to_string()),
+                    revision: rule.map(|r| r.revision),
+                    session: Some(self.session.uuid()),
+                    tool,
+                    ..Default::default()
+                },
+            )
+            .await?;
+        }
+        Ok(())
+    }
+}
+
 #[async_trait]
 impl WorkloadPolicy for Policy {
+    async fn grant_signed(&self) -> Result<()> {
+        // Discovery may have taken long enough for an administrator to revoke access.
+        ensure!(
+            self.context.approved().await?.as_ref() == Some(&self.rule),
+            "workload authorization changed"
+        );
+        self.context
+            .record("grant_signed", Some(&self.rule), None)
+            .await
+    }
     async fn authorize(&self, session: Uuid, name: &str) -> Result<Arc<WorkloadBinding>> {
         let ctx = &self.context;
         let rule = &self.rule;
@@ -271,15 +399,11 @@ impl WorkloadPolicy for Policy {
                 && ctx.approved().await?.as_ref() == Some(rule),
             "workload authorization changed"
         );
-        Ok(Arc::new(WorkloadBinding {
-            issuer: ctx.tenant.issuer.clone(),
-            subject: rule.actor.to_string(),
-            scopes: rule.scopes.clone(),
-            resource: rule.resource.clone(),
-            authorization_server: rule.authorization_server.clone(),
-            token_endpoint: rule.token_endpoint.clone(),
-            target_account: rule.target_account.clone(),
-        }))
+        let issuer = match ctx.tenant.as_ref() {
+            Tenant::File { issuer, .. } => issuer.clone(),
+            Tenant::Managed(m) => m.signer(None).await?,
+        };
+        Ok(Arc::new(rule.binding(issuer)))
     }
 }
 
@@ -300,17 +424,23 @@ impl InjectedCapabilityService for Service {
         else {
             return Ok(vec![]);
         };
-        let Some(tenant) = self.registry.get(&org) else {
+        let Some(tenant) = self.registry.resolve(org) else {
             return Ok(vec![]);
         };
+        if let Tenant::Managed(m) = tenant.as_ref()
+            && !m.provisioned().await?
+        {
+            return Ok(vec![]);
+        }
         let id = SessionId::from_uuid(session.session_id);
         let context = Context {
             org,
             session: id,
-            tenant: tenant.clone(),
+            tenant,
             db: self.db.clone(),
         };
         let Some(rule) = context.approved().await? else {
+            context.record("denied", None, None).await?;
             return Ok(vec![]);
         };
         let scope = EgressScope {
@@ -325,6 +455,18 @@ impl InjectedCapabilityService for Service {
         let connection = WorkloadAuthProvider::connection(NAME, &policy.rule.resource);
         let specs = client.discover(&connection).await;
         tracing::info!(%org,session=%id,agent=%policy.rule.agent,actor=%policy.rule.actor,revision=policy.rule.revision,success=specs.is_ok(),"workload MCP discovery");
+        policy
+            .context
+            .record(
+                if specs.is_ok() {
+                    "discovered"
+                } else {
+                    "discovery_failed"
+                },
+                Some(&policy.rule),
+                None,
+            )
+            .await?;
         let specs = specs.map_err(|_| anyhow!("workload discovery unavailable"))?;
         Ok(specs
             .into_iter()
@@ -366,6 +508,21 @@ impl Tool for RemoteTool {
             .await;
         let ctx = &self.policy.context;
         tracing::info!(org=%ctx.org,session=%ctx.session,agent=%self.policy.rule.agent,actor=%self.policy.rule.actor,revision=self.policy.rule.revision,tool=self.name(),success=result.as_ref().is_ok_and(|r|!r.is_error),"workload MCP call");
+        if ctx
+            .record(
+                if result.as_ref().is_ok_and(|r| !r.is_error) {
+                    "called"
+                } else {
+                    "call_failed"
+                },
+                Some(&self.policy.rule),
+                Some(self.name()),
+            )
+            .await
+            .is_err()
+        {
+            tracing::warn!("workload call audit failed");
+        }
         match result {
             Ok(reply) if !reply.is_error => {
                 ToolExecutionResult::success(map_tool_call_result(&reply).0)
