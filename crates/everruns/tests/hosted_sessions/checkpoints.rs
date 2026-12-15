@@ -430,6 +430,14 @@ async fn caller_command_ids_replay_restore_and_redo_after_reopen() {
             .await
             .unwrap();
         assert!(redone.changed);
+        let lower_replay = engine
+            .select_history_branch(id, redo_id, restored.revision, "main", None)
+            .await
+            .unwrap();
+        assert_eq!(
+            lower_replay.revision, redone.revision,
+            "redo passes the caller id unchanged to the lower receipt"
+        );
         assert_eq!(
             checkpoints
                 .redo_with_command("main", redo_id)
