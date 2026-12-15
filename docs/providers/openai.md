@@ -85,11 +85,17 @@ Models are discovered when the provider is created and on each sync. OpenAI's
 `/models` listing carries only identifiers, so capability and cost metadata come
 from Everruns' built-in model profiles, matched by model id.
 
+### GPT-6.3 Astra
+
+OpenAI's [automatic research pick](/providers/#organization-research-model)
+is `gpt-6.3-astra` on the Responses API. Choose Standard or Fast speed and a
+reasoning level from `low`, `medium`, `high`, `xhigh`, or `max`. Astra 6.3
+doesn't support Ultrafast or Flex.
+
 ### GPT-6.2 Astra and Sol
 
-Use `gpt-6.2-sol` for the current balanced model or `gpt-6.2-astra` for the
-flagship. Explicit previous model IDs remain available; the budget default is
-still `gpt-6-luna`.
+Use `gpt-6.2-sol` for the balanced model or select `gpt-6.2-astra` to keep
+using the previous flagship. The budget default remains `gpt-6-luna`.
 
 Both GPT-6.2 models require the **Responses API for function tools**. Reasoning
 levels are `low`, `medium` (the default), `high`, `xhigh`, and `max`; `none` and

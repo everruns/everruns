@@ -165,7 +165,7 @@ describe("auth proxy", () => {
   it("protects the main application routes", () => {
     expect(config.matcher).toEqual([
       "/",
-      "/virtual-users/:path*",
+      "/identities/:path*",
       "/agents/:path*",
       "/capabilities/:path*",
       "/chat/:path*",

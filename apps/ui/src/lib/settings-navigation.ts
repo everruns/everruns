@@ -139,7 +139,7 @@ export const settingsNavigationSections: NavigationSection[] = [
       {
         name: "Profile",
         href: "/settings/user-profile",
-        keywords: ["locale", "timezone", "language", "virtual user", "name"],
+        keywords: ["locale", "timezone", "language", "actor", "name"],
         icon: VirtualUserIcon,
         description: "Your name, locale, and timezone in this organization",
       },

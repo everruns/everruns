@@ -53,20 +53,31 @@ pub mod allowances;
 pub mod attachments;
 pub mod calls;
 pub mod catalog;
+pub mod credentials;
 pub mod default_plane;
+pub mod dreaming;
 pub mod event_tap;
 pub mod feed;
+pub(crate) mod feed_custody;
+pub mod feed_health;
+mod feed_page;
+pub mod feed_worker;
 pub mod mcp;
 pub mod memory;
 pub mod moves;
+pub mod mutable_recovery;
 pub mod org_settings;
 pub mod outbox;
 pub mod providers;
+pub mod retire_v1;
+mod runtime_refresh;
 pub mod sandboxes;
+pub mod schedules;
 pub mod session_plane;
 pub mod session_records;
 pub mod sessions;
 pub mod spend_holds;
+pub(crate) mod storage_batches;
 pub mod subagents;
 pub mod task_webhooks;
 pub mod tokens;
@@ -219,6 +230,10 @@ pub struct NewSession<'a> {
 /// ([`NoDataPlane`]) takes every call and does nothing.
 #[async_trait::async_trait]
 pub trait DataPlane: Send + Sync {
+    async fn supports_injected_runtime(&self) -> anyhow::Result<bool> {
+        Ok(false)
+    }
+
     /// Which data plane, if any.
     fn id(&self) -> Option<&str>;
     /// `PUT /dp/v1/orgs/{org}/config/{epoch}/{version}`.
@@ -254,6 +269,24 @@ pub trait DataPlane: Send + Sync {
         command: &'static SessionCommand,
         body: &Value,
     ) -> anyhow::Result<Value>;
+    /// Import bounded sets; older peers retain their single-operation path.
+    async fn session_storage_batch(
+        &self,
+        org: &str,
+        session: everruns_contracts::typed_id::SessionId,
+        operations: &[Value],
+    ) -> anyhow::Result<()> {
+        for op in operations {
+            self.session_command(
+                org,
+                session,
+                &everruns_contracts::session_commands::STORAGE,
+                op,
+            )
+            .await?;
+        }
+        Ok(())
+    }
     /// `GET /dp/v1/orgs/{org}/sessions/{id}/{read}?{query}`: a declared
     /// session read of one of the org's sessions (`trace`, `events`, ...;
     /// step 11.6).
@@ -264,6 +297,27 @@ pub trait DataPlane: Send + Sync {
         read: &'static SessionCommand,
         query: &str,
     ) -> anyhow::Result<Value>;
+    /// Private feed pointer reads survive public session tombstones. Older
+    /// peers keep their existing live-session read; capability discovery must
+    /// not treat authentication/transport errors as an old-peer fallback.
+    async fn feed_events(
+        &self,
+        org: &str,
+        session: everruns_contracts::typed_id::SessionId,
+        query: &str,
+    ) -> anyhow::Result<Value> {
+        anyhow::ensure!(
+            !feed_custody::is_reference_query(query),
+            "this data plane cannot read immutable event custody"
+        );
+        self.session_read(
+            org,
+            session,
+            &everruns_contracts::session_commands::EVENTS,
+            query,
+        )
+        .await
+    }
     /// `GET /dp/v1/orgs/{org}/sessions/{id}/sse`: the session's committed
     /// events after `after_sequence`, then live, as event envelopes. The
     /// stream ends when the data plane cycles the connection; the caller
@@ -305,6 +359,26 @@ fn session_body(session: &NewSession<'_>) -> anyhow::Result<Value> {
         body["owner"] = serde_json::json!(owner);
     }
     Ok(body)
+}
+
+/// Bound retained successful link bodies before JSON parsing. Excess work
+/// fails the durable attempt; it never consumes or discards the inbox record.
+async fn bounded_link_json(mut response: reqwest::Response, max: usize) -> anyhow::Result<Value> {
+    if let Some(length) = response.content_length() {
+        anyhow::ensure!(
+            length <= max as u64,
+            "data plane response exceeds its byte limit"
+        );
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await? {
+        anyhow::ensure!(
+            chunk.len() <= max.saturating_sub(bytes.len()),
+            "data plane response exceeds its byte limit"
+        );
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(serde_json::from_slice(&bytes)?)
 }
 
 /// v1: the org runs on the platform's own workers.
@@ -373,6 +447,7 @@ pub struct HttpDataPlane {
     pub row: DataPlaneRow,
     token: Option<String>,
     http: reqwest::Client,
+    runtime_protocol_floor: i16,
 }
 
 impl HttpDataPlane {
@@ -381,6 +456,7 @@ impl HttpDataPlane {
             row,
             token: link.token.clone(),
             http,
+            runtime_protocol_floor: 0,
         }
     }
 
@@ -395,26 +471,42 @@ impl HttpDataPlane {
         }
     }
 
+    async fn capabilities(&self) -> anyhow::Result<dp::LinkCapabilities> {
+        let url = format!("{}{}/capabilities", self.row.url, dp::PREFIX);
+        let response = self.request(reqwest::Method::GET, url).send().await?;
+        Ok(
+            if matches!(
+                response.status(),
+                reqwest::StatusCode::NOT_FOUND | reqwest::StatusCode::METHOD_NOT_ALLOWED
+            ) {
+                // The previous release has no discovery endpoint. It still
+                // speaks baseline /dp/v1; do not send new source kinds to it.
+                dp::LinkCapabilities::default()
+            } else {
+                serde_json::from_value(
+                    bounded_link_json(response.error_for_status()?, 64 << 10).await?,
+                )?
+            },
+        )
+    }
+
     async fn require_features(
         &self,
         required: &std::collections::BTreeSet<&str>,
     ) -> anyhow::Result<()> {
-        if required.is_empty() {
+        let established_runtime = |feature: &str| {
+            feature == dp::INJECTED_RUNTIME_SERVICES && self.runtime_protocol_floor >= 5
+        };
+        if required.iter().all(|feature| established_runtime(feature)) {
             return Ok(());
         }
-        let url = format!("{}{}/capabilities", self.row.url, dp::PREFIX);
-        let response = self.request(reqwest::Method::GET, url).send().await?;
-        let capabilities: dp::LinkCapabilities = if matches!(
-            response.status(),
-            reqwest::StatusCode::NOT_FOUND | reqwest::StatusCode::METHOD_NOT_ALLOWED
-        ) {
-            // The previous release has no discovery endpoint. It still
-            // speaks baseline /dp/v1; do not send new source kinds to it.
-            dp::LinkCapabilities::default()
-        } else {
-            response.error_for_status()?.json().await?
-        };
+        let capabilities = self.capabilities().await?;
         for feature in required {
+            // This is a stored-config decode floor, not permission to publish
+            // new runtime definitions without fresh supporting capacity.
+            if established_runtime(feature) {
+                continue;
+            }
             anyhow::ensure!(
                 capabilities.supports(feature),
                 "data plane {} does not support {feature}; roll it before this config change",
@@ -427,8 +519,45 @@ impl HttpDataPlane {
 
 #[async_trait::async_trait]
 impl DataPlane for HttpDataPlane {
+    async fn supports_injected_runtime(&self) -> anyhow::Result<bool> {
+        Ok(self
+            .capabilities()
+            .await?
+            .supports(dp::INJECTED_RUNTIME_SERVICES))
+    }
+
     fn id(&self) -> Option<&str> {
         Some(&self.row.data_plane_id)
+    }
+
+    async fn session_storage_batch(
+        &self,
+        org: &str,
+        session: everruns_contracts::typed_id::SessionId,
+        operations: &[Value],
+    ) -> anyhow::Result<()> {
+        use everruns_contracts::session_commands::{STORAGE, STORAGE_BATCH};
+
+        if self
+            .capabilities()
+            .await?
+            .supports(dp::SESSION_STORAGE_BATCH)
+        {
+            self.session_command(
+                org,
+                session,
+                &STORAGE_BATCH,
+                &serde_json::json!({
+                    "operations": operations,
+                }),
+            )
+            .await?;
+        } else {
+            for op in operations {
+                self.session_command(org, session, &STORAGE, op).await?;
+            }
+        }
+        Ok(())
     }
 
     async fn push_config(
@@ -545,6 +674,35 @@ impl DataPlane for HttpDataPlane {
         }
     }
 
+    async fn feed_events(
+        &self,
+        org: &str,
+        session: everruns_contracts::typed_id::SessionId,
+        query: &str,
+    ) -> anyhow::Result<Value> {
+        let read = if feed_custody::is_reference_query(query)
+            || self.capabilities().await?.supports("feed.events")
+        {
+            "feed-events"
+        } else {
+            "events"
+        };
+        let url = format!(
+            "{}{}/orgs/{org}/sessions/{session}/{read}?{query}",
+            self.row.url,
+            dp::PREFIX
+        );
+        // Stream to disk and decode bounded rows on a blocking worker. One
+        // oversized event remains a valid complete payload, including 17 MiB.
+        let response = self
+            .request(reqwest::Method::GET, url)
+            .header(reqwest::header::ACCEPT_ENCODING, "identity")
+            .send()
+            .await?
+            .error_for_status()?;
+        feed_page::read(response).await
+    }
+
     async fn session_read(
         &self,
         org: &str,
@@ -654,7 +812,10 @@ pub async fn for_org(cp: &ControlPlane, org_id: i64) -> anyhow::Result<Box<dyn D
         .dp_data_plane(&org.data_plane_id)
         .await?
         .ok_or_else(|| anyhow::anyhow!("data plane {} is not registered", org.data_plane_id))?;
-    Ok(Box::new(HttpDataPlane::new(row, &cp.link, cp.http.clone())))
+    let link = credentials::link_for(cp, &org.data_plane_id).await?;
+    let mut plane = HttpDataPlane::new(row, &link, cp.http.clone());
+    plane.runtime_protocol_floor = cp.db.dp_runtime_protocol_floor(&org.data_plane_id).await?;
+    Ok(Box::new(plane))
 }
 
 /// Put `org_id` on `data_plane_id` (v2): mint its data key, seed its config
@@ -670,7 +831,10 @@ pub async fn enable_org(
         "data plane {data_plane_id} is not registered"
     );
     anyhow::ensure!(
-        cp.link.dp_key.is_some(),
+        credentials::link_for(cp, data_plane_id)
+            .await?
+            .dp_key
+            .is_some(),
         "EVERRUNS_DP_KEY is not set: the org's data key could not be wrapped"
     );
     let key = seal::random_key();
@@ -728,7 +892,7 @@ pub async fn agent_published(
     let mut package = declaration.agent;
     mcp::prepare(cp, org_id, agent_key, &mut package).await?;
     sandboxes::strip(&mut package);
-    crate::injected::attach(&mut package, &crate::injected::served());
+    crate::injected::attach_for_data_plane(cp, org_id, &mut package).await?;
     let change = ConfigChange::Agent(dp::AgentDefinition {
         agent_id: agent_key.to_owned(),
         revision: n,
@@ -999,4 +1163,25 @@ pub async fn reconcile(
         .admin(reqwest::Method::POST, &path, &serde_json::to_value(&clear)?)
         .await?;
     Ok(found)
+}
+
+#[cfg(test)]
+mod bounded_link_body_tests {
+    use super::bounded_link_json;
+    #[tokio::test]
+    async fn link_success_bodies_are_bounded_before_json_parsing() {
+        let response = reqwest::Response::from(axum::http::Response::new("x".repeat(4096)));
+        assert!(
+            bounded_link_json(response, 1024)
+                .await
+                .unwrap_err()
+                .to_string()
+                .contains("byte limit")
+        );
+        let response = reqwest::Response::from(axum::http::Response::new("{\"ok\":true}"));
+        assert_eq!(
+            bounded_link_json(response, 1024).await.unwrap(),
+            serde_json::json!({"ok":true})
+        );
+    }
 }

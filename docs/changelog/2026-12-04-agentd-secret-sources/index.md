@@ -8,7 +8,7 @@ products: [platform]
 release: "0.54.0"
 surfaces: [api, cli]
 links:
-  docs: [/reference/agentd-api/]
+  docs: [/agentd/api/]
 ---
 
 agentd now seals a secret's source type along with its value. Stored values
@@ -30,4 +30,4 @@ can specify only `{"ref":"..."}`; the operator sets the destination with
 }
 ```
 
-See the [agentd API reference](/reference/agentd-api/).
+See the [agentd API reference](/agentd/api/).

@@ -320,7 +320,23 @@ only against a credit, so an executor can't be oversubscribed, and each
 shard has a **per-shard cap** on running turns so one hot shard can't take
 the whole pool. Dispatch has **soft affinity**: a shard offers a
 session's activation first to the executor that ran it last, if that
-executor has a credit, and otherwise to any. Affinity alone doesn't keep a
+executor has a credit, and otherwise to any. **Quarantine**: a turn whose
+holders died twice without progress gets its last claim before the poison
+guard seals it on a quarantine executor (`--quarantine`, one slot), where it
+can take down nothing but itself; ordinary turns never go there, and a
+fleet without one runs such a turn as before (`dispatch.rs`). Its one slot
+pulls from one shard at a time, so it announces itself to every shard (a
+pull of zero credits) and rotates the slot; without that only one shard
+knew it existed. What one
+turn will need can't be known up front, so containment, not estimation,
+limits the blast radius (prod 2026-12-07: one Developer turn killed two
+1 GiB executors 19 times, each kill ending about 60 other turns). What
+does bound an executor is that every way data enters it is capped per
+reply: MCP responses 16 MiB (`core/mcp/http/body.rs`), web fetches at
+fetchkit's body limit, workspace file reads 32 MiB, a session's history
+32 MiB (`MAX_EVENT_HISTORY_BYTES`), upstream error bodies 8 KiB, and shard
+reads paged. Sandbox file copy-out, the one uncapped way in, goes away
+with the session files redesign. Affinity alone doesn't keep a
 session warm, because Engine rebuilds its stored view per epoch, so each
 executor keeps a bounded cache of immutable context (history segments,
 checkpoints) across activations, and Engine's per-session handles on an
@@ -789,6 +805,21 @@ How:
   writes. If shipping falls more than 30 s behind, the shard stops
   admitting new turns until it catches up, so the window is a bound and
   not a hope.
+- **Bootstrap authority is part of the restore point.** Log-only recovery
+  preserves the initial membership at index zero; no applied entry and an
+  applied entry at zero are distinct. Replay uses the current entry's index,
+  matching a live replica's feed positions and session revisions. On upgrade,
+  a live replica can backfill its actual bootstrap WAL entry; a purged prefix
+  needs a covering archived snapshot. Recovery refuses protocol ratchets and
+  modern commands without membership authority rather than silently losing
+  their state. A stopped survivor may supply its actual bootstrap only after
+  its overlap with the archived tip is verified; membership is never inferred
+  from a ratchet request. A newer unarchived local snapshot may supply a
+  covering base only after that same exact archived-tip overlap is proven;
+  earlier ratchets are not replayed using its later membership. Source and regression:
+  [shipping](../../../crates/agentd/src/ship.rs),
+  [restore](../../../crates/agentd/src/restore.rs), and
+  [bootstrap recovery](../../../crates/agentd/src/restore_bootstrap_tests.rs).
 - **A surviving replica narrows the window.** Followers fsync before they
   acknowledge, so the zone left after a two-zone loss holds every
   committed write it received. `restore --survivor <data dir>` adds its
@@ -1191,7 +1222,13 @@ the storage decision below requires. What it checks and what it found:
   time with only the newest waiting. Losing leadership cancels an in-flight
   upload and drops its waiting copy; a new leader starts from its current
   snapshot, so a former leader does not keep retrying or retaining old
-  snapshot buffers. In EKS run 43827766384 every
+  snapshot buffers. A copy streams from the snapshot file in parts and a
+  new leader skips a snapshot the store already holds; a node decodes its
+  snapshot straight from the file on start. Each used to hold a buffer the
+  size of the file beside the state: dataplane-live's single cell (a
+  2.5 GB snapshot, 2.1 GB of it inline workspace files) peaked at 15.4 GB
+  starting and was killed at 8 GiB on every start (2026-12-08).
+  In EKS run 43827766384 every
   replica's copy went out, the upload used up the NAT's burst, and S3
   timeouts stopped shipping in every shard at once.
   The shard simulation
@@ -1447,7 +1484,26 @@ grants or feed, and nothing changes for it. What it covers:
   version, and org events are stored. Each source's stored position makes
   a retried batch cost nothing. Shards archive the feed to the object store
   before they drop acknowledged records, so `POST /dp/v1/feed/replay` can
-  resend it.
+  resend it. Archive replay keeps a bounded earliest prefix from unordered
+  object listings, preserving full index/ordinal order and overlapping retry
+  archives. It reads fixed-size version-bound ranges and decodes records on
+  blocking workers rather than materializing the whole archive or its metadata.
+  Each page may be short without reaching the end; its last logical position
+  is the continuation. Standalone stream merging retains metadata heads and
+  one cached source page, with bounded filtered scanning and response expansion.
+  An event pointer that cannot fit its expansion budget remains unexpanded,
+  never partially expanded while advancing its cursor. Health population arrays
+  are visited one bounded org leaf at a time, retaining only a small inline
+  population or an archive reference. Fixed part-root digests bind the exact
+  population without retaining it whole. The last part is exposed only after
+  the complete conditional archive and referenced header validate. Control-plane
+  replay advances the primary position only after its multipart custody helper
+  returns success; qualification includes the companion transport/server path.
+  Public streams keep ordinary Health shapes; large populations require an
+  explicit versioned reference mode with a distinct type and authenticated
+  population pages. Default refusal preserves the primary cursor, including an
+  actionable error without an id if encountered after SSE headers. No part
+  number becomes a primary feed ordinal. See the [stream API](../../../docs/agentd/api.md#stream).
 - **Grant ledger** (`allowances.rs`). A grant is reserved when issued.
   Money comes back only through a closed settlement, and settlements are
   cumulative, so a repeated one changes nothing. The cap is what the org's
@@ -1510,7 +1566,13 @@ A v2 org's sessions now run on its data plane end to end: the console and
 the CLI keep one URL, the control plane keeps every session's record, and
 the shards run the turns. Decisions (approved 2026-11-12):
 
-- **The edge is a mode of the shard binary** (`serve edge`, `crates/agentd/src/edge.rs`).
+- **The Everruns platform edge is a separate binary** (`everruns-edge`,
+  `crates/edge/src/router.rs`), owned outside generic agentd. It depends one-way
+  on the generic gateway/token/file-service API and never on the server crate.
+  Credential exchange and legacy Platform command translation live here.
+  `agentd edge` only execs a fixed sibling binary for migration; it contains no
+  platform routing or credential fallback. Release images and local startup
+  package both binaries; standalone `agentd serve` uses its native install API.
   The proxy in front sends `/v1/sessions` and below to it. The edge sends
   a session's record calls (get, list, create, title, archive, and what
   the record answers: resolved model, participants, slash commands, run
@@ -1548,7 +1610,7 @@ the shards run the turns. Decisions (approved 2026-11-12):
   `POST /v1/commands/{name}`; the edge turns a v2 session's chat commands
   (send and list messages, list events, cancel, tool results) into the
   `/v1` call they name and answers in the command's envelope
-  (`crates/agentd/src/edge_commands.rs`). A send keeps its idempotency: the
+  (`crates/edge/src/commands.rs`). A send keeps its idempotency: the
   message id comes from the command's key.
 - **The console's own Chat runs on the data plane** in a v2 org since
   parity Phase B (below); until then it stayed on the control plane.
@@ -1885,7 +1947,9 @@ plane's feed gets it. Every call's overhead is also on each executor's
 `/metrics` (`executor_mcp_credential_seconds`, by kind, and
 `executor_mcp_refreshes_total`, by outcome).
 
-**11.3 Sandboxes.** A session's managed sandbox (Daytona, E2B, boxd,
+**11.3 Sandboxes.** (Since 2026-12-07 the pull described below is gone:
+pushes are one way and never delete what the sandbox made, files come
+out only through `keep_file`; see `fs.md`, "Sandboxes".) A session's managed sandbox (Daytona, E2B, boxd,
 Modal, Kubernetes) runs from the data plane in sync mode: the session's
 workspace in the shard stays the source of truth and the sandbox is a
 disposable copy of it. The control plane pins the sandbox at create, as
@@ -1978,6 +2042,22 @@ org-wide schedule cap and schedule budgets (11.6), a subagent running
 another agent of the org, blueprints and forks, saved-script triggers,
 cancelling or answering a task from the API, and push configs.
 
+One schedule store per v2 session (2026-12-09,
+`crates/server/src/domains/data_plane/schedules.rs`). A session moved from v1
+kept its schedules in the control plane's table: the control plane fired
+them, but the agent's `list_schedules` and the console read only the shard,
+and the console's pause, delete and run-now reached only the control plane's
+rows. Now the control plane's sweep adopts each such schedule into the shard
+under its id (times, runs and budget kept) and marks its own row deleted
+(`moved_to_data_plane`); the console's changes are shard commands
+(`schedules` session command). A session bound to a Slack conversation is
+marked on its shard (`channel_delivery`) before its schedules move: its
+fires come back on the feed (`Record::ScheduleFire`) and the control plane
+admits them through the channel host, so the replies are posted. A shard
+that admitted them itself ran turns nobody saw. Sessions of an agent on a
+customer-hosted worker stay on the control plane in every org: the worker
+leases them there.
+
 **11.5 Channels, observers, trace exports and the warehouse.** A channel
 (Slack and the others) creates its session as for any org and then talks
 to it through the control plane's `/dp/v1/orgs/{org}/sessions/{id}/...`
@@ -2064,7 +2144,22 @@ secrets, the approval mode switch, which is a reserved key) for both planes
 with one code path, policy and validation: it reads them with the `storage`
 read and changes them with the `storage` session command
 (`crates/agentd/src/session_storage.rs`,
-`crates/server/src/domains/session_storage/plane.rs`). Session secrets are
+`crates/server/src/domains/session_storage/plane.rs`). Moves and forks
+import values and destination-sealed secrets in byte- and count-bounded
+batches through the [storage seeder](../../../crates/server/src/domains/data_plane/storage_batches.rs).
+The authenticated gateway checks the entire batch before proposing existing
+storage operations in one Raft chain; no new replicated variant is needed
+for a mixed-version shard. Older gateways retain the single-operation path
+through capability discovery. A valid singleton whose JSON escaping exceeds
+the batch budget also uses that path. Forks still exclude sandbox state,
+and moves still leave URL-bound secrets behind. Standalone
+`/v1/sessions/{id}/storage/values/{key}` reads one key through a
+linearizable shard read, and sends string writes and deletes through the
+same storage command. The gateway never copies the whole value map for a
+single-key read. These routes require an authenticated install caller on the
+public listener. The standalone node's loopback gateway routes require its
+private fleet token, since that listener shares the Gateway but not the
+public install-auth layer. Session secrets are
 sealed with the org's data key, bound to the session and the name
 (`dataplane_seal::seal_session_secret`): the control plane seals what a
 person stores, an executor seals what the agent stores and opens what it
@@ -2084,6 +2179,59 @@ values and secrets; a fork carries messages with their text and media but
 not tool calls, and its parent's files (copied since 2026-11-20) but not
 its databases, as on v1; bound secrets are refused.
 
+An install's recorded controller can hand pushes to another already configured
+identity without replacing its data keys, pushed agents, or group spend ledger.
+The handoff compares the current owner and a monotonic transfer/reset revision in replicated state; stale requests cannot
+replace a newer owner. API-key secret rotation that keeps the same identity needs
+no ownership handoff. Authentication credentials remain operator configuration;
+a handoff does not revoke an old key, and a push admitted before it may finish.
+
+A lost controller is recovered only through the private fleet authority. A local
+`serve` operator owns a separate private recovery credential in the data directory;
+it survives process restart and is never returned by the public API. Recovery
+clears the recorded owner with an expected-identity and revision comparison, after which the
+next authenticated push claims ownership. A public install credential cannot
+clear another owner's identity. Recovery and handoff require the next protocol
+ratchet, after every voter supports them; older active versions refuse them with
+an upgrade instruction. See [`controller.rs`](../../../crates/agentd/src/controller.rs)
+for the CLI and API contract and [`group.rs`](../../../crates/agentd/src/group.rs)
+for the ownership transition.
+
+Standalone record updates and deletion follow the [session lifecycle and feed
+custody contract](standalone-lifecycle.md). Record/configuration changes are atomic;
+deleted identifiers remain reserved and private feed history survives public
+session removal.
+
+Standalone installs also fork through the [native coordinator](../../../crates/agentd/src/session_fork.rs).
+A fork keeps its parent's pinned definition, session configuration, public record,
+labels and group. It selects the conversation through the chosen message's turn
+end, keeping text/media and excluding tool exchanges, live leases, tasks,
+schedules, webhook delivery and sandbox state as hosted forks do. History uses
+Engine's bounded seed contract; workspace entries and storage arrive in bounded
+pages, and the whole import has an explicit budget. A source token binds the committed session revision to its shard incarnation,
+placement generation and history branch, preventing equal local log indices
+after moves or restores from combining changing source pages. Group credential
+pages bind a per-org credential revision to the directory shard and incarnation.
+That revision advances for full/delta config, authenticated secret refresh,
+scoped cleanup, fork setup, and key/state administration independently of the
+control plane's config version. Other orgs, leases and budget/progress traffic do
+not invalidate it; counter exhaustion refuses a mutation before credential state
+changes.
+Large workspace blobs stay in their existing org namespace and are shared by
+reference. Session and scoped provider credentials are opened only at the gateway
+and sealed for the new session identity.
+
+A complete child image is imported closed to input. Directory-side credential
+setup and its scoped receipt commit together, so a lost reply cannot overwrite a
+later operator edit. The child's durable completion removes temporary credential
+copy material and opens input only after setup is durable. A caller-supplied fresh
+child id makes retries return the original fork, including after restart, without
+replacing the child's later history. Existing or deleted session ids cannot be
+reused. These transitions and consistent-read state require the shard's finalized
+protocol; older voters continue serving ordinary sessions until the rollout gate
+passes. The [install test](../../../crates/agentd-testkit/tests/install.rs) covers
+the public flow and a child that inherits only a session-scoped model key.
+
 An installed gateway exposes read-only shard inspection to its authenticated
 operator API. `agentd inspect --url` asks the gateway to run the existing
 inspector, so the CLI needs neither the seed topology nor the internal fleet
@@ -2097,6 +2245,13 @@ The session ID breaks timestamp ties so pages do not skip equal-time sessions.
 Older shard nodes ignore the new page query during a rolling upgrade, and the
 gateway filters and truncates their replies until all nodes are upgraded.
 
+Gateway session detail and wait responses use the explicit public v1 DTO
+(`crates/agentd/src/session_dto.rs`), rather than serializing shard state types.
+The version marker is additive: existing diagnostic fields keep their names and
+values, and a response from an older gateway without the marker is read as v1.
+Future shard fields cannot appear in this public response without an explicit
+projection change.
+
 **11.6 continued: attachments and the Work tab.** Uploads stay org records
 on the control plane. A message that refers to one (`image_file`, `file`)
 goes through the control plane: the edge looks at the body of a v2
@@ -2105,6 +2260,11 @@ going straight to the shard. The control plane copies each upload into the
 session's files on the shard at the path a v1 session uses
 (`/attachments/<id>/<name>`, read-only, a zip unpacked next to it), then
 admits the message with its parts (`crates/server/src/domains/data_plane/attachments.rs`).
+Attachment staging shares the bounded file seeder used by moves and forks:
+small files share a request, with both byte and file-count limits so even
+empty files cannot accumulate without bound. A larger file travels alone;
+the shard still enforces its file and workspace limits. Upload lookups stay
+org-scoped, files stay read-only, and any refused seed rejects the message.
 Channels (Slack) do the same before they send. An inline image sent to the
 shard is written to the session's files by the gateway and referred to by id,
 so the bytes stay out of the log (`crates/agentd/src/gateway_input.rs`). The
@@ -2324,25 +2484,21 @@ own Chat now runs on a v2 org's data plane like any agent, and is in its
 catalog. Its page tools are tools the browser runs: a package declares
 them and the Framework binds nothing for them, so the turn parks on the
 call until the console answers through the session's tool results. The
-person's own MCP servers (`user_mcp`) stay in the control plane, theirs
-across every chat: the manage tools' store is one host call
-(`user_mcp_store`), and a turn a person sent asks once for their servers
-(`user_mcp_servers`), resolved into what an executor runs (a catalog
-server's address, a key as a literal header, a sign-in kept as its OAuth
-provider whose token is `mcp_connection_token` per use). Both act as the
-person the session's shard recorded for the turn, never as one the
-executor names. The servers join the turn through the runtime's
-`TurnMcpServers` hook, never the session record, so a record written back
-cannot keep a person's key; a turn nobody sent (a channel message, a
-schedule run) never asks. "Add to this chat only" waits for session MCP
-records on shards (step 9). The Chat's model is the one the org set when
-its definition was last published; a change reaches new chats with the
-next republish, within the ten-minute sweep (`crates/agentd/src/user_mcp.rs`,
-`crates/server/src/domains/data_plane/user_mcp.rs`).
-The person's per-turn grants are owned by the active turn hook. A weak
-session lookup lets MCP credential requests find them while that activation
-is live; ending it drops the grants. Starting another session cannot clear
-grants for any active turn.
+person's own MCP records stay in the control plane, shared across their chats.
+The signed personal-MCP service runs the existing management tools with canonical
+attachment and permission checks. Operator-owned per-turn discovery returns
+resolved servers and headers or typed per-use OAuth grants; the exact admitted
+input fixes their acting person. Neither a package nor discovery reply chooses a
+credential authority. A turn nobody sent carries no personal actor.
+
+Discovery joins the runtime's `TurnMcpServers` hook, never the session record.
+Session-scoped MCP attachments remain their own pushed records. Weak activation
+lookups keep live grants available to credentials without retaining them after
+the turn ends; starting another session cannot clear them. See
+`crates/agentd/src/turn_mcp.rs`, `crates/server/src/injected/user_mcp_chat.rs` and
+[injected capabilities](../injected-capabilities.md) for current composition and
+protocol-5 rollout. The Chat's model is the one the org set when its definition
+was last published; changes arrive on republish.
 
 The shard reports a missing personal MCP grant with the provider and user
 subject, leaving the Console setup route to the control plane. A missing
@@ -2607,6 +2763,89 @@ versioned checksum while copying into an unlinked file; legacy metadata-only
 headers remain readable. This avoids retaining the whole transfer body in the
 Raft runtime and keeps disk work off its heartbeat workers.
 
+**Disk-indexed WAL (2026-12-07).** Unpurged entries retain only their log id,
+segment descriptor, offset, length and checksum. Recovery validates and decodes
+one record at a time; replication reads flush the writer buffer and decode on
+blocking workers. Index reads pin segment descriptors through purge/unlink,
+and rewrites copy checked encoded records before retargeting the index after
+its existing durable rename commit. Checksums and log identities are rechecked
+on reads; an I/O or integrity failure fences later reads and writes.
+
+Reads serialize only buffer flushing and index selection with mutations, then
+release the mutation gate before reading/decoding pinned records. At most two
+blocking reads run concurrently; the blocking task owns its slot through
+completion even when its async waiter is cancelled. A read returns its coherent
+selected view across purge or replacement, with a final health check that
+rejects even a valid view if another operation fenced the WAL meanwhile.
+
+Group-commit flushing and commit-index hints run wholly on blocking workers,
+including their mutex waits. The flusher releases the writer lock before its
+fsync so appends continue to accumulate for the next group. Inspection and
+snapshot-spacing samples also wait off the heartbeat runtime; metrics read one
+coherent WAL sample instead of acquiring the disk mutex repeatedly.
+
+Encoded disk backlog still drives snapshot spacing. The resident ledger counts
+index payloads and the writer buffer, with node/descriptor overhead and transient
+read allocations left unaccounted; disk bytes are never subtracted from RSS.
+The existing soak threshold stays unchanged until fresh measurements justify
+another ratchet. No persisted record, metadata or command format changes.
+
+**Collection capacity diagnostics (2026-12-08).** Resident events remain a
+count multiplied by a sampled JSON-size EMA, not a sum of each live payload's
+allocation. Its movement cannot identify the exact owner of a transient heap
+peak. `state_memory` in shard stats and structural Prometheus gauges separately
+report nominal Event vector backing/slack, other vector/deque categories,
+inline session-value footprints and metadata collection counts. They inspect
+lengths/capacities, without copying events or traversing JSON payloads. These
+figures overlap the event estimate and omit allocator rounding, map nodes and
+nested/shared payloads; they are not subtracted from the memory remainder.
+
+The calibration path uses stable event identity at the same average sampling
+rate on every replica. Only canonical applied events contribute: writing or
+compacting a leader's segments does not add observations of its own. Completed
+CPU observations publish in monotonically increasing Raft-entry/change order,
+with serialized EMA updates; a late or duplicate completion cannot replace a
+newer result. Change offsets follow the current vector-ordered reducer event
+paths; no exact ordering claim is made for a future unordered multi-session
+emitter. The JSON-size factor and one-eighth EMA weight are unchanged.
+Calibration still uses the bounded, nonblocking CPU lane: a busy lane skips an
+observation and an out-of-order completion can be discarded, so exact replica
+identity under arbitrary contention is not promised. Stable selection removes
+process-local sample-phase drift, not recent-sample/outlier bias. One global
+recent-size estimate can still overstate or understate a different retained
+tail, even exceed the whole live heap; same-workload soaks and actual heap
+profiles must qualify its convergence and the memory remainder.
+
+Draining stored history previously left Event vectors at their full high-water
+capacity. Empty buffers now release their backing. A large, very sparse buffer
+can shrink with headroom once its live tail is small enough for a bounded move;
+ordinary slack and large retained tails do not resize. This is a local allocation
+change: the same stored prefix is discarded and the same unstored/current-turn
+events remain. The soak retains structural samples and supports an opt-in sampled
+jemalloc profile with its matching symbol binary. Fresh same-revision evidence
+must quantify the allocation benefit; this change does not meet or ratchet the
+15% target by accounting changes.
+
+**Live stream buffer lifetime (2026-12-08).** A completed stream now drops
+its unused live-delta channel from the hub immediately, without waiting for
+future traffic to trigger cleanup. The subscription owns this cleanup: it drops
+its receiver first, then removes only the same unused channel generation, so a
+concurrent new subscriber is preserved. Tokio already releases unread payloads
+on the last receiver's drop; this fixes the hub retaining the channel's backing
+array and map entry afterward. It changes neither the stream's lag allowance nor
+replay/deduplication rules, and adds no periodic map scan. Profile and normal-soak
+evidence must establish its byte contribution to the overall memory target. See
+[`LiveSubscription`](../../../crates/agentd/src/stream.rs).
+
+**Raft payload encoding.** Replication prepares the final AppendEntries JSON
+body while selecting its existing byte-bounded prefix, rather than encoding
+entries once for sizing and again for HTTP. Payloads are traversed once per
+network send; the same JSON request remains readable by older voters. This
+removes one redundant pass, not the separate proposal-splitting and durable WAL
+encodes. There is no resident encoded-command cache. The first oversized entry
+still travels alone so replay of older logs can make progress. See the
+[network implementation](../../../crates/agentd/src/network.rs).
+
 **Inline workspace accounting (2026-12-05).** The shard's memory ledger now
 counts inline file content separately from event history and the Raft log.
 The count follows file commits and is rebuilt when a snapshot is loaded;
@@ -2818,7 +3057,7 @@ Self-review, 2026-11-09, after a day of design changes. Other reviewers (people 
 - funout `0a0c0ec` (`crates/funout/src/hosting.rs`, `authority.rs`, `state.rs`, `docs/architecture.md`, README results);
 - everruns `crates/everruns/src/hosting/` and `engine/hosting.rs` (Engine hosting);
 - `crates/core/src/host/session_actor/` (the shared driver);
-- `crates/worker/src/runtime_host.rs` (today's platform host);
+- `crates/server/src/worker_runtime/runtime_host/mod.rs` (today's platform host);
 - `scripts/stress/` (bench and 8k budgets).
 
 **Decisions the user has already made.** Challenge one only with new evidence:
@@ -3013,8 +3252,9 @@ does it the same way:
   the link's token and key) makes the server register its data plane and
   put every org that has never had a session on it, by a poll and at
   creation (`domains/data_plane/default_plane.rs`). Orgs with v1 sessions
-  stay on the workers: moving history is the org-moves step of
-  finalization. `EVERRUNS_DATA_PLANE=v1` turns placement off.
+  stayed on the workers until v1 was retired (2026-12-10); now the server
+  moves them itself ([v1 retirement](v1-retirement.md)) and
+  `EVERRUNS_DATA_PLANE=v1` is gone.
 - **One shard.** Docker Compose runs one node, one executor and the edge;
   the Helm chart runs 1 (or 3/5) nodes; local dev runs three. A fleet of
   shards stays the hosted service's shape.

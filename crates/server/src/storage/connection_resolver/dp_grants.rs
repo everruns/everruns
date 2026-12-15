@@ -17,7 +17,7 @@
 //!   platform last handed over or stored: a grant the person authorized
 //!   again in the meantime wins.
 
-use everruns_contracts::typed_id::{AgentId, VirtualUserId};
+use everruns_contracts::typed_id::{ActorId, AgentId};
 use everruns_core::mcp::oauth::TokenSet;
 use uuid::Uuid;
 
@@ -31,7 +31,7 @@ use super::{
 pub struct DataPlaneGrant {
     /// The platform's connection row.
     pub connection_id: Uuid,
-    pub virtual_user_id: VirtualUserId,
+    pub actor_id: ActorId,
     /// The `mcp_oauth_<server>` provider the row is stored under.
     pub provider: String,
     /// The server's OAuth configuration the grant is bound to.
@@ -60,12 +60,12 @@ impl DbConnectionResolver {
         else {
             return Ok(None);
         };
-        let Some(identity_id) = agent.virtual_user_id.filter(|_| agent.status == "active") else {
+        let Some(identity_id) = agent.actor_id.filter(|_| agent.status == "active") else {
             return Ok(None);
         };
         let identity = self
             .db
-            .get_virtual_user(org_id, identity_id)
+            .get_actor(org_id, identity_id)
             .await
             .map_err(store)?
             .filter(|v| v.status == "active" && v.usage == "service");
@@ -74,7 +74,7 @@ impl DbConnectionResolver {
         }
         let Some(row) = self
             .db
-            .get_virtual_user_connection(identity_id, provider)
+            .get_actor_connection(identity_id, provider)
             .await
             .map_err(store)?
         else {
@@ -104,7 +104,7 @@ impl DbConnectionResolver {
             .and_then(|value| McpRefreshGrant::decode(&value, &config.config_hash));
         Ok(Some(DataPlaneGrant {
             connection_id: row.id,
-            virtual_user_id: identity_id,
+            actor_id: identity_id,
             provider: provider.to_owned(),
             config_hash: config.config_hash,
             tokens: TokenSet {
@@ -131,11 +131,7 @@ impl DbConnectionResolver {
         let store = |e: anyhow::Error| AgentLoopError::store(e.to_string());
         let Some(row) = self
             .db
-            .get_virtual_user_connection_by_id(
-                grant.virtual_user_id,
-                grant.connection_id,
-                &grant.provider,
-            )
+            .get_actor_connection_by_id(grant.actor_id, grant.connection_id, &grant.provider)
             .await
             .map_err(store)?
         else {

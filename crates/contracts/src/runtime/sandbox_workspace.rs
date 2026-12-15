@@ -16,6 +16,15 @@ use crate::tools::ToolExecutionResult;
 /// Name of the variable that holds the secret file's path inside the command.
 pub const SECRET_FILE_ENV: &str = "EVR_SECRET_FILE";
 
+/// A folder as the model names it and where it is on the provider.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CodeRoot {
+    /// What the model sees: `/workspace` or `/repos`.
+    pub display: String,
+    /// The same folder on the provider's filesystem.
+    pub provider: String,
+}
+
 /// Runs commands in the session's primary sandbox.
 ///
 /// Every command is a POSIX `sh` script: an implementation runs it under `sh`
@@ -53,6 +62,19 @@ pub trait SandboxWorkspace: Send + Sync {
     /// exchange absolute paths with programs running inside the sandbox.
     async fn provider_root(&self, _context: &ToolContext) -> Result<String, ToolExecutionResult> {
         Err(unsupported("provider_root"))
+    }
+
+    /// Where the session's repositories are checked out: the model's name
+    /// for the folder and its provider path. `/workspace` itself unless the
+    /// sandbox mounts the session's files there, when checkouts go to
+    /// `/repos` on the sandbox's own disk (session files redesign).
+    async fn code_root(&self, context: &ToolContext) -> Result<CodeRoot, ToolExecutionResult> {
+        let display = self.workspace_root().to_string();
+        let provider = self
+            .provider_root(context)
+            .await
+            .unwrap_or_else(|_| display.clone());
+        Ok(CodeRoot { display, provider })
     }
 
     /// Run `command` as written (no `/workspace` translation) and return its

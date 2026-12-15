@@ -72,7 +72,7 @@ export function PublishedLanding({ name }: { name: string }) {
     <main className="published-landing">
       <header>
         <strong>{name}</strong>
-        <a href="/?surface=chat">{t("Chat")}</a>
+        <a href="?surface=chat">{t("Chat")}</a>
       </header>
       {view ? (
         <PublishedView

@@ -377,6 +377,17 @@ with the same identity. A successful cancel acknowledges the request; reaching
 a cancelled terminal state is separately observable. No cancellation retracts an
 external effect already dispatched.
 
+Dispatched event appends remain owned by the epoch emitter when a turn stops
+waiting. Before cancellation reads the journal to decide whether a turn is open,
+the shared driver settles those writes and propagates an uncertain or rejected
+append. A valid lease alone cannot prevent a completion racing cancellation
+within the same epoch. Normal cancellation retains ownership through this
+barrier; abandoned epochs still rely on authority fencing. Held lifecycle events
+remain held until their normal batch boundary.
+Recovery tests end or reject the old writer before abandoning its epoch.
+Dropping a wait in the same process does not simulate process death; an
+unsettled append remains owned and can block or race recovery.
+
 Approval and client-tool waits survive restarts without keeping a callback,
 oneshot or Engine instance alive. Restore pending requests from the authority;
 resolve them through the same Session API. A profile that cannot support a

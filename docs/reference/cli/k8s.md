@@ -100,7 +100,7 @@ everruns k8s logs [OPTIONS] [COMPONENT]
 | Flag | Description |
 |---|---|
 | `--name <NAME>` | Install name, also the Helm release name. |
-| `<COMPONENT>` | Only this part (server, worker, ui, proxy, nats, postgresql, ...) |
+| `<COMPONENT>` | Only this part (server, agentd, ui, proxy, nats, postgresql, ...) |
 | `--no-follow` | Print what is there and exit instead of following. |
 
 

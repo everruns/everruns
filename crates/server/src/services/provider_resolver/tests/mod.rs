@@ -547,7 +547,7 @@ fn service_resolver(
     encryption: Option<Arc<EncryptionService>>,
 ) -> ProviderResolverService {
     ProviderResolverService::new(db, encryption)
-        .with_driver_registry(everruns_worker::create_driver_registry())
+        .with_driver_registry(crate::worker_runtime::create_driver_registry())
 }
 
 async fn seed_active_provider(

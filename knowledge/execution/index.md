@@ -45,9 +45,10 @@
 * [Lua Execution Capability (experimental)](lua-execution.md) - Experimental Lua execution capability (sandboxed VFS scripting; aims to supersede bashkit_shell).
 * [OpenAI Steering Prototype](openai-steering-prototype.md) - Owned WebSocket experiment, durable updates, and recovery tradeoffs.
 * [Detached tool calls](detached-tool-calls.md) - Long server-side tool calls leave their turn, so the turn parks and frees its worker slot, lease and memory while the tool works.
-* [Worker history cache](worker-history-cache.md) - A gRPC worker keeps each session's message history and reads only the messages after the last sequence it holds.
+* [Worker history cache](worker-history-cache.md) - Retired with data plane v1. A gRPC worker kept each session's message history and reads only the messages after the last sequence it holds.
 * [Sticky sessions](sticky-sessions.md) - A session's next turn goes back to the worker that ran its last one, whose history cache is warm, unless that worker cannot take it.
 * [Native asynchronous tool calls](native-async-tools.md) - Custom-host pending-call coordination and recovery boundaries.
+* [Claude asynchronous tools implementation plan](claude-async-tools-plan.md) - Investigation and proposed rollout for running results, late delivery, waiting and responsive durable turns.
 * [Event log group commit](event-log-group-commit.md) - Fenced event appends from many workers share one PostgreSQL transaction and one WAL flush, answered only after it commits.
 * [Event listener delivery](event-listeners.md) - How stored session events reach the server's listeners (usage, budgets, traces, notifications, titles and others), in order per session and off the worker's critical path.
 * [Data plane v2](data-plane-v2/) - Shard-native execution for 75 000 agents: design, control plane protocol, file system, platform on the Engine and protocol models.

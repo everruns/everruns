@@ -131,6 +131,19 @@ pub struct Collected {
     pub packs: usize,
 }
 
+/// Snapshots up to this size are copied in one request; larger ones stream
+/// in parts (`Store::put_object_file`).
+const SMALL_SNAPSHOT: u64 = 8 << 20;
+
+/// Where an archived snapshot is kept, relative to the store's prefix.
+fn snapshot_name(shard: u32, id: &str, inc: u64, index: u64, clock_ms: i64) -> String {
+    let id: String = id
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .collect();
+    format!("shards/{shard}/snapshots/i{inc}-n{index}-t{clock_ms}-{id}.snap")
+}
+
 impl Store {
     /// Keep a copy of a shard snapshot, then thin the shard's copies.
     pub async fn put_snapshot(
@@ -142,13 +155,8 @@ impl Store {
         clock_ms: i64,
         parts: impl IntoIterator<Item = bytes::Bytes>,
     ) -> anyhow::Result<()> {
-        let id: String = id
-            .chars()
-            .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
-            .collect();
-        let key = self.key(&format!(
-            "shards/{shard}/snapshots/i{inc}-n{index}-t{clock_ms}-{id}.snap"
-        ));
+        let name = snapshot_name(shard, id, inc, index, clock_ms);
+        let key = self.key(&name);
         let parts: Vec<bytes::Bytes> = parts.into_iter().collect();
         // The sidecar first (`packs.rs`): a kept snapshot always has one.
         if let Some(state) = parts.last() {
@@ -160,6 +168,59 @@ impl Store {
             self.inner.put(&key, payload.clone()).await.map(|_| ())
         })
         .await?;
+        self.thin_snapshots(shard).await
+    }
+
+    /// [`Store::put_snapshot`] for a node's stored snapshot file (header and
+    /// body, the archived format), streamed in parts instead of held, with
+    /// the packs its state names for the sidecar.
+    ///
+    /// Decision: a leader copies its snapshot from the file. Holding the
+    /// bytes kept a second copy of the shard state's size in memory for as
+    /// long as the upload took, at every snapshot and on every start
+    /// (dataplane-live, 2026-12-08: a 2.5 GB snapshot).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn put_snapshot_file(
+        &self,
+        shard: u32,
+        id: &str,
+        inc: u64,
+        index: u64,
+        clock_ms: i64,
+        file: &std::fs::File,
+        packs: &[crate::packs::PackId],
+    ) -> anyhow::Result<()> {
+        use std::io::{Read, Seek, SeekFrom};
+        let name = snapshot_name(shard, id, inc, index, clock_ms);
+        let key = self.key(&name);
+        self.put_pack_list(shard, &key, packs).await?;
+        let mut file = file.try_clone()?;
+        if file.metadata()?.len() <= SMALL_SNAPSHOT {
+            // One request for a small shard's copy, as before.
+            let bytes = tokio::task::spawn_blocking(move || -> std::io::Result<Vec<u8>> {
+                let mut bytes = Vec::new();
+                file.seek(SeekFrom::Start(0))?;
+                file.read_to_end(&mut bytes)?;
+                Ok(bytes)
+            })
+            .await??;
+            let payload = PutPayload::from(bytes);
+            retry(|| async {
+                crate::store::count_put(&key);
+                self.inner.put(&key, payload.clone()).await.map(|_| ())
+            })
+            .await?;
+        } else {
+            crate::store::count_put(&key);
+            self.put_object_file(&name, tokio::fs::File::from_std(file))
+                .await?;
+        }
+        self.thin_snapshots(shard).await
+    }
+
+    /// Delete the copies of `shard`'s snapshots that fell out of the
+    /// restore window's thinning (`thin`).
+    async fn thin_snapshots(&self, shard: u32) -> anyhow::Result<()> {
         let now = now_ms();
         let copies = self.snapshot_copies(shard).await?;
         for gone in thin(&copies, restore_window(), now) {

@@ -183,6 +183,14 @@ impl ShardSqlDb {
         }
     }
 
+    /// The org `session`'s blobs belong to (`Store::put_blob`).
+    async fn owner(&self, session: SessionId) -> SqlResult<Option<String>> {
+        self.inner
+            .read(session, |s| s.tenant.clone())
+            .await
+            .map_err(internal)
+    }
+
     /// The session's databases as its state holds them.
     pub(crate) async fn index(&self, session: SessionId) -> Result<BTreeMap<String, Database>> {
         self.inner.read(session, |s| s.sqldb.entries.clone()).await
@@ -276,10 +284,11 @@ impl ShardSqlDb {
         if copy.held.contains_key(name) {
             return Ok(());
         }
+        let owner = self.owner(session).await?;
         let bytes = self
             .store()
             .map_err(internal)?
-            .get_blob(&database.sha256)
+            .get_blob(owner.as_deref(), &database.sha256)
             .await
             .map_err(internal)?;
         if sha256_of(&bytes) != database.sha256 {
@@ -329,9 +338,10 @@ impl ShardSqlDb {
         // leftover the next call drops.
         copy.held.remove(name);
         let size = bytes.len() as u64;
+        let owner = self.owner(session).await?;
         self.store()
             .map_err(internal)?
-            .put_blob(bytes)
+            .put_blob(owner.as_deref(), bytes)
             .await
             .map_err(internal)?;
         let change = SqlChange::Put {
@@ -431,9 +441,10 @@ impl ShardSqlDb {
         let before = index.get(name);
         if before.is_none_or(|d| d.sha256 != sha256) {
             let size = bytes.len() as u64;
+            let owner = self.owner(session).await?;
             self.store()
                 .map_err(internal)?
-                .put_blob(bytes)
+                .put_blob(owner.as_deref(), bytes)
                 .await
                 .map_err(internal)?;
             let change = SqlChange::Put {

@@ -1,5 +1,5 @@
 // User Connections API routes
-// Console adapters use the selected organization’s default virtual user.
+// Console adapters use the selected organization’s default actor.
 // Decision: GitHub App installation flow replaces OAuth App for repo access
 // Decision: API-key providers (Daytona etc.) register via ConnectorPlugin
 //   and define their own form schema + validation. Server discovers them at runtime.
@@ -13,7 +13,7 @@ use crate::domains::mcp_servers::record::{McpConnectionCheck, McpConnectionCheck
 use crate::domains::plugins::oauth_anchor::humanize_connection_name;
 use crate::kernel_imports::{
     Caller, McpServerAuthMode,
-    contracts::typed_id::{AgentId, SessionId, VirtualUserId},
+    contracts::typed_id::{ActorId, AgentId, SessionId},
     contracts::url_validation::validate_safe_url,
     mcp_oauth_provider_id_for_uuid,
 };
@@ -42,10 +42,10 @@ use std::{collections::HashMap, sync::Arc};
 use utoipa::ToSchema;
 
 use super::common::{impl_auth_state, sanitized_internal_error};
+use crate::domains::actors::lifecycle::ensure_identity_for_agent;
 use crate::domains::mcp_servers::MCP_SERVER_MANAGE;
-use crate::domains::virtual_users::lifecycle::ensure_identity_for_agent;
 use crate::storage::{
-    CreateUserConnectionRow, CreateVirtualUserConnectionRow, UpsertMcpOAuthSessionCredentials,
+    CreateActorConnectionRow, CreateUserConnectionRow, UpsertMcpOAuthSessionCredentials,
 };
 pub mod mcp_connections;
 use mcp_connections::list_mcp_connections;
@@ -118,7 +118,7 @@ where
             .as_ref()
             .ok_or_else(|| Self::Rejection::internal("Runtime identity unavailable"))?;
         let user = db
-            .default_virtual_user(org.org_id, management.id)
+            .default_actor(org.org_id, management.id)
             .await
             .map_err(|_| Self::Rejection::internal("Runtime identity unavailable"))?;
         if user.status != "active" {
@@ -271,7 +271,7 @@ pub struct OAuthAuthorizeQuery {
     #[schema(example = "/settings/connections")]
     pub return_to: Option<String>,
     /// Legacy setup mode; canonical resource paths capture the target.
-    #[schema(example = "virtual_user")]
+    #[schema(example = "actor")]
     pub mode: Option<String>,
     /// Optional session grant destination for legacy setup.
     pub session_id: Option<String>,
@@ -312,7 +312,7 @@ struct PendingOAuthState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     agent_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    virtual_user_id: Option<String>,
+    actor_id: Option<String>,
     popup: bool,
     code_verifier: String,
     /// GitHub App setup only: the installation GitHub reported before the
@@ -336,12 +336,12 @@ pub fn routes(state: AppState) -> Router {
         .merge(
             Router::new()
                 .route(
-                    "/v1/virtual-users/{identity_id}/connections/{provider}/authorize",
+                    "/v1/actors/{identity_id}/connections/{provider}/authorize",
                     get(authorize_target_connection).post(start_target_connection),
                 )
                 .route_layer(axum::middleware::from_fn_with_state(
                     state.auth.clone(),
-                    super::virtual_users::require_self,
+                    super::actors::require_self,
                 )),
         )
         .route(
@@ -353,13 +353,10 @@ pub fn routes(state: AppState) -> Router {
             post(migrate_pending_connection),
         )
         .route(
-            "/v1/platform/virtual-users/{identity_id}/connections/{provider}/authorize",
+            "/v1/platform/actors/{identity_id}/connections/{provider}/authorize",
             get(authorize_target_connection).post(start_target_connection),
         )
-        .route(
-            "/v1/virtual-users/me/mcp-connections",
-            get(list_mcp_connections),
-        )
+        .route("/v1/actors/me/mcp-connections", get(list_mcp_connections))
         .route("/v1/platform/user/connections", get(list_connections))
         .route(
             "/v1/platform/user/mcp-connections",
@@ -395,6 +392,7 @@ pub fn routes(state: AppState) -> Router {
             get(connection_oauth_callback),
         )
         .route("/v1/connection-callbacks/github", get(github_callback))
+        .merge(actor_links::routes())
         .with_state(state.clone())
         .merge(github_org::routes(state))
 }
@@ -437,7 +435,7 @@ pub async fn list_connectors(
 ) -> Json<Vec<ProviderResponse>> {
     list_connectors_for_org(&state, org.org_id).await
 }
-#[utoipa::path(summary = "List providers available to this runtime", description = "List providers available to this runtime account and endpoint.", get, path="/v1/connection-providers", responses((status=200,description="Available connection providers",body=Vec<ProviderResponse>)),tag="virtual-users")]
+#[utoipa::path(summary = "List providers available to this runtime", description = "List providers available to this runtime account and endpoint.", get, path="/v1/connection-providers", responses((status=200,description="Available connection providers",body=Vec<ProviderResponse>)),tag="actors")]
 async fn list_runtime_connectors(
     State(state): State<AppState>,
     account: crate::auth::runtime::RuntimeAccount,
@@ -957,7 +955,7 @@ async fn authorize_connection_inner(
     let mode = normalize_oauth_mode(query.mode.as_deref())?;
     // THREAT[TM-AUTHZ-018]: a user MCP server is connectable only by its owner,
     // and only for that owner's own grant. Anyone else sees it as missing.
-    if let Some(owner) = owned.owner_virtual_user_id
+    if let Some(owner) = owned.owner_actor_id
         && (owner != authority.target_id || mode == "identity")
     {
         return Err((StatusCode::NOT_FOUND, "MCP server not found".to_string()));
@@ -1052,7 +1050,7 @@ async fn authorize_connection_inner(
         .await
         .map_err(|e| sanitized_internal_error("OAuth connection", &e))?;
 
-    let (agent_id, virtual_user_id) = match identity_agent {
+    let (agent_id, actor_id) = match identity_agent {
         Some(agent) => {
             let agent_id = agent.id.to_string();
             let (identity_id, _principal) =
@@ -1063,10 +1061,7 @@ async fn authorize_connection_inner(
         }
         None => (
             None,
-            Some(
-                everruns_contracts::typed_id::VirtualUserId::from_uuid(authority.target_id)
-                    .to_string(),
-            ),
+            Some(everruns_contracts::typed_id::ActorId::from_uuid(authority.target_id).to_string()),
         ),
     };
 
@@ -1080,7 +1075,7 @@ async fn authorize_connection_inner(
         return_to,
         mode,
         session_id,
-        virtual_user_id,
+        actor_id,
         agent_id,
         popup,
         code_verifier,
@@ -1199,7 +1194,7 @@ pub async fn connection_oauth_callback(
 /// A personal sign-in to a catalog server puts it on the person's My MCP
 /// servers list (knowledge/integrations/user-mcp-servers.md, D8).
 ///
-/// Only the durable personal grant (modes `user` and `virtual_user`) counts.
+/// Only the durable personal grant (modes `user` and `actor`) counts.
 /// Session mode stores the token as a secret of one chat, so it is not the
 /// person's sign-in and lists nothing; identity mode is the agent's own grant.
 /// Fails soft: the grant is already written, and a missing list row only
@@ -1232,6 +1227,7 @@ async fn list_signed_in_catalog_server(
     }
 }
 
+pub(crate) mod actor_links;
 pub(crate) mod github_org;
 mod github_setup;
 use github_org::*;

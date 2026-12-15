@@ -193,7 +193,7 @@ fn parse_workloads(list: &Value) -> Vec<Workload> {
     found
 }
 
-/// `server 1/2 · worker 0/1`, waiting ones first.
+/// `server 1/2 · ui 0/1`, waiting ones first.
 fn progress_line(workloads: &[Workload]) -> String {
     let mut sorted: Vec<&Workload> = workloads.iter().collect();
     sorted.sort_by_key(|w| w.ready >= w.want);
@@ -211,8 +211,8 @@ mod tests {
     #[test]
     fn workloads_read_ready_counts_by_component() {
         let list = serde_json::json!({ "items": [
-            { "metadata": { "name": "everruns-worker",
-                "labels": { "app.kubernetes.io/component": "worker" } },
+            { "metadata": { "name": "everruns-ui",
+                "labels": { "app.kubernetes.io/component": "ui" } },
               "spec": { "replicas": 1 }, "status": {} },
             { "metadata": { "name": "everruns-server",
                 "labels": { "app.kubernetes.io/component": "server" } },
@@ -230,12 +230,12 @@ mod tests {
         assert_eq!(
             w[1],
             Workload {
-                name: "worker".into(),
+                name: "ui".into(),
                 ready: 0,
                 want: 1
             }
         );
         // Waiting ones lead, so the spinner shows what is holding things up.
-        assert_eq!(progress_line(&w), "worker 0/1 · server 2/2");
+        assert_eq!(progress_line(&w), "ui 0/1 · server 2/2");
     }
 }

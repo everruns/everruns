@@ -83,7 +83,7 @@ async fn resource(
         let user = state
             .rooms
             .db
-            .get_virtual_user(caller.org_id, caller.id)
+            .get_actor(caller.org_id, caller.id)
             .await
             .map_err(internal)?
             .ok_or(StatusCode::UNAUTHORIZED)?;

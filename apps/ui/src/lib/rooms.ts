@@ -207,7 +207,7 @@ export function mentionedHandles(text: string): string[] {
   );
 }
 
-/** A short handle-friendly name from a person's or virtual user's name. */
+/** A short handle-friendly name from a person's or actor's name. */
 export function guestDisplayName(name: string): string {
   return `${name.trim()} (test)`;
 }

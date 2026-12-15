@@ -1,86 +1,192 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 250" fill="none">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 480" fill="none">
+  <defs>
+    <pattern id="er-dotgrid" width="20" height="20" patternUnits="userSpaceOnUse">
+      <circle cx="1" cy="1" r="0.85" fill="#0A1636" fill-opacity="0.06"/>
+    </pattern>
+    <marker id="arrow-navy" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#0A1636"/>
+    </marker>
+    <marker id="arrow-gold" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#8A6A17"/>
+    </marker>
+    <marker id="arrow-muted" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#666666"/>
+    </marker>
+  </defs>
+
   <style>
     text { font-family: 'Geist', 'Inter', system-ui, sans-serif; }
-    .label { font-size: 13px; fill: #0A0A0A; font-weight: 600; }
-    .sublabel { font-size: 11px; fill: #404040; font-weight: 400; }
-    .header-text { font-size: 11px; fill: #A0A0A0; font-weight: 400; letter-spacing: 0.08em; text-transform: uppercase; }
-    .step-num { font-size: 10px; fill: #FFFFFF; font-weight: 600; }
-    .arrow-label { font-size: 10px; fill: #0A1636; font-weight: 500; }
+    .eyebrow { font-family: 'Geist Mono', 'SF Mono', ui-monospace, monospace; font-size: 9.5px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; fill: #666666; }
+    .eyebrow-gold { font-family: 'Geist Mono', 'SF Mono', ui-monospace, monospace; font-size: 9.5px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; fill: #8A6A17; }
+    .eyebrow-navy { font-family: 'Geist Mono', 'SF Mono', ui-monospace, monospace; font-size: 9.5px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; fill: #0A1636; }
+    .title { font-size: 13px; font-weight: 600; fill: #0A0A0A; }
+    .sub { font-size: 10.5px; font-weight: 400; fill: #4A4A46; }
+    .code { font-family: 'Geist Mono', 'SF Mono', ui-monospace, monospace; font-size: 9.2px; fill: #555550; }
+    .badge-txt { font-family: 'Geist Mono', 'SF Mono', ui-monospace, monospace; font-size: 9px; font-weight: 600; fill: #FFFFFF; }
+    .edge-lbl { font-family: 'Geist Mono', 'SF Mono', ui-monospace, monospace; font-size: 9.5px; font-weight: 500; fill: #0A1636; }
+    .edge-muted { font-family: 'Geist Mono', 'SF Mono', ui-monospace, monospace; font-size: 9.5px; font-weight: 500; fill: #5E5E5A; }
+    .edge-gold { font-family: 'Geist Mono', 'SF Mono', ui-monospace, monospace; font-size: 9.5px; font-weight: 600; fill: #8A6A17; }
+    .pill-txt { font-family: 'Geist Mono', 'SF Mono', ui-monospace, monospace; font-size: 8.8px; font-weight: 500; fill: #0A1636; }
+    .footer { font-size: 10.5px; fill: #5E5E5A; }
   </style>
 
-  <!-- White background -->
-  <rect width="820" height="250" fill="#FFFFFF"/>
+  <!-- Canvas -->
+  <rect width="880" height="480" fill="#FFFFFF"/>
+  <rect width="880" height="440" fill="url(#er-dotgrid)"/>
 
-  <!-- Section headers -->
-  <text x="95" y="35" text-anchor="middle" class="header-text">CLIENT</text>
-  <text x="430" y="35" text-anchor="middle" class="header-text">CONTROL PLANE</text>
-  <text x="250" y="155" class="header-text">DATA PLANE (AGENTD)</text>
-  <text x="740" y="152" text-anchor="middle" class="header-text">PROVIDERS</text>
+  <!-- ==================== CONTROL PLANE CONTAINER ==================== -->
+  <rect x="242" y="18" width="458" height="128" fill="#FFFFFF" stroke="#D5D2C9" stroke-width="1"/>
+  <rect x="242" y="18" width="458" height="3" fill="#0A1636"/>
+  <text x="256" y="37" class="eyebrow-navy">CONTROL PLANE</text>
+  <text x="686" y="37" text-anchor="end" class="code">owns what runs · off the turn path</text>
 
-  <!-- Your Application -->
-  <rect x="30" y="50" width="130" height="60" fill="#F5F5F5" stroke="#0A0A0A" stroke-width="1"/>
-  <text x="95" y="75" text-anchor="middle" class="label">Your Application</text>
-  <text x="95" y="93" text-anchor="middle" class="sublabel">REST API / SSE</text>
+  <!-- API Server -->
+  <rect x="256" y="50" width="166" height="80" fill="#F5F5F3" stroke="#0A0A0A" stroke-width="1"/>
+  <rect x="256" y="50" width="3" height="80" fill="#0A1636"/>
+  <text x="270" y="72" class="title">API Server</text>
+  <text x="270" y="88" class="sub">REST · MCP · Auth · UI</text>
+  <text x="270" y="103" class="sub">Orgs, agents, budgets</text>
+  <text x="270" y="119" class="code">:9000 HTTP · :9001 gRPC</text>
 
-  <!-- Control plane -->
-  <rect x="250" y="50" width="360" height="60" fill="#F5F5F5" stroke="#0A0A0A" stroke-width="1"/>
-  <text x="430" y="75" text-anchor="middle" class="label">API server + PostgreSQL</text>
-  <text x="430" y="93" text-anchor="middle" class="sublabel">Orgs, agents, secrets, connections, budgets</text>
+  <!-- PostgreSQL -->
+  <rect x="446" y="50" width="122" height="80" fill="#F5F5F3" stroke="#0A0A0A" stroke-width="1"/>
+  <text x="507" y="72" text-anchor="middle" class="title">PostgreSQL</text>
+  <text x="507" y="88" text-anchor="middle" class="sub">Config · Secrets</text>
+  <text x="507" y="103" text-anchor="middle" class="sub">Queue · Summaries</text>
+  <text x="507" y="119" text-anchor="middle" class="code">NATS · Valkey (opt)</text>
+
+  <!-- Background Worker -->
+  <rect x="586" y="50" width="100" height="80" fill="#FAFAFA" stroke="#7A7A76" stroke-width="1" stroke-dasharray="4 3"/>
+  <text x="636" y="72" text-anchor="middle" class="title">Worker</text>
+  <text x="636" y="88" text-anchor="middle" class="sub">Triggers</text>
+  <text x="636" y="103" text-anchor="middle" class="sub">Schedules</text>
+  <text x="636" y="119" text-anchor="middle" class="code">gRPC jobs</text>
+
+  <!-- Internal CP connections -->
+  <line x1="422" y1="90" x2="444" y2="90" stroke="#0A1636" stroke-width="1.2" marker-end="url(#arrow-navy)"/>
+  <line x1="568" y1="90" x2="584" y2="90" stroke="#666666" stroke-width="1.1" stroke-dasharray="3 2"/>
+
+  <!-- ==================== DATA PLANE (AGENTD) CONTAINER ==================== -->
+  <rect x="242" y="198" width="458" height="228" fill="#FFFFFF" stroke="#0A1636" stroke-width="1.4"/>
+  <rect x="242" y="198" width="458" height="3.5" fill="#D4A43A"/>
+  <text x="256" y="218" class="eyebrow-gold">DATA PLANE · AGENTD</text>
+  <text x="686" y="218" text-anchor="end" class="code">owns running · scales by shard &amp; executor</text>
 
   <!-- Edge -->
-  <rect x="250" y="165" width="100" height="60" fill="#F5F5F5" stroke="#0A0A0A" stroke-width="1"/>
-  <text x="300" y="190" text-anchor="middle" class="label">Edge</text>
-  <text x="300" y="208" text-anchor="middle" class="sublabel">Routes sessions</text>
+  <rect x="256" y="232" width="94" height="92" fill="#F5F5F3" stroke="#0A0A0A" stroke-width="1"/>
+  <text x="303" y="255" text-anchor="middle" class="title">Edge</text>
+  <text x="303" y="272" text-anchor="middle" class="sub">Org token auth</text>
+  <text x="303" y="287" text-anchor="middle" class="sub">Routes session</text>
+  <text x="303" y="301" text-anchor="middle" class="sub">to its shard</text>
+  <text x="303" y="315" text-anchor="middle" class="code">:7100</text>
 
-  <!-- Shards -->
-  <rect x="380" y="165" width="100" height="60" fill="#F5F5F5" stroke="#0A0A0A" stroke-width="1"/>
-  <text x="430" y="190" text-anchor="middle" class="label">Shards</text>
-  <text x="430" y="208" text-anchor="middle" class="sublabel">Sessions + log</text>
+  <!-- Raft Shards (with 3-node leader/follower detail) -->
+  <rect x="372" y="232" width="182" height="92" fill="#F5F5F3" stroke="#0A0A0A" stroke-width="1.1"/>
+  <rect x="372" y="232" width="3" height="92" fill="#D4A43A"/>
+  <text x="385" y="252" class="title">Raft Shards</text>
+  <text x="544" y="252" text-anchor="end" class="code">1 or 3 nodes</text>
+  <!-- 3 replica pills -->
+  <rect x="385" y="260" width="49" height="17" fill="#0A1636"/>
+  <text x="409.5" y="272" text-anchor="middle" class="badge-txt">Leader</text>
+  <rect x="439" y="260" width="49" height="17" fill="#FFFFFF" stroke="#B8B5AC" stroke-width="1"/>
+  <text x="463.5" y="272" text-anchor="middle" class="pill-txt">Node 2</text>
+  <rect x="493" y="260" width="49" height="17" fill="#FFFFFF" stroke="#B8B5AC" stroke-width="1"/>
+  <text x="517.5" y="272" text-anchor="middle" class="pill-txt">Node 3</text>
+  <text x="385" y="294" class="sub">Session log · Files · SQLite</text>
+  <text x="385" y="311" class="code">Quorum fsync WAL · SSE</text>
 
-  <!-- Executors -->
-  <rect x="510" y="165" width="100" height="60" fill="#F5F5F5" stroke="#0A0A0A" stroke-width="1"/>
-  <text x="560" y="190" text-anchor="middle" class="label">Executors</text>
-  <text x="560" y="208" text-anchor="middle" class="sublabel">Run turns</text>
+  <!-- Stateless Executors -->
+  <rect x="576" y="232" width="110" height="92" fill="#F5F5F3" stroke="#0A0A0A" stroke-width="1"/>
+  <rect x="576" y="232" width="3" height="92" fill="#1B7F4B"/>
+  <text x="589" y="254" class="title">Executors</text>
+  <text x="589" y="271" class="sub">Stateless pool</text>
+  <text x="589" y="286" class="sub">Reason–act loop</text>
+  <text x="589" y="301" class="sub">Epoch-fenced</text>
+  <text x="589" y="315" class="code">Crash takeover</text>
 
-  <!-- LLM providers -->
-  <rect x="680" y="165" width="120" height="60" fill="#F5F5F5" stroke="#0A0A0A" stroke-width="1"/>
-  <text x="740" y="190" text-anchor="middle" class="label">LLM Providers</text>
-  <text x="740" y="208" text-anchor="middle" class="sublabel">OpenAI / Anthropic</text>
+  <!-- Object Store inside DP footer -->
+  <rect x="372" y="358" width="182" height="54" fill="#FAF9F5" stroke="#404040" stroke-width="1"/>
+  <text x="463" y="380" text-anchor="middle" class="title">Object Store (S3)</text>
+  <text x="463" y="398" text-anchor="middle" class="code">10 s log ship · 7-day PITR</text>
 
-  <!-- Arrow 1: app -> control plane -->
-  <line x1="160" y1="80" x2="242" y2="80" stroke="#0A1636" stroke-width="1.5"/>
-  <polygon points="250,80 242,76 242,84" fill="#0A1636"/>
-  <rect x="172" y="71" width="18" height="18" fill="#0A1636"/>
-  <text x="181" y="84" text-anchor="middle" class="step-num">1</text>
-  <text x="212" y="66" text-anchor="middle" class="arrow-label">Manage</text>
+  <!-- Internal DP arrows -->
+  <line x1="350" y1="278" x2="370" y2="278" stroke="#0A1636" stroke-width="1.5" marker-end="url(#arrow-navy)"/>
+  <line x1="556" y1="278" x2="574" y2="278" stroke="#0A1636" stroke-width="1.5" marker-start="url(#arrow-navy)" marker-end="url(#arrow-navy)"/>
+  <!-- Shards -> Object Store (2 distinct semantic arrows) -->
+  <line x1="428" y1="324" x2="428" y2="356" stroke="#666666" stroke-width="1.2" stroke-dasharray="3 2" marker-end="url(#arrow-muted)"/>
+  <text x="420" y="344" text-anchor="end" class="edge-muted">10 s segments</text>
+  <line x1="498" y1="324" x2="498" y2="356" stroke="#8A6A17" stroke-width="1.4" marker-end="url(#arrow-gold)"/>
+  <text x="506" y="344" class="edge-gold">ship-first</text>
 
-  <!-- Arrow 2: app -> edge -->
-  <polyline points="95,110 95,195 242,195" stroke="#0A1636" stroke-width="1.5" fill="none"/>
-  <polygon points="250,195 242,191 242,199" fill="#0A1636"/>
-  <rect x="86" y="140" width="18" height="18" fill="#0A1636"/>
-  <text x="95" y="153" text-anchor="middle" class="step-num">2</text>
-  <text x="170" y="187" text-anchor="middle" class="arrow-label">Sessions / SSE</text>
+  <!-- ==================== CLIENT & REVERSE PROXY ==================== -->
+  <text x="64" y="142" text-anchor="middle" class="eyebrow">CALLERS</text>
+  <rect x="14" y="152" width="100" height="86" fill="#F5F5F3" stroke="#0A0A0A" stroke-width="1"/>
+  <text x="64" y="176" text-anchor="middle" class="title">Your App</text>
+  <text x="64" y="193" text-anchor="middle" class="sub">REST · SSE</text>
+  <text x="64" y="208" text-anchor="middle" class="sub">SDKs · CLI</text>
+  <text x="64" y="224" text-anchor="middle" class="code">UI (optional)</text>
 
-  <!-- Arrow 3: edge -> shards -->
-  <line x1="350" y1="195" x2="372" y2="195" stroke="#0A1636" stroke-width="1.5"/>
-  <polygon points="380,195 372,191 372,199" fill="#0A1636"/>
+  <rect x="136" y="152" width="76" height="86" fill="#FFFFFF" stroke="#0A1636" stroke-width="1.6"/>
+  <text x="174" y="172" text-anchor="middle" class="eyebrow-navy">INGRESS</text>
+  <text x="174" y="192" text-anchor="middle" class="title">Proxy</text>
+  <text x="174" y="209" text-anchor="middle" class="sub">One URL</text>
+  <text x="174" y="225" text-anchor="middle" class="code">TLS :443</text>
 
-  <!-- Arrow 4: executors <-> shards -->
-  <line x1="488" y1="195" x2="502" y2="195" stroke="#0A1636" stroke-width="1.5"/>
-  <polygon points="480,195 488,191 488,199" fill="#0A1636"/>
-  <polygon points="510,195 502,191 502,199" fill="#0A1636"/>
+  <!-- App -> Proxy -->
+  <line x1="114" y1="195" x2="134" y2="195" stroke="#0A1636" stroke-width="1.5" marker-end="url(#arrow-navy)"/>
 
-  <!-- Arrow 5: executors -> providers -->
-  <line x1="610" y1="195" x2="672" y2="195" stroke="#0A1636" stroke-width="1.5"/>
-  <polygon points="680,195 672,191 672,199" fill="#0A1636"/>
-  <rect x="618" y="186" width="18" height="18" fill="#0A1636"/>
-  <text x="627" y="199" text-anchor="middle" class="step-num">3</text>
-  <text x="652" y="181" text-anchor="middle" class="arrow-label">LLM calls</text>
+  <!-- Proxy -> Control Plane (Step 1) -->
+  <polyline points="174,152 174,90 254,90" stroke="#0A1636" stroke-width="1.5" fill="none" marker-end="url(#arrow-navy)"/>
+  <rect x="165" y="109" width="18" height="18" fill="#0A1636"/>
+  <text x="174" y="121.5" text-anchor="middle" class="badge-txt">1</text>
+  <text x="214" y="82" text-anchor="middle" class="edge-lbl">Manage</text>
 
-  <!-- Dashed: control plane <-> data plane -->
-  <line x1="430" y1="118" x2="430" y2="157" stroke="#A0A0A0" stroke-width="1" stroke-dasharray="3 3"/>
-  <polygon points="430,110 426,118 434,118" fill="#A0A0A0"/>
-  <polygon points="430,165 426,157 434,157" fill="#A0A0A0"/>
-  <text x="440" y="130" class="arrow-label">config push</text>
-  <text x="440" y="142" class="arrow-label">usage feed</text>
+  <!-- Proxy -> Edge (Step 2) -->
+  <polyline points="174,238 174,278 254,278" stroke="#0A1636" stroke-width="1.6" fill="none" marker-end="url(#arrow-navy)"/>
+  <rect x="165" y="250" width="18" height="18" fill="#0A1636"/>
+  <text x="174" y="262.5" text-anchor="middle" class="badge-txt">2</text>
+  <text x="214" y="294" text-anchor="middle" class="edge-lbl">Sessions</text>
+
+  <!-- ==================== CONTROL PLANE <-> DATA PLANE SYNC ==================== -->
+  <!-- Connect cleanly between CP bottom (y=146) and DP top (y=198) -->
+  <line x1="426" y1="146" x2="426" y2="196" stroke="#666666" stroke-width="1.2" stroke-dasharray="4 3" marker-end="url(#arrow-muted)"/>
+  <text x="416" y="168" text-anchor="end" class="edge-muted">config push</text>
+  <text x="416" y="180" text-anchor="end" class="code">agents · sealed keys</text>
+
+  <line x1="510" y1="198" x2="510" y2="148" stroke="#666666" stroke-width="1.2" stroke-dasharray="4 3" marker-end="url(#arrow-muted)"/>
+  <text x="520" y="168" class="edge-muted">batched feed</text>
+  <text x="520" y="180" class="code">usage · cost · summaries</text>
+
+  <!-- ==================== EXTERNAL PROVIDERS & TOOLS ==================== -->
+  <text x="798" y="218" text-anchor="middle" class="eyebrow">EXTERNAL</text>
+
+  <rect x="734" y="232" width="130" height="64" fill="#F5F5F3" stroke="#0A0A0A" stroke-width="1"/>
+  <text x="799" y="254" text-anchor="middle" class="title">LLM Providers</text>
+  <text x="799" y="271" text-anchor="middle" class="sub">OpenAI · Anthropic</text>
+  <text x="799" y="286" text-anchor="middle" class="code">Gemini · OpenRouter</text>
+
+  <rect x="734" y="310" width="130" height="64" fill="#F5F5F3" stroke="#0A0A0A" stroke-width="1"/>
+  <text x="799" y="332" text-anchor="middle" class="title">Tools &amp; MCP</text>
+  <text x="799" y="349" text-anchor="middle" class="sub">MCP servers · APIs</text>
+  <text x="799" y="364" text-anchor="middle" class="code">Sandboxes · Bashkit</text>
+
+  <!-- Executors -> Providers & Tools (Step 3) -->
+  <line x1="686" y1="264" x2="732" y2="264" stroke="#0A1636" stroke-width="1.5" marker-end="url(#arrow-navy)"/>
+  <rect x="701" y="255" width="18" height="18" fill="#0A1636"/>
+  <text x="710" y="267.5" text-anchor="middle" class="badge-txt">3</text>
+
+  <polyline points="686,304 710,304 710,342 732,342" stroke="#0A1636" stroke-width="1.3" fill="none" marker-end="url(#arrow-navy)"/>
+
+  <!-- ==================== FOOTER LEGEND ==================== -->
+  <line x1="14" y1="444" x2="866" y2="444" stroke="#E6E3DC" stroke-width="1"/>
+  <line x1="16" y1="462" x2="40" y2="462" stroke="#0A1636" stroke-width="1.6" marker-end="url(#arrow-navy)"/>
+  <text x="48" y="466" class="footer">Request &amp; hot turn path</text>
+
+  <line x1="198" y1="462" x2="222" y2="462" stroke="#666666" stroke-width="1.2" stroke-dasharray="4 3" marker-end="url(#arrow-muted)"/>
+  <text x="230" y="466" class="footer">Async sync / S3 ship</text>
+
+  <line x1="366" y1="462" x2="390" y2="462" stroke="#8A6A17" stroke-width="1.5" marker-end="url(#arrow-gold)"/>
+  <text x="398" y="466" class="footer">Ship-first durability</text>
+
+  <text x="866" y="466" text-anchor="end" class="code">Turns never touch API server or PostgreSQL</text>
 </svg>

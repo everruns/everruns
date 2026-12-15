@@ -21,10 +21,12 @@ impl From<SlackAction> for proto::invoke_slack_action_request::Action {
                 tool_call_id,
                 text,
                 files,
+                reply_to,
             } => Self::PostMessage(proto::SlackPostMessage {
                 input_message_id,
                 tool_call_id,
                 text,
+                reply_to,
                 files: files
                     .into_iter()
                     .map(|file| proto::SlackFile {
@@ -87,6 +89,7 @@ impl From<proto::invoke_slack_action_request::Action> for SlackAction {
                         content: file.content,
                     })
                     .collect(),
+                reply_to: a.reply_to,
             },
             Action::AddReaction(a) => Self::AddReaction {
                 channel: a.channel,
@@ -264,6 +267,7 @@ mod tests {
             tool_call_id: "call-1".into(),
             text: "**Hello**".into(),
             files: vec![],
+            reply_to: None,
         });
         round_trip_action(SlackAction::PostMessage {
             input_message_id: "message-1".into(),
@@ -273,6 +277,7 @@ mod tests {
                 filename: "chart.png".into(),
                 content: b"\x89PNG".to_vec(),
             }],
+            reply_to: Some("1791063223.531299".into()),
         });
         round_trip_action(SlackAction::AddReaction {
             channel: "C1".to_string(),

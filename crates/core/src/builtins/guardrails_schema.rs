@@ -24,6 +24,44 @@ pub(super) fn config_schema() -> Value {
                     {"const": "advisory", "title": "Advisory"}
                 ]
             },
+            "watch": {
+                "type": "object",
+                "title": "Watch and hold points",
+                "description": "Async prompt-injection watch. Results of untrusted tools are cleaned (HTML comments, zero-width and bidi characters, terminal escapes removed), labelled as data, and checked beside the turn by the utility model. Only hold tools wait: before one runs, the session's checks are collected (at most 20 s) and its arguments scanned for secrets; any hit, or a check that could not run, triggers on_hit. A flag stays on the session until a person approves a held call.",
+                "additionalProperties": false,
+                "properties": {
+                    "untrusted_tools": {
+                        "type": "array",
+                        "title": "Untrusted tools",
+                        "items": {"type": "string", "maxLength": 128},
+                        "maxItems": 64,
+                        "description": "Tool name patterns with * wildcards whose results carry text outsiders can write, such as mcp__github__* or web_fetch."
+                    },
+                    "hold_tools": {
+                        "type": "array",
+                        "title": "Hold tools",
+                        "items": {"type": "string", "maxLength": 128},
+                        "maxItems": 64,
+                        "description": "Tool name patterns for irreversible or public steps that wait for the checks, such as *merge* or send_message."
+                    },
+                    "on_hit": {
+                        "type": "string",
+                        "title": "On a hit",
+                        "default": "hold",
+                        "oneOf": [
+                            {"const": "hold", "title": "Ask a person"},
+                            {"const": "block", "title": "Block"},
+                            {"const": "log", "title": "Log"}
+                        ]
+                    },
+                    "approval_timeout_seconds": {
+                        "type": "integer",
+                        "minimum": 60,
+                        "maximum": 86400,
+                        "description": "How long a person has to answer a held call. Defaults to 900."
+                    }
+                }
+            },
             "checks": {
                 "type": "array",
                 "title": "Checks",

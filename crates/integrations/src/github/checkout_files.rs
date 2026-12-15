@@ -9,6 +9,17 @@
 //! and files over the per-file limit are skipped and reported, and the whole
 //! copy is capped so a large repository cannot flood the session's storage.
 //! Reviewers get the change itself from `get_github_pull_request_diff`.
+//!
+//! Decision (Bashkit reviewer backfill, 2026-12-11): the copy streams.
+//! Download, unpack and write run at once, joined by bounded channels, and
+//! files go to the store in batches ([`SessionFileSystem::write_files`]).
+//! Before, a checkout held the whole archive and every unpacked file (64 MiB
+//! of text for bashkit) and then wrote them one commit each. Fourteen
+//! reviews checking out at once ran the 1 GiB data plane v2 executors out of
+//! memory; every turn on them died, the checkouts were quarantined after two
+//! deaths and ran one at a time for 15 to 25 minutes. Now one checkout holds
+//! a few chunks of archive and at most [`BATCHES_IN_FLIGHT`] batches of
+//! [`BATCH_BYTES`], whatever the repository's size.
 
 use std::io::Read;
 use std::sync::Arc;
@@ -16,8 +27,8 @@ use std::sync::Arc;
 use everruns_contracts::runtime::session_files::SessionFileSystem;
 use everruns_contracts::runtime::tool_context::ToolContext;
 use everruns_contracts::runtime::tools::ToolExecutionResult;
-use futures::StreamExt;
 use serde_json::{Value, json};
+use tokio::sync::mpsc;
 
 use crate::github::client::GitHubClient;
 
@@ -29,14 +40,21 @@ const MAX_ARCHIVE_BYTES: usize = 256 * 1024 * 1024;
 pub(super) const DEFAULT_MAX_FILE_BYTES: u64 = 1024 * 1024;
 const MAX_FILES: usize = 10_000;
 const MAX_TOTAL_BYTES: u64 = 64 * 1024 * 1024;
-/// Session file writes are independent; a few in flight hide store latency.
-const WRITE_CONCURRENCY: usize = 16;
+/// Files one batch hands to the store at most.
+const BATCH_FILES: usize = 256;
+/// Text one batch holds at most (one file over it is a batch of its own).
+const BATCH_BYTES: u64 = 2 * 1024 * 1024;
+/// Batches unpacked ahead of the writer.
+const BATCHES_IN_FLIGHT: usize = 2;
+/// Archive chunks downloaded ahead of the unpacker.
+const CHUNKS_IN_FLIGHT: usize = 16;
 /// Names listed per skip reason, so the model can fetch one it needs.
 const LISTED_SKIPS: usize = 20;
 
+/// What unpacking skipped; the files themselves went out in batches.
 #[derive(Debug, Default)]
 pub(super) struct Snapshot {
-    pub files: Vec<(String, String)>,
+    pub files: usize,
     pub bytes: u64,
     pub too_large: Vec<String>,
     pub too_large_count: usize,
@@ -75,13 +93,18 @@ fn selected(relative: &str, paths: &[String]) -> bool {
         })
 }
 
-/// Unpack the text files of a GitHub tarball, within the limits.
+/// Unpack the text files of a GitHub tarball, within the limits, handing
+/// them to `batch` a batch at a time. `batch` answering false (the writer is
+/// gone) stops the unpacking.
 pub(super) fn extract(
-    archive: &[u8],
+    archive: impl Read,
     paths: &[String],
     max_file_bytes: u64,
+    mut batch: impl FnMut(Vec<(String, String)>) -> bool,
 ) -> Result<Snapshot, String> {
     let mut snapshot = Snapshot::default();
+    let mut pending: Vec<(String, String)> = Vec::new();
+    let mut pending_bytes = 0u64;
     let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(archive));
     let entries = tar
         .entries()
@@ -106,7 +129,7 @@ pub(super) fn extract(
             }
             continue;
         }
-        if snapshot.files.len() >= MAX_FILES || snapshot.bytes + size > MAX_TOTAL_BYTES {
+        if snapshot.files >= MAX_FILES || snapshot.bytes + size > MAX_TOTAL_BYTES {
             snapshot.truncated = true;
             break;
         }
@@ -116,66 +139,125 @@ pub(super) fn extract(
             .map_err(|e| format!("Invalid repository archive: {e}"))?;
         match String::from_utf8(content) {
             Ok(text) if !text.contains('\0') => {
+                if !pending.is_empty()
+                    && (pending.len() >= BATCH_FILES || pending_bytes + size > BATCH_BYTES)
+                    && !batch(std::mem::take(&mut pending))
+                {
+                    return Ok(snapshot);
+                }
+                if pending.is_empty() {
+                    pending_bytes = 0;
+                }
+                snapshot.files += 1;
                 snapshot.bytes += size;
-                snapshot.files.push((relative, text));
+                pending_bytes += size;
+                pending.push((relative, text));
             }
             _ => snapshot.binary_count += 1,
         }
     }
+    if !pending.is_empty() {
+        batch(pending);
+    }
     Ok(snapshot)
 }
 
-/// Write the snapshot under `root`. What it covers is replaced first, so files
-/// the new head deleted do not linger: the whole checkout, or only the
-/// requested `paths`, so a narrow follow-up call adds to an earlier full copy
-/// instead of wiping it.
+/// The download's chunks as a blocking reader, for the unpacker on a
+/// blocking thread.
+struct Chunks {
+    rx: mpsc::Receiver<Result<Vec<u8>, String>>,
+    chunk: Vec<u8>,
+    at: usize,
+    /// The download's own error, kept so the model reads GitHub's reason
+    /// rather than tar's wrapping of it.
+    failed: Arc<std::sync::Mutex<Option<String>>>,
+}
+
+impl Read for Chunks {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        while self.at == self.chunk.len() {
+            match self.rx.blocking_recv() {
+                Some(Ok(chunk)) => {
+                    self.chunk = chunk;
+                    self.at = 0;
+                }
+                Some(Err(e)) => {
+                    if let Ok(mut failed) = self.failed.lock() {
+                        failed.get_or_insert_with(|| e.clone());
+                    }
+                    return Err(std::io::Error::other(e));
+                }
+                None => return Ok(0),
+            }
+        }
+        let n = buf.len().min(self.chunk.len() - self.at);
+        buf[..n].copy_from_slice(&self.chunk[self.at..self.at + n]);
+        self.at += n;
+        Ok(n)
+    }
+}
+
+#[derive(Default)]
+struct Written {
+    files: usize,
+    failed_count: usize,
+    failed: Vec<String>,
+}
+
+/// Write batches under `root` as they arrive. What the checkout covers is
+/// replaced first, so files the new head deleted do not linger: the whole
+/// checkout, or only the requested `paths`, so a narrow follow-up call adds
+/// to an earlier full copy instead of wiping it. That happens before the
+/// first batch, or at the end when there was none, never before the
+/// download worked.
 async fn write(
     store: &Arc<dyn SessionFileSystem>,
     context: &ToolContext,
     root: &str,
     paths: &[String],
-    files: Vec<(String, String)>,
-) -> (usize, usize, Vec<String>) {
-    // Absent on a first checkout; any real failure shows up on the writes.
-    if paths.is_empty() {
-        let _ = store.delete_file(context.session_id, root, true).await;
-    } else {
-        for path in paths {
-            let _ = store
-                .delete_file(context.session_id, &format!("{root}/{path}"), true)
-                .await;
-        }
-    }
-    let results: Vec<Result<(), String>> = futures::stream::iter(files)
-        .map(|(relative, content)| {
-            let store = store.clone();
-            let path = format!("{root}/{relative}");
-            async move {
-                store
-                    .write_file(context.session_id, &path, &content, "text")
-                    .await
-                    .map(|_| ())
-                    .map_err(|e| format!("{relative}: {e}"))
+    mut batches: mpsc::Receiver<Vec<(String, String)>>,
+) -> Written {
+    let mut written = Written::default();
+    let mut cleared = false;
+    let clear = || async {
+        // Absent on a first checkout; any real failure shows up on the writes.
+        if paths.is_empty() {
+            let _ = store.delete_file(context.session_id, root, true).await;
+        } else {
+            for path in paths {
+                let _ = store
+                    .delete_file(context.session_id, &format!("{root}/{path}"), true)
+                    .await;
             }
-        })
-        .buffer_unordered(WRITE_CONCURRENCY)
-        .collect()
-        .await;
-    let mut written = 0;
-    let mut failed_count = 0;
-    let mut failed = Vec::new();
-    for result in results {
-        match result {
-            Ok(()) => written += 1,
-            Err(e) => {
-                failed_count += 1;
-                if failed.len() < LISTED_SKIPS {
-                    failed.push(e);
+        }
+    };
+    while let Some(batch) = batches.recv().await {
+        if !cleared {
+            clear().await;
+            cleared = true;
+        }
+        let names: Vec<String> = batch.iter().map(|(relative, _)| relative.clone()).collect();
+        let batch = batch
+            .into_iter()
+            .map(|(relative, content)| (format!("{root}/{relative}"), content))
+            .collect();
+        let results = store.write_files(context.session_id, batch).await;
+        for (relative, result) in names.into_iter().zip(results) {
+            match result {
+                Ok(()) => written.files += 1,
+                Err(e) => {
+                    written.failed_count += 1;
+                    if written.failed.len() < LISTED_SKIPS {
+                        written.failed.push(format!("{relative}: {e}"));
+                    }
                 }
             }
         }
     }
-    (written, failed_count, failed)
+    if !cleared {
+        clear().await;
+    }
+    written
 }
 
 pub(super) struct FileCheckout<'a> {
@@ -196,31 +278,68 @@ pub(super) async fn checkout_into_files(
         .pull_request(request.repo, request.number)
         .await
         .map_err(ToolExecutionResult::tool_error)?;
-    let archive = client
-        .tarball(request.repo, &pull.head.sha, MAX_ARCHIVE_BYTES)
-        .await
-        .map_err(ToolExecutionResult::tool_error)?;
+
+    let (chunk_tx, chunk_rx) = mpsc::channel(CHUNKS_IN_FLIGHT);
+    let (batch_tx, batch_rx) = mpsc::channel(BATCHES_IN_FLIGHT);
     let paths = request.paths.to_vec();
     let max_file_bytes = request.max_file_bytes;
-    let snapshot = tokio::task::spawn_blocking(move || extract(&archive, &paths, max_file_bytes))
+    let download_error: Arc<std::sync::Mutex<Option<String>>> = Arc::default();
+    let unpack = {
+        let failed = download_error.clone();
+        tokio::task::spawn_blocking(move || {
+            let reader = Chunks {
+                rx: chunk_rx,
+                chunk: Vec::new(),
+                at: 0,
+                failed,
+            };
+            extract(reader, &paths, max_file_bytes, |batch| {
+                batch_tx.blocking_send(batch).is_ok()
+            })
+        })
+    };
+    let ((), written) = tokio::join!(
+        client.tarball_into(request.repo, &pull.head.sha, MAX_ARCHIVE_BYTES, chunk_tx),
+        write(store, context, request.path, request.paths, batch_rx),
+    );
+    let snapshot = unpack
         .await
-        .map_err(|e| ToolExecutionResult::internal_error_msg(format!("unpack failed: {e}")))?
-        .map_err(ToolExecutionResult::tool_error)?;
+        .map_err(|e| ToolExecutionResult::internal_error_msg(format!("unpack failed: {e}")))?;
+    let snapshot = match snapshot {
+        Ok(snapshot) => snapshot,
+        Err(e) => {
+            let reason = download_error
+                .lock()
+                .ok()
+                .and_then(|mut failed| failed.take())
+                .unwrap_or(e);
+            let partial = if written.files > 0 {
+                format!(
+                    " The checkout is incomplete: {} files were written before it stopped; \
+                     call this again.",
+                    written.files
+                )
+            } else {
+                String::new()
+            };
+            return Err(ToolExecutionResult::tool_error(format!(
+                "{reason}{partial}"
+            )));
+        }
+    };
     let Snapshot {
-        files,
         bytes,
         too_large,
         too_large_count,
         binary_count,
         filtered_count,
         truncated,
+        ..
     } = snapshot;
-    let (written, failed_count, failed) =
-        write(store, context, request.path, request.paths, files).await;
-    if written == 0 && !failed.is_empty() {
+    if written.files == 0 && !written.failed.is_empty() {
         return Err(ToolExecutionResult::tool_error(format!(
             "Could not write the checkout into session files: {}",
-            failed.join("; ")
+            written.failed.join("; ")
         )));
     }
     let base_sha = &pull.base.sha;
@@ -233,15 +352,15 @@ pub(super) async fn checkout_into_files(
         "head_ref": pull.head.name,
         "base_ref": pull.base.name,
         "base_sha": base_sha,
-        "files_written": written,
+        "files_written": written.files,
         "bytes_written": bytes,
         "skipped": {
             "too_large": too_large_count,
             "too_large_examples": too_large,
             "binary": binary_count,
             "outside_paths": filtered_count,
-            "write_failed": failed_count,
-            "write_failed_examples": failed,
+            "write_failed": written.failed_count,
+            "write_failed_examples": written.failed,
         },
         "truncated": truncated,
         "hint": format!(
@@ -281,6 +400,25 @@ mod tests {
         builder.into_inner().unwrap().finish().unwrap()
     }
 
+    /// Unpack `data` into (batches, snapshot).
+    fn unpack(
+        data: &[u8],
+        paths: &[String],
+        max_file_bytes: u64,
+    ) -> (Vec<Vec<(String, String)>>, Snapshot) {
+        let mut batches = Vec::new();
+        let snapshot = extract(data, paths, max_file_bytes, |batch| {
+            batches.push(batch);
+            true
+        })
+        .unwrap();
+        (batches, snapshot)
+    }
+
+    fn names(batches: &[Vec<(String, String)>]) -> Vec<&str> {
+        batches.iter().flatten().map(|(p, _)| p.as_str()).collect()
+    }
+
     #[test]
     fn extract_keeps_text_and_reports_what_it_skipped() {
         let big = vec![b'a'; 64];
@@ -290,9 +428,9 @@ mod tests {
             ("assets/logo.png", b"\x89PNG\0\0"),
             ("report.html", &big),
         ]);
-        let snapshot = extract(&data, &[], 32).unwrap();
-        let names: Vec<&str> = snapshot.files.iter().map(|(p, _)| p.as_str()).collect();
-        assert_eq!(names, ["AGENTS.md", "src/lib.rs"]);
+        let (batches, snapshot) = unpack(&data, &[], 32);
+        assert_eq!(names(&batches), ["AGENTS.md", "src/lib.rs"]);
+        assert_eq!(snapshot.files, 2);
         assert_eq!(snapshot.binary_count, 1);
         assert_eq!(snapshot.too_large, ["report.html"]);
         assert!(!snapshot.truncated);
@@ -305,10 +443,81 @@ mod tests {
             ("crates/a/lib.rs", b"x"),
             ("crates/ab/lib.rs", b"x"),
         ]);
-        let snapshot = extract(&data, &["crates/a".into(), "AGENTS.md".into()], 1024).unwrap();
-        let names: Vec<&str> = snapshot.files.iter().map(|(p, _)| p.as_str()).collect();
-        assert_eq!(names, ["AGENTS.md", "crates/a/lib.rs"]);
+        let (batches, snapshot) = unpack(&data, &["crates/a".into(), "AGENTS.md".into()], 1024);
+        assert_eq!(names(&batches), ["AGENTS.md", "crates/a/lib.rs"]);
         assert_eq!(snapshot.filtered_count, 1);
+    }
+
+    /// The unpacker never holds more than a batch: many files go out in
+    /// batches of at most BATCH_FILES, and big ones in batches of at most
+    /// BATCH_BYTES (bashkit's checkout held all 64 MiB at once, 2026-12-11).
+    #[test]
+    fn extract_hands_out_bounded_batches() {
+        let many: Vec<(String, Vec<u8>)> = (0..BATCH_FILES * 2 + 3)
+            .map(|n| (format!("src/f{n}.rs"), b"fn f() {}\n".to_vec()))
+            .collect();
+        let big = vec![b'a'; (BATCH_BYTES / 3) as usize];
+        let mut files: Vec<(&str, &[u8])> = many
+            .iter()
+            .map(|(p, c)| (p.as_str(), c.as_slice()))
+            .collect();
+        for name in ["big/1.txt", "big/2.txt", "big/3.txt", "big/4.txt"] {
+            files.push((name, &big));
+        }
+        let data = archive(&files);
+        let (batches, snapshot) = unpack(&data, &[], BATCH_BYTES);
+        assert_eq!(snapshot.files, many.len() + 4);
+        assert_eq!(names(&batches).len(), many.len() + 4);
+        for batch in &batches {
+            assert!(batch.len() <= BATCH_FILES, "{} files", batch.len());
+            let bytes: usize = batch.iter().map(|(_, c)| c.len()).sum();
+            assert!(bytes as u64 <= BATCH_BYTES, "{bytes} bytes");
+        }
+        assert!(batches.len() >= 4, "{} batches", batches.len());
+    }
+
+    /// A writer that goes away stops the unpacking.
+    #[test]
+    fn extract_stops_when_the_writer_is_gone() {
+        let many: Vec<(String, Vec<u8>)> = (0..BATCH_FILES * 3)
+            .map(|n| (format!("f{n}"), b"x".to_vec()))
+            .collect();
+        let files: Vec<(&str, &[u8])> = many
+            .iter()
+            .map(|(p, c)| (p.as_str(), c.as_slice()))
+            .collect();
+        let data = archive(&files);
+        let mut calls = 0;
+        let snapshot = extract(data.as_slice(), &[], 1024, |_| {
+            calls += 1;
+            false
+        })
+        .unwrap();
+        assert_eq!(calls, 1);
+        assert!(snapshot.files <= BATCH_FILES + 1);
+    }
+
+    /// A download error is a read error to the unpacker.
+    #[test]
+    fn chunks_read_across_chunks_and_report_errors() {
+        let (tx, rx) = mpsc::channel(4);
+        let failed: Arc<std::sync::Mutex<Option<String>>> = Arc::default();
+        tx.try_send(Ok(b"ab".to_vec())).unwrap();
+        tx.try_send(Ok(b"cd".to_vec())).unwrap();
+        tx.try_send(Err("too large".to_string())).unwrap();
+        let mut reader = Chunks {
+            rx,
+            chunk: Vec::new(),
+            at: 0,
+            failed: failed.clone(),
+        };
+        let mut out = [0u8; 3];
+        assert_eq!(reader.read(&mut out).unwrap(), 2);
+        assert_eq!(reader.read(&mut out).unwrap(), 2);
+        assert_eq!(&out[..2], b"cd");
+        assert!(reader.read(&mut out).is_err());
+        assert_eq!(failed.lock().unwrap().as_deref(), Some("too large"));
+        drop(tx);
     }
 
     #[test]

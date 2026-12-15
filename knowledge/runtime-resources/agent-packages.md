@@ -37,6 +37,11 @@ Existing activation and credential
 bindings remain destination-owned, and omitted channel bindings survive.
 Triggers follow the same split: schedule and event settings travel, while webhook
 tokens, auth and the conversation a trigger posts to stay with the destination.
+Saved scripts travel inline in the manifest, so a trigger that runs one imports
+with it. A pull-only GitHub source owns only the scripts its package declared
+(`package_owned`, [package scripts](../../crates/server/src/domains/agents/package_scripts.rs)):
+scripts an agent saves for itself stay local, and a repository-owned script
+cannot be rewritten by the agent it guards.
 `requires` states what the destination must provide (providers, connections by
 provider and name, GitHub App permissions, credentialed channels, secret names);
 [validation](../../crates/server/src/domains/agents/package_requirements.rs)

@@ -135,25 +135,16 @@ pub(crate) async fn seed_fork(
         .listed()
         .await
         .map_err(|e| anyhow::anyhow!(e.to_string()))?;
-    for (key, value) in listed.values {
-        to.set_value(&key, &value)
-            .await
-            .map_err(|e| anyhow::anyhow!(e.to_string()))?;
-    }
     // Secrets are opened here and sealed again for the child: each is bound
     // to its session. The sandbox's state stays: the child gets its own.
-    let secrets = from
+    let mut secrets = from
         .secrets()
         .await
         .map_err(|e| anyhow::anyhow!(e.to_string()))?;
-    for (name, value) in secrets {
-        if name == everruns_contracts::session_sandbox::SESSION_SANDBOX_SECRET_NAME {
-            continue;
-        }
-        to.set_secret(&name, &value)
-            .await
-            .map_err(|e| anyhow::anyhow!(e.to_string()))?;
-    }
+    secrets.remove(everruns_contracts::session_sandbox::SESSION_SANDBOX_SECRET_NAME);
+    to.import(listed.values, secrets)
+        .await
+        .map_err(|e| anyhow::anyhow!(e.to_string()))?;
     crate::domains::data_plane::moves::copy_files(parent, &child_plane).await?;
     Ok(fork_sequence)
 }

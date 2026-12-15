@@ -75,6 +75,7 @@ async fn stateless_gateway_request_replays_full_transcript_on_the_wire() {
                 arguments: json!({"path": "Cargo.toml"}),
             }]),
             tool_call_id: None,
+            tool_result_status: None,
             phase: None,
             reasoning: Vec::new(),
             configuration_update: None,
@@ -86,6 +87,7 @@ async fn stateless_gateway_request_replays_full_transcript_on_the_wire() {
             content: MessageContent::Text("[package]…".to_string()),
             tool_calls: None,
             tool_call_id: Some("call_1".to_string()),
+            tool_result_status: None,
             phase: None,
             reasoning: Vec::new(),
             configuration_update: None,
@@ -200,6 +202,7 @@ async fn rejected_stateful_continuation_replays_repaired_transcript_once() {
                 arguments: json!({"path": "Cargo.toml"}),
             }]),
             tool_call_id: None,
+            tool_result_status: None,
             phase: None,
             reasoning: Vec::new(),
             configuration_update: None,
@@ -211,6 +214,7 @@ async fn rejected_stateful_continuation_replays_repaired_transcript_once() {
             content: MessageContent::Text("[package]".to_string()),
             tool_calls: None,
             tool_call_id: Some("call_1".to_string()),
+            tool_result_status: None,
             phase: None,
             reasoning: Vec::new(),
             configuration_update: None,
@@ -634,6 +638,7 @@ fn test_build_input_reasoning_items_always_carry_a_summary() {
             content: MessageContent::Text("No summary on this one.".to_string()),
             tool_calls: None,
             tool_call_id: None,
+            tool_result_status: None,
             phase: None,
             reasoning: vec![
                 crate::reasoning::ReasoningContentPart::opaque("openai")
@@ -649,6 +654,7 @@ fn test_build_input_reasoning_items_always_carry_a_summary() {
             content: MessageContent::Text("This one was summarized.".to_string()),
             tool_calls: None,
             tool_call_id: None,
+            tool_result_status: None,
             phase: None,
             reasoning: vec![
                 crate::reasoning::ReasoningContentPart::opaque("openai")
@@ -703,6 +709,7 @@ fn test_build_input_replays_reasoning_before_its_message() {
             content: MessageContent::Text("I have thought about this.".to_string()),
             tool_calls: None,
             tool_call_id: None,
+            tool_result_status: None,
             phase: None,
             reasoning: vec![
                 crate::reasoning::ReasoningContentPart::opaque("openai")
@@ -758,6 +765,7 @@ fn test_build_input_replays_reasoning_with_tool_calls() {
                 arguments: json!({}),
             }]),
             tool_call_id: None,
+            tool_result_status: None,
             phase: None,
             reasoning: vec![
                 crate::reasoning::ReasoningContentPart::opaque("openai")
@@ -770,6 +778,7 @@ fn test_build_input_replays_reasoning_with_tool_calls() {
             content: MessageContent::Text("10:30 AM".to_string()),
             tool_calls: None,
             tool_call_id: Some("call_123".to_string()),
+            tool_result_status: None,
             phase: None,
             reasoning: Vec::new(),
             configuration_update: None,
@@ -813,6 +822,7 @@ fn test_build_input_without_thinking_signature() {
             content: MessageContent::Text("Hi there!".to_string()),
             tool_calls: None,
             tool_call_id: None,
+            tool_result_status: None,
             phase: None,
             reasoning: Vec::new(),
             configuration_update: None,
@@ -1294,6 +1304,7 @@ fn test_build_input_reasoning_items_keep_provider_ids() {
             content: MessageContent::Text("First answer.".to_string()),
             tool_calls: None,
             tool_call_id: None,
+            tool_result_status: None,
             phase: None,
             reasoning: vec![
                 crate::reasoning::ReasoningContentPart::opaque("openai")
@@ -1310,6 +1321,7 @@ fn test_build_input_reasoning_items_keep_provider_ids() {
             content: MessageContent::Text("Second answer.".to_string()),
             tool_calls: None,
             tool_call_id: None,
+            tool_result_status: None,
             phase: None,
             reasoning: vec![
                 crate::reasoning::ReasoningContentPart::opaque("openai")
@@ -1351,6 +1363,7 @@ fn test_build_input_with_phases_enabled() {
                 arguments: json!({}),
             }]),
             tool_call_id: None,
+            tool_result_status: None,
             phase: Some(ExecutionPhase::Commentary),
             reasoning: Vec::new(),
             configuration_update: None,
@@ -1362,6 +1375,7 @@ fn test_build_input_with_phases_enabled() {
             content: MessageContent::Text("result".to_string()),
             tool_calls: None,
             tool_call_id: Some("call_1".to_string()),
+            tool_result_status: None,
             phase: None,
             reasoning: Vec::new(),
             configuration_update: None,
@@ -1379,4 +1393,104 @@ fn test_build_input_with_phases_enabled() {
     let (_, input_no_phases) = OpenResponsesProtocolChatDriver::build_input(&messages, false);
     let assistant_json_no = serde_json::to_value(&input_no_phases[1]).unwrap();
     assert!(assistant_json_no.get("phase").is_none() || assistant_json_no["phase"].is_null());
+}
+
+/// OpenRouter's non-streaming Muse responses mark only the first function
+/// call `completed` and list the later calls of the same response without a
+/// status. Those calls must run; dropping them as truncated left the agent
+/// with one call per step and a model that kept retrying the rest.
+#[tokio::test]
+async fn non_streaming_calls_without_status_run_when_the_response_completed() {
+    let (calls, dropped) = non_streaming_tool_calls("completed").await;
+    let names: Vec<_> = calls.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, ["get_current_time", "read_file", "recall"]);
+    assert_eq!(calls[1].arguments, json!({"path": "/etc/hosts"}));
+    assert_eq!(calls[2].arguments, json!({"query": "kids"}));
+    assert_eq!(dropped, 0);
+}
+
+/// The same status-less calls in a response that did not complete stay
+/// unexecutable (TM-LLM-041).
+#[tokio::test]
+async fn non_streaming_calls_without_status_stay_dropped_when_the_response_is_incomplete() {
+    let (calls, dropped) = non_streaming_tool_calls("incomplete").await;
+    let names: Vec<_> = calls.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, ["get_current_time"]);
+    assert_eq!(dropped, 2);
+}
+
+async fn non_streaming_tool_calls(status: &str) -> (Vec<crate::tool_types::ToolCall>, u32) {
+    use futures::StreamExt;
+    use wiremock::matchers::method;
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    // Shape captured from OpenRouter (meta/muse-spark-1.3-contributor, stream: false).
+    let mut body = json!({
+        "id": "gen-1", "object": "response", "status": status,
+        "model": "meta/muse-spark-1.3-contributor",
+        "output": [
+            {"id": "rs_1", "type": "reasoning", "status": "completed", "summary": []},
+            {"id": "msg_1", "type": "message", "status": "completed", "role": "assistant",
+             "content": [{"type": "output_text", "text": "Getting the time first.", "annotations": []}]},
+            {"id": "fc_1", "type": "function_call", "status": "completed", "call_id": "call_1",
+             "name": "get_current_time", "arguments": "{}"},
+            {"id": "rs_2", "type": "reasoning", "summary": []},
+            {"id": "fc_2", "type": "function_call", "call_id": "call_2",
+             "name": "read_file", "arguments": "{\"path\":\"/etc/hosts\"}"},
+            {"id": "fc_3", "type": "function_call", "call_id": "call_3",
+             "name": "recall", "arguments": "{\"query\":\"kids\"}"}
+        ],
+        "usage": {"input_tokens": 10, "output_tokens": 5, "total_tokens": 15}
+    });
+    if status == "incomplete" {
+        body["incomplete_details"] = json!({"reason": "max_output_tokens"});
+    }
+    let server = MockServer::builder().start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(body))
+        .mount(&server)
+        .await;
+    let endpoint = crate::runtime_provider::RuntimeProvider::new(
+        "openrouter-non-streaming-test",
+        OpenResponsesProtocolChatDriver::new(),
+    )
+    .base_url(format!("{}/v1", server.uri()))
+    .auth(crate::runtime_provider::BearerAuth::new("test-key"));
+    let mut config = super::tests_support::auth_test_config();
+    config.prefer_non_streaming = true;
+    config.model = "meta/muse-spark-1.3-contributor".into();
+    let events: Vec<_> = OpenResponsesProtocolChatDriver::new()
+        .chat_completion_stream(
+            endpoint.endpoint(),
+            vec![Message::text(MessageRole::User, "brief me")],
+            &config,
+        )
+        .await
+        .expect("stream should start")
+        .collect()
+        .await;
+    let request: Value = server.received_requests().await.unwrap()[0]
+        .body_json()
+        .unwrap();
+    assert_eq!(
+        request["stream"], false,
+        "the non-streaming path is under test"
+    );
+    // The consumer keeps the last full set it was handed.
+    let calls = events
+        .iter()
+        .rev()
+        .find_map(|event| match event.as_ref().expect("valid stream event") {
+            LlmStreamEvent::ToolCalls(calls) => Some(calls.clone()),
+            _ => None,
+        })
+        .unwrap_or_default();
+    let dropped = events
+        .iter()
+        .find_map(|event| match event.as_ref().ok()? {
+            LlmStreamEvent::Done(metadata) => Some(metadata.tool_calls_dropped),
+            _ => None,
+        })
+        .expect("stream ends with Done");
+    (calls, dropped)
 }

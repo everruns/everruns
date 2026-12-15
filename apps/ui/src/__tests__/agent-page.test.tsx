@@ -480,6 +480,7 @@ describe("External agent", () => {
     expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
       "Agent",
       "Channels and triggers0",
+      "Access",
       "Stats",
       "Sessions3",
     ]);
@@ -532,6 +533,7 @@ describe("AgentPage layout", () => {
       "Agent",
       "Preview",
       "Channels and triggers0",
+      "Access",
       "Stats",
       "Sessions3",
     ]);

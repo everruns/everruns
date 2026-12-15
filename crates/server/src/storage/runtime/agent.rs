@@ -64,7 +64,7 @@ impl DbAgentStore {
                     avatar: row
                         .avatar_id
                         .map(crate::domains::agents::record::AgentAvatar::from_uuid),
-                    service_virtual_user_id: None,
+                    service_actor_id: None,
 
                     public_id: row
                         .public_id

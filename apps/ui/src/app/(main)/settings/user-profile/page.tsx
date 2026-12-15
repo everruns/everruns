@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Combobox } from "@/components/ui/combobox";
 import { LOCALE_OPTIONS, TIMEZONE_OPTIONS } from "@/lib/locale-data";
 import type { UpdateVirtualUserRequest } from "@/lib/api/types";
+import { MyLinkedAccounts } from "@/components/virtual-user/my-linked-accounts";
 const profileSchema = z.strictObject({
   name: z.string(),
   locale: z.string(),
@@ -37,7 +38,7 @@ export default function UserProfilePage() {
   const dirty = JSON.stringify(values) !== JSON.stringify(saved);
   const chat = usePageFormDraft({
     schema: profileSchema,
-    entityType: "virtual_user",
+    entityType: "actor",
     entityId: profile.data?.id,
     label: ui("Profile"),
     enabled: !!profile.data,
@@ -65,8 +66,8 @@ export default function UserProfilePage() {
         <p className="text-sm text-muted-foreground">
           {ui("Your name, locale, and timezone for chats in this organization.")}
         </p>
-        <Link className="text-sm text-primary underline" href={`/virtual-users/${user.id}`}>
-          {ui("View virtual user")}
+        <Link className="text-sm text-primary underline" href={`/identities/${user.id}`}>
+          {ui("View actor")}
         </Link>
       </div>
       <form
@@ -127,6 +128,7 @@ export default function UserProfilePage() {
         )}
         {update.error && <p className="text-destructive">{update.error.message}</p>}
       </form>
+      <MyLinkedAccounts />
     </div>
   );
 }

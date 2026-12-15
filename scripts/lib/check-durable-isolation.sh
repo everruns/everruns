@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Architecture guard: `everruns-durable` is a generic durable-execution engine
 # (workflows, activities, tasks, schedules) with no agent or turn semantics.
-# What its tasks mean lives in the worker and server, which build on it.
+# What its tasks mean lives in the server, which builds on it.
 #
 # 1. The durable manifest declares no `everruns-*` normal or build dependency.
 #    (A dev-dependency is allowed: the database-failure drift test pins the
@@ -24,7 +24,7 @@ cd "$PROJECT_ROOT"
 source "$SCRIPT_DIR/guard-cargo.sh"
 
 if ! command -v rg >/dev/null 2>&1; then
-  echo "Guard could not run: ripgrep (rg) is required for the worker source scan." >&2
+  echo "Guard could not run: ripgrep (rg) is required for the worker runtime scan." >&2
   exit "$GUARD_INFRA_EXIT"
 fi
 
@@ -53,21 +53,22 @@ if leaked=$(echo "$tree" | grep -E '^everruns-' | grep -vE '^everruns-durable ' 
 fi
 
 if [ "$FAILED" -ne 0 ]; then
-  echo "Durable isolation guard failed. everruns-durable is a generic engine; move agent/turn semantics to everruns-worker or everruns-server."
+  echo "Durable isolation guard failed. everruns-durable is a generic engine; move agent/turn semantics to everruns-server."
   exit 1
 fi
 
-# 3. Worker source names core and durable only in lib.rs.
-if matches=$(rg -n 'everruns_(core|durable)::' crates/worker --glob '*.rs' --glob '!crates/worker/src/lib.rs'); then
-  echo "Worker source must reach core and durable through the crate re-exports in lib.rs:"
+# 3. The server's worker runtime names core and durable only in its mod.rs.
+WORKER_RUNTIME=crates/server/src/worker_runtime
+if matches=$(rg -n 'everruns_(core|durable)::' "$WORKER_RUNTIME" --glob '*.rs' --glob "!$WORKER_RUNTIME/mod.rs"); then
+  echo "Worker runtime source must reach core and durable through the re-exports in $WORKER_RUNTIME/mod.rs:"
   echo "$matches"
   exit 1
 else
   scan_status=$?
   if [ "$scan_status" -ne 1 ]; then
-    echo "Guard could not run: worker source scan exited $scan_status; the boundary was not checked." >&2
+    echo "Guard could not run: worker runtime scan exited $scan_status; the boundary was not checked." >&2
     exit "$GUARD_INFRA_EXIT"
   fi
 fi
 
-echo "Durable isolation guard passed: durable remains generic; worker source reaches core and durable through its re-exports."
+echo "Durable isolation guard passed: durable remains generic; the worker runtime reaches core and durable through its re-exports."

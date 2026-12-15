@@ -50,7 +50,8 @@ use super::{
     ChannelResponse, ChannelStore, ControlAction, DeliveryEvent, DeliveryOptions, DeliveryStep,
     DeliveryTarget, Inbound, InboundAttachment, InboundChannelEvent, InboundControl,
     InboundDecision, InboundMessage, InboundReaction, InboundRoute, LinkedMessage,
-    MemoryChannelStore, PendingDelivery, SessionBinding, TurnDelivery, build_session_routing_tag,
+    MemoryChannelStore, PendingDelivery, PendingDeliveryHandoff, SessionBinding, TurnDelivery,
+    build_session_routing_tag,
 };
 use everruns_contracts::runtime::egress::EgressService;
 use everruns_contracts::runtime::events::TOOL_CALL_REQUESTED;
@@ -775,6 +776,29 @@ impl ChannelHost {
     ) -> Result<(Conversation, SendOutcome), ChannelError> {
         let channel = self.channel(channel.into()).await?;
         let driver = channel.require_driver()?;
+        let title = message
+            .content
+            .iter()
+            .find_map(|part| part.as_text())
+            .unwrap_or_default();
+        let conversation = self.prepare_conversation(&channel, key, title).await?;
+        let message = with_channel(message, channel.name());
+        let outcome = self
+            .send_and_deliver(&channel, &driver, &conversation.session_id, message, target)
+            .await?;
+        Ok((conversation, outcome))
+    }
+
+    /// Create and bind a messaging conversation without admitting an input.
+    /// Durable producers commit preparation before sending to another journal.
+    pub async fn prepare_conversation<'a>(
+        &self,
+        channel: impl Into<ChannelRef<'a>>,
+        key: &str,
+        title: &str,
+    ) -> Result<Conversation, ChannelError> {
+        let channel = self.channel(channel.into()).await?;
+        channel.require_driver()?;
         let conversation = match self.inner.store.session_for(channel.name(), key).await? {
             Some(session_id) => Conversation {
                 session_id,
@@ -787,13 +811,7 @@ impl ChannelHost {
                     .create_session(NewChannelSession {
                         channel: channel.config.clone(),
                         binding_key: Some(key.to_string()),
-                        title: title_for(
-                            message
-                                .content
-                                .iter()
-                                .find_map(|part| part.as_text())
-                                .unwrap_or_default(),
-                        ),
+                        title: title_for(title),
                         metadata: json!({
                             "channel": channel.name(),
                             "kind": channel.platform(),
@@ -804,11 +822,7 @@ impl ChannelHost {
                 self.bind_created(&channel, key, created).await?
             }
         };
-        let message = with_channel(message, channel.name());
-        let outcome = self
-            .send_and_deliver(&channel, &driver, &conversation.session_id, message, target)
-            .await?;
-        Ok((conversation, outcome))
+        Ok(conversation)
     }
 
     /// The session behind conversation `key` of streaming channel `channel`,
@@ -1334,11 +1348,13 @@ impl ChannelHost {
                     .extra
                     .insert(recovery::CHECKPOINT_PROTOCOL.into(), "1".into());
             }
-            // Keep the recovery record in the caller's transaction, before a
-            // scheduled invocation can commit its deduplication receipt.
-            self.inner
+            // A transactional store can commit the producer's receipt and
+            // recovery row together. A stale retry must not recreate delivery
+            // after the first task completed and removed its pending row.
+            let handoff = self
+                .inner
                 .store
-                .save_pending(
+                .handoff_pending(
                     &PendingDelivery {
                         channel: channel.config.name.clone(),
                         session_id: session_id.clone(),
@@ -1350,6 +1366,9 @@ impl ChannelHost {
                     self.inner.lease,
                 )
                 .await?;
+            if handoff == PendingDeliveryHandoff::AlreadyHandedOff {
+                return Ok(());
+            }
         }
         let inner = self.inner.clone();
         self.inner.store.spawn_delivery(Box::pin(async move {

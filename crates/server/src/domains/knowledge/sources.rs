@@ -87,11 +87,11 @@ impl KnowledgeService {
             }
         }
         if let Some(owner) = input.connection_owner {
-            crate::domains::virtual_users::connection_target(
+            crate::domains::actors::connection_target(
                 &ctx.db,
                 ctx.permission_resolver.as_ref(),
                 &ctx.caller,
-                &everruns_contracts::typed_id::VirtualUserId::from_uuid(owner).to_string(),
+                &everruns_contracts::typed_id::ActorId::from_uuid(owner).to_string(),
             )
             .await?;
         }

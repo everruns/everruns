@@ -1,0 +1,38 @@
+[package]
+name = "everruns-edge"
+description = "Everruns platform API edge: authenticated routing to control-plane records and native session gateways."
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+homepage.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# One-way client dependency: the platform edge uses the generic gateway,
+# tokens and file service. agentd and the server never depend on this crate.
+everruns-agentd = { path = "../agentd" }
+everruns-contracts.workspace = true
+anyhow.workspace = true
+axum.workspace = true
+chrono.workspace = true
+clap.workspace = true
+jsonwebtoken.workspace = true
+lru.workspace = true
+parking_lot.workspace = true
+reqwest.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tikv-jemallocator.workspace = true
+tokio.workspace = true
+tower.workspace = true
+tracing.workspace = true
+url.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

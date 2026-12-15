@@ -52,6 +52,9 @@ const nextConfig: NextConfig = {
         permanent: true,
       },
       { source: "/sandbox-provider-accounts", destination: "/sandboxes/accounts", permanent: true },
+      // Virtual users became Actors under Identities (Actors and Roles tabs).
+      { source: "/virtual-users", destination: "/identities", permanent: true },
+      { source: "/virtual-users/:path*", destination: "/identities/:path*", permanent: true },
     ];
   },
   async headers() {

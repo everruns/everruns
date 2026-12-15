@@ -9,7 +9,28 @@ pub fn router(gateway: Arc<Gateway>) -> Router {
 /// Internal node listeners share a gateway with standalone serve but must
 /// not expose the install push API on the fleet-token listener.
 pub(crate) fn router_without_install(gateway: Arc<Gateway>) -> Router {
-    router_with_install(gateway, false)
+    let internal = gateway.clone();
+    router_with_install(gateway, false).layer(axum::middleware::from_fn(
+        move |request: axum::extract::Request, next: axum::middleware::Next| {
+            let gateway = internal.clone();
+            async move {
+                // Standalone serve shares this Gateway with its loopback node
+                // listener. The public install auth layer is only on the
+                // public listener, so its node-side gateway routes require
+                // the private fleet token even after install is set later.
+                if gateway.install().is_some() {
+                    crate::node_control::require_link_token(
+                        State(gateway.link_token()),
+                        request,
+                        next,
+                    )
+                    .await
+                } else {
+                    next.run(request).await
+                }
+            }
+        },
+    ))
 }
 
 fn router_with_install(gateway: Arc<Gateway>, include_install: bool) -> Router {
@@ -21,6 +42,13 @@ fn router_with_install(gateway: Arc<Gateway>, include_install: bool) -> Router {
         Some(_) => post(create).get(crate::install::list_sessions),
         None => post(create),
     };
+    let session_route = if installed.is_some() {
+        get(session)
+            .delete(crate::session_lifecycle::delete)
+            .patch(crate::session_record::patch)
+    } else {
+        get(session)
+    };
     let install = match installed {
         Some(install) => match install.store.clone() {
             Some(store) => crate::install::routes().merge(crate::install_stream::routes(store)),
@@ -31,7 +59,7 @@ fn router_with_install(gateway: Arc<Gateway>, include_install: bool) -> Router {
     Router::new()
         .route("/v1/sessions", sessions)
         .merge(install)
-        .route("/v1/sessions/{session}", get(session))
+        .route("/v1/sessions/{session}", session_route)
         .route("/v1/sessions/{session}/agent", get(agent))
         .route("/v1/sessions/{session}/move", post(move_session))
         .route("/v1/sessions/{session}/wait", get(wait))
@@ -65,6 +93,7 @@ fn router_with_install(gateway: Arc<Gateway>, include_install: bool) -> Router {
         ))
         .layer(axum::middleware::from_fn(retry_after))
         .with_state(gateway.clone())
+        .merge(crate::mutable_recovery_api::gateway_router(gateway.clone()))
         .merge(crate::gateway_dp::router(gateway))
 }
 
@@ -265,16 +294,19 @@ async fn create(
 async fn session(
     State(gateway): State<Arc<Gateway>>,
     Path(session): Path<String>,
-) -> Result<Json<SessionView>, ApiError> {
+) -> Result<Json<crate::session_dto::SessionResponse>, ApiError> {
     let id = parse(&session)?;
     let gw = gateway.clone();
     let view = gateway
         .with_shard(id, |shard| {
             let gw = gw.clone();
-            async move { gw.call(shard, &format!("/shard/sessions/{id}"), None).await }
+            async move {
+                gw.call::<Lookup<SessionView>>(shard, &format!("/shard/sessions/{id}"), None)
+                    .await
+            }
         })
         .await?;
-    Ok(Json(view))
+    Ok(Json(crate::session_dto::SessionResponse::from(view)))
 }
 
 /// `GET /v1/tools`: the tools nodes offer, ready to copy into an agent
@@ -523,7 +555,7 @@ async fn wait(
     State(gateway): State<Arc<Gateway>>,
     Path(session): Path<String>,
     Query(query): Query<WaitQuery>,
-) -> Result<Json<SessionView>, ApiError> {
+) -> Result<Json<crate::session_dto::SessionResponse>, ApiError> {
     let id = parse(&session)?;
     let timeout = query.timeout_ms.unwrap_or(30_000);
     let turns = query.turns;
@@ -534,7 +566,7 @@ async fn wait(
         gateway.with_shard(id, |shard| {
             let gw = gw.clone();
             async move {
-                gw.call_within(
+                gw.call_within::<Lookup<SessionView>>(
                     shard,
                     &format!("/shard/sessions/{id}/wait?turns={turns}&timeout_ms={timeout}"),
                     None,
@@ -546,7 +578,7 @@ async fn wait(
     )
     .await;
     match waited {
-        Ok(view) => Ok(Json(view?)),
+        Ok(view) => Ok(Json(crate::session_dto::SessionResponse::from(view?))),
         Err(_) => Err((
             WAIT_NOT_YET,
             format!("turn {turns} of {id} not done within {timeout} ms; wait again"),

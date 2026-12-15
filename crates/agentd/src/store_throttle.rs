@@ -11,8 +11,11 @@
 //! `store-faults` feature. Rules are consumed in order:
 //! `put:<key-prefix>:503|429|lost_ack:<count>` or
 //! `get:<key-prefix>:503|429:<count>`. `lost_ack` stores the object and then
-//! reports failure, as a PUT whose response was lost. The production binary
-//! does not enable this feature.
+//! reports failure, as a PUT whose response was lost. Streaming uploads accept
+//! `multipart:<prefix>:503|429:<count>` at creation, `part:<prefix>:503|429:<count>`
+//! at a part, and `complete:<prefix>:503|429|lost_ack:<count>` at completion.
+//! A lost completion reply commits the real object before reporting failure.
+//! The production binary does not enable this feature.
 
 #[cfg(any(test, feature = "store-faults"))]
 use std::collections::VecDeque;
@@ -36,7 +39,7 @@ pub struct Slow {
     inner: Arc<dyn ObjectStore>,
     wait: Duration,
     #[cfg(any(test, feature = "store-faults"))]
-    faults: parking_lot::Mutex<VecDeque<FaultRule>>,
+    faults: FaultQueue,
 }
 
 #[cfg(any(test, feature = "store-faults"))]
@@ -44,6 +47,9 @@ pub struct Slow {
 enum Method {
     Put,
     Get,
+    Multipart,
+    Part,
+    Complete,
 }
 
 #[cfg(any(test, feature = "store-faults"))]
@@ -79,6 +85,9 @@ struct FaultRule {
 }
 
 #[cfg(any(test, feature = "store-faults"))]
+type FaultQueue = Arc<parking_lot::Mutex<VecDeque<FaultRule>>>;
+
+#[cfg(any(test, feature = "store-faults"))]
 static INJECTED_FAULTS: AtomicU64 = AtomicU64::new(0);
 
 #[cfg(feature = "store-faults")]
@@ -92,7 +101,7 @@ impl Slow {
             inner,
             wait,
             #[cfg(any(test, feature = "store-faults"))]
-            faults: parking_lot::Mutex::default(),
+            faults: Default::default(),
         }
     }
 
@@ -105,12 +114,15 @@ impl Slow {
             let method = match parts[0] {
                 "put" => Method::Put,
                 "get" => Method::Get,
+                "multipart" => Method::Multipart,
+                "part" => Method::Part,
+                "complete" => Method::Complete,
                 _ => anyhow::bail!("invalid object-store fault method {:?}", parts[0]),
             };
             let failure = match parts[2] {
                 "503" => Failure::Unavailable,
                 "429" => Failure::SlowDown,
-                "lost_ack" if method == Method::Put => Failure::LostAck,
+                "lost_ack" if matches!(method, Method::Put | Method::Complete) => Failure::LostAck,
                 _ => anyhow::bail!("invalid object-store fault mode {:?}", parts[2]),
             };
             let remaining = parts[3].parse::<usize>()?;
@@ -128,25 +140,78 @@ impl Slow {
 
     #[cfg(any(test, feature = "store-faults"))]
     fn take_fault(&self, method: Method, location: &Path) -> Option<Failure> {
-        let mut rules = self.faults.lock();
-        let rule = rules.front_mut()?;
-        // A file:// or s3:// URL may add a path before the store's own keys.
-        // Match at a path component boundary so a relative key prefix works
-        // with both local fleet stores and bucket prefixes.
-        let key = location.to_string();
-        let matches_prefix = key
-            .match_indices(&rule.prefix)
-            .any(|(at, _)| at == 0 || key.as_bytes()[at - 1] == b'/');
-        if rule.method != method || !matches_prefix {
-            return None;
+        take_fault(&self.faults, method, location)
+    }
+
+    #[cfg(any(test, feature = "store-faults"))]
+    pub(crate) fn remaining_faults(&self) -> usize {
+        self.faults.lock().iter().map(|rule| rule.remaining).sum()
+    }
+}
+
+#[cfg(any(test, feature = "store-faults"))]
+fn take_fault(faults: &FaultQueue, method: Method, location: &Path) -> Option<Failure> {
+    let mut rules = faults.lock();
+    let rule = rules.front_mut()?;
+    // A file:// or s3:// URL may add a path before the store's own keys.
+    // Match at a path component boundary so a relative key prefix works
+    // with both local fleet stores and bucket prefixes.
+    let key = location.to_string();
+    let matches_prefix = key
+        .match_indices(&rule.prefix)
+        .any(|(at, _)| at == 0 || key.as_bytes()[at - 1] == b'/');
+    if rule.method != method || !matches_prefix {
+        return None;
+    }
+    let failure = rule.failure;
+    rule.remaining -= 1;
+    INJECTED_FAULTS.fetch_add(1, Ordering::Relaxed);
+    if rule.remaining == 0 {
+        rules.pop_front();
+    }
+    Some(failure)
+}
+
+/// No detached tasks: part futures and completion preserve the backend's
+/// cancellation behavior. A lost completion response must not abort the object
+/// that the backend already committed when the caller cleans up its failed try.
+#[cfg(any(test, feature = "store-faults"))]
+#[derive(Debug)]
+struct FaultyUpload {
+    inner: Box<dyn MultipartUpload>,
+    faults: FaultQueue,
+    location: Path,
+    completed: bool,
+}
+
+#[cfg(any(test, feature = "store-faults"))]
+#[async_trait::async_trait]
+impl MultipartUpload for FaultyUpload {
+    fn put_part(&mut self, data: PutPayload) -> object_store::UploadPart {
+        if let Some(failure) = take_fault(&self.faults, Method::Part, &self.location) {
+            return Box::pin(async move { Err(failure.error()) });
         }
-        let failure = rule.failure;
-        rule.remaining -= 1;
-        INJECTED_FAULTS.fetch_add(1, Ordering::Relaxed);
-        if rule.remaining == 0 {
-            rules.pop_front();
+        self.inner.put_part(data)
+    }
+
+    async fn complete(&mut self) -> Result<PutResult> {
+        let fault = take_fault(&self.faults, Method::Complete, &self.location);
+        if let Some(failure @ (Failure::Unavailable | Failure::SlowDown)) = fault {
+            return Err(failure.error());
         }
-        Some(failure)
+        let result = self.inner.complete().await?;
+        self.completed = true;
+        if matches!(fault, Some(Failure::LostAck)) {
+            return Err(Failure::LostAck.error());
+        }
+        Ok(result)
+    }
+
+    async fn abort(&mut self) -> Result<()> {
+        if self.completed {
+            return Ok(());
+        }
+        self.inner.abort().await
     }
 }
 
@@ -185,7 +250,24 @@ impl ObjectStore for Slow {
         opts: PutMultipartOptions,
     ) -> Result<Box<dyn MultipartUpload>> {
         tokio::time::sleep(self.wait).await;
-        self.inner.put_multipart_opts(location, opts).await
+        #[cfg(any(test, feature = "store-faults"))]
+        if let Some(failure) = self.take_fault(Method::Multipart, location) {
+            return Err(failure.error());
+        }
+        let upload = self.inner.put_multipart_opts(location, opts).await?;
+        #[cfg(any(test, feature = "store-faults"))]
+        {
+            Ok(Box::new(FaultyUpload {
+                inner: upload,
+                faults: self.faults.clone(),
+                location: location.clone(),
+                completed: false,
+            }))
+        }
+        #[cfg(not(any(test, feature = "store-faults")))]
+        {
+            Ok(upload)
+        }
     }
 
     async fn get_opts(&self, location: &Path, options: GetOptions) -> Result<GetResult> {

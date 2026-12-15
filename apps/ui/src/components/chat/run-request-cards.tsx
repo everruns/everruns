@@ -77,6 +77,7 @@ export function RunRequestCards({
   const { data } = useQuery({
     queryKey: ["sessions", sessionId, "run-requests"],
     queryFn: () => getRunRequests(sessionId),
+    enabled: !!sessionId,
     refetchInterval: sessionActive ? ACTIVE_REFRESH_MS : IDLE_REFRESH_MS,
   });
   const groups = useMemo(() => groupRunRequests(data?.requests ?? []), [data]);

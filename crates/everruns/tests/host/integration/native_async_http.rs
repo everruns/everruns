@@ -463,3 +463,6 @@ async fn native_async_normal_runtime_persists_calls_and_waits_for_receipts() {
     run_native_runtime_case(false).await;
     run_native_runtime_case(true).await;
 }
+
+#[cfg(feature = "anthropic")]
+mod claude;

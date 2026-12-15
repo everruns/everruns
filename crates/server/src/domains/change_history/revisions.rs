@@ -210,8 +210,8 @@ impl Command for RestoreEntityRevision {
 
     async fn execute(self, ctx: &Ctx) -> Result<RestoreResult, CommandError> {
         let (entity_ref, kind) = readable(ctx, &self.entity_ref, self.kind.as_deref()).await?;
-        if !(kind == super::EntityKind::VirtualUser
-            && crate::domains::virtual_users::self_profile::owns(ctx, &entity_ref).await)
+        if !(kind == super::EntityKind::Actor
+            && crate::domains::actors::self_profile::owns(ctx, &entity_ref).await)
         {
             kind.manage_policy()
                 .evaluate_with(ctx.permission_resolver.as_ref(), &ctx.caller)
@@ -235,8 +235,8 @@ impl Command for RestoreEntityRevision {
 impl RestoreEntityRevision {
     async fn restore(self, ctx: &Ctx) -> Result<RestoreResult, CommandError> {
         let (entity_ref, kind) = readable(ctx, &self.entity_ref, self.kind.as_deref()).await?;
-        if !(kind == super::EntityKind::VirtualUser
-            && crate::domains::virtual_users::self_profile::owns(ctx, &entity_ref).await)
+        if !(kind == super::EntityKind::Actor
+            && crate::domains::actors::self_profile::owns(ctx, &entity_ref).await)
         {
             kind.manage_policy()
                 .evaluate_with(ctx.permission_resolver.as_ref(), &ctx.caller)
@@ -344,7 +344,7 @@ impl RestoreEntityRevision {
                 fields,
             )?;
         }
-        let command = if kind == super::EntityKind::VirtualUser
+        let command = if kind == super::EntityKind::Actor
             && kind
                 .manage_policy()
                 .evaluate_with(ctx.permission_resolver.as_ref(), &ctx.caller)
@@ -355,7 +355,7 @@ impl RestoreEntityRevision {
                     "Self-service cannot restore lifecycle. Choose profile fields only.",
                 ));
             }
-            "update_own_virtual_user_profile"
+            "update_own_actor_profile"
         } else {
             command
         };

@@ -34,7 +34,8 @@ pub mod credit_shortfall;
 /// Bounded background consolidation over host-owned Memory and durable stores.
 pub mod dreaming;
 mod execution;
-pub use execution::configured_max_tool_concurrency;
+pub use execution::{configured_max_tool_calls_per_act, configured_max_tool_concurrency};
+pub(crate) mod async_results;
 mod machine;
 pub mod native_async;
 mod phase_effects;
@@ -87,4 +88,5 @@ pub use turn::{
     ActOutcome, ActPlan, ActSchedulingFacts, ActivityOutcome, HostFacts, MAX_TURN_DURATION,
     TurnLifecycleEffect, TurnPlan, TurnState, act_pauses_turn, plan_after_act,
     plan_after_process_input, plan_after_reason, plan_next_turn, reason_schedules_act,
+    state_turn_limits,
 };

@@ -1,13 +1,15 @@
-//! Engine sessions for the in-process worker (DEV_MODE): the same claim and
-//! repository calls the gRPC handlers in `grpc_service/worker/engine_sessions.rs`
-//! make, without the wire.
+//! Engine session claims and repository calls behind the control plane's own
+//! `WorkerAdapters`. The v1 turn loop that drove them is gone; the trait
+//! slimming that removes them follows.
 
 use std::sync::Arc;
 
+use crate::worker_runtime::engine_sessions::{
+    EngineBinding, EngineClaim, EngineFence, EngineSessions,
+};
 use async_trait::async_trait;
 use everruns_contracts::error::{AgentLoopError, Result};
 use everruns_contracts::typed_id::SessionId;
-use everruns_worker::engine_sessions::{EngineBinding, EngineClaim, EngineFence, EngineSessions};
 use serde_json::Value;
 
 use super::store_error;
@@ -116,7 +118,7 @@ impl EngineSessions for DirectEngineSessions {
 /// to the Engine, in the routes every lease store these adapters make shares.
 pub(super) fn lease_store(
     adapters: &super::DirectWorkerAdapters,
-) -> Arc<dyn everruns_worker::ActorLeaseStore> {
+) -> Arc<dyn crate::worker_runtime::ActorLeaseStore> {
     Arc::new(super::actors::DirectActorLeaseStore {
         db: adapters.db.clone(),
         engine_routes: Some(adapters.engine_routes.clone()),
@@ -126,8 +128,8 @@ pub(super) fn lease_store(
 /// The Engine lane's link to the control plane's session authority.
 pub(super) fn link(
     adapters: &super::DirectWorkerAdapters,
-) -> everruns_worker::engine_sessions::EngineLink {
-    everruns_worker::engine_sessions::EngineLink {
+) -> crate::worker_runtime::engine_sessions::EngineLink {
+    crate::worker_runtime::engine_sessions::EngineLink {
         sessions: Arc::new(DirectEngineSessions {
             db: adapters.db.clone(),
         }),

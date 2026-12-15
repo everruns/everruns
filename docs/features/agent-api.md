@@ -144,7 +144,7 @@ curl -X POST "$EVERRUNS_AGENT_URL/runtime-auth" \
   "access_token": "eyJhbGciOi…",
   "token_type": "Bearer",
   "expires_in": 900,
-  "virtual_user_id": "identity_01933b5a000070008000000000000001"
+  "actor_id": "identity_01933b5a000070008000000000000001"
 }
 ```
 

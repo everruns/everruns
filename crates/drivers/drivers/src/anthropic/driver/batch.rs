@@ -184,6 +184,16 @@ impl BatchDriver for AnthropicChatDriver {
                     "invalid or duplicate request ID",
                 ));
             }
+            if self.async_tools.is_some()
+                || item
+                    .messages
+                    .iter()
+                    .any(|message| message.tool_result_status.is_some())
+            {
+                return Err(BatchError::Protocol(
+                    "async tools are not available in batches",
+                ));
+            }
             let config = &item.config;
             if item.messages.is_empty() || config.max_tokens == Some(0) {
                 return Err(BatchError::InvalidRequest(

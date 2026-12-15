@@ -28,7 +28,7 @@ async fn selection_round_trips_through_storage_resolution_and_patch() {
     let db = Arc::new(StorageBackend::test_database());
     let resolver = Arc::new(
         ProviderResolverService::new(db.clone(), None)
-            .with_driver_registry(everruns_worker::create_driver_registry()),
+            .with_driver_registry(crate::worker_runtime::create_driver_registry()),
     );
     let service = ProviderService::with_resolver(db.clone(), None, resolver.clone());
     let caller = caller();

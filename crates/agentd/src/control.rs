@@ -43,6 +43,12 @@ pub struct Orgs {
 pub struct OrgConfig {
     pub epoch: u64,
     pub applied_version: u64,
+    /// Fork source CAS for every credential/key/config mutation after protocol4.
+    /// Independent of CP versions: refreshes and scoped cleanup also advance it.
+    #[serde(default, skip_serializing_if = "credential_revision_is_zero")]
+    pub credential_revision: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schedule_quota: Option<crate::schedule_quota::Ledger>,
     /// The current revision of each agent.
     pub agents: BTreeMap<String, AgentDefinition>,
     /// The newest revision of each tenant secret, sealed.
@@ -52,6 +58,9 @@ pub struct OrgConfig {
     pub connections: BTreeMap<String, Connection>,
     #[serde(default)]
     pub policy: TenantPolicy,
+    /// Controller-owned runtime choices, decoded before protocol-5 emission.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runtime_policy: Option<everruns_contracts::runtime::runtime_policy::RuntimePolicy>,
     /// Set by `OrgEnable`: the org's data key, wrapped with the data
     /// plane's key. Executors unwrap it to unseal the org's secrets.
     #[serde(default)]
@@ -77,6 +86,10 @@ pub struct OrgConfig {
     /// What agentd keeps for the org as a group (`group.rs`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<crate::group::Group>,
+}
+
+fn credential_revision_is_zero(value: &u64) -> bool {
+    *value == 0
 }
 
 /// An org's data key as `OrgEnable` delivered it.
@@ -273,6 +286,7 @@ impl Orgs {
             config.agents.clear();
             config.connections.clear();
             config.policy = TenantPolicy::default();
+            config.runtime_policy = None;
             let refreshed: Vec<SealedSecret> = update
                 .changes
                 .iter()
@@ -324,12 +338,16 @@ impl Orgs {
                         .insert(connection.connection_id.clone(), connection);
                 }
                 ConfigChange::Policy(policy) => config.policy = policy,
+                ConfigChange::RuntimePolicy(policy) => config.runtime_policy = Some(policy),
                 ConfigChange::Removal { of, id } => match of.as_str() {
                     "agent" => {
                         config.agents.remove(&id);
                     }
                     "secret" => {
                         config.secrets.remove(&id);
+                    }
+                    "policy" if id == "runtime" => {
+                        config.runtime_policy = None;
                     }
                     "connection" => {
                         config.connections.remove(&id);
@@ -502,6 +520,8 @@ pub struct Feed {
     /// `(index, ordinal)` of the last record acknowledged.
     #[serde(default)]
     pub acked: (u64, u32),
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custody: Option<crate::event_custody::Seal>,
 }
 
 /// Apply a config update in the directory shard; a new version goes on
@@ -514,6 +534,19 @@ pub fn config(
     update: &ConfigUpdate,
     now_ms: i64,
 ) -> crate::state::Response {
+    // Known authority data must never be skipped as an unknown future kind,
+    // including direct proposals that bypass the HTTP config handler.
+    if update.changes.iter().any(|change| {
+        change.get("kind").and_then(serde_json::Value::as_str) == Some("RuntimePolicy")
+            && !matches!(
+                ConfigChange::parse(change),
+                Some(ConfigChange::RuntimePolicy(_))
+            )
+    }) {
+        return crate::state::Response::Rejected {
+            reason: "invalid typed runtime policy".into(),
+        };
+    }
     let ack = orgs.apply(org, update);
     if let ConfigAck::Ok { applied_version } = ack {
         let record = Record::ConfigApplied {
@@ -588,6 +621,13 @@ impl Feed {
 
     /// Drop the records the control plane stored, through `through`.
     pub fn ack(&mut self, through: (u64, u32)) {
+        if self
+            .custody
+            .as_ref()
+            .is_some_and(|seal| through >= seal.through)
+        {
+            self.custody = None;
+        }
         while self
             .records
             .front()
@@ -705,25 +745,44 @@ impl Feed {
     /// event, because the turn count moves with the outcome.
     ///
     /// Decision: the summary's version is the session's last event
-    /// sequence under its history branch, whose high half is the time of
-    /// the restore that started it (`state::new_branch`). A restored
-    /// session writes sequences its earlier branch already reported, and
-    /// the control plane keeps the newest version, so without the branch
-    /// it would keep showing turns the restore took back. The branch
-    /// travels with the session, so a move never lowers the version.
-    pub fn turn_finished(&mut self, index: u64, session: &str, s: &SessionState) {
+    /// sequence with the legacy branch-time high half. Protocol four also
+    /// sends the full opaque branch: only its current-fleet proof authorizes
+    /// a replacement across restores. Moves preserve the branch and identity.
+    pub fn turn_finished(&mut self, index: u64, session: &str, s: &SessionState, active4: bool) {
+        self.session_summary(index, session, s, active4, false);
+    }
+    pub(crate) fn project_session(
+        &mut self,
+        index: u64,
+        session: &str,
+        s: &SessionState,
+        active4: bool,
+    ) {
+        self.session_summary(index, session, s, active4, true);
+    }
+    fn session_summary(
+        &mut self,
+        index: u64,
+        session: &str,
+        s: &SessionState,
+        active4: bool,
+        projection_only: bool,
+    ) {
         let Some(org) = s.tenant.as_deref() else {
             return;
         };
-        let last = s.events.iter().rev().find(|e| {
-            matches!(
-                e.data,
-                EventData::TurnCompleted(_)
-                    | EventData::TurnFailed(_)
-                    | EventData::TurnCancelled(_)
-                    | EventData::TurnSealed(_)
-            )
-        });
+        let terminal = |e: &&Event| crate::authority::is_terminal(&e.data);
+        let last = if active4 {
+            // The bounded authority cache survives resident event offload and
+            // travels in restore images. No history hydration inside Raft apply.
+            s.events
+                .iter()
+                .chain(s.authority.terminal.values())
+                .filter(terminal)
+                .max_by_key(|event| event.sequence)
+        } else {
+            s.events.iter().rev().find(terminal)
+        };
         let (status, last_turn) = match last.map(|e| &e.data) {
             Some(EventData::TurnFailed(_)) => ("failed", "failed"),
             Some(EventData::TurnSealed(_)) => ("failed", "failed"),
@@ -734,6 +793,9 @@ impl Feed {
         let at = last.map_or(s.created_ms, |e| e.ts.timestamp_millis());
         let record = Record::Session {
             session_id: session.to_owned(),
+            history_branch: (active4 && crate::mutable_recovery::marker(s).is_some())
+                .then_some(s.branch),
+            projection_only: active4 && projection_only,
             session_version: (s.branch & !u64::from(u32::MAX))
                 | s.last_sequence().unwrap_or(0).max(0) as u64,
             agent_id: s.agent.clone(),
@@ -779,7 +841,7 @@ mod tests {
             ..Default::default()
         };
         let mut feed = Feed::default();
-        feed.turn_finished(5, &session.to_string(), &state);
+        feed.turn_finished(5, &session.to_string(), &state, false);
         let Record::Session {
             status, last_turn, ..
         } = &feed.records[0].record
@@ -807,6 +869,51 @@ mod tests {
             base_version: base,
             changes,
         }
+    }
+
+    #[test]
+    fn malformed_runtime_policy_is_rejected_without_mutating_config_or_feed() {
+        let mut orgs = Orgs::default();
+        let mut feed = Feed::default();
+        let malformed = update(1, 1, 0, vec![json!({"kind":"RuntimePolicy","egress":true})]);
+        assert!(matches!(
+            config(&mut orgs, &mut feed, 1, "o", &malformed, 0),
+            crate::state::Response::Rejected { .. }
+        ));
+        assert!(orgs.orgs.is_empty());
+        assert!(feed.records.is_empty());
+    }
+
+    #[test]
+    fn typed_runtime_policy_replaces_revoked_grants_and_removed_people() {
+        let mut orgs = Orgs::default();
+        let mut policy = everruns_contracts::runtime::runtime_policy::RuntimePolicy::default();
+        policy.egress.open = true;
+        policy
+            .personal_approval
+            .insert("owner".into(), Default::default());
+        let first = ConfigChange::RuntimePolicy(policy).to_value();
+        assert!(matches!(
+            orgs.apply("o", &update(1, 1, 0, vec![first])),
+            ConfigAck::Ok { .. }
+        ));
+        assert!(orgs.orgs["o"].runtime_policy.as_ref().unwrap().egress.open);
+        let revoked = ConfigChange::RuntimePolicy(Default::default()).to_value();
+        orgs.apply("o", &update(1, 2, 1, vec![revoked]));
+        let stored = orgs.orgs["o"].runtime_policy.as_ref().unwrap();
+        assert!(!stored.egress.open);
+        assert!(stored.personal_approval.is_empty());
+        let snapshot = serde_json::to_vec(&orgs).unwrap();
+        let restored: Orgs = serde_json::from_slice(&snapshot).unwrap();
+        assert_eq!(
+            restored.orgs["o"].runtime_policy,
+            orgs.orgs["o"].runtime_policy
+        );
+        orgs.apply("o", &update(1, 3, 0, vec![]));
+        assert!(
+            orgs.orgs["o"].runtime_policy.is_none(),
+            "full snapshots cannot retain omitted grants"
+        );
     }
 
     #[test]
@@ -1164,5 +1271,96 @@ mod tests {
             "two running sessions of one agent count one working agent"
         );
         assert_eq!(orgs.len(), 2);
+    }
+}
+
+#[cfg(test)]
+mod summary_branch_tests {
+    use super::*;
+    use everruns_contracts::typed_id::SessionId;
+    use everruns_core::events::{EventContext, TurnCompletedData};
+
+    #[test]
+    fn same_second_restore_branches_keep_distinct_counter_identity_at_protocol_four() {
+        let id = SessionId::new();
+        let mut event = Event::new(id, EventContext::default(), TurnCompletedData::default());
+        event.sequence = Some(7);
+        let prefix = 1_800_000_000u64 << 32;
+        let mut first = SessionState {
+            tenant: Some("org".into()),
+            branch: prefix | 1,
+            events: vec![event],
+            ..Default::default()
+        };
+        crate::mutable_recovery::suspend(&mut first, false);
+        let mut restored = first.clone();
+        restored.branch = prefix | 2;
+        crate::mutable_recovery::suspend(&mut restored, false);
+        let mut event = Event::new(id, EventContext::default(), TurnCompletedData::default());
+        event.sequence = Some(7);
+        restored.events = vec![event];
+        let mut feed = Feed::default();
+        feed.turn_finished(10, &id.to_string(), &first, true);
+        feed.turn_finished(11, &id.to_string(), &restored, true);
+        let identities: Vec<_> = feed
+            .records
+            .iter()
+            .map(|record| match &record.record {
+                Record::Session {
+                    session_version,
+                    history_branch,
+                    ..
+                } => (*session_version, *history_branch),
+                _ => panic!("summary expected"),
+            })
+            .collect();
+        assert_eq!(
+            identities[0].0, identities[1].0,
+            "legacy summary version omits random branch bits"
+        );
+        assert_eq!(identities[0].1, Some(prefix | 1));
+        assert_eq!(identities[1].1, Some(prefix | 2));
+        let mut legacy = Feed::default();
+        legacy.turn_finished(10, &id.to_string(), &first, false);
+        assert!(
+            serde_json::to_value(&legacy.records[0].record)
+                .unwrap()
+                .get("history_branch")
+                .is_none(),
+            "readable-four/active-three keeps its legacy wire shape"
+        );
+    }
+    #[test]
+    fn projection_refresh_uses_offloaded_terminal_without_new_counter_outcome() {
+        let id = SessionId::new();
+        let turn = everruns_contracts::typed_id::TurnId::new();
+        let mut event = Event::new(
+            id,
+            EventContext::default(),
+            TurnCompletedData {
+                turn_id: turn,
+                ..Default::default()
+            },
+        );
+        event.sequence = Some(7);
+        let at = event.ts.timestamp_millis();
+        let mut state = SessionState {
+            tenant: Some("org".into()),
+            branch: 77,
+            offloaded: 7,
+            ..Default::default()
+        };
+        state.authority.terminal.insert(turn, event);
+        crate::mutable_recovery::suspend(&mut state, false);
+        let mut feed = Feed::default();
+        feed.project_session(1, &id.to_string(), &state, true);
+        assert!(
+            matches!(&feed.records[0].record,Record::Session{last_turn,last_activity_unix_ms,projection_only:true,..} if last_turn=="completed" && *last_activity_unix_ms==at)
+        );
+        let mut legacy = Feed::default();
+        legacy.project_session(1, &id.to_string(), &state, false);
+        let wire = serde_json::to_value(&legacy.records[0].record).unwrap();
+        assert!(wire.get("projection_only").is_none());
+        assert!(wire.get("history_branch").is_none());
     }
 }

@@ -98,7 +98,7 @@ Entra auth. Bedrock uses the same provider boundary while retaining the AWS SDK
 client in provider-owned auth so ConverseStream framing and SigV4 signing remain
 unchanged.
 
-The `meta` driver (`everruns_drivers::meta`) wraps `OpenResponsesProtocolChatDriver` for Meta Model API at `api.meta.ai`. It uses Meta's stateful Responses API, bearer API-key authentication, and host-gated `/models` discovery. Muse profiles keep the Standard and Contributor data-use/pricing tiers distinct.
+The `meta` driver (`everruns_drivers::meta`) wraps `OpenResponsesProtocolChatDriver` for Meta Model API at `api.meta.ai`. It uses Meta's stateful Responses API, bearer API-key authentication, and host-gated `/models` discovery. Muse profiles keep the Standard and Contributor data-use/pricing tiers distinct. Ember versions retain separate profiles and rate cards; the small-model recommendation follows 1.1, while explicit 1.0 selections and the gateway's unversioned 1.0 alias keep their original costs. The [Meta guide](../../docs/providers/meta.md) documents the versions and official sources.
 
 Each registered driver declares:
 
@@ -180,9 +180,10 @@ and template-based:
   once that is set up, this is the answer to "what if logs are not enabled".
 
 The chat UI renders three link affordances when the session's provider has
-trace links enabled: a session-level link in the session header (using the
-forwarded `session_id` for grouping, see the OpenRouter section in
-[integrations.md](../integrations/integrations.md)), a per-turn link on the turn divider, and a
+trace links enabled: a session-level link in the session header (OpenRouter's
+Logs page; Everruns no longer forwards OpenRouter's `session_id`, because since
+2026-12-08 a request carrying one goes through OpenRouter's router-side tool
+deferral and loses parallel calls and their arguments), a per-turn link on the turn divider, and a
 per-generation link beside each assistant message. The assistant message's
 provider driver id and `response_id` are stamped onto the message metadata by
 the reason atom so the UI can build the link without correlating events. Trace

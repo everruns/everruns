@@ -3,10 +3,10 @@
 // Spec: knowledge/integrations/user-mcp-servers.md
 //
 // Decision: a user MCP server is an `mcp_servers` row with
-// `owner_virtual_user_id` set. Every catalog query in `mcp_servers.rs` filters
+// `owner_actor_id` set. Every catalog query in `mcp_servers.rs` filters
 // owned rows out, so they never appear in the org catalog or resolve through
 // `catalog:<name>`. The queries here are the only way to reach them, and each
-// is scoped to the owning virtual user, except the two OAuth helpers that the
+// is scoped to the owning actor, except the two OAuth helpers that the
 // connect flow and token refresh need for any row.
 
 use super::Database;
@@ -19,7 +19,7 @@ use uuid::Uuid;
 pub struct OwnedMcpServerRow {
     #[sqlx(flatten)]
     pub row: McpServerRow,
-    pub owner_virtual_user_id: Option<Uuid>,
+    pub owner_actor_id: Option<Uuid>,
 }
 
 /// A user-owned MCP server row with the catalog preset it was added from.
@@ -42,7 +42,7 @@ impl Database {
         id: Uuid,
     ) -> Result<Option<OwnedMcpServerRow>> {
         let sql = format!(
-            "SELECT {}, owner_virtual_user_id FROM mcp_servers WHERE org_id = $1 AND id = $2",
+            "SELECT {}, owner_actor_id FROM mcp_servers WHERE org_id = $1 AND id = $2",
             McpServerRow::COLUMNS
         );
         Ok(
@@ -87,7 +87,7 @@ impl Database {
         let api_key_set = input.api_key_encrypted.is_some();
         let sql = format!(
             r#"
-            INSERT INTO mcp_servers (org_id, owner_virtual_user_id, name, description, url, transport_type, api_key_encrypted, api_key_set, headers, settings, catalog_mcp_server_id, deferred)
+            INSERT INTO mcp_servers (org_id, owner_actor_id, name, description, url, transport_type, api_key_encrypted, api_key_set, headers, settings, catalog_mcp_server_id, deferred)
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
             RETURNING {}, catalog_mcp_server_id, deferred
             "#,
@@ -121,7 +121,7 @@ impl Database {
         let sql = format!(
             r#"
             SELECT {}, catalog_mcp_server_id, deferred FROM mcp_servers
-            WHERE org_id = $1 AND owner_virtual_user_id = $2 AND status IN ('active', 'disabled')
+            WHERE org_id = $1 AND owner_actor_id = $2 AND status IN ('active', 'disabled')
             ORDER BY lower(name), id
             "#,
             McpServerRow::COLUMNS
@@ -144,7 +144,7 @@ impl Database {
         let sql = format!(
             r#"
             SELECT {}, catalog_mcp_server_id, deferred FROM mcp_servers
-            WHERE org_id = $1 AND owner_virtual_user_id = $2 AND id = $3 AND status IN ('active', 'disabled')
+            WHERE org_id = $1 AND owner_actor_id = $2 AND id = $3 AND status IN ('active', 'disabled')
             "#,
             McpServerRow::COLUMNS
         );
@@ -183,7 +183,7 @@ impl Database {
         let result = sqlx::query(
             r#"
             UPDATE mcp_servers SET deferred = $4, updated_at = NOW()
-            WHERE org_id = $1 AND owner_virtual_user_id = $2 AND id = $3
+            WHERE org_id = $1 AND owner_actor_id = $2 AND id = $3
               AND status IN ('active', 'disabled')
             "#,
         )
@@ -212,7 +212,7 @@ impl Database {
             r#"
             UPDATE mcp_servers
             SET status = 'deleted', deleted_at = COALESCE(deleted_at, NOW()), updated_at = NOW()
-            WHERE org_id = $1 AND owner_virtual_user_id = $2 AND id = $3
+            WHERE org_id = $1 AND owner_actor_id = $2 AND id = $3
               AND status IN ('active', 'disabled')
             RETURNING catalog_mcp_server_id
             "#,
@@ -231,7 +231,7 @@ impl Database {
                     r#"
                 SELECT EXISTS (
                     SELECT 1 FROM mcp_servers
-                    WHERE org_id = $1 AND owner_virtual_user_id = $2
+                    WHERE org_id = $1 AND owner_actor_id = $2
                       AND catalog_mcp_server_id = $3 AND status IN ('active', 'disabled')
                 )
                 "#,
@@ -245,15 +245,13 @@ impl Database {
             None => false,
         };
         if !still_listed {
-            sqlx::query(
-                "DELETE FROM virtual_user_connections WHERE virtual_user_id = $1 AND provider = $2",
-            )
-            .bind(owner)
-            .bind(everruns_core::mcp_oauth_provider_id_for_uuid(
-                catalog.unwrap_or(id),
-            ))
-            .execute(&mut *tx)
-            .await?;
+            sqlx::query("DELETE FROM actor_connections WHERE actor_id = $1 AND provider = $2")
+                .bind(owner)
+                .bind(everruns_core::mcp_oauth_provider_id_for_uuid(
+                    catalog.unwrap_or(id),
+                ))
+                .execute(&mut *tx)
+                .await?;
         }
         tx.commit().await?;
         Ok(true)
@@ -267,7 +265,7 @@ impl Database {
     /// server the person connected, wherever they connected it. Idempotent: a
     /// listed row for the preset (active or turned off) is kept as it is. A
     /// per-owner advisory lock serializes concurrent callbacks, so a repeated
-    /// connect never adds a second row. Only active end-user virtual users and
+    /// connect never adds a second row. Only active end-user actors and
     /// active catalog presets qualify, and a full list is left alone.
     ///
     /// Name rule, shared with migration 205's backfill: the preset's name, or
@@ -288,7 +286,7 @@ impl Database {
         .execute(&mut *tx)
         .await?;
         let end_user = sqlx::query_scalar::<_, bool>(
-            "SELECT EXISTS (SELECT 1 FROM virtual_users WHERE org_id = $1 AND id = $2 AND usage = 'end_user' AND status = 'active')",
+            "SELECT EXISTS (SELECT 1 FROM actors WHERE org_id = $1 AND id = $2 AND usage = 'end_user' AND status = 'active')",
         )
         .bind(org_id)
         .bind(owner)
@@ -300,7 +298,7 @@ impl Database {
         let preset: Option<(String, Option<String>, String, String)> = sqlx::query_as(
             r#"
             SELECT name, description, url, transport_type FROM mcp_servers
-            WHERE org_id = $1 AND id = $2 AND owner_virtual_user_id IS NULL AND status = 'active'
+            WHERE org_id = $1 AND id = $2 AND owner_actor_id IS NULL AND status = 'active'
             "#,
         )
         .bind(org_id)
@@ -313,7 +311,7 @@ impl Database {
         let listed: Vec<(Uuid, String, Option<Uuid>)> = sqlx::query_as(
             r#"
             SELECT id, name, catalog_mcp_server_id FROM mcp_servers
-            WHERE org_id = $1 AND owner_virtual_user_id = $2 AND status IN ('active', 'disabled')
+            WHERE org_id = $1 AND owner_actor_id = $2 AND status IN ('active', 'disabled')
             ORDER BY id
             "#,
         )
@@ -336,7 +334,7 @@ impl Database {
         };
         let id: Uuid = sqlx::query_scalar(
             r#"
-            INSERT INTO mcp_servers (org_id, owner_virtual_user_id, name, description, url, transport_type, api_key_set, headers, settings, catalog_mcp_server_id, deferred)
+            INSERT INTO mcp_servers (org_id, owner_actor_id, name, description, url, transport_type, api_key_set, headers, settings, catalog_mcp_server_id, deferred)
             VALUES ($1, $2, $3, $4, $5, $6, FALSE, '{}'::jsonb, '{"auth_mode": "none"}'::jsonb, $7, TRUE)
             RETURNING id
             "#,

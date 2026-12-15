@@ -1,24 +1,32 @@
-// Worker link and background loops started by the server (startup phase 7).
+// Background loops started by the server (startup phase 7).
 //
-// Decision: production serves workers over gRPC; DEV_MODE runs one in-process
-//   task worker over `DirectWorkerAdapters` instead. Both get the same
-//   dependencies from `WorkerLinkDeps`, so a service wired into one is visible
-//   in the other.
+// Decision (2026-12-10, data plane v1 retired): no worker takes turns from
+//   the control plane any more, over gRPC or in process. The server's own
+//   jobs run on `DirectWorkerAdapters` built from `WorkerLinkDeps`
+//   (`job_adapters`); turns run on a data plane.
 
 use crate::background::supervised_task::{RestartPolicy, TaskSupervisor};
 use crate::domains::agent_channels::record::slack_provisioning::SlackAppProvisioner;
 use crate::domains::session_files::virtual_mount_registry::VirtualMountRegistry;
 use crate::storage::{EncryptionService, StorageBackend};
 use crate::worker_link::direct_worker_adapters::DirectWorkerAdapters;
-use crate::worker_link::grpc_service;
+use crate::worker_link::grpc;
 use crate::{domains, services};
 use anyhow::{Context, Result};
 use everruns_core::host::HostComposition;
 use everruns_core::permissions::PermissionResolver;
-use everruns_durable::{PostgresWorkflowEventStore, WorkflowEventStore};
-use everruns_worker::{TaskWorker, TaskWorkerConfig};
+use everruns_durable::WorkflowEventStore;
 use std::sync::Arc;
 use std::time::Duration;
+
+pub(super) fn error_reporter(
+    configured: Option<everruns_core::SharedErrorReporter>,
+) -> everruns_core::SharedErrorReporter {
+    if configured.is_some() {
+        tracing::info!("Embedder error reporter installed");
+    }
+    configured.unwrap_or_else(|| Arc::new(everruns_core::NoopErrorReporter))
+}
 
 pub(super) fn spawn_background_tasks(
     supervisor: &mut TaskSupervisor,
@@ -53,114 +61,27 @@ pub(super) struct WorkerLinkDeps {
     pub channels: Option<Arc<crate::channels::host::ServerChannels>>,
 }
 
-/// Validate gRPC auth and TLS config, then supervise the worker gRPC server.
-pub(super) fn spawn_grpc_server(
-    supervisor: &mut TaskSupervisor,
-    grpc_addr: &str,
-    deps: WorkerLinkDeps,
-    task_broadcaster: Option<Arc<crate::live_updates::task_notifications::TaskBroadcaster>>,
-) -> Result<()> {
-    let grpc_addr: std::net::SocketAddr = grpc_addr
-        .parse()
-        .context("Invalid SERVER_GRPC_BIND_ADDR/WORKER_GRPC_ADDR")?;
-    let grpc_token = grpc_service::require_grpc_auth_token_result()
-        .context("Invalid gRPC authentication configuration")?;
-    let grpc_tls_config = grpc_service::grpc_server_tls_from_env_result()
-        .context("Invalid gRPC TLS configuration")?;
-    if let Some(tls) = grpc_tls_config.clone() {
-        tonic::transport::Server::builder()
-            .tls_config(tls)
-            .context("Invalid gRPC TLS configuration")?;
-    }
-
-    supervisor.spawn(
-        "grpc_server",
-        RestartPolicy::always_after(Duration::from_secs(5)),
-        move || {
-            let deps = deps.clone();
-            let task_broadcaster = task_broadcaster.clone();
-            let grpc_token = grpc_token.clone();
-            let grpc_tls_config = grpc_tls_config.clone();
-
-            async move {
-                let mut grpc_svc = grpc_service::WorkerServiceImpl::with_virtual_registry(
-                    (*deps.event_service).clone(),
-                    deps.db,
-                    deps.encryption,
-                    Some(deps.runner),
-                    deps.host_composition.as_ref().clone(),
-                    Some(deps.virtual_registry),
-                    Some(deps.provider_resolver),
-                );
-                if let Some(broadcaster) = task_broadcaster {
-                    grpc_svc.set_task_broadcaster(broadcaster);
-                }
-                grpc_svc.set_slack_provisioner(deps.slack_provisioner);
-                grpc_svc.set_channels(deps.channels);
-                grpc_svc.set_connector_registry(deps.connector_registry);
-                grpc_svc.set_permission_resolver(deps.permission_resolver);
-                grpc_svc.set_provider_services(deps.provider_services);
-                // EVE-1047: the worker and the HTTP routes share one store.
-                grpc_svc.set_sqldb_store(deps.sqldb_store);
-                grpc_svc.set_org_rate_limiter(Arc::new(deps.org_rate_limiter));
-                // THREAT[TM-DURABLE-002]: gRPC unauthenticated access
-                // Mitigation: Bearer token auth + optional mTLS validated before spawn.
-                let auth_interceptor =
-                    grpc_service::GrpcAuthInterceptor::new(Some(grpc_token.clone()));
-                tracing::info!("gRPC server listening on {}", grpc_addr);
-
-                let mut builder = grpc_service::grpc_server_builder();
-                if let Some(tls) = grpc_tls_config {
-                    match builder.tls_config(tls) {
-                        Ok(tls_builder) => builder = tls_builder,
-                        Err(e) => {
-                            tracing::error!(error = %e, "Invalid gRPC TLS configuration");
-                            return;
-                        }
-                    }
-                }
-                // Workers GET image and file bytes from signed paths on this
-                // same endpoint, so bytes never ride inside gRPC messages.
-                let routes = grpc_svc.into_routes(grpc_token.clone());
-                // Stops last on SIGTERM, after HTTP drained (crate::shutdown).
-                let shutdown = crate::shutdown::server_shutdown();
-                shutdown.grpc_started();
-                if let Err(e) = builder
-                    .layer(tonic::service::interceptor::InterceptorLayer::new(
-                        auth_interceptor,
-                    ))
-                    .add_routes(routes)
-                    .serve_with_shutdown(grpc_addr, shutdown.stop_grpc().clone().cancelled_owned())
-                    .await
-                {
-                    tracing::error!(error = %e, "gRPC server error");
-                }
-                shutdown.grpc_stopped();
-            }
-        },
-    );
-    Ok(())
+/// The adapters agent triggers, scheduled channels and the lease sweep run on
+/// in the cluster job pool, so they need no worker (`background::worker_jobs`).
+/// They read through the background pool, like every other maintenance job: a
+/// saturated request pool must not stop the lease sweep.
+pub(super) fn job_adapters(
+    deps: &WorkerLinkDeps,
+    budget_service: &Arc<crate::domains::budgets::BudgetService>,
+    durable_store: &Option<Arc<dyn WorkflowEventStore + Send + Sync>>,
+) -> DirectWorkerAdapters {
+    let mut deps = deps.clone();
+    deps.db = Arc::new(deps.db.for_background());
+    direct_adapters(deps, budget_service.clone(), durable_store.clone())
 }
 
-/// Extra services only the in-process DEV_MODE worker wires directly.
-pub(super) struct DevWorkerExtras {
-    pub budget_service: Arc<crate::domains::budgets::BudgetService>,
-    pub durable_store: Option<Arc<dyn WorkflowEventStore + Send + Sync>>,
-    pub connection_resolver:
-        Option<Arc<dyn everruns_core::connection_services::UserConnectionResolver>>,
-    /// The turn backend's wake-ups for this worker's session actor loop.
-    pub actor_wakeups: Option<everruns_worker::actor_runtime::ActorWakeups>,
-}
-
-/// DEV MODE: run the task worker in-process over `DirectWorkerAdapters`.
-pub(super) fn spawn_dev_task_worker(
-    supervisor: &mut TaskSupervisor,
-    shared_store: Arc<PostgresWorkflowEventStore>,
+/// The control plane's own `WorkerAdapters`, what the cluster job pool runs
+/// the control plane activities on (`background::worker_jobs`).
+fn direct_adapters(
     deps: WorkerLinkDeps,
-    extras: DevWorkerExtras,
-) {
-    tracing::info!("DEV MODE: Starting task worker for in-process execution");
-
+    budget_service: Arc<crate::domains::budgets::BudgetService>,
+    durable_store: Option<Arc<dyn WorkflowEventStore + Send + Sync>>,
+) -> DirectWorkerAdapters {
     let db = deps.db.clone();
     let encryption = deps.encryption.clone();
     let host_composition = deps.host_composition.clone();
@@ -187,7 +108,7 @@ pub(super) fn spawn_dev_task_worker(
         }
     };
 
-    let mut adapters = DirectWorkerAdapters::new(
+    let adapters = DirectWorkerAdapters::new(
         db,
         deps.event_service,
         deps.provider_resolver,
@@ -199,9 +120,9 @@ pub(super) fn spawn_dev_task_worker(
     .with_slack_provisioner(deps.slack_provisioner)
     .with_channels(deps.channels)
     .with_connector_registry(deps.connector_registry)
-    .with_budget_service(extras.budget_service)
+    .with_budget_service(budget_service)
     .with_encryption(encryption)
-    .with_workflow_store(extras.durable_store)
+    .with_workflow_store(durable_store)
     .with_permission_resolver(deps.permission_resolver)
     .with_provider_services(deps.provider_services)
     .with_utility_llm_service(host_composition.utility_llm_service())
@@ -218,41 +139,10 @@ pub(super) fn spawn_dev_task_worker(
     )
     .with_org_rate_limiter(Arc::new(deps.org_rate_limiter));
 
-    // Wire lazy connection resolver (requires encryption for token decryption).
-    // Without encryption (e.g. DEV_MODE without SECRETS_ENCRYPTION_KEY) we cannot
-    // decrypt stored tokens, so install a no-op resolver instead of leaving the
-    // slot empty — `runtime_host::connection_resolver(org_id)` always calls into the
-    // adapter at runtime and would otherwise panic.
-    let connection_resolver = extras
-        .connection_resolver
-        .unwrap_or_else(|| Arc::new(crate::storage::NoopConnectionResolver));
-    adapters = adapters
-        .with_connection_resolver(connection_resolver)
-        .with_dev_mode_in_memory_compaction_checkpoints();
-
-    let worker_config = TaskWorkerConfig::dev_mode();
-    let actor_wakeups = extras.actor_wakeups;
-    supervisor.spawn(
-        "dev_task_worker",
-        RestartPolicy::always_after(Duration::from_secs(5)),
-        move || {
-            let worker_config = worker_config.clone();
-            let shared_store = shared_store.clone();
-            let adapters = adapters.clone();
-            let actor_wakeups = actor_wakeups.clone();
-            async move {
-                let mut worker = TaskWorker::new(worker_config, shared_store, adapters);
-                if let Some(wakeups) = &actor_wakeups {
-                    worker = worker.with_actor_wakeups(wakeups);
-                }
-                if let Err(e) = worker.run().await {
-                    tracing::error!(error = %e, "Task worker error");
-                }
-            }
-        },
-    );
-
-    tracing::info!("DEV MODE: Task worker started - server is fully functional");
+    // The jobs act for no person, so they resolve no person's connection.
+    // The slot must still be filled: `runtime_host::connection_resolver(org_id)`
+    // always calls into the adapter and would otherwise panic.
+    adapters.with_connection_resolver(Arc::new(crate::storage::NoopConnectionResolver))
 }
 
 /// Periodic provider model discovery. `MODEL_SYNC_INTERVAL_HOURS=0` disables it.
@@ -409,6 +299,10 @@ pub(super) struct MaintenanceDeps {
     pub egress: Arc<dyn everruns_core::EgressService>,
     /// The channel host, for schedule fires in channel sessions.
     pub channels: Option<Arc<crate::channels::host::ServerChannels>>,
+    /// The control plane's adapters the cluster job pool runs agent
+    /// triggers, scheduled channels and the lease sweep on.
+    /// From [`job_adapters`]; the connection resolver is added here.
+    pub worker_jobs: DirectWorkerAdapters,
 }
 
 /// Tool result timeouts, the session schedule poller, cluster-once jobs, and
@@ -438,7 +332,7 @@ pub(super) async fn start_maintenance(
         crate::background::session_scheduler::spawn_session_scheduler(
             deps.background_db.clone(),
             deps.background_session_schedule_service,
-            deps.background_event_service,
+            deps.background_event_service.clone(),
             deps.background_runner,
             Some(probes),
             deps.channels.clone().map(|channels| {
@@ -515,9 +409,30 @@ pub(super) async fn start_maintenance(
         }),
         tool_result_timeouts.backstop_job(),
         crate::domains::agent_definitions::sweep_job(deps.background_db.clone()),
+        // Data plane v1 is retired: what it still holds moves to v2 on its own.
+        crate::domains::data_plane::retire_v1::job(
+            match crate::domains::data_plane::Link::from_env() {
+                Ok(link) => Some(crate::domains::data_plane::ControlPlane::new(
+                    deps.background_db.clone(),
+                    deps.encryption.clone(),
+                    link,
+                )),
+                Err(error) => {
+                    tracing::error!(%error, "data plane link misconfigured; v1 orgs are not moved");
+                    None
+                }
+            },
+            deps.background_event_service.clone(),
+        ),
     ];
     if let Some(store) = cluster_jobs_store {
-        let tasks = vec![tool_result_timeouts.deadline_task(store.clone())];
+        let mut tasks = vec![tool_result_timeouts.deadline_task(store.clone())];
+        tasks.extend(crate::background::worker_jobs::tasks(
+            match deps.connection_resolver.clone() {
+                Some(resolver) => deps.worker_jobs.with_connection_resolver(resolver),
+                None => deps.worker_jobs,
+            },
+        ));
         let pool = crate::background::cluster_jobs::start(store, cluster_jobs, tasks).await;
         supervisor.track_optional("cluster_jobs", pool);
     } else {
@@ -540,7 +455,7 @@ pub(super) fn spawn_custom_worker_server(
         Err(std::env::VarError::NotPresent) => return Ok(()),
         Err(error) => return Err(error.into()),
     };
-    let tls = grpc_service::grpc_server_tls_from_env_result()?;
+    let tls = grpc::grpc_server_tls_from_env_result()?;
     anyhow::ensure!(
         address.ip().is_loopback() || tls.is_some(),
         "Custom worker listener requires TLS when bound outside loopback"
@@ -556,7 +471,7 @@ pub(super) fn spawn_custom_worker_server(
             let events = events.clone();
             let tls = tls.clone();
             async move {
-                let mut server = grpc_service::grpc_server_builder();
+                let mut server = grpc::grpc_server_builder();
                 if let Some(tls) = tls {
                     match server.tls_config(tls) {
                         Ok(configured) => server = configured,
@@ -655,6 +570,80 @@ pub(super) fn spawn_application_room_dispatch(
                     tokio::time::sleep(std::time::Duration::from_secs(1)).await;
                 }
             }
+        },
+    );
+}
+
+/// DP maintenance is an external stream consumer, independent of worker mode.
+pub(super) fn spawn_data_plane_dreaming(
+    supervisor: &mut TaskSupervisor,
+    deps: WorkerLinkDeps,
+    budgets: Arc<crate::domains::budgets::BudgetService>,
+) {
+    let adapters = DirectWorkerAdapters::new(
+        deps.db.clone(),
+        deps.event_service,
+        deps.provider_resolver,
+        Arc::new(
+            crate::domains::mcp_servers::McpServerService::with_egress_service(
+                deps.db.clone(),
+                deps.encryption.clone(),
+                deps.host_composition.egress_service(),
+            ),
+        ),
+        (*deps.host_composition.capability_registry()).clone(),
+        deps.host_composition.driver_registry().clone(),
+        deps.sqldb_store,
+    )
+    .with_encryption(deps.encryption.clone())
+    .with_budget_service(budgets)
+    .with_permission_resolver(deps.permission_resolver)
+    .with_egress_service(deps.host_composition.egress_service())
+    .with_virtual_registry(deps.virtual_registry)
+    .with_data_plane_maintenance(None);
+    let cp = crate::domains::data_plane::ControlPlane::from_env(deps.db);
+    supervisor.spawn(
+        "dp_external_dreaming",
+        RestartPolicy::always_after(Duration::from_secs(5)),
+        move || crate::domains::data_plane::dreaming::run(cp.clone(), adapters.clone()),
+    );
+}
+
+/// Acknowledged feed records survive API cancellation and process restarts.
+/// Both development and production start these workers on the background pool.
+pub(super) fn spawn_data_plane_feed(
+    supervisor: &mut TaskSupervisor,
+    db: Arc<StorageBackend>,
+    encryption: Option<Arc<EncryptionService>>,
+    listeners: Vec<Arc<dyn everruns_core::EventListener>>,
+    egress: Arc<dyn everruns_core::EgressService>,
+) {
+    let link = match crate::domains::data_plane::Link::from_env() {
+        Ok(link) => link,
+        Err(error) => {
+            tracing::error!(%error, "data plane feed workers unavailable: invalid link configuration");
+            return;
+        }
+    };
+    let cp =
+        crate::domains::data_plane::ControlPlane::new(db, encryption, link).with_egress(egress);
+    // `db` is the background storage: the gate keeps half its pool free.
+    let gate = crate::domains::data_plane::feed_worker::FeedGate::for_pool(cp.db.pool());
+    let health = (cp.clone(), gate.clone());
+    supervisor.spawn(
+        "data_plane_health",
+        RestartPolicy::always_after(Duration::from_secs(1)),
+        move || crate::domains::data_plane::feed_health::run(health.0.clone(), health.1.clone()),
+    );
+    supervisor.spawn(
+        "data_plane_feed",
+        RestartPolicy::always_after(Duration::from_secs(1)),
+        move || {
+            crate::domains::data_plane::feed_worker::run(
+                cp.clone(),
+                listeners.clone(),
+                gate.clone(),
+            )
         },
     );
 }

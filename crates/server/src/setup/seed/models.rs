@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 // New seed identities must not replace existing saved-model identities.
 const GPT_6_2_SOL: Uuid = crate::platform::PLATFORM_DEFAULT_MODEL_ID;
+const GPT_6_3_ASTRA: Uuid = Uuid::from_u128(0x01933b5a_0000_7000_8000_000000000231);
 const GPT_6_2_ASTRA: Uuid = Uuid::from_u128(0x01933b5a_0000_7000_8000_000000000230);
 const GEMINI_4_HYDROGEN: Uuid = Uuid::from_u128(0x01933b5a_0000_7000_8000_00000000060c);
 const GEMINI_4_CARBON: Uuid = Uuid::from_u128(0x01933b5a_0000_7000_8000_00000000060d);
@@ -72,7 +73,7 @@ pub(super) const SEED_MODELS: &[SeedModel] = &[
         enabled: true, // Enabled by default
         is_favorite: false,
     },
-    // Current GPT-6.2 recommendations; retain previous IDs for saved sessions.
+    // Current GPT-6 recommendations; retain previous IDs for saved sessions.
     SeedModel {
         id: GPT_6_2_SOL,
         provider_id: seed_ids::OPENAI_PROVIDER,
@@ -82,12 +83,20 @@ pub(super) const SEED_MODELS: &[SeedModel] = &[
         is_favorite: true,
     },
     SeedModel {
+        id: GPT_6_3_ASTRA,
+        provider_id: seed_ids::OPENAI_PROVIDER,
+        model_id: "gpt-6.3-astra",
+        display_name: "GPT-6.3 Astra",
+        enabled: true,
+        is_favorite: true,
+    },
+    SeedModel {
         id: GPT_6_2_ASTRA,
         provider_id: seed_ids::OPENAI_PROVIDER,
         model_id: "gpt-6.2-astra",
         display_name: "GPT-6.2 Astra",
         enabled: true,
-        is_favorite: true,
+        is_favorite: false,
     },
     // OpenAI GPT-6 series (Astra / Sol / Luna, and the GPT-6.1 Sol refresh)
     SeedModel {
@@ -673,7 +682,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn gpt_62_refresh_preserves_model_identities_and_luna_default() {
+    fn gpt_6_refresh_preserves_model_identities_and_luna_default() {
         let mut ids = std::collections::HashSet::new();
         for model in SEED_MODELS {
             assert!(
@@ -690,12 +699,13 @@ mod tests {
                 })
                 .expect("seed model exists")
         };
-        for id in ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6-luna"] {
+        for id in ["gpt-6.2-sol", "gpt-6.3-astra", "gpt-6-luna"] {
             assert!(openai(id).enabled);
             assert!(openai(id).is_favorite);
         }
         for (id, seed_id) in [
             ("gpt-6.1-sol", seed_ids::GPT_6_1_SOL),
+            ("gpt-6.2-astra", GPT_6_2_ASTRA),
             ("gpt-6-astra", seed_ids::GPT_6_ASTRA),
         ] {
             assert_eq!(openai(id).id, seed_id);

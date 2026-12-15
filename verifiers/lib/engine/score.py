@@ -59,6 +59,8 @@ def exclusion(cfg, run, point, entry, size):
     """Why this entry earns nothing, or None."""
     if not cfg.accepts(run.get("fingerprint")):
         return "recorded under another goal fingerprint"
+    if entry.get("incomplete"):
+        return None  # A broken probe supersedes its previous pass, even without density data.
     if run.get("invalid"):
         return "run invalid: " + "; ".join(run["invalid"])
     return cfg.hooks.exclusion(cfg, run, point, entry, size)

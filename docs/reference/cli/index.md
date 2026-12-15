@@ -29,6 +29,7 @@ Every command below is also in `everruns --help`, and an agent running on Everru
 | `everruns chat` | Send a message and stream the response |
 | `everruns login` | Interactive login (localhost OAuth callback) |
 | `everruns logout` | Remove stored credentials |
+| `everruns serve` | Run all of Everruns on this machine in one process, without Docker |
 | `everruns status` | Show current user and org |
 | `everruns whoami` | Show who the server says you are, and your token's access |
 
@@ -36,6 +37,7 @@ Every command below is also in `everruns --help`, and an agent running on Everru
 
 | Group | What it manages |
 |---|---|
+| [`actors`](/reference/cli/actors/) | People who use agents (end users), each with their own connections and profile. |
 | [`agent-skill`](/reference/cli/agent-skill/) | The Everruns skill for coding agents, as shipped with this CLI |
 | [`agents`](/reference/cli/agents/) | Agent definitions and their configuration |
 | [`applications`](/reference/cli/applications/) | Published workspaces with Chats, Rooms, shared Memory and one audience. |
@@ -67,6 +69,7 @@ Every command below is also in `everruns --help`, and an agent running on Everru
 | [`plugins`](/reference/cli/plugins/) | Plugins installed in this organization. |
 | [`providers`](/reference/cli/providers/) | LLM providers and their credentials. |
 | [`resources`](/reference/cli/resources/) | Access to credentials and connections. |
+| [`roles`](/reference/cli/roles/) | Role sets: who may give an agent work, approve held calls, assign roles. |
 | [`rooms`](/reference/cli/rooms/) | Conversations where people and agents talk; addressed agents wake. |
 | [`sandbox-targets`](/reference/cli/sandbox-targets/) | Sandbox providers this deployment offers. |
 | [`sandbox-template-metadata`](/reference/cli/sandbox-template-metadata/) | Sandbox Template names and descriptions, without execution settings. |
@@ -79,5 +82,4 @@ Every command below is also in `everruns --help`, and an agent running on Everru
 | [`tracing`](/reference/cli/tracing/) | Customer tracing destinations and routing. |
 | [`user`](/reference/cli/user/) | Your own account settings. |
 | [`users`](/reference/cli/users/) | People in the current organization. |
-| [`virtual-users`](/reference/cli/virtual-users/) | Runtime accounts for consumers or services. |
 | [`workspaces`](/reference/cli/workspaces/) | Durable working areas holding the files agents work on. |

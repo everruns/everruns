@@ -19,20 +19,30 @@ fn main() -> Result<(), Box<dyn Error>> {
         collect_files(&docs_dir, &mut files)?;
     }
     files.sort();
-    let mut embedded = String::from("&[\n");
+    // Decision: only text is embedded. `docs/` also holds ~57 MB of changelog
+    // screenshots and videos that no reader of these mounts serves, so the
+    // binary carries `.md` (Knowledge and Platform Chat) and `.mdx` (Platform
+    // Chat only) and nothing else.
+    let mut markdown = String::from("&[\n");
+    let mut mdx = String::from("&[\n");
     for path in files {
-        if path.extension().is_some_and(|e| e == "md") {
-            let name = path
-                .strip_prefix(&docs_dir)?
-                .to_str()
-                .ok_or("documentation path must be UTF-8")?;
-            let text = fs::read_to_string(&path)?;
-            embedded.push_str(&format!("({name:?},{text:?}),\n"));
-        }
+        let target = match path.extension().and_then(|e| e.to_str()) {
+            Some("md") => &mut markdown,
+            Some("mdx") => &mut mdx,
+            _ => continue,
+        };
+        let name = path
+            .strip_prefix(&docs_dir)?
+            .to_str()
+            .ok_or("documentation path must be UTF-8")?;
+        let text = fs::read_to_string(&path)?;
+        target.push_str(&format!("({name:?},{text:?}),\n"));
     }
-    embedded.push(']');
-    let out_dir = std::env::var_os("OUT_DIR").ok_or("OUT_DIR is not set")?;
-    fs::write(PathBuf::from(out_dir).join("knowledge_docs.rs"), embedded)?;
+    markdown.push(']');
+    mdx.push(']');
+    let out_dir = PathBuf::from(std::env::var_os("OUT_DIR").ok_or("OUT_DIR is not set")?);
+    fs::write(out_dir.join("knowledge_docs.rs"), markdown)?;
+    fs::write(out_dir.join("platform_docs_mdx.rs"), mdx)?;
     Ok(())
 }
 

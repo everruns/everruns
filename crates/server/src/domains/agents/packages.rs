@@ -598,9 +598,9 @@ async fn export_inner(
             },
         );
     }
-    manifest.triggers =
-        super::package_triggers::export(ctx, &agent, &channels, source_only && managed.is_some())
-            .await?;
+    let owned_only = source_only && managed.is_some();
+    manifest.scripts = super::package_scripts::export(ctx, &agent, owned_only).await?;
+    manifest.triggers = super::package_triggers::export(ctx, &agent, &channels, owned_only).await?;
     manifest.requires = super::package_requirements::derive(ctx, &manifest).await?;
     AgentPackage::new(manifest).map_err(package_error)
 }
@@ -690,7 +690,7 @@ pub async fn request(
     let req = CreateAgentRequest {
         owner_agent_id: None,
         localizations: m.localizations.clone(),
-        service_virtual_user_id: None,
+        service_actor_id: None,
         id: None,
         name: m.name.clone(),
         display_name: m.display_name.clone(),
@@ -1156,6 +1156,7 @@ async fn apply_agent(
             .await?;
         }
     }
+    futures::FutureExt::boxed(super::package_scripts::apply(ctx, &agent, package)).await?;
     futures::FutureExt::boxed(super::package_triggers::apply(ctx, &agent, package)).await?;
     super::source::record_local_channels(
         ctx,

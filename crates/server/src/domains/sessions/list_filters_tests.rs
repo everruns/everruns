@@ -84,7 +84,7 @@ async fn seed(db: &Arc<StorageBackend>, spec: Seed) -> SessionId {
             .await
             .unwrap();
         crate::domains::users::PrincipalService::new(db.clone())
-            .ensure_default_virtual_user_principal(DEFAULT_ORG_ID, user)
+            .ensure_default_actor_principal(DEFAULT_ORG_ID, user)
             .await
             .unwrap()
             .id
@@ -104,7 +104,7 @@ async fn seed(db: &Arc<StorageBackend>, spec: Seed) -> SessionId {
             harness_id: None,
             agent_id: spec.agent_id,
             agent_revision: None,
-            virtual_user_id: None,
+            actor_id: None,
             owner_principal_id,
             resolved_owner_user_id: spec.owner_user_id,
             title: Some(spec.title.to_string()),
@@ -451,7 +451,7 @@ async fn facets_never_count_across_organizations() {
         harness_id: None,
         agent_id: None,
         agent_revision: None,
-        virtual_user_id: None,
+        actor_id: None,
         owner_principal_id: PrincipalId::from_seed(1),
         resolved_owner_user_id: None,
         title: Some("theirs".to_string()),

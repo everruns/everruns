@@ -109,8 +109,10 @@ Sources: [presentation](../../apps/chat-ui/src/presentation/),
 
 The host supplies a random, non-credential recovery namespace after authenticating
 the browser session. It changes on login and remains stable across credential
-refresh. Tab-local drafts and unconfirmed message requests are bound to that
-namespace and conversation, including the original Agent API idempotency key.
+refresh. Drafts and unconfirmed message requests are bound to that namespace and
+conversation, including the original Agent API idempotency key. Standalone Work Chat
+uses tab-local storage; embedded Application Chats use durable device storage and
+an offline text reader, governed by [Applications](applications.md#offline-chat-and-mobile-behavior).
 Reload never resends them automatically. Retry preserves the original body and
 key; requests beyond the local retry window require review rather than silently
 exceeding the server's idempotency retention. Discard removes only the local copy.

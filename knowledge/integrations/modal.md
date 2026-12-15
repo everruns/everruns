@@ -79,7 +79,7 @@ first (no network for malformed input), then calls `AuthTokenGet`.
 - Each sandbox is a leased resource (provider `modal`, type `sandbox`, 30-minute
   lease refreshed on use). Tools check ownership against the session's leases
   before calling Modal.
-- The worker's lease cleanup (`crates/worker/src/leased_resource_cleanup.rs`)
+- The worker's lease cleanup (`crates/server/src/worker_runtime/leased_resource_cleanup.rs`)
   terminates expired sandboxes and treats Modal's "not found" as already gone.
 - Every Everruns sandbox lives in the Modal app `everruns-sandboxes` and is
   tagged with the session, so a workspace owner can find them in Modal's UI.

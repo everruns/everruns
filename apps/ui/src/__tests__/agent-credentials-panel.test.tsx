@@ -132,7 +132,7 @@ it("requires confirmation and the observed revision for revocation", async () =>
 });
 it("drops secure input when organization or owner changes", async () => {
   const { rerender, client } = setup(
-    <ScopedCredentialsPanel owner={{ scope: "virtual_user", owner_id: "me", usage: "user" }} />,
+    <ScopedCredentialsPanel owner={{ scope: "actor", owner_id: "me", usage: "user" }} />,
   );
   await screen.findByText("Mail account");
   fireEvent.click(screen.getByRole("button", { name: "Add value" }));
@@ -142,7 +142,7 @@ it("drops secure input when organization or owner changes", async () => {
   mockOrg = "org_b";
   rerender(
     <QueryClientProvider client={client}>
-      <ScopedCredentialsPanel owner={{ scope: "virtual_user", owner_id: "me", usage: "user" }} />
+      <ScopedCredentialsPanel owner={{ scope: "actor", owner_id: "me", usage: "user" }} />
     </QueryClientProvider>,
   );
   await waitFor(() => expect(screen.queryByDisplayValue("old-org-secret")).not.toBeInTheDocument());

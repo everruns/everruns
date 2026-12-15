@@ -12,6 +12,7 @@ use super::queries as q;
 use super::types::{AgentTriggerRun, CreateAgentTriggerRequest, UpdateAgentTriggerRequest};
 use super::webhook;
 use crate::auth::audit;
+use crate::domains::actors::lifecycle::ensure_identity_for_agent;
 use crate::domains::agent_channels::invocation::{
     calculate_schedule_next_trigger, cron_min_interval_seconds, normalize_cron_expression,
 };
@@ -25,7 +26,6 @@ use crate::domains::messages::types::{CreateMessageRequest, InputMessage, Messag
 use crate::domains::messages::{CreateMessageContext, MessageService};
 use crate::domains::sessions::SessionService;
 use crate::domains::sessions::types::CreateSessionRequest;
-use crate::domains::virtual_users::lifecycle::ensure_identity_for_agent;
 use crate::execution_metadata;
 use crate::kernel_imports::Caller;
 use crate::records::AgentChannelId;
@@ -48,7 +48,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 /// Durable activity name that fires an agent schedule trigger. Must match
-/// `everruns_worker::activities::activity_types::INVOKE_AGENT_TRIGGER`.
+/// `crate::worker_runtime::activities::activity_types::INVOKE_AGENT_TRIGGER`.
 const INVOKE_AGENT_TRIGGER: &str = "invoke_agent_trigger";
 
 // ============================================================================
@@ -441,10 +441,10 @@ impl Command for CreateAgentTrigger {
         if let Some(run) = &req.script {
             if !matches!(
                 req.trigger_type,
-                AgentTriggerType::Schedule | AgentTriggerType::Webhook
+                AgentTriggerType::Schedule | AgentTriggerType::Webhook | AgentTriggerType::GitHub
             ) {
                 return Err(CommandError::bad_request(
-                    "Only schedule and webhook triggers can run a saved script",
+                    "Only schedule, webhook and GitHub triggers can run a saved script",
                 ));
             }
             super::script_target::validate(ctx, &agent, run).await?;
@@ -457,7 +457,7 @@ impl Command for CreateAgentTrigger {
             Some(Some((channel_id, binding_key))) => {
                 if req.script.is_some() {
                     return Err(CommandError::bad_request(
-                        "A schedule that runs in a channel conversation cannot run a saved script",
+                        "A trigger that runs in a channel conversation cannot run a saved script",
                     ));
                 }
                 Some(
@@ -561,7 +561,7 @@ impl Command for CreateAgentTrigger {
                 execution_harness_id: None,
                 execution_owner_principal_id: None,
                 execution_resolved_owner_user_id: None,
-                execution_virtual_user_id: None,
+                execution_actor_id: None,
             })
             .await?;
 
@@ -725,11 +725,11 @@ impl Command for UpdateAgentTriggerCmd {
             .is_some_and(|run| !run.script.is_empty())
             && !matches!(
                 trigger.trigger_type,
-                AgentTriggerType::Schedule | AgentTriggerType::Webhook
+                AgentTriggerType::Schedule | AgentTriggerType::Webhook | AgentTriggerType::GitHub
             )
         {
             return Err(CommandError::bad_request(
-                "Only schedule and webhook triggers can run a saved script",
+                "Only schedule, webhook and GitHub triggers can run a saved script",
             ));
         }
         if (req.target_channel_id.is_some() || req.target_binding_key.is_some())
@@ -795,7 +795,7 @@ impl Command for UpdateAgentTriggerCmd {
                 }
                 if config.target.is_some() && config.script.is_some() {
                     return Err(CommandError::bad_request(
-                        "A schedule that runs in a channel conversation cannot run a saved script",
+                        "A trigger that runs in a channel conversation cannot run a saved script",
                     ));
                 }
                 config.cron_expression = validate_schedule_config(
@@ -1113,6 +1113,38 @@ pub async fn invoke_agent_trigger(
     agent_id: &str,
     trigger_id: &str,
 ) -> Result<AgentTriggerInvocationResult, CommandError> {
+    let (trigger_row, agent) = active_invocation(db, org_id, agent_id, trigger_id).await?;
+    let outcome = super::schedule_invocation::dispatch_schedule(
+        db,
+        session_service,
+        message_service,
+        channels,
+        encryption,
+        &trigger_row,
+        &agent,
+        None,
+    )
+    .await?;
+    match outcome {
+        events::TriggerEventOutcome::Dispatched(result) => Ok(result),
+        // A schedule event has no filter or event id, and the event limits
+        // apply only to outside sources, so none of these can occur.
+        events::TriggerEventOutcome::Filtered { .. }
+        | events::TriggerEventOutcome::Duplicate
+        | events::TriggerEventOutcome::Skipped { .. }
+        | events::TriggerEventOutcome::Coalesced { .. } => Err(CommandError::internal(
+            anyhow::anyhow!("schedule event was not dispatched"),
+        )),
+    }
+}
+
+/// Current authority for a durable trigger attempt, shared with channel preparation.
+pub(super) async fn active_invocation(
+    db: &Arc<StorageBackend>,
+    org_id: i64,
+    agent_id: &str,
+    trigger_id: &str,
+) -> Result<(crate::storage::AgentTriggerRow, AgentRow), CommandError> {
     let trigger_id = parse_trigger_id(trigger_id)?;
     let trigger_row = db
         .get_agent_trigger(org_id, trigger_id)
@@ -1146,28 +1178,7 @@ pub async fn invoke_agent_trigger(
         return Err(CommandError::not_found("Agent trigger"));
     }
 
-    let outcome = super::schedule_invocation::dispatch_schedule(
-        db,
-        session_service,
-        message_service,
-        channels,
-        encryption,
-        &trigger_row,
-        &agent,
-        None,
-    )
-    .await?;
-    match outcome {
-        events::TriggerEventOutcome::Dispatched(result) => Ok(result),
-        // A schedule event has no filter or event id, and the event limits
-        // apply only to outside sources, so none of these can occur.
-        events::TriggerEventOutcome::Filtered { .. }
-        | events::TriggerEventOutcome::Duplicate
-        | events::TriggerEventOutcome::Skipped { .. }
-        | events::TriggerEventOutcome::Coalesced { .. } => Err(CommandError::internal(
-            anyhow::anyhow!("schedule event was not dispatched"),
-        )),
-    }
+    Ok((trigger_row, agent))
 }
 
 #[derive(Debug, Clone)]
@@ -1175,52 +1186,39 @@ pub(super) struct TriggerExecutionContext {
     pub(super) harness_id: everruns_contracts::typed_id::HarnessId,
     pub(super) owner_principal_id: everruns_contracts::typed_id::PrincipalId,
     resolved_owner_user_id: Option<Uuid>,
-    virtual_user_id: Option<everruns_contracts::typed_id::VirtualUserId>,
+    actor_id: Option<everruns_contracts::typed_id::ActorId>,
 }
 
 /// Resolve the execution context (harness, owner principal, identity) that
 /// a trigger fire runs under.
 ///
-/// - Migrated schedules persist their original execution context on the
-///   trigger row (`execution_*`). Preserving it avoids silently changing harness
-///   capabilities, private memory scope, or identity-backed providers after the
-///   migration retargeted schedules to agent triggers.
-/// - Native Agent triggers have no persisted context: the session is owned by
-///   the agent's own identity principal, lazily created on first fire (EVE-758),
-///   so the agent acts as itself and the shared-session reuse key stays stable.
+/// Every fire is owned by the agent's own identity principal: identities are
+/// created with the agent and never change, so nothing about who acts is
+/// snapshotted on the trigger. Migrated schedules keep only their persisted
+/// harness (`execution_harness_id`), so the migration that retargeted them to
+/// agent triggers does not silently change their capabilities.
 pub(super) async fn resolve_trigger_execution_context(
     db: &Arc<StorageBackend>,
     org_id: i64,
     agent: &AgentRow,
     trigger: &AgentTriggerRow,
 ) -> Result<TriggerExecutionContext, CommandError> {
-    if let (Some(harness_id), Some(owner_principal_id)) = (
-        trigger.execution_harness_id,
-        trigger.execution_owner_principal_id,
-    ) {
-        return Ok(TriggerExecutionContext {
-            harness_id,
-            owner_principal_id,
-            resolved_owner_user_id: trigger.execution_resolved_owner_user_id,
-            virtual_user_id: trigger.execution_virtual_user_id,
-        });
-    }
-
-    let (virtual_user_id, owner) = ensure_identity_for_agent(db, org_id, agent).await?;
-    let harness_id = if agent.harness_source == "organization_default" {
-        db.get_organization_settings(org_id)
+    let (actor_id, owner) = ensure_identity_for_agent(db, org_id, agent).await?;
+    let harness_id = match trigger.execution_harness_id {
+        Some(harness_id) => harness_id,
+        None if agent.harness_source == "organization_default" => db
+            .get_organization_settings(org_id)
             .await?
             .and_then(|settings| settings.default_harness_id)
-            .unwrap_or(agent.harness_id)
-    } else {
-        agent.harness_id
+            .unwrap_or(agent.harness_id),
+        None => agent.harness_id,
     };
 
     Ok(TriggerExecutionContext {
         harness_id,
         owner_principal_id: owner.id,
         resolved_owner_user_id: owner.resolved_user_id,
-        virtual_user_id: Some(virtual_user_id),
+        actor_id: Some(actor_id),
     })
 }
 
@@ -1293,7 +1291,7 @@ pub(super) async fn find_or_create_trigger_session(
         harness_name: None,
         agent_id: Some(agent.id),
         agent_name: None,
-        virtual_user_id: execution_context.virtual_user_id,
+        actor_id: execution_context.actor_id,
         title: Some(title),
         goal: None,
         locale: None,

@@ -10,8 +10,7 @@
 //
 // They run in the server, not on workers, because they need what only the
 // control plane holds: the database pools, the object store, the GitHub
-// connection resolver, the embeddings drivers and the vector store. Workers
-// never claim these activity types (they are not in `TaskWorkerConfig`).
+// connection resolver, the embeddings drivers and the vector store.
 //
 // Configuration is unchanged: each job reads its own env knobs and interval.
 // A job switched off by configuration (or with nothing to do on this backend)
@@ -24,6 +23,12 @@
 // The same pool also serves one-off tasks the server enqueues itself
 // (`ClusterTask`), such as a parked turn's tool-result deadline: a delayed
 // standalone task one replica claims when it comes due.
+//
+// Decision: a task can also be fallible (`ClusterTask::fallible`): its error
+// fails the attempt, which the store retries up to the task's max attempts.
+// Agent schedule triggers, scheduled channel runs and the leased-resource
+// sweep run this way (`worker_jobs.rs`); they used to need a v1 worker to
+// claim them, and kept the worker's retry behaviour when they moved here.
 
 use std::future::Future;
 use std::pin::Pin;
@@ -39,7 +44,9 @@ use tokio::task::JoinHandle;
 /// One run of a job.
 pub type JobFuture = Pin<Box<dyn Future<Output = ()> + Send>>;
 type JobFn = Arc<dyn Fn() -> JobFuture + Send + Sync>;
-type TaskFn = Arc<dyn Fn(serde_json::Value) -> JobFuture + Send + Sync>;
+/// One fallible run of a task, given the claimed task.
+pub type FallibleFuture = Pin<Box<dyn Future<Output = Result<serde_json::Value, String>> + Send>>;
+type TaskFn = Arc<dyn Fn(everruns_durable::ClaimedTask) -> FallibleFuture + Send + Sync>;
 
 /// How many one-off tasks the pool runs at once, beyond one slot per job.
 const TASK_CONCURRENCY: usize = 8;
@@ -54,6 +61,25 @@ impl ClusterTask {
     pub fn new<F>(activity: &'static str, run: F) -> Self
     where
         F: Fn(serde_json::Value) -> JobFuture + Send + Sync + 'static,
+    {
+        Self {
+            activity,
+            run: Arc::new(move |task: everruns_durable::ClaimedTask| {
+                let job = run(task.input);
+                Box::pin(async move {
+                    job.await;
+                    Ok(serde_json::Value::Null)
+                }) as FallibleFuture
+            }),
+        }
+    }
+
+    /// A task whose error fails the attempt, so the store retries it up to
+    /// the task's max attempts. The handler gets the whole claimed task (its
+    /// id, input and attempt).
+    pub fn fallible<F>(activity: &'static str, run: F) -> Self
+    where
+        F: Fn(everruns_durable::ClaimedTask) -> FallibleFuture + Send + Sync + 'static,
     {
         Self {
             activity,
@@ -137,7 +163,16 @@ pub async fn start(
                     // schedule in place.
                     tracing::error!(schedule = job.schedule, %error, "Failed to bootstrap cluster job schedule");
                 }
-                handlers.push((job.activity, Arc::new(move |_| run()) as TaskFn));
+                handlers.push((
+                    job.activity,
+                    Arc::new(move |_| {
+                        let job = run();
+                        Box::pin(async move {
+                            job.await;
+                            Ok(serde_json::Value::Null)
+                        }) as FallibleFuture
+                    }) as TaskFn,
+                ));
             }
             _ => {
                 if let Err(error) = disable_schedule(store.as_ref(), job.schedule).await {
@@ -162,13 +197,7 @@ pub async fn start(
         .without_stale_reclaim();
     let pool = WorkerPool::new(store, config);
     for (activity, run) in handlers {
-        pool.register_handler(activity, move |task| {
-            let job = run(task.input);
-            async move {
-                job.await;
-                Ok(serde_json::Value::Null)
-            }
-        });
+        pool.register_handler(activity, move |task| run(task));
     }
     if let Err(error) = pool.start().await {
         tracing::error!(%error, "Failed to start cluster job pool");
@@ -315,25 +344,5 @@ mod tests {
         let schedules = rows(&store).await;
         assert_eq!(schedules.len(), 1);
         assert_eq!(schedules[0].cron_expression, "@every 7200s");
-    }
-
-    #[test]
-    fn workers_never_claim_cluster_jobs() {
-        let types = everruns_worker::TaskWorkerConfig::default().activity_types;
-        for activity in [
-            crate::background::blob_gc::BLOB_GC_ACTIVITY,
-            crate::background::event_retention::EVENT_RETENTION_ACTIVITY,
-            crate::background::sandbox_idle_sweep::SANDBOX_IDLE_SWEEP_ACTIVITY,
-            crate::background::sandbox_orphan_scan::SANDBOX_ORPHAN_SCAN_ACTIVITY,
-            crate::background::session_trace_backfill::SESSION_TRACE_BACKFILL_ACTIVITY,
-            crate::background::stranded_actor_sweep::STRANDED_ACTOR_SWEEP_ACTIVITY,
-            crate::background::monitoring_timeline::MONITORING_TIMELINE_ACTIVITY,
-            crate::background::monitoring_timeline::MONITORING_TIMELINE_BACKFILL_ACTIVITY,
-            crate::domains::knowledge_indexes::source_sync::KNOWLEDGE_INDEX_SYNC_ACTIVITY,
-            crate::background::tool_result_timeout::TOOL_RESULT_TIMEOUT_SWEEP_ACTIVITY,
-            crate::background::tool_result_timeout::TOOL_RESULT_DEADLINE_ACTIVITY,
-        ] {
-            assert!(!types.iter().any(|t| t == activity), "{activity}");
-        }
     }
 }

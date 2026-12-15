@@ -31,17 +31,17 @@ pub(super) async fn complete_mcp_oauth_callback(
         .ok_or((StatusCode::NOT_FOUND, "MCP server not found".to_string()))?;
     // Re-check ownership against the subject the grant will be written for;
     // the state cookie is browser-bound but not signed.
-    if let Some(owner) = owned.owner_virtual_user_id {
+    if let Some(owner) = owned.owner_actor_id {
         let subject = pending
-            .virtual_user_id
+            .actor_id
             .as_deref()
-            .and_then(|id| id.parse::<VirtualUserId>().ok())
+            .and_then(|id| id.parse::<ActorId>().ok())
             .map(|id| id.uuid());
         if pending.mode == "identity" || subject != Some(owner) {
             return Err((StatusCode::NOT_FOUND, "MCP server not found".to_string()));
         }
     }
-    let catalog_preset = owned.owner_virtual_user_id.is_none();
+    let catalog_preset = owned.owner_actor_id.is_none();
     let row = owned.row;
     if row.status != "active" {
         return Err((
@@ -153,10 +153,10 @@ pub(super) async fn complete_mcp_oauth_callback(
         state
             .db
             .upsert_mcp_oauth_session_credentials(UpsertMcpOAuthSessionCredentials {
-                virtual_user_id: pending
-                    .virtual_user_id
+                actor_id: pending
+                    .actor_id
                     .as_deref()
-                    .and_then(|id| id.parse::<VirtualUserId>().ok()),
+                    .and_then(|id| id.parse::<ActorId>().ok()),
                 session_id,
                 server_id,
                 access_token_encrypted: encryption
@@ -185,19 +185,14 @@ pub(super) async fn complete_mcp_oauth_callback(
             .parse::<AgentId>()
             .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid agent_id: {e}")))?;
         let identity_id = pending
-            .virtual_user_id
+            .actor_id
             .as_deref()
             .ok_or((
                 StatusCode::BAD_REQUEST,
-                "Missing virtual_user_id for identity OAuth flow".to_string(),
+                "Missing actor_id for identity OAuth flow".to_string(),
             ))?
-            .parse::<VirtualUserId>()
-            .map_err(|e| {
-                (
-                    StatusCode::BAD_REQUEST,
-                    format!("Invalid virtual_user_id: {e}"),
-                )
-            })?;
+            .parse::<ActorId>()
+            .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid actor_id: {e}")))?;
 
         // Re-check both the permission and org ownership here rather than
         // trusting the cookie. The state cookie is browser-bound but not
@@ -212,11 +207,11 @@ pub(super) async fn complete_mcp_oauth_callback(
         ))?;
         let connection = state
             .db
-            .upsert_virtual_user_connection_for_active_agent(
+            .upsert_actor_connection_for_active_agent(
                 authority.org_id,
                 agent_id,
-                CreateVirtualUserConnectionRow {
-                    virtual_user_id: identity_id,
+                CreateActorConnectionRow {
+                    actor_id: identity_id,
                     provider: provider.to_string(),
                     connection_type: "oauth".to_string(),
                     provider_user_id: None,
@@ -251,13 +246,13 @@ pub(super) async fn complete_mcp_oauth_callback(
             "Encryption not configured".to_string(),
         ))?;
         let subject = pending
-            .virtual_user_id
+            .actor_id
             .as_deref()
             .ok_or((
                 StatusCode::BAD_REQUEST,
                 "Missing runtime subject".to_string(),
             ))?
-            .parse::<VirtualUserId>()
+            .parse::<ActorId>()
             .map_err(|_| {
                 (
                     StatusCode::BAD_REQUEST,

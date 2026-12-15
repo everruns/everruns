@@ -4,6 +4,10 @@ import { ApiError } from "@/lib/api/client";
 import { PageChatProvider } from "@/test-utils/page-chat-provider";
 import type { ChatModeState } from "@/components/chat-mode/chat-mode-context";
 
+jest.mock("@/components/organizations/workload-settings", () => ({
+  AdminWorkloadSettings: () => <div data-testid="workload-settings" />,
+}));
+
 jest.mock("@/components/credentials/scoped-credentials-panel", () => ({
   ScopedCredentialsPanel: ({ owner }: { owner: { scope: string; usage: string } }) => (
     <div data-testid="scoped-credentials" data-scope={owner.scope} data-usage={owner.usage} />

@@ -83,6 +83,22 @@ describe("MarkdownMessage", () => {
     ).not.toBeNull();
   });
 
+  it("unmounts a link icon after the markdown renderer replaces its slot contents", async () => {
+    const { container, unmount } = render(<MarkdownMessage>text</MarkdownMessage>);
+    const link = (markdownProps().components as Record<string, (html: string) => string>).a;
+    const target = container.querySelector('[data-testid="words-markdown"]')!;
+    await act(async () => {
+      target.innerHTML = link('<a href="https://github.com/everruns/everruns">repo</a>');
+    });
+    const slot = target.querySelector('[data-md-slot="link-icon"]')!;
+    await waitFor(() => expect(slot.querySelector("svg")).not.toBeNull());
+
+    // Streaming markdown may rewrite the placeholder before React unmounts its portal.
+    slot.innerHTML = "";
+    await waitFor(() => expect(slot.querySelector("svg")).not.toBeNull());
+    expect(() => unmount()).not.toThrow();
+  });
+
   it("adds zoom controls to drawn diagrams", async () => {
     const { container } = render(<MarkdownMessage>diagram</MarkdownMessage>);
     const target = container.querySelector('[data-testid="words-markdown"]')!;

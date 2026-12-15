@@ -790,6 +790,14 @@ impl ChatDriver for ProviderBoundDriver {
     // caller. Exposing it would fingerprint the caller's unrelated endpoint in
     // persisted tickets. Batch clients must retain the RuntimeProvider instead.
 
+    /// Uses running/late tool results rather than response-ID continuations.
+    fn uses_async_tool_results(&self) -> bool {
+        self.0
+            .driver
+            .as_ref()
+            .is_some_and(|driver| driver.uses_async_tool_results())
+    }
+
     fn native_async_driver(
         &self,
         model: &str,

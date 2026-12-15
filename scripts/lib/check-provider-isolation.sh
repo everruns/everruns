@@ -164,8 +164,8 @@ fi
 # `Bedrock::default_chain`) is ambient-credential resolution too: on a server
 # it would sign tenant calls with the host's own IAM identity.
 ENV_CREDENTIAL_PATTERN='(EnvCredentialProvider|provider_from_env|everruns_[a-z_]+(::[a-z_]+)?::from_env[[:space:]]*\(|default_chain[[:space:]]*\()'
-SERVER_DIRS=(crates/server/src crates/capabilities/src crates/worker/src)
-for manifest in crates/server/Cargo.toml crates/capabilities/Cargo.toml crates/worker/Cargo.toml; do
+SERVER_DIRS=(crates/server/src crates/capabilities/src)
+for manifest in crates/server/Cargo.toml crates/capabilities/Cargo.toml; do
   if matches=$(grep -nE 'default-credentials|everruns/bedrock' "$manifest" 2>/dev/null); then
     echo "$manifest must not enable the AWS default credential chain:"
     echo "$matches"

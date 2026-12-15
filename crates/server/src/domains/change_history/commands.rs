@@ -136,8 +136,8 @@ pub(super) async fn readable(
             return Err(CommandError::not_found("Profile"));
         }
     }
-    if !(kind == EntityKind::VirtualUser
-        && crate::domains::virtual_users::self_profile::owns(ctx, &entity_ref).await)
+    if !(kind == EntityKind::Actor
+        && crate::domains::actors::self_profile::owns(ctx, &entity_ref).await)
     {
         kind.view_policy()
             .evaluate_with(ctx.permission_resolver.as_ref(), &ctx.caller)

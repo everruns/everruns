@@ -247,14 +247,14 @@ async def verified_identity(client, actor):
         )
     elif actor.path == "work-chat":
         response = await client.get(
-            actor.url("virtual-users/me"), headers=actor.headers
+            actor.url("actors/me"), headers=actor.headers
         )
     else:
         response = await client.post(actor.url("runtime-auth"), headers=actor.headers)
     response.raise_for_status()
     body = response.json()
     identity = (
-        body.get("virtual_user_id")
+        body.get("id", body.get("virtual_user_id"))
         if actor.path == "agent-api"
         else body.get("id", body.get("user", {}).get("id"))
     )

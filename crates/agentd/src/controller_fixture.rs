@@ -1,4 +1,4 @@
-//! A control plane server (`injected::CONTROLLER_SERVERS`) for tests: tools
+//! A control plane server (an explicitly declared test service) for tests: tools
 //! that answer fixed text and record each call with the token's actor,
 //! behind an egress that verifies the session token, and an executor whose
 //! sessions' turns have the actors a test sets. Makes no host calls.
@@ -107,6 +107,30 @@ impl InjectedCapabilityService for Service {
             })
             .collect())
     }
+    async fn saved_scripts(
+        &self,
+        session: &VerifiedSession,
+        request: everruns_contracts::runtime::mcp_saved_scripts::SavedScriptsRequest,
+    ) -> Result<everruns_contracts::runtime::mcp_saved_scripts::SavedScriptsResponse> {
+        use everruns_contracts::runtime::mcp_saved_scripts::*;
+        self.asked.lock().push((
+            SAVED_SCRIPTS_METHOD.into(),
+            serde_json::to_value(&request)?,
+            session.claims.act.clone(),
+        ));
+        self.turns.lock().push(session.claims.turn.clone());
+        let name = match request {
+            SavedScriptsRequest::List {} => "_saved_scripts_list",
+            SavedScriptsRequest::Save { .. } => "_saved_scripts_save",
+        };
+        let value = self
+            .tools
+            .iter()
+            .find(|(tool, _)| tool == name)
+            .map(|(_, value)| value.clone())
+            .ok_or_else(|| anyhow::anyhow!("no saved-script fixture response"))?;
+        serde_json::from_value(value).map_err(Into::into)
+    }
     async fn tool_context(&self, session: &VerifiedSession) -> Result<ToolContext> {
         Ok(ToolContext::new(SessionId::from_uuid(session.session_id)))
     }
@@ -181,10 +205,24 @@ pub(crate) struct Executor {
     /// Who sent each message.
     pub senders: Mutex<HashMap<MessageId, String>>,
     mcp: OnceLock<Arc<OrgMcp>>,
+    pub credential_hook: Mutex<Option<crate::turn_mcp::McpServiceHook>>,
+    pub discovery_hook: Mutex<Option<crate::turn_mcp::McpServiceHook>>,
 }
 
 #[async_trait]
 impl OrgMaterial for Executor {
+    fn turn_mcp_hook(&self) -> Option<crate::turn_mcp::McpServiceHook> {
+        self.discovery_hook.lock().clone()
+    }
+    fn credential_mcp_hook(&self) -> Option<crate::turn_mcp::McpServiceHook> {
+        self.credential_hook.lock().clone().or_else(|| {
+            (self.name == everruns_contracts::runtime::capabilities::injected::CREDENTIALS)
+                .then(|| format!("{}={}", self.name, self.url).parse().unwrap())
+        })
+    }
+    fn runtime_authority_hook(&self) -> Option<crate::turn_mcp::McpServiceHook> {
+        Some(format!("{}={}", self.name, self.url).parse().unwrap())
+    }
     fn tenant(&self, _: SessionId) -> Option<String> {
         Some(ORG.into())
     }
@@ -249,6 +287,7 @@ impl Fixture {
                     "name": name,
                     "description": name,
                     "server": { "url": url },
+                    "runtime_services": { "saved_scripts": tools.iter().any(|(name, _)| *name == "_saved_scripts_list") },
                 }))
                 .unwrap(),
                 tools: tools
@@ -268,6 +307,8 @@ impl Fixture {
             open_turns: Mutex::default(),
             senders: Mutex::default(),
             mcp: OnceLock::new(),
+            credential_hook: Mutex::default(),
+            discovery_hook: Mutex::default(),
         });
         let mcp = Arc::new(OrgMcp::new(endpoint));
         let kept: Arc<dyn OrgMaterial> = executor.clone();

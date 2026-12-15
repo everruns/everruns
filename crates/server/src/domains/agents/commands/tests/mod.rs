@@ -7,7 +7,7 @@ use crate::kernel_imports::{
 use crate::records::FeatureFlags;
 use crate::services::CapabilityService;
 use crate::storage::StorageBackend;
-use crate::storage::{CreateHarnessRow, CreateVirtualUserConnectionRow};
+use crate::storage::{CreateActorConnectionRow, CreateHarnessRow};
 use async_trait::async_trait;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -111,7 +111,7 @@ fn basic_agent_request(name: &str) -> CreateAgentRequest {
         owner_agent_id: None,
         completion_check: Default::default(),
         localizations: Default::default(),
-        service_virtual_user_id: None,
+        service_actor_id: None,
 
         id: None,
         name: name.to_string(),
@@ -144,7 +144,7 @@ fn update_prompt_request(system_prompt: &str) -> UpdateAgentRequest {
         model_preset: None,
         completion_check: Default::default(),
         localizations: Default::default(),
-        service_virtual_user_id: crate::storage::UpdateField::Unchanged,
+        service_actor_id: crate::storage::UpdateField::Unchanged,
 
         name: None,
         display_name: None,
@@ -240,7 +240,7 @@ async fn create_and_update_agent_resolve_harness_name_and_id() {
             model_preset: None,
             completion_check: Default::default(),
             localizations: Default::default(),
-            service_virtual_user_id: crate::storage::UpdateField::Unchanged,
+            service_actor_id: crate::storage::UpdateField::Unchanged,
 
             name: None,
             display_name: Some("renamed".to_string()),
@@ -274,7 +274,7 @@ async fn create_and_update_agent_resolve_harness_name_and_id() {
     let changed = UpdateAgentCmd {
         id: created.public_id.to_string(),
         req: UpdateAgentRequest {
-            service_virtual_user_id: crate::storage::UpdateField::Unchanged,
+            service_actor_id: crate::storage::UpdateField::Unchanged,
 
             harness_id: Some(second_harness_id),
             ..update_prompt_request("changed harness")
@@ -480,16 +480,13 @@ async fn archiving_agent_revokes_all_identity_connections() {
         .await
         .unwrap()
         .unwrap();
-    let (identity_id, _) = crate::domains::virtual_users::lifecycle::ensure_identity_for_agent(
-        &db,
-        DEFAULT_ORG_ID,
-        &row,
-    )
-    .await
-    .unwrap();
+    let (identity_id, _) =
+        crate::domains::actors::lifecycle::ensure_identity_for_agent(&db, DEFAULT_ORG_ID, &row)
+            .await
+            .unwrap();
     for provider in ["mcp_oauth_one", "mcp_oauth_two"] {
-        db.upsert_virtual_user_connection(CreateVirtualUserConnectionRow {
-            virtual_user_id: identity_id,
+        db.upsert_actor_connection(CreateActorConnectionRow {
+            actor_id: identity_id,
             provider: provider.to_string(),
             connection_type: "oauth".to_string(),
             provider_user_id: None,
@@ -513,7 +510,7 @@ async fn archiving_agent_revokes_all_identity_connections() {
     .unwrap();
 
     assert!(
-        db.list_virtual_user_connections(identity_id)
+        db.list_actor_connections(identity_id)
             .await
             .unwrap()
             .is_empty()
@@ -533,15 +530,12 @@ async fn patch_archiving_agent_revokes_all_identity_connections() {
         .await
         .unwrap()
         .unwrap();
-    let (identity_id, _) = crate::domains::virtual_users::lifecycle::ensure_identity_for_agent(
-        &db,
-        DEFAULT_ORG_ID,
-        &row,
-    )
-    .await
-    .unwrap();
-    db.upsert_virtual_user_connection(CreateVirtualUserConnectionRow {
-        virtual_user_id: identity_id,
+    let (identity_id, _) =
+        crate::domains::actors::lifecycle::ensure_identity_for_agent(&db, DEFAULT_ORG_ID, &row)
+            .await
+            .unwrap();
+    db.upsert_actor_connection(CreateActorConnectionRow {
+        actor_id: identity_id,
         provider: "mcp_oauth_patch".to_string(),
         connection_type: "oauth".to_string(),
         provider_user_id: None,
@@ -559,7 +553,7 @@ async fn patch_archiving_agent_revokes_all_identity_connections() {
     UpdateAgentCmd {
         id: agent.public_id.to_string(),
         req: UpdateAgentRequest {
-            service_virtual_user_id: crate::storage::UpdateField::Unchanged,
+            service_actor_id: crate::storage::UpdateField::Unchanged,
 
             status: Some(AgentStatus::Archived),
             ..Default::default()
@@ -570,7 +564,7 @@ async fn patch_archiving_agent_revokes_all_identity_connections() {
     .unwrap();
 
     assert!(
-        db.list_virtual_user_connections(identity_id)
+        db.list_actor_connections(identity_id)
             .await
             .unwrap()
             .is_empty()
@@ -641,7 +635,7 @@ async fn built_in_agent_rejects_update() {
     let err = UpdateAgentCmd {
         id: agent.public_id.to_string(),
         req: UpdateAgentRequest {
-            service_virtual_user_id: crate::storage::UpdateField::Unchanged,
+            service_actor_id: crate::storage::UpdateField::Unchanged,
 
             system_prompt: Some("hijacked".to_string()),
             ..Default::default()
@@ -670,7 +664,7 @@ async fn built_in_agent_rejects_archive() {
     let err = UpdateAgentCmd {
         id: agent.public_id.to_string(),
         req: UpdateAgentRequest {
-            service_virtual_user_id: crate::storage::UpdateField::Unchanged,
+            service_actor_id: crate::storage::UpdateField::Unchanged,
 
             status: Some(AgentStatus::Archived),
             ..Default::default()
@@ -762,7 +756,7 @@ async fn built_in_agent_can_be_copied() {
     UpdateAgentCmd {
         id: copy.public_id.to_string(),
         req: UpdateAgentRequest {
-            service_virtual_user_id: crate::storage::UpdateField::Unchanged,
+            service_actor_id: crate::storage::UpdateField::Unchanged,
 
             system_prompt: Some("edited".to_string()),
             ..Default::default()

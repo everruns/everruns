@@ -6,25 +6,25 @@ use everruns_contracts::dataplane::sandbox_key_secret;
 use everruns_contracts::session_sandbox::{
     SessionSandboxCredential, SessionSandboxCredentialSource,
 };
-use everruns_contracts::typed_id::VirtualUserId;
+use everruns_contracts::typed_id::ActorId;
 
 use super::*;
 use crate::domains::data_plane::providers::sealed_key;
 use crate::domains::data_plane::sandboxes;
-use crate::storage::CreateVirtualUserConnectionRow;
+use crate::storage::CreateActorConnectionRow;
 
 /// A person of `ORG` with a Daytona key.
-async fn person(cp: &ControlPlane, key: &str) -> VirtualUserId {
+async fn person(cp: &ControlPlane, key: &str) -> ActorId {
     let id = person_without_key(cp).await;
     set_key(cp, id, key).await;
     id
 }
 
 /// A person of `ORG` with no Daytona account.
-async fn person_without_key(cp: &ControlPlane) -> VirtualUserId {
-    let id = VirtualUserId::from_uuid(uuid::Uuid::now_v7());
+async fn person_without_key(cp: &ControlPlane) -> ActorId {
+    let id = ActorId::from_uuid(uuid::Uuid::now_v7());
     cp.db
-        .create_virtual_user(crate::storage::CreateVirtualUserRow {
+        .create_actor(crate::storage::CreateActorRow {
             org_id: ORG,
             id,
             usage: "end_user".into(),
@@ -39,10 +39,10 @@ async fn person_without_key(cp: &ControlPlane) -> VirtualUserId {
     id
 }
 
-async fn set_key(cp: &ControlPlane, owner: VirtualUserId, key: &str) {
+async fn set_key(cp: &ControlPlane, owner: ActorId, key: &str) {
     cp.db
-        .upsert_virtual_user_connection(CreateVirtualUserConnectionRow {
-            virtual_user_id: owner,
+        .upsert_actor_connection(CreateActorConnectionRow {
+            actor_id: owner,
             provider: "daytona".into(),
             connection_type: "api_key".into(),
             provider_user_id: None,
@@ -62,7 +62,7 @@ async fn set_key(cp: &ControlPlane, owner: VirtualUserId, key: &str) {
 async fn pinned_session(
     cp: &ControlPlane,
     harness: everruns_contracts::typed_id::HarnessId,
-    owner: VirtualUserId,
+    owner: ActorId,
 ) -> everruns_contracts::typed_id::SessionId {
     let mut row = crate::storage::test_database::test_session_row(ORG);
     row.harness_id = Some(harness);
@@ -73,7 +73,7 @@ async fn pinned_session(
     let mut spec = crate::domains::sandbox_templates::resolution::resolve_spec(&template).unwrap();
     spec.target.credential = SessionSandboxCredential {
         source: SessionSandboxCredentialSource::SessionUser,
-        virtual_user_id: Some(owner.uuid()),
+        actor_id: Some(owner.uuid()),
         connection_id: None,
     };
     cp.db
@@ -101,7 +101,7 @@ async fn a_v2_sessions_sandbox_goes_with_the_create_and_its_key_sealed() {
         assert_eq!(sandbox["ref"], "session_sandbox", "{body}");
         assert_eq!(sandbox["config"]["provider"], "daytona");
         assert_eq!(
-            sandbox["config"]["credential"]["virtual_user_id"],
+            sandbox["config"]["credential"]["actor_id"],
             json!(owner.uuid())
         );
         assert!(

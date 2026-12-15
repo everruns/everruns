@@ -215,6 +215,51 @@ async fn a_point_in_time_restore_drops_what_came_after() {
 async fn a_one_org_restore_takes_back_only_that_org() {
     ledger();
     let mut fleet = Fleet::start().await;
+    // Safe org restore needs the complete protocol-four upgrade. Do it before
+    // admitting this fixture's work, rather than weakening the restore guard.
+    for shard in [0, 1] {
+        for version in [2, 3, 4] {
+            let finalized = fleet
+                .post(
+                    &format!("/v1/shards/{shard}/protocol/finalize"),
+                    json!({ "version": version }),
+                )
+                .await;
+            assert_eq!(finalized["active_protocol_version"], version);
+        }
+    }
+    assert_eq!(fleet.addrs(0).len(), 3);
+    assert_eq!(fleet.addrs(1).len(), 1);
+    fleet
+        .until(
+            "every org-restore replica finalized protocol four",
+            || async {
+                for shard in [0, 1] {
+                    for (_, address) in fleet.addrs(shard) {
+                        let Ok(response) = fleet
+                            .http
+                            .get(format!("http://{address}/shard/inspect"))
+                            .timeout(Duration::from_secs(1))
+                            .send()
+                            .await
+                        else {
+                            return false;
+                        };
+                        if !response.status().is_success() {
+                            return false;
+                        }
+                        let Ok(report) = response.json::<serde_json::Value>().await else {
+                            return false;
+                        };
+                        if report["active_protocol_version"] != 4 {
+                            return false;
+                        }
+                    }
+                }
+                true
+            },
+        )
+        .await;
     fleet.executor(1);
     let far = 4_000_000_000_000i64;
     let mut sessions = Vec::new();
