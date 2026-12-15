@@ -200,6 +200,18 @@ instead of keeping a parallel checkpoint store beside the journal.
   quiescence, so a separate lineage read, list and delete would race a tool
   creating a checkpoint on newer turns and delete it. Truncating to a checkpoint from another branch drops the
   whole current branch.
+- **Caller-owned retry identity.** Hosts may persist restore/redo intent and
+  retry with the same command ID. The authority retains the first resolved
+  selection plan before submission, so a retry after acknowledgement loss or
+  restart replays the original branch receipt rather than recomputing against
+  newer history. The ID reaches branch selection unchanged. The retained
+  operation binds checkpoint and mode or redo branch, including no-ops; reuse
+  for different intent fails. A new ID requests a new operation. A prepared
+  selection that has not applied still obeys its original revision check.
+  Existing implicit-ID methods remain available to third-party authorities
+  without requiring durable-plan support. The
+  [checkpoint acceptance tests](../../crates/everruns/tests/hosted_sessions/checkpoints.rs)
+  cover offline reopen, later commands, conflicts and session isolation.
 - **Bounded branches.** A branch restore to a point a retained branch already
   is reselects it. Otherwise each one adds a branch, up to the catalog limit;
   `DropBranch` deletes a retained, inactive branch without quiescence, and

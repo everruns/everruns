@@ -507,6 +507,28 @@ pub trait SessionHosting: Send + Sync + 'static {
     ) -> Result<ConversationCheckpoint> {
         Err(unsupported_checkpoints())
     }
+    /// Reopen a durable checkpoint selection plan before resolving current
+    /// lineage. Defaults refuse so existing checkpoint authorities need no
+    /// changes for the implicit-ID API.
+    async fn checkpoint_command(
+        &self,
+        _session: SessionId,
+        _command: uuid::Uuid,
+    ) -> Result<Option<crate::checkpoints::CheckpointCommand>> {
+        Err(unsupported_checkpoints())
+    }
+    /// Retain the first plan for this session and command identity atomically.
+    /// Return an existing plan unchanged when another caller won the race;
+    /// never overwrite it. The handle checks its operation before submission.
+    /// Persist before submitting the enclosed `SelectBranch`, with its exact id.
+    async fn retain_checkpoint_command(
+        &self,
+        _session: SessionId,
+        _command: uuid::Uuid,
+        _plan: crate::checkpoints::CheckpointCommand,
+    ) -> Result<crate::checkpoints::CheckpointCommand> {
+        Err(unsupported_checkpoints())
+    }
     /// Journal sequences of `turn` after `after`, ascending, at most `limit`,
     /// on any branch. Restores use it to take a checkpoint's last turn whole,
     /// paging until an empty result, so a page may be shorter than `limit`.

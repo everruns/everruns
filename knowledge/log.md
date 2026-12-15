@@ -5,6 +5,10 @@
 - [Turn state](foundations/sans-io-turn-state.md) explains when steering can close,
   how retries keep the turn open and which exits consume the lease cursor.
 
+- [Conversation checkpoints](framework/local-authority-cutover.md#conversation-checkpoints)
+  retain caller restore/redo intent and selection plans for retries after reopen;
+  the [threat model](security/threat-model.md) records operation binding and plan bounds.
+
 - [Data plane file system](execution/data-plane-v2/fs.md) records mount generation
   checks, protected paths, atomic replacement, bounded caching and recovery,
   and how sandbox tools search local checkouts. The [threat model](security/threat-model.md)
