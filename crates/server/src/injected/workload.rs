@@ -104,7 +104,7 @@ async fn load(path: PathBuf) -> Result<Registry> {
     Ok(registry)
 }
 
-pub(super) async fn register(
+pub(crate) async fn register(
     state: InjectedCapabilities,
     db: Arc<StorageBackend>,
     egress: Arc<dyn EgressService>,
