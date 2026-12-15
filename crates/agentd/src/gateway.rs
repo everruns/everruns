@@ -875,12 +875,30 @@ impl Gateway {
         sender: Option<String>,
         controls: Option<everruns_core::Controls>,
     ) -> Result<Value, ApiError> {
+        self.admit_message(
+            session,
+            crate::api::MessageBody {
+                text,
+                parts,
+                id: id.unwrap_or_default(),
+                sender,
+                controls,
+                metadata: None,
+                origin: None,
+                external_actor: None,
+            },
+        )
+        .await
+    }
+
+    /// Only trusted callers construct this body. Public sends strip reserved metadata first.
+    pub(crate) async fn admit_message(
+        &self,
+        session: SessionId,
+        message: crate::api::MessageBody,
+    ) -> Result<Value, ApiError> {
         let started = Instant::now();
-        let message_id = id.unwrap_or_default();
-        let body = json!({
-            "text": text, "parts": parts, "id": message_id, "sender": sender,
-            "controls": controls,
-        });
+        let body = json!(message);
         let value = self.session_command(session, "messages", &body).await?;
         self.admitted.inc(&[("status", "accepted")]);
         self.admit_window.observe(started.elapsed());

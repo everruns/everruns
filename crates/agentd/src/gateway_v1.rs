@@ -127,9 +127,14 @@ struct SendBody {
     /// Makes a retry idempotent.
     #[serde(default)]
     id: Option<String>,
+    /// The control plane's retry key (a UUID): the message id derives from
+    /// it, as the edge's command transport does (`edge::commands`).
     #[serde(default)]
-    metadata: Option<Value>,
-    /// Runtime controls for the turn (reasoning effort, model, speed).
+    client_message_id: Option<uuid::Uuid>,
+    /// Kept with the message (Platform Chat's `page_context`); reserved
+    /// keys are server-owned and stripped.
+    #[serde(default)]
+    metadata: Option<std::collections::HashMap<String, Value>>,
     #[serde(default)]
     controls: Option<everruns_core::Controls>,
 }
@@ -208,9 +213,15 @@ async fn send(
     };
     let wait = crate::gateway_wait::requested(raw.as_deref());
     let id = match body.id.map(|id| MessageId::parse(&id)).transpose() {
-        Ok(id) => id.unwrap_or_default(),
+        Ok(Some(id)) => id,
+        Ok(None) => body
+            .client_message_id
+            .map(|key| crate::gateway_input::client_message_id(session, key))
+            .unwrap_or_default(),
         Err(error) => return (StatusCode::BAD_REQUEST, error.to_string()).into_response(),
     };
+    let mut metadata = body.metadata;
+    everruns_core::message::strip_reserved_message_metadata(&mut metadata);
     let parts = match (body.text, &body.message) {
         (Some(text), _) => vec![everruns_core::ContentPart::text(text)],
         (None, Some(message)) => match input_parts(&gateway, session, message).await {
@@ -227,33 +238,26 @@ async fn send(
     let sender = claims
         .and_then(|axum::Extension(claims)| uuid::Uuid::parse_str(&claims.sub).ok())
         .map(|user| user.to_string());
-    let controls = body.controls;
-    let admitted = match crate::gateway_input::text_only(&parts) {
-        Some(text) => {
-            gateway
-                .admit_with(
-                    session,
-                    text,
-                    Vec::new(),
-                    Some(id),
-                    sender,
-                    controls.clone(),
-                )
-                .await
-        }
-        None => {
-            gateway
-                .admit_with(
-                    session,
-                    String::new(),
-                    parts.clone(),
-                    Some(id),
-                    sender,
-                    controls.clone(),
-                )
-                .await
-        }
+    // Text-only messages travel as text; any other part sends them all.
+    let (text, rest) = match crate::gateway_input::text_only(&parts) {
+        Some(text) => (text, Vec::new()),
+        None => (String::new(), parts.clone()),
     };
+    let admitted = gateway
+        .admit_message(
+            session,
+            crate::api::MessageBody {
+                text,
+                parts: rest,
+                id,
+                sender,
+                metadata: metadata.clone(),
+                controls: body.controls.clone(),
+                origin: None,
+                external_actor: None,
+            },
+        )
+        .await;
     if let Err(error) = admitted {
         return error.into_response();
     }
@@ -263,8 +267,8 @@ async fn send(
         "sequence": 0,
         "role": "user",
         "content": parts,
-        "controls": controls,
-        "metadata": body.metadata,
+        "metadata": metadata,
+        "controls": body.controls,
         "created_at": chrono::Utc::now(),
         "status": "accepted",
     });

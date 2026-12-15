@@ -1196,7 +1196,7 @@ async fn create_session(
     Ok(Json(reply))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize)]
 pub struct MessageBody {
     /// The message's text, when it is only text.
     #[serde(default)]
