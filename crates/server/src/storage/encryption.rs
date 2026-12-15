@@ -435,6 +435,11 @@ pub const IMMUTABLE_ENCRYPTED_COLUMNS: &[(&str, &str)] =
 /// - Tests to ensure all encrypted columns are properly registered
 pub const ENCRYPTED_COLUMNS: &[EncryptedColumn] = &[
     EncryptedColumn {
+        table: "workload_signers",
+        column: "key_encrypted",
+        id_column: "kid",
+    },
+    EncryptedColumn {
         table: "dp_link_credentials",
         column: "wrapping_key_encrypted",
         id_column: "id",

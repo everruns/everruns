@@ -600,10 +600,13 @@ impl ShardSandboxSync {
         fresh: bool,
     ) -> std::result::Result<&'static str, ToolExecutionResult> {
         let session = call.context.session_id;
-        if let Some(link) = self.sandboxes.fsd() {
+        if let Some(link) = self.sandboxes.fsd()
+            && crate::sandbox_mount::wanted(state, &call.config.provider, fresh)
+        {
+            let tenant = self.files.owner(session).await.map_err(tool_error)?;
             let root = root(state);
             if let crate::sandbox_mount::Outcome::Mounted(kind) =
-                call.mount(state, link, &root, fresh).await?
+                call.mount(state, link, &root, tenant.as_deref()).await?
             {
                 return Ok(kind);
             }

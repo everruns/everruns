@@ -8,6 +8,7 @@ products: [platform, cloud]
 surfaces: [ui, api]
 links:
   docs: [/getting-started/concepts/]
+release: "0.55.0"
 ---
 
 Until now the Slack user who asked an agent for something and the console user

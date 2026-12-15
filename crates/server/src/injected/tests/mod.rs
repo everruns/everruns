@@ -23,8 +23,8 @@ use tower::ServiceExt;
 const BASE_URL: &str = "http://8.8.8.8/v1";
 const KB: &str = "kb_0123456789abcdef0123456789abcdef";
 
-struct RouterEgress {
-    router: Router,
+pub(super) struct RouterEgress {
+    pub(super) router: Router,
 }
 
 #[async_trait]

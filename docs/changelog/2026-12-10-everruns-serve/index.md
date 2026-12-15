@@ -8,6 +8,7 @@ products: [platform]
 surfaces: [cli, operations]
 links:
   docs: [/getting-started/everruns-serve/, /reference/cli/]
+release: "0.55.0"
 ---
 
 Self-hosting no longer needs Docker or five services.

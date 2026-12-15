@@ -8,6 +8,7 @@ products: [platform, cloud]
 surfaces: [agent]
 links:
   docs: [/capabilities/slack/#how-the-agent-replies, /features/explicit-communication/#the-two-tools]
+release: "0.55.0"
 ---
 
 Ask a Slack agent to clean something up, and it says "on it". Twenty minutes

@@ -148,14 +148,32 @@ pub enum FsOp {
     /// copy of the files; refused when
     /// the files add up to more than [`SNAPSHOT_MAX`].
     Snapshot,
-    /// The workspace's list for the file service (`fsd.rs`): every entry
-    /// without inline contents, which blob holds each larger one, and the
-    /// org those blobs belong to.
+    /// Only mount requests use the executor's sandbox binding. Even a
+    /// commit crosses a read barrier before checking the current binding.
+    Mount {
+        access: MountAccess,
+        request: MountOp,
+    },
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct MountAccess {
+    pub tenant: Option<String>,
+    pub binding: uuid::Uuid,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum MountOp {
+    /// Check access before staging a blob in the tenant's store.
+    Authorize,
     Tree,
-    /// Changes whose larger contents the caller already stored under the
-    /// session's org (`fsd.rs`), committed as one.
+    /// One consistent entry, including inline data or the blob reference.
+    Meta {
+        path: String,
+    },
     Commit {
-        changes: Vec<crate::files::Change>,
+        changes: Vec<Change>,
     },
 }
 
@@ -172,7 +190,7 @@ impl FsOp {
                 | FsOp::Grep { .. }
                 | FsOp::Search { .. }
                 | FsOp::Snapshot
-                | FsOp::Tree
+                | FsOp::Mount { .. }
         )
     }
 }
@@ -703,50 +721,60 @@ async fn run(
             }
             done(json!({ "seeded": count }))
         }
-        FsOp::Tree => {
-            let (version, entries) = files.snapshot(session).await?;
-            let tenant = files.owner(session).await?;
-            let list: Vec<Value> = entries
-                .into_iter()
-                .map(|(path, e)| {
-                    let blob = match &e.content {
-                        crate::files::Content::Blob { sha256 } => Some(sha256.clone()),
-                        _ => None,
-                    };
-                    json!({
-                        "path": path,
-                        "dir": e.dir,
-                        "readonly": e.readonly,
-                        "encoding": e.encoding,
-                        "size": e.size,
-                        "version": e.version,
-                        "updated_ms": e.updated_ms,
-                        "blob": blob,
-                    })
-                })
-                .collect();
-            done(json!({ "version": version, "tenant": tenant, "entries": list }))
-        }
-        FsOp::Commit { changes } => {
-            if changes.is_empty() {
-                return Ok(failed(StatusCode::BAD_REQUEST, "no changes"));
+        FsOp::Mount { access, request } => {
+            if !files.mount_active(session, &access).await? {
+                return Ok(failed(StatusCode::UNAUTHORIZED, "inactive sandbox mount"));
             }
-            if let Some(path) = changes.iter().find_map(|c| match c {
-                Change::Put { path, .. }
-                | Change::Create { path, .. }
-                | Change::Delete { path, .. }
-                | Change::Mkdir { path }
-                | Change::Mark { path, .. } => reserved(path).then(|| path.clone()),
-                Change::Move { from, to } | Change::Copy { from, to } => {
-                    (reserved(from) || reserved(to)).then(|| to.clone())
+            match request {
+                MountOp::Authorize => done(()),
+                MountOp::Meta { path } => match files.entry(session, &path).await? {
+                    Some(entry) => done(entry),
+                    None => failed(StatusCode::NOT_FOUND, "Not found"),
+                },
+                MountOp::Tree => {
+                    let (version, entries) = files.snapshot(session).await?;
+                    let list: Vec<Value> = entries
+                        .into_iter()
+                        .map(|(path, e)| {
+                            json!({
+                                "path": path, "dir": e.dir, "readonly": e.readonly,
+                                "encoding": e.encoding, "size": e.size, "version": e.version,
+                                "updated_ms": e.updated_ms,
+                            })
+                        })
+                        .collect();
+                    done(json!({ "version": version, "entries": list }))
                 }
-            }) {
-                return Ok(failed(
-                    StatusCode::FORBIDDEN,
-                    format!("reserved path: {path}"),
-                ));
+                MountOp::Commit { changes } => {
+                    if changes.is_empty() {
+                        return Ok(failed(StatusCode::BAD_REQUEST, "no changes"));
+                    }
+                    if let Some(path) = changes.iter().find_map(|c| match c {
+                        Change::Put { path, .. }
+                        | Change::Create { path, .. }
+                        | Change::Delete { path, .. }
+                        | Change::Mkdir { path }
+                        | Change::Mark { path, .. } => reserved(path).then(|| path.clone()),
+                        Change::Move { from, to } | Change::Copy { from, to } => {
+                            (reserved(from) || reserved(to)).then(|| to.clone())
+                        }
+                    }) {
+                        return Ok(failed(
+                            StatusCode::FORBIDDEN,
+                            format!("reserved path: {path}"),
+                        ));
+                    }
+                    let reply = files.commit(session, changes).await?;
+                    let result = &reply["results"][0];
+                    if result["read_only"] == true {
+                        failed(StatusCode::FORBIDDEN, "read-only path")
+                    } else if result["not_empty"] == true {
+                        failed(StatusCode::CONFLICT, "directory not empty")
+                    } else {
+                        done(reply)
+                    }
+                }
             }
-            done(files.commit(session, changes).await?)
         }
         FsOp::Search {
             pattern,

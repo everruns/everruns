@@ -122,4 +122,5 @@ class BrokenCheck(unittest.TestCase):
                   Check("fine", "L0", ["P1"], 0.1, "fine", run=fine)]
         with mock.patch("sys.stderr"):
             outs = cli.run_checks(None, checks)
-        self.assertEqual([e["value"] for o in outs for e in o.entries], [1])
+        self.assertEqual([e["value"] for o in outs for e in o.entries], [None, 1])
+        self.assertTrue(outs[0].entries[0]["incomplete"])

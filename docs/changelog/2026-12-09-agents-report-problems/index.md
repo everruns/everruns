@@ -8,6 +8,7 @@ products: [platform, cloud, framework]
 surfaces: [agent]
 links:
   docs: [/capabilities/task-management/#report_problem, /event-reference/#agentproblem_reported]
+release: "0.55.0"
 ---
 
 Agents with [Task Management](/capabilities/task-management/#report_problem)

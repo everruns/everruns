@@ -1,21 +1,21 @@
-version: 0.54.0
-date: 2026-12-06
+version: 0.55.0
+date: 2026-12-15
 headline:
-  - Agent memory,
-  - Applications.
+  - agentd,
+  - 75,000 agents.
 summary:
-  - Agents remember decisions and start others.
-  - Publish Applications, answer in Discord.
+  - Every Everruns agent now runs on agentd.
+  - 74,790 agents at once, zero errors.
 highlights:
-  - title: Agent memory
-    description: Decisions and rules kept as Markdown.
-    source: "#5690"
-  - title: Spawn agents and Threads
-    description: Two ways for an agent to start others.
-    source: "#5654"
-  - title: Applications
-    description: Publish Agents, Rooms and Memory together.
-    source: "#5677"
-  - title: Discord and email
-    description: Mention an agent in Discord or mail it.
-    source: "#5735"
+  - title: agentd everywhere
+    description: v1 is gone; runs standalone too.
+    source: "#6028"
+  - title: 75k gate passed
+    description: Shard and executor kills, 0 errors.
+    source: "#5772"
+  - title: everruns serve
+    description: All of Everruns in one process.
+    source: "#6017"
+  - title: Roles
+    description: Only a maintainer can merge.
+    source: "#6000"

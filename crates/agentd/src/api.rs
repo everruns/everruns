@@ -1222,6 +1222,10 @@ pub struct MessageBody {
     /// (`senders.rs`). Recorded before the message is admitted.
     #[serde(default)]
     pub sender: Option<String>,
+    /// The message's runtime controls (reasoning effort, model, speed),
+    /// which the turn reads from its last user message, as on v1.
+    #[serde(default)]
+    pub controls: Option<everruns_core::Controls>,
 }
 
 /// Why a message to a session still being imported is refused.
@@ -1277,6 +1281,7 @@ async fn send_message(
     }
     input.metadata = body.metadata;
     input.external_actor = body.external_actor;
+    input.controls = body.controls;
     if let Some(origin) = &body.origin {
         origin.write(&mut input.metadata);
     }

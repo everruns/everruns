@@ -31,6 +31,8 @@ use anyhow::{Context, Result, anyhow};
 use async_trait::async_trait;
 
 pub mod protocol;
+#[cfg(feature = "mcp-wag")]
+pub use protocol::wag;
 
 pub use protocol::{
     AuthorizationServerMetadata, AuthorizeParams, ClientRegistration, DEFAULT_REFRESH_SKEW_SECONDS,
