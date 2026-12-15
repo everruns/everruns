@@ -629,14 +629,12 @@ async fn execute_case_inner(
                         harness_name: None,
                         agent_id: None,
                         agent_name: None,
-                        virtual_user_id: simulated_user
+                        actor_id: simulated_user
                             .as_ref()
-                            .and_then(|user| user.virtual_user_id.as_deref())
+                            .and_then(|user| user.actor_id.as_deref())
                             .map(str::parse)
                             .transpose()
-                            .map_err(|_| {
-                                anyhow::anyhow!("simulated_user.virtual_user_id is not valid")
-                            })?,
+                            .map_err(|_| anyhow::anyhow!("simulated_user.actor_id is not valid"))?,
                         title: Some(format!("Eval: {}", case_row.name)),
                         goal: None,
                         locale: None,

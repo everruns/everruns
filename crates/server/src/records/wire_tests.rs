@@ -17,7 +17,7 @@ fn test_proto_agent_includes_capability_ids() {
         localizations: Default::default(),
         is_built_in: false,
         avatar: None,
-        service_virtual_user_id: None,
+        service_actor_id: None,
 
         public_id: everruns_contracts::typed_id::AgentId::from_uuid(id),
         internal_id: id,
@@ -119,7 +119,7 @@ fn test_proto_session_roundtrip_includes_organization_id() {
         harness_id: everruns_contracts::typed_id::HarnessId::new(),
         agent_id: None,
         agent_revision: None,
-        virtual_user_id: None,
+        actor_id: None,
         owner_principal_id: everruns_contracts::typed_id::PrincipalId::from_seed(1),
         resolved_owner_user_id: None,
         owner: None,
@@ -202,7 +202,7 @@ fn test_proto_session_roundtrip_includes_organization_id() {
 #[test]
 fn test_proto_missing_id_is_missing_field_error() {
     let proto_agent = proto::Agent {
-        service_virtual_user_id: None,
+        service_actor_id: None,
 
         id: None,
         ..Default::default()
@@ -246,7 +246,7 @@ fn agent_capability_config_survives_proto_round_trip() {
         "config": serde_json::to_value(&definition).unwrap()
     });
     let proto_agent = proto::Agent {
-        service_virtual_user_id: None,
+        service_actor_id: None,
 
         id: Some(uuid_to_proto_uuid(uuid::Uuid::new_v4())),
         harness_id: Some(uuid_to_proto_uuid(uuid::Uuid::new_v4())),
@@ -270,7 +270,7 @@ fn agent_capability_config_survives_proto_round_trip() {
 #[test]
 fn agent_proto_without_full_configs_falls_back_to_capability_ids() {
     let proto_agent = proto::Agent {
-        service_virtual_user_id: None,
+        service_actor_id: None,
 
         id: Some(uuid_to_proto_uuid(uuid::Uuid::new_v4())),
         harness_id: Some(uuid_to_proto_uuid(uuid::Uuid::new_v4())),
@@ -311,7 +311,7 @@ fn test_proto_session_drops_unparseable_capability_but_keeps_valid() {
         harness_id: everruns_contracts::typed_id::HarnessId::new(),
         agent_id: None,
         agent_revision: None,
-        virtual_user_id: None,
+        actor_id: None,
         owner_principal_id: everruns_contracts::typed_id::PrincipalId::from_seed(1),
         resolved_owner_user_id: None,
         owner: None,

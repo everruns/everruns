@@ -11,9 +11,14 @@ set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
 
-if MATCHES="$(git grep -n -I -E '^[[:space:]]*#\[ignore' -- '*.rs')"; then
+# Two exact process fixtures share already-linked binaries and use separate
+# disposable databases in required CI. Policy verifies both inventories and invocations.
+python3 .github/scripts/ci/agentd_custody_artifact.py --check-policy
+
+MATCHES="$(git grep -n -I -E '^[[:space:]]*#\[ignore' -- '*.rs' | { grep -v -F -e 'crates/agentd-testkit/tests/qualification/history_custody.rs:' -e 'crates/agentd-testkit/tests/qualification/runtime_capabilities.rs:' || true; })"
+if [[ -n "$MATCHES" ]]; then
   echo "Ignored tests; run them in a scheduled job, a bench or an example instead:"
   printf '%s\n' "$MATCHES" | sed 's/^/  /'
   exit 1
 fi
-echo "No ignored tests."
+echo "No unregistered ignored tests."

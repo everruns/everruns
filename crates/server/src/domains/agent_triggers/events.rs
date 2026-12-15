@@ -11,6 +11,9 @@
 //! 2. **Deduplicate** on the source's event id. The delivery row claims the id
 //!    under a partial unique index, so a redelivered event is recorded as a
 //!    `duplicate` instead of a second run, even across concurrent requests.
+//!    Before that, outside events pass the trigger's limits (`limits`): a
+//!    subject that ran within the cooldown is `coalesced`, and an hourly
+//!    ceiling or a spent budget `skipped`.
 //! 3. **Route to a session**: shared, per invocation, or per subject
 //!    (`per_thread` keyed on the event's subject, e.g. one session per pull
 //!    request).
@@ -51,6 +54,9 @@ const MAX_EVENT_FIELD_LEN: usize = 512;
 #[derive(Debug, Clone)]
 pub struct TriggerEvent {
     pub requested_by: Option<uuid::Uuid>,
+    /// The person on the source who caused the event, when it names one
+    /// (a GitHub sender), recorded on the delivery.
+    pub sender: Option<TriggerSender>,
     /// Source name recorded on the delivery (`schedule`, `webhook`, `github`,
     /// `mcp_event`, or `manual` for an event fired by hand).
     pub source: &'static str,
@@ -63,6 +69,16 @@ pub struct TriggerEvent {
     /// Template and filter context. The pipeline adds an `event` object with
     /// the fields above before filtering and rendering.
     pub context: Value,
+}
+
+/// The person on an event's source who caused it.
+#[derive(Debug, Clone)]
+pub struct TriggerSender {
+    /// Their end-user identity in the org.
+    pub actor_id: everruns_contracts::typed_id::ActorId,
+    /// Their relationship to what the event is about (GitHub's
+    /// `author_association`), when the source states it.
+    pub association: Option<String>,
 }
 
 /// How one trigger should handle an event.
@@ -88,6 +104,35 @@ pub struct ChannelRun<'a> {
     pub encryption: Option<&'a Arc<crate::storage::EncryptionService>>,
 }
 
+/// The channel host an event source runs on, for triggers that speak in one
+/// of the agent's channel conversations. Sources without one (tests, older
+/// call sites) pass [`ChannelHost::NONE`]; a targeted trigger then fails its
+/// run with a clear error instead of silently starting a session of its own.
+#[derive(Clone, Copy, Default)]
+pub struct ChannelHost<'a> {
+    pub channels: Option<&'a crate::channels::host::ServerChannels>,
+    pub encryption: Option<&'a Arc<crate::storage::EncryptionService>>,
+}
+
+impl<'a> ChannelHost<'a> {
+    pub const NONE: ChannelHost<'static> = ChannelHost {
+        channels: None,
+        encryption: None,
+    };
+
+    /// The channel run for a trigger's `target`, if it has one.
+    pub fn run_in(
+        self,
+        target: Option<&'a super::record::ScheduleTriggerTarget>,
+    ) -> Option<ChannelRun<'a>> {
+        target.map(|target| ChannelRun {
+            target,
+            channels: self.channels,
+            encryption: self.encryption,
+        })
+    }
+}
+
 /// Result of handing one event to one trigger.
 #[derive(Debug, Clone)]
 pub enum TriggerEventOutcome {
@@ -97,6 +142,14 @@ pub enum TriggerEventOutcome {
         reason: String,
     },
     Duplicate,
+    /// A ceiling or a budget held the event; nothing started.
+    Skipped {
+        reason: String,
+    },
+    /// The event's subject ran within the cooldown; nothing started.
+    Coalesced {
+        reason: String,
+    },
 }
 
 /// Run one event through filter, dedupe, session routing and dispatch.
@@ -135,6 +188,8 @@ pub async fn dispatch_trigger_event(
             subject: event.subject.clone(),
             status: status.as_str().to_string(),
             reason,
+            sender_actor_id: event.sender.as_ref().map(|s| s.actor_id.uuid()),
+            sender_association: event.sender.as_ref().and_then(|s| s.association.clone()),
         };
 
     let change = match route.filter.and_then(|filter| filter.changes_only.as_ref()) {
@@ -164,6 +219,24 @@ pub async fn dispatch_trigger_event(
         }
         prune(db, trigger).await;
         return Ok(TriggerEventOutcome::Filtered { reason });
+    }
+
+    // Limits on outside events (`limits`): a held event is recorded with its
+    // reason and does not update a `changes_only` record, so the next event
+    // still reads as the change it is.
+    let held = match super::limits::check(db, trigger, route.agent, &event).await {
+        super::limits::Gate::Pass => None,
+        super::limits::Gate::Coalesce(reason) => Some((TriggerDeliveryStatus::Coalesced, reason)),
+        super::limits::Gate::Skip(reason) => Some((TriggerDeliveryStatus::Skipped, reason)),
+    };
+    if let Some((status, reason)) = held {
+        db.record_agent_trigger_delivery(new_row(status, Some(reason.clone())))
+            .await?;
+        prune(db, trigger).await;
+        return Ok(match status {
+            TriggerDeliveryStatus::Coalesced => TriggerEventOutcome::Coalesced { reason },
+            _ => TriggerEventOutcome::Skipped { reason },
+        });
     }
 
     let Some(delivery) = db
@@ -397,7 +470,7 @@ async fn record_duplicate(
     Ok(())
 }
 
-async fn prune(db: &Arc<StorageBackend>, trigger: &AgentTriggerRow) {
+pub(super) async fn prune(db: &Arc<StorageBackend>, trigger: &AgentTriggerRow) {
     if let Err(error) = db
         .database()
         .prune_agent_trigger_delivery_history(trigger.id, 90)

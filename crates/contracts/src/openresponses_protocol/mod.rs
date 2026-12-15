@@ -437,7 +437,7 @@ impl OpenResponsesProtocolChatDriver {
                             None
                         };
 
-                        let error_text = response.text().await.unwrap_or_default();
+                        let error_text = response.error_text().await;
                         if let (Some(extension), Some(info)) =
                             (self.request_extension.as_ref(), rate_limit_info.as_mut())
                         {
@@ -469,7 +469,7 @@ impl OpenResponsesProtocolChatDriver {
 
                     // Non-retryable error or max retries exceeded
                     let response_headers = response.headers().clone();
-                    let error_text = response.text().await.unwrap_or_default();
+                    let error_text = response.error_text().await;
 
                     // Check if this is a model-not-found error
                     if is_openai_model_not_found(status, &error_text) {
@@ -1047,7 +1047,7 @@ impl OpenResponsesProtocolChatDriver {
                             None
                         };
 
-                        let error_text = response.text().await.unwrap_or_default();
+                        let error_text = response.error_text().await;
                         if let (Some(extension), Some(info)) =
                             (self.request_extension.as_ref(), rate_limit_info.as_mut())
                         {
@@ -1082,7 +1082,7 @@ impl OpenResponsesProtocolChatDriver {
                     }
 
                     // Non-retryable error or max retries exceeded
-                    let error_text = response.text().await.unwrap_or_default();
+                    let error_text = response.error_text().await;
 
                     // Check if this is a model-not-found error
                     if is_openai_model_not_found(status, &error_text) {

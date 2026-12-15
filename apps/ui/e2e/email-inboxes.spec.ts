@@ -130,13 +130,19 @@ test("email progressive read, reply review and HTML/text template preview", asyn
     page.frameLocator('iframe[title="Email preview"]').getByText("Hello Alice"),
   ).toBeVisible();
   await expect(page.locator('iframe[title="Email preview"]')).toHaveAttribute("sandbox", "");
-  await page.locator('[data-slot="page-masthead"]').locator("..").screenshot({
-    path: testInfo.outputPath("email-template@2x.png"),
-    animations: "disabled",
-  });
+  await page
+    .locator('[data-slot="page-masthead"]')
+    .locator("..")
+    .screenshot({
+      path: testInfo.outputPath("email-template@2x.png"),
+      animations: "disabled",
+    });
   await page.getByRole("button", { name: "Inboxes", exact: true }).click();
-  await page.locator('[data-slot="page-masthead"]').locator("..").screenshot({
-    path: testInfo.outputPath("email-inbox@2x.png"),
-    animations: "disabled",
-  });
+  await page
+    .locator('[data-slot="page-masthead"]')
+    .locator("..")
+    .screenshot({
+      path: testInfo.outputPath("email-inbox@2x.png"),
+      animations: "disabled",
+    });
 });

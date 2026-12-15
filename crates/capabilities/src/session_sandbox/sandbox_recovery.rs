@@ -67,6 +67,87 @@ async fn emit_lifecycle_event(
     }
 }
 
+/// Where a replaced sandbox's state holds the notice its agent has not seen
+/// yet. The next command the agent runs carries it (`take_replacement_notice`).
+pub(super) const REPLACED_NOTICE_KEY: &str = "replaced_notice";
+
+/// The agent's next command learns that the sandbox it knew is gone.
+///
+/// Decision (owner, 2026-12-07): restore is eventual. A lost sandbox is not
+/// rebuilt to look like the old one; a new one gets the session's files, and
+/// the agent is told what survived so it decides what to redo.
+fn mark_replaced(state: &mut SessionSandboxState, previous_instance_id: &str) {
+    if !state.instance.metadata.is_object() {
+        state.instance.metadata = serde_json::json!({});
+    }
+    state.instance.metadata[REPLACED_NOTICE_KEY] = serde_json::json!({
+        "previous_instance_id": previous_instance_id,
+        "at": now_rfc3339(),
+    });
+}
+
+/// What the agent is told after its sandbox was replaced.
+pub const REPLACEMENT_NOTICE: &str = "Your sandbox was replaced: the previous one was lost. \
+The session's files were put back into /workspace. Everything else the old sandbox held \
+is gone: installed packages, running processes, build outputs, and files you did not keep \
+with keep_file. Check what you still need and set it up again.";
+
+/// Take the pending replacement notice, if any, and record that the agent
+/// has seen it. Saved only when there was one.
+pub async fn take_replacement_notice(
+    context: &ToolContext,
+    state: &mut SessionSandboxState,
+) -> Option<&'static str> {
+    let metadata = state.instance.metadata.as_object_mut()?;
+    metadata.remove(REPLACED_NOTICE_KEY)?;
+    state.updated_at = now_rfc3339();
+    if let Err(error) = save_session_sandbox_state(context, state).await {
+        // Shown again on the next command rather than never.
+        tracing::warn!(
+            ?error,
+            "could not record the sandbox replacement notice as seen"
+        );
+    }
+    Some(REPLACEMENT_NOTICE)
+}
+
+/// Where a host that mounts the session's files into the sandbox records
+/// the mount in the sandbox's state metadata (`{"mounted": bool, ...}`).
+/// A resume clears `mounted`: a stopped sandbox loses its mounts, so the
+/// host mounts again before the next call.
+pub const MOUNT_KEY: &str = "everruns_mount";
+
+/// The same sandbox, resumed in place, keeps its mount record with
+/// `mounted` cleared (providers answer a resume with fresh metadata); a
+/// replacement starts without one.
+fn carry_mount(
+    instance: &mut super::SessionSandboxInstance,
+    previous_instance_id: &str,
+    mount: Option<serde_json::Value>,
+) {
+    let Some(mut mount) = mount.filter(serde_json::Value::is_object) else {
+        return;
+    };
+    if instance.external_id != previous_instance_id {
+        return;
+    }
+    mount["mounted"] = serde_json::json!(false);
+    // Saving Running before the next mount must not reactivate the token
+    // from before the pause.
+    if let Some(fields) = mount.as_object_mut() {
+        fields.remove("generation");
+    }
+    // A resumed instance names the provider's root again; the files are
+    // mounted at the record's.
+    if let Some(root) = mount.get("root").and_then(|r| r.as_str()) {
+        instance.workspace_path = Some(root.to_owned());
+    }
+    if !instance.metadata.is_object() {
+        instance.metadata = serde_json::json!({});
+    }
+    instance.metadata[MOUNT_KEY] = mount;
+}
+
 pub(super) async fn resume_if_needed(
     context: &ToolContext,
     provider: &dyn SessionSandboxProvider,
@@ -91,7 +172,9 @@ pub(super) async fn resume_if_needed(
     if lost {
         emit_lifecycle_event(context, state, &previous_instance_id, false).await;
     }
+    let mount = state.instance.metadata.get(MOUNT_KEY).cloned();
     state.instance = provider.resume(context, config, &state.instance).await?;
+    carry_mount(&mut state.instance, &previous_instance_id, mount);
     // A provider may answer a resume with a different physical sandbox: the
     // old one was deleted while paused, which a stored `Paused` status cannot
     // know. Unless the provider restored the workspace into it, the new one is
@@ -100,6 +183,7 @@ pub(super) async fn resume_if_needed(
     if replaced && state.instance.metadata["recovered"] != true {
         state.init_completed_at = None;
         super::workspace_seed::mark_pending(&mut state.instance);
+        mark_replaced(state, &previous_instance_id);
     }
     state.status = SessionSandboxStatus::Running;
     state.last_init_error = None;
@@ -259,5 +343,38 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(test_provider_state("sb_new_paused").exec_commands.len(), 1);
+    }
+
+    #[test]
+    fn a_resume_in_place_keeps_the_mount_record_unmounted() {
+        let record = json!({
+            "sandbox": "sb_1", "mode": "mount", "mounted": true, "exp_ms": 5, "generation": "before",
+            "root": "/home/daytona/workspace"
+        });
+        let mut same = test_instance("sb_1");
+        same.metadata = json!({ "remote_state": "started" });
+        same.workspace_path = Some("/home/daytona".into());
+        carry_mount(&mut same, "sb_1", Some(record.clone()));
+        assert_eq!(
+            same.workspace_path.as_deref(),
+            Some("/home/daytona/workspace"),
+            "the resumed sandbox's workspace is the mounted folder"
+        );
+        assert_eq!(same.metadata["remote_state"], "started");
+        assert_eq!(same.metadata[MOUNT_KEY]["mode"], "mount");
+        assert_eq!(same.metadata[MOUNT_KEY]["mounted"], false);
+        assert!(same.metadata[MOUNT_KEY].get("generation").is_none());
+
+        let mut replaced = test_instance("sb_2");
+        replaced.metadata = json!({});
+        let provider_root = replaced.workspace_path.clone();
+        carry_mount(&mut replaced, "sb_1", Some(record));
+        assert!(replaced.metadata.get(MOUNT_KEY).is_none());
+        assert_eq!(replaced.workspace_path, provider_root);
+
+        let mut none = test_instance("sb_1");
+        none.metadata = json!({});
+        carry_mount(&mut none, "sb_1", None);
+        assert!(none.metadata.get(MOUNT_KEY).is_none());
     }
 }

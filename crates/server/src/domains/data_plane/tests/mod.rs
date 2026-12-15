@@ -20,11 +20,22 @@ use serde_json::{Value, json};
 use super::*;
 use crate::domains::budgets::BudgetService;
 
+mod allowance_caps;
+mod allowance_period_cas;
+mod attachments;
+mod capabilities;
+mod feed_custody;
+mod schedules;
+mod storage_batches;
+
 const ORG: i64 = 2;
 
 /// What the stub data plane saw.
 #[derive(Default)]
 struct Seen {
+    capabilities: Option<dp::LinkCapabilities>,
+    capability_reads: usize,
+    capabilities_refused: bool,
     reads: std::collections::HashMap<String, Value>,
     enabled: Vec<dp::OrgEnable>,
     updates: Vec<(Instant, ConfigUpdate)>,
@@ -38,22 +49,50 @@ struct Seen {
     messages: Vec<(String, String, Value)>,
     /// Other session commands: (session, command, body).
     commands: Vec<(String, String, Value)>,
+    /// Block a command response to prove allowances do not wait for it.
+    command_gate: Option<Arc<tokio::sync::Semaphore>>,
     /// A session's files as its shard's `snapshot` answers them.
     files: std::collections::HashMap<String, Vec<Value>>,
     /// Refuse a `snapshot` as too large, as a shard does past its limit.
     snapshot_refused: bool,
+    /// Refuse file seeding to prove callers stop before admitting a message.
+    file_seed_refused: bool,
     /// A session's SQL databases on its shard: (name, SQLite file).
     databases: std::collections::HashMap<String, Vec<(String, Vec<u8>)>>,
     /// Session checks asked: the create bodies.
     checks: Vec<Value>,
     /// Refuse every session check with this reason (HTTP 400).
     check_refused: Option<String>,
+    /// Refuse every session create (HTTP 503).
+    create_refused: bool,
+    /// Routing fixture's explicit create/message rendezvous.
+    create_gate: Option<Arc<routing::CreateGate>>,
+    /// Answer this many messages "session not found" (HTTP 404), as a
+    /// gateway does for a session its shard has not created yet.
+    unknown_session_answers: u32,
+    /// Answer the next `schedules` commands with these HTTP statuses, after
+    /// recording them (a shard that applied a change but whose answer was
+    /// lost, or one that refused it).
+    schedule_answers: std::collections::VecDeque<u16>,
 }
 
 type Stub = Arc<Mutex<Seen>>;
 
 async fn stub() -> (String, Stub) {
     let seen: Stub = Default::default();
+    async fn capabilities(State(seen): State<Stub>) -> axum::response::Response {
+        use axum::response::IntoResponse;
+
+        let mut seen = seen.lock();
+        seen.capability_reads += 1;
+        if seen.capabilities_refused {
+            return axum::http::StatusCode::UNAUTHORIZED.into_response();
+        }
+        match &seen.capabilities {
+            Some(capabilities) => Json(capabilities.clone()).into_response(),
+            None => axum::http::StatusCode::NOT_FOUND.into_response(),
+        }
+    }
     async fn enable(State(seen): State<Stub>, Json(body): Json<dp::OrgEnable>) -> Json<Value> {
         let id = body.command_id.clone();
         seen.lock().enabled.push(body);
@@ -89,7 +128,17 @@ async fn stub() -> (String, Stub) {
         Path(org): Path<String>,
         Json(body): Json<Value>,
     ) -> (axum::http::StatusCode, Json<Value>) {
+        let gate = seen.lock().create_gate.clone();
+        if let Some(gate) = gate {
+            gate.hold_create().await;
+        }
         let mut seen = seen.lock();
+        if seen.create_refused {
+            return (
+                axum::http::StatusCode::SERVICE_UNAVAILABLE,
+                Json(json!({ "error": "shard unavailable" })),
+            );
+        }
         let applied = seen.applied;
         seen.sessions.push((org, body.clone(), applied));
         (
@@ -113,16 +162,32 @@ async fn stub() -> (String, Stub) {
         State(seen): State<Stub>,
         Path((org, session)): Path<(String, String)>,
         Json(body): Json<Value>,
-    ) -> Json<Value> {
-        seen.lock().messages.push((org, session, body.clone()));
-        Json(json!({ "id": body["id"], "status": "accepted" }))
+    ) -> (axum::http::StatusCode, Json<Value>) {
+        let mut seen = seen.lock();
+        if seen.unknown_session_answers > 0 {
+            routing::answer_unknown_session(&mut seen);
+            return (
+                axum::http::StatusCode::NOT_FOUND,
+                Json(json!({ "error": "session not found" })),
+            );
+        }
+        seen.messages.push((org, session, body.clone()));
+        (
+            axum::http::StatusCode::OK,
+            Json(json!({ "id": body["id"], "status": "accepted" })),
+        )
     }
     /// A session command, answered as a shard answers it.
     async fn command(
         State(seen): State<Stub>,
         Path((_org, session, command)): Path<(String, String, String)>,
         Json(body): Json<Value>,
-    ) -> Json<Value> {
+    ) -> axum::response::Response {
+        use axum::response::IntoResponse;
+        let gate = seen.lock().command_gate.clone();
+        if let Some(gate) = gate {
+            let _permit = gate.acquire().await.unwrap();
+        }
         let mut seen = seen.lock();
         let first_seed = command == "seed"
             && !seen
@@ -131,8 +196,17 @@ async fn stub() -> (String, Stub) {
                 .any(|(s, c, _)| s == &session && c == "seed");
         seen.commands
             .push((session.clone(), command.clone(), body.clone()));
+        if command == "schedules"
+            && let Some(status) = seen.schedule_answers.pop_front()
+        {
+            let status = axum::http::StatusCode::from_u16(status).unwrap();
+            return (status, Json(json!({ "error": "stub" }))).into_response();
+        }
         let files = seen.files.get(&session).cloned().unwrap_or_default();
         Json(match (command.as_str(), body["op"].as_str()) {
+            ("fs", Some("seed")) if seen.file_seed_refused => {
+                json!({ "result": "failed", "message": "workspace quota exceeded" })
+            }
             ("seed", _) => json!({ "seeded": first_seed }),
             ("definition", _) => json!({ "next_turn": true }),
             ("fs", Some("snapshot")) if seen.snapshot_refused => {
@@ -161,6 +235,7 @@ async fn stub() -> (String, Stub) {
             ("sqldb", Some(op)) => sqldb(&mut seen, &session, op, &body),
             _ => json!(true),
         })
+        .into_response()
     }
     async fn read(
         State(seen): State<Stub>,
@@ -169,6 +244,7 @@ async fn stub() -> (String, Stub) {
         Json(seen.lock().reads.get(&read).cloned().unwrap_or(Value::Null))
     }
     let app = Router::new()
+        .route("/dp/v1/capabilities", axum::routing::get(capabilities))
         .route(
             "/dp/v1/orgs/{org}/sessions/{session}/messages",
             axum::routing::post(message),
@@ -399,6 +475,81 @@ async fn an_org_is_enabled_then_gets_its_config_once_and_in_order() {
     assert_eq!((last.epoch, last.base_version), (next as u64, 0));
 }
 
+/// Renaming a data plane moves its orgs and summaries to the new id at the
+/// same addresses and keeps the old row; a second run picks up what was
+/// written for the old id since, and an unknown plane is refused.
+#[tokio::test]
+async fn a_data_plane_is_renamed_in_place() {
+    let (cp, _seen, _) = control_plane().await;
+    let summary = |session: &'static str, plane: &'static str| crate::storage::DpSessionSummary {
+        session_id: session,
+        org_id: ORG,
+        data_plane_id: plane,
+        agent_id: "agent",
+        session_version: 1,
+        title: "",
+        status: "idle",
+        turns: 0,
+        cost_micros: 0,
+        created_at: chrono::Utc::now(),
+        last_activity_at: chrono::Utc::now(),
+    };
+    cp.db
+        .dp_upsert_session_summary(summary("session_a", "dp-1"))
+        .await
+        .unwrap();
+    let before = cp.db.dp_data_plane("dp-1").await.unwrap().unwrap();
+
+    assert_eq!(
+        cp.db
+            .dp_rename_data_plane("dp-1", "us-east-1")
+            .await
+            .unwrap(),
+        (1, 1)
+    );
+    let renamed = cp.db.dp_data_plane("us-east-1").await.unwrap().unwrap();
+    assert_eq!(
+        (renamed.url, renamed.admin_url),
+        (before.url, before.admin_url)
+    );
+    assert!(cp.db.dp_data_plane("dp-1").await.unwrap().is_some(), "kept");
+    assert_eq!(
+        cp.db.dp_org(ORG).await.unwrap().unwrap().data_plane_id,
+        "us-east-1"
+    );
+    let (token, _) = tokens::issue(&cp, ORG, "user-1").await.unwrap();
+    let jwks: jsonwebtoken::jwk::JwkSet =
+        serde_json::from_value(tokens::jwks(&cp).await.unwrap()).unwrap();
+    let kid = jsonwebtoken::decode_header(&token).unwrap().kid.unwrap();
+    let key = jsonwebtoken::DecodingKey::from_jwk(jwks.find(&kid).unwrap()).unwrap();
+    let mut validation = jsonwebtoken::Validation::new(jsonwebtoken::Algorithm::EdDSA);
+    validation.validate_aud = false;
+    let claims = jsonwebtoken::decode::<dp::OrgTokenClaims>(&token, &key, &validation)
+        .unwrap()
+        .claims;
+    assert_eq!(claims.dp, "us-east-1", "tokens name the new id");
+
+    // A fleet still reporting the old id wrote a summary meanwhile.
+    cp.db
+        .dp_upsert_session_summary(summary("session_b", "dp-1"))
+        .await
+        .unwrap();
+    assert_eq!(
+        cp.db
+            .dp_rename_data_plane("dp-1", "us-east-1")
+            .await
+            .unwrap(),
+        (0, 1)
+    );
+    assert!(cp.db.dp_rename_data_plane("dp-9", "x").await.is_err());
+    assert!(
+        cp.db
+            .dp_rename_data_plane("us-east-1", "us-east-1")
+            .await
+            .is_err()
+    );
+}
+
 /// A data plane started over empty has none of its orgs' keys or config,
 /// and nothing would send them again: `rejoin` enables each org once more,
 /// with the same data key, then sends it a full snapshot.
@@ -491,21 +642,6 @@ fn usage(attempt: &str, cost: i64) -> Record {
     }
 }
 
-fn summary(version: u64, turns: u64) -> Record {
-    Record::Session {
-        session_id: "s1".into(),
-        session_version: version,
-        agent_id: "ak_1".into(),
-        title: "A session".into(),
-        status: "idle".into(),
-        created_unix_ms: 0,
-        last_activity_unix_ms: chrono::Utc::now().timestamp_millis(),
-        turns,
-        cost_micros: 0,
-        last_turn: "completed".into(),
-    }
-}
-
 #[tokio::test]
 async fn the_feed_is_stored_once_through_retries_and_a_replay() {
     let (cp, _, _) = control_plane().await;
@@ -530,18 +666,20 @@ async fn the_feed_is_stored_once_through_retries_and_a_replay() {
             ),
         ],
     );
-    let ack = feed::ingest(&cp, &budgets, &[], first.clone())
+    let ack = ingest_and_process(&cp, &budgets, &[], first.clone())
         .await
         .unwrap();
     assert_eq!(ack.stored_through, (3, 0));
     // The same batch again (a lost acknowledgement), then a replay under
     // another incarnation: positions and attempt ids keep it once.
-    feed::ingest(&cp, &budgets, &[], first).await.unwrap();
+    ingest_and_process(&cp, &budgets, &[], first).await.unwrap();
     let replay = batch(
         2,
         vec![record(1, usage("a1", 1_000)), record(2, summary(1, 0))],
     );
-    feed::ingest(&cp, &budgets, &[], replay).await.unwrap();
+    ingest_and_process(&cp, &budgets, &[], replay)
+        .await
+        .unwrap();
     let journaled: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM usage_journal WHERE org_id = $1 AND source_type = 'data_plane'",
     )
@@ -685,7 +823,7 @@ async fn allowances_never_overspend_under_concurrency_and_retries() {
             incarnation: 1,
             records: vec![record(i as u64 + 1, usage(&format!("u{i}"), *used))],
         };
-        feed::ingest(&cp, &budgets, &[], batch).await.unwrap();
+        ingest_and_process(&cp, &budgets, &[], batch).await.unwrap();
     }
     let more = allowances::answer(&cp, ORG, &ask("after", cap, vec![]))
         .await
@@ -1063,6 +1201,13 @@ async fn an_edited_agent_reaches_the_v2_sessions_running_it() {
     let (key, _) = crate::domains::agent_definitions::key_for(&cp.db, ORG, harness, None)
         .await
         .unwrap();
+    // After a turn the shard's feed reports the package name, not the key
+    // (prod 2026-12-10): the sessions are still found through their records.
+    sqlx::query("UPDATE dp_session_summaries SET agent_id = 'support-bot' WHERE org_id = $1")
+        .bind(ORG)
+        .execute(cp.db.pool())
+        .await
+        .unwrap();
     let changed = sessions::redefine_agent_sessions(cp.clone(), ORG, key.clone())
         .await
         .unwrap();
@@ -1083,63 +1228,6 @@ async fn an_edited_agent_reaches_the_v2_sessions_running_it() {
     assert!(
         own["definition"].to_string().contains("Answer in French."),
         "its own prompt on top: {own}"
-    );
-}
-
-/// An agent trigger's run on a v2 session goes to the data plane under the
-/// trigger's origin, with an id a retried dispatch repeats; a v1 session is
-/// left to the ordinary path, and a saved script's run carries its script.
-#[tokio::test]
-async fn a_trigger_run_on_a_v2_session_goes_to_the_data_plane() {
-    let (cp, seen, _) = control_plane().await;
-    let harness = harness(&cp.db, ORG).await;
-    let mut row = crate::storage::test_database::test_session_row(ORG);
-    row.harness_id = Some(harness);
-    let id = cp.db.create_session(row).await.unwrap().id;
-    let origin = everruns_core::message::MessageOrigin::new(
-        everruns_core::message::MessageOriginKind::AgentTrigger,
-    )
-    .with_source_id("trigger_1".to_string())
-    .with_name("Schedule");
-    let script: everruns_contracts::runtime::saved_scripts::ScriptRun =
-        serde_json::from_value(json!({ "script": "triage" })).unwrap();
-    let run = |script| sessions::TriggerRun {
-        org_id: ORG,
-        session: id,
-        key: Some("trigger_1:request_1".into()),
-        text: "check the queue",
-        origin: &origin,
-        script,
-    };
-    // Not on the data plane yet: the ordinary path takes it.
-    assert!(!run(None).admit(&cp).await.unwrap());
-    assert!(seen.lock().messages.is_empty());
-
-    sessions::created(&cp, ORG, id, harness, None, &[], None)
-        .await
-        .unwrap();
-    assert!(run(None).admit(&cp).await.unwrap());
-    assert!(run(None).admit(&cp).await.unwrap());
-    {
-        let seen = seen.lock();
-        assert_eq!(seen.messages.len(), 2);
-        let (org, session, body) = &seen.messages[0];
-        assert_eq!(org, &org_public(ORG));
-        assert_eq!(session, &id.to_string());
-        assert_eq!(body["text"], "check the queue");
-        assert_eq!(body["origin"]["kind"], "agent_trigger", "{body}");
-        assert_eq!(
-            body["id"], seen.messages[1].2["id"],
-            "a retry repeats the id"
-        );
-    }
-    assert!(run(Some(&script)).admit(&cp).await.unwrap());
-    let seen = seen.lock();
-    let body = &seen.messages[2].2;
-    assert_eq!(
-        body["metadata"][everruns_contracts::runtime::saved_scripts::SCRIPT_RUN_METADATA_KEY]["script"],
-        "triage",
-        "{body}"
     );
 }
 
@@ -1236,126 +1324,26 @@ async fn a_providers_key_travels_sealed_and_only_when_it_changed() {
     assert!(live.iter().all(|item| item.item_id != id), "{live:?}");
 }
 
-/// The org's console Chat, as `platform_chat_agent::initialize` makes it:
-/// its public id carries its own id, and it has the platform and the
-/// person's own MCP servers.
-async fn console_chat(cp: &ControlPlane) -> crate::storage::AgentRow {
-    let harness = harness(&cp.db, ORG).await;
-    let id = everruns_contracts::typed_id::AgentId::new();
-    let chat = cp
-        .db
-        .create_agent_with_id(ORG, id, crate::platform_chat_agent::definition(harness, id))
-        .await
-        .unwrap()
-        .expect("a new id");
-    cp.db
-        .set_agent_capabilities(
-            id.uuid(),
-            vec![
-                ("platform".into(), 0, json!({ "surface": "native" })),
-                ("user_mcp".into(), 1, json!({ "manage": true })),
-            ],
-        )
-        .await
-        .unwrap();
-    chat
-}
-
-/// The console's own Chat runs on the data plane in a v2 org (parity,
-/// Phase B): its declaration carries the page tools as tools the browser
-/// runs, with the platform tools, and it is in the org's catalog like any
-/// agent, for its coordination to hand work to.
-#[tokio::test]
-async fn the_consoles_chat_runs_on_the_data_plane_with_its_page_tools() {
-    use everruns_contracts::tool_types::ToolDefinition;
-    let (cp, _, _) = control_plane().await;
-    let chat = console_chat(&cp).await;
-    let layers =
-        crate::domains::agent_definitions::resolve(&cp.db, ORG, chat.harness_id, Some(chat.id))
-            .await
-            .unwrap();
-    let package = crate::domains::agent_definitions::compile(&layers)
-        .unwrap()
-        .package()
-        .unwrap();
-    let manifest = package.manifest();
-    let client: Vec<&str> = manifest
-        .tools
-        .iter()
-        .filter(|tool| matches!(tool, ToolDefinition::ClientSide(_)))
-        .map(|tool| tool.name())
-        .collect();
-    assert!(client.contains(&"read_page_draft"), "{client:?}");
-    assert!(client.contains(&"patch_page_draft"), "{client:?}");
-    assert!(
-        manifest.capabilities.iter().any(|c| c.id() == "platform"),
-        "{:?}",
-        manifest.capabilities
-    );
-
-    let (key, _) =
-        crate::domains::agent_definitions::key_for(&cp.db, ORG, chat.harness_id, Some(chat.id))
-            .await
-            .unwrap();
-    let card = catalog::card(&cp, ORG, &key).await.unwrap();
-    assert_eq!(
-        card.map(|card| card.agent_id),
-        Some(chat.id.to_string()),
-        "the Chat is in the catalog"
-    );
-}
-
-/// Every agent of a v2 org is in its data plane's catalog: its own key
-/// carries a card with the platform's ids, so a tool that names the agent
-/// finds it. A deleted agent leaves the catalog.
-#[tokio::test]
-async fn an_orgs_agents_are_in_its_data_planes_catalog() {
-    let (cp, _, _) = control_plane().await;
-    let harness = harness(&cp.db, ORG).await;
-    // A real agent's public id carries its own id.
-    let id = everruns_contracts::typed_id::AgentId::new();
-    let mut helper = crate::platform_chat_agent::definition(harness, id);
-    helper.name = format!("helper-{}", uuid::Uuid::new_v4().simple());
-    helper.is_built_in = false;
-    let helper = cp
-        .db
-        .create_agent_with_id(ORG, id, helper)
-        .await
-        .unwrap()
-        .expect("a new id");
-
-    catalog::agent_edited(&cp, ORG, helper.id).await.unwrap();
-    let (key, _) =
-        crate::domains::agent_definitions::key_for(&cp.db, ORG, harness, Some(helper.id))
-            .await
-            .unwrap();
-    let item = cp.db.dp_item(ORG, "agent", &key).await.unwrap().unwrap();
-    let body = item.body.unwrap();
-    assert_eq!(body["card"]["agent_id"], helper.id.to_string());
-    assert_eq!(body["card"]["harness_id"], harness.to_string());
-    assert_eq!(body["card"]["agent"]["name"], helper.name.as_str());
-
-    // Already carded: a second edit writes nothing.
-    catalog::agent_edited(&cp, ORG, helper.id).await.unwrap();
-    let again = cp.db.dp_item(ORG, "agent", &key).await.unwrap().unwrap();
-    assert_eq!(again.version, item.version);
-
-    // Deleted as the console does: archived, then deleted.
-    assert!(cp.db.delete_agent(ORG, helper.id).await.unwrap());
-    assert!(cp.db.destroy_agent(ORG, helper.id).await.unwrap());
-    catalog::agent_edited(&cp, ORG, helper.id).await.unwrap();
-    let live = cp.db.dp_items_live(ORG).await.unwrap();
-    assert!(live.iter().all(|item| item.item_id != key), "{live:?}");
-}
-
 mod calls;
+mod console_chat;
 mod event_tap;
-mod feed_parking;
+mod feed_async;
+mod feed_core;
+mod feed_deletion;
+mod feed_finance;
+mod feed_health;
+mod feed_mutable;
+mod feed_support;
+mod feed_wake;
+use feed_support::{ingest_and_process, summary};
 mod mcp;
 mod memory;
 mod moves;
 mod org_settings;
+mod routing;
 mod sandboxes;
+mod secrets;
+mod session_reads;
 mod shapes;
 mod spend_holds;
 mod sqldb;

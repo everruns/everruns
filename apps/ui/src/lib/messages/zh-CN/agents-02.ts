@@ -152,6 +152,8 @@ export const messages: Readonly<Record<string, string>> = {
   "Manage organization provider accounts": "管理组织提供商帐户",
   "Manage Sandbox Templates": "管理沙盒模板",
   "Manage service account and connections": "管理服务帐户和连接",
+  "The agent acts as its own service account, created with the agent.":
+    "该代理以自己的服务账号身份运行，该账号随代理一起创建。",
   "Manage workspaces": "管理工作区",
   "Managed by Everruns and read-only. Copy it to make an editable version.":
     "由 Everruns 管理且只读。复制它以制作可编辑版本。",

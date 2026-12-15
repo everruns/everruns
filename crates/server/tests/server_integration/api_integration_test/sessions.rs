@@ -1252,7 +1252,7 @@ async fn test_delete_entities_referenced_only_by_session_succeeds() {
         .json();
     let identity: Value = server
         .post(
-            "/v1/platform/virtual-users",
+            "/v1/platform/actors",
             json!({"name": "Session Only Delete Identity"}),
         )
         .await
@@ -1265,7 +1265,7 @@ async fn test_delete_entities_referenced_only_by_session_succeeds() {
             json!({
                 "harness_id": harness.id,
                 "agent_id": agent["id"],
-                "virtual_user_id": identity["id"],
+                "identity_id": identity["id"],
                 "title": "Session-only references"
             }),
         )
@@ -1285,7 +1285,7 @@ async fn test_delete_entities_referenced_only_by_session_succeeds() {
         .assert_status(StatusCode::NO_CONTENT);
     server
         .delete(&format!(
-            "/v1/platform/virtual-users/{}",
+            "/v1/platform/actors/{}",
             identity["id"].as_str().unwrap()
         ))
         .await
@@ -1320,7 +1320,7 @@ async fn test_playground_input_is_available_without_org_opt_in() {
         .await
         .unwrap();
     let owner = everruns_server::domains::users::PrincipalService::new(server.db.clone())
-        .ensure_system_principal(org, "playground-test")
+        .ensure_org_principal(org)
         .await
         .unwrap();
     let session = server

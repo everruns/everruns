@@ -47,10 +47,50 @@ import { messages as sharedControls } from "./uk/shared-controls";
 import { messages as slackSocketMode } from "./uk/slack-socket-mode";
 import { messages as toolApproval } from "./uk/tool-approval";
 import { messages as tracing } from "./uk/tracing";
+import { messages as chatCrash } from "./uk/chat-crash";
 
 /** Product catalogs use null-prototype maps so hostile lookup keys fall back safely. */
+import { messages as roles } from "./uk/roles";
+import { messages as linking } from "./uk/linking";
 export const messages: Readonly<Record<string, string>> = Object.assign(
   Object.create(null) as Record<string, string>,
+  {
+    "Signing key created": "Ключ підпису створено",
+    "Access approved": "Доступ схвалено",
+    "Access revoked": "Доступ відкликано",
+    "Grant signed": "Дозвіл підписано",
+    "Tools discovered": "Інструменти виявлено",
+    "Discovery failed": "Помилка виявлення",
+    "Tool called": "Інструмент викликано",
+    "Tool call failed": "Помилка виклику інструмента",
+    "Access denied": "Доступ заборонено",
+    "No matching activity": "Відповідних подій немає",
+    "Register the issuer and JWKS with the partner before approving an agent.":
+      "Зареєструйте видавця та JWKS у партнера перед схваленням агента.",
+    "A new key can be created every five minutes. Previous public keys remain available for ten minutes.":
+      "Новий ключ можна створювати кожні п’ять хвилин. Попередні відкриті ключі залишаються доступними десять хвилин.",
+    Confirm: "Підтвердити",
+    "MCP workload identity": "Ідентичність робочого навантаження MCP",
+    "Rotate signing key": "Замінити ключ підпису",
+    "Create signing key": "Створити ключ підпису",
+    Issuer: "Видавець",
+    Scopes: "Дозволи",
+    "Approve agent access": "Схвалити доступ агента",
+    "Anyone who can run this agent can use its approved tools. Review the revision before granting access.":
+      "Усі, хто може запускати цього агента, можуть використовувати його схвалені інструменти. Перевірте версію перед наданням доступу.",
+    "Resource URL": "URL ресурсу",
+    "Authorization server": "Сервер авторизації",
+    "Token endpoint": "Кінцева точка токенів",
+    "Target account (optional)": "Цільовий обліковий запис (необов’язково)",
+    "Scopes (space-separated)": "Дозволи через пробіл",
+    "Tools (space-separated)": "Інструменти через пробіл",
+    "Scheduled sessions only": "Лише заплановані сеанси",
+    "Trigger ID (optional)": "ID тригера (необов’язково)",
+    "Change failed. Check the revision, policy and key rotation interval.":
+      "Зміни не збережено. Перевірте версію, політику й інтервал ротації ключів.",
+    "Workload activity": "Активність робочого навантаження",
+  },
+  linking,
   onboardingModels,
   modelDefaults,
   qualityMonitoring,
@@ -79,6 +119,7 @@ export const messages: Readonly<Record<string, string>> = Object.assign(
   catalog18,
   catalog19,
   tracing,
+  chatCrash,
   healthFixers,
   sharedControls,
   agentCost,

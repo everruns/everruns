@@ -41,7 +41,7 @@ Traces are exported over OTLP HTTP/protobuf. Point the variable at the base endp
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | Yes | - | OTLP/HTTP endpoint. Tracing stays off while unset |
-| `OTEL_SERVICE_NAME` | No | `everruns-server`, `everruns-worker` | Service name on the spans |
+| `OTEL_SERVICE_NAME` | No | `everruns-server` | Service name on the spans |
 | `OTEL_SERVICE_VERSION` | No | - | Service version on the spans |
 | `OTEL_ENVIRONMENT` | No | - | Deployment environment label |
 | `OTEL_SDK_DISABLED` | No | `false` | Disable tracing without unsetting the endpoint |
@@ -179,7 +179,7 @@ Treat this as a data-retention decision. Everything captured leaves your deploym
 
 ### No traces appear
 
-1. Confirm `OTEL_EXPORTER_OTLP_ENDPOINT` is set and reachable from the server and worker processes; without it, tracing is off and startup logs say so
+1. Confirm `OTEL_EXPORTER_OTLP_ENDPOINT` is set and reachable from the server process; without it, tracing is off and startup logs say so
 2. Confirm the endpoint speaks OTLP over **HTTP**, typically port `4318`, not the gRPC port `4317`
 3. Check startup logs for `OpenTelemetry tracing enabled` with your endpoint, or a warning that the exporter failed to initialize
 4. Confirm `OTEL_SDK_DISABLED` is not set to `true`

@@ -1,0 +1,135 @@
+name: Agentd Mixed Protocol
+
+on:
+  pull_request:
+    paths:
+      - 'crates/agentd/**'
+      - 'crates/agentd-testkit/**'
+      - 'scripts/agentd/prove_mixed_protocol.py'
+      - 'scripts/agentd/prove_runtime_protocol.py'
+      - 'scripts/check-agentd-mixed-cache.py'
+      - 'scripts/agentd/clean_mixed_workspace.py'
+      - 'scripts/agentd/test_clean_mixed_workspace.py'
+      - 'scripts/agentd/mixed_protocol_baseline.py'
+      - 'scripts/agentd/test_verification_proofs.py'
+      - '.github/workflows/agentd-mixed-protocol.yml'
+  workflow_dispatch:
+    inputs:
+      previous_ref:
+        description: 'Pinned previous-protocol commit; required for a protocol not yet in the baseline map'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  mixed-protocol:
+    name: Roll a live mixed-version shard
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - baseline: historical
+            from: 1
+            to: 2
+          - baseline: previous
+            from: 0
+            to: 0
+    env:
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: '-C link-arg=-fuse-ld=lld'
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target/agentd-mixed-protocol
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Test fail-closed proof controls
+        run: |
+          python3 scripts/agentd/test_verification_proofs.py
+          python3 -B scripts/agentd/test_clean_mixed_workspace.py
+
+      - name: Check the cached Cargo target
+        run: python3 scripts/check-agentd-mixed-cache.py
+
+      - name: Resolve the pinned previous protocol source
+        id: baseline
+        env:
+          BASELINE: ${{ matrix.baseline }}
+          OVERRIDE_REF: ${{ inputs.previous_ref || vars.AGENTD_PREVIOUS_PROTOCOL_REF }}
+        run: |
+          python3 scripts/agentd/mixed_protocol_baseline.py \
+            --baseline "$BASELINE" --override-ref "$OVERRIDE_REF" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.baseline.outputs.revision }}
+          path: previous-agentd
+          persist-credentials: false
+
+      - name: Verify the previous source supports exactly the baseline
+        env:
+          FROM_VERSION: ${{ steps.baseline.outputs.from }}
+        run: |
+          python3 scripts/agentd/mixed_protocol_baseline.py \
+            --verify previous-agentd --expected-version "$FROM_VERSION"
+
+      - name: Prepare disk and linker
+        run: |
+          bash scripts/ci-prepare-disk.sh
+          bash scripts/ci-prepare-linker.sh
+
+      - uses: dtolnay/rust-toolchain@1.96.0
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: agentd-mixed-protocol-v3
+          # Both source revisions build here. Caching the default target/
+          # silently discarded all compiled output after every run.
+          workspaces: . -> target/agentd-mixed-protocol
+
+      # The previous source builds in its own directory nested inside the cached
+      # target. Sharing one directory let Cargo's mtime freshness check reuse the
+      # old revision's output for the new one: the previous checkout is written
+      # later, so its artifacts look newer than the new revision's unchanged-hash
+      # sources and build scripts (a missing generated file broke the build).
+      - name: Build the actual old and new binaries
+        run: |
+          set -euo pipefail
+          (cd previous-agentd && CARGO_TARGET_DIR="$CARGO_TARGET_DIR/previous" cargo build --locked -p everruns-agentd-testkit --bin agentd-testnode)
+          cp "$CARGO_TARGET_DIR/previous/debug/agentd-testnode" "$RUNNER_TEMP/agentd-old-testnode"
+          old_sha256="$(sha256sum "$RUNNER_TEMP/agentd-old-testnode" | cut -d ' ' -f 1)"
+          CARGO_TARGET_DIR="$CARGO_TARGET_DIR/previous" python3 scripts/agentd/clean_mixed_workspace.py \
+            --workspace previous-agentd \
+            --expected-revision "${{ steps.baseline.outputs.revision }}" \
+            --old-bin "$RUNNER_TEMP/agentd-old-testnode" --sha256 "$old_sha256"
+          cargo build --locked -p everruns-agentd-testkit --bin agentd-testnode --bin agentd-drive
+
+      - name: Prove mixed-version rolling upgrade under active turns
+        run: |
+          python3 scripts/agentd/prove_mixed_protocol.py \
+            --old-bin "$RUNNER_TEMP/agentd-old-testnode" \
+            --new-bin "$CARGO_TARGET_DIR/debug/agentd-testnode" \
+            --drive-bin "$CARGO_TARGET_DIR/debug/agentd-drive" \
+            --from-version "${{ steps.baseline.outputs.from }}" \
+            --to-version "${{ steps.baseline.outputs.to }}" \
+            --out "$RUNNER_TEMP/agentd-mixed-protocol"
+
+      - name: Prove old4 and new5 executor runtime negotiation
+        if: steps.baseline.outputs.to == '5' && matrix.baseline == 'previous'
+        run: |
+          python3 scripts/agentd/prove_runtime_protocol.py \
+            --old-bin "$RUNNER_TEMP/agentd-old-testnode" \
+            --new-bin "$CARGO_TARGET_DIR/debug/agentd-testnode" \
+            --drive-bin "$CARGO_TARGET_DIR/debug/agentd-drive" \
+            --out "$RUNNER_TEMP/runtime-protocol-proof"
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: agentd-mixed-protocol-${{ matrix.baseline }}-logs
+          path: |
+            ${{ runner.temp }}/agentd-mixed-protocol/logs/
+            ${{ runner.temp }}/agentd-mixed-protocol/report.json
+            ${{ runner.temp }}/runtime-protocol-proof/logs/
+            ${{ runner.temp }}/runtime-protocol-proof/runtime-report.json

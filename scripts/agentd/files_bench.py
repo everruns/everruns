@@ -20,7 +20,7 @@ import argparse, hashlib, json, os, random, sys, threading, time, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, os.path.join(ROOT, "scripts", "shard"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fleet  # noqa: E402
 
 SIZES = [("1KiB", 1024), ("16KiB", 16 * 1024), ("64KiB", 64 * 1024), ("1MiB", 1024 * 1024)]

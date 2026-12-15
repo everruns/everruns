@@ -17,6 +17,7 @@ import { messages as sandboxBuilds } from "./fr/sandbox-builds";
 import { messages as agentCost } from "./fr/agent-cost";
 import { messages as sharedControls } from "./fr/shared-controls";
 import { messages as tracing } from "./fr/tracing";
+import { messages as chatCrash } from "./fr/chat-crash";
 import { messages as healthFixers } from "./fr/health-fixers";
 import { messages as backgroundLimits } from "./fr/background-limits";
 import { messages as monitoringTimeline } from "./fr/monitoring-timeline";
@@ -48,8 +49,48 @@ import { messages as catalog18 } from "./fr/settings-01";
 import { messages as catalog19 } from "./fr/settings-02";
 import { messages as catalog20 } from "./fr/semantic";
 import { messages as externalWorker } from "./fr/external-agent";
+import { messages as roles } from "./fr/roles";
+import { messages as linking } from "./fr/linking";
 export const messages: Readonly<Record<string, string>> = Object.assign(
   Object.create(null),
+  {
+    "Signing key created": "Clé de signature créée",
+    "Access approved": "Accès autorisé",
+    "Access revoked": "Accès révoqué",
+    "Grant signed": "Autorisation signée",
+    "Tools discovered": "Outils détectés",
+    "Discovery failed": "Échec de la détection",
+    "Tool called": "Outil appelé",
+    "Tool call failed": "Échec de l’appel de l’outil",
+    "Access denied": "Accès refusé",
+    "No matching activity": "Aucune activité correspondante",
+    "Register the issuer and JWKS with the partner before approving an agent.":
+      "Enregistrez l’émetteur et le JWKS auprès du partenaire avant d’autoriser un agent.",
+    "A new key can be created every five minutes. Previous public keys remain available for ten minutes.":
+      "Une nouvelle clé peut être créée toutes les cinq minutes. Les anciennes clés publiques restent disponibles pendant dix minutes.",
+    Confirm: "Confirmer",
+    "MCP workload identity": "Identité de charge de travail MCP",
+    "Rotate signing key": "Renouveler la clé de signature",
+    "Create signing key": "Créer une clé de signature",
+    Issuer: "Émetteur",
+    Scopes: "Autorisations",
+    "Approve agent access": "Autoriser l’accès de l’agent",
+    "Anyone who can run this agent can use its approved tools. Review the revision before granting access.":
+      "Toute personne pouvant lancer cet agent peut utiliser ses outils approuvés. Vérifiez la version avant d’accorder l’accès.",
+    "Resource URL": "URL de la ressource",
+    "Authorization server": "Serveur d’autorisation",
+    "Token endpoint": "Point de terminaison des jetons",
+    "Target account (optional)": "Compte cible (facultatif)",
+    "Scopes (space-separated)": "Autorisations séparées par des espaces",
+    "Tools (space-separated)": "Outils séparés par des espaces",
+    "Scheduled sessions only": "Sessions planifiées uniquement",
+    "Trigger ID (optional)": "ID du déclencheur (facultatif)",
+    "Change failed. Check the revision, policy and key rotation interval.":
+      "Échec de la modification. Vérifiez la version, la politique et la fréquence de rotation des clés.",
+    "Workload activity": "Activité de la charge de travail",
+  },
+  linking,
+  roles,
   agentSetup,
   onboardingModels,
   modelDefaults,
@@ -81,6 +122,7 @@ export const messages: Readonly<Record<string, string>> = Object.assign(
   catalog19,
   catalog20,
   tracing,
+  chatCrash,
   healthFixers,
   sharedControls,
   agentCost,

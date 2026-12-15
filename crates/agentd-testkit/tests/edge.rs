@@ -11,11 +11,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use everruns_agentd::dp::{ConfigAck, ConfigUpdate};
-use everruns_agentd::edge::Edge;
 use everruns_agentd::gateway::Gateway;
 use everruns_agentd::node_control::ControlPlane;
 use everruns_agentd::org_token::OrgTokens;
 use everruns_agentd_testkit::fake_cp::FakeCp;
+use everruns_edge::Edge;
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 use support::Fleet;
@@ -54,7 +54,9 @@ async fn setup() -> Setup {
     assert_eq!(ack, ConfigAck::Ok { applied_version: 1 });
 
     let tokens = Arc::new(OrgTokens::new(Some(cp.jwks_url()), Some("dp-local".into())));
-    let edge = Edge::new(Gateway::new(fleet.topology()), &cp.url, tokens);
+    let gateway = Gateway::new(fleet.topology());
+    gateway.set_link_token(Some(LINK.into()));
+    let edge = Edge::new(gateway, &cp.url, tokens);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let app = edge.router();

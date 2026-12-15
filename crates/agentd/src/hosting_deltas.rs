@@ -98,7 +98,7 @@ impl Node {
         }
         let seeds: Vec<String> = self.members().into_values().collect();
         self.deliver
-            .send(&self.http, self.cfg.shard, &seeds, batch)
+            .send_shard(&self.shard_http, self.cfg.shard, &seeds, batch)
             .await;
     }
 }

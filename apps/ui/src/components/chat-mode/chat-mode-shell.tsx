@@ -60,6 +60,7 @@ import {
   type FormCollectionEntry,
 } from "./form-collection-adapter";
 import { PageViewRegistryContext, usePageViewRegistry } from "./page-view-state";
+import { ChatErrorBoundary } from "./chat-error-boundary";
 
 const ChatWorkspace = dynamic(() =>
   import("@/components/chat/chat-workspace").then((module) => module.ChatWorkspace),
@@ -582,51 +583,76 @@ function EnabledShell({
                 </p>
               }
             >
-              <ChatWorkspace
-                activeChatId={activeChatId}
-                onActiveChatChange={setActiveChatId}
-                newChat={newChat}
-                onNewChatCreated={selectChat}
-                visible={conversationVisible}
-                pageAware={pageAware}
-                openThreadId={besideThread}
-                onOpenThreadChange={setBesideThread}
-                picker={
-                  thread && (
-                    <ChatSwitcher
-                      mainChatId={thread.id}
-                      activeChatId={
-                        chatRoute ? (routeChatId ?? thread.id) : (selectedChatId ?? thread.id)
-                      }
-                      drafting={chatRoute ? pathname === "/chats/new" : !!newChat}
-                      onSelectChat={selectChat}
-                      onNewChat={startNewChat}
-                    />
-                  )
+              <ChatErrorBoundary
+                resetKey={
+                  chatRoute ? pathname : `${selectedChatId ?? ""}:${besideThread ?? ""}:${newChat}`
                 }
-                extraActions={
-                  inline ? (
-                    <>
-                      {inlineMode === "floating" && (
-                        <FloatingMoveHandle onMove={floating.move} onNudge={floating.nudge} />
-                      )}
-                      <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        aria-label={
-                          inlineMode === "floating" ? ui("Dock to the right") : ui("Float")
+              >
+                <ChatWorkspace
+                  activeChatId={activeChatId}
+                  onActiveChatChange={setActiveChatId}
+                  newChat={newChat}
+                  onNewChatCreated={selectChat}
+                  visible={conversationVisible}
+                  pageAware={pageAware}
+                  openThreadId={besideThread}
+                  onOpenThreadChange={setBesideThread}
+                  picker={
+                    thread && (
+                      <ChatSwitcher
+                        mainChatId={thread.id}
+                        activeChatId={
+                          chatRoute ? (routeChatId ?? thread.id) : (selectedChatId ?? thread.id)
                         }
-                        title={inlineMode === "floating" ? ui("Dock to the right") : ui("Float")}
-                        onClick={() =>
-                          setClassicChat(inlineMode === "floating" ? "docked" : "floating")
-                        }
-                      >
-                        {inlineMode === "floating" ? (
-                          <PanelRight className="size-3.5" />
-                        ) : (
-                          <PictureInPicture2 className="size-3.5" />
+                        drafting={chatRoute ? pathname === "/chats/new" : !!newChat}
+                        onSelectChat={selectChat}
+                        onNewChat={startNewChat}
+                      />
+                    )
+                  }
+                  extraActions={
+                    inline ? (
+                      <>
+                        {inlineMode === "floating" && (
+                          <FloatingMoveHandle onMove={floating.move} onNudge={floating.nudge} />
                         )}
-                      </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label={
+                            inlineMode === "floating" ? ui("Dock to the right") : ui("Float")
+                          }
+                          title={inlineMode === "floating" ? ui("Dock to the right") : ui("Float")}
+                          onClick={() =>
+                            setClassicChat(inlineMode === "floating" ? "docked" : "floating")
+                          }
+                        >
+                          {inlineMode === "floating" ? (
+                            <PanelRight className="size-3.5" />
+                          ) : (
+                            <PictureInPicture2 className="size-3.5" />
+                          )}
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label={ui("Full screen")}
+                          title={ui("Full screen (⌘⇧J)")}
+                          onClick={showFullScreen}
+                        >
+                          <Maximize2 className="size-3.5" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label={ui("Hide chat")}
+                          title={ui("Hide chat (⌘J)")}
+                          onClick={closeInline}
+                        >
+                          <X className="size-3.5" />
+                        </Button>
+                      </>
+                    ) : beside ? (
                       <Button
                         variant="ghost"
                         size="icon-sm"
@@ -636,39 +662,20 @@ function EnabledShell({
                       >
                         <Maximize2 className="size-3.5" />
                       </Button>
+                    ) : fullChat ? (
                       <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        aria-label={ui("Hide chat")}
-                        title={ui("Hide chat (⌘J)")}
-                        onClick={closeInline}
+                        variant="outline"
+                        size="sm"
+                        title={ui("Back to page (⌘⇧J)")}
+                        onClick={showBesidePage}
                       >
-                        <X className="size-3.5" />
+                        <Columns2 className="size-3.5" />{" "}
+                        {besidePlacement ? ui("Show beside page") : ui("Back to page")}
                       </Button>
-                    </>
-                  ) : beside ? (
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={ui("Full screen")}
-                      title={ui("Full screen (⌘⇧J)")}
-                      onClick={showFullScreen}
-                    >
-                      <Maximize2 className="size-3.5" />
-                    </Button>
-                  ) : fullChat ? (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      title={ui("Back to page (⌘⇧J)")}
-                      onClick={showBesidePage}
-                    >
-                      <Columns2 className="size-3.5" />{" "}
-                      {besidePlacement ? ui("Show beside page") : ui("Back to page")}
-                    </Button>
-                  ) : undefined
-                }
-              />
+                    ) : undefined
+                  }
+                />
+              </ChatErrorBoundary>
             </Suspense>
           ) : (
             <p role={error ? "alert" : "status"} className="p-6 text-sm text-muted-foreground">

@@ -57,6 +57,12 @@ pub struct DeclarativeCapabilityDefinition {
     pub system_prompt: Option<String>,
     #[serde(default)]
     pub mcp_servers: Option<CapabilityMcpServers>,
+    /// Runtime hooks are accepted only from controller-owned injected definitions.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::runtime::mcp_saved_scripts::RuntimeServices::is_empty"
+    )]
+    pub runtime_services: crate::runtime::mcp_saved_scripts::RuntimeServices,
     #[serde(default)]
     pub skills: Vec<DeclarativeCapabilitySkill>,
     #[serde(default)]
@@ -124,6 +130,7 @@ impl Default for DeclarativeCapabilityDefinition {
             category: Some("Declarative".to_string()),
             system_prompt: None,
             mcp_servers: None,
+            runtime_services: Default::default(),
             skills: Vec::new(),
             files: Vec::new(),
             dependencies: Vec::new(),
@@ -274,6 +281,11 @@ pub fn validate_declarative_capability_definition(
     definition: &DeclarativeCapabilityDefinition,
 ) -> Result<(), String> {
     validate_name(&definition.name)?;
+    if !definition.runtime_services.is_empty() {
+        return Err(
+            "runtime_services are reserved for controller-owned injected capabilities".into(),
+        );
+    }
     if let Some(display_name) = &definition.display_name {
         validate_non_empty("display_name", display_name, MAX_DISPLAY_NAME_BYTES)?;
     }
@@ -414,6 +426,17 @@ mod tests {
             description: "Curated research behavior".to_string(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn user_authored_definitions_cannot_install_runtime_services() {
+        let mut definition = valid_definition();
+        definition.runtime_services.saved_scripts = true;
+        assert!(
+            validate_declarative_capability_definition(&definition)
+                .unwrap_err()
+                .contains("controller-owned")
+        );
     }
 
     #[test]

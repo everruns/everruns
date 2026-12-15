@@ -1,0 +1,15 @@
+diff --git a/crates/agentd/src/state.rs b/crates/agentd/src/state.rs
+index 3a6a89c..9261788 100644
+--- a/crates/agentd/src/state.rs
++++ b/crates/agentd/src/state.rs
+@@ -1233,9 +1233,7 @@ impl ShardState {
+                 if state.placement != Placement::Frozen || state.authority.executing(now_ms) {
+                     return Response::Frozen;
+                 }
+-                if state.authority.holder.take().is_some() {
+-                    changes.push(Change::Session(session));
+-                }
++
+                 Response::Ok
+             }
+             Command::Revert {

@@ -22,6 +22,7 @@
 use std::time::Duration;
 
 use async_trait::async_trait;
+use base64::Engine as _;
 use everruns_contracts::runtime_provider::ProviderEndpoint;
 use everruns_contracts::voice::{
     BoxedRealtimeConnection, RealtimeCall, RealtimeCommand, RealtimeConnection, RealtimeDriver,
@@ -29,6 +30,8 @@ use everruns_contracts::voice::{
 };
 use futures::{SinkExt, StreamExt};
 use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::{
     Message as WsMessage, client::IntoClientRequest, http::HeaderValue,
 };
@@ -148,10 +151,151 @@ pub(super) async fn connect_ws(
             .map_err(|e| RealtimeDriverError::Invalid(e.to_string()))?;
         request.headers_mut().insert(name, value);
     }
-    let (socket, _) = tokio_tungstenite::connect_async(request)
-        .await
-        .map_err(|e| RealtimeDriverError::Transport(e.to_string()))?;
+    let uri = request.uri();
+    let host = uri
+        .host()
+        .ok_or_else(|| RealtimeDriverError::Invalid("realtime URL has no host".into()))?;
+    let port = uri
+        .port_u16()
+        .unwrap_or(if uri.scheme_str() == Some("wss") {
+            443
+        } else {
+            80
+        });
+    let (socket, _) = if let Some(proxy) = proxy_for_host(host, port, uri.scheme_str())? {
+        let stream = connect_via_http_proxy(&proxy, host, port).await?;
+        tokio_tungstenite::client_async_tls_with_config(request, stream, None, None)
+            .await
+            .map_err(|e| RealtimeDriverError::Transport(e.to_string()))?
+    } else {
+        tokio_tungstenite::connect_async(request)
+            .await
+            .map_err(|e| RealtimeDriverError::Transport(e.to_string()))?
+    };
     Ok(socket)
+}
+
+// Match the HTTP client's proxy route for Realtime's WebSocket leg. A direct
+// socket cannot reach providers in proxy-only Framework deployments.
+fn proxy_for_host(
+    host: &str,
+    port: u16,
+    scheme: Option<&str>,
+) -> Result<Option<reqwest::Url>, RealtimeDriverError> {
+    for key in ["NO_PROXY", "no_proxy"] {
+        if let Ok(value) = std::env::var(key)
+            && no_proxy_matches(host, port, &value)
+        {
+            return Ok(None);
+        }
+    }
+    let keys = if scheme == Some("wss") {
+        ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"]
+    } else {
+        ["HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy"]
+    };
+    for key in keys {
+        if let Ok(value) = std::env::var(key)
+            && !value.is_empty()
+        {
+            let proxy = reqwest::Url::parse(&value)
+                .map_err(|_| RealtimeDriverError::Invalid(format!("invalid {key} URL")))?;
+            if proxy.scheme() != "http" {
+                return Err(RealtimeDriverError::Invalid(format!(
+                    "{key} must use an HTTP CONNECT proxy"
+                )));
+            }
+            return Ok(Some(proxy));
+        }
+    }
+    Ok(None)
+}
+
+fn no_proxy_matches(host: &str, port: u16, list: &str) -> bool {
+    let host = host.to_ascii_lowercase();
+    list.split(',').any(|entry| {
+        let entry = entry.trim();
+        if entry == "*" {
+            return true;
+        }
+        let (entry, entry_port) = entry
+            .rsplit_once(':')
+            .and_then(|(name, number)| number.parse::<u16>().ok().map(|port| (name, port)))
+            .map_or((entry, None), |(name, port)| (name, Some(port)));
+        if entry_port.is_some_and(|required| required != port) {
+            return false;
+        }
+        let suffix = entry.trim_start_matches("*.").trim_start_matches('.');
+        !suffix.is_empty()
+            && (host == suffix.to_ascii_lowercase()
+                || host.ends_with(&format!(".{}", suffix.to_ascii_lowercase())))
+    })
+}
+
+async fn connect_via_http_proxy(
+    proxy: &reqwest::Url,
+    host: &str,
+    port: u16,
+) -> Result<TcpStream, RealtimeDriverError> {
+    let proxy_host = proxy
+        .host_str()
+        .ok_or_else(|| RealtimeDriverError::Invalid("proxy URL has no host".into()))?;
+    let proxy_port = proxy.port_or_known_default().unwrap_or(80);
+    let mut stream = TcpStream::connect((proxy_host, proxy_port))
+        .await
+        .map_err(|_| RealtimeDriverError::Transport("realtime proxy connection failed".into()))?;
+    let mut request = format!("CONNECT {host}:{port} HTTP/1.1\r\nHost: {host}:{port}\r\n");
+    if !proxy.username().is_empty() || proxy.password().is_some() {
+        let credentials = format!(
+            "{}:{}",
+            proxy.username(),
+            proxy.password().unwrap_or_default()
+        );
+        let encoded = base64::engine::general_purpose::STANDARD.encode(credentials);
+        request.push_str(&format!("Proxy-Authorization: Basic {encoded}\r\n"));
+    }
+    request.push_str("\r\n");
+    stream
+        .write_all(request.as_bytes())
+        .await
+        .map_err(|_| RealtimeDriverError::Transport("realtime proxy CONNECT send failed".into()))?;
+
+    let mut response = Vec::new();
+    let mut buf = [0u8; 1024];
+    loop {
+        let read = stream.read(&mut buf).await.map_err(|_| {
+            RealtimeDriverError::Transport("realtime proxy CONNECT read failed".into())
+        })?;
+        if read == 0 {
+            return Err(RealtimeDriverError::Transport(
+                "realtime proxy closed CONNECT".into(),
+            ));
+        }
+        response.extend_from_slice(&buf[..read]);
+        if response.len() > 16 * 1024 {
+            return Err(RealtimeDriverError::Transport(
+                "realtime proxy CONNECT headers too large".into(),
+            ));
+        }
+        if response.windows(4).any(|window| window == b"\r\n\r\n") {
+            break;
+        }
+    }
+    let status = response
+        .split(|byte| *byte == b'\n')
+        .next()
+        .and_then(|line| std::str::from_utf8(line).ok())
+        .and_then(|line| line.split_whitespace().nth(1))
+        .and_then(|status| status.parse::<u16>().ok());
+    match status {
+        Some(200) => Ok(stream),
+        Some(status) => Err(RealtimeDriverError::Transport(format!(
+            "realtime proxy rejected CONNECT (HTTP {status})"
+        ))),
+        None => Err(RealtimeDriverError::Transport(
+            "realtime proxy sent an invalid CONNECT response".into(),
+        )),
+    }
 }
 
 #[async_trait]
@@ -308,7 +452,7 @@ pub fn command_events(command: &RealtimeCommand) -> Vec<Value> {
                 "input": [],
                 "instructions": format!(
                     "Say exactly the following text, and nothing else:\n\n{}",
-                    text.trim()
+                    text
                 ),
             }
         })],
@@ -362,6 +506,107 @@ impl RealtimeConnection for OpenAIRealtimeConnection {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tokio::net::TcpListener;
+
+    #[test]
+    fn no_proxy_uses_exact_hosts_domain_boundaries_and_ports() {
+        assert!(no_proxy_matches(
+            "api.openai.com",
+            443,
+            "localhost,*.openai.com"
+        ));
+        assert!(no_proxy_matches(
+            "api.openai.com",
+            443,
+            "api.openai.com:443"
+        ));
+        assert!(!no_proxy_matches(
+            "api.openai.com",
+            443,
+            "api.openai.com:8443"
+        ));
+        assert!(!no_proxy_matches("notopenai.com", 443, "openai.com"));
+        assert!(!no_proxy_matches("api.openai.com", 443, "other.openai.com"));
+        assert!(no_proxy_matches("anything", 80, "*"));
+    }
+
+    #[tokio::test]
+    async fn proxy_connect_keeps_proxy_auth_separate_from_provider_auth() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let proxy = reqwest::Url::parse(&format!(
+            "http://user:pass@{}",
+            listener.local_addr().unwrap()
+        ))
+        .unwrap();
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut request = Vec::new();
+            let mut buf = [0u8; 1024];
+            while !request.windows(4).any(|window| window == b"\r\n\r\n") {
+                let read = stream.read(&mut buf).await.unwrap();
+                assert!(read > 0 && request.len() < 16 * 1024);
+                request.extend_from_slice(&buf[..read]);
+            }
+            stream
+                .write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+                .await
+                .unwrap();
+            String::from_utf8(request).unwrap()
+        });
+        let _stream = connect_via_http_proxy(&proxy, "api.openai.com", 443)
+            .await
+            .unwrap();
+        let request = server.await.unwrap();
+        assert!(request.starts_with("CONNECT api.openai.com:443 HTTP/1.1\r\n"));
+        assert!(request.contains("Proxy-Authorization: Basic dXNlcjpwYXNz\r\n"));
+        assert!(!request.contains("Bearer "));
+    }
+
+    #[tokio::test]
+    async fn proxy_rejection_preserves_status_without_response_body() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let proxy =
+            reqwest::Url::parse(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 1024];
+            let _ = stream.read(&mut buf).await.unwrap();
+            stream
+                .write_all(b"HTTP/1.1 407 Proxy Authentication Required\r\nSecret: private\r\n\r\n")
+                .await
+                .unwrap();
+        });
+        let error = connect_via_http_proxy(&proxy, "api.openai.com", 443)
+            .await
+            .unwrap_err()
+            .to_string();
+        server.await.unwrap();
+        assert!(error.contains("407"));
+        assert!(!error.contains("private"));
+    }
+
+    #[tokio::test]
+    async fn proxy_connect_rejects_oversized_headers() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let proxy =
+            reqwest::Url::parse(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 1024];
+            let _ = stream.read(&mut buf).await.unwrap();
+            let mut response = b"HTTP/1.1 200 Connection Established\r\nPadding: ".to_vec();
+            response.extend(vec![b'x'; 17 * 1024]);
+            response.extend_from_slice(b"\r\n\r\n");
+            let _ = stream.write_all(&response).await;
+        });
+        let error = connect_via_http_proxy(&proxy, "api.openai.com", 443)
+            .await
+            .unwrap_err()
+            .to_string();
+        server.await.unwrap();
+        assert!(error.contains("headers too large"));
+    }
+
     use everruns_contracts::voice::VoiceChannelConfig;
 
     #[test]
@@ -468,7 +713,7 @@ mod tests {
             events[0]["response"]["instructions"]
                 .as_str()
                 .unwrap()
-                .ends_with("Hello.")
+                .ends_with(" Hello. ")
         );
         let stop = command_events(&RealtimeCommand::StopSpeaking);
         assert_eq!(stop[0]["type"], "response.cancel");

@@ -6,7 +6,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createReconnectTracker } from "@/lib/sse-reconnect";
 import { createEventStream, type EventStreamLike } from "@/lib/event-stream";
 import {
-  getDurableHealth,
   listWorkers,
   drainWorker,
   resumeWorker,
@@ -22,12 +21,8 @@ import {
   deleteDlqEntry,
   purgeDlq,
   listCircuitBreakers,
-  forceOpenCircuitBreaker,
-  forceCloseCircuitBreaker,
-  deleteCircuitBreaker,
   getDurableSseUrl,
   getWorkflowSseUrl,
-  getDurableMetrics,
   type ListWorkflowsParams,
   type ListTasksParams,
   type ListDlqParams,
@@ -299,19 +294,6 @@ export function useWorkflowSSE(workflowId: string | undefined, options?: { enabl
 }
 
 // ============================================
-// System Health (SSE-backed)
-// ============================================
-
-export function useDurableHealth() {
-  return useQuery({
-    queryKey: ["durable", "health"],
-    queryFn: getDurableHealth,
-    // No refetchInterval - SSE provides updates
-    staleTime: Infinity, // Data is always fresh from SSE
-  });
-}
-
-// ============================================
 // Workers (SSE-backed)
 // ============================================
 
@@ -427,18 +409,6 @@ export function useEnqueueTask() {
 }
 
 // ============================================
-// Metrics Time Series (SSE-backed + REST fallback)
-// ============================================
-
-export function useDurableMetrics() {
-  return useQuery({
-    queryKey: ["durable", "metrics"],
-    queryFn: getDurableMetrics,
-    staleTime: Infinity, // SSE provides updates
-  });
-}
-
-// ============================================
 // Dead Letter Queue (SSE-backed)
 // ============================================
 
@@ -496,42 +466,6 @@ export function useCircuitBreakers() {
     queryKey: ["durable", "circuit-breakers"],
     queryFn: listCircuitBreakers,
     staleTime: Infinity,
-  });
-}
-
-export function useForceOpenCircuitBreaker() {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: (key: string) => forceOpenCircuitBreaker(key),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["durable", "circuit-breakers"] });
-      queryClient.invalidateQueries({ queryKey: ["durable", "health"] });
-    },
-  });
-}
-
-export function useForceCloseCircuitBreaker() {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: (key: string) => forceCloseCircuitBreaker(key),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["durable", "circuit-breakers"] });
-      queryClient.invalidateQueries({ queryKey: ["durable", "health"] });
-    },
-  });
-}
-
-export function useDeleteCircuitBreaker() {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: (key: string) => deleteCircuitBreaker(key),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["durable", "circuit-breakers"] });
-      queryClient.invalidateQueries({ queryKey: ["durable", "health"] });
-    },
   });
 }
 

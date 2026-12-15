@@ -479,11 +479,13 @@ impl World {
                 (
                     shard,
                     Command::Claim {
+                        injected_runtime: false,
                         session,
                         holder,
                         node: 1,
                         ttl_ms: TTL_MS,
                         now_ms,
+                        claim_id: None,
                     },
                 )
             }
@@ -529,6 +531,7 @@ impl World {
                             hand_off,
                             receipts: Vec::new(),
                             now_ms,
+                            release_id: None,
                         },
                     )
                 }

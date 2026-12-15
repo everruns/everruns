@@ -5,6 +5,7 @@ date: 2026-11-21
 kind: improvement
 significance: notable
 products: [framework, platform, cloud]
+release: "0.54.0"
 surfaces: [api, code]
 links:
   docs: [/providers/gemini/]

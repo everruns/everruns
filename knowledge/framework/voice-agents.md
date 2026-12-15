@@ -216,6 +216,11 @@ Following the embeddings and decisions pattern (`EmbeddingsDriver`,
   done, interruption, usage, and provider limits (`GoAway`). It also covers
   provider-owned media: `accept_webrtc(sdp)`, `client_secret()`,
   `attach(call_id)`, and SIP `accept`, `reject`, `refer`, `hangup`.
+  OpenAI's WebSocket leg honors HTTP CONNECT proxy environment settings and
+  `NO_PROXY`, matching the HTTP leg on proxy-only Framework hosts. CONNECT
+  carries proxy credentials only; provider authorization is sent after the
+  tunnel's TLS handshake. The proxy response is bounded and only its status is
+  exposed on rejection.
 - Speech-to-text: streaming audio frames in, partial and final transcripts
   plus speech started and stopped out, reusing the realtime event set so the
   loop sees one vocabulary.
@@ -420,6 +425,22 @@ Not part of this design. The expected shape, for when it is picked up:
 
 - Whether `interruption: steer` should also cut tool calls that have not
   started yet.
+
+## Cascaded OpenAI speech transport
+
+The cascaded speech contract remains PCM. OpenAI
+[synthesis](../../crates/drivers/drivers/src/openai/realtime_speech.rs) uses an
+authenticated Realtime connection for the new default, retaining explicit legacy
+Speech API overrides without rewriting stored configuration. Each utterance is
+a separate out-of-band response: no history, no tools, configured voice/style.
+Only correlated PCM deltas play; successful completion requires a completed
+response with whole audio samples. Malformed, audio-free, failed, incomplete or
+interrupted streams report failure. Dropping playback cancels generation; a
+stalled utterance is bounded. Provider error payloads are not forwarded.
+
+Exact-text instructions express intent, not a verbatim generation guarantee.
+Mocked transport tests establish routing and PCM/error behavior, not real voice
+quality, latency, or the remaining transcription model retirement.
 
 ## Sources
 

@@ -38,6 +38,16 @@ impl ShardState {
         let start = changes.len();
         let feed_before = self.feed.records.len();
         let response = self.apply_command(command, changes);
+        // A read across bounded pages must notice values/files/configuration
+        // changes too, even when no event advances the conversation head.
+        if self.active_protocol_version() >= crate::session_fork::PROTOCOL {
+            let revision = self.last_applied.map_or(0, |id| id.index);
+            for change in changes.iter().skip(start) {
+                if let Some(session) = self.sessions.get_mut(&change.session()) {
+                    session.state_revision = revision;
+                }
+            }
+        }
         self.tap(start, changes);
         self.label_feed(feed_before);
         response
@@ -115,6 +125,9 @@ impl ShardState {
                 from,
                 to,
                 types: types.into_iter().collect(),
+                history_branch: (self.active_protocol_version() >= 4)
+                    .then(|| self.sessions[&session].branch),
+                custody: None,
             };
             self.feed.push(index, &org, at, record);
         }

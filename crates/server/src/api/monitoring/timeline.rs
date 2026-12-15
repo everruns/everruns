@@ -882,6 +882,10 @@ pub struct MonitoringShard {
     /// Shard name.
     #[schema(example = "shard-07")]
     pub shard: String,
+    /// Local display label; the shard field remains the stable scoped route key.
+    #[schema(example = "0")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
     /// Data plane the shard belongs to.
     #[schema(example = "dp-eks-1")]
     pub data_plane: String,
@@ -1022,6 +1026,7 @@ pub async fn get_fleet_monitoring_shards(
         .iter()
         .map(|c| MonitoringShard {
             shard: c.shard.clone(),
+            label: c.label.clone(),
             data_plane: c.data_plane.clone(),
             reported_at: c.minute,
             silent: now - c.minute > Duration::seconds(AGENTD_SILENT_AFTER_SECS),

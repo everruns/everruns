@@ -248,7 +248,7 @@ impl UserConnectionResolver for StaticConnectionResolver {
 
     async fn get_connection_token_for_user(
         &self,
-        _virtual_user_id: uuid::Uuid,
+        _actor_id: uuid::Uuid,
         provider: &str,
     ) -> Result<Option<String>> {
         if provider == "daytona" {
@@ -262,7 +262,7 @@ impl UserConnectionResolver for StaticConnectionResolver {
 fn live_provider_credential() -> SessionSandboxCredential {
     SessionSandboxCredential {
         source: SessionSandboxCredentialSource::SessionUser,
-        virtual_user_id: Some(uuid::Uuid::nil()),
+        actor_id: Some(uuid::Uuid::nil()),
         connection_id: None,
     }
 }

@@ -96,6 +96,7 @@ impl ToolsBuiltin {
         self.run_script(&script, input, ctx).await
     }
 
+    #[allow(clippy::result_large_err)]
     async fn saved_scripts(&self) -> Result<Vec<SavedScript>, ExecResult> {
         if let Some(list) = self
             .saved_list
@@ -106,7 +107,11 @@ impl ToolsBuiltin {
             return Ok(list);
         }
         let Some(saved) = self.saved.as_ref() else {
-            return Err(error(code::UNAVAILABLE, "no saved scripts here", false));
+            return Err(error(
+                code::UNAVAILABLE,
+                "saved scripts are unavailable; configure a saved-script store or attach a controller-declared saved-script runtime service",
+                false,
+            ));
         };
         let list = saved.store.list().await.map_err(|message| {
             error(
@@ -119,6 +124,7 @@ impl ToolsBuiltin {
         Ok(list)
     }
 
+    #[allow(clippy::result_large_err)]
     async fn find_script(&self, name: &str) -> Result<Option<SavedScript>, ExecResult> {
         let name = name.to_ascii_lowercase();
         Ok(self
@@ -149,7 +155,11 @@ impl ToolsBuiltin {
 
     async fn save_script(&self, args: &[String], body: Option<&str>) -> ExecResult {
         let Some(saved) = self.saved.as_ref() else {
-            return error(code::UNAVAILABLE, "no saved scripts here", false);
+            return error(
+                code::UNAVAILABLE,
+                "saved scripts are unavailable; configure a saved-script store or attach a controller-declared saved-script runtime service",
+                false,
+            );
         };
         if !saved.can_save {
             return error(
@@ -216,7 +226,11 @@ impl ToolsBuiltin {
         ctx: &bashkit::BuiltinContext<'_>,
     ) -> ExecResult {
         let Some(me) = self.me.upgrade() else {
-            return error(code::UNAVAILABLE, "saved scripts cannot run here", false);
+            return error(
+                code::UNAVAILABLE,
+                "saved scripts cannot run here; configure a saved-script store or attach a controller-declared saved-script runtime service and enable Shell Code Mode",
+                false,
+            );
         };
         if self.depth.fetch_add(1, Ordering::Relaxed) >= MAX_SCRIPT_DEPTH {
             self.depth.fetch_sub(1, Ordering::Relaxed);

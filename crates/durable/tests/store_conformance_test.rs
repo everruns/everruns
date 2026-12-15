@@ -139,6 +139,7 @@ conformance!(
     concurrent_schedule_ensures_create_one_schedule,
     a_due_schedule_fires_once_across_schedulers,
     replayed_activity_occurrence_is_a_noop_after_claim,
+    pending_task_skips_until_it_is_claimed,
     concurrent_reaps_settle_a_dead_task_once,
     registration_keeps_what_the_worker_reports,
     self_checks_replace_the_previous_report,
@@ -149,6 +150,9 @@ conformance!(
 #[path = "store_conformance/dead_letters.rs"]
 mod dead_letters;
 use dead_letters::*;
+#[path = "store_conformance/schedule_skips.rs"]
+mod schedule_skips;
+use schedule_skips::*;
 #[path = "store_conformance/worker_reports.rs"]
 mod worker_reports;
 use worker_reports::*;

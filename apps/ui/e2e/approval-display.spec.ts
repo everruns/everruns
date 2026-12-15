@@ -46,14 +46,17 @@ for (const theme of ["light", "dark"]) {
     await section.getByRole("button", { name: "Allow once", exact: true }).click();
     await expect(section.getByText("Allowed once: Delete file")).toBeVisible();
 
-    await page.route("**/api/v1/platform/sessions/approval-display-preview/tool-results", async (route) => {
-      expect(route.request().postDataJSON()).toEqual({
-        tool_results: [
-          { tool_call_id: "mcp_approval_display_preview", result: { approve: false } },
-        ],
-      });
-      await route.fulfill({ json: { status: "running", tool_results_count: 1 } });
-    });
+    await page.route(
+      "**/api/v1/platform/sessions/approval-display-preview/tool-results",
+      async (route) => {
+        expect(route.request().postDataJSON()).toEqual({
+          tool_results: [
+            { tool_call_id: "mcp_approval_display_preview", result: { approve: false } },
+          ],
+        });
+        await route.fulfill({ json: { status: "running", tool_results_count: 1 } });
+      },
+    );
     await section.getByRole("button", { name: "Deny", exact: true }).click();
     await expect(section).toContainText("Denied read\\u2066file on Documents");
     expect(await section.textContent()).not.toContain("\u2066");

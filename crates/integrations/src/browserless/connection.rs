@@ -54,7 +54,16 @@ impl Connector for BrowserlessConnector {
 
     async fn validate(&self, credential: &str) -> Result<ConnectorValidation, String> {
         let api_base = crate::browserless::browserless_api_base();
-        validate_token(&reqwest::Client::new(), &api_base, credential).await?;
+        validate_token(
+            &reqwest::Client::builder()
+                .connect_timeout(std::time::Duration::from_secs(10))
+                .read_timeout(std::time::Duration::from_secs(60))
+                .build()
+                .unwrap_or_default(),
+            &api_base,
+            credential,
+        )
+        .await?;
         Ok(ConnectorValidation {
             provider_username: None,
             provider_metadata: None,

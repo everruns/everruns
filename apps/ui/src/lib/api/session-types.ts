@@ -1,10 +1,5 @@
-import type {
-  InitialFile,
-  NetworkAccessList,
-  PrincipalSummary,
-  TokenUsage,
-  ToolDefinition,
-} from "./legacy-api-types";
+import type { InitialFile, TokenUsage, ToolDefinition } from "./legacy-api-types";
+import type { NetworkAccessList, PrincipalSummary } from "./schema-types";
 import type { SessionActivity, SessionSource } from "./schema-types";
 
 // From legacy session-types.ts; retained as UI compatibility over generated OpenAPI schemas.
@@ -33,7 +28,7 @@ export interface Session {
   agent_id: string | null;
   /** Revision of the agent's history this session started on. */
   agent_revision?: number | null;
-  virtual_user_id?: string | null;
+  identity_id?: string | null;
   /** Fixed end-user subject for an organisation-shared Playground conversation. */
   playground_user_id?: string | null;
   owner_principal_id: string;

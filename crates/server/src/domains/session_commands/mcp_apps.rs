@@ -20,6 +20,7 @@
 use super::SessionCommandService;
 use crate::errors::{BadRequestError, ResourceNotFoundError};
 use crate::kernel_imports::Caller;
+use crate::worker_runtime::worker_adapters::WorkerAdapters as _;
 use anyhow::{Result, anyhow};
 use base64::Engine as _;
 use everruns_contracts::runtime::mcp_apps::{
@@ -30,7 +31,6 @@ use everruns_contracts::runtime::mcp_server::{McpToolDefinition, sanitize_mcp_se
 use everruns_contracts::typed_id::SessionId;
 use everruns_core::McpToolInvoker;
 use everruns_core::host::RuntimeHostAdapter;
-use everruns_worker::worker_adapters::WorkerAdapters as _;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -216,7 +216,7 @@ impl SessionCommandService {
             || session
                 .resolved_owner_user_id
                 .is_none_or(|owner| caller.user_id == Some(owner));
-        let host = everruns_worker::WorkerRuntimeHost::new(adapters);
+        let host = crate::worker_runtime::WorkerRuntimeHost::new(adapters);
         let invoker = host
             .mcp_executor(caller.org_id, session_id, session.agent_id)
             .await

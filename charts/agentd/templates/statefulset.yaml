@@ -58,6 +58,10 @@ spec:
             - name: AGENTD_STORE
               value: {{ . | quote }}
             {{- end }}
+            {{- with .Values.publicUrl }}
+            - name: AGENTD_FSD_SANDBOX_URL
+              value: {{ . | quote }}
+            {{- end }}
             {{- with .Values.groupLabel }}
             - name: AGENTD_GROUP_LABEL
               value: {{ . | quote }}

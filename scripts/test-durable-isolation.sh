@@ -6,7 +6,7 @@ PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REAL_RG="$(command -v rg)"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
-mkdir -p "$WORK/scripts/lib" "$WORK/crates/durable" "$WORK/crates/worker/src" "$WORK/bin"
+mkdir -p "$WORK/scripts/lib" "$WORK/crates/durable" "$WORK/crates/server/src/worker_runtime" "$WORK/bin"
 cp "$PROJECT_ROOT/scripts/lib/check-durable-isolation.sh" "$PROJECT_ROOT/scripts/lib/guard-cargo.sh" "$WORK/scripts/lib/"
 printf '[package]\nname = "everruns-durable"\nversion = "0.48.0"\n[dependencies]\n' > "$WORK/crates/durable/Cargo.toml"
 
@@ -61,11 +61,11 @@ run_case 'a matching scanner result rejects the boundary' 1
 
 rm "$WORK/bin/rg"
 ln -s "$REAL_RG" "$WORK/bin/rg"
-printf 'use everruns_core::Probe;\n' > "$WORK/crates/worker/src/probe.rs"
-run_case 'real worker import is rejected' 1
-rm "$WORK/crates/worker/src/probe.rs"
-printf 'pub use everruns_core::Probe;\n' > "$WORK/crates/worker/src/lib.rs"
-run_case 'crate-root re-export remains allowed' 0
+printf 'use everruns_core::Probe;\n' > "$WORK/crates/server/src/worker_runtime/probe.rs"
+run_case 'real worker runtime import is rejected' 1
+rm "$WORK/crates/server/src/worker_runtime/probe.rs"
+printf 'pub use everruns_core::Probe;\n' > "$WORK/crates/server/src/worker_runtime/mod.rs"
+run_case 'mod.rs re-export remains allowed' 0
 
 if [ "$failures" -ne 0 ]; then
   echo "$failures durable isolation checks failed"

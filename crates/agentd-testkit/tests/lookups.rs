@@ -1,6 +1,6 @@
 //! A tool's call-time lookups on the data plane: what crosses to the
 //! control plane goes to its injected servers (`credentials`,
-//! `platform_commands`, `person_mcp`, `memory_files`) with a session token
+//! operator-declared discovery, CLI and files services) with a session token
 //! the executor signs, naming the session's org and the person whose turn
 //! it is; org settings are read from the config the control plane pushed.
 
@@ -157,6 +157,57 @@ async fn a_tools_lookup_reaches_the_control_plane_and_comes_back_for_its_org() {
         None
     );
     assert_eq!(cp.lookups().len(), 3);
+}
+
+/// A session made, or moved here, before the control plane served the
+/// credentials server (its create named only the others, as Housekeeping's
+/// did on prod, 2026-12-03), or with an address the control plane has since
+/// moved from (its public URL), reaches the server at the linked control
+/// plane's well-known address. Before, its lookups answered nothing for
+/// good: no GitHub token, no connection, no MCP sign-in, read as "not
+/// connected".
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_with_missing_or_stale_server_addresses_reaches_the_linked_control_plane() {
+    use everruns_contracts::runtime::capabilities::injected::CREDENTIALS;
+    let (fleet, cp) = org_fleet(&[]).await;
+    cp.set_lookup(
+        "worker_get_connection_token",
+        Answer::Value(json!("gh-token-old")),
+    );
+    let mut missing = cp.servers();
+    missing.as_object_mut().unwrap().remove(CREDENTIALS);
+    let mut stale = cp.servers();
+    stale[CREDENTIALS] = json!("http://127.0.0.1:9/api/v1/injected/credentials/mcp");
+    let material: Arc<dyn OrgMaterial> = org_executor(&fleet);
+    for (case, servers) in [("missing", missing), ("stale", stale)] {
+        let id = SessionId::new();
+        let (status, created) = cp
+            .call(
+                &fleet.base(),
+                reqwest::Method::POST,
+                &format!("/dp/v1/orgs/{ORG}/sessions"),
+                &json!({ "id": id, "agent_ref": "helper", "servers": servers }),
+            )
+            .await
+            .unwrap();
+        assert_eq!(status, reqwest::StatusCode::CREATED, "{created}");
+        fleet.say(&id.to_string(), "ping").await;
+        fleet.turns(&id.to_string(), 1).await;
+        let token = everruns_agentd::lookups::connections(
+            Arc::new(NoKeys),
+            Some(&Arc::downgrade(&material)),
+            id,
+        )
+        .get_connection_token(id, "github")
+        .await
+        .unwrap();
+        assert_eq!(token.as_deref(), Some("gh-token-old"), "{case}");
+        let asked = cp.lookups();
+        let last = asked.last().unwrap();
+        assert_eq!(last.1, "worker_get_connection_token", "{case}");
+        assert_eq!(last.2["session_id"], json!(id.to_string()), "{case}");
+    }
+    assert_eq!(cp.lookups().len(), 2);
 }
 
 /// Admit `text` as `id` on `session` with `sender`, as a trusted admission
@@ -411,6 +462,12 @@ async fn a_persons_own_mcp_servers_join_their_turns() {
         json!(theirs.uuid().to_string())
     );
     assert_eq!(asked[0]["acting_user"], json!(person));
+    assert_eq!(
+        asked[0]["turn_mcp_context"]["capabilities"],
+        json!(["user_mcp"])
+    );
+    assert_eq!(asked[0]["turn_mcp_context"]["session_servers"], json!({}));
+    assert!(asked[0].get("session_servers").is_none());
     let completed = events
         .iter()
         .find(|e| e["type"] == "tool.completed")
@@ -450,6 +507,7 @@ async fn a_persons_own_mcp_servers_join_their_turns() {
     assert_eq!(token["provider"], json!("mcp_oauth_notes"));
     assert_eq!(token["acts_as"], json!("user"));
     assert_eq!(token["server_prefix"], json!("notes"));
+    assert_eq!(token["input_message_id"], json!(second.uuid().to_string()));
     assert_eq!(token["acting_user"], json!(person));
     assert!(
         authorizations().contains(&"Bearer their-mcp-token".to_owned()),
@@ -544,23 +602,33 @@ async fn a_sessions_own_mcp_servers_join_its_turns() {
     .await;
     assert_eq!(status, reqwest::StatusCode::OK, "{set}");
     let message = MessageId::new();
-    say_as(
-        &fleet,
-        &session,
-        message,
-        &uuid::Uuid::new_v4().to_string(),
-        "mcp green tea",
-    )
-    .await;
+    let person = uuid::Uuid::new_v4().to_string();
+    say_as(&fleet, &session, message, &person, "mcp green tea").await;
     fleet.turns(&session, 2).await;
 
     let events = fleet.events(&session).await;
     let asked = asked();
     assert_eq!(asked.len(), 1, "{asked:?}\n{events:#?}");
     assert_eq!(asked[0]["session_id"], json!(session));
-    assert_eq!(asked[0]["session_servers"], json!(true));
+    assert_eq!(asked[0]["input_message_id"], message.uuid().to_string());
+    assert_eq!(asked[0]["acting_user"], person);
+    let context = &asked[0]["turn_mcp_context"];
+    let servers = context["session_servers"].as_object().unwrap();
+    assert_eq!(servers.len(), 1, "{context}");
+    assert_eq!(servers["notes"]["url"], stub_mcp::URL);
+    assert!(
+        asked[0].get("session_servers").is_none(),
+        "discovery carries records directly, without a legacy DP storage fetch"
+    );
     // Not a `user_mcp` agent: the person's servers are not asked for.
-    assert_eq!(asked[0]["person"], json!(false), "{:?}", asked[0]);
+    assert!(
+        context["capabilities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|id| id != "user_mcp" && id != "injected:user_mcp"),
+        "{context}"
+    );
     assert!(
         events.iter().any(
             |e| e["type"] == "tool.completed" && e.to_string().contains("stub found green tea")
@@ -655,50 +723,49 @@ async fn a_client_side_tool_parks_until_the_client_answers() {
     assert!(replied, "the answer never reached the model: {events:#?}");
 }
 
-/// Dreaming's state is the session's own, kept in its shard: a turn records
-/// itself and leaves its dream owed there, and once it is due it runs
-/// against the session's Memory on the control plane's files server.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_sessions_dream_is_kept_in_its_shard_and_reaches_its_memory() {
-    let (fleet, cp) = org_fleet(&[]).await;
-    cp.set_lookup(MEMORY_FILE, Answer::Value(json!({ "ok": true })));
-    let mut definition = everruns_agentd_testkit::definition("files").unwrap();
-    definition["capabilities"] = json!([{ "ref": "dreaming", "config": {
-        "destinations": [{ "mount": "/memory/user", "path": "/notes.md" }],
-        "trigger": { "mode": "idle", "idle_after_seconds": 1, "min_new_turns": 1 },
-    }}]);
-    let session = SessionId::new().to_string();
-    let (status, created) = cp
-        .call(
-            &fleet.base(),
-            reqwest::Method::POST,
-            &format!("/dp/v1/orgs/{ORG}/sessions"),
-            &json!({
-                "id": session,
-                "agent_ref": "dreamer",
-                "definition": definition,
-                "memory": ["/memory/user"],
-                "servers": cp.servers(),
-            }),
-        )
-        .await
-        .unwrap();
-    assert_eq!(status, reqwest::StatusCode::CREATED, "{created}");
-    fleet.say(&session, "I drink green tea every morning").await;
-    fleet.turns(&session, 1).await;
+// Native executor Dreaming was retired. Its complete replacement runs against
+// the actual CP/database in qualification::history_custody::runtime_capabilities,
+// not this fake control plane's lookup-answer ledger.
 
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-    loop {
-        let asked = cp.lookups();
-        if asked.iter().any(|(org, name, params)| {
-            org == ORG && name == MEMORY_FILE && params["session_id"] == json!(session)
-        }) {
-            break;
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "the dream never reached the session's Memory: {asked:?}"
-        );
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-    }
+/// Actual Raft activation -> generic credential adapter -> signed HTTP service.
+/// The fake CP supplies a token; canonical CP policy has its own process case.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_github_credential_uses_the_explicit_hook_and_original_input() {
+    use everruns_core::McpServerActsAs;
+    use everruns_core::connection_services::GitHubAccess;
+    let (fleet, cp) = org_fleet(&[]).await;
+    let session = session(&fleet, &cp).await;
+    let id: SessionId = session.parse().unwrap();
+    let input = MessageId::new();
+    let person = uuid::Uuid::new_v4().to_string();
+    say_as(&fleet, &session, input, &person, "hello").await;
+    fleet.turns(&session, 1).await;
+    cp.set_lookup(
+        "worker_get_github_token",
+        Answer::Value(json!({"token":"fixture-installation-token","acted_as":"service"})),
+    );
+    let material: Arc<dyn OrgMaterial> = org_executor(&fleet);
+    let resolver = everruns_agentd::lookups::connections(
+        Arc::new(NoKeys),
+        Some(&Arc::downgrade(&material)),
+        id,
+    );
+    let access = GitHubAccess::new(McpServerActsAs::Service, &[("contents", "read")])
+        .for_repository("acme/repo");
+    let token = resolver
+        .for_execution(input.uuid())
+        .unwrap()
+        .get_github_token(id, &access)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(token.token, "fixture-installation-token");
+    assert_eq!(token.acted_as, McpServerActsAs::Service);
+    let asked = cp.lookups();
+    let (_, operation, params) = asked.last().unwrap();
+    assert_eq!(operation, "worker_get_github_token");
+    assert_eq!(params["session_id"], session);
+    assert_eq!(params["input_message_id"], input.uuid().to_string());
+    assert_eq!(params["acting_user"], person);
+    assert!(params.to_string().contains("acme/repo"));
 }

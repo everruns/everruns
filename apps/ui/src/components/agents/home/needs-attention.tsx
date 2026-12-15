@@ -18,6 +18,9 @@ import { usePublishAgentChannel } from "@/hooks/use-agent-channels";
 import { templateSetupPath } from "@/lib/agent-template-setup";
 import type { AttentionItem, AttentionKind } from "@/lib/agents-home";
 import { cn } from "@/lib/utils";
+import { useWarningDismissals } from "@/hooks/use-warning-dismissals";
+import { warningDismissalKey, warningIsDismissed } from "@/lib/warning-dismissals";
+import { WarningDismissAction } from "@/components/health/warning-dismiss-action";
 
 const KIND_ICON: Record<AttentionKind, typeof Cpu> = {
   model: Cpu,
@@ -33,7 +36,7 @@ const KIND_ICON: Record<AttentionKind, typeof Cpu> = {
  * agents, collapsed until opened, and absent entirely when nothing is wrong.
  */
 export function NeedsAttention({
-  items,
+  items: allItems,
   canManage,
 }: {
   items: AttentionItem[];
@@ -41,7 +44,14 @@ export function NeedsAttention({
 }) {
   const ui = useUiTranslations();
   const [open, setOpen] = useState(false);
-  if (items.length === 0) return null;
+  const warnings = useWarningDismissals();
+  const items = allItems.filter(
+    (item) =>
+      !warningIsDismissed(item, warnings.keys) &&
+      (!warnings.isLoading || item.severity !== "warning"),
+  );
+  const dismissed = allItems.filter((item) => warningIsDismissed(item, warnings.keys));
+  if (items.length === 0 && dismissed.length === 0) return null;
 
   const agentNames = Array.from(new Set(items.map((item) => item.agentName).filter(Boolean)));
   const hasError = items.some((item) => item.severity === "error");
@@ -51,7 +61,11 @@ export function NeedsAttention({
       aria-label={ui("Needs attention")}
       className={cn(
         "border",
-        hasError ? "border-destructive/40 bg-destructive/5" : "border-warning/40 bg-warning/5",
+        items.length === 0
+          ? "border-border bg-card"
+          : hasError
+            ? "border-destructive/40 bg-destructive/5"
+            : "border-warning/40 bg-warning/5",
       )}
     >
       <button
@@ -61,14 +75,31 @@ export function NeedsAttention({
         className="flex w-full min-w-0 items-center gap-3 px-4 py-3 text-left"
       >
         <TriangleAlert
-          className={cn("size-4 shrink-0", hasError ? "text-destructive" : "text-warning")}
+          className={cn(
+            "size-4 shrink-0",
+            items.length === 0
+              ? "text-muted-foreground"
+              : hasError
+                ? "text-destructive"
+                : "text-warning",
+          )}
           aria-hidden="true"
         />
         <span className="shrink-0 text-sm font-semibold">
-          {items.length === 1
-            ? ui("1 alert needs")
-            : ui("{value0} alerts need", { value0: items.length })}{" "}
-          {ui("attention")}
+          {items.length === 0 ? (
+            dismissed.length === 1 ? (
+              ui("1 dismissed warning")
+            ) : (
+              ui("{count} dismissed warnings", { count: dismissed.length })
+            )
+          ) : (
+            <>
+              {items.length === 1
+                ? ui("1 alert needs")
+                : ui("{value0} alerts need", { value0: items.length })}{" "}
+              {ui("attention")}
+            </>
+          )}
         </span>
         <span className="min-w-0 flex-1 truncate text-[13px] text-muted-foreground">
           {agentNames.join(", ")}
@@ -86,6 +117,22 @@ export function NeedsAttention({
           {items.map((item) => (
             <AttentionRow key={item.key} item={item} canManage={canManage} />
           ))}
+          {dismissed.length > 0 && (
+            <li className="list-none">
+              <details>
+                <summary className="cursor-pointer px-4 py-3 text-xs text-muted-foreground">
+                  {dismissed.length === 1
+                    ? ui("1 dismissed warning")
+                    : ui("{count} dismissed warnings", { count: dismissed.length })}
+                </summary>
+                <ul>
+                  {dismissed.map((item) => (
+                    <AttentionRow key={item.key} item={item} canManage={canManage} />
+                  ))}
+                </ul>
+              </details>
+            </li>
+          )}
         </ul>
       )}
     </section>
@@ -120,6 +167,9 @@ function AttentionRow({ item, canManage }: { item: AttentionItem; canManage: boo
         </p>
       </div>
       {canManage && <AttentionActions item={item} />}
+      {item.severity === "warning" && (
+        <WarningDismissAction warningKey={warningDismissalKey(item)} title={item.title} />
+      )}
     </li>
   );
 }

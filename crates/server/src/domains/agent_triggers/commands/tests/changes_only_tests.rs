@@ -63,6 +63,8 @@ async fn changes_only_wakes_when_a_subject_flips() {
             events::TriggerEventOutcome::Dispatched(_) => "dispatched",
             events::TriggerEventOutcome::Filtered { .. } => "filtered",
             events::TriggerEventOutcome::Duplicate => "duplicate",
+            events::TriggerEventOutcome::Skipped { .. } => "skipped",
+            events::TriggerEventOutcome::Coalesced { .. } => "coalesced",
         }
     };
 

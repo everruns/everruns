@@ -84,6 +84,11 @@ pub fn llm_message_from_message(msg: &RuntimeMessage) -> Message {
             Some(tool_calls)
         },
         tool_call_id: msg.tool_call_id().map(|s| s.to_string()),
+        tool_result_status: msg
+            .metadata
+            .as_ref()
+            .and_then(|m| m.get(everruns_contracts::native_async::ASYNC_RESULT_STATUS))
+            .and_then(|v| serde_json::from_value(v.clone()).ok()),
         phase: msg.phase,
         reasoning: msg.reasoning_parts().cloned().collect(),
     }
@@ -271,6 +276,11 @@ pub fn llm_message_from_message_with_attachments(
             Some(tool_calls)
         },
         tool_call_id: msg.tool_call_id().map(|s| s.to_string()),
+        tool_result_status: msg
+            .metadata
+            .as_ref()
+            .and_then(|m| m.get(everruns_contracts::native_async::ASYNC_RESULT_STATUS))
+            .and_then(|v| serde_json::from_value(v.clone()).ok()),
         phase: msg.phase,
         reasoning: msg.reasoning_parts().cloned().collect(),
     }

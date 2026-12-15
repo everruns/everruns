@@ -307,7 +307,7 @@ mod tests {
             harness_id: Some(harness),
             agent_id: Some(agent),
             agent_revision: None,
-            virtual_user_id: None,
+            actor_id: None,
             parent_session_id: None,
             budget_root_session_id: None,
             owner_principal_id: PrincipalId::from_seed(1),

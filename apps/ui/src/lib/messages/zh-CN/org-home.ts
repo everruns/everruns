@@ -1,5 +1,15 @@
 // zh-CN product copy for Home (knowledge/ui/org-home.md).
 export const messages: Readonly<Record<string, string>> = {
+  "Dismiss warning: {title}": "忽略警告：{title}",
+  "Restore warning: {title}": "恢复警告：{title}",
+  "Dismiss warning": "忽略警告",
+  "Restore warning": "恢复警告",
+  "Could not save dismissed warnings. Try again.": "无法保存已忽略的警告。请重试。",
+  "No active alerts.": "暂无活动提醒。",
+  "Review or restore dismissed warnings below.": "可在下方查看或恢复已忽略的警告。",
+  "{count} dismissed warnings": "已忽略 {count} 条警告",
+  "1 dismissed warning": "已忽略 1 条警告",
+
   "1 sandbox needs attention": "1 个沙箱需要关注",
   "1 session paused at its usage limit": "1 个会话因用量上限暂停",
   "Add provider": "添加提供方",

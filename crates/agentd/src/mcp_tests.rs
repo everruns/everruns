@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use everruns_contracts::dataplane::{Connection, RefreshOwner};
@@ -60,6 +60,10 @@ impl Directory {
 impl OrgMaterial for Directory {
     fn tenant(&self, session: SessionId) -> Option<String> {
         self.sessions.lock().get(&session).cloned()
+    }
+
+    fn session_labels(&self, _session: SessionId) -> BTreeMap<String, String> {
+        BTreeMap::from([("team".into(), "blue".into())])
     }
 
     fn data_plane_key(&self) -> Option<Key> {
@@ -265,6 +269,7 @@ async fn a_person_acting_server_asks_for_the_open_turns_token_each_time() {
     assert_eq!(
         bindings.per_turn.get("My Notes"),
         Some(&PerTurnGrant {
+            input: None,
             provider: "mcp_oauth_notes".into(),
             acts_as: everruns_core::McpServerActsAs::User,
         })
@@ -298,7 +303,7 @@ async fn a_person_acting_server_asks_for_the_open_turns_token_each_time() {
         required.subject,
         Some(everruns_contracts::ConnectionRequiredSubject::User)
     );
-    assert_eq!(required.setup_url.as_deref(), Some("/settings/connections"));
+    assert_eq!(required.setup_url, None);
     // A server with no login of anyone's asks nobody.
     assert!(auth.sign_in_required(&request("plain", session)).is_none());
 }
@@ -429,6 +434,7 @@ async fn an_injected_capabilitys_server_gets_a_session_token_naming_the_session_
     use everruns_core::mcp::session_token::SessionTokenVerifier;
     const URL: &str = "https://cp.example/api/v1/injected/knowledge_base/mcp";
     const CAP: &str = "injected:knowledge_base";
+    use everruns_contracts::runtime::capabilities::injected::SESSION_TOKEN_AUDIENCE as AUDIENCE;
     let directory = Arc::new(Directory::default());
     let session = SessionId::new();
     directory.sessions.lock().insert(session, ORG.into());
@@ -460,9 +466,10 @@ async fn an_injected_capabilitys_server_gets_a_session_token_naming_the_session_
     .unwrap();
     let verifier =
         SessionTokenVerifier::from_jwks(&signer.jwks(), vec![signer.issuer().into()]).unwrap();
-    let claims = verifier.verify(token, URL, CAP).unwrap();
+    let claims = verifier.verify(token, AUDIENCE, CAP).unwrap();
     assert_eq!(claims.sub, session.uuid().to_string());
     assert_eq!(claims.grp.as_deref(), Some(ORG));
+    assert_eq!(claims.labels.get("team").map(String::as_str), Some("blue"));
     assert_eq!(claims.act, None, "no person opened the turn");
     // The person who opened the turn, as the session's record has it.
     directory.senders.lock().insert(session, "usr_1".into());
@@ -473,15 +480,13 @@ async fn an_injected_capabilitys_server_gets_a_session_token_naming_the_session_
         .unwrap();
     let acted = credential.authorization.unwrap();
     let acted = verifier
-        .verify(acted.strip_prefix("Bearer ").unwrap(), URL, CAP)
+        .verify(acted.strip_prefix("Bearer ").unwrap(), AUDIENCE, CAP)
         .unwrap();
     assert_eq!(acted.act.map(|a| a.sub).as_deref(), Some("usr_1"));
-    // Not for another server.
-    assert!(
-        verifier
-            .verify(token, "https://elsewhere/mcp", CAP)
-            .is_err()
-    );
+    // For the control plane, not the server's address; and not for
+    // another capability.
+    assert!(verifier.verify(token, URL, CAP).is_err());
+    assert!(verifier.verify(token, AUDIENCE, "injected:poppy").is_err());
 
     // A session not running here, or no session: refused, never unsigned.
     assert!(

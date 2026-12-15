@@ -36,6 +36,11 @@ store: ""
 # AWS_REGION, AWS_ENDPOINT and AWS_ALLOW_HTTP for an S3-compatible store.
 storeEnvSecret: ""
 
+# The install's public address, such as https://agentd.example.com. Sandboxes
+# at the provider mount session files from it (/v1/fsd, on the API port);
+# empty: they get one-way pushes instead.
+publicUrl: ""
+
 # The label whose value groups sessions for limits, spend and keys (e.g.
 # `org`). Empty: one group, the install.
 groupLabel: ""

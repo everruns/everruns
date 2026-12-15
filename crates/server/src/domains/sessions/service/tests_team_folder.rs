@@ -16,7 +16,7 @@ async fn create_agent(ctx: &Ctx, name: &str, capabilities: Vec<AgentCapabilityCo
         model_preset: None,
         owner_agent_id: None,
         localizations: Default::default(),
-        service_virtual_user_id: None,
+        service_actor_id: None,
         id: None,
         name: name.to_string(),
         display_name: Some(name.to_string()),

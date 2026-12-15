@@ -42,12 +42,37 @@ use crate::domains::agent_definitions::key_for;
 use crate::storage::DpSessionSummary;
 use everruns_contracts::runtime::config_layer::AgentConfigOverlay;
 
+/// The summary version of a session being created on its data plane
+/// ([`created`]): below the create's own (0) and every feed summary's.
+const CREATING_VERSION: i64 = -1;
+
 /// Tries at the data plane before the create fails.
 const TRIES: u32 = 3;
 
 /// Whether `org_id` runs on a data plane.
 pub async fn on_data_plane(cp: &ControlPlane, org_id: i64) -> anyhow::Result<bool> {
     Ok(cp.db.dp_org(org_id).await?.is_some())
+}
+
+/// Whether `agent` runs on a customer-hosted worker (a pull worker or an
+/// HTTPS endpoint, `custom_workers`). Decision (2026-12-09): its sessions
+/// stay on the control plane in every org. The control plane owns their
+/// intake, leases and events (`knowledge/operations/custom-workers.md`) and
+/// the customer's code runs the turn; on a data plane nothing would hand
+/// it the turn, and the worker would wait for sessions that never come.
+pub async fn runs_on_custom_worker(
+    db: &crate::storage::StorageBackend,
+    agent: Option<AgentId>,
+) -> anyhow::Result<bool> {
+    let Some(agent) = agent else {
+        return Ok(false);
+    };
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM custom_workers WHERE agent_id = $1 AND enabled)",
+    )
+    .bind(agent.uuid())
+    .fetch_one(db.database().tx_pool())
+    .await?)
 }
 
 /// A session's own settings as a layer over its agent, or `None` when it
@@ -120,7 +145,7 @@ async fn session_definition(
     let binding_key = format!("{agent_key}:{session}");
     super::mcp::prepare_layers(cp, org_id, &binding_key, &layers, &mut package).await?;
     super::sandboxes::strip(&mut package);
-    crate::injected::attach(&mut package, &crate::injected::served());
+    crate::injected::attach_for_data_plane(cp, org_id, &mut package).await?;
     Ok(package)
 }
 
@@ -266,7 +291,39 @@ pub async fn created(
     if !on_data_plane(cp, org_id).await? {
         return Ok(());
     }
-    let (key, data_plane) = create_on_plane(
+    // Decision (2026-12-05): the session is marked as the data plane's
+    // before the data plane is asked to create it. Its record is already
+    // visible, and a create takes about half a second, so a concurrent
+    // caller that finds it (four GitHub deliveries of one trigger in 0.4 s,
+    // prod 2026-12-05 02:22Z) saw no mark, sent its message to the
+    // platform's workers, and the same work ran on v1 and v2. With the mark
+    // first, that message goes to the data plane, which waits out the
+    // create ([`SESSION_CREATING_RETRIES_MS`](super::SESSION_CREATING_RETRIES_MS)).
+    // The mark's version is below the create's (0), so the summary below
+    // replaces it.
+    let now = chrono::Utc::now();
+    let planned = cp
+        .db
+        .dp_org(org_id)
+        .await?
+        .map(|row| row.data_plane_id)
+        .unwrap_or_default();
+    cp.db
+        .dp_upsert_session_summary(DpSessionSummary {
+            session_id: &session.to_string(),
+            org_id,
+            data_plane_id: &planned,
+            agent_id: "",
+            session_version: CREATING_VERSION,
+            title: "",
+            status: "creating",
+            turns: 0,
+            cost_micros: 0,
+            created_at: now,
+            last_activity_at: now,
+        })
+        .await?;
+    let created = create_on_plane(
         cp,
         org_id,
         session,
@@ -279,7 +336,17 @@ pub async fn created(
             check: false,
         },
     )
-    .await?;
+    .await;
+    let (key, data_plane) = match created {
+        Ok(created) => created,
+        Err(error) => {
+            // The caller removes the record; the mark says why it is gone.
+            cp.db
+                .dp_mark_session_not_created(&session.to_string())
+                .await?;
+            return Err(error);
+        }
+    };
     // Marks the session as the data plane's: its messages go there, never
     // to the platform's workers. The feed's summaries (version 1 and up)
     // update it.
@@ -469,6 +536,45 @@ pub struct TriggerRun<'a> {
     /// D9), carried as the message's reserved script-run metadata; the
     /// shard's turn runs it as a worker's does.
     pub script: Option<&'a everruns_contracts::runtime::saved_scripts::ScriptRun>,
+}
+
+/// A session schedule's fire into `session`, when its org's data plane runs
+/// it; `false` for a session the platform's workers run, which the
+/// scheduler starts itself.
+///
+/// Decision (2026-12-05): a v1 session moved to a data plane keeps its
+/// schedules in the control plane's table, and the control plane's
+/// scheduler kept emitting their fires into v1 (prod: a moved Slack
+/// session's 07:00 schedule ran on the platform's workers every day after
+/// its move). The fire now goes to the data plane as the session's message,
+/// under the id the scheduler recorded for it, so metering and the
+/// schedule's budget still find it.
+pub async fn scheduled_fire(
+    cp: &ControlPlane,
+    org_id: i64,
+    session: SessionId,
+    message: MessageId,
+    text: &str,
+    origin: &everruns_core::message::MessageOrigin,
+    metadata: serde_json::Value,
+) -> anyhow::Result<bool> {
+    if !runs_on_data_plane(cp, org_id, session).await? {
+        return Ok(false);
+    }
+    let body = serde_json::json!({
+        "id": message, "text": text, "origin": origin, "metadata": metadata,
+    });
+    for_org(cp, org_id)
+        .await?
+        .session_command(
+            &org_public(org_id),
+            session,
+            &session_commands::MESSAGES,
+            &body,
+        )
+        .await
+        .map_err(|error| error.context("the data plane did not take the scheduled message"))?;
+    Ok(true)
 }
 
 impl TriggerRun<'_> {

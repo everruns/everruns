@@ -201,7 +201,6 @@ impl AuthUser {
     }
 
     /// Check if user is a member of the organization (by internal id)
-    #[allow(dead_code)]
     pub fn is_member_of(&self, org_id: i64) -> bool {
         self.organizations.iter().any(|o| o.org_id == org_id)
     }

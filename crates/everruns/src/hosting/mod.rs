@@ -39,6 +39,8 @@ pub use everruns_contracts::execution_api::ToolApprovalDecision;
 pub use everruns_core::session_commands::{ApprovalCommit, SessionConfiguration};
 pub(crate) mod execution;
 mod memory;
+#[cfg(not(target_arch = "wasm32"))]
+mod native_async;
 mod retry;
 pub use crate::checkpoints::{ConversationCheckpoint, MAX_CONVERSATION_CHECKPOINTS};
 pub use everruns_core::session_commands::history::{
@@ -83,6 +85,12 @@ use std::{sync::Arc, time::Duration};
 pub trait EnvironmentFactory: Send + Sync + 'static {
     /// Reopen the same workspace and permissions for this session.
     async fn open(&self, session: SessionId) -> Result<crate::Environment>;
+
+    /// Reopen for a hosted activation under its exact claim fence. Factories
+    /// without fenced writes use the ordinary session environment.
+    async fn open_for_epoch(&self, session: SessionId, _fence: u64) -> Result<crate::Environment> {
+        self.open(session).await
+    }
 }
 #[async_trait]
 impl<F, Fut> EnvironmentFactory for F
@@ -360,6 +368,20 @@ pub trait SessionHosting: Send + Sync + 'static {
         turn: TurnId,
         decisions: Vec<crate::execution_api::ToolApprovalAnswer>,
     ) -> Result<crate::execution_api::SubmitToolApprovalsResponse> {
+        self.submit_approvals_as(session, command, turn, decisions, None)
+            .await
+    }
+    /// [`submit_approvals`](Self::submit_approvals) by a person the host
+    /// verified (`authorizer`, a user id), recorded on each allow so a gate
+    /// that depends on who answers can check them.
+    async fn submit_approvals_as(
+        &self,
+        session: SessionId,
+        command: uuid::Uuid,
+        turn: TurnId,
+        decisions: Vec<crate::execution_api::ToolApprovalAnswer>,
+        authorizer: Option<uuid::Uuid>,
+    ) -> Result<crate::execution_api::SubmitToolApprovalsResponse> {
         serde_json::from_value(
             self.command(
                 session,
@@ -367,6 +389,7 @@ pub trait SessionHosting: Send + Sync + 'static {
                     id: command.to_string(),
                     turn,
                     decisions,
+                    authorizer,
                 },
             )
             .await?,
@@ -697,6 +720,20 @@ pub trait SessionHosting: Send + Sync + 'static {
         backends: HostBackends,
     ) -> Result<HostBackends> {
         Ok(backends)
+    }
+    /// Attach services to a hosted activation using its exact claim fence.
+    /// The default preserves profiles that do not need fenced services.
+    #[doc(hidden)]
+    async fn prepare_activation_for_epoch(
+        &self,
+        engine: &crate::Engine,
+        session: SessionId,
+        _fence: u64,
+        environment: &crate::Environment,
+        backends: HostBackends,
+    ) -> Result<HostBackends> {
+        self.prepare_activation(engine, session, environment, backends)
+            .await
     }
     /// Commit a quiescent legacy session, its source boundary and ownership
     /// decision in one transaction (EVE-1298). Returns `true` when an

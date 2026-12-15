@@ -7,6 +7,10 @@
  * the list, so an arriving turn cannot re-sort a row out from under a click;
  * the pending order is adopted as soon as the user leaves.
  *
+ * Rows and + are plain links: this list only shows in Classic, where a chat
+ * picked here opens full screen, never in the floating or docked panel
+ * (knowledge/ui/chat-mode.md, Navigation rules).
+ *
  * This is also where the user's permanent Platform Chat conversation is ensured: the
  * list is rendered on every app route in both the OSS app and its wrappers, so
  * a user who never passes through onboarding (an invited member, say) still
@@ -25,7 +29,6 @@ import { SIDEBAR_THREAD_LIMIT, threadTitle } from "@/lib/chat-threads";
 import type { Session } from "@/lib/api/types";
 import { sideChatNavigation } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
-import { useChatMode } from "@/components/chat-mode/chat-mode-context";
 
 const [newSideChat, chatHistory] = sideChatNavigation;
 
@@ -52,8 +55,6 @@ export function SidebarChatThreads({ pathname }: { pathname: string }) {
   const [interacting, setInteracting] = useState(false);
   const stableThreads = useFrozen<Session[]>(threads, interacting);
   const { thread: mainChat } = usePlatformChatThread({ ensure: true });
-  const chatMode = useChatMode();
-  const onChatRoute = pathname === "/chats" || pathname.startsWith("/chats/");
   // Side chats: every Platform Chat conversation except Main chat.
   const sideChats = stableThreads.filter((thread) => thread.id !== mainChat?.id);
   const visible = sideChats.slice(0, SIDEBAR_THREAD_LIMIT);
@@ -77,17 +78,6 @@ export function SidebarChatThreads({ pathname }: { pathname: string }) {
             <Link
               href={newSideChat.href}
               prefetch={false}
-              onClick={
-                chatMode?.openNewChat
-                  ? (event) => {
-                      if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0)
-                        return;
-                      // The draft opens where Chat is: beside the page or full screen.
-                      event.preventDefault();
-                      chatMode?.openNewChat?.();
-                    }
-                  : undefined
-              }
               aria-label={ui(newSideChat.name)}
               title={ui(newSideChat.name)}
               className="flex size-7 shrink-0 items-center justify-center hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
@@ -105,17 +95,6 @@ export function SidebarChatThreads({ pathname }: { pathname: string }) {
               href={href}
               prefetch={false}
               aria-current={isActive ? "page" : undefined}
-              onClick={
-                chatMode?.openBeside && !onChatRoute
-                  ? (event) => {
-                      if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0)
-                        return;
-                      // From an app page a side chat opens beside it, like Main chat.
-                      event.preventDefault();
-                      chatMode?.openBeside?.(thread.id);
-                    }
-                  : undefined
-              }
               className={cn(
                 rowClass,
                 isActive

@@ -8,14 +8,13 @@
 
 use std::sync::Arc;
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use everruns::hosting::SessionHosting as _;
 use everruns_contracts::execution_api::ToolApprovalAnswer;
 use everruns_contracts::typed_id::{MessageId, SessionId, TurnId};
-use everruns_core::events::EventData;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -73,6 +72,10 @@ pub fn router(node: Arc<Node>) -> Router {
         .route("/shard/sessions/{session}/schedules", post(schedules))
         .route("/shard/sessions/{session}/tasks", post(tasks))
         .route("/shard/sessions/{session}/task", post(task))
+        .route(
+            "/shard/sessions/{session}/task-state",
+            post(external_tasks::call),
+        )
         .route("/shard/sessions/{session}/push-configs", post(push_configs))
         .route("/shard/sessions/{session}/record", post(record))
         .route(
@@ -83,8 +86,16 @@ pub fn router(node: Arc<Node>) -> Router {
             "/shard/sessions/{session}/storage",
             get(storage).post(change_storage),
         )
+        .route(
+            "/shard/sessions/{session}/storage/value",
+            get(storage_value),
+        )
         .route("/shard/sessions/{session}/secrets", get(secrets))
         .route("/shard/sessions/{session}/prompt-parts", get(prompt_parts))
+        .route(
+            "/shard/sessions/{session}/retained-state",
+            get(retained_state::read).post(retained_state::retire),
+        )
         .route("/shard/sessions/{session}/sender", post(sender))
         .route("/shard/sessions/{session}/activate", post(activate))
         .route("/shard/sessions/{session}/spend-hold", post(spend_hold))
@@ -125,6 +136,10 @@ async fn open_turn(node: &Node, id: SessionId) -> Result<TurnId, ShardReply> {
 struct Approvals {
     command: uuid::Uuid,
     decisions: Vec<ToolApprovalAnswer>,
+    /// The answering person from the caller's verified org token, set by the
+    /// gateway (never by the public body).
+    #[serde(default)]
+    authorizer: Option<uuid::Uuid>,
 }
 
 /// Answer the approvals the session's turn is parked on, atomically.
@@ -138,7 +153,7 @@ async fn approvals(
         let handle = resume(&node, id).await?;
         let turn = open_turn(&node, id).await?;
         let response = handle
-            .submit_approvals(body.command, turn, body.decisions)
+            .submit_approvals_as(body.command, turn, body.decisions, body.authorizer)
             .await
             .map_err(reply_of)?;
         Ok::<_, ShardReply>(ShardReply::Ok {
@@ -209,27 +224,6 @@ struct CancelTurn {
     command: uuid::Uuid,
 }
 
-/// The input message of the turn still open in `events`, if any.
-fn running_input(events: &[everruns_core::events::Event]) -> Option<MessageId> {
-    let mut open: Option<(TurnId, MessageId)> = None;
-    for event in events {
-        match &event.data {
-            EventData::TurnStarted(data) => open = Some((data.turn_id, data.input_message_id)),
-            EventData::TurnCompleted(data) if open.is_some_and(|(t, _)| t == data.turn_id) => {
-                open = None
-            }
-            EventData::TurnFailed(data) if open.is_some_and(|(t, _)| t == data.turn_id) => {
-                open = None
-            }
-            EventData::TurnCancelled(data) if open.is_some_and(|(t, _)| t == data.turn_id) => {
-                open = None
-            }
-            _ => {}
-        }
-    }
-    open.map(|(_, input)| input)
-}
-
 /// Cancel whichever turn runs now (`POST /v1/sessions/{id}/cancel`): a
 /// no-op when none does.
 async fn cancel_turn(
@@ -238,17 +232,18 @@ async fn cancel_turn(
     Json(body): Json<CancelTurn>,
 ) -> Result<Json<ShardReply>, ApiError> {
     let id = parse(&session)?;
-    let events = match node.shared.read_events(id, 0).await {
-        Some(Ok(events)) => events,
-        Some(Err(error)) => return Err((StatusCode::SERVICE_UNAVAILABLE, error.to_string())),
-        None => {
-            return Ok(Json(match crate::api::lookup(&node, id, |_| ()) {
-                Lookup::Moved { shard } => ShardReply::Moved { shard },
-                _ => ShardReply::NotFound,
-            }));
-        }
-    };
-    let Some(input) = running_input(&events) else {
+    // The gateway can send this to any replica. A follower must see the
+    // admitted turn before deciding there is nothing to cancel.
+    crate::api_files::read_barrier(&node)
+        .await
+        .map_err(|error| (StatusCode::SERVICE_UNAVAILABLE, error.to_string()))?;
+    let input =
+        match crate::api::lookup(&node, id, |s| s.authority.open.and(s.authority.open_input)) {
+            Lookup::Here(input) => input,
+            Lookup::Moved { shard } => return Ok(Json(ShardReply::Moved { shard })),
+            Lookup::Missing => return Ok(Json(ShardReply::NotFound)),
+        };
+    let Some(input) = input else {
         return Ok(Json(ShardReply::Ok {
             value: json!({ "status": "no_op", "message": "No turn is running" }),
         }));
@@ -420,6 +415,19 @@ pub(crate) async fn platform(
     action: crate::platform::Op,
 ) -> Result<ShardReply, ApiError> {
     use crate::state::Command;
+    let potential = matches!(&action,crate::platform::Op::CreateSchedule {schedule} if schedule.enabled)
+        || matches!(&action,crate::platform::Op::UpdateSchedule {change,..} if change.enabled==Some(true) && !change.deleted);
+    if potential && node.shared.state.read().active_protocol_version() >= 4 {
+        let gateway = node.gateway.get().ok_or((
+            StatusCode::SERVICE_UNAVAILABLE,
+            "schedule quota gateway is unavailable".into(),
+        ))?;
+        return match crate::schedule_quota_client::execute(gateway, id, action).await {
+            Ok(value) => Ok(ShardReply::Ok { value }),
+            Err((StatusCode::LOCKED, _)) => Ok(ShardReply::Frozen),
+            Err(error) => Err(error),
+        };
+    }
     let command = Command::Platform {
         session: id,
         action,
@@ -571,6 +579,26 @@ async fn storage(
         id,
         crate::session_storage::listed,
     )))
+}
+
+/// Read one value without serializing the session's entire storage map.
+async fn storage_value(
+    State(node): State<Arc<Node>>,
+    Path(session): Path<String>,
+    Query(query): Query<StorageValueQuery>,
+) -> Result<Json<Lookup<Option<String>>>, ApiError> {
+    let id = parse(&session)?;
+    crate::api_files::read_barrier(&node)
+        .await
+        .map_err(|error| (StatusCode::SERVICE_UNAVAILABLE, error.to_string()))?;
+    Ok(Json(crate::api::lookup(&node, id, |state| {
+        state.authority.values.get(&query.key).cloned()
+    })))
+}
+
+#[derive(Deserialize)]
+struct StorageValueQuery {
+    key: String,
 }
 
 /// The session's secrets as stored, sealed (`session_storage.rs`), for
@@ -786,42 +814,68 @@ async fn push_configs(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use everruns_core::events::{Event, EventContext, TurnCompletedData, TurnStartedData};
-
-    fn started(session: SessionId, turn: TurnId, input: MessageId) -> Event {
-        Event::new(
-            session,
-            EventContext::default(),
-            TurnStartedData {
-                turn_id: turn,
-                input_message_id: input,
-                input_content: None,
-                agent_id: None,
-                agent_name: None,
-                agent_description: None,
-                origin: None,
-            },
-        )
-    }
+    use everruns_core::events::{
+        EventContext, EventRequest, TurnCompletedData, TurnSealedData, TurnStartedData,
+    };
 
     #[test]
-    fn only_a_turn_with_no_end_is_running() {
+    fn authority_tracks_the_open_turn_input_through_terminal_events() {
         let session = SessionId::new();
         let (first, second) = (TurnId::new(), TurnId::new());
         let (a, b) = (MessageId::new(), MessageId::new());
-        let mut events = vec![started(session, first, a)];
-        assert_eq!(running_input(&events), Some(a));
-        events.push(Event::new(
-            session,
-            EventContext::default(),
-            TurnCompletedData {
-                turn_id: first,
-                ..Default::default()
-            },
-        ));
-        assert_eq!(running_input(&events), None);
-        events.push(started(session, second, b));
-        assert_eq!(running_input(&events), Some(b));
+        let mut state = crate::state::SessionState::default();
+        let started = |turn, input| TurnStartedData {
+            turn_id: turn,
+            input_message_id: input,
+            input_content: None,
+            agent_id: None,
+            agent_name: None,
+            agent_description: None,
+            origin: None,
+        };
+        state.journal(
+            EventRequest::new(session, EventContext::default(), started(first, a)),
+            everruns_contracts::typed_id::EventId::new(),
+        );
+        assert_eq!(
+            state.authority.open.and(state.authority.open_input),
+            Some(a)
+        );
+        state.journal(
+            EventRequest::new(
+                session,
+                EventContext::default(),
+                TurnCompletedData {
+                    turn_id: first,
+                    ..Default::default()
+                },
+            ),
+            everruns_contracts::typed_id::EventId::new(),
+        );
+        assert_eq!(state.authority.open.and(state.authority.open_input), None);
+        state.journal(
+            EventRequest::new(session, EventContext::default(), started(second, b)),
+            everruns_contracts::typed_id::EventId::new(),
+        );
+        assert_eq!(
+            state.authority.open.and(state.authority.open_input),
+            Some(b)
+        );
+        state.journal(
+            EventRequest::new(
+                session,
+                EventContext::default(),
+                TurnSealedData {
+                    turn_id: second,
+                    reason: "no_progress".into(),
+                    detail: None,
+                    iterations: None,
+                    usage: None,
+                },
+            ),
+            everruns_contracts::typed_id::EventId::new(),
+        );
+        assert_eq!(state.authority.open.and(state.authority.open_input), None);
     }
 }
 
@@ -843,9 +897,7 @@ async fn sender(
 ) -> Result<Json<ShardReply>, ApiError> {
     let id = parse(&session)?;
     let found = crate::api::lookup(&node, id, |s| {
-        let message = body
-            .message
-            .or_else(|| s.authority.open.and(s.authority.open_input));
+        let message = body.message.or_else(|| s.turn_input());
         let user = message.and_then(|m| s.platform.senders.of(m).map(str::to_owned));
         (message, user)
     });
@@ -857,3 +909,9 @@ async fn sender(
         Lookup::Missing => ShardReply::NotFound,
     }))
 }
+
+#[path = "api_retained_state.rs"]
+mod retained_state;
+
+#[path = "api_external_tasks.rs"]
+mod external_tasks;

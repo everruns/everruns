@@ -71,8 +71,8 @@ pub fn proto_agent_to_schema(
 /// Convert the server-owned Agent record to an internal transport DTO.
 pub fn schema_agent_to_proto(value: &crate::domains::agents::record::Agent) -> proto::Agent {
     proto::Agent {
-        service_virtual_user_id: value
-            .service_virtual_user_id
+        service_actor_id: value
+            .service_actor_id
             .map(|id| uuid_to_proto_uuid(id.uuid())),
         id: Some(uuid_to_proto_uuid(value.internal_id)),
         name: value.name.clone(),

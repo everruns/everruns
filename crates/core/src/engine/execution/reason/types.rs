@@ -48,6 +48,9 @@ pub struct NativeExecutionCounts {
 /// Result of the ReasonAtom
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ReasonResult {
+    /// Original-call work remains live after this provider response.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub async_tools_pending: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub native_counts: Option<NativeExecutionCounts>,
     /// Whether the LLM call succeeded
@@ -113,6 +116,11 @@ pub struct ReasonResult {
     /// gate retries: the turn runs another reason step even without calls.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub truncation_retry: bool,
+    /// An explicit agent ended a person's turn without `send_message` or
+    /// `no_reply`; the turn runs one more reason step with a reminder
+    /// (`reason::send_reminder`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub send_reminder: bool,
     /// The agent's completion check is `always`, so the check also reviews a
     /// final answer that ran no tools (`crate::host::turn_completion_check`).
     /// Carried here so a tool-free answer of any other agent finishes without

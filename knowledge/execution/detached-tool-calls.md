@@ -71,7 +71,7 @@ Table `detached_tool_calls`, migration
 storage in
 [`session_actors/detached/`](../../crates/server/src/storage/repositories/session_actors/detached/mod.rs),
 worker side in
-[`actor_runtime/detached_calls.rs`](../../crates/worker/src/actor_runtime/detached_calls.rs).
+`actor_runtime/detached_calls.rs`.
 
 - **Gate.** While any row of a session exists, its actor is not leased. Steering input sent
   meanwhile waits for the call, as it waits for any act.
@@ -115,4 +115,4 @@ polling its exit. That would be opt-in per tool.
 - Core act hand-off: [`tool_detach_tests.rs`](../../crates/core/src/engine/execution/tool_detach_tests.rs).
 - Storage, gate, sweep and fencing: [`detached/tests.rs`](../../crates/server/src/storage/repositories/session_actors/detached/tests.rs).
 - Worker end to end, including worker loss, `AtMostOnce` calls, cancel, a turn that does not
-  park and the cap: [`actor_runtime/tests/detached.rs`](../../crates/worker/src/actor_runtime/tests/detached.rs).
+  park and the cap: `actor_runtime/tests/detached.rs`.

@@ -91,7 +91,7 @@ impl Fixture {
             .create_github_app(CreateGitHubAppRow {
                 id: uuid::Uuid::new_v4(),
                 org_id: DEFAULT_ORG_ID,
-                virtual_user_id: identity_id,
+                actor_id: identity_id,
                 app_id: 42,
                 slug: "reviewer".to_string(),
                 name: "reviewer".to_string(),
@@ -190,6 +190,7 @@ async fn a_pull_request_reference_lands_in_that_pull_requests_session() {
         &fx.ctx.db,
         fx.ctx.session_service.as_ref().unwrap(),
         fx.ctx.message_service.as_ref().unwrap(),
+        crate::domains::agent_triggers::events::ChannelHost::NONE,
         &crate::domains::agent_triggers::github::GitHubDeliveryRecipients::agent_app(&app),
         &crate::domains::agent_triggers::github::GitHubDelivery {
             event: "pull_request".to_string(),

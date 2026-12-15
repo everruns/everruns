@@ -3,7 +3,7 @@
 // Design Decision:
 // - AgentTrigger is an org-scoped, agent-owned entity that describes how an
 //   agent gets invoked autonomously (e.g. on a schedule). It mirrors the
-//   VirtualUser CRUD shape (see `virtual_user.rs`).
+//   Actor CRUD shape (see `actor.rs`).
 // - The concrete per-type configuration lives in `config` (JSONB). Typed
 //   accessors parse it on demand, mirroring `AgentChannel::schedule_config()`.
 
@@ -85,8 +85,10 @@ pub struct ScheduleTriggerConfig {
     pub target: Option<ScheduleTriggerTarget>,
 }
 
-/// A conversation a schedule trigger runs in: the session a message from that
-/// conversation would land in, created and bound on the first run.
+/// A conversation a schedule or GitHub trigger runs in: the session a message
+/// from that conversation would land in, created and bound on the first run.
+/// Pointing several triggers and the channel itself at one conversation gives
+/// the agent one session for everything: its inbox.
 ///
 /// Slack only. `binding_key` names the conversation the way the channel binds
 /// it: `slack:user:{user_id}` (a direct message with that person) on a
@@ -159,6 +161,17 @@ pub struct GitHubTriggerConfig {
     /// Optional extra conditions an event must meet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub filter: Option<TriggerEventFilter>,
+    /// Conversation of one of the agent's own channels each event speaks in,
+    /// instead of a session of the trigger's own. `session_mode` then does
+    /// not apply: the conversation's binding picks the session, so a busy
+    /// conversation receives the event as its next message.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<ScheduleTriggerTarget>,
+    /// Saved script each event runs instead of asking the model. With
+    /// `wake_agent_on_output` it is a cheap sensor: the model is called only
+    /// when the script prints a finding.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub script: Option<ScriptRun>,
 }
 
 fn default_github_binding() -> SessionBinding {
@@ -217,6 +230,10 @@ pub enum TriggerDeliveryStatus {
     Duplicate,
     /// Accepted but the run could not be started.
     Failed,
+    /// Held by an hourly ceiling or a spent budget; no session started.
+    Skipped,
+    /// Its subject started a run within the cooldown; no session started.
+    Coalesced,
 }
 
 impl TriggerDeliveryStatus {
@@ -226,6 +243,8 @@ impl TriggerDeliveryStatus {
             Self::Filtered => "filtered",
             Self::Duplicate => "duplicate",
             Self::Failed => "failed",
+            Self::Skipped => "skipped",
+            Self::Coalesced => "coalesced",
         }
     }
 }
@@ -239,6 +258,8 @@ impl std::str::FromStr for TriggerDeliveryStatus {
             "filtered" => Ok(Self::Filtered),
             "duplicate" => Ok(Self::Duplicate),
             "failed" => Ok(Self::Failed),
+            "skipped" => Ok(Self::Skipped),
+            "coalesced" => Ok(Self::Coalesced),
             other => anyhow::bail!("unknown trigger delivery status {other}"),
         }
     }

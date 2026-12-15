@@ -157,6 +157,10 @@ pub(super) async fn receive(
         &state.db,
         &state.session_service,
         &state.message_service,
+        crate::domains::agent_triggers::events::ChannelHost {
+            channels: Some(&state.channels),
+            encryption: state.encryption.as_ref(),
+        },
         &recipients,
         &GitHubDelivery {
             event,

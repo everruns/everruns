@@ -1,7 +1,7 @@
 """W1: per capability, what each plane gives a turn's tools.
 
 Two files record it, each kept current by a test that fails when its plane
-changes: `wiring/v1.json` (the worker's `wiring_manifest_tests`) and
+changes: `wiring/v1.json` (frozen when data plane v1 retired, 2026-12-10) and
 `wiring/agentd.json` (agentd-testkit `tests/wiring.rs`). Each row names a
 capability (or `(none)`, a session with none) with its outcome, the tools
 it brings (`tools`) and what a tool's context carries (`installed`:

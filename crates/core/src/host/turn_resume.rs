@@ -111,6 +111,10 @@ pub struct OpenTurn {
     /// the turn after the reason that wrote it started: the turn has its
     /// answer and only its end is missing.
     answered: bool,
+    async_results: bool,
+    /// Accepted Messages responses account work before reason.completed can be lost.
+    counted_async_messages: HashSet<MessageId>,
+    async_response_accounted: bool,
     /// Turn input (steering) reached the log after the turn's latest
     /// `reason.started`, so that reason did not read it.
     steered_since_reason: bool,
@@ -138,7 +142,7 @@ impl OpenTurn {
         self.input_message_id
     }
 
-    /// The reasons the turn ran, as its `reason.completed` events count them.
+    /// Completed reasons, including accepted async responses whose trailing phase event was lost.
     pub fn reasons(&self) -> u32 {
         self.reasons
     }
@@ -266,6 +270,9 @@ impl TurnLogFold {
                     final_message_id: None,
                     final_text: String::new(),
                     calls: Vec::new(),
+                    async_results: false,
+                    counted_async_messages: HashSet::new(),
+                    async_response_accounted: false,
                     settled: HashSet::new(),
                     started: HashSet::new(),
                     answered: false,
@@ -309,26 +316,36 @@ impl TurnLogFold {
             EventData::ReasonStarted(_) => {
                 turn.steered_since_reason = false;
                 turn.latest_reason_completed = false;
+                turn.async_response_accounted = false;
             }
             EventData::ReasonRecovered(data) if matches!(data.mode, RecoveryMode::Restart) => {
                 turn.steered_since_reason = false;
                 turn.latest_reason_completed = false;
+                turn.async_response_accounted = false;
             }
             EventData::ReasonCompleted(data) => {
-                turn.reasons = turn.reasons.saturating_add(1);
-                turn.latest_reason_completed = true;
-                turn.tool_call_count = turn.tool_call_count.saturating_add(data.tool_call_count);
-                if let Some(usage) = &data.usage {
-                    match &mut turn.usage {
-                        Some(total) => total.add(usage),
-                        None => turn.usage = Some(usage.clone()),
+                if !turn.async_response_accounted {
+                    turn.reasons = turn.reasons.saturating_add(1);
+                    turn.tool_call_count =
+                        turn.tool_call_count.saturating_add(data.tool_call_count);
+                    if let Some(usage) = &data.usage {
+                        match &mut turn.usage {
+                            Some(total) => total.add(usage),
+                            None => turn.usage = Some(usage.clone()),
+                        }
                     }
                 }
+                turn.latest_reason_completed = true;
             }
             EventData::OutputMessageCompleted(data) => {
                 turn.final_message_id = Some(data.message.id);
                 turn.final_text = data.message.text().unwrap_or_default().to_string();
-                turn.calls = data
+                let async_results = data
+                    .message
+                    .metadata
+                    .as_ref()
+                    .is_some_and(|m| m.contains_key("everruns.async_tools_turn"));
+                let calls: Vec<_> = data
                     .message
                     .tool_calls()
                     .into_iter()
@@ -338,9 +355,43 @@ impl TurnLogFold {
                         arguments: call.arguments.clone(),
                     })
                     .collect();
-                turn.answered = turn.calls.is_empty() && !turn.steered_since_reason;
-                turn.settled.clear();
-                turn.started.clear();
+                if async_results {
+                    // The canonical accepted response owns its usage even when a
+                    // crash prevents the trailing reason.completed from committing.
+                    if turn.counted_async_messages.insert(data.message.id) {
+                        turn.reasons = turn.reasons.saturating_add(1);
+                        turn.tool_call_count =
+                            turn.tool_call_count.saturating_add(calls.len() as u32);
+                        if let Some(usage) = &data.usage {
+                            match &mut turn.usage {
+                                Some(total) => total.add(usage),
+                                None => turn.usage = Some(usage.clone()),
+                            }
+                        }
+                    }
+                    turn.async_response_accounted = true;
+                    turn.latest_reason_completed = true;
+                    turn.async_results = true;
+                    for call in calls {
+                        if !turn.calls.iter().any(|old| old.id == call.id) {
+                            turn.calls.push(call);
+                        }
+                    }
+                    turn.answered = turn.unfinished_calls().is_empty()
+                        && !turn.steered_since_reason
+                        && data
+                            .message
+                            .metadata
+                            .as_ref()
+                            .and_then(|m| m.get("everruns.async_tools_pending"))
+                            .and_then(serde_json::Value::as_bool)
+                            == Some(false);
+                } else {
+                    turn.calls = calls;
+                    turn.answered = turn.calls.is_empty() && !turn.steered_since_reason;
+                    turn.settled.clear();
+                    turn.started.clear();
+                }
             }
             // A completion check's automatic continuation joins the turn like
             // steering: the answer before it does not end the turn, so a turn
@@ -507,7 +558,11 @@ pub async fn resume_open_turn<A: RuntimeHostAdapter>(
                 .with_tool_calls_message(turn.final_message_id),
             harness_id: snapshot.harness_id,
             agent_id: snapshot.agent_id,
-            tool_calls,
+            tool_calls: if turn.async_results {
+                vec![]
+            } else {
+                tool_calls
+            },
             tool_definitions: context.turn_agent.tools.clone(),
             locale: context.resolved_locale.clone(),
             blueprint_id: snapshot.blueprint_id.clone(),

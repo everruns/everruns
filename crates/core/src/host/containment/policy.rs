@@ -74,7 +74,7 @@ pub fn requires_destructive_approval(script: &str) -> bool {
 ///
 /// THREAT[TM-BASH-021]: defense in depth for a direct mistake, not a boundary.
 ///
-/// `host_name` is the binary's own name (`"yolop"`, `"everruns-worker"`), so a
+/// `host_name` is the binary's own name (`"yolop"`, `"everruns-server"`), so a
 /// `pkill -f <name>` is caught alongside a literal `kill <pid>`. Process-group
 /// and broadcast targets (`0`, `-1`) count, since both reach the caller.
 pub fn can_signal_host(script: &str, host_pid: u32, host_name: &str) -> bool {
@@ -255,10 +255,7 @@ fn long_option_is_safe(
         *index += 1;
         return *index < args.len();
     }
-    if options.long_optional.contains(&flag) {
-        return true;
-    }
-    false
+    options.long_optional.contains(&flag)
 }
 
 fn short_cluster_is_safe(

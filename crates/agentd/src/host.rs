@@ -11,7 +11,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use everruns::hosting::services::{HostProviders, HostServices};
+use everruns::hosting::services::{DriverRegistry, HostProviders, HostServices};
 use everruns::{Agent, AgentPackage, FunctionTool, Model};
 use serde_json::Value;
 
@@ -21,9 +21,161 @@ use serde_json::Value;
 pub struct OrgServices {
     pub providers: HostProviders,
     pub mcp: Arc<crate::mcp::OrgMcp>,
+    /// The operator-configured controller root used by legacy transports.
+    /// Capability URLs themselves come from declarations or named services.
+    pub controller: Option<String>,
+    /// Operator-named service roots for MCP URLs such as
+    /// `${services.catalog}/mcp`.
+    pub services: BTreeMap<String, String>,
+}
+
+/// Hydrate the declared agent after operator-owned catalog composition and
+/// named service expansion. No capability prefix implies an authority URL.
+pub fn hydrate(
+    host: &dyn Host,
+    definition: &Value,
+    orgs: Option<&OrgServices>,
+) -> Result<Agent, String> {
+    let projected = host
+        .capability_catalog()
+        .map(|catalog| catalog.project(definition))
+        .transpose()?;
+    let definition = projected.as_ref().unwrap_or(definition);
+    let expanded = orgs
+        .map(|orgs| expand_service_urls(definition, &orgs.services))
+        .transpose()?
+        .flatten();
+    host.agent_with(expanded.as_ref().unwrap_or(definition), orgs)
+}
+
+/// Resolve operator-named service roots in capability and MCP server URLs.
+/// Unknown or malformed templates reject the definition at hydration time.
+pub fn expand_service_urls(
+    definition: &Value,
+    services: &BTreeMap<String, String>,
+) -> Result<Option<Value>, String> {
+    fn has_template(value: &Value, in_scope: bool) -> bool {
+        match value {
+            Value::Object(fields) => {
+                (in_scope
+                    && fields
+                        .get("url")
+                        .and_then(Value::as_str)
+                        .is_some_and(|url| url.contains("${services.")))
+                    || fields.iter().any(|(name, child)| {
+                        has_template(
+                            child,
+                            in_scope
+                                || name == "capabilities"
+                                || name == "mcp_servers"
+                                || name == "mcpServers",
+                        )
+                    })
+            }
+            Value::Array(items) => items.iter().any(|item| has_template(item, in_scope)),
+            _ => false,
+        }
+    }
+
+    if !has_template(definition, false) {
+        return Ok(None);
+    }
+
+    fn rewrite(url: &mut String, services: &BTreeMap<String, String>) -> Result<bool, String> {
+        let Some(rest) = url.strip_prefix("${services.") else {
+            if url.contains("${services.") {
+                return Err("service URL template must start the URL".into());
+            }
+            return Ok(false);
+        };
+        let (service, suffix) = rest
+            .split_once('}')
+            .ok_or_else(|| format!("invalid service URL template: {url}"))?;
+        if !suffix.is_empty() && !suffix.starts_with('/') {
+            return Err(format!("invalid service URL template: {url}"));
+        }
+        let base = services
+            .get(service)
+            .ok_or_else(|| format!("unknown service in URL: {service}"))?;
+        *url = format!("{}{suffix}", base.trim_end_matches('/'));
+        Ok(true)
+    }
+
+    fn visit(
+        value: &mut Value,
+        services: &BTreeMap<String, String>,
+        in_scope: bool,
+    ) -> Result<bool, String> {
+        let mut changed = false;
+        match value {
+            Value::Object(fields) => {
+                if in_scope && let Some(Value::String(url)) = fields.get_mut("url") {
+                    changed |= rewrite(url, services)?;
+                }
+                for (name, child) in fields.iter_mut() {
+                    let child_scope = in_scope
+                        || name == "capabilities"
+                        || name == "mcp_servers"
+                        || name == "mcpServers";
+                    changed |= visit(child, services, child_scope)?;
+                }
+            }
+            Value::Array(items) => {
+                for item in items {
+                    changed |= visit(item, services, in_scope)?;
+                }
+            }
+            _ => {}
+        }
+        Ok(changed)
+    }
+
+    let mut expanded = definition.clone();
+    visit(&mut expanded, services, false).map(|changed| changed.then_some(expanded))
+}
+
+/// Provider cleanup supplied by the embedding application. The runtime owns
+/// claim/finish/retry authority; the implementation receives only that claim's
+/// existing session-scoped resolver and storage ports.
+pub trait LeasedResourceCleanup: Send + Sync {
+    fn cleanup<'a>(
+        &'a self,
+        resource: &'a everruns_contracts::runtime::LeasedResource,
+        resolver: &'a dyn everruns_core::UserConnectionResolver,
+        storage: &'a dyn everruns_core::session_services::SessionStorageStore,
+    ) -> futures::future::BoxFuture<'a, anyhow::Result<String>>;
 }
 
 pub trait Host: Send + Sync + 'static {
+    /// Native capabilities explicitly composed by the embedding application.
+    /// The generic binary supplies only the portable Framework catalog.
+    fn capability_registry(&self) -> Arc<everruns_core::capabilities::CapabilityRegistry> {
+        portable_registry()
+    }
+
+    /// Operator-owned composition data; never selected by a session/tool.
+    fn capability_catalog(
+        &self,
+    ) -> Option<Arc<everruns_contracts::runtime::capability_catalog::CapabilityCatalog>> {
+        None
+    }
+
+    /// Provider-specific release code. Missing support remains a retryable
+    /// cleanup failure; a generic host never pretends a lease was released.
+    fn lease_cleanup(&self) -> Option<Arc<dyn LeasedResourceCleanup>> {
+        None
+    }
+
+    /// Optional executor for organization-selected decision models. Without
+    /// one, the neutral decision service reports unavailable and never falls
+    /// back to deployment credentials for an organization-selected model.
+    fn decision_model_executor(
+        &self,
+    ) -> Option<Arc<dyn everruns_contracts::runtime::connection_services::DecisionModelExecutor>>
+    {
+        None
+    }
+
     /// Build the agent `definition` describes, or say why this node cannot.
     fn agent(&self, definition: &Value) -> Result<Agent, String>;
 
@@ -39,28 +191,69 @@ pub trait Host: Send + Sync + 'static {
     fn tools(&self) -> Vec<Value> {
         Vec::new()
     }
+
+    /// Add the model drivers this build brings beyond the open-source set,
+    /// for org providers whose type names one (`providers::drivers`).
+    fn register_drivers(&self, drivers: &mut DriverRegistry) {
+        let _ = drivers;
+    }
 }
 
 type ToolFactory = Arc<dyn Fn() -> FunctionTool + Send + Sync>;
 type ModelFactory = Arc<dyn Fn(&str) -> Option<Model> + Send + Sync>;
+type DriverFactory = Arc<dyn Fn(&mut DriverRegistry) + Send + Sync>;
+/// Catalog ids a host serves with its own implementation.
+type CapabilityOverrides = BTreeMap<&'static str, Arc<dyn everruns_core::capabilities::Capability>>;
 
 /// A host built from named tools and model providers.
 ///
 /// A definition's `tools` are bound by name from the tools registered here;
 /// its `capabilities` are the Framework's, the platform ones this crate
-/// implements, or the hosted catalog the v1 worker registers;
+/// implements, or the registry supplied by the deployment;
 /// its `model.provider` must be registered here.
 #[derive(Default, Clone)]
 pub struct StandardHost {
     tools: BTreeMap<String, ToolFactory>,
+    capabilities: Option<Arc<everruns_core::capabilities::CapabilityRegistry>>,
     providers: BTreeMap<String, ModelFactory>,
+    lease_cleanup: Option<Arc<dyn LeasedResourceCleanup>>,
+    decision_executor:
+        Option<Arc<dyn everruns_contracts::runtime::connection_services::DecisionModelExecutor>>,
     /// The agents' outbound boundary, when not the Framework's own.
     egress: Option<Arc<dyn everruns_core::EgressService>>,
+    /// Model drivers beyond the open-source set.
+    drivers: Vec<DriverFactory>,
+    /// The deployment's own web search, offered to every agent whose
+    /// definition reaches `web_search` ([`Self::hosted_web_search`]).
+    web_search: Option<Arc<dyn everruns_core::capabilities::Capability>>,
 }
 
 impl StandardHost {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Compose application capabilities without coupling the runtime crate to
+    /// an application's integration catalog or embedded documentation.
+    pub fn with_capability_registry(
+        mut self,
+        registry: Arc<everruns_core::capabilities::CapabilityRegistry>,
+    ) -> Self {
+        self.capabilities = Some(registry);
+        self
+    }
+
+    pub fn with_lease_cleanup(mut self, cleanup: Arc<dyn LeasedResourceCleanup>) -> Self {
+        self.lease_cleanup = Some(cleanup);
+        self
+    }
+
+    pub fn with_decision_model_executor(
+        mut self,
+        executor: Arc<dyn everruns_contracts::runtime::connection_services::DecisionModelExecutor>,
+    ) -> Self {
+        self.decision_executor = Some(executor);
+        self
     }
 
     /// Offer a tool to every definition that names it.
@@ -90,11 +283,75 @@ impl StandardHost {
         self
     }
 
+    /// Serve org providers of the types `register` adds to the registry, as
+    /// a distribution's own binary does for its managed models.
+    ///
+    /// ```
+    /// use everruns_agentd::StandardHost;
+    ///
+    /// let host = StandardHost::new().drivers(|registry| {
+    ///     everruns_llmsim::register_driver(registry);
+    /// });
+    /// # let _ = host;
+    /// ```
+    pub fn drivers(
+        mut self,
+        register: impl Fn(&mut DriverRegistry) + Send + Sync + 'static,
+    ) -> Self {
+        self.drivers.push(Arc::new(register));
+        self
+    }
+
+    /// Offer the deployment's own web search to every agent that uses
+    /// `web_search`: Automatic tries it after the organization's accounts and
+    /// before free search, as the control plane's Web search page shows it.
+    ///
+    /// Decision: a distribution's search (SaaS: Everruns search, billed per
+    /// call through its permit gate) runs where the turn runs. With the v1
+    /// worker retired, the executor is the only place that can call it, so
+    /// the host brings it as it brings model drivers; the open-source build
+    /// registers none.
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    /// use everruns_agentd::StandardHost;
+    /// use everruns_integrations::web_search::{BraveSearchDriver, HostedWebSearch};
+    ///
+    /// let search = HostedWebSearch::new(
+    ///     "Deployment search",
+    ///     "Search included with this deployment",
+    ///     Arc::new(BraveSearchDriver::new("platform-key".to_string())),
+    /// );
+    /// let host = StandardHost::new().hosted_web_search(search);
+    /// # let _ = host;
+    /// ```
+    pub fn hosted_web_search(
+        mut self,
+        hosted: everruns_integrations::web_search::HostedWebSearch,
+    ) -> Self {
+        self.web_search = Some(Arc::new(
+            everruns_integrations::web_search::WebSearchCapability::default().and_hosted(hosted),
+        ));
+        self
+    }
+
     /// Send the agents' outbound calls (MCP servers, web tools) through
     /// `egress`: a test node answers its stub servers in process with it.
     pub fn egress(mut self, egress: Arc<dyn everruns_core::EgressService>) -> Self {
         self.egress = Some(egress);
         self
+    }
+
+    /// Catalog capabilities this host serves with its own implementation.
+    fn overrides(&self) -> CapabilityOverrides {
+        let mut overrides = CapabilityOverrides::new();
+        if let Some(search) = &self.web_search {
+            overrides.insert(
+                everruns_integrations::web_search::WEB_SEARCH_CAPABILITY_ID,
+                search.clone(),
+            );
+        }
+        overrides
     }
 
     /// The tool schemas this host offers, for clients writing definitions.
@@ -149,6 +406,19 @@ pub fn package_with_bindings(
 }
 
 impl Host for StandardHost {
+    fn lease_cleanup(&self) -> Option<Arc<dyn LeasedResourceCleanup>> {
+        self.lease_cleanup.clone()
+    }
+    fn decision_model_executor(
+        &self,
+    ) -> Option<Arc<dyn everruns_contracts::runtime::connection_services::DecisionModelExecutor>>
+    {
+        self.decision_executor.clone()
+    }
+
+    fn capability_registry(&self) -> Arc<everruns_core::capabilities::CapabilityRegistry> {
+        self.capabilities.clone().unwrap_or_else(portable_registry)
+    }
     fn agent(&self, definition: &Value) -> Result<Agent, String> {
         self.agent_with(definition, None)
     }
@@ -226,7 +496,12 @@ impl Host for StandardHost {
             services =
                 services.register(everruns_capabilities::capabilities::SpawnAgentsCapability);
         }
-        services = hosted_capabilities(services, &manifest.capabilities);
+        services = registered_capabilities(
+            services,
+            &manifest.capabilities,
+            &self.capability_registry(),
+            &self.overrides(),
+        );
         let model = match (manifest.model.as_ref(), orgs) {
             (Some(spec), orgs) => {
                 // A direct host provider takes precedence over the org's provider.
@@ -258,11 +533,11 @@ impl Host for StandardHost {
         };
         // An org's MCP servers get their credentials per call, from the
         // calling session's org (`mcp.rs`).
-        // A turn's person's own servers (`user_mcp.rs`) too, and injected
+        // Operator-discovered per-turn servers too, and declared
         // capabilities' servers a session token.
         if let Some(orgs) = orgs
             && (!manifest.mcp_servers.is_empty()
-                || crate::user_mcp::user_mcp(&manifest.capabilities) == Some(true)
+                || orgs.mcp.has_turn_discovery()
                 || manifest.capabilities.iter().any(|c| {
                     everruns_contracts::runtime::capabilities::injected::is_injected_capability(
                         c.id(),
@@ -290,40 +565,48 @@ impl Host for StandardHost {
             .map_err(|e| e.to_string())
     }
 
+    fn register_drivers(&self, drivers: &mut DriverRegistry) {
+        for register in &self.drivers {
+            register(drivers);
+        }
+    }
+
     fn tools(&self) -> Vec<Value> {
         self.tool_definitions()
     }
 }
 
-/// The hosted catalog the v1 worker registers (portable builtins, the
-/// integrations, the hosted product capabilities), for this deployment's
-/// grade. Built once per process.
-pub(crate) fn hosted_registry() -> &'static everruns_core::capabilities::CapabilityRegistry {
-    static REGISTRY: std::sync::OnceLock<everruns_core::capabilities::CapabilityRegistry> =
+/// The generic binary's portable catalog. Product composition is an embedder's
+/// responsibility and is passed through `Host::capability_registry`.
+pub(crate) fn portable_registry() -> Arc<everruns_core::capabilities::CapabilityRegistry> {
+    static REGISTRY: std::sync::OnceLock<Arc<everruns_core::capabilities::CapabilityRegistry>> =
         std::sync::OnceLock::new();
-    REGISTRY.get_or_init(|| {
-        everruns_capabilities::integrations_catalog::oss_capability_registry_for_grade(
-            everruns_core::DeploymentGrade::from_env(),
-        )
-    })
+    REGISTRY
+        .get_or_init(|| {
+            Arc::new(everruns_capabilities::capabilities::portable_capability_registry())
+        })
+        .clone()
 }
 
 /// Register on `services` the hosted capabilities `named` reaches (with the
 /// ones they depend on) that neither the Framework nor this host already
 /// serves.
 ///
-/// Decision (step 11.6b): a shard runs the capabilities a v1 worker runs,
-/// from the same catalog, so an org's agents build the same on either
-/// plane. Only what the agent names is registered: a registered
+/// The registry is portable by default. A distribution can provide its own
+/// catalog. Only what the agent names is registered: a registered
 /// capability can change a turn even unnamed (as `tool_approval` would).
 /// What a capability's tools need at call time (an org's keys, the control
 /// plane's stores) is checked per capability by the matrix in
 /// `shard-testkit/tests/capabilities.rs`.
-fn hosted_capabilities(
+///
+/// A capability in `overrides` (the host's own, such as its web search) is
+/// registered in place of the catalog's, dependencies followed the same way.
+fn registered_capabilities(
     mut services: HostServices,
     named: &[everruns::CapabilityRef],
+    registry: &everruns_core::capabilities::CapabilityRegistry,
+    overrides: &CapabilityOverrides,
 ) -> HostServices {
-    let registry = hosted_registry();
     let served: std::collections::BTreeSet<String> =
         services.capability_ids().into_iter().collect();
     let mut seen = std::collections::BTreeSet::new();
@@ -332,7 +615,11 @@ fn hosted_capabilities(
         if !seen.insert(id.clone()) {
             continue;
         }
-        let Some(capability) = registry.get(&id) else {
+        let Some(capability) = overrides
+            .get(id.as_str())
+            .cloned()
+            .or_else(|| registry.get(&id).cloned())
+        else {
             continue;
         };
         // Decision: a capability the Framework or this host already serves
@@ -352,6 +639,50 @@ mod tests {
     use super::*;
 
     #[test]
+    fn named_service_templates_resolve_only_mcp_urls() {
+        let definition = serde_json::json!({
+            "mcpServers": { "one": { "url": "${services.catalog}/mcp" } },
+            "capabilities": [
+                { "ref": "mcp_tools", "config": {
+                    "mcp_servers": { "two": { "url": "${services.catalog}/nested/mcp" } }
+                }},
+                { "ref": "custom", "config": { "url": "${services.catalog}/capability" } }
+            ],
+            "other": "${services.catalog}/leave-alone"
+        });
+        let roots = BTreeMap::from([("catalog".into(), "https://catalog.example/api".into())]);
+        let expanded = expand_service_urls(&definition, &roots).unwrap().unwrap();
+        assert_eq!(
+            expanded["mcpServers"]["one"]["url"],
+            "https://catalog.example/api/mcp"
+        );
+        assert_eq!(
+            expanded["capabilities"][0]["config"]["mcp_servers"]["two"]["url"],
+            "https://catalog.example/api/nested/mcp"
+        );
+        assert_eq!(
+            expanded["capabilities"][1]["config"]["url"],
+            "https://catalog.example/api/capability"
+        );
+        assert_eq!(expanded["other"], definition["other"]);
+        assert!(expand_service_urls(&expanded, &roots).unwrap().is_none());
+    }
+
+    #[test]
+    fn unknown_or_embedded_service_templates_are_refused() {
+        let roots = BTreeMap::new();
+        for url in [
+            "${services.missing}/mcp",
+            "https://example/${services.missing}/mcp",
+        ] {
+            let definition = serde_json::json!({
+                "mcpServers": { "one": { "url": url } }
+            });
+            assert!(expand_service_urls(&definition, &roots).is_err());
+        }
+    }
+
+    #[test]
     fn hosted_session_can_be_created_before_a_model_is_selected() {
         let host = StandardHost::new();
         let definition = serde_json::json!({
@@ -360,8 +691,10 @@ mod tests {
             "instructions": "Help the user."
         });
         let orgs = OrgServices {
-            providers: Arc::new(crate::providers::OrgProviders::default()).host_providers(),
+            providers: Arc::new(crate::providers::OrgProviders::default()).host_providers(&host),
             mcp: Arc::new(crate::mcp::OrgMcp::from_env()),
+            controller: None,
+            services: BTreeMap::new(),
         };
 
         assert!(host.agent_with(&definition, Some(&orgs)).is_ok());
@@ -380,11 +713,180 @@ mod tests {
             "instructions": ""
         });
         let orgs = OrgServices {
-            providers: Arc::new(crate::providers::OrgProviders::default()).host_providers(),
+            providers: Arc::new(crate::providers::OrgProviders::default()).host_providers(&host),
             mcp: Arc::new(crate::mcp::OrgMcp::from_env()),
+            controller: None,
+            services: BTreeMap::new(),
+        };
+        if let Err(error) = host.agent_with(&definition, Some(&orgs)) {
+            panic!("no agent built: {error}");
+        }
+    }
+
+    /// A stand-in for a distribution's search backend.
+    struct DeploymentSearch;
+
+    #[async_trait::async_trait]
+    impl everruns_contracts::runtime::web_search::SearchDriver for DeploymentSearch {
+        fn id(&self) -> &str {
+            "deployment"
+        }
+        fn label(&self) -> &str {
+            "Deployment search"
+        }
+        fn capabilities(
+            &self,
+        ) -> everruns_contracts::runtime::web_search::SearchDriverCapabilities {
+            Default::default()
+        }
+        fn egress_hosts(&self) -> &'static [&'static str] {
+            &[]
+        }
+        async fn search(
+            &self,
+            _: &everruns_contracts::runtime::web_search::SearchRequest,
+            _: &everruns_contracts::runtime::web_search::SearchContext,
+        ) -> Result<
+            everruns_contracts::runtime::web_search::SearchResponse,
+            everruns_contracts::runtime::web_search::SearchFailure,
+        > {
+            Ok(everruns_contracts::runtime::web_search::SearchResponse {
+                hits: vec![everruns_contracts::runtime::web_search::SearchHit::new(
+                    "Tokio",
+                    "https://tokio.rs/",
+                )],
+                answer: None,
+                notes: Vec::new(),
+                exchanges: Vec::new(),
+            })
+        }
+    }
+
+    fn with_deployment_search() -> StandardHost {
+        StandardHost::new().hosted_web_search(
+            everruns_integrations::web_search::HostedWebSearch::new(
+                "Deployment search",
+                "Search included with this deployment",
+                Arc::new(DeploymentSearch),
+            ),
+        )
+    }
+
+    fn web_search_ref() -> Vec<everruns::CapabilityRef> {
+        vec![everruns::CapabilityRef::new("web_search")]
+    }
+
+    /// The executor runs the deployment's own search: Automatic tries it
+    /// before free search, as on the control plane's Web search page.
+    #[tokio::test]
+    async fn an_agent_naming_web_search_gets_the_deployment_search() {
+        let host = with_deployment_search();
+        let overrides = host.overrides();
+        let search = overrides
+            .get(everruns_integrations::web_search::WEB_SEARCH_CAPABILITY_ID)
+            .expect("the host serves web_search");
+        let tool = search.tools().pop().expect("web_search tool");
+        let result = tool
+            .execute(serde_json::json!({"query": "tokio"}))
+            .await
+            .into_tool_result("call_1", "web_search");
+        let details = result.details.expect("details");
+        assert_eq!(details["plan"], serde_json::json!(["hosted", "free"]));
+        assert_eq!(details["provider"], "hosted");
+        assert_eq!(details["provider_label"], "Deployment search");
+
+        let services = registered_capabilities(
+            HostServices::new(),
+            &web_search_ref(),
+            &host.capability_registry(),
+            &overrides,
+        );
+        assert_eq!(
+            services
+                .capability_ids()
+                .iter()
+                .filter(|id| id.as_str() == "web_search")
+                .count(),
+            1,
+            "registered once, in place of the catalog's"
+        );
+    }
+
+    /// Without a deployment search the catalog's serves the agent, and a
+    /// host's search never reaches an agent that does not name it.
+    #[test]
+    fn the_catalog_search_serves_when_the_host_brings_none() {
+        assert!(StandardHost::new().overrides().is_empty());
+        let mut catalog = everruns_capabilities::capabilities::portable_capability_registry();
+        catalog.register(everruns_integrations::web_search::WebSearchCapability::default());
+        let services = registered_capabilities(
+            HostServices::new(),
+            &web_search_ref(),
+            &catalog,
+            &CapabilityOverrides::new(),
+        );
+        assert!(
+            services
+                .capability_ids()
+                .contains(&"web_search".to_string())
+        );
+
+        let unnamed = registered_capabilities(
+            HostServices::new(),
+            &[],
+            &portable_registry(),
+            &with_deployment_search().overrides(),
+        );
+        assert!(unnamed.capability_ids().is_empty());
+    }
+
+    #[test]
+    fn an_agent_with_the_deployment_search_builds() {
+        let host = with_deployment_search();
+        let definition = serde_json::json!({
+            "schema_version": 1,
+            "name": "researcher",
+            "instructions": "Look things up.",
+            "capabilities": ["web_search"]
+        });
+        let orgs = OrgServices {
+            providers: Arc::new(crate::providers::OrgProviders::default()).host_providers(&host),
+            mcp: Arc::new(crate::mcp::OrgMcp::from_env()),
+            controller: None,
+            services: BTreeMap::new(),
         };
         if let Err(error) = host.agent_with(&definition, Some(&orgs)) {
             panic!("no agent built: {error}");
         }
     }
 }
+
+/// Layer the selected service over existing activation extensions, preserving
+/// an explicitly supplied per-turn executor and every other embedder service.
+pub(crate) fn attach_decision_executor(
+    mut backends: everruns_core::host::HostBackends,
+    executor: Option<
+        &Arc<dyn everruns_contracts::runtime::connection_services::DecisionModelExecutor>,
+    >,
+) -> everruns_core::host::HostBackends {
+    use everruns_contracts::runtime::connection_services::DecisionModelExecutorExt;
+    let Some(executor) = executor.cloned() else {
+        return backends;
+    };
+    let embedder = backends.tool_context_extensions_factory.take();
+    backends.tool_context_extensions_factory = Some(Arc::new(move |org, session| {
+        let mut extensions = embedder
+            .as_ref()
+            .map(|factory| factory(org, session))
+            .unwrap_or_default();
+        if extensions.get::<DecisionModelExecutorExt>().is_none() {
+            extensions.insert(Arc::new(DecisionModelExecutorExt(executor.clone())));
+        }
+        extensions
+    }));
+    backends
+}
+
+#[cfg(test)]
+#[path = "host_services_tests.rs"]
+mod service_tests;

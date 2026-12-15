@@ -29,8 +29,9 @@ use crate::grpc_transport as transport;
 /// Default Modal control-plane endpoint.
 pub const MODAL_API_URL: &str = "https://api.modal.com";
 
-/// Image builder version the requests pin, the same default the Modal SDKs use.
-const IMAGE_BUILDER_VERSION: &str = "2024.10";
+/// Image builder version the requests pin. Modal refuses 2024.10 from client
+/// 1.0.0 since 2026-12 ("no longer supported by this client version").
+const IMAGE_BUILDER_VERSION: &str = "2025.06";
 
 /// `x-modal-client-type` the requests report: the value Modal assigns to the
 /// Go SDK (libmodal), whose wire behaviour this client follows.

@@ -1,7 +1,7 @@
 // Eval cases, their graders, and the multistep parts: a simulated user and
 // tool fixtures. Hand-maintained, matching the server's eval case contract.
 
-import type { EvalTarget } from "./legacy-api-types";
+import type { EvalTarget } from "./schema-types";
 
 export interface EvalCase {
   id: string;
@@ -41,8 +41,8 @@ export interface SimulatedUser {
   max_turns?: number | null;
   /** Simulator model; the org's default when unset. */
   model_id?: string | null;
-  /** Plays the user as this virtual user. */
-  virtual_user_id?: string | null;
+  /** Plays the user as this actor. */
+  actor_id?: string | null;
 }
 
 export interface ToolFixture {

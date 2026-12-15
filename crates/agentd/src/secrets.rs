@@ -158,6 +158,7 @@ mod tests {
             ciphertext: format!("c{revision}"),
             nonce: "n".into(),
             data_key_id: "dk".into(),
+            source: everruns_contracts::dataplane::SecretSource::Stored,
         }
     }
 

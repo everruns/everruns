@@ -5,6 +5,7 @@ date: 2026-11-25
 kind: fix
 significance: minor
 products: [platform, framework, cloud]
+release: "0.54.0"
 surfaces: [agent, ui]
 links:
   docs: [/advanced/compaction/]

@@ -12,7 +12,7 @@ than it has durable `tool.started` events. Writes .shard/many_sessions.json.
 """
 import argparse, json, os, subprocess, sys, threading, time, urllib.request
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, os.path.join(ROOT, "scripts", "shard"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fleet
 DRIVE = os.path.join(ROOT, "target/release/agentd-drive")
 p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)

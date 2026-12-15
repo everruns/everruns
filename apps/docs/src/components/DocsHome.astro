@@ -11,6 +11,8 @@ import { docsPath } from "../lib/site";
 const ICONS = {
   package:
     '<path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"/><path d="M12 22V12"/><path d="m3.3 7 7.703 4.734a2 2 0 0 0 1.994 0L20.7 7"/><path d="m7.5 4.27 9 5.15"/>',
+  daemon:
+    '<rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3"/><path d="M15 1v3"/><path d="M9 20v3"/><path d="M15 20v3"/><path d="M20 9h3"/><path d="M20 14h3"/><path d="M1 9h3"/><path d="M1 14h3"/>',
   server:
     '<rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/>',
   cloud: '<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>',
@@ -22,12 +24,12 @@ const ICONS = {
 
 const popular = [
   { label: "Framework quickstart", href: "/framework/quickstart/" },
+  { label: "agentd quickstart", href: "/agentd/quickstart/" },
   { label: "Docker Compose", href: "/getting-started/docker-compose/" },
-  { label: "Tools", href: "/how-to/equip-agents-with-tools/" },
   { label: "Sessions API", href: "/api/operations/tags/sessions/" },
 ];
 
-// Same order and names as the Start here chooser: Framework, self-hosted, Demo.
+// Same order and names as the Start here chooser: Framework, agentd, self-hosted, Demo.
 const runCards = [
   {
     icon: ICONS.package,
@@ -45,19 +47,34 @@ const runCards = [
     command: "cargo add everruns",
   },
   {
+    icon: ICONS.daemon,
+    title: "agentd",
+    href: "/agentd/",
+    description:
+      "Standalone durable runtime for your app's agents: push agents and keys, run labeled sessions, read one stream, scale to Raft shards and S3.",
+    pages: [
+      { label: "Overview", href: "/agentd/" },
+      { label: "Quickstart", href: "/agentd/quickstart/" },
+      { label: "Production & HA", href: "/agentd/production/" },
+      { label: "HTTP API", href: "/agentd/api/" },
+    ],
+    prompt: "$ ",
+    command: "agentd serve --dev",
+  },
+  {
     icon: ICONS.server,
-    title: "Self-hosted",
+    title: "Self-hosted Platform",
     href: "/getting-started/docker-compose/",
     description:
-      "Run the Platform (API, workers, PostgreSQL, UI) on infrastructure you control, starting with Docker Compose.",
+      "Run the full Platform (control plane API, agentd data plane, PostgreSQL, UI) on infrastructure you control.",
     pages: [
       { label: "Docker Compose quickstart", href: "/getting-started/docker-compose/" },
-      { label: "Configure a model provider", href: "/getting-started/docker-compose/#configure-llm-provider" },
+      { label: "Kubernetes (Helm)", href: "/getting-started/kubernetes/" },
       { label: "Environment variables", href: "/sre/environment-variables/" },
       { label: "Architecture", href: "/explanation/architecture/" },
     ],
     prompt: "$ ",
-    command: "docker compose up -d",
+    command: "everruns docker up",
   },
   {
     icon: ICONS.cloud,
@@ -113,9 +130,9 @@ const svg = (paths: string, size: number) =>
       <div>
         <h1>Documentation</h1>
         <p>
-          Everruns is a <strong>durable agentic harness engine</strong> built on Rust. It provides APIs
-          for managing agents, sessions, and long-running tasks, with real-time SSE event streaming and
-          PostgreSQL-backed durability.
+          Everruns is a <strong>durable agentic harness engine</strong> built on Rust. Embed agents
+          in-process with the Framework, run durable sessions with <code>agentd</code>, or deploy
+          the full multi-tenant Platform.
         </p>
       </div>
       <div class="er-home-search">
@@ -137,7 +154,7 @@ const svg = (paths: string, size: number) =>
       <div class="er-home-section">
         <div class="er-home-section-head">
           <h2>Choose how you run Everruns</h2>
-          <a href={docsPath("/getting-started/introduction/")}>Start here compares the three →</a>
+          <a href={docsPath("/getting-started/introduction/")}>Start here compares all four →</a>
         </div>
         <div class="er-home-cards">
           {
@@ -390,6 +407,12 @@ const svg = (paths: string, size: number) =>
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
     gap: 16px;
+  }
+
+  @media (min-width: 48em) {
+    .er-home-cards {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
   }
 
   .er-home-card {

@@ -43,6 +43,9 @@ pub use serde_json;
 pub mod background_call;
 /// Provider-native offline model request contracts.
 pub mod batch;
+pub mod call_ledger;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod call_ledger_jsonl;
 pub mod compact;
 pub mod completion_outcome;
 pub use completion_outcome::CompletionOutcome;
@@ -61,6 +64,9 @@ pub mod execution_api;
 pub mod execution_phase;
 pub mod form_elicitation_types;
 pub mod hosted_mcp;
+/// Bounded reads of HTTP response bodies.
+#[cfg(feature = "http-body")]
+pub mod http_body;
 pub mod idempotency;
 pub use idempotency::{IdempotencyKey, InvalidIdempotencyKey};
 #[cfg(feature = "http")]
@@ -110,6 +116,7 @@ pub mod reasoning;
 pub mod recommended_models;
 pub mod request_projection;
 pub mod retry_failure;
+pub mod roles;
 pub mod rt;
 pub mod runtime_provider;
 pub mod sandbox_prices;

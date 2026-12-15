@@ -19,6 +19,7 @@ use super::common::impl_auth_state;
 use super::dispatch::impl_dispatchable;
 use crate::auth::{AuthState, ResolvedOrg};
 use crate::domains::common::Ctx;
+use crate::domains::data_plane::{ControlPlane, Link};
 use crate::services::CapabilityService;
 use crate::storage::StorageBackend;
 use crate::storage::encryption::EncryptionService;
@@ -30,6 +31,9 @@ pub struct ApiState {
     pub capability_service: Arc<CapabilityService>,
     pub auth: AuthState,
     template: Arc<Ctx>,
+    /// Built once with the link settings and a pooled HTTP client; every
+    /// `/dp/v1` request and injected call shares this context.
+    data_plane: Result<Arc<ControlPlane>, String>,
     /// The platform's outbound egress, for deliveries the control plane
     /// makes itself (a v2 task's webhooks); none in a basic state.
     egress: Option<Arc<dyn everruns_core::EgressService>>,
@@ -46,12 +50,22 @@ impl ApiState {
             github_apps,
             ..services
         };
+        let data_plane = Link::from_env()
+            .map(|link| {
+                Arc::new(ControlPlane::new(
+                    template.db.clone(),
+                    template.encryption.clone(),
+                    link,
+                ))
+            })
+            .map_err(|error| error.to_string());
         Self {
             db: template.db.clone(),
             encryption: template.encryption.clone(),
             capability_service: template.capability_service.clone(),
             auth,
             template: Arc::new(template),
+            data_plane,
             egress: None,
         }
     }
@@ -70,6 +84,13 @@ impl ApiState {
         self.egress.clone()
     }
 
+    pub(crate) fn data_plane(&self) -> Result<Arc<ControlPlane>, &str> {
+        self.data_plane
+            .as_ref()
+            .map(Arc::clone)
+            .map_err(String::as_str)
+    }
+
     /// Share the services the MCP endpoint already wires, so a command sees
     /// the same context over REST and MCP.
     pub fn from_mcp(state: &super::mcp_endpoint::AppState) -> Self {
@@ -78,6 +99,9 @@ impl ApiState {
             state.auth.clone(),
         );
         api.egress = Some(state.egress.clone());
+        if let Ok(cp) = &mut api.data_plane {
+            Arc::make_mut(cp).egress = Some(state.egress.clone());
+        }
         api
     }
 
@@ -203,5 +227,17 @@ mod tests {
         assert!(!ctx.caller.is_internal);
         assert!(ctx.acting_for_session.is_none());
         assert_eq!(ctx.feature_flags, all_feature_flags_for_test());
+    }
+
+    #[test]
+    fn data_plane_requests_share_the_startup_link_context() {
+        let db = Arc::new(StorageBackend::test_database());
+        let services = Ctx::minimal_for_test(Caller::internal(7), db.clone(), None);
+        let state = ApiState::new(services, AuthState::builtin(AuthConfig::default(), db));
+        let first = state.data_plane().unwrap();
+        let next_request = state.clone();
+        let second = next_request.data_plane().unwrap();
+        assert!(Arc::ptr_eq(&first, &second));
+        assert!(Arc::ptr_eq(&first.db, &state.db));
     }
 }

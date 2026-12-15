@@ -27,7 +27,7 @@ async fn test_identity_connections_not_found_for_missing_identity() {
     let server = TestServer::in_memory().await;
 
     server
-        .get("/v1/platform/virtual-users/identity_019d166cd0147e638c72892ecb30ffff/connections")
+        .get("/v1/platform/actors/identity_019d166cd0147e638c72892ecb30ffff/connections")
         .await
         .assert_status(StatusCode::NOT_FOUND);
 }
@@ -37,16 +37,14 @@ async fn test_identity_connections_delete_not_found() {
     let server = TestServer::in_memory().await;
 
     let identity: Value = server
-        .post("/v1/platform/virtual-users", json!({"name": "ConnDel"}))
+        .post("/v1/platform/actors", json!({"name": "ConnDel"}))
         .await
         .assert_status(StatusCode::CREATED)
         .json();
     let id = identity["id"].as_str().unwrap();
 
     server
-        .delete(&format!(
-            "/v1/platform/virtual-users/{id}/connections/nonexistent"
-        ))
+        .delete(&format!("/v1/platform/actors/{id}/connections/nonexistent"))
         .await
         .assert_status(StatusCode::NOT_FOUND);
 }
@@ -56,7 +54,7 @@ async fn test_identity_connections_create_unknown_provider() {
     let server = TestServer::in_memory().await;
 
     let identity: Value = server
-        .post("/v1/platform/virtual-users", json!({"name": "ConnProv"}))
+        .post("/v1/platform/actors", json!({"name": "ConnProv"}))
         .await
         .assert_status(StatusCode::CREATED)
         .json();
@@ -64,7 +62,7 @@ async fn test_identity_connections_create_unknown_provider() {
 
     server
         .post(
-            &format!("/v1/platform/virtual-users/{id}/connections/nonexistent"),
+            &format!("/v1/platform/actors/{id}/connections/nonexistent"),
             json!({"api_key": "test"}),
         )
         .await

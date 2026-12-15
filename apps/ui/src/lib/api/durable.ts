@@ -11,16 +11,13 @@ import type {
   TaskQueueStats,
   DlqResponse,
   CircuitBreakersResponse,
-  DurableSystemHealth,
   DurableSchedule,
   SchedulesResponse,
   CreateScheduleRequest,
   UpdateScheduleRequest,
-  ScheduleExecution,
   ScheduleExecutionsResponse,
   ScheduleStats,
   TriggerResponse,
-  MetricsTimeSeriesResponse,
   EnqueueTaskRequest,
   EnqueueTaskResponse,
 } from "./types";
@@ -43,15 +40,6 @@ export function getDurableSseUrl(): string {
  */
 export function getWorkflowSseUrl(workflowId: string): string {
   return `${getApiBaseUrl()}/v1/platform/durable/workflows/${workflowId}/sse`;
-}
-
-// ============================================
-// System Health
-// ============================================
-
-export async function getDurableHealth(): Promise<DurableSystemHealth> {
-  const response = await api.get<DurableSystemHealth>("/v1/platform/durable/health");
-  return response.data;
 }
 
 // ============================================
@@ -144,17 +132,6 @@ export async function enqueueTask(request: EnqueueTaskRequest): Promise<EnqueueT
 
 export async function getTaskStats(): Promise<TaskQueueStats> {
   const response = await api.get<TaskQueueStats>("/v1/platform/durable/tasks/stats");
-  return response.data;
-}
-
-// ============================================
-// Metrics Time Series
-// ============================================
-
-export async function getDurableMetrics(): Promise<MetricsTimeSeriesResponse> {
-  const response = await api.get<MetricsTimeSeriesResponse>(
-    "/v1/platform/durable/metrics/timeseries",
-  );
   return response.data;
 }
 
@@ -314,13 +291,6 @@ export async function listScheduleExecutions(
   const query = searchParams.toString();
   const url = `/v1/platform/durable/schedules/${scheduleId}/executions${query ? `?${query}` : ""}`;
   const response = await api.get<ScheduleExecutionsResponse>(url);
-  return response.data;
-}
-
-export async function getScheduleExecution(executionId: string): Promise<ScheduleExecution> {
-  const response = await api.get<ScheduleExecution>(
-    `/v1/platform/durable/executions/${executionId}`,
-  );
   return response.data;
 }
 

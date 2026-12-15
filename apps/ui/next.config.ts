@@ -33,6 +33,7 @@ const nextConfig: NextConfig = {
     return [
       // Retired entry points redirect before layouts can stream a successful response.
       { source: "/knowledge-indexes", destination: "/knowledge", permanent: true },
+      { source: "/knowledge-indexes/:path*", destination: "/knowledge", permanent: true },
       {
         source: "/agents/:agentId/endpoints/:path*",
         destination: "/agents/:agentId/channels/:path*",
@@ -51,6 +52,9 @@ const nextConfig: NextConfig = {
         permanent: true,
       },
       { source: "/sandbox-provider-accounts", destination: "/sandboxes/accounts", permanent: true },
+      // Virtual users became Actors under Identities (Actors and Roles tabs).
+      { source: "/virtual-users", destination: "/identities", permanent: true },
+      { source: "/virtual-users/:path*", destination: "/identities/:path*", permanent: true },
     ];
   },
   async headers() {

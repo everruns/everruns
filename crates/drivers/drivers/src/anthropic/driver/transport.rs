@@ -160,7 +160,7 @@ impl AnthropicChatDriver {
                             None
                         };
 
-                        let error_text = response.text().await.unwrap_or_default();
+                        let error_text = everruns_contracts::http_body::error_text(response).await;
 
                         // Don't retry a request-too-large error (not transient).
                         if is_anthropic_request_too_large(status, &error_text) {
@@ -190,7 +190,7 @@ impl AnthropicChatDriver {
                     }
 
                     // Non-retryable error or max retries exceeded
-                    let error_text = response.text().await.unwrap_or_default();
+                    let error_text = everruns_contracts::http_body::error_text(response).await;
                     let error_msg = format!("Anthropic API error ({}): {}", status, error_text);
                     if crate::anthropic::lock_unpoisoned(thread)
                         .recover(status.as_u16(), &error_text)

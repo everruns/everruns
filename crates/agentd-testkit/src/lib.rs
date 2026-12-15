@@ -8,6 +8,8 @@
 //! models here exist only so failure and scale tests are deterministic and
 //! free.
 
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
+
 pub mod fake_cp;
 pub mod local_sandbox;
 pub mod org_token;
@@ -207,10 +209,18 @@ impl everruns::ChatDriver for FilesSim {
                     .filter(|m| m.role == MessageRole::User)
                     .map(|m| m.content.to_text())
                     .collect();
-                // A command may sit on a line of its own inside a framed
-                // message (a thread's brief).
+                // The Framework prepends inline origin and speaker headers;
+                // a thread brief may also put commands on their own lines.
+                // Interpret that real framing without changing admitted data.
                 let command_line = |text: &String| {
-                    text.lines()
+                    let mut body = text.as_str();
+                    while let Some(rest) = body
+                        .strip_prefix('[')
+                        .and_then(|header| header.split_once("] ").map(|(_, rest)| rest))
+                    {
+                        body = rest;
+                    }
+                    body.lines()
                         .find(|line| {
                             let verb = line.split_whitespace().next().unwrap_or_default();
                             FILES_COMMANDS.contains(&verb)
@@ -738,6 +748,7 @@ static BLOB_SIM: std::sync::LazyLock<LlmSimConfig> = std::sync::LazyLock::new(||
 /// Models (`model.provider` = `llmsim`):
 /// - `work-1`, `work-3`: call `work` that many times, then answer;
 /// - `slow`: `work-1` behind a slow model call (`AGENTD_MODEL_DELAY_MS`);
+/// - `cancel-slow`: `work-1` behind a long model call for cancellation tests;
 /// - `lead`: delegate to the member `worker3`, then report;
 /// - `chat`: a long answer, with no tools, and native compaction;
 /// - `files`: writes or reads a workspace file the message names;
@@ -755,12 +766,13 @@ static BLOB_SIM: std::sync::LazyLock<LlmSimConfig> = std::sync::LazyLock::new(||
 ///   Scenario steps depend only on the conversation, so a turn resumed on
 ///   another executor plays the same step.
 pub fn host() -> StandardHost {
-    StandardHost::new()
+    everruns_agentd_hosted::host()
         .provider("llmsim", |model| {
             Some(match model {
                 "work-1" => worker_model(1, None),
                 "work-3" => worker_model(3, None),
                 "slow" => worker_model(1, Some(env_ms("AGENTD_MODEL_DELAY_MS", 3000))),
+                "cancel-slow" => worker_model(1, Some(Duration::from_secs(30))),
                 "lead" => lead_model(),
                 "chat" => chat_model(),
                 "blob" => blob_model(),
@@ -862,6 +874,12 @@ pub fn definition(name: &str) -> Option<Value> {
         "worker" => agent("worker", "Do the work, then report.", "work-1", &["work"]),
         "worker3" => agent("worker3", "Do the work, then report.", "work-3", &["work"]),
         "slow" => agent("slow", "Do the work, then report.", "slow", &["work"]),
+        "cancel-slow" => agent(
+            "cancel-slow",
+            "Do the work, then report.",
+            "cancel-slow",
+            &["work"],
+        ),
         "sim" => agent(
             "sim",
             "Research with the file tools, then answer.",
@@ -937,3 +955,6 @@ pub fn definition(name: &str) -> Option<Value> {
         _ => return None,
     })
 }
+
+mod runtime_host;
+pub use runtime_host::host_with_catalog;

@@ -473,6 +473,7 @@ static REGISTRY: &[ModelDescriptor] = &[
         ModelVendor::OpenAi,
         OPENAI,
     ),
+    md(&["gpt-6.3-astra"], ModelVendor::OpenAi, &["openai"]),
     // GPT-6.2 supports text-only Chat Completions; tool calling requires Responses.
     // Keep pricing/limits on that surface, with capabilities masked below.
     md(
@@ -568,7 +569,13 @@ static REGISTRY: &[ModelDescriptor] = &[
         ModelVendor::Microsoft,
         MICROSOFT_MAI,
     ),
-    // OpenRouter lists Ember and Wonder without the version suffix.
+    md(
+        &["muse-ember-1.1", "meta/muse-ember-1.1"],
+        ModelVendor::Meta,
+        META_MUSE,
+    ),
+    // OpenRouter's unversioned Ember alias still lists 1.0 and its rate card.
+    // Wonder is also listed without the version suffix.
     md(
         &["muse-ember-1.0", "meta/muse-ember-1.0", "meta/muse-ember"],
         ModelVendor::Meta,

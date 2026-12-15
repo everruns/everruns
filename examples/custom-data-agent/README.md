@@ -52,11 +52,10 @@ Enable the restricted listener on the CP:
 CUSTOM_WORKER_GRPC_BIND_ADDR=127.0.0.1:9002
 ```
 
-Restart the server with this variable. It works with the in-process development
-worker too. For a remote listener, configure the existing `WORKER_GRPC_TLS_*`
-server certificate/key settings and bind an appropriate address. Non-loopback
-binds without TLS fail startup. Expose **only the custom listener**, keeping the
-trusted fleet listener private. Client requests never need `WORKER_GRPC_AUTH_TOKEN`.
+Restart the server with this variable. For a remote listener, configure the
+`WORKER_GRPC_TLS_*` server certificate/key settings and bind an appropriate
+address. Non-loopback binds without TLS fail startup. Client requests need only
+the worker's own token, never a control plane credential.
 
 ## 2. Create the application's private database
 
@@ -161,7 +160,7 @@ worker binary and operator `DATABASE_URL`; authenticated stacks also need
 `EVERRUNS_TOKEN` and optionally `--org org_...`.
 
 ```bash
-cargo build -p everruns-server -p everruns-worker -p everruns-custom-data-agent
+cargo build -p everruns-server -p everruns-custom-data-agent
 # Start your normal stack with CUSTOM_WORKER_GRPC_BIND_ADDR=127.0.0.1:28704.
 # Supply DATABASE_URL and OPENAI_API_KEY through your secret manager.
 python3 examples/custom-data-agent/smoke.py \

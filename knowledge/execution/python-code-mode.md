@@ -29,8 +29,7 @@ host mounts, socket adapter, raw credential material or automatic shell fallback
 All effects use existing tools, their current turn allowlist and policy chains.
 Missing egress is explicitly disabled, preventing standalone transport fallback.
 
-Monty 1.5.0 is pinned with its subprocess protocol and types to retain the
-repository's Rust 1.96 contract; 1.6 and 1.7 require Rust 1.98. Upgrade the host
+Monty 1.5.0 is pinned with its subprocess protocol and types. Upgrade the host
 crate, runtime binary, snapshot version and qualification together. Parser
 crashes remain contained in disposable workers; a process boundary alone is
 not an OS privilege boundary.
@@ -72,6 +71,9 @@ without entering the public feed. Framework can use a private file journal or
 an injected host store. Persisting this journal does not make Engine's default
 in-memory session authority durable. Retain records while a session or unsettled
 effect can still resume; deleting the session retires agentd records.
+The shard keeps an incremental settled-result byte total for the quota rather
+than rescanning every prior result on each settlement. A snapshot written before
+that total existed computes it on its next settlement.
 
 ## Composition and qualification
 

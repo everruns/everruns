@@ -138,7 +138,11 @@ impl<'a> ApiClient<'a> {
             management_url: format!("{}/v1/platform", api_url.trim_end_matches('/')),
             api_key,
             org_id,
-            http: reqwest::Client::new(),
+            http: reqwest::Client::builder()
+                .connect_timeout(std::time::Duration::from_secs(10))
+                .read_timeout(std::time::Duration::from_secs(60))
+                .build()
+                .unwrap_or_default(),
         }
     }
 

@@ -79,7 +79,11 @@ pub async fn run(
 }
 
 fn http_client() -> reqwest::Client {
-    reqwest::Client::new()
+    reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(10))
+        .read_timeout(std::time::Duration::from_secs(60))
+        .build()
+        .unwrap_or_default()
 }
 
 /// Build a connection API URL, normalizing trailing slashes.

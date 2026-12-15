@@ -103,6 +103,29 @@ impl HttpResponse {
     pub async fn text(self) -> Result<String, HttpError> {
         Ok(String::from_utf8_lossy(&self.bytes().await?).into_owned())
     }
+    /// The body as text for an error message: at most
+    /// [`crate::http_body::ERROR_BODY_MAX`] bytes (cut ones end in `…`),
+    /// empty when it cannot be read (`http_body`).
+    pub async fn error_text(mut self) -> String {
+        use futures::StreamExt;
+        let max = crate::http_body::ERROR_BODY_MAX;
+        let mut body = Vec::new();
+        let mut cut = false;
+        while let Some(Ok(chunk)) = self.body.next().await {
+            let room = max.saturating_sub(body.len());
+            if chunk.len() > room {
+                body.extend_from_slice(&chunk[..room]);
+                cut = true;
+                break;
+            }
+            body.extend_from_slice(&chunk);
+        }
+        let mut text = String::from_utf8_lossy(&body).into_owned();
+        if cut {
+            text.push('…');
+        }
+        text
+    }
     pub async fn json<T: DeserializeOwned>(self) -> Result<T, HttpError> {
         serde_json::from_slice(&self.bytes().await?)
             .map_err(|e| HttpError::new(e.to_string(), false))

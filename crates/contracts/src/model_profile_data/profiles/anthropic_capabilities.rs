@@ -6,6 +6,22 @@ use crate::model_profile_data::types::{
 pub(super) fn apply(profile: &mut ModelProfile) {
     if matches!(
         profile.family.as_str(),
+        "claude-fable-5-2"
+            | "claude-mythos-5-2"
+            | "claude-fable-5-1"
+            | "claude-fable-5"
+            | "claude-opus-5-5"
+            | "claude-opus-5"
+            | "claude-sonnet-5-5"
+            | "claude-sonnet-5"
+            | "claude-haiku-5-5"
+            | "claude-opus-4-8"
+    ) {
+        profile.supported_parameters.push("async_tools".into());
+    }
+
+    if matches!(
+        profile.family.as_str(),
         "claude-opus-5-5" | "claude-fable-5-2" | "claude-mythos-5-2"
     ) {
         profile.speed = Some(super::speed::speed_anthropic_fast());

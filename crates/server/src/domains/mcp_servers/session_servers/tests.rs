@@ -13,7 +13,7 @@ use uuid::Uuid;
 use super::*;
 use crate::domains::common::{CommandErrorKind, dispatch};
 use crate::kernel_imports::{McpServerActsAs, ScopedMcpServer};
-use crate::storage::CreateVirtualUserConnectionRow;
+use crate::storage::CreateActorConnectionRow;
 use crate::storage::StorageBackend;
 
 const OAUTH_PROVIDER: &str = "mcp_oauth_chat_only_test";
@@ -196,13 +196,13 @@ async fn lists_chat_only_servers_with_the_viewers_sign_in() {
     // Once the viewer signs in, the same listing says so.
     let viewer = fixture
         .db
-        .default_virtual_user(DEFAULT_ORG_ID, fixture.viewer)
+        .default_actor(DEFAULT_ORG_ID, fixture.viewer)
         .await
         .unwrap();
     fixture
         .db
-        .upsert_virtual_user_connection(CreateVirtualUserConnectionRow {
-            virtual_user_id: viewer.id,
+        .upsert_actor_connection(CreateActorConnectionRow {
+            actor_id: viewer.id,
             provider: OAUTH_PROVIDER.into(),
             connection_type: "oauth".into(),
             provider_user_id: None,

@@ -16,6 +16,28 @@ execution events. Its primary view explains a large fleet's movement through
 model iterations, tools, waiting, and completion; conventional metrics remain
 secondary. Agent names and conversation content are excluded from the overview.
 
+## Data-plane source identity
+
+Persisted minute reports and feed counters use the authenticated stable feed
+cursor, which belongs to one registered data-plane authority. Independent planes
+may use the same local shard and node labels without merging their history.
+The API keeps the stable cursor as the route/selection key and exposes the raw
+local label separately for display. Rename aliases keep the same source identity.
+
+Prometheus per-node and per-shard series include `data_plane` as well as their
+local shard label. Detail queries resolve the stable cursor to its registered
+plane and that plane's rename aliases before selecting metrics. An old series
+without a provable plane scope is unavailable in detail; it is never combined
+with another plane using the same local shard name.
+
+Large Health populations arrive in independently recoverable parts. Global
+header totals count once, each accepted org contributes once, and retries use
+durable receipts. The minute owner is fixed at admission; a database fence keeps
+old workers from installing a conflicting NULL owner during a mixed rollout.
+A minute may show partial org population while its remaining
+bounded work drains; a later report never replaces or supplements the selected
+report's population. See the [CP/DP protocol](../execution/data-plane-v2/cp-dp-protocol.md).
+
 ## Requirements
 
 - Organization monitoring is available to every organization. Each read

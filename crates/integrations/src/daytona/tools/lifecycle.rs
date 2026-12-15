@@ -129,6 +129,13 @@ impl Tool for DaytonaCreateSandboxTool {
                 labels.insert("everruns.agent_id".to_string(), json!(agent_id.to_string()));
             }
         }
+        // A data plane cell's session records name its own default org.
+        if let Some(owner) = context
+            .extensions
+            .get::<everruns_contracts::runtime::sandbox_context::ResourceOwnerOrg>(
+        ) {
+            labels.insert("everruns.org_id".to_string(), json!(owner.0));
+        }
 
         let auto_stop = match parse_resource_param(&arguments, "auto_stop_minutes", 1, 60) {
             Ok(v) => v.unwrap_or(AUTO_STOP_INTERVAL_MINUTES),

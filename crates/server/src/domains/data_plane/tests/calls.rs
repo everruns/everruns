@@ -75,6 +75,24 @@ async fn a_call_runs_the_workers_command_for_the_orgs_own_session() {
         matches!(answer, Answer::Error { kind: 3, .. }),
         "not found: {answer:?}"
     );
+    // Whatever the command: another org's session is not found, before
+    // any command runs (Memory files, a credential lookup).
+    for (command, params) in [
+        (
+            "memory_file",
+            json!({ "session_id": stranger.to_string(), "op": "list", "path": "/memory/agent" }),
+        ),
+        (
+            "worker_get_connection_token",
+            json!({ "session_id": stranger.to_string(), "provider": "github" }),
+        ),
+    ] {
+        let answer = ask(&cp, ORG, command, params).await;
+        assert!(
+            matches!(answer, Answer::Error { kind: 3, .. }),
+            "{command}: not found, not {answer:?}"
+        );
+    }
 }
 
 #[test]
@@ -103,11 +121,15 @@ fn only_what_the_injected_servers_serve_is_a_call() {
 /// resolves `platform`; without a person it runs as no one.
 #[tokio::test]
 async fn a_platform_call_runs_as_the_named_member_and_never_as_the_org() {
+    check_platform_call_authority("platform").await;
+    check_platform_call_authority("injected:platform_chat").await;
+}
+
+async fn check_platform_call_authority(capability: &str) {
     const PLATFORM_COMMAND_SURFACE: &str = "platform_command_surface";
 
     let (cp, _, _) = control_plane().await;
-    // The default org, where the built-in harness the v1 worker's test uses
-    // lives.
+    // The default org owns the built-in harness.
     let org = everruns_core::DEFAULT_ORG_ID;
     // A session without a harness reads as the org's base harness.
     crate::setup::org_init::initialize_org_harnesses(&cp.db, org)
@@ -122,7 +144,7 @@ async fn a_platform_call_runs_as_the_named_member_and_never_as_the_org() {
     let platform = cp
         .db
         .create_session(crate::storage::CreateSessionRow {
-            capabilities: json!([{ "ref": "platform" }]),
+            capabilities: json!([{ "ref": capability }]),
             ..crate::storage::test_database::test_session_row(org)
         })
         .await
@@ -186,8 +208,9 @@ async fn a_platform_call_runs_as_the_named_member_and_never_as_the_org() {
 }
 
 /// A Slack action runs as the session's own endpoint, resolved within the
-/// org: a session that did not come through Slack, or another org's, has
-/// none, and the refusal comes back as the action's own error.
+/// org: a session that did not come through Slack has none, and the refusal
+/// comes back as the action's own error. Another org's session is not found
+/// before any action runs (`answer`'s session check).
 #[tokio::test]
 async fn a_slack_action_needs_the_sessions_own_slack_endpoint() {
     use crate::domains::data_plane::calls::SLACK_ACTION;
@@ -210,23 +233,32 @@ async fn a_slack_action_needs_the_sessions_own_slack_endpoint() {
     let react = json!({
         "action": "add_reaction", "channel": "C1", "timestamp": "1.2", "name": "eyes"
     });
-    for session in [mine, stranger] {
-        let answer = ask(
-            &cp,
-            ORG,
-            SLACK_ACTION,
-            json!({ "session_id": session.to_string(), "action": react }),
-        )
-        .await;
-        let Answer::Value(answer) = answer else {
-            panic!("a refusal is the action's error: {answer:?}");
-        };
-        assert_eq!(
-            answer["error"]["error"],
-            json!("no_slack_session"),
-            "{answer}"
-        );
-    }
+    let answer = ask(
+        &cp,
+        ORG,
+        SLACK_ACTION,
+        json!({ "session_id": mine.to_string(), "action": react.clone() }),
+    )
+    .await;
+    let Answer::Value(answer) = answer else {
+        panic!("a refusal is the action's error: {answer:?}");
+    };
+    assert_eq!(
+        answer["error"]["error"],
+        json!("no_slack_session"),
+        "{answer}"
+    );
+    let answer = ask(
+        &cp,
+        ORG,
+        SLACK_ACTION,
+        json!({ "session_id": stranger.to_string(), "action": react }),
+    )
+    .await;
+    assert!(
+        matches!(answer, Answer::Error { kind: 3, .. }),
+        "another org's session: {answer:?}"
+    );
 
     let answer = ask(
         &cp,
@@ -319,7 +351,7 @@ async fn a_persons_lookup_records_the_turn_it_acts_for() {
             .unwrap(),
         Some(member)
     );
-    let subject = cp.db.default_virtual_user(ORG, member).await.unwrap().id;
+    let subject = cp.db.default_actor(ORG, member).await.unwrap().id;
     assert_eq!(
         cp.db.runtime_invocation_subject(v2, turn).await.unwrap(),
         Some(subject)

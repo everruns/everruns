@@ -26,8 +26,7 @@
 //!   `everruns` CLI: whoever runs agentd on its own has this binary and
 //!   nothing else.
 //! - It looks and asks like `everruns k8s up`: the same banner, sections,
-//!   marks, spinner and closing box, from the same file
-//!   (`crates/cli/src/ui.rs`, included by path so no crate is added). A
+//!   marks, spinner and closing box from the CLI contract's terminal UI. A
 //!   first install asks for the context when there are several, confirms the
 //!   target, then asks what the flags leave open; `--yes` asks nothing.
 
@@ -41,9 +40,7 @@ use clap::{Args, Subcommand};
 use serde_json::{Value, json};
 
 // The `everruns` CLI's terminal look, shared rather than copied.
-#[path = "../../cli/src/ui.rs"]
-#[allow(dead_code)]
-mod ui;
+use everruns_cli_contract::ui;
 
 const CHART_OCI: &str = "oci://ghcr.io/everruns/charts/agentd";
 const API_PORT: u16 = 7700;
@@ -124,6 +121,10 @@ pub struct UpArgs {
     /// The label whose value groups sessions for limits, spend and keys
     #[arg(long)]
     pub group_label: Option<String>,
+    /// The install's public address (https://...): sandboxes at the
+    /// provider mount session files from it. Unset: one-way pushes
+    #[arg(long)]
+    pub public_url: Option<String>,
     /// Turns that run at once
     #[arg(long)]
     pub slots: Option<u32>,
@@ -668,7 +669,7 @@ fn up(mut args: UpArgs) -> Result<()> {
         add_env_from(&mut values, &name);
         set_path(&mut values, &["envSecrets"], json!(true));
     }
-    let flags: [(&[&str], Option<Value>); 10] = [
+    let flags: [(&[&str], Option<Value>); 11] = [
         (
             &["ha", "executor", "replicas"],
             args.executors.map(Value::from),
@@ -681,6 +682,7 @@ fn up(mut args: UpArgs) -> Result<()> {
         (&["image", "tag"], args.image_tag.map(Value::from)),
         (&["store"], args.store.map(Value::from)),
         (&["groupLabel"], args.group_label.map(Value::from)),
+        (&["publicUrl"], args.public_url.map(Value::from)),
         // In HA, slots are per executor and the budget per shard node.
         (
             if ha {

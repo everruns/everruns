@@ -38,7 +38,7 @@ pub fn oss_host_composition() -> HostComposition {
 /// Build the default OSS `HostComposition` for an explicit deployment grade.
 pub fn oss_host_composition_for_grade(grade: DeploymentGrade) -> HostComposition {
     let capability_registry = oss_capability_registry_for_grade(grade);
-    let driver_registry = everruns_worker::create_driver_registry();
+    let driver_registry = crate::worker_runtime::create_driver_registry();
     // Runtime egress honors EVERRUNS_EGRESS_POLICY for tenant/agent
     // paths.
     let egress_service = Arc::new(DirectEgressService::for_runtime_traffic_from_env());
@@ -48,7 +48,7 @@ pub fn oss_host_composition_for_grade(grade: DeploymentGrade) -> HostComposition
     // Nothing configured = disabled service; guardrail checks configured for
     // it then fail open, the same contract as a missing utility model. A
     // driver that is chosen but not configured stops startup here.
-    let decisions = everruns_worker::SystemDecisions::from_env()
+    let decisions = crate::worker_runtime::SystemDecisions::from_env()
         .into_service(utility_llm_service.clone())
         .unwrap_or_else(|error| panic!("invalid decisions configuration: {error}"));
 
@@ -90,7 +90,7 @@ pub fn oss_host_composition_for_grade(grade: DeploymentGrade) -> HostComposition
 /// `everruns_core::host::install_runtime_org_egress_allowlist`, so every
 /// runtime `DirectEgressService` the server builds (host composition, MCP,
 /// plugins) honors granted extensions. Distributed workers install the gRPC
-/// counterpart (`everruns_worker::CommandOrgEgressAllowlist`).
+/// counterpart (`crate::worker_runtime::CommandOrgEgressAllowlist`).
 pub struct DbOrgEgressAllowlist {
     db: Arc<crate::storage::StorageBackend>,
 }

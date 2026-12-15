@@ -332,7 +332,7 @@ fn platform_namespace_preserves_agent_execution_addresses() {
                     "/v1/applications/",
                     "/v1/avatars/",
                     "/v1/avatar-presets",
-                    "/v1/virtual-users/",
+                    "/v1/actors/",
                     "/v1/connection-providers",
                     "/v1/work-chat/",
                     "/v1/public/"

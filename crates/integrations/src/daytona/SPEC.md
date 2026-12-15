@@ -128,6 +128,7 @@ Executes a shell command in a sandbox with real-time output streaming.
 - **Returns**: `{ stdout, stderr, exit_code, success, cwd?, sandbox_id, truncated?, total_lines?, hint?, full_output?, output_files? }`
 - **Streaming**: Emits `tool.output.delta` events on the correct `stream` (`"stdout"` or `"stderr"`) as the command runs (polled every ~1s). The final tool result is the authoritative structured stdout/stderr snapshot.
 - **Recovery**: If a command times out or the shared exec shell is detected as dead, Everruns resets the Daytona exec session before returning the error so the next command can recover cleanly.
+- **Working directory and shell boundary**: When `cwd` is supplied, failure to enter it prevents the entire command, including later lines, from running. Shell syntax stays inside the per-call subshell; `exit` and trailing comments do not consume the persistent session shell.
 - **Human representation**: Follows the shared exec-tool contract in `knowledge/execution/tool-execution.md`. Command text is primary; sandbox metadata is secondary.
 
 ### daytona_read_file

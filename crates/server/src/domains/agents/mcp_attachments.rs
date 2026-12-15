@@ -398,7 +398,7 @@ impl AgentMcpSignIn {
 async fn service_sign_in(
     ctx: &Ctx,
     server_id: uuid::Uuid,
-    grant: &crate::storage::VirtualUserConnectionRow,
+    grant: &crate::storage::ActorConnectionRow,
 ) -> AgentMcpSignIn {
     if let Some((reason, since)) =
         crate::storage::connection_resolver::grant_health::reconnect_mark(grant)
@@ -536,11 +536,11 @@ impl Command for ListAgentMcpAttachments {
             let service_row = match (
                 acts_as.uses_service_grant(),
                 service_provider.as_deref(),
-                row.virtual_user_id,
+                row.actor_id,
             ) {
                 (true, Some(service_provider), Some(identity_id)) => {
                     ctx.db
-                        .get_virtual_user_connection(identity_id, service_provider)
+                        .get_actor_connection(identity_id, service_provider)
                         .await?
                 }
                 _ => None,
@@ -771,10 +771,10 @@ impl Command for RevokeAgentMcpConnection {
                     .evaluate_with(ctx.permission_resolver.as_ref(), &ctx.caller)
                     .map_err(|error| CommandError::forbidden(error.message))?;
                 Ok(AgentMcpConnectionRevoked {
-                    revoked: match row.virtual_user_id {
+                    revoked: match row.actor_id {
                         Some(identity_id) => {
                             ctx.db
-                                .delete_virtual_user_connection(identity_id, &provider)
+                                .delete_actor_connection(identity_id, &provider)
                                 .await?
                         }
                         None => false,

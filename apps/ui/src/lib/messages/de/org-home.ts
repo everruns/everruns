@@ -1,5 +1,17 @@
 // de product copy for Home (knowledge/ui/org-home.md).
 export const messages: Readonly<Record<string, string>> = {
+  "Dismiss warning: {title}": "Warnung ausblenden: {title}",
+  "Restore warning: {title}": "Warnung wieder anzeigen: {title}",
+  "Dismiss warning": "Warnung ausblenden",
+  "Restore warning": "Warnung wieder anzeigen",
+  "Could not save dismissed warnings. Try again.":
+    "Ausgeblendete Warnungen konnten nicht gespeichert werden. Versuche es erneut.",
+  "No active alerts.": "Keine aktiven Meldungen.",
+  "Review or restore dismissed warnings below.":
+    "Ausgeblendete Warnungen unten prüfen oder wieder anzeigen.",
+  "{count} dismissed warnings": "{count} ausgeblendete Warnungen",
+  "1 dismissed warning": "1 ausgeblendete Warnung",
+
   "1 sandbox needs attention": "1 Sandbox braucht Aufmerksamkeit",
   "1 session paused at its usage limit": "1 Sitzung am Nutzungslimit pausiert",
   "Add provider": "Anbieter hinzufügen",

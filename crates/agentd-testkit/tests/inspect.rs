@@ -122,6 +122,9 @@ fn a_session_mid_move_is_listed_with_the_directory_view() {
         shard: 0,
         node: 1,
         leader: Some(1),
+        min_protocol_version: 1,
+        max_protocol_version: 1,
+        active_protocol_version: 1,
         incarnation: 1,
         applied: 10,
         shipped: Some(10),
@@ -144,6 +147,18 @@ fn a_session_mid_move_is_listed_with_the_directory_view() {
             moving_to: Some(1),
         }],
     };
+    let mut old_response = serde_json::to_value(&report).unwrap();
+    for key in [
+        "min_protocol_version",
+        "max_protocol_version",
+        "active_protocol_version",
+    ] {
+        old_response.as_object_mut().unwrap().remove(key);
+    }
+    let decoded: ShardReport = serde_json::from_value(old_response).unwrap();
+    assert_eq!(decoded.min_protocol_version, 1);
+    assert_eq!(decoded.max_protocol_version, 1);
+    assert_eq!(decoded.active_protocol_version, 1);
     let reports = [(0, vec![(1, Some(report))])].into_iter().collect();
     let placed = [(
         session,
@@ -159,5 +174,7 @@ fn a_session_mid_move_is_listed_with_the_directory_view() {
         text.contains("Frozen at generation 4, to 1; directory says shard 0 at generation 4"),
         "{text}"
     );
-    assert!(render_shards(&reports).contains("DRAINING"));
+    let shards = render_shards(&reports);
+    assert!(shards.contains("DRAINING"));
+    assert!(shards.contains("protocol active 1, leader supports 1..=1"));
 }

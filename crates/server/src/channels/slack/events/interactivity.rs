@@ -23,6 +23,7 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::{Extension, Json};
 use serde::Deserialize;
+use serde_json::{Value, json};
 
 use super::{SlackState, SlackTarget, resolve_slack_channel, verify_slack_signature};
 use crate::api::ErrorResponse;
@@ -702,24 +703,8 @@ async fn handle_ui_action(
         payload.message.as_ref(),
     ) {
         let note = format!("<@{clicker}> sent: {}", slack_escape(&binding.text));
-        let settled = async {
-            let conversation = channelkit::ConversationKey::new(
-                channelkit::Provider::Slack,
-                slack_channel.public_id.to_string(),
-                &channel.id,
-                message.thread_ts.clone(),
-            )?;
-            client
-                .settle_actions(
-                    &channelkit::MessageRef {
-                        conversation,
-                        id: message.ts.clone(),
-                    },
-                    &note,
-                )
-                .await
-        }
-        .await;
+        let clicked = payload.actions.first();
+        let settled = settle_clicked_row(client, &channel.id, message, clicked, &note).await;
         if settled.is_err() {
             tracing::warn!(ingress_id = %ingress_id, %session_id, "Could not settle Slack UI buttons");
         }
@@ -742,6 +727,94 @@ async fn handle_ui_action(
             .into_response(StatusCode::INTERNAL_SERVER_ERROR));
     }
     Ok(ack())
+}
+
+/// Replace only the clicked button row with `note`.
+///
+/// Decision: an agent's message can carry several button rows (a daily
+/// report asking about two blocked items). Settling every row on one click
+/// dropped the other questions' buttons before anyone answered them, so only
+/// the row holding the clicked button is answered; the rest stay clickable.
+/// The row is found by the clicked button's action id and value (channelkit
+/// does not pass Slack's block id through). When no row matches, every row is
+/// settled, as before.
+async fn settle_clicked_row(
+    client: &channelkit_slack::Slack,
+    channel: &str,
+    message: &SlackMessageRef,
+    clicked: Option<&SlackAction>,
+    note: &str,
+) -> anyhow::Result<()> {
+    let mut query = match &message.thread_ts {
+        Some(thread) => (
+            "conversations.replies",
+            json!({"channel": channel, "ts": thread}),
+        ),
+        None => ("conversations.history", json!({"channel": channel})),
+    };
+    query.1["latest"] = json!(message.ts);
+    query.1["inclusive"] = json!(true);
+    query.1["limit"] = json!(1);
+    let response = client.api_call(query.0, query.1, false).await?;
+    let current = response["messages"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|m| m["ts"] == message.ts.as_str())
+        .ok_or_else(|| anyhow::anyhow!("Slack message to settle not found"))?;
+    let blocks = settle_blocks(
+        current["blocks"].as_array().cloned().unwrap_or_default(),
+        clicked,
+        note,
+    );
+    let text = current["text"].as_str().unwrap_or(note);
+    client
+        .api_call(
+            "chat.update",
+            json!({"channel": channel, "ts": message.ts, "text": text, "blocks": blocks}),
+            true,
+        )
+        .await?;
+    Ok(())
+}
+
+/// `blocks` with the actions row holding the clicked button (or every row,
+/// when none matches) replaced in place by a context line carrying `note`.
+fn settle_blocks(blocks: Vec<Value>, clicked: Option<&SlackAction>, note: &str) -> Vec<Value> {
+    let holds_click = |block: &Value| {
+        let Some(clicked) = clicked else {
+            return false;
+        };
+        block["type"] == "actions"
+            && block["elements"].as_array().is_some_and(|elements| {
+                elements.iter().any(|element| {
+                    element["action_id"] == clicked.action_id.as_str()
+                        && clicked
+                            .value
+                            .as_deref()
+                            .is_none_or(|value| element["value"] == value)
+                })
+            })
+    };
+    let note_block = json!({"type": "context", "elements": [{"type": "mrkdwn", "text": note}]});
+    if blocks.iter().any(holds_click) {
+        return blocks
+            .into_iter()
+            .map(|block| {
+                if holds_click(&block) {
+                    note_block.clone()
+                } else {
+                    block
+                }
+            })
+            .collect();
+    }
+    let mut kept: Vec<Value> = blocks
+        .into_iter()
+        .filter(|block| block["type"] != "actions")
+        .collect();
+    kept.push(note_block);
+    kept
 }
 
 fn slack_escape(text: &str) -> String {
@@ -953,6 +1026,40 @@ async fn post_decision_message(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_click_settles_only_its_own_button_row() {
+        use super::{SlackAction, settle_blocks};
+        use serde_json::json;
+        let row = |id: &str, value: &str| {
+            json!({"type": "actions", "block_id": id, "elements": [
+                {"type": "button", "action_id": "ui", "value": value}
+            ]})
+        };
+        let blocks = vec![
+            json!({"type": "markdown", "text": "report"}),
+            row("a", "retry"),
+            json!({"type": "markdown", "text": "second item"}),
+            row("b", "pin"),
+        ];
+        let click = SlackAction {
+            action_id: "ui".into(),
+            value: Some("retry".into()),
+        };
+        let settled = settle_blocks(blocks.clone(), Some(&click), "sent: retry");
+        assert_eq!(settled.len(), 4);
+        assert_eq!(settled[1]["type"], "context");
+        assert_eq!(
+            settled[3],
+            row("b", "pin"),
+            "the other question keeps its buttons"
+        );
+        // No matching row: every row is settled, with the note at the end.
+        let settled = settle_blocks(blocks, None, "sent");
+        assert_eq!(settled.len(), 3);
+        assert!(settled.iter().all(|b| b["type"] != "actions"));
+        assert_eq!(settled[2]["type"], "context");
+    }
+
     use super::*;
     use crate::channels::slack::approvals::APPROVE_ACTION_ID;
     use crate::channels::slack::events::verify_slack_signature;

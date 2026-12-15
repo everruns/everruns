@@ -5,6 +5,7 @@ date: 2026-11-30
 kind: feature
 significance: minor
 products: [platform, cloud]
+release: "0.54.0"
 surfaces: [ui, api]
 links:
   docs: [/integrations/discord/]

@@ -272,7 +272,11 @@ impl GitHubClient {
 
     pub fn with_base_url(token: String, api_base: String) -> Self {
         Self {
-            http: reqwest::Client::new(),
+            http: reqwest::Client::builder()
+                .connect_timeout(std::time::Duration::from_secs(10))
+                .read_timeout(std::time::Duration::from_secs(60))
+                .build()
+                .unwrap_or_default(),
             token,
             api_base,
         }
@@ -358,18 +362,22 @@ impl GitHubClient {
         Ok(cap_text(body, max_bytes))
     }
 
-    /// The gzipped tarball of `repo` at `sha`, refused past `max_bytes`.
-    /// GitHub answers with a redirect to codeload; reqwest drops the
-    /// `Authorization` header when it leaves api.github.com, and the redirect
-    /// URL carries its own short-lived token for private repositories.
-    pub async fn tarball(
+    /// The repository at `sha` as a gzipped tarball, in chunks as they
+    /// arrive. Each chunk goes to `chunks`; past `max_bytes` an error goes
+    /// instead and the download stops, as it does when the receiver is gone.
+    /// Streamed, so a checkout never holds the whole archive. GitHub answers
+    /// with a redirect to codeload; reqwest drops the `Authorization` header
+    /// when it leaves api.github.com, and the redirect URL carries its own
+    /// short-lived token for private repositories.
+    pub async fn tarball_into(
         &self,
         repo: &str,
         sha: &str,
         max_bytes: usize,
-    ) -> Result<Vec<u8>, String> {
+        chunks: tokio::sync::mpsc::Sender<Result<Vec<u8>, String>>,
+    ) {
         let url = format!("{}/repos/{repo}/tarball/{sha}", self.api_base);
-        let mut response = self
+        let response = self
             .http
             .get(&url)
             .bearer_auth(&self.token)
@@ -377,28 +385,46 @@ impl GitHubClient {
             .header("X-GitHub-Api-Version", "2022-11-28")
             .header("User-Agent", "everruns-github")
             .send()
-            .await
-            .map_err(|e| format!("Failed to connect to GitHub API: {e}"))?;
+            .await;
+        let mut response = match response {
+            Ok(response) => response,
+            Err(e) => {
+                let _ = chunks
+                    .send(Err(format!("Failed to connect to GitHub API: {e}")))
+                    .await;
+                return;
+            }
+        };
         let status = response.status();
         if !status.is_success() {
-            let body = response.text().await.unwrap_or_default();
-            return Err(format!("GitHub API error ({status}): {body}"));
+            let body = everruns_contracts::http_body::error_text(response).await;
+            let _ = chunks
+                .send(Err(format!("GitHub API error ({status}): {body}")))
+                .await;
+            return;
         }
-        let mut bytes = Vec::new();
-        while let Some(chunk) = response
-            .chunk()
-            .await
-            .map_err(|e| format!("Failed to read repository archive: {e}"))?
-        {
-            if bytes.len() + chunk.len() > max_bytes {
-                return Err(format!(
-                    "Repository archive is larger than {} MiB",
-                    max_bytes / (1024 * 1024)
-                ));
+        let mut total = 0usize;
+        loop {
+            let next = match response.chunk().await {
+                Ok(Some(chunk)) => {
+                    total += chunk.len();
+                    if total > max_bytes {
+                        Err(format!(
+                            "Repository archive is larger than {} MiB",
+                            max_bytes / (1024 * 1024)
+                        ))
+                    } else {
+                        Ok(chunk.to_vec())
+                    }
+                }
+                Ok(None) => return,
+                Err(e) => Err(format!("Failed to read repository archive: {e}")),
+            };
+            let stop = next.is_err();
+            if chunks.send(next).await.is_err() || stop {
+                return;
             }
-            bytes.extend_from_slice(&chunk);
         }
-        Ok(bytes)
     }
 
     /// Issue comments on an issue or pull request, oldest first, up to

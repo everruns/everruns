@@ -24,7 +24,7 @@
 use std::collections::BTreeMap;
 
 use everruns_contracts::runtime::config_layer::AgentConfigOverlay;
-use everruns_contracts::typed_id::{AgentId, HarnessId, ModelId, VirtualUserId};
+use everruns_contracts::typed_id::{ActorId, AgentId, HarnessId, ModelId};
 
 use super::*;
 
@@ -42,6 +42,7 @@ fn config_for(id: &str) -> Value {
         "dreaming" => json!({
             "destinations": [{ "mount": "/memory/user", "path": "/notes.md" }]
         }),
+        "roles" => json!({ "role_set": "Maintainers" }),
         _ => json!({}),
     }
 }
@@ -133,9 +134,9 @@ async fn catalog_server(cp: &ControlPlane, agent: AgentId) -> String {
         )
         .await
         .unwrap();
-    let identity = VirtualUserId::from_uuid(uuid::Uuid::now_v7());
+    let identity = ActorId::from_uuid(uuid::Uuid::now_v7());
     cp.db
-        .create_virtual_user(crate::storage::CreateVirtualUserRow {
+        .create_actor(crate::storage::CreateActorRow {
             org_id: ORG,
             id: identity,
             usage: "service".into(),
@@ -147,10 +148,7 @@ async fn catalog_server(cp: &ControlPlane, agent: AgentId) -> String {
         })
         .await
         .unwrap();
-    cp.db
-        .set_virtual_user_id(ORG, agent, identity)
-        .await
-        .unwrap();
+    cp.db.set_actor_id(ORG, agent, identity).await.unwrap();
     name
 }
 

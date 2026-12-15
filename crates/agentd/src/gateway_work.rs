@@ -1,13 +1,12 @@
 //! A v2 session's Work tab reads on the data plane (step 11.6): the work
-//! report of a turn, and the session's leased resources.
+//! report of a turn, and the session's registered resources.
 //!
 //! Decisions:
 //! - The work report is computed on read from the turn's events with the
 //!   one reducer every host uses (`WorkReport::from_events`), as the
 //!   control plane does for a v1 session, so the two read the same.
-//! - A shard leases no resources: its sandboxes are pinned by the control
-//!   plane (step 11.3) and shown by the sandbox panel. The resources list
-//!   answers empty rather than 501, which is what a v2 session holds.
+//! - The resource registry belongs to the shard's session state, including
+//!   resources registered by capabilities and leases.
 
 use std::sync::Arc;
 
@@ -15,11 +14,14 @@ use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use everruns_contracts::runtime::work_report::{WORK_REPORT_EVENT_TYPES, WorkReport};
+use everruns_core::SessionResourceEntry;
 use everruns_core::events::{Event, EventData};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::api::Lookup;
 use crate::gateway::{Gateway, parse};
+use crate::node::Node;
 
 type ApiError = (StatusCode, String);
 
@@ -37,19 +39,26 @@ pub fn report(
 ) -> Option<WorkReport> {
     let turn = match turn {
         Some(turn) => turn.to_owned(),
-        None => events.iter().rev().find_map(|event| match &event.data {
-            EventData::TurnStarted(data) => Some(data.turn_id.to_string()),
-            _ => None,
-        })?,
+        None => latest_turn(events)?,
     };
-    let chosen = events.iter().filter(|event| {
-        WORK_REPORT_EVENT_TYPES.contains(&event.event_type.as_str())
-            && event
-                .context
-                .turn_id
-                .is_some_and(|id| id.to_string() == turn)
-    });
-    WorkReport::from_events(chosen, now)
+    WorkReport::from_events(events.iter().filter(|event| of_turn(event, &turn)), now)
+}
+
+/// The turn the last `turn.started` in `events` began.
+fn latest_turn(events: &[Event]) -> Option<String> {
+    events.iter().rev().find_map(|event| match &event.data {
+        EventData::TurnStarted(data) => Some(data.turn_id.to_string()),
+        _ => None,
+    })
+}
+
+/// Whether `event` is one of `turn`'s work events.
+fn of_turn(event: &Event, turn: &str) -> bool {
+    WORK_REPORT_EVENT_TYPES.contains(&event.event_type.as_str())
+        && event
+            .context
+            .turn_id
+            .is_some_and(|id| id.to_string() == turn)
 }
 
 /// `GET /v1/sessions/{id}/work`: `{"report": ...}`; 404 for a named turn
@@ -60,18 +69,71 @@ pub(crate) async fn work(
     Query(query): Query<WorkQuery>,
 ) -> Result<Json<Value>, ApiError> {
     let session = parse(&session)?;
-    let events = crate::gateway_v1::read_events(&gateway, session, 0).await?;
-    let report = report(&events, query.turn_id.as_deref(), chrono::Utc::now());
+    // A page at a time, keeping only the turn's work events (2026-12-04: a
+    // long session's whole log can run a node out of memory). Without a
+    // named turn, a first pass finds the latest one.
+    let turn = match query.turn_id.clone() {
+        Some(turn) => Some(turn),
+        None => {
+            let mut latest = None;
+            crate::gateway_v1::each_event_page(&gateway, session, 0, i32::MAX, |page| {
+                if let Some(turn) = latest_turn(&page) {
+                    latest = Some(turn);
+                }
+                true
+            })
+            .await?;
+            latest
+        }
+    };
+    let mut events = Vec::new();
+    if let Some(turn) = turn.as_deref() {
+        crate::gateway_v1::each_event_page(&gateway, session, 0, i32::MAX, |page| {
+            events.extend(page.into_iter().filter(|event| of_turn(event, turn)));
+            true
+        })
+        .await?;
+    }
+    let report = turn.and_then(|turn| report(&events, Some(&turn), chrono::Utc::now()));
     if report.is_none() && query.turn_id.is_some() {
         return Err((StatusCode::NOT_FOUND, "Turn not found".into()));
     }
     Ok(Json(json!({ "report": report })))
 }
 
-/// `GET /v1/sessions/{id}/resources`: none on a data plane.
-pub(crate) async fn resources(Path(session): Path<String>) -> Result<Json<Value>, ApiError> {
-    parse(&session)?;
-    Ok(Json(json!([])))
+/// `GET /v1/sessions/{id}/resources`: the session's resource registry.
+pub(crate) async fn resources(
+    State(gateway): State<Arc<Gateway>>,
+    Path(session): Path<String>,
+) -> Result<Json<Vec<SessionResourceEntry>>, ApiError> {
+    let session = parse(&session)?;
+    let gw = gateway.clone();
+    let resources = gateway
+        .with_shard(session, move |shard| {
+            let gw = gw.clone();
+            async move {
+                gw.call::<Lookup<Vec<SessionResourceEntry>>>(
+                    shard,
+                    &format!("/shard/sessions/{session}/resources"),
+                    None,
+                )
+                .await
+            }
+        })
+        .await?;
+    Ok(Json(resources))
+}
+
+/// Internal shard read for the same resource registry. Keep the moved/missing
+/// distinction so the gateway can follow a session across shards.
+pub(crate) async fn shard_resources(
+    State(node): State<Arc<Node>>,
+    Path(session): Path<String>,
+) -> Result<Json<Lookup<Vec<SessionResourceEntry>>>, ApiError> {
+    let session = parse(&session)?;
+    Ok(Json(crate::api::lookup(&node, session, |state| {
+        state.platform.records.resources.values().cloned().collect()
+    })))
 }
 
 #[cfg(test)]

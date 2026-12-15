@@ -62,7 +62,11 @@ To use authenticated mode:\n\
     }
 
     async fn validate(&self, credential: &str) -> Result<ConnectorValidation, String> {
-        let response = reqwest::Client::new()
+        let response = reqwest::Client::builder()
+            .connect_timeout(std::time::Duration::from_secs(10))
+            .read_timeout(std::time::Duration::from_secs(60))
+            .build()
+            .unwrap_or_default()
             .post(PARALLEL_MCP_URL)
             .bearer_auth(credential)
             .json(&McpToolsListRequest::default())

@@ -497,7 +497,11 @@ async fn exchange_openrouter_code(
             format!("Token endpoint blocked: {e}"),
         )
     })?;
-    let response = reqwest::Client::new()
+    let response = reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(10))
+        .read_timeout(std::time::Duration::from_secs(60))
+        .build()
+        .unwrap_or_default()
         .post(token_url)
         .json(&serde_json::json!({
             "code": code,
@@ -512,7 +516,7 @@ async fn exchange_openrouter_code(
         })?;
     if !response.status().is_success() {
         let status = response.status();
-        let body = response.text().await.unwrap_or_default();
+        let body = everruns_contracts::http_body::error_text(response).await;
         tracing::error!(%status, body_len = body.len(), "OAuth token exchange returned error");
         return Err((StatusCode::BAD_GATEWAY, "Token exchange failed".to_string()));
     }

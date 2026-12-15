@@ -1,6 +1,6 @@
 ---
 title: Command Path
-description: How the REST API, the CLI, MCP, the Platform capability and workers all reach the same platform commands, and where each surface differs.
+description: How the REST API, the CLI, MCP, the Platform capability and agents running in agentd all reach the same platform commands, and where each surface differs.
 sidebar:
   order: 6
 ---
@@ -26,10 +26,10 @@ There are two ways into `Command::run`:
 | `POST /v1/platform/commands/{name}` | the CLI, any HTTP client | By name, with optional `Idempotency-Key` |
 | `everruns` CLI | people in a terminal | Parses the command line locally, then calls `POST /v1/platform/commands`; a few commands that need local files or streaming (`login`, `files`, `chat`, `agents create -f`) call REST directly |
 | `/mcp` `execute` and `query` | external MCP clients | Runs a shell script in which `everruns <noun> <verb>` and the flat names (`create_agent`) are commands; `query` refuses anything that changes state |
-| Platform capability | agents with the `discover`, `query`, `execute` tools | The same scripted toolset as `/mcp`, called from the worker over gRPC |
-| `everruns` in the agent's shell | agents in a shell-only harness | Parses the command line in the worker, then sends the command name and parameters over gRPC |
+| Platform capability | agents with the `discover`, `query`, `execute` tools | The same scripted toolset as `/mcp`, which the executor running the turn calls as an MCP server the control plane serves |
+| `everruns` in the agent's shell | agents in a shell-only harness | Parses the command line in the executor, then sends the command name and parameters to the control plane |
 
-Workers never read the database. When an agent on a worker runs a platform command, the worker sends it to the control plane, which reloads the session, checks again that the session really has the Platform capability, and runs the command as the session's owner in the session's organization. It never trusts an identity the worker sends.
+agentd never reads the control plane's database. When an agent runs a platform command, the executor running its turn sends it to the control plane with a token scoped to that session. The control plane checks again that the session really has the Platform capability and runs the command as the session's owner in the session's organization. It never trusts an identity the executor sends.
 
 ## One grammar
 

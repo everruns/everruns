@@ -76,7 +76,7 @@ fn session_input(owner_user_id: Option<Uuid>) -> CreateSessionRow {
         harness_id: None,
         agent_id: None,
         agent_revision: None,
-        virtual_user_id: None,
+        actor_id: None,
         owner_principal_id: PrincipalId::from_seed(1),
         resolved_owner_user_id: owner_user_id,
         title: None,
@@ -127,7 +127,7 @@ async fn setup(
     .unwrap();
     if let Some(id) = owner_user_id {
         db.create_test_user(id).await;
-        seed_runtime_user(&db, VirtualUserId::from_uuid(id), "end_user").await;
+        seed_runtime_user(&db, ActorId::from_uuid(id), "end_user").await;
     }
     let session = db
         .create_session(session_input(owner_user_id))
@@ -137,7 +137,7 @@ async fn setup(
         DEFAULT_ORG_ID,
         session.id,
         INPUT_MESSAGE,
-        owner_user_id.map(VirtualUserId::from_uuid),
+        owner_user_id.map(ActorId::from_uuid),
         None,
         None,
     )
@@ -169,15 +169,15 @@ async fn setup(
 // alone would pass just as well with the fallback still in place.
 // ---------------------------------------------------------------
 
-use crate::kernel_imports::VirtualUserId;
-use crate::storage::{CreatePrincipalRow, CreateVirtualUserConnectionRow};
+use crate::kernel_imports::ActorId;
+use crate::storage::{CreateActorConnectionRow, CreatePrincipalRow};
 use everruns_core::McpServerActsAs;
 
 /// A session whose owner principal really is a person.
 const ATTENDED: &str = "user";
 /// A session fired by a trigger/schedule: the owner principal is the
 /// agent's own identity, which may still *resolve* to a human by lineage.
-const UNATTENDED: &str = "virtual_user";
+const UNATTENDED: &str = "actor";
 
 struct McpFixture {
     db: StorageBackend,
@@ -185,7 +185,7 @@ struct McpFixture {
     session_id: SessionId,
     provider: String,
     user_id: Uuid,
-    identity_id: VirtualUserId,
+    identity_id: ActorId,
     agent_id: everruns_contracts::typed_id::AgentId,
 }
 
@@ -223,8 +223,8 @@ async fn mcp_setup(
     .unwrap();
 
     let user_id = db.create_test_user(Uuid::now_v7()).await;
-    let identity_id = VirtualUserId::from_seed(7);
-    seed_runtime_user(&db, VirtualUserId::from_uuid(user_id), "end_user").await;
+    let identity_id = ActorId::from_seed(7);
+    seed_runtime_user(&db, ActorId::from_uuid(user_id), "end_user").await;
     seed_runtime_user(&db, identity_id, "service").await;
     let agent = db
         .create_agent(
@@ -257,7 +257,7 @@ async fn mcp_setup(
         )
         .await
         .unwrap();
-    db.set_virtual_user_id(DEFAULT_ORG_ID, agent.id, identity_id)
+    db.set_actor_id(DEFAULT_ORG_ID, agent.id, identity_id)
         .await
         .unwrap();
     let owner_principal_id = PrincipalId::from_seed(42);
@@ -277,14 +277,14 @@ async fn mcp_setup(
 
     let mut input = session_input(Some(user_id));
     input.owner_principal_id = owner_principal_id;
-    input.virtual_user_id = Some(identity_id);
+    input.actor_id = Some(identity_id);
     input.agent_id = Some(agent.id);
     let session = db.create_session(input).await.unwrap();
     db.record_runtime_invocation(
         DEFAULT_ORG_ID,
         session.id,
         INPUT_MESSAGE,
-        (owner_kind == ATTENDED).then_some(VirtualUserId::from_uuid(user_id)),
+        (owner_kind == ATTENDED).then_some(ActorId::from_uuid(user_id)),
         None,
         Some(agent.id.uuid()),
     )
@@ -312,8 +312,8 @@ async fn mcp_setup(
     }
 
     if with_identity_grant {
-        db.upsert_virtual_user_connection(CreateVirtualUserConnectionRow {
-            virtual_user_id: identity_id,
+        db.upsert_actor_connection(CreateActorConnectionRow {
+            actor_id: identity_id,
             provider: provider.clone(),
             connection_type: "oauth".to_string(),
             provider_user_id: None,
@@ -370,8 +370,8 @@ async fn session_grant_discovery_identity_respects_the_invoking_subject() {
         fixture
             .db
             .upsert_mcp_oauth_session_credentials(UpsertMcpOAuthSessionCredentials {
-                virtual_user_id: Some(if matching_subject {
-                    VirtualUserId::from_uuid(fixture.user_id)
+                actor_id: Some(if matching_subject {
+                    ActorId::from_uuid(fixture.user_id)
                 } else {
                     fixture.identity_id
                 }),
@@ -436,7 +436,7 @@ async fn user_attachment_without_user_grant_fails_closed_leaving_identity_grant_
     // The identity grant is still there, unread and unmodified.
     let identity = fixture
         .db
-        .get_virtual_user_connection_for_session(fixture.session_id, &fixture.provider)
+        .get_actor_connection_for_session(fixture.session_id, &fixture.provider)
         .await
         .unwrap()
         .expect("identity grant should be untouched");
@@ -493,7 +493,7 @@ async fn service_attachment_without_identity_grant_fails_closed_despite_a_user_g
 
 #[tokio::test]
 async fn user_attachment_in_an_unattended_session_fails_closed_though_the_owner_holds_a_grant() {
-    // The owner principal is the virtual user, but its lineage resolves
+    // The owner principal is the actor, but its lineage resolves
     // to a human who *does* hold a grant. That is precisely the borrow this
     // rule forbids.
     let fixture = mcp_setup(UNATTENDED, true, false).await;
@@ -550,7 +550,7 @@ async fn none_attachment_reads_no_connection_store_at_all() {
     assert!(
         fixture
             .db
-            .get_virtual_user_connection_for_session(fixture.session_id, &fixture.provider)
+            .get_actor_connection_for_session(fixture.session_id, &fixture.provider)
             .await
             .unwrap()
             .is_some()
@@ -644,15 +644,10 @@ async fn two_different_invoking_users_reach_the_remote_as_the_same_identity() {
         .unwrap();
     let mut second_input = session_input(Some(second_user_id));
     second_input.owner_principal_id = second_principal_id;
-    second_input.virtual_user_id = Some(first.identity_id);
+    second_input.actor_id = Some(first.identity_id);
     second_input.agent_id = Some(first.agent_id);
     let second_session = first.db.create_session(second_input).await.unwrap();
-    seed_runtime_user(
-        &first.db,
-        VirtualUserId::from_uuid(second_user_id),
-        "end_user",
-    )
-    .await;
+    seed_runtime_user(&first.db, ActorId::from_uuid(second_user_id), "end_user").await;
     let second_message = Uuid::new_v4();
     first
         .db
@@ -660,7 +655,7 @@ async fn two_different_invoking_users_reach_the_remote_as_the_same_identity() {
             DEFAULT_ORG_ID,
             second_session.id,
             second_message,
-            Some(VirtualUserId::from_uuid(second_user_id)),
+            Some(ActorId::from_uuid(second_user_id)),
             None,
             Some(first.agent_id.uuid()),
         )
@@ -708,7 +703,7 @@ async fn two_different_invoking_users_reach_the_remote_as_the_same_identity() {
     assert_eq!(
         first
             .db
-            .list_virtual_user_connections(first.identity_id)
+            .list_actor_connections(first.identity_id)
             .await
             .unwrap()
             .len(),
@@ -739,7 +734,7 @@ async fn revoking_the_identity_grant_returns_the_attachment_to_connection_requir
     assert!(
         fixture
             .db
-            .delete_virtual_user_connection(fixture.identity_id, &fixture.provider)
+            .delete_actor_connection(fixture.identity_id, &fixture.provider)
             .await
             .unwrap()
     );
@@ -780,7 +775,7 @@ async fn identity_grant_is_unreachable_from_a_session_without_that_identity() {
     assert!(
         other
             .db
-            .get_virtual_user_connection_for_session(other.session_id, &other.provider)
+            .get_actor_connection_for_session(other.session_id, &other.provider)
             .await
             .unwrap()
             .is_none()
@@ -870,8 +865,8 @@ async fn expired_identity_grant_refreshes_and_persists_rotated_grant() {
     let fixture = mcp_setup(ATTENDED, false, false).await;
     fixture
         .db
-        .upsert_virtual_user_connection(CreateVirtualUserConnectionRow {
-            virtual_user_id: fixture.identity_id,
+        .upsert_actor_connection(CreateActorConnectionRow {
+            actor_id: fixture.identity_id,
             provider: fixture.provider.clone(),
             connection_type: "oauth".to_string(),
             provider_user_id: None,
@@ -918,7 +913,7 @@ async fn expired_identity_grant_refreshes_and_persists_rotated_grant() {
     assert_eq!(exchange.calls.load(Ordering::SeqCst), 1);
     let updated = fixture
         .db
-        .get_virtual_user_connection(fixture.identity_id, &fixture.provider)
+        .get_actor_connection(fixture.identity_id, &fixture.provider)
         .await
         .unwrap()
         .unwrap();
@@ -945,8 +940,8 @@ async fn invalid_identity_refresh_grant_is_revoked_without_retry() {
     let fixture = mcp_setup(ATTENDED, false, false).await;
     fixture
         .db
-        .upsert_virtual_user_connection(CreateVirtualUserConnectionRow {
-            virtual_user_id: fixture.identity_id,
+        .upsert_actor_connection(CreateActorConnectionRow {
+            actor_id: fixture.identity_id,
             provider: fixture.provider.clone(),
             connection_type: "oauth".to_string(),
             provider_user_id: None,
@@ -999,7 +994,7 @@ async fn invalid_identity_refresh_grant_is_revoked_without_retry() {
     // agent's MCP tab instead of the server silently dropping out.
     let row = fixture
         .db
-        .get_virtual_user_connection(fixture.identity_id, &fixture.provider)
+        .get_actor_connection(fixture.identity_id, &fixture.provider)
         .await
         .unwrap()
         .expect("the grant is kept");
@@ -1013,7 +1008,7 @@ async fn invalid_identity_refresh_grant_is_revoked_without_retry() {
 async fn expired_session_grant_refreshes_and_persists_rotated_grant() {
     let (db, encryption, session_id, server_id, provider) = setup(Some(Uuid::from_u128(77))).await;
     db.upsert_mcp_oauth_session_credentials(UpsertMcpOAuthSessionCredentials {
-        virtual_user_id: Some(VirtualUserId::from_uuid(Uuid::from_u128(77))),
+        actor_id: Some(ActorId::from_uuid(Uuid::from_u128(77))),
         session_id,
         server_id,
         access_token_encrypted: encryption.encrypt_string("stale-access").unwrap(),
@@ -1266,7 +1261,7 @@ async fn github_token_is_minted_from_the_identitys_own_app() {
     db.create_github_app(crate::storage::CreateGitHubAppRow {
         id: Uuid::now_v7(),
         org_id: DEFAULT_ORG_ID,
-        virtual_user_id: identity_id,
+        actor_id: identity_id,
         app_id: 99,
         slug: "pr-bot".to_string(),
         name: "pr-bot".to_string(),
@@ -1280,8 +1275,8 @@ async fn github_token_is_minted_from_the_identitys_own_app() {
     })
     .await
     .unwrap();
-    db.upsert_virtual_user_connection(CreateVirtualUserConnectionRow {
-        virtual_user_id: identity_id,
+    db.upsert_actor_connection(CreateActorConnectionRow {
+        actor_id: identity_id,
         provider: "github".to_string(),
         connection_type: "github_app".to_string(),
         provider_user_id: None,
@@ -1296,10 +1291,10 @@ async fn github_token_is_minted_from_the_identitys_own_app() {
     .await
     .unwrap();
     // Session configuration is not the responder's authority.
-    let unrelated = VirtualUserId::from_seed(99);
+    let unrelated = ActorId::from_seed(99);
     seed_runtime_user(&db, unrelated, "service").await;
     let mut input = session_input(None);
-    input.virtual_user_id = Some(unrelated);
+    input.actor_id = Some(unrelated);
     let session = db.create_session(input).await.unwrap();
     let message_id = Uuid::new_v4();
     db.record_runtime_invocation(
@@ -1347,8 +1342,8 @@ async fn github_token_is_minted_from_the_identitys_own_app() {
     );
 }
 
-async fn seed_runtime_user(db: &StorageBackend, id: VirtualUserId, usage: &str) {
-    db.create_virtual_user(crate::storage::CreateVirtualUserRow {
+async fn seed_runtime_user(db: &StorageBackend, id: ActorId, usage: &str) {
+    db.create_actor(crate::storage::CreateActorRow {
         org_id: DEFAULT_ORG_ID,
         id,
         usage: usage.into(),
@@ -1404,7 +1399,7 @@ async fn playground_and_delegated_runs_never_resolve_private_user_grants() {
             parent_session_id: Some(fixture.session_id),
             source: crate::domains::sessions::record::SessionSource::Subagent,
             agent_id: Some(fixture.agent_id),
-            virtual_user_id: Some(fixture.identity_id),
+            actor_id: Some(fixture.identity_id),
             owner_principal_id: PrincipalId::from_seed(1),
             ..Default::default()
         })

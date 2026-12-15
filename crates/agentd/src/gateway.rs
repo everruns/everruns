@@ -71,14 +71,18 @@ const CALL_DEADLINE: Duration = Duration::from_secs(45);
 const ATTEMPT_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub struct Gateway {
+    runtime_catalog: std::sync::OnceLock<
+        Arc<everruns_contracts::runtime::capability_catalog::CapabilityCatalog>,
+    >,
+    capabilities: std::sync::OnceLock<Arc<everruns_core::capabilities::CapabilityRegistry>>,
     topology: TopologySource,
     /// The directory shard's shard registry, refreshed every second.
     registry: Mutex<crate::api::Registry>,
     /// Each shard's load, refreshed with the registry; placement and the
     /// rebalancer read it.
     loads: Mutex<BTreeMap<ShardId, crate::api::ShardLoad>>,
-    pub(crate) http: reqwest::Client,
-    cache: Mutex<HashMap<SessionId, ShardId>>,
+    pub(crate) http: crate::shard_http::ShardHttp,
+    cache: moka::sync::Cache<SessionId, ShardId>,
     next: AtomicUsize,
     /// Messages admitted (`accepted`, `duplicate`) and sessions created.
     pub admitted: crate::prom::Counters,
@@ -91,8 +95,6 @@ pub struct Gateway {
     org_tokens: std::sync::OnceLock<Arc<crate::org_token::OrgTokens>>,
     /// Assigned tenants never change; an unassigned session is not cached.
     tenants: Mutex<HashMap<SessionId, String>>,
-    /// The link's token, required on `/dp/v1` (`AGENTD_DP_TOKEN`).
-    link_token: Mutex<crate::node_control::LinkToken>,
     /// The data plane's key, when linked (`ControlPlane::dp_key`).
     dp_key: Mutex<Option<everruns_contracts::dataplane_seal::Key>>,
     /// Each shard's stream view, for finding a session's stream node.
@@ -108,16 +110,26 @@ impl Gateway {
     )]
     pub fn new(topology: TopologySource) -> Arc<Self> {
         let gateway = Arc::new(Self {
+            runtime_catalog: Default::default(),
+            capabilities: Default::default(),
             topology,
             registry: Mutex::default(),
             loads: Mutex::default(),
-            http: reqwest::Client::builder()
-                .no_proxy() // fleet traffic is direct, whatever the system proxy says
-                .pool_max_idle_per_host(512)
-                .tcp_nodelay(true)
-                .build()
-                .expect("http client"),
-            cache: Mutex::default(),
+            http: crate::shard_http::ShardHttp::new(
+                reqwest::Client::builder()
+                    .no_proxy() // fleet traffic is direct, whatever the system proxy says
+                    .pool_max_idle_per_host(512)
+                    .tcp_nodelay(true)
+                    .build()
+                    .expect("http client"),
+                crate::node_control::link_token().map(Arc::from),
+            ),
+            // Placement is a hint: moves correct stale entries on use. Cap
+            // the hint across long-lived gateways and expire old placements.
+            cache: moka::sync::Cache::builder()
+                .max_capacity(100_000)
+                .time_to_live(Duration::from_secs(30 * 60))
+                .build(),
             next: AtomicUsize::new(0),
             admitted: Default::default(),
             admit_window: Default::default(),
@@ -125,7 +137,6 @@ impl Gateway {
             rebalanced: Default::default(),
             org_tokens: std::sync::OnceLock::new(),
             tenants: Mutex::default(),
-            link_token: Mutex::new(crate::node_control::link_token().map(Arc::from)),
             dp_key: Mutex::new(crate::executor::data_plane_key().ok().flatten()),
             views: Default::default(),
             install: std::sync::OnceLock::new(),
@@ -145,9 +156,52 @@ impl Gateway {
         gateway
     }
 
-    /// Require `token` on `/dp/v1`; takes effect for routers built after.
+    /// Require `token` on `/dp/v1` and send it to internal shard routes.
+    /// Operator composition also applies when restoring historical images.
+    pub fn set_capability_catalog(
+        &self,
+        catalog: Option<Arc<everruns_contracts::runtime::capability_catalog::CapabilityCatalog>>,
+    ) {
+        if let Some(catalog) = catalog {
+            let _ = self.runtime_catalog.set(catalog);
+        }
+    }
+    pub(crate) fn project_runtime_image(
+        &self,
+        image: &mut crate::state::SessionState,
+    ) -> anyhow::Result<()> {
+        let Some(catalog) = self.runtime_catalog.get() else {
+            return Ok(());
+        };
+        image.definition = Arc::new(
+            catalog
+                .project(&image.definition)
+                .map_err(anyhow::Error::msg)?,
+        );
+        if let Some(pending) = image.next_definition.as_mut() {
+            *pending = catalog.project(pending).map_err(anyhow::Error::msg)?;
+        }
+        Ok(())
+    }
+
+    /// Native capability composition for starter-file resolution.
+    pub fn set_capability_registry(
+        &self,
+        registry: Arc<everruns_core::capabilities::CapabilityRegistry>,
+    ) {
+        let _ = self.capabilities.set(registry);
+    }
+    pub(crate) fn capability_registry(
+        &self,
+    ) -> Arc<everruns_core::capabilities::CapabilityRegistry> {
+        self.capabilities
+            .get()
+            .cloned()
+            .unwrap_or_else(crate::host::portable_registry)
+    }
+
     pub fn set_link_token(&self, token: Option<String>) {
-        *self.link_token.lock() = token.map(Arc::from);
+        self.http.set_token(token.map(Arc::from));
     }
 
     /// Use `key` as the data plane's key.
@@ -161,7 +215,7 @@ impl Gateway {
     }
 
     pub fn link_token(&self) -> crate::node_control::LinkToken {
-        self.link_token.lock().clone()
+        self.http.token()
     }
 
     /// Require an org token on every `/v1` call (`org_token`).
@@ -169,7 +223,7 @@ impl Gateway {
         let _ = self.org_tokens.set(tokens);
     }
 
-    /// `session`'s tenant, read through the log, then cached once assigned.
+    /// `session`'s tenant, read through a Raft read index, then cached once assigned.
     pub(crate) async fn session_tenant(
         &self,
         session: SessionId,
@@ -179,10 +233,10 @@ impl Gateway {
         }
         // Create and Assign are separate commits. A follower's local view
         // may still be unassigned after create returned, so authorization
-        // must read through the leader rather than cache that stale view.
+        // must use a read barrier rather than cache that stale view.
         let tenant: Option<String> = self
             .with_shard(session, |shard| async move {
-                match self.propose(shard, &Command::Tenant { session }).await? {
+                match self.read(shard, &Command::Tenant { session }).await? {
                     Response::Value { value } => serde_json::from_value(value)
                         .map(Lookup::Here)
                         .map_err(unavailable),
@@ -227,8 +281,14 @@ impl Gateway {
     }
 
     pub async fn refresh_registry(&self) {
+        let _ = self.try_refresh_registry().await;
+    }
+
+    /// Refresh from a responding directory replica. Callers that remove
+    /// old directory data must not act on a cached view after a failed read.
+    pub(crate) async fn try_refresh_registry(&self) -> bool {
         let Ok(topology) = self.topology() else {
-            return;
+            return false;
         };
         for addr in topology.nodes(topology.directory_shard) {
             let response = self
@@ -242,9 +302,10 @@ impl Gateway {
                 && let Ok(registry) = response.json().await
             {
                 *self.registry.lock() = registry;
-                return;
+                return true;
             }
         }
+        false
     }
 
     async fn refresh_loads(&self) {
@@ -438,6 +499,45 @@ impl Gateway {
         Ok(proposed.response)
     }
 
+    /// Read shard metadata after its Raft read barrier. During a rolling
+    /// upgrade, an old node returns 404 for `/shard/query`; use the old
+    /// idempotent proposal path until a new node is available.
+    async fn read(&self, shard: ShardId, command: &Command) -> Result<Response, ApiError> {
+        let nodes = self.nodes(shard)?;
+        let start = self.next.fetch_add(1, Ordering::Relaxed);
+        let mut old_node = false;
+        let mut last_error = String::new();
+        let deadline = Instant::now() + CALL_DEADLINE;
+        let mut attempt = 0usize;
+        while let Some(left) = deadline.checked_duration_since(Instant::now()) {
+            let addr = &nodes[(start + attempt) % nodes.len()];
+            attempt += 1;
+            let url = format!("http://{addr}/shard/query");
+            match self
+                .http
+                .post(url)
+                .json(command)
+                .timeout(left.min(ATTEMPT_TIMEOUT))
+                .send()
+                .await
+            {
+                Ok(response) if response.status().is_success() => {
+                    return response.json().await.map_err(unavailable);
+                }
+                Ok(response) if response.status() == StatusCode::NOT_FOUND => old_node = true,
+                Ok(response) => last_error = format!("{addr}: {}", response.status()),
+                Err(error) => last_error = format!("{addr}: {error}"),
+            }
+            if attempt.is_multiple_of(nodes.len()) {
+                if old_node {
+                    return self.propose(shard, command).await;
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        }
+        Err(unavailable(last_error))
+    }
+
     /// Serve `install`'s push API (set before [`router`] is built).
     pub fn set_install(&self, install: Arc<crate::install::Install>) {
         let _ = self.install.set(install);
@@ -453,7 +553,10 @@ impl Gateway {
 
     /// The shard holding `session`'s directory entry.
     pub fn directory_of(&self, session: SessionId) -> Result<ShardId, ApiError> {
-        let slot = crate::state::slot_of(session);
+        self.slot_owner(crate::state::slot_of(session))
+    }
+
+    pub(crate) fn slot_owner(&self, slot: u16) -> Result<ShardId, ApiError> {
         let owner = self.registry.lock().slots.get(&slot).copied();
         match owner {
             Some(shard) => Ok(shard),
@@ -479,7 +582,7 @@ impl Gateway {
         self.directory_command(session, &command).await
     }
 
-    /// `session`'s directory entry, read through the log.
+    /// `session`'s directory entry, read through a Raft read index.
     pub async fn placement(&self, session: SessionId) -> Result<Option<Placed>, ApiError> {
         match self
             .directory_command(session, &Command::Locate { session })
@@ -499,7 +602,12 @@ impl Gateway {
     ) -> Result<Response, ApiError> {
         let mut owner = self.directory_of(session)?;
         for _ in 0..5 {
-            match self.propose(owner, command).await? {
+            let response = if matches!(command, Command::Locate { .. }) {
+                self.read(owner, command).await?
+            } else {
+                self.propose(owner, command).await?
+            };
+            match response {
                 Response::Moved { shard: next } => owner = next,
                 other => return Ok(other),
             }
@@ -509,7 +617,7 @@ impl Gateway {
 
     /// The shard a session lives in, from the cache or the directory.
     pub async fn locate(&self, session: SessionId) -> Result<ShardId, ApiError> {
-        let cached = self.cache.lock().get(&session).copied();
+        let cached = self.cache.get(&session);
         if let Some(shard) = cached {
             // A cached shard that has since retired is stale.
             if self.topology()?.shards.contains_key(&shard) {
@@ -517,6 +625,7 @@ impl Gateway {
             }
             self.forget(session);
         }
+        let mut uncertain = false;
         for attempt in 0..2 {
             if attempt > 0 {
                 // The slot may have moved since the last registry refresh.
@@ -524,29 +633,47 @@ impl Gateway {
             }
             let directory = self.directory_of(session)?;
             // A replica may not have applied a fresh placement yet; ask each.
-            for addr in self.nodes(directory)? {
+            // Only an explicit null from every member can prove absence.
+            for addr in self
+                .nodes(directory)
+                .map_err(|(_, message)| unavailable(message))?
+            {
                 let url = format!("http://{addr}/shard/directory/{session}");
-                if let Ok(response) = self
+                let response = self
                     .http
                     .get(url)
                     .timeout(Duration::from_secs(5))
                     .send()
-                    .await
-                    && let Ok(Some(Placed { shard, .. })) = response.json::<Option<Placed>>().await
-                {
-                    self.cache.lock().insert(session, shard);
-                    return Ok(shard);
+                    .await;
+                match response {
+                    Ok(response) if response.status() == StatusCode::OK => {
+                        match response.json::<Option<Placed>>().await {
+                            Ok(Some(Placed { shard, .. })) => {
+                                self.cache.insert(session, shard);
+                                return Ok(shard);
+                            }
+                            Ok(None) => {}
+                            Err(_) => uncertain = true,
+                        }
+                    }
+                    _ => uncertain = true,
                 }
             }
         }
-        Err((
-            StatusCode::NOT_FOUND,
-            format!("session {session} not found"),
-        ))
+        if !uncertain {
+            Err((
+                StatusCode::NOT_FOUND,
+                format!("session {session} not found"),
+            ))
+        } else {
+            Err(unavailable(format!(
+                "could not confirm placement for session {session}"
+            )))
+        }
     }
 
     pub(crate) fn forget(&self, session: SessionId) {
-        self.cache.lock().remove(&session);
+        self.cache.invalidate(&session);
     }
 
     /// Run `f` against the session's shard, following moves.
@@ -565,7 +692,7 @@ impl Gateway {
             match f(shard).await? {
                 Lookup::Here(value) => return Ok(value),
                 Lookup::Moved { shard } => {
-                    self.cache.lock().insert(session, shard);
+                    self.cache.insert(session, shard);
                 }
                 Lookup::Missing => {
                     self.forget(session);
@@ -688,13 +815,13 @@ impl Gateway {
                 }
                 // A known session that moved since: it exists.
                 ShardReply::Moved { shard } if known.is_some() => {
-                    self.cache.lock().insert(session, shard);
+                    self.cache.insert(session, shard);
                     return Ok(json!({ "id": session, "agent": agent, "shard": shard }));
                 }
                 other => return Err((StatusCode::CONFLICT, format!("{other:?}"))),
             }
         }
-        self.cache.lock().insert(session, shard);
+        self.cache.insert(session, shard);
         if known.is_none() {
             self.created.inc(&[]);
         }
@@ -733,9 +860,45 @@ impl Gateway {
         id: Option<MessageId>,
         sender: Option<String>,
     ) -> Result<Value, ApiError> {
+        self.admit_with(session, text, parts, id, sender, None)
+            .await
+    }
+
+    /// [`Gateway::admit_from`] with the message's runtime controls
+    /// (reasoning effort, model, speed), which the turn reads from it.
+    pub async fn admit_with(
+        &self,
+        session: SessionId,
+        text: String,
+        parts: Vec<everruns_core::ContentPart>,
+        id: Option<MessageId>,
+        sender: Option<String>,
+        controls: Option<everruns_core::Controls>,
+    ) -> Result<Value, ApiError> {
+        self.admit_message(
+            session,
+            crate::api::MessageBody {
+                text,
+                parts,
+                id: id.unwrap_or_default(),
+                sender,
+                controls,
+                metadata: None,
+                origin: None,
+                external_actor: None,
+            },
+        )
+        .await
+    }
+
+    /// Only trusted callers construct this body. Public sends strip reserved metadata first.
+    pub(crate) async fn admit_message(
+        &self,
+        session: SessionId,
+        message: crate::api::MessageBody,
+    ) -> Result<Value, ApiError> {
         let started = Instant::now();
-        let message_id = id.unwrap_or_default();
-        let body = json!({ "text": text, "parts": parts, "id": message_id, "sender": sender });
+        let body = json!(message);
         let value = self.session_command(session, "messages", &body).await?;
         self.admitted.inc(&[("status", "accepted")]);
         self.admit_window.observe(started.elapsed());
@@ -779,7 +942,7 @@ impl Gateway {
             match reply {
                 ShardReply::Ok { value } => return Ok(value),
                 ShardReply::Moved { shard } => {
-                    self.cache.lock().insert(session, shard);
+                    self.cache.insert(session, shard);
                 }
                 ShardReply::Frozen if Instant::now() < deadline => {
                     tokio::time::sleep(Duration::from_millis(100)).await;
@@ -835,7 +998,7 @@ impl Gateway {
                 .await?;
             match view {
                 Lookup::Moved { shard } => {
-                    self.cache.lock().insert(session, shard);
+                    self.cache.insert(session, shard);
                     break;
                 }
                 Lookup::Missing => return Err((StatusCode::NOT_FOUND, "session left".into())),
@@ -854,124 +1017,11 @@ impl Gateway {
     }
 }
 
-pub fn router(gateway: Arc<Gateway>) -> Router {
-    // Decision: the push API and the cross-shard session list exist only
-    // where an install runs; the hosted edge lists sessions on the control
-    // plane, per org.
-    let sessions = match gateway.install() {
-        Some(_) => post(create).get(crate::install::list_sessions),
-        None => post(create),
-    };
-    let install = match gateway.install() {
-        Some(install) => match install.store.clone() {
-            Some(store) => crate::install::routes().merge(crate::install_stream::routes(store)),
-            None => crate::install::routes(),
-        },
-        None => Router::new(),
-    };
-    Router::new()
-        .route("/v1/sessions", sessions)
-        .merge(install)
-        .route("/v1/sessions/{session}", get(session))
-        .route("/v1/sessions/{session}/agent", get(agent))
-        .route("/v1/sessions/{session}/move", post(move_session))
-        .route("/v1/sessions/{session}/wait", get(wait))
-        .route(
-            "/v1/sessions/{session}/messages/{message}/cancel",
-            post(cancel),
-        )
-        .route("/v1/shards", get(shards))
-        .route("/v1/tools", get(tools))
-        .route("/v1/metrics/targets", get(targets))
-        .route("/v1/shards/{shard}", axum::routing::delete(retire_shard))
-        .route(
-            "/v1/shards/{shard}/drain",
-            post(drain_shard).delete(undrain_shard),
-        )
-        .route("/v1/shards/{shard}/nodes", post(add_node))
-        .route(
-            "/v1/shards/{shard}/nodes/{node}",
-            axum::routing::delete(remove_node),
-        )
-        .merge(crate::gateway_v1::routes())
-        .merge(crate::gateway_fs::routes())
-        .layer(axum::extract::DefaultBodyLimit::max(max_request_bytes()))
-        .layer(axum::middleware::from_fn_with_state(
-            gateway.clone(),
-            check_org_token,
-        ))
-        .layer(axum::middleware::from_fn(retry_after))
-        .with_state(gateway.clone())
-        .merge(crate::gateway_dp::router(gateway))
-}
+#[path = "gateway_routes.rs"]
+mod routes;
+pub use routes::router;
+pub(crate) use routes::router_without_install;
 
-/// With org tokens required: a session call needs a token that may drive
-/// the session's tenant, and every other `/v1` call needs `admin`. A
-/// session of another org answers as a missing one.
-async fn check_org_token(
-    State(gateway): State<Arc<Gateway>>,
-    mut request: axum::extract::Request,
-    next: axum::middleware::Next,
-) -> axum::response::Response {
-    use crate::org_token::{ADMIN, OrgTokenClaimsExt, SESSIONS, bearer};
-    use axum::response::IntoResponse;
-    let Some(tokens) = gateway.org_tokens.get().cloned() else {
-        return next.run(request).await;
-    };
-    let Some(token) = bearer(request.headers()).map(str::to_owned) else {
-        return (StatusCode::UNAUTHORIZED, "org token: none sent").into_response();
-    };
-    let claims = match tokens.verify(&token).await {
-        Ok(claims) => claims,
-        Err(error) => return error.into_response(),
-    };
-    let path: Vec<String> = request
-        .uri()
-        .path()
-        .trim_matches('/')
-        .split('/')
-        .map(str::to_owned)
-        .collect();
-    let refused = match path
-        .iter()
-        .map(String::as_str)
-        .collect::<Vec<_>>()
-        .as_slice()
-    {
-        ["v1", "sessions"] => (!claims.has(SESSIONS) && !claims.has(ADMIN)).then(|| {
-            (
-                StatusCode::FORBIDDEN,
-                "org token: no sessions:write scope".to_owned(),
-            )
-        }),
-        ["v1", "sessions", session, ..] => match parse(session) {
-            Err(error) => Some(error),
-            Ok(id) => match gateway.session_tenant(id).await {
-                Err(error) => Some(error),
-                Ok(tenant) => (!claims.may_drive(tenant.as_deref()))
-                    .then(|| (StatusCode::NOT_FOUND, format!("no session {id}"))),
-            },
-        },
-        ["v1", "workspaces", workspace, ..] => match crate::gateway_fs::session_of(workspace) {
-            Err(error) => Some(error),
-            Ok(id) => match gateway.session_tenant(id).await {
-                Err(error) => Some(error),
-                Ok(tenant) => (!claims.may_drive(tenant.as_deref()))
-                    .then(|| (StatusCode::NOT_FOUND, format!("no session {id}"))),
-            },
-        },
-        _ => (!claims.has(ADMIN))
-            .then(|| (StatusCode::FORBIDDEN, "org token: needs admin".to_owned())),
-    };
-    if let Some(error) = refused {
-        return error.into_response();
-    }
-    request.extensions_mut().insert(claims);
-    next.run(request).await
-}
-
-/// The largest request body the gateway takes (`AGENTD_MAX_REQUEST_MB`,
-/// default 2 MB).
 /// How a control plane session joins its shard, beyond its agent.
 #[derive(Debug, Clone, Default)]
 pub struct Joining {
@@ -992,7 +1042,8 @@ pub struct Joining {
     pub labels: std::collections::BTreeMap<String, String>,
 }
 
-pub(crate) fn max_request_bytes() -> usize {
+/// Request body budget shared by native gateway clients and front-end routers.
+pub fn max_request_bytes() -> usize {
     std::env::var("AGENTD_MAX_REQUEST_MB")
         .ok()
         .and_then(|v| v.parse::<usize>().ok())
@@ -1004,376 +1055,3 @@ pub(crate) fn max_request_bytes() -> usize {
 pub(crate) fn parse(session: &str) -> Result<SessionId, ApiError> {
     SessionId::parse(session).map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))
 }
-
-#[derive(Deserialize, Default)]
-struct CancelBody {
-    /// The cancel command's id, for retrying it safely.
-    #[serde(default)]
-    id: Option<uuid::Uuid>,
-}
-
-/// `POST /v1/sessions/{id}/messages/{message}/cancel`: cancel the turn of
-/// an admitted message.
-async fn cancel(
-    State(gateway): State<Arc<Gateway>>,
-    Path((session, message)): Path<(String, String)>,
-    body: Option<Json<CancelBody>>,
-) -> Result<(StatusCode, Json<Value>), ApiError> {
-    let session = parse(&session)?;
-    let message =
-        MessageId::parse(&message).map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
-    let id = body.and_then(|Json(b)| b.id);
-    Ok((
-        StatusCode::ACCEPTED,
-        Json(gateway.cancel(session, message, id).await?),
-    ))
-}
-
-#[derive(Deserialize)]
-struct CreateBody {
-    /// The agent's definition: an Everruns agent package manifest.
-    #[serde(default)]
-    agent: Option<Value>,
-    /// Instead of `agent`: an agent of `org` by id, at its current
-    /// revision from the control plane's config (see `gateway_dp`). The
-    /// session is billed to the org.
-    #[serde(default)]
-    org: Option<String>,
-    #[serde(default)]
-    agent_ref: Option<String>,
-    #[serde(default)]
-    shard: Option<ShardId>,
-    #[serde(default)]
-    id: Option<SessionId>,
-    /// The tenant the session's spend is billed to (see `allowance`).
-    #[serde(default)]
-    tenant: Option<String>,
-}
-
-async fn create(
-    State(gateway): State<Arc<Gateway>>,
-    claims: Option<axum::Extension<crate::org_token::OrgTokenClaims>>,
-    Json(body): Json<Value>,
-) -> Result<(StatusCode, Json<Value>), ApiError> {
-    use crate::org_token::{ADMIN, OrgTokenClaimsExt};
-    if let Some(install) = gateway.install() {
-        let body =
-            serde_json::from_value(body).map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
-        return Ok((
-            StatusCode::CREATED,
-            Json(install.create(&gateway, body).await?),
-        ));
-    }
-    let mut body: CreateBody =
-        serde_json::from_value(body).map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
-    // A token's org is the session's tenant, unless the caller is admin.
-    if let Some(axum::Extension(claims)) = &claims
-        && !claims.has(ADMIN)
-    {
-        let mine = |named: &Option<String>| named.as_ref().is_none_or(|o| *o == claims.org);
-        if !mine(&body.org) || !mine(&body.tenant) {
-            return Err((
-                StatusCode::FORBIDDEN,
-                "org token: a session of another org".into(),
-            ));
-        }
-        body.tenant = Some(claims.org.clone());
-        if body.agent_ref.is_some() {
-            body.org = Some(claims.org.clone());
-        }
-    }
-    let (definition, tenant) = match (body.agent, body.org, body.agent_ref) {
-        (Some(agent), _, None) => {
-            // THREAT[TM-TENANT]: an org's credentials are filled per call
-            // for whatever its sessions' definitions name (`mcp.rs`), so a
-            // definition that names them comes from the control plane only
-            // (by reference, or its own admin calls). A member writing their
-            // own could point another agent's credential at their server.
-            if let Some(axum::Extension(claims)) = &claims
-                && !claims.has(ADMIN)
-                && crate::mcp::names_org_credentials(&agent)
-            {
-                return Err((
-                    StatusCode::FORBIDDEN,
-                    "org token: a definition naming the org's credentials comes from the control plane"
-                        .into(),
-                ));
-            }
-            (agent, body.tenant)
-        }
-        (None, Some(org), Some(agent)) => {
-            let revision = gateway.agent_revision(&org, &agent).await?;
-            (revision.package, Some(body.tenant.unwrap_or(org)))
-        }
-        _ => {
-            return Err((
-                StatusCode::BAD_REQUEST,
-                "give `agent`, or `org` and `agent_ref`".into(),
-            ));
-        }
-    };
-    Ok((
-        StatusCode::CREATED,
-        Json(
-            gateway
-                .create(definition, body.shard, body.id, tenant)
-                .await?,
-        ),
-    ))
-}
-
-async fn session(
-    State(gateway): State<Arc<Gateway>>,
-    Path(session): Path<String>,
-) -> Result<Json<SessionView>, ApiError> {
-    let id = parse(&session)?;
-    let gw = gateway.clone();
-    let view = gateway
-        .with_shard(id, |shard| {
-            let gw = gw.clone();
-            async move { gw.call(shard, &format!("/shard/sessions/{id}"), None).await }
-        })
-        .await?;
-    Ok(Json(view))
-}
-
-/// `GET /v1/tools`: the tools nodes offer, ready to copy into an agent
-/// definition's `tools`. Every node of a fleet runs the same build.
-async fn tools(State(gateway): State<Arc<Gateway>>) -> Result<Json<Value>, ApiError> {
-    let directory = gateway.directory_shard()?;
-    Ok(Json(gateway.call(directory, "/shard/tools", None).await?))
-}
-
-/// `GET /v1/sessions/{id}/agent`: the agent definition the session runs.
-async fn agent(
-    State(gateway): State<Arc<Gateway>>,
-    Path(session): Path<String>,
-) -> Result<Json<Value>, ApiError> {
-    let id = parse(&session)?;
-    let gw = gateway.clone();
-    let definition = gateway
-        .with_shard(id, |shard| {
-            let gw = gw.clone();
-            async move {
-                gw.call(shard, &format!("/shard/sessions/{id}/agent"), None)
-                    .await
-            }
-        })
-        .await?;
-    Ok(Json(definition))
-}
-
-async fn move_session(
-    State(gateway): State<Arc<Gateway>>,
-    Path(session): Path<String>,
-    Json(body): Json<Value>,
-) -> Result<Json<Value>, ApiError> {
-    let session = parse(&session)?;
-    let to = body["shard"]
-        .as_u64()
-        .ok_or((StatusCode::BAD_REQUEST, "shard required".to_string()))? as ShardId;
-    Ok(Json(gateway.move_session(session, to).await?))
-}
-
-/// `POST /v1/shards/{shard}/nodes {"node": 4, "addr": "host:port"}`: add a
-/// started node (run with `--join`) to a running shard.
-async fn add_node(
-    State(gateway): State<Arc<Gateway>>,
-    Path(shard): Path<ShardId>,
-    Json(body): Json<Value>,
-) -> Result<Json<Value>, ApiError> {
-    Ok(Json(
-        gateway.call(shard, "/shard/members", Some(&body)).await?,
-    ))
-}
-
-/// `POST /v1/shards/{shard}/drain`: stop placing new sessions in `shard` and
-/// let the rebalancer move its sessions, running turns included, to the
-/// other shards. Returns the shard's load; drained when `sessions` is 0.
-async fn drain_shard(
-    State(gateway): State<Arc<Gateway>>,
-    Path(shard): Path<ShardId>,
-) -> Result<Json<Value>, ApiError> {
-    gateway.set_draining(shard, true).await
-}
-
-/// `DELETE /v1/shards/{shard}/drain`: take the shard back into placement.
-async fn undrain_shard(
-    State(gateway): State<Arc<Gateway>>,
-    Path(shard): Path<ShardId>,
-) -> Result<Json<Value>, ApiError> {
-    gateway.set_draining(shard, false).await
-}
-
-/// `DELETE /v1/shards/{shard}`: retire a drained shard. Refused (409) while
-/// it still holds sessions. Afterwards gateways stop routing to it, the
-/// scraper stops scraping it, and its nodes can be shut down.
-async fn retire_shard(
-    State(gateway): State<Arc<Gateway>>,
-    Path(shard): Path<ShardId>,
-) -> Result<Json<Value>, ApiError> {
-    let directory = gateway.directory_shard()?;
-    let load: crate::api::ShardLoad = gateway.call(shard, "/shard/load", None).await?;
-    let slots = gateway
-        .registry
-        .lock()
-        .slots
-        .values()
-        .filter(|c| **c == shard)
-        .count();
-    if slots > 0 {
-        return Err((
-            StatusCode::CONFLICT,
-            format!("shard {shard} still holds {slots} directory slots; drain it first"),
-        ));
-    }
-    if load.sessions > 0 {
-        return Err((
-            StatusCode::CONFLICT,
-            format!(
-                "shard {shard} still holds {} sessions; drain it first",
-                load.sessions
-            ),
-        ));
-    }
-    match gateway
-        .propose(directory, &Command::RetireShard { shard })
-        .await?
-    {
-        Response::Ok | Response::Duplicate => {
-            gateway.refresh_registry().await;
-            Ok(Json(json!({ "shard": shard, "retired": true })))
-        }
-        other => Err((StatusCode::CONFLICT, format!("{other:?}"))),
-    }
-}
-
-/// `DELETE /v1/shards/{shard}/nodes/{node}`: take a node out of a shard.
-async fn remove_node(
-    State(gateway): State<Arc<Gateway>>,
-    Path((shard, node)): Path<(ShardId, crate::types::NodeId)>,
-) -> Result<Json<Value>, ApiError> {
-    let nodes = gateway.nodes(shard)?;
-    let mut last = String::new();
-    for _ in 0..50 {
-        for addr in &nodes {
-            match gateway
-                .http
-                .delete(format!("http://{addr}/shard/members/{node}"))
-                .timeout(Duration::from_secs(30))
-                .send()
-                .await
-            {
-                Ok(r) if r.status().is_success() => {
-                    return Ok(Json(r.json().await.map_err(unavailable)?));
-                }
-                Ok(r) => last = format!("{addr}: {}", r.status()),
-                Err(e) => last = format!("{addr}: {e}"),
-            }
-        }
-        tokio::time::sleep(Duration::from_millis(200)).await;
-    }
-    Err(unavailable(last))
-}
-
-/// Prometheus HTTP service discovery (`http_sd_configs`): every node of
-/// every shard, labelled, so a scraper follows the fleet as nodes and shards
-/// come and go.
-async fn targets(State(gateway): State<Arc<Gateway>>) -> Result<Json<Value>, ApiError> {
-    // No target labels: every series already carries `shard` (and per-node
-    // ones `node`), and a `node` label on a shard's leader-only series would
-    // split it at every leader change.
-    let groups: Vec<Value> = gateway
-        .topology()?
-        .shards
-        .values()
-        .flat_map(|nodes| nodes.values())
-        .map(|addr| json!({ "targets": [addr], "labels": {} }))
-        .collect();
-    Ok(Json(json!(groups)))
-}
-
-async fn shards(State(gateway): State<Arc<Gateway>>) -> Result<Json<Value>, ApiError> {
-    let topology = gateway.topology()?;
-    let mut out = BTreeMap::new();
-    for (shard, nodes) in &topology.shards {
-        let mut stats = Vec::new();
-        for addr in nodes.values() {
-            let url = format!("http://{addr}/shard/stats");
-            let value: Option<Stats> = match gateway
-                .http
-                .get(url)
-                .timeout(Duration::from_secs(2))
-                .send()
-                .await
-            {
-                Ok(r) => r.json().await.ok(),
-                Err(_) => None,
-            };
-            stats.push(json!({ "addr": addr, "stats": value }));
-        }
-        out.insert(shard.to_string(), stats);
-    }
-    Ok(Json(json!(out)))
-}
-
-#[derive(Deserialize)]
-struct WaitQuery {
-    turns: u64,
-    #[serde(default)]
-    timeout_ms: Option<u64>,
-}
-
-/// How long past its `timeout_ms` a wait may take to answer.
-const WAIT_MARGIN: Duration = Duration::from_secs(5);
-
-/// The answer to a wait that ran out of time: the turn may still be running.
-pub(crate) const WAIT_NOT_YET: StatusCode = StatusCode::GATEWAY_TIMEOUT;
-
-/// Long-poll until the session completed `turns` turns. Not part of the
-/// Everruns API; the load driver uses it instead of polling.
-///
-/// Decision (G1 on the Mac mini, 2026-11-29): the whole wait has one
-/// deadline, `timeout_ms` plus [`WAIT_MARGIN`]. `with_shard` follows moves
-/// and missing sessions, each pass with a fresh shard call and its own
-/// budget, so on a busy fleet one wait ran past a minute and its caller gave
-/// up on a turn that was still running. Past the deadline the answer is
-/// [`WAIT_NOT_YET`]: not done yet, ask again.
-async fn wait(
-    State(gateway): State<Arc<Gateway>>,
-    Path(session): Path<String>,
-    Query(query): Query<WaitQuery>,
-) -> Result<Json<SessionView>, ApiError> {
-    let id = parse(&session)?;
-    let timeout = query.timeout_ms.unwrap_or(30_000);
-    let turns = query.turns;
-    let gw = gateway.clone();
-    let deadline = Duration::from_millis(timeout) + WAIT_MARGIN;
-    let waited = tokio::time::timeout(
-        deadline,
-        gateway.with_shard(id, |shard| {
-            let gw = gw.clone();
-            async move {
-                gw.call_within(
-                    shard,
-                    &format!("/shard/sessions/{id}/wait?turns={turns}&timeout_ms={timeout}"),
-                    None,
-                    Duration::from_millis(timeout) + WAIT_MARGIN,
-                )
-                .await
-            }
-        }),
-    )
-    .await;
-    match waited {
-        Ok(view) => Ok(Json(view?)),
-        Err(_) => Err((
-            WAIT_NOT_YET,
-            format!("turn {turns} of {id} not done within {timeout} ms; wait again"),
-        )),
-    }
-}
-
-#[cfg(test)]
-#[path = "gateway_tests.rs"]
-mod tests;

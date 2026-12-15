@@ -20,7 +20,7 @@
 #   EVERRUNS_TAG=v0.34.0 scripts/smoke-docker-compose.sh
 #   KEEP_STACK=1 leaves the stack running for inspection.
 #   SMOKE_PROFILES= (empty) runs the lean default set instead of the guide's
-#   `scale,metrics` profiles.
+#   `metrics` profile.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -37,7 +37,7 @@ step() { printf '\n==> %s\n' "$*"; }
 fail() {
   echo "::error title=Compose smoke::$*" >&2
   docker compose ps -a >&2 || true
-  docker compose logs --tail 80 server worker-1 agentd executor edge >&2 || true
+  docker compose logs --tail 80 server agentd executor edge fsd >&2 || true
   exit 1
 }
 cleanup() {
@@ -53,23 +53,17 @@ trap cleanup EXIT
 cd "$WORKDIR"
 cp "$COMPOSE_SRC" docker-compose.yaml
 
-DATA_PLANE="$(smoke_data_plane "${EVERRUNS_TAG:-latest}")"
+smoke_has_data_plane "${EVERRUNS_TAG:-latest}" || exit 0
 
-step "Generate secrets and write .env (guide steps 2-3, data plane $DATA_PLANE)"
+step "Generate secrets and write .env (guide steps 2-3)"
 {
   echo "SECRETS_ENCRYPTION_KEY=$(python3 -c "import os, base64; print('kek-v1:' + base64.b64encode(os.urandom(32)).decode())")"
   echo "AUTH_JWT_SECRET=$(openssl rand -hex 32)"
-  echo "WORKER_GRPC_AUTH_TOKEN=$(openssl rand -hex 32)"
   echo "AUTH_ADMIN_EMAIL=admin@example.com"
   echo "AUTH_ADMIN_PASSWORD=$(openssl rand -hex 16)"
   echo "EVERRUNS_DP_TOKEN=$(openssl rand -hex 32)"
   echo "EVERRUNS_DP_KEY=$(openssl rand -base64 32)"
-  if [ "$DATA_PLANE" = v1 ]; then
-    echo "EVERRUNS_DATA_PLANE=v1"
-    echo "DATA_PLANE_REPLICAS=0"
-    echo "DATA_PLANE_PULL_POLICY=never"
-  fi
-  echo "COMPOSE_PROFILES=${SMOKE_PROFILES-scale,metrics}"
+  echo "COMPOSE_PROFILES=${SMOKE_PROFILES-metrics}"
 } > .env
 # shellcheck disable=SC1091
 . ./.env
@@ -111,12 +105,15 @@ else
 fi
 echo "ok"
 
+step "Reach the file service through the proxy"
+# A call without a mount token is refused by fsd (401), not passed to the UI
+# (200) or missing (404).
+fsd_status="$(curl -sS -o /dev/null -w '%{http_code}' "$BASE/v1/fsd/tree")"
+[ "$fsd_status" = 401 ] || fail "GET $BASE/v1/fsd/tree: HTTP $fsd_status, want 401 from fsd"
+echo "ok"
+
 step "Check the selected profiles"
 running="$(docker compose ps --services --status running)"
-case ",$COMPOSE_PROFILES," in
-  *,scale,*) grep -qx worker-3 <<<"$running" || fail "scale profile set but worker-3 is not running" ;;
-  *) ! grep -qx worker-3 <<<"$running" || fail "worker-3 is running without the scale profile" ;;
-esac
 case ",$COMPOSE_PROFILES," in
   *,metrics,*) grep -qx victoriametrics <<<"$running" || fail "metrics profile set but victoriametrics is not running" ;;
   *) ! grep -qx victoriametrics <<<"$running" || fail "victoriametrics is running without the metrics profile" ;;
@@ -138,7 +135,7 @@ case "$EVERRUNS_TOKEN" in evr_pat_*) ;; *) fail "PAT does not start with evr_pat
 step "Run a turn on LlmSim (guide: Start a Session)"
 smoke_turn "$BASE" "$EVERRUNS_TOKEN" compose-smoke >/dev/null
 
-step "Check the data plane that ran it ($DATA_PLANE)"
-smoke_check_plane "$DATA_PLANE" docker compose exec -T postgres psql -U everruns -d everruns -tAc
+step "Check the turn ran on data plane v2"
+smoke_check_plane v2 docker compose exec -T postgres psql -U everruns -d everruns -tAc
 
 step "Compose quickstart smoke passed"

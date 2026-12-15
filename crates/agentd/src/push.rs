@@ -72,7 +72,11 @@ pub async fn push(
     prune: bool,
 ) -> anyhow::Result<Vec<Pushed>> {
     let agents = read_dir(dir)?;
-    let http = reqwest::Client::new();
+    let http = reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(10))
+        .read_timeout(std::time::Duration::from_secs(60))
+        .build()
+        .unwrap_or_default();
     let base = url.trim_end_matches('/');
     let auth = |request: reqwest::RequestBuilder| match api_key {
         Some(key) => request.bearer_auth(key),

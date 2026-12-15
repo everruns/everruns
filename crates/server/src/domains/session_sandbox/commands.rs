@@ -386,7 +386,7 @@ mod tests {
             harness_id: Some(harness_id),
             agent_id: None,
             agent_revision: None,
-            virtual_user_id: None,
+            actor_id: None,
             owner_principal_id: everruns_contracts::typed_id::PrincipalId::from_seed(1),
             resolved_owner_user_id: None,
             title: Some("test".to_string()),

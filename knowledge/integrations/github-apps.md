@@ -70,7 +70,22 @@ to our callback.
   when its `github` capability has `allow_merge`: an agent trusted to merge
   green work may re-run that work's failed CI jobs instead of asking a person
   to click "Re-run failed jobs". A reviewer that only comments keeps read-only
-  Actions, so it cannot start, cancel or re-run workflows.
+  Actions, so it cannot start, cancel or re-run workflows. A merging agent
+  also gets Workflows write: GitHub refuses, with a 403, to merge a pull
+  request that edits `.github/workflows/` without it.
+- **Read permissions follow the agent's GitHub MCP tools.** A GitHub MCP
+  preset backed by the agent's connection and acting as the agent calls with
+  the App's token. Its Dependabot, code scanning and secret scanning tools need
+  Dependabot alerts, Code scanning alerts and Secret scanning alerts read, so
+  the App asks for each only when such a tool is attached (from the preset's
+  cached tools, or its `X-MCP-Toolsets` header before they are cached).
+- **A health check catches the gap before a run does.** The
+  `github.permissions_missing` sweep (every 6 hours, and on Check again) reads
+  each agent App installation's permissions live from GitHub, stores them, and
+  compares them with the same needs a new App would request. A gap opens one
+  Health issue per agent identity, linking the App's settings page; it resolves
+  on its own once the installation accepts. Code:
+  `crates/server/src/domains/health_issues/github_access.rs`.
 
 - **Agent source sync consumes pushes too.** New Apps subscribe to `push`; verified deliveries wake only matching source bindings under the receiving identity. Source reconciliation does not start an Agent session, and periodic checks cover older Apps that have not subscribed. See [Agent sources](../runtime-resources/agent-sources.md).
 

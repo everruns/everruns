@@ -1,0 +1,21 @@
+{
+  "name": "dreaming-empty",
+  "description": "Valid empty consolidation for external Dreaming boundary qualification; retains no facts.",
+  "defaults": {
+    "timing": {
+      "ttft_ms": [
+        0,
+        0
+      ],
+      "tokens_per_sec": 10000
+    }
+  },
+  "steps": [
+    {
+      "turn": {
+        "type": "assistant",
+        "text": "{\"notes\":[]}"
+      }
+    }
+  ]
+}

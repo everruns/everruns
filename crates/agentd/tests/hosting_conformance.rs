@@ -36,13 +36,13 @@ async fn shard_on(addr: String) -> (Arc<Node>, tempfile::TempDir) {
         memory_limit: 0,
         raft_port_offset: 0,
         unload_idle: None,
-        claim_ttl: Duration::from_secs(10),
         max_turns_per_node: 64,
         pressure_turns: 1024,
         snapshot_every: 100_000,
         keep_log: 256,
         executors: Default::default(),
         control_plane: None,
+        services: Default::default(),
     };
     let node = Node::start(cfg, Arc::new(everruns_agentd::StandardHost::new()))
         .await

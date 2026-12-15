@@ -912,8 +912,15 @@ impl Agent {
                 // harness. Agent configuration above this layer still overrides it.
                 #[cfg(feature = "builtins")]
                 {
-                    harness =
-                        harness.capability(everruns_contracts::CapabilityRef::new("compaction"));
+                    // Native exchanges retain original calls across responses;
+                    // implicit compaction must not erase their delivery history.
+                    if !capabilities
+                        .iter()
+                        .any(|cap| cap.capability_id() == "native_async_tools")
+                    {
+                        harness = harness
+                            .capability(everruns_contracts::CapabilityRef::new("compaction"));
+                    }
                 }
                 harness = harness.capabilities(capabilities.clone());
                 if let Some(parallel) = self.parallel_tool_calls {

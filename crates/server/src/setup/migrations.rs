@@ -77,6 +77,9 @@ fn migration_connect_options(pool: &PgPool) -> PgConnectOptions {
     (*pool.connect_options())
         .clone()
         .disable_statement_logging()
+        // The pools' statement timeout must not cut an index build or a
+        // backfill; a later `-c` wins.
+        .options([("statement_timeout", "0")])
 }
 
 /// Replace a legacy history with the baseline, completing it first if the

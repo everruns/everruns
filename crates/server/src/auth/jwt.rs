@@ -7,6 +7,7 @@ use chrono::{Duration, Utc};
 use jsonwebtoken::{DecodingKey, EncodingKey, Header, Validation, decode, encode};
 use rand::RngExt;
 use serde::{Deserialize, Serialize};
+use std::sync::OnceLock;
 use uuid::Uuid;
 
 use super::config::JwtConfig;
@@ -48,6 +49,23 @@ fn generate_random_id() -> String {
     let mut rng = rand::rng();
     let bytes: [u8; 16] = rng.random();
     hex::encode(bytes)
+}
+
+/// Per-process HMAC secret used when `JwtConfig::secret` is empty.
+///
+/// jsonwebtoken 12 rejects an empty HMAC key, so a `JwtConfig` built by
+/// `Default` (no `AUTH_JWT_SECRET`, e.g. `AuthMode::None` and unit tests) needs
+/// some non-empty bytes. Minting and validating inside one process still agree
+/// because the value is generated once, and it is never a signing secret for a
+/// deployment: authentication-enabled modes refuse to start without an explicit
+/// secret.
+fn dev_jwt_secret() -> &'static str {
+    static SECRET: OnceLock<String> = OnceLock::new();
+    SECRET.get_or_init(|| {
+        let mut rng = rand::rng();
+        let bytes: [u8; 32] = rng.random();
+        hex::encode(bytes)
+    })
 }
 
 /// JWT claims for access tokens
@@ -143,8 +161,15 @@ pub struct JwtService {
 
 impl JwtService {
     pub fn new(config: JwtConfig) -> Self {
-        let encoding_key = EncodingKey::from_secret(config.secret.as_bytes());
-        let decoding_key = DecodingKey::from_secret(config.secret.as_bytes());
+        let secret = if config.secret.is_empty() {
+            dev_jwt_secret()
+        } else {
+            config.secret.as_str()
+        };
+        let encoding_key = EncodingKey::from_secret(secret.as_bytes())
+            .expect("non-empty secret is a valid HMAC key");
+        let decoding_key = DecodingKey::from_secret(secret.as_bytes())
+            .expect("non-empty secret is a valid HMAC key");
 
         Self {
             config,
@@ -789,7 +814,7 @@ impl JwtService {
     pub fn generate_runtime_token(
         &self,
         org: i64,
-        subject: everruns_contracts::typed_id::VirtualUserId,
+        subject: everruns_contracts::typed_id::ActorId,
         endpoint: String,
         binding: Uuid,
     ) -> Result<String> {
@@ -803,7 +828,7 @@ impl JwtService {
                 application: None,
                 binding_id: binding,
                 token_type: "runtime_access".into(),
-                aud: "everruns-virtual-user".into(),
+                aud: "everruns-actor".into(),
                 exp: now + 900,
                 iat: now,
             },
@@ -813,7 +838,7 @@ impl JwtService {
     pub fn generate_application_token(
         &self,
         org: i64,
-        subject: everruns_contracts::typed_id::VirtualUserId,
+        subject: everruns_contracts::typed_id::ActorId,
         binding: Uuid,
         application: ApplicationIdentityClaims,
     ) -> Result<String> {
@@ -836,10 +861,15 @@ impl JwtService {
     }
     pub fn validate_runtime_token(&self, token: &str) -> Result<RuntimeAccessClaims> {
         let mut validation = Validation::default();
-        validation.set_audience(&["everruns-virtual-user", "everruns-application"]);
+        // "everruns-virtual-user": tokens minted before the actor rename (15-minute lifetime).
+        validation.set_audience(&[
+            "everruns-actor",
+            "everruns-virtual-user",
+            "everruns-application",
+        ]);
         let claims = decode::<RuntimeAccessClaims>(token, &self.decoding_key, &validation)?.claims;
         if !((claims.token_type == "runtime_access"
-            && claims.aud == "everruns-virtual-user"
+            && (claims.aud == "everruns-actor" || claims.aud == "everruns-virtual-user")
             && claims.application.is_none()
             && !claims.channel_id.is_empty())
             || (claims.token_type == "application_access"
@@ -863,7 +893,7 @@ mod runtime_token_tests {
         let token = jwt
             .generate_runtime_token(
                 42,
-                everruns_contracts::typed_id::VirtualUserId::new(),
+                everruns_contracts::typed_id::ActorId::new(),
                 "appchan_existing".into(),
                 Uuid::new_v4(),
             )
@@ -877,7 +907,7 @@ mod runtime_token_tests {
         let old_token = encode(
             &Header::default(),
             &wire,
-            &EncodingKey::from_secret(config.secret.as_bytes()),
+            &EncodingKey::from_secret(dev_jwt_secret().as_bytes()).unwrap(),
         )
         .unwrap();
         assert_eq!(
@@ -888,7 +918,7 @@ mod runtime_token_tests {
     #[test]
     fn runtime_and_management_credentials_have_separate_audiences() {
         let jwt = JwtService::new(JwtConfig::default());
-        let id = everruns_contracts::typed_id::VirtualUserId::new();
+        let id = everruns_contracts::typed_id::ActorId::new();
         let binding = Uuid::new_v4();
         let token = jwt
             .generate_runtime_token(42, id, "endpoint-a".into(), binding)
@@ -918,7 +948,7 @@ mod runtime_token_tests {
         let token = jwt
             .generate_runtime_token(
                 1,
-                everruns_contracts::typed_id::VirtualUserId::new(),
+                everruns_contracts::typed_id::ActorId::new(),
                 "endpoint".into(),
                 Uuid::new_v4(),
             )
@@ -928,16 +958,16 @@ mod runtime_token_tests {
         let changed = encode(
             &Header::default(),
             &claims,
-            &EncodingKey::from_secret(config.secret.as_bytes()),
+            &EncodingKey::from_secret(dev_jwt_secret().as_bytes()).unwrap(),
         )
         .unwrap();
         assert!(jwt.validate_runtime_token(&changed).is_err());
-        claims.aud = "everruns-virtual-user".into();
+        claims.aud = "everruns-actor".into();
         claims.token_type = "access".into();
         let changed = encode(
             &Header::default(),
             &claims,
-            &EncodingKey::from_secret(config.secret.as_bytes()),
+            &EncodingKey::from_secret(dev_jwt_secret().as_bytes()).unwrap(),
         )
         .unwrap();
         assert!(jwt.validate_runtime_token(&changed).is_err());

@@ -166,3 +166,14 @@ it("lists what needs attention, gives Chat the same rows, and shows the agents",
   // Without Monitoring, the hourly agents buckets still draw the day.
   expect(screen.getByRole("img", { name: "Turns over time" })).toBeInTheDocument();
 });
+
+jest.mock("@/hooks/use-warning-dismissals", () => ({
+  useWarningDismissals: () => ({
+    keys: new Set(),
+    isLoading: false,
+    isSaving: false,
+    error: null,
+    dismiss: jest.fn(),
+    restore: jest.fn(),
+  }),
+}));

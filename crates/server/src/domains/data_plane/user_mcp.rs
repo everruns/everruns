@@ -19,8 +19,10 @@
 //! - The session's own MCP records (chat-only servers and ARD MCP targets,
 //!   `everruns_core::session_mcp_servers`) join the same answer when the
 //!   shard says the session has any (`session_servers: true`). They are read
-//!   from the shard here, never taken from the call, so an executor cannot
-//!   name a server the session does not have. As on v1, where they fold into
+//!   from the shard on the legacy path. The operator-declared neutral turn
+//!   discovery capability instead carries bounded records directly from the
+//!   owning plane, authenticated by the placement-bound session JWT, avoiding
+//!   the control-plane-to-shard storage round trip. As on v1, where they fold into
 //!   the session's own `mcpServers`, a record wins a name clash with the
 //!   person's server, and they need no person: an unattended turn gets them
 //!   too.
@@ -116,7 +118,15 @@ async fn layer(ctx: &Ctx, params: &Value) -> Result<ScopedMcpServers, String> {
         Some(message) => person_layer(ctx, session, message).await?,
         None => ScopedMcpServers::new(),
     };
-    let records = if params["session_servers"].as_bool() == Some(true) {
+    let records = if let Some(context) = params.get("turn_mcp_context") {
+        // This internal parameter is constructed only by the verified discovery
+        // capability from the owning plane's bounded context. Session/group and
+        // actor authority still come from the JWT and calls::answer, never here.
+        let context: everruns_contracts::runtime::mcp_discovery::TurnMcpContext =
+            serde_json::from_value(context.clone()).map_err(|_| "invalid turn MCP context")?;
+        context.validate()?;
+        context.session_servers
+    } else if params["session_servers"].as_bool() == Some(true) {
         session_records(ctx, session).await
     } else {
         ScopedMcpServers::new()

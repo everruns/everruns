@@ -2,12 +2,8 @@
 // Events store the prompt apart (knowledge/execution/llm-request-store.md):
 // `request` names its parts and `messages` is empty until it is fetched.
 
-import type {
-  LlmGenerationMetadata,
-  LlmGenerationOutput,
-  Message,
-  ToolDefinitionSummary,
-} from "./legacy-api-types";
+import type { LlmGenerationMetadata, Message } from "./legacy-api-types";
+import type { LlmGenerationOutput, ToolDefinitionSummary } from "./schema-types";
 import type { LlmRequestRef } from "./schema-types";
 
 /** Data for llm.generation event */

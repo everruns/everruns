@@ -90,6 +90,8 @@ async fn receive(
                 }
                 TriggerEventOutcome::Filtered { .. } => ("filtered", None),
                 TriggerEventOutcome::Duplicate => ("duplicate", None),
+                TriggerEventOutcome::Skipped { .. } => ("skipped", None),
+                TriggerEventOutcome::Coalesced { .. } => ("coalesced", None),
             };
             (
                 StatusCode::OK,

@@ -1,7 +1,7 @@
 {{- if .Values.egressProxy.enabled }}
 {{- $name := include "everruns.name" (list . "egress-proxy") }}
 # Tenant egress proxy: agent tool, integration and MCP traffic leaves through
-# it instead of straight from the server and workers, so it can get its own
+# it instead of straight from the server and executors, so it can get its own
 # address (a node pool with its own NAT), per-org caps and per-org byte counts.
 # Platform calls (LLM providers, email) still go direct. It ships in the server
 # image. Usage is logged; per-org caps come from egressProxy.orgLimits.

@@ -2,10 +2,10 @@ import type { EntityLocalizations } from "../entity-localization";
 import type {
   AgentCapabilityConfig,
   InitialFile,
-  NetworkAccessList,
   TokenUsage,
   ToolDefinition,
 } from "./legacy-api-types";
+import type { NetworkAccessList } from "./schema-types";
 import type { Communication, OpenApiAgentChannelSummary } from "./schema-types";
 
 export type AgentStatus = "active" | "archived" | "deleted";
@@ -49,7 +49,7 @@ export interface AgentAvatar {
 
 export interface Agent {
   localizations?: EntityLocalizations;
-  service_virtual_user_id?: string | null;
+  identity_id?: string | null;
   id: string;
   /** Addressable name (slug): lowercase alphanumeric and hyphens (e.g. "customer-support") */
   name: string;

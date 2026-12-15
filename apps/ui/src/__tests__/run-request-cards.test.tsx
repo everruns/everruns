@@ -34,13 +34,13 @@ function approval(sessionId: string, agent: string) {
   };
 }
 
-function renderCards() {
+function renderCards(sessionId = "session_first") {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   return render(
     <QueryClientProvider client={client}>
-      <RunRequestCards sessionId="session_first" sessionActive={false} />
+      <RunRequestCards sessionId={sessionId} sessionActive={false} />
     </QueryClientProvider>,
   );
 }
@@ -51,6 +51,11 @@ beforeEach(() => {
 });
 
 describe("RunRequestCards", () => {
+  it("does not fetch requests for a chat draft without a session", async () => {
+    renderCards("");
+    await waitFor(() => expect(getRunRequests).not.toHaveBeenCalled());
+  });
+
   it("shows nothing while no other agent waits", async () => {
     getRunRequests.mockResolvedValue({ requests: [] });
     const { container } = renderCards();

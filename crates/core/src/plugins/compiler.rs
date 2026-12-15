@@ -121,6 +121,7 @@ pub fn compile_plugin(file_set: &PluginFileSet) -> Result<CompiledPlugin, String
         category: Some("Plugin".to_string()),
         system_prompt,
         mcp_servers,
+        runtime_services: Default::default(),
         skills: all_skills,
         files: Vec::<DeclarativeCapabilityFile>::new(),
         dependencies: Vec::new(),

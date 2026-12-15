@@ -351,14 +351,6 @@ impl Database {
         Ok(result.rows_affected() > 0)
     }
 
-    pub async fn delete_expired_refresh_tokens(&self) -> Result<u64> {
-        let result = sqlx::query("DELETE FROM refresh_tokens WHERE expires_at < NOW()")
-            .execute(&self.pool)
-            .await?;
-
-        Ok(result.rows_affected())
-    }
-
     pub async fn delete_user_refresh_tokens(&self, user_id: Uuid) -> Result<u64> {
         let result = sqlx::query("DELETE FROM refresh_tokens WHERE user_id = $1")
             .bind(user_id)
@@ -761,23 +753,6 @@ impl Database {
             }
             SpentRefresh::Grace | SpentRefresh::Refuse => Ok(OAuthRefreshUse::Refused),
         }
-    }
-
-    pub async fn delete_oauth_refresh_token(&self, id: Uuid) -> Result<bool> {
-        let result = sqlx::query("DELETE FROM oauth_refresh_tokens WHERE id = $1")
-            .bind(id)
-            .execute(&self.pool)
-            .await?;
-
-        Ok(result.rows_affected() > 0)
-    }
-
-    pub async fn delete_expired_oauth_refresh_tokens(&self) -> Result<u64> {
-        let result = sqlx::query("DELETE FROM oauth_refresh_tokens WHERE expires_at < NOW()")
-            .execute(&self.pool)
-            .await?;
-
-        Ok(result.rows_affected())
     }
 }
 

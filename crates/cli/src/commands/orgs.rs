@@ -119,7 +119,11 @@ pub async fn run_select(profile: &str) -> Result<()> {
 
 /// Fetch orgs from /v1/platform/auth/me
 async fn fetch_orgs(api_url: &str, api_key: &str) -> Result<Vec<OrgInfo>> {
-    let client = reqwest::Client::new();
+    let client = reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(10))
+        .read_timeout(std::time::Duration::from_secs(60))
+        .build()
+        .unwrap_or_default();
     let management_api = super::api::management_base_url(&client, api_url).await?;
     let resp = client
         .get(format!("{management_api}/auth/me"))

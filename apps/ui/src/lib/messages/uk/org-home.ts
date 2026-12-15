@@ -1,5 +1,17 @@
 // uk product copy for Home (knowledge/ui/org-home.md).
 export const messages: Readonly<Record<string, string>> = {
+  "Dismiss warning: {title}": "Приховати попередження: {title}",
+  "Restore warning: {title}": "Відновити попередження: {title}",
+  "Dismiss warning": "Приховати попередження",
+  "Restore warning": "Відновити попередження",
+  "Could not save dismissed warnings. Try again.":
+    "Не вдалося зберегти приховані попередження. Спробуйте ще раз.",
+  "No active alerts.": "Активних сповіщень немає.",
+  "Review or restore dismissed warnings below.":
+    "Перегляньте або відновіть приховані попередження нижче.",
+  "{count} dismissed warnings": "Приховані попередження: {count}",
+  "1 dismissed warning": "1 приховане попередження",
+
   "1 sandbox needs attention": "1 пісочниця потребує уваги",
   "1 session paused at its usage limit": "1 сесію призупинено на ліміті використання",
   "Add provider": "Додати провайдера",

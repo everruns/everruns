@@ -1,6 +1,6 @@
 ---
 title: Monitoring
-description: Watch execution across thousands of sessions, map actor ownership to workers, and inspect durable leases as the fleet runs.
+description: Watch execution across thousands of sessions, follow agentd shards and their nodes, and inspect the fleet as it runs.
 appliesTo: [platform, cloud]
 sidebar:
   order: 1
@@ -103,6 +103,10 @@ load. Samples are taken every 10 seconds, so a spike shorter than that can be
 missed; turn counts are exact.
 
 ## Workers and actors
+
+:::note[Data plane v1]
+Session actors and their worker leases belong to the deprecated data plane v1. Organizations on agentd see their sessions under **Shards** and on the **Timeline** instead; this view stays until v1 is removed.
+:::
 
 **Workers** groups execution by worker, with organization-to-worker ownership
 mapping in the detail rail. Change group size to inspect individual workers or

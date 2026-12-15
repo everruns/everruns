@@ -13,6 +13,7 @@
 #[path = "../test_harness.rs"]
 mod test_harness;
 
+mod data_plane_credentials_test;
 mod injected_endpoint_test;
 mod mcp_form_elicitation_test;
 mod mcp_url_consent_test;
