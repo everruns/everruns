@@ -33,6 +33,7 @@ USAGE:
     everruns-dataplane move-orgs <data_plane_id> <org_public_id>... | - | all-v1 [--archived]
     everruns-dataplane check-orgs <org_public_id>... [--archived]
     everruns-dataplane settle-moved <org_public_id>...
+    everruns-dataplane move-inline-prompts [--dry-run] [--batch N] [--pause-ms N] [--after <event_id>]
 
 `enable` switches an org to a data plane: its new sessions run there. After a
 database restore, run `diff` for every v2 org, resolve what it lists, then
@@ -78,6 +79,17 @@ batch, and fix what it lists first.
 A move pauses the session's v1 sandbox once the session is drained; the data
 plane starts its own. `settle-moved` pauses the v1 sandboxes that sessions
 moved before that left running.
+
+`move-inline-prompts` moves the prompts of model-call events stored before
+prompts were kept apart (the `events` table) to the sessions' request
+store, in object storage when STORAGE_BLOB_BACKEND is set, and leaves each
+event its reference. An event is rewritten only when its prompt reads back
+exactly; others stay as they are and are counted as kept. It goes in event
+id order, `--batch` events at a time (default 50) with `--pause-ms` between
+batches (default 200) to spare the database, and prints the last event id
+it reached: run it again with `--after` that id to continue, or without to
+start over (moved events are skipped). `--dry-run` counts and changes
+nothing.
 
 `warehouse on` exports every event of the org's sessions as hourly gzipped
 NDJSON files under `warehouse/<org>/date=.../hour=.../` in the control
@@ -418,6 +430,64 @@ async fn main() -> Result<()> {
             if failed > 0 {
                 anyhow::bail!("{failed} sandboxes could not be paused; run settle-moved again");
             }
+        }
+        "move-inline-prompts" => {
+            let flag = |name: &str| args.iter().position(|a| a == name).map(|i| args.get(i + 1));
+            let number = |name: &str, default: u64| -> Result<u64> {
+                match flag(name) {
+                    None => Ok(default),
+                    Some(value) => value
+                        .with_context(|| format!("{name} needs a value"))?
+                        .parse()
+                        .with_context(|| format!("{name} must be a number")),
+                }
+            };
+            let dry_run = args.iter().any(|a| a == "--dry-run");
+            let batch = i64::try_from(number("--batch", 50)?.clamp(1, 1_000))?;
+            let pause = std::time::Duration::from_millis(number("--pause-ms", 200)?);
+            let mut cursor = match flag("--after") {
+                None => None,
+                Some(value) => Some(
+                    value
+                        .context("--after needs an event id")?
+                        .parse::<uuid::Uuid>()
+                        .context("--after must be an event id (uuid)")?,
+                ),
+            };
+            if db.blob_store().is_none() {
+                eprintln!("no object storage configured: parts are kept in PostgreSQL");
+            }
+            let mut total = everruns_server::storage::PromptMoveBatch::default();
+            let mut batches = 0u64;
+            loop {
+                let done = db.move_inline_prompts(cursor, batch, dry_run).await?;
+                total.moved += done.moved;
+                total.kept += done.kept;
+                total.bytes_before += done.bytes_before;
+                total.bytes_after += done.bytes_after;
+                let Some(next) = done.cursor else { break };
+                cursor = Some(next);
+                batches += 1;
+                if batches % 20 == 0 {
+                    println!(
+                        "... {} moved, {} kept, {} MiB -> {} MiB, at {next}",
+                        total.moved,
+                        total.kept,
+                        total.bytes_before >> 20,
+                        total.bytes_after >> 20
+                    );
+                }
+                tokio::time::sleep(pause).await;
+            }
+            println!(
+                "{}{} events moved, {} kept inline, {} MiB -> {} MiB{}",
+                if dry_run { "dry run: " } else { "" },
+                total.moved,
+                total.kept,
+                total.bytes_before >> 20,
+                total.bytes_after >> 20,
+                cursor.map_or(String::new(), |c| format!(", last event {c}")),
+            );
         }
         other => {
             eprintln!("unknown command {other}\n{HELP}");

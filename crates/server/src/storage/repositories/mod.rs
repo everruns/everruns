@@ -100,6 +100,7 @@ pub use events::rows::*;
 mod files;
 mod llm_request_parts;
 pub use files::rows::*;
+pub use llm_request_parts::PromptMoveBatch;
 mod github_apps;
 pub use github_apps::rows::*;
 mod harnesses;

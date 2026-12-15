@@ -64,8 +64,14 @@ each turn. Contract and split/restore code:
   trace exports, and `GET .../trace/generations/{sequence}/request` for the
   Events view. Usage, cost, budgets, latency and the trace index read only
   metadata and never touch the store.
-- **Old events stay as they are.** Events stored before the split keep their
-  prompt inline and every reader accepts both shapes. Nothing is deleted.
+- **Old events move on the operator's command.** Events stored before the
+  split keep their prompt inline until `everruns-dataplane
+  move-inline-prompts` moves it to the request store (the owner asked for
+  it, 2026-12-15). An event is rewritten only when its prompt reads back
+  exactly from the stored parts; the rest stay inline, and every reader
+  accepts both shapes. The events table stays append-only otherwise: its
+  update trigger accepts only this change, under `app.prompt_move`. Nothing
+  is deleted.
 
 ## Cold storage
 
