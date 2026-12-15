@@ -371,9 +371,14 @@ const rows = {
    *  Runs first: only an org that never ran a session on v2 can go back. */
   async moves() {
     const org = (await get("/orgs")).data[0].id;
-    await sql(
-      `UPDATE dp_orgs SET returned_at = now() WHERE org_id = (SELECT org_id FROM organizations WHERE public_id = '${org}')`,
-    );
+    // A return before the first Enable reaches the shard misses key reuse bugs.
+    const placement = `org_id = (SELECT org_id FROM organizations WHERE public_id = '${org}')`;
+    for (let i = 0; i < 60; i++) {
+      if ((await sql(`SELECT enabled FROM dp_orgs WHERE ${placement}`)) === "t") break;
+      await delay(1000);
+    }
+    assert.equal(await sql(`SELECT enabled FROM dp_orgs WHERE ${placement}`), "t", "initial Enable not acknowledged");
+    await sql(`UPDATE dp_orgs SET returned_at = now() WHERE ${placement}`);
     await freshToken();
     const id = await session(await agent("moves", "You are a helpful assistant. Keep answers short."));
     const summaries = (session) =>
@@ -406,9 +411,15 @@ const rows = {
     return { moved: id };
   },
 
-  /** A message streams a reply; `wait=true` returns the reply; cancel stops a turn. */
   /** A session created without an agent runs on v2 with the org's defaults (no agent, no prompt). */
   async noagent() {
+    // The disposable Compose org only has OpenRouter credentials. Enabling a
+    // model does not select it. Existing Kubernetes installs keep their defaults.
+    if (!k8s) {
+      const org = (await get("/orgs")).data[0].id;
+      const saved = await api(`/orgs/${org}`, "PATCH", { default_model_id: modelId });
+      assert.equal(saved.body.default_model_id, modelId);
+    }
     const created = await api("/sessions", "POST", { title: `e2e-noagent-${runId}` }, { ok: false });
     assert(
       created.status < 300,
@@ -423,6 +434,7 @@ const rows = {
     return { session: id };
   },
 
+  /** A message streams a reply; `wait=true` returns the reply; cancel stops a turn. */
   async chat() {
     const id = await session(await agent("chat", "You are a helpful assistant. Keep answers short."));
 

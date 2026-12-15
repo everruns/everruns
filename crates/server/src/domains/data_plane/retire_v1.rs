@@ -138,6 +138,15 @@ async fn end_turn(
     Ok(true)
 }
 
+/// Only scheduling hints. A restart may repeat a scan, never skip a move.
+/// Rotate even on refusal, and remember interrupted scans of large orgs.
+#[derive(Default)]
+pub(super) struct Progress {
+    last_org: std::sync::atomic::AtomicI64,
+    sessions: parking_lot::Mutex<HashMap<i64, uuid::Uuid>>,
+    reasons: Mutex<HashMap<SessionId, String>>,
+}
+
 /// Log `reason` for `session` unless this replica already did.
 fn report_once(seen: &Mutex<HashMap<SessionId, String>>, session: SessionId, reason: String) {
     let mut seen = seen.lock().unwrap_or_else(|e| e.into_inner());
@@ -149,16 +158,20 @@ fn report_once(seen: &Mutex<HashMap<SessionId, String>>, session: SessionId, rea
 
 /// One run: put every org v1 still holds on `plane` (or its own data plane)
 /// and move its sessions, until `budget` runs out.
-pub async fn run(
+pub(super) async fn run(
     cp: &ControlPlane,
     plane: &DefaultDataPlane,
     events: &EventService,
     budget: Duration,
-    seen: &Mutex<HashMap<SessionId, String>>,
+    progress: &Progress,
 ) -> anyhow::Result<Retired> {
     let deadline = Instant::now() + budget;
     let mut out = Retired::default();
-    let orgs = cp.db.dp_orgs_on_v1(ORGS).await?;
+    use std::sync::atomic::Ordering;
+    let orgs = cp
+        .db
+        .dp_orgs_on_v1(progress.last_org.load(Ordering::Relaxed), ORGS)
+        .await?;
     if orgs.is_empty() {
         return Ok(out);
     }
@@ -170,6 +183,7 @@ pub async fn run(
             out.out_of_time = true;
             break;
         }
+        progress.last_org.store(org_id, Ordering::Relaxed);
         if cp.db.dp_org(org_id).await?.is_none() {
             if let Err(error) = enable_org(cp, org_id, &plane.id).await {
                 tracing::warn!(org_id, error = %format!("{error:#}"), "v1 org not placed");
@@ -179,16 +193,19 @@ pub async fn run(
             tracing::info!(org_id, data_plane = %plane.id, "v1 org placed on the default data plane");
             out.enabled += 1;
         }
-        let mut after = uuid::Uuid::nil();
+        let mut after = progress.sessions.lock().remove(&org_id).unwrap_or_default();
         'pages: loop {
             let page = cp.db.dp_v1_sessions(org_id, false, after, PAGE).await?;
-            let Some(last) = page.last() else { break };
-            after = *last;
+            if page.is_empty() {
+                break;
+            }
             for id in page {
                 if Instant::now() >= deadline {
                     out.out_of_time = true;
+                    progress.sessions.lock().insert(org_id, after);
                     break 'pages;
                 }
+                after = id;
                 let session = SessionId::from_uuid(id);
                 match turn(cp, session, org_id).await? {
                     Turn::Idle => {}
@@ -219,11 +236,11 @@ pub async fn run(
                     Ok(Moved::Skipped(reason)) if reason.starts_with("already") => {}
                     Ok(Moved::Skipped(_)) => out.waiting += 1,
                     Ok(Moved::Refused(reason)) => {
-                        report_once(seen, session, format!("refused: {reason}"));
+                        report_once(&progress.reasons, session, format!("refused: {reason}"));
                         out.failed += 1;
                     }
                     Err(error) => {
-                        report_once(seen, session, format!("{error:#}"));
+                        report_once(&progress.reasons, session, format!("{error:#}"));
                         out.failed += 1;
                     }
                 }
@@ -249,7 +266,7 @@ pub fn job(
         );
         return disabled;
     };
-    let seen = Arc::new(Mutex::new(HashMap::new()));
+    let seen = Arc::new(Progress::default());
     crate::background::cluster_jobs::ClusterJob::every(
         SCHEDULE,
         ACTIVITY,
