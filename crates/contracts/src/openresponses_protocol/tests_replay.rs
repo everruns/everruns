@@ -1494,3 +1494,109 @@ async fn non_streaming_tool_calls(status: &str) -> (Vec<crate::tool_types::ToolC
         .expect("stream ends with Done");
     (calls, dropped)
 }
+
+/// A provider that no longer honours replayed reasoning (OpenRouter's
+/// "reasoning encrypted_content has expired", OpenAI's
+/// `invalid_encrypted_content`) rejects the whole request. The driver retries
+/// once with the opaque reasoning dropped, so a resumed conversation keeps
+/// going instead of failing every turn.
+#[tokio::test]
+async fn expired_reasoning_replay_retries_once_without_reasoning() {
+    use futures::StreamExt;
+    use wiremock::matchers::{body_string_contains, method};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let server = MockServer::builder().start().await;
+    Mock::given(method("POST"))
+        .and(body_string_contains("stale_reasoning_token"))
+        .respond_with(ResponseTemplate::new(400).set_body_json(json!({
+            "error": {
+                "code": 400,
+                "message": "reasoning encrypted_content has expired"
+            }
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let completed = r#"data: {"type":"response.completed","response":{"id":"resp_recovered","status":"completed","model":"gpt-5.4","output":[],"usage":{"input_tokens":4,"output_tokens":1,"total_tokens":5}}}
+
+"#;
+    Mock::given(method("POST"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("content-type", "text/event-stream")
+                .set_body_string(completed),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let endpoint = crate::runtime_provider::RuntimeProvider::new(
+        "stateless-test",
+        OpenResponsesProtocolChatDriver::new(),
+    )
+    .base_url(format!("{}/v1", server.uri()))
+    .auth(crate::runtime_provider::BearerAuth::new("test-key"));
+    let driver =
+        OpenResponsesProtocolChatDriver::new().with_retry_config(LlmRetryConfig::no_retry());
+    let messages = vec![
+        Message::text(MessageRole::User, "think about this"),
+        Message {
+            configuration_update: None,
+            tool_changes: None,
+            native_tool_calls: Vec::new(),
+            role: MessageRole::Assistant,
+            content: MessageContent::Text("Thought about it.".to_string()),
+            tool_calls: None,
+            tool_call_id: None,
+            tool_result_status: None,
+            phase: None,
+            reasoning: vec![
+                crate::reasoning::ReasoningContentPart::opaque("openai")
+                    .with_item_id("rs_stale")
+                    .with_encrypted("stale_reasoning_token"),
+            ],
+        },
+        Message::text(MessageRole::User, "and now?"),
+    ];
+    let config = LlmCallConfig {
+        model: "gpt-5.4".to_string(),
+        reasoning_effort: Some(crate::model::ReasoningEffort::High),
+        ..Default::default()
+    };
+
+    let mut stream = driver
+        .chat_completion_stream(endpoint.endpoint(), messages, &config)
+        .await
+        .expect("expired reasoning should recover");
+    while let Some(event) = stream.next().await {
+        event.expect("valid recovered event");
+    }
+
+    let requests = server.received_requests().await.expect("requests");
+    assert_eq!(requests.len(), 2);
+    let first: serde_json::Value = requests[0].body_json().expect("first body");
+    let second: serde_json::Value = requests[1].body_json().expect("second body");
+    let has_reasoning = |body: &serde_json::Value| {
+        body["input"]
+            .as_array()
+            .expect("input")
+            .iter()
+            .any(|item| item["type"] == "reasoning")
+    };
+    assert!(
+        has_reasoning(&first),
+        "first attempt replays reasoning: {first}"
+    );
+    assert!(
+        !has_reasoning(&second),
+        "recovery must drop the expired reasoning: {second}"
+    );
+    let input = second["input"].as_array().expect("input");
+    assert_eq!(
+        input.len(),
+        3,
+        "the rest of the transcript survives: {second}"
+    );
+    assert_eq!(input[1]["role"], "assistant");
+}
