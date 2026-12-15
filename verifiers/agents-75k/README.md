@@ -104,8 +104,12 @@ verify --import-run <saas dataplane-load run id or artifact dir> --record
 ```
 
 `--import-new` keeps the order the runs happened in, which R10 needs: it
-counts the imported runs in a row, newest first, whose gate results all
-pass. It takes finished runs newer than every recorded one, passes over
+counts distinct full runs in a row. A high peak marks an attempt, but cannot
+substitute for complete driver reports. An attempt breaks the streak if
+turns do not reconcile, restarts are unexplained, any shard group lacks
+a timed fault with observed node loss and catch-up, or stream requests failed. The stream
+check is a necessary condition and cannot establish event delivery by itself.
+Older imports must be re-imported to earn credit. It takes finished runs newer than every recorded one, passes over
 cancelled runs and runs below 90% of the goal's agents, and finds each
 run's everruns commit from the revision label of the agentd image it
 deployed (`--commit` overrides). The saas workflow prints the verifier's

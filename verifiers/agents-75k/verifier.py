@@ -14,9 +14,29 @@ import re
 
 import checks as K
 from engine import score as S
-from engine.cli import gate_streak
 from engine.hooks import Hooks
 from engine.report import fmt, latest_metric
+
+
+def gate_streak(cfg, runs, current):
+    """Count distinct, fully observed attempts in event order. A partial drive breaks the streak."""
+    seen = set()
+    streak = 0
+    for run in sorted([current, *reversed(runs)], key=lambda r: r["at"], reverse=True):
+        if not run.get("imported") or not cfg.accepts(run.get("fingerprint")) or run["at"] > current["at"]:
+            continue
+        identity = str(run["imported"]).removeprefix("run-")
+        if identity in seen:
+            continue
+        seen.add(identity)
+        es = {e["point"]: e for e in run.get("entries", [])}
+        if (run.get("invalid") or (run.get("agents") or 0) < cfg.hooks.full_size(cfg)
+                or not {"A1", "A4", "E1"} <= es.keys()
+                or not es["A1"].get("reconciled") or not es["A1"].get("streams_clean")
+                or not all(S.passes(cfg.point(pid), es[pid], cfg.target(cfg.point(pid))) for pid in ("A1", "A4", "E1"))):
+            break
+        streak += 1
+    return streak
 
 
 def imported_ids(runs):
@@ -131,6 +151,8 @@ class AgentsVerifier(Hooks):
             return
         gates, soaks = [], []
         for run in sorted(runs, key=lambda r: r["at"]):
+            if run.get("imported") and not any(e.get("reconciled") for e in run.get("entries", [])):
+                continue
             for e in run.get("entries", []):
                 if e["point"] != "A4":
                     continue
@@ -166,6 +188,8 @@ class AgentsVerifier(Hooks):
         return c
 
     def exclusion(self, cfg, run, point, entry, size):
+        if run.get("imported") and not any(e.get("reconciled") for e in run.get("entries", [])):
+            return "legacy cloud import: re-import with driver reconciliation"
         lvl = int(entry["level"][1:])
         density = entry.get("density", run.get("density"))
         want = cfg.goal["density"]["sessions_per_shard"]
@@ -176,6 +200,8 @@ class AgentsVerifier(Hooks):
                        if share is not None and self._gate_share else "")
                 return f"below goal density ({density or 0:,.0f} < {want:,} sessions per shard){why}"
         n = entry.get("agents", run.get("agents")) or 0
+        if point.id == "R10" and entry["value"] == 0:
+            return None  # A partial attempt breaks a prior streak.
         if point.scales == "shared" and lvl >= 3 and n < self.full_size(cfg, size):
             return f"shared part from a run of {n:,} agents, below {size:,}"
         return None
@@ -215,12 +241,14 @@ class AgentsVerifier(Hooks):
         agents = (data["summary"] or {}).get("sessions") or 0
         lvl = level or ("L4" if agents >= self.full_size(cfg) or "L3" not in cfg.levels else "L3")
         out = cloud.import_run(data, run_id, lvl, cfg.goal["agents"]["total"])
-        if cfg.has("R10"):
-            streak = gate_streak(cfg, env["runs"], out.entries)
-            out.add("R10", lvl, streak, note=f"{streak} imported runs in a row pass every gate, this one included")
         extra = {"imported": run_id}
         if data.get("finished"):  # the run's own time, so "newest result wins" holds
             extra["at"] = dt.datetime.fromtimestamp(data["finished"], dt.timezone.utc).isoformat().replace("+00:00", "Z")
+        if cfg.has("R10"):
+            current = dict(extra, at=extra.get("at", "9999"), fingerprint=cfg.fingerprint,
+                           agents=agents, entries=out.entries)
+            streak = gate_streak(cfg, env["runs"], current)
+            out.add("R10", lvl, streak, note=f"{streak} consecutive full, fault-covered runs with clean streams")
         run = env["make_run"](cfg, [out], [lvl], f"import: saas dataplane-load run {run_id}", env["started"],
                               commit=commit or "", extra=extra)
         run["run"] = f"{run['at']}-{lvl}-saas-{run_id}"
@@ -235,7 +263,9 @@ class AgentsVerifier(Hooks):
             if not cfg.accepts(run.get("fingerprint")) or run.get("invalid"):
                 continue
             es = [e for e in run.get("entries", []) if e["point"] in gates and e["level"] in ("L3", "L4")]
-            if es and all(S.passes(cfg.point(e["point"]), e, cfg.target(cfg.point(e["point"]))) for e in es):
+            if not any(e["point"] == "A1" and e.get("reconciled") for e in es):
+                continue
+            if {"A1", "A4"} <= {e["point"] for e in es} and all(S.passes(cfg.point(e["point"]), e, cfg.target(cfg.point(e["point"]))) for e in es):
                 best = max(best, run.get("agents") or 0)
         return best
 

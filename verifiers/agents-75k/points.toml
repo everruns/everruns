@@ -598,7 +598,7 @@ direction = "pass"
 cheapest = "L2"
 scales = "per_shard"
 built_from = "scripts/agentd/prove_store_outage.py"
-watches = ["crates/agentd/src/ship.rs", "crates/agentd/src/store_throttle.rs"]
+watches = ["crates/agentd/src/ship.rs", "crates/agentd/src/store_throttle.rs", "crates/agentd/src/store.rs", "crates/agentd/src/hosting.rs", "crates/everruns/src/engine/hosting.rs", "crates/core/src/host/session_actor/turn.rs", "scripts/agentd/prove_store_outage.py", "verifiers/agents-75k/checks/reliability.py"]
 
 [[point]]
 id = "U12"

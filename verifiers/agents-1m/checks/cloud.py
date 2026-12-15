@@ -31,6 +31,7 @@ import re
 import statistics
 import subprocess
 
+import load_evidence as evidence
 from . import Check, Output
 
 PUT_USD = 0.005 / 1000
@@ -45,7 +46,8 @@ def read_run(path):
             return [json.loads(l) for l in fh if l.strip()] if jsonl else (
                 json.load(fh) if name.endswith(".json") else fh.read())
     fin = (load("finished") or "").strip()
-    return {"summary": load("summary.json"), "samples": load("samples.jsonl", True),
+    return {"driver_totals": evidence.driver_totals(path),
+            "summary": load("summary.json"), "samples": load("samples.jsonl", True),
             "usage": load("usage.jsonl", True), "chaos": load("chaos.log") or "",
             "finished": int(fin) if fin.isdigit() else None}
 
@@ -60,7 +62,7 @@ def condense(samples):
                 if isinstance(s, dict):
                     nodes.append({"id": f"{sh}/{n}", "rss": s.get("rss_mb") or 0, "res": s.get("resident_mb") or 0,
                                   "log": s.get("log_mb") or 0, "sessions": s.get("sessions") or 0,
-                                  "leader": s.get("leader") == s.get("node"), "unshipped_ms": s.get("unshipped_ms")})
+                                  "leader": s.get("leader") == n, "applied": s.get("applied") or 0, "unshipped_ms": s.get("unshipped_ms")})
         rows.append({"t": r["t"], "nodes": nodes})
     return rows
 
@@ -71,13 +73,14 @@ def restart_kinds(restarts):
     Decision: an out-of-memory kill and a crash with a known exit code fail the
     gate; exit 75 is agentd restarting itself before its limit
     (`memwatch::RESTART_EXIT`) and is counted apart. A restart whose reason is
-    a bare "Error" says nothing of its exit code, so it is noted, not counted:
+    a bare "Error" cannot establish a clean run:
     the workflow records "exit N" only when the reason is missing.
     """
     kinds = {"oom": 0, "controlled": 0, "crash": 0, "unknown": 0}
     for v in restarts.values():
-        m = re.match(r"(\d+) \((.*)\)", str(v))
+        m = re.fullmatch(r"([1-9]\d*) \((.*)\)", str(v))
         if not m:
+            kinds["unknown"] += 1
             continue
         n, why = int(m.group(1)), m.group(2)
         code = re.search(r"exit (\d+)", why)
@@ -99,15 +102,20 @@ def import_run(run, run_id, level, goal_agents):
     peak_sessions = s.get("peak_sessions") or s.get("sessions")
     out = Output(agents=s.get("sessions"), density=peak_sessions / shards)
     ev = f"saas dataplane-load run {run_id}"
-    errors = s.get("errors") or 0
-    restarts = s.get("restarts") or {}
-    kinds = restart_kinds(restarts)
-    ooms = kinds["oom"] + kinds["crash"]
-    out.add("A1", level, errors == 0, note=f"{errors:,} errors over {s.get('turns_completed', 0):,} turns", evidence=ev)
-    out.add("A4", level, ooms, note=(", ".join(f"{k} {v}" for k, v in restarts.items()) or "no restarts")
-            + (f"; {kinds['controlled']} controlled restarts (exit 75) not counted" if kinds["controlled"] else ""), evidence=ev)
-    out.add("E1", level, errors == 0 and bool(run["chaos"].strip()),
-            note=(run["chaos"].strip().splitlines() or ["no chaos"])[0], evidence=ev)
+    complete = evidence.complete(run)
+    restarts = s.get("restarts")
+    kinds = restart_kinds(restarts) if isinstance(restarts, dict) else None
+    ooms = None if not kinds or kinds["unknown"] else kinds["oom"] + kinds["crash"]
+    note = f"{s.get('errors')} errors over {s.get('turns_completed')} turns, {s.get('reports')}/{s.get('drivers')} drivers"
+    out.add("A1", level, complete, note=note if complete else f"incomplete or failed: {note}", evidence=ev,
+            reconciled=True, streams_clean=evidence.streams_clean(s))
+    stream_kinds = (run.get("driver_totals") or {}).get("kinds", {})
+    out.notes.append(f"Stream request errors: {s.get('stream_errors')} ({stream_kinds}). Counts alone do not prove delivery.")
+    out.add("A4", level, ooms, note=("unknown restart evidence" if ooms is None else
+            ", ".join(f"{k} {v}" for k, v in restarts.items()) or "no restarts"), evidence=ev)
+    recovered = complete and evidence.fault_covered(run, rows)
+    out.add("E1", level, recovered, note="all groups covered" if recovered else
+            "missing completed work or observed node loss and catch-up for every shard group", evidence=ev)
     per_shard = peak_sessions / shards
     c1 = s["peak_node_rss_mb"] / per_shard * 1000
     turns = s.get("turns_completed") or 0

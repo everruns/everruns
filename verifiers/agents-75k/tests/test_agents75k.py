@@ -8,7 +8,6 @@ import os
 import unittest
 
 from checks import cloud, fleettests, formal, local, registry, reliability
-from engine import cli
 from engine import config as C
 from engine import score as S
 
@@ -290,18 +289,69 @@ class Adapters(unittest.TestCase):
         self.assertFalse(formal.parse("curl: (22) 403\n", 1).entries[0]["value"])
 
 
+class CloudEvidence(unittest.TestCase):
+    def setUp(self):
+        self.data = cloud.read_run(os.path.join(RUNS, ORDER[-1]))
+        self.data["summary"]["turns_per_session"] = 10
+
+    def test_incomplete_reports_do_not_pass(self):
+        for patch in ({"reports": 1}, {"turns_completed": 0}, {"turns_completed": 725369},
+                      {"errors": None}, {"errors": False}, {"drivers": 0}, {"turn": []}):
+            with self.subTest(patch=patch):
+                data = copy.deepcopy(self.data)
+                data["summary"].update(patch)
+                values = points(cloud.import_run(data, "broken", "L4", 75000))
+                self.assertFalse(values["A1"])
+                self.assertFalse(values["E1"])
+
+    def test_streak_requires_complete_distinct_full_runs(self):
+        gate_streak = type(CFG.hooks).command.__globals__["gate_streak"]
+        self.data["summary"]["stream_errors"] = 0
+        self.data["chaos"] = "\n".join(f"t=620: killing cell{i}-0 and a quarter of the executors" for i in range(3))
+        def sample(t, nodes):
+            return {"t": t, "shards": {str(i): [[n, {"leader": 2, "applied": t}] for n in nodes]
+                                       for i in range(3)}}
+
+        self.data["samples"] = [sample(600, [1, 2, 3]), sample(630, [1, 2, 3]), sample(640, [1, 2, 3])]
+        self.assertFalse(points(cloud.import_run(self.data, "no loss", "L4", 75000))["E1"])
+        self.data["samples"][1] = sample(630, [2, 3])
+        out = cloud.import_run(self.data, "full", "L4", 75000)
+        current = {"at": "2026-12-02", "agents": out.agents, "imported": "2",
+                   "fingerprint": CFG.fingerprint, "entries": out.entries}
+        prior = dict(current, at="2026-12-01", imported="1")
+        self.assertEqual(gate_streak(CFG, [prior, current], current), 2)
+        self.assertEqual(gate_streak(CFG, [dict(prior, agents=24890)], current), 1)
+        self.assertEqual(gate_streak(CFG, [prior], dict(current, entries=out.entries[:1])), 0)
+        self.data["summary"]["stream_errors"] = 1
+        current["entries"] = cloud.import_run(self.data, "full", "L4", 75000).entries
+        self.assertEqual(gate_streak(CFG, [prior], current), 0)
+
+    def test_no_finish_and_no_fault(self):
+        self.data["finished"] = None
+        self.assertFalse(points(cloud.import_run(self.data, "broken", "L4", 75000))["A1"])
+        self.data["finished"] = 10000
+        self.data["chaos"] = "nothing was killed"
+        self.assertFalse(points(cloud.import_run(self.data, "broken", "L4", 75000))["E1"])
+
+    def test_unknown_restart_never_proves_a_clean_run(self):
+        for restarts in (None, {"pod": "1 (Error)"}, {"pod": "malformed"}):
+            self.data["summary"]["restarts"] = restarts
+            self.assertNotEqual(points(cloud.import_run(self.data, "broken", "L4", 75000))["A4"], 0)
+
+
 class Backtest(unittest.TestCase):
     def test_full_certainty_and_the_streak(self):
         runs, streaks = [], []
         for i, rid in enumerate(ORDER):
             data = cloud.read_run(os.path.join(RUNS, rid))
+            data["summary"]["turns_per_session"] = 10  # the archived workload, before driver logs were kept
             out = cloud.import_run(data, rid, "L4", 75_000)
-            streak = cli.gate_streak(CFG, runs, out.entries)
-            streaks.append(streak)
             runs.append({"run": rid, "at": f"2026-11-{10 + i}T00:00:00Z", "commit": "x", "imported": rid,
                          "fingerprint": CFG.fingerprint, "levels": ["L4"], "agents": out.agents,
                          "density": out.density, "entries": out.entries, "invalid": []})
-        self.assertEqual(streaks, [0, 0, 0, 0, 1, 0, 1])
+            streaks.append(type(CFG.hooks).command.__globals__["gate_streak"](CFG, runs[:-1], runs[-1]))
+        # The historical fault log names only one of three groups.
+        self.assertEqual(streaks, [0] * len(ORDER))
         sts = S.states(CFG, runs, fresh())
         self.assertFalse(any(st.gate_failed for st in sts.values()))  # newest gate result wins
         self.assertEqual(sts["A1"].cells["L4"].c, 1.0)  # 72.5k of 75k counts as full
