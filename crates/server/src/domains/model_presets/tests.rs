@@ -81,6 +81,42 @@ fn provider_preset_uses_curated_pick_for_each_job() {
 }
 
 #[test]
+fn google_preset_uses_decision_2_only_for_decisions() {
+    let picks = picks("gemini");
+    assert_eq!(picks.decision_model, "gemini-decision-2");
+    let mut decision = model("gemini", picks.decision_model);
+    decision.provider_metadata = Some(
+        crate::domains::models::catalog::assign(
+            "gemini",
+            picks.decision_model,
+            &[],
+            None,
+            None,
+            None,
+        )
+        .unwrap(),
+    );
+    let models = [decision.clone(), model("gemini", picks.chat_model)];
+    let (jobs, fallback) = builtin::provider(&picks, &models);
+    assert!(!fallback.contains(&ModelJob::Decision));
+    assert_eq!(jobs.decision_model_id, Some(decision.id));
+    assert_eq!(
+        builtin::automatic(&registry(), &models).decision_model_id,
+        Some(decision.id)
+    );
+    for job in ModelJob::ALL {
+        if job != ModelJob::Decision {
+            assert_ne!(jobs.get(job), Some(decision.id));
+        }
+    }
+    decision.enabled = false;
+    assert_eq!(
+        builtin::provider(&picks, &[decision]).0,
+        ModelPresetJobs::default()
+    );
+}
+
+#[test]
 fn provider_preset_falls_back_and_flags_missing_picks() {
     let p = picks("openai");
     // Only the research pick is connected: every other job falls back to it.

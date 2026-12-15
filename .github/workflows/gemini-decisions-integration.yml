@@ -24,7 +24,7 @@ env:
   CARGO_INCREMENTAL: 0
 
 jobs:
-  # Hits Gemini Decision 1 on the Gemini API and needs DOPPLER_TOKEN, so it runs only on
+  # Hits both Gemini Decision models and needs DOPPLER_TOKEN, so it runs only on
   # main (push or dispatch), never in a PR context where untrusted code could
   # read the secret. PRs run the wire fixtures in ci.yml. The weekly
   # integration-live-sweep.yml backstops shared-crate regressions.

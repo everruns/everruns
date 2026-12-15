@@ -1,4 +1,4 @@
-// Gemini Decisions API (Gemini Decision 1).
+// Gemini Decisions API (Gemini Decision 1 and 2).
 //
 // Google's decision endpoint lives beside the chat API on the same key and
 // base URL: `POST {base}/decisions` with `x-goog-api-key`, where `base` is
@@ -40,8 +40,7 @@ use serde_json::{Map, Value, json};
 
 use crate::systemone::SystemOneDecisionDriver;
 
-/// The model the Decisions API serves, sent when a request names none.
-pub const DEFAULT_MODEL: &str = "gemini-decision-1";
+pub use super::DEFAULT_DECISION_MODEL as DEFAULT_MODEL;
 
 /// Encoded media per request. The API takes 100 MB inline; this keeps one
 /// call inside the transport's timeout and response budget.
@@ -76,7 +75,6 @@ impl DecisionDriver for GeminiDecisionDriver {
         let url = endpoint
             .url("decisions")
             .ok_or_else(|| AgentLoopError::llm("Decision provider endpoint is required"))?;
-        let request = with_model(request);
         let bytes = serde_json::to_vec(&encode(&request)?)
             .map_err(|_| AgentLoopError::llm("Invalid decision request"))?;
         let value = self.0.post_json(endpoint, url, bytes).await?;
@@ -94,22 +92,23 @@ fn capabilities() -> DecisionDriverCapabilities {
         .with_media(MAX_MEDIA_BYTES)
 }
 
-fn with_model(mut request: DecisionRequest) -> DecisionRequest {
-    if request.model.as_deref().is_none_or(|m| m.trim().is_empty()) {
-        request.model = Some(DEFAULT_MODEL.into());
-    }
+fn model_for(request: &DecisionRequest) -> &str {
     request
+        .model
+        .as_deref()
+        .filter(|m| !m.trim().is_empty())
+        .unwrap_or(DEFAULT_MODEL)
 }
 
 /// The Decisions API body for `request`. Validates against the System One
 /// limits first; a request without a model asks [`DEFAULT_MODEL`].
 pub fn encode(request: &DecisionRequest) -> Result<Value> {
-    let request = with_model(request.clone());
-    // The System One rules cover the questions; media is Gemini's own.
-    let mut questions_only = request.clone();
-    questions_only.media.clear();
+    let model = model_for(request);
+    // Validate the questions without copying Gemini's inline media.
+    let mut questions_only = DecisionRequest::new(request.state.clone()).model(model);
+    questions_only.questions = request.questions.clone();
     crate::systemone::evaluation(&questions_only)?;
-    capabilities().check("gemini", &request)?;
+    capabilities().check("gemini", request)?;
     let text = match &request.state {
         Value::String(text) => text.clone(),
         other => other.to_string(),
@@ -168,7 +167,7 @@ pub fn encode(request: &DecisionRequest) -> Result<Value> {
         };
         questions.insert(format!("q{index}"), body);
     }
-    Ok(json!({"model": request.model, "input": input, "questions": questions}))
+    Ok(json!({"model": model, "input": input, "questions": questions}))
 }
 
 /// The Content part type for a media type.
@@ -205,7 +204,7 @@ pub fn decode(request: &DecisionRequest, value: &Value) -> Result<DecisionOutcom
     }
     let usage = &value["usage"];
     let system_one = json!({
-        "model": request.model.as_deref().unwrap_or(DEFAULT_MODEL),
+        "model": model_for(request),
         "answers": by_id,
         "usage": {
             "input_tokens": usage["total_input_tokens"].as_u64().unwrap_or(0),
@@ -274,7 +273,10 @@ mod tests {
     #[test]
     fn encodes_the_gemini_envelope_under_positional_keys() {
         let body = encode(&request()).unwrap();
-        assert_eq!(body["model"], DEFAULT_MODEL);
+        assert_eq!(body["model"], "gemini-decision-2");
+        let picks = crate::gemini::descriptor().recommended_models.unwrap();
+        assert_eq!(picks.decision_model, DEFAULT_MODEL);
+        assert!(picks.recommended_models.contains(&DEFAULT_MODEL));
         assert_eq!(body["input"], "My payment failed twice today.");
         assert!(body.get("state").is_none());
         let questions = body["questions"].as_object().unwrap();
@@ -291,20 +293,33 @@ mod tests {
             .model("gemini-decision-1")
             .ask("q", DecisionQuestion::noul("Is it?"));
         let body = encode(&structured).unwrap();
+        assert_eq!(body["model"], "gemini-decision-1");
         assert_eq!(body["input"], r#"{"order":7}"#);
         assert!(body["questions"]["q0"].get("criteria").is_none());
+    }
+
+    #[test]
+    fn blank_model_uses_the_same_default_for_request_and_outcome() {
+        let request = request().model("  ");
+        assert_eq!(encode(&request).unwrap()["model"], DEFAULT_MODEL);
+        assert_eq!(
+            decode(&request, &live_response()).unwrap().model,
+            DEFAULT_MODEL
+        );
     }
 
     #[test]
     fn media_follows_the_text_as_typed_content_parts() {
         use everruns_contracts::decisions::DecisionMedia;
         let with_media = request()
+            .model("gemini-decision-2")
             .attach(DecisionMedia::bytes("image/png", b"png"))
             .attach(DecisionMedia::uri(
                 "application/pdf",
                 "https://example.com/a.pdf",
             ));
         let body = encode(&with_media).unwrap();
+        assert_eq!(body["model"], "gemini-decision-2");
         assert_eq!(
             body["input"],
             json!([
@@ -330,6 +345,29 @@ mod tests {
                 .to_string()
                 .contains("bytes of media")
         );
+    }
+
+    #[test]
+    fn decision_2_preserves_extreme_probabilities_and_spread_aware_confidence() {
+        let request = request().model("gemini-decision-2");
+        let mut response = live_response();
+        // Decision 2 reports score confidence independently of the largest
+        // level probability. Never recompute it from the distribution.
+        response["answers"]["q2"]["confidence"] = json!(0.91);
+        for probability in [0.0, 1.0] {
+            response["answers"]["q0"] =
+                json!({"type":"noul", "noul":probability, "confidence":1.0});
+            let outcome = decode(&request, &response).unwrap();
+            assert_eq!(outcome.model, "gemini-decision-2");
+            assert_eq!(
+                outcome.get("is urgent?").unwrap().probability_yes(),
+                Some(probability)
+            );
+            let DecisionAnswer::Score { confidence, .. } = outcome.get("priority").unwrap() else {
+                panic!("expected a score");
+            };
+            assert_eq!(*confidence, 0.91);
+        }
     }
 
     #[test]

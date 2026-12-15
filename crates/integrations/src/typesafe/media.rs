@@ -4,7 +4,7 @@
 //! the session's own file store and sent inline, so the vendor never fetches
 //! anything on the agent's behalf (an agent-supplied URL would bypass the
 //! session's network policy). Only drivers that declare media support
-//! (Gemini Decision 1) accept the result; the others reject it before any
+//! (direct Gemini) accept the result; the others reject it before any
 //! round trip.
 
 use everruns_contracts::decisions::{DecisionMedia, DecisionRequest};

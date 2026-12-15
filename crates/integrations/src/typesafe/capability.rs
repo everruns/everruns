@@ -246,7 +246,7 @@ impl Tool for JevDecisionTool {
         }
         if !input.files.is_empty() {
             return ToolExecutionResult::tool_error(
-                "TypeSafe reads text only; select a decision model that reads media, such as Gemini Decision 1, to attach files",
+                "TypeSafe reads text only. To attach files, use Gemini Decision 1 or 2 on the Gemini provider.",
             );
         }
         let api_key = match get_api_key(context).await {

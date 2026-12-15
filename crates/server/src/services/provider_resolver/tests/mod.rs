@@ -1085,7 +1085,7 @@ async fn a_foundry_provider_serves_microsoft_decision_1_as_a_decision_model() {
 }
 
 #[tokio::test]
-async fn a_gemini_provider_serves_gemini_decision_1_as_a_decision_model() {
+async fn a_gemini_provider_serves_both_gemini_decision_models() {
     let db = Arc::new(StorageBackend::test_database());
     let encryption = test_encryption();
     let provider = seed_active_provider(&db, &encryption, "gemini").await;
@@ -1097,8 +1097,7 @@ async fn a_gemini_provider_serves_gemini_decision_1_as_a_decision_model() {
         })
         .await
         .unwrap();
-    {
-        let model_id = "gemini-decision-1";
+    for model_id in ["gemini-decision-1", "gemini-decision-2"] {
         let row = db
             .create_model(
                 DEFAULT_ORG_ID,
@@ -1122,7 +1121,7 @@ async fn a_gemini_provider_serves_gemini_decision_1_as_a_decision_model() {
             .unwrap();
         assert_eq!(bound.provider_type, "gemini");
         assert_eq!(bound.model, model_id);
-        assert_eq!(bound.profile_key, "google/gemini-decision-1");
+        assert_eq!(bound.profile_key, format!("google/{model_id}"));
     }
 }
 

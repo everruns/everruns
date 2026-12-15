@@ -330,8 +330,18 @@ static REGISTRY: &[ModelDescriptor] = &[
         &["mai"],
         ServiceKind::Decisions,
     ),
-    // Gemini Decision 1 on the Gemini API's Decisions endpoint, and through
+    // Gemini Decision models on the Gemini API's Decisions endpoint and through
     // OpenRouter's System One route (which reports the dated snapshot).
+    md_service(
+        &[
+            "gemini-decision-2",
+            "google/gemini-decision-2",
+            "google/gemini-decision-2-20261215",
+        ],
+        ModelVendor::Google,
+        &["gemini", "openrouter"],
+        ServiceKind::Decisions,
+    ),
     md_service(
         &[
             "gemini-decision-1",
@@ -1135,8 +1145,11 @@ fn jev_profile_data(canonical: &str) -> Option<ModelProfile> {
     if canonical == "microsoft-decision-1" {
         return Some(microsoft_decision_profile());
     }
+    if canonical == "gemini-decision-2" {
+        return Some(gemini_decision_profile("Gemini Decision 2", "2026-12-15"));
+    }
     if canonical == "gemini-decision-1" {
-        return Some(gemini_decision_profile());
+        return Some(gemini_decision_profile("Gemini Decision 1", "2026-11-11"));
     }
     let mut profile = jev_profile(match canonical {
         "jev-1.14.0" => "Jev 1.14",
@@ -1224,14 +1237,15 @@ fn microsoft_decision_profile() -> ModelProfile {
     profile
 }
 
-/// Gemini Decision 1 (https://aistudio.google.com/docs/decisions-api): input
+/// https://aistudio.google.com/docs/models/gemini-decision-2 and
+/// https://aistudio.google.com/docs/decisions-api: both versions have input
 /// billed at $0.10 per 1M tokens, output free. One 262,144-token window holds
 /// the input and every question. The API takes 2-255 choice options and score
 /// levels; profiles keep System One's ten-level cap, which the driver enforces.
 /// It also reads images, audio, video and PDFs attached to a request.
-fn gemini_decision_profile() -> ModelProfile {
+fn gemini_decision_profile(name: &str, release_date: &str) -> ModelProfile {
     use crate::model_profile_data::types::{Modality, ModelModalities};
-    let mut profile = jev_profile("Gemini Decision 1");
+    let mut profile = jev_profile(name);
     profile.family = "gemini-decision".into();
     profile.description = Some(
         "Google's calibrated typed decisions over text, images, audio, video and PDFs.".into(),
@@ -1247,7 +1261,7 @@ fn gemini_decision_profile() -> ModelProfile {
         ],
         output: Vec::new(),
     });
-    profile.release_date = Some("2026-11-11".into());
+    profile.release_date = Some(release_date.into());
     profile.cost = Some(crate::model_profile_data::ModelCost::new(0.10, 0.0));
     if let Some(decisions) = profile.decisions.as_mut() {
         decisions.state_tokens = None;

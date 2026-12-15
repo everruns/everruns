@@ -131,7 +131,7 @@ pub(crate) fn schema() -> Value {
                 "type": "array",
                 "items": {"type": "string"},
                 "maxItems": crate::typesafe::media::MAX_FILES,
-                "description": "Optional session file paths (images, audio, video or PDFs, e.g. /workspace/photo.jpg) for the model to read together with `state`. Only decision models that read media accept them, such as Gemini Decision 1; others refuse the call."
+                "description": "Optional session file paths (images, audio, video or PDFs, e.g. /workspace/photo.jpg) for the model to read together with `state`. Only Gemini Decision 1 and 2 on the direct Gemini provider accept files."
             }
         },
         "required": ["state", "questions"],

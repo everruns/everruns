@@ -82,7 +82,7 @@ pub fn provider(
 }
 
 /// One authenticated Gemini provider: chat, and on native targets the
-/// Decisions API (Gemini Decision 1) on the same key and base URL.
+/// Decisions API on the same key and base URL.
 fn configured_provider(
     id: everruns_contracts::ProviderKey,
     base_url: &str,
@@ -803,12 +803,13 @@ pub const GEMINI_RECOMMENDED: everruns_contracts::recommended_models::ProviderRe
             "gemini-4-hydrogen",
             "gemini-3.8-flash",
             "gemini-3.5-flash-lite",
+            super::DEFAULT_DECISION_MODEL,
         ],
         coding_model: "gemini-4-neon",
         research_model: "gemini-4-carbon",
         chat_model: "gemini-3.8-flash",
         small_model: "gemini-3.5-flash-lite",
-        decision_model: "gemini-3.5-flash-lite",
+        decision_model: super::DEFAULT_DECISION_MODEL,
     };
 
 pub fn descriptor() -> DriverDescriptor {
@@ -826,7 +827,7 @@ pub fn descriptor() -> DriverDescriptor {
         // drivers; declaring it keeps existing dev setups working.
         base_url_env: Some("GEMINI_BASE_URL".into()),
         recommended_models: Some(GEMINI_RECOMMENDED),
-        // The same key serves Gemini Decision 1 at `{base}/decisions`; see
+        // The same key serves Gemini Decision models at `{base}/decisions`; see
         // `gemini::decisions`.
         #[cfg(not(target_arch = "wasm32"))]
         services: vec![

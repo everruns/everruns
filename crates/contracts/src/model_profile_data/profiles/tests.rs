@@ -814,39 +814,51 @@ fn jev_1_14_is_a_text_decision_profile_on_supported_accounts() {
 }
 
 #[test]
-fn gemini_decision_1_is_a_decision_profile_on_gemini_and_openrouter() {
-    for (provider, model) in [
-        ("gemini", "gemini-decision-1"),
-        ("openrouter", "google/gemini-decision-1"),
-        ("openrouter", "google/gemini-decision-1-20261111"),
+fn gemini_decision_profiles_on_gemini_and_openrouter() {
+    for (id, name, date, snapshot) in [
+        (
+            "gemini-decision-1",
+            "Gemini Decision 1",
+            "2026-11-11",
+            "google/gemini-decision-1-20261111",
+        ),
+        (
+            "gemini-decision-2",
+            "Gemini Decision 2",
+            "2026-12-15",
+            "google/gemini-decision-2-20261215",
+        ),
     ] {
-        assert_eq!(
-            get_model_service_kind(provider, model),
-            ServiceKind::Decisions
-        );
-        assert_eq!(
-            get_model_profile_key(provider, model).as_deref(),
-            Some("google/gemini-decision-1")
-        );
-        let profile = get_model_profile(provider, model).unwrap();
-        assert_eq!(profile.name, "Gemini Decision 1");
-        assert!(profile.attachment);
-        let cost = profile.cost.unwrap();
-        assert_eq!((cost.input, cost.output), (0.10, 0.0));
-        let decisions = profile.decisions.unwrap();
-        assert!(decisions.calibrated);
-        assert_eq!(decisions.max_score_levels, Some(10));
-        assert_eq!(decisions.request_tokens, Some(262_144));
+        let key = format!("google/{id}");
+        for (provider, model) in [
+            ("gemini", id),
+            ("openrouter", key.as_str()),
+            ("openrouter", snapshot),
+        ] {
+            assert_eq!(
+                get_model_service_kind(provider, model),
+                ServiceKind::Decisions
+            );
+            assert_eq!(
+                get_model_profile_key(provider, model).as_deref(),
+                Some(key.as_str())
+            );
+            let profile = get_model_profile(provider, model).unwrap();
+            assert_eq!(profile.name, name);
+            assert_eq!(profile.release_date.as_deref(), Some(date));
+            assert!(profile.attachment);
+            let cost = profile.cost.unwrap();
+            assert_eq!((cost.input, cost.output), (0.10, 0.0));
+            let decisions = profile.decisions.unwrap();
+            assert!(decisions.calibrated);
+            assert_eq!(decisions.primitives, ["noul", "choice", "score"]);
+            assert_eq!(decisions.max_score_levels, Some(10));
+            assert_eq!(decisions.request_tokens, Some(262_144));
+        }
+        assert_eq!(provider_model_id("openrouter", &key), Some(key.as_str()));
+        assert_eq!(provider_model_id("gemini", &key), Some(id));
+        assert!(get_model_profile("openai", id).is_none());
     }
-    assert_eq!(
-        provider_model_id("openrouter", "google/gemini-decision-1"),
-        Some("google/gemini-decision-1")
-    );
-    assert_eq!(
-        provider_model_id("gemini", "google/gemini-decision-1"),
-        Some("gemini-decision-1")
-    );
-    assert!(get_model_profile("openai", "gemini-decision-1").is_none());
 }
 
 #[test]

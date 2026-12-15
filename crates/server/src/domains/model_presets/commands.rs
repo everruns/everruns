@@ -25,8 +25,7 @@ fn validate_text(name: &str, description: Option<&str>) -> Result<(), CommandErr
     Ok(())
 }
 
-/// A preset job must name an enabled chat model of this org on a shared
-/// provider: the same rule as the organization defaults.
+/// A preset job must name an enabled model of this org on a shared provider.
 async fn validate_jobs(ctx: &Ctx, jobs: &ModelPresetJobs) -> Result<(), CommandError> {
     for job in ModelJob::ALL {
         let Some(id) = jobs.get(job) else { continue };
@@ -35,8 +34,11 @@ async fn validate_jobs(ctx: &Ctx, jobs: &ModelPresetJobs) -> Result<(), CommandE
             .get_model_with_provider(ctx.org_id(), id.uuid())
             .await?
             .ok_or_else(|| CommandError::bad_request(format!("Model {id} not found")))?;
-        crate::domains::models::catalog::require_chat(model.provider_metadata.as_ref())
-            .map_err(|_| CommandError::bad_request(format!("Model {id} is not a chat model")))?;
+        if !super::builtin::supports_job(&model, job) {
+            return Err(CommandError::bad_request(format!(
+                "Model {id} cannot serve the {job:?} job"
+            )));
+        }
         if !model.enabled {
             return Err(CommandError::bad_request(format!(
                 "Model {id} must be enabled"

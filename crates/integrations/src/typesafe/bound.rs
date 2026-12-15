@@ -40,7 +40,7 @@ pub async fn evaluate(
     let files = std::mem::take(&mut input.files);
     if !files.is_empty() && binding.provider_type != "gemini" {
         return Err(
-            "This decision model reads text only; attach files with a model that reads media, such as Gemini Decision 1"
+            "This decision model reads text only. To attach files, use Gemini Decision 1 or 2 on the Gemini provider."
                 .into(),
         );
     }

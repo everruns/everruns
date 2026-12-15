@@ -37,3 +37,8 @@ Models that read text only refuse such a request instead of answering without th
 
 **In operations:** `UTILITY_DECISION_DRIVER=gemini` with `UTILITY_GEMINI_API_KEY` answers the
 deployment's guardrail checks with Gemini Decision 1. See [TypeSafe](/integrations/typesafe/).
+
+## Update 2026-12-15
+
+[Gemini Decision 2](/changelog/2026-12-15-gemini-decision-2/) is now the Gemini default.
+Set `UTILITY_DECISION_MODEL=gemini-decision-1` to keep the original calibration.

@@ -943,6 +943,7 @@ mod tests {
             decision_ids(&loaded),
             [
                 "google/gemini-decision-1",
+                "google/gemini-decision-2",
                 "jev-latest",
                 "typesafe/jev-1.13",
                 "typesafe/jev-1.14"
@@ -990,6 +991,7 @@ mod tests {
             decision_ids(&synced),
             [
                 "google/gemini-decision-1",
+                "google/gemini-decision-2",
                 "jev-latest",
                 "liquid/d1.1",
                 "typesafe/jev-1.13",

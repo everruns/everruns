@@ -19,7 +19,7 @@ import { useModelPresetMutations, useModelPresets } from "@/hooks/use-model-pres
 import { ApiError } from "@/lib/api/client";
 import { MODEL_JOBS, type ModelPreset } from "@/lib/api/model-presets";
 import type { ModelWithProvider } from "@/lib/api/types";
-import { isChatModel } from "@/lib/model-capabilities";
+import { isChatModel, isDecisionModel } from "@/lib/model-capabilities";
 import { compareByRecency, modelLabel } from "@/lib/model-selection";
 import { cn } from "@/lib/utils";
 import { useUiTranslations } from "@/providers/locale-provider";
@@ -69,22 +69,28 @@ export function PresetsTab({
   const byId = useMemo(() => new Map(models.map((model) => [model.id, model])), [models]);
   const selected = presets.find((preset) => preset.id === selectedId) ?? presets[0];
 
-  const options = useMemo(
-    () => [
-      { value: ORG_DEFAULT, label: ui("Organization default") },
-      ...models
-        .filter(
-          (model) =>
-            model.enabled &&
-            !model.stale &&
-            isChatModel(model) &&
-            model.provider_type !== "chatgpt",
-        )
-        .sort(compareByRecency)
-        .map((model) => ({ value: model.id, label: modelLabel(model) })),
-    ],
-    [models, ui],
-  );
+  const { chatOptions, decisionOptions } = useMemo(() => {
+    const available = models
+      .filter((model) => model.enabled && !model.stale && model.provider_type !== "chatgpt")
+      .sort(compareByRecency);
+    const fallback = { value: ORG_DEFAULT, label: ui("Organization default") };
+    const chatOptions = [fallback];
+    const decisionOptions = [fallback];
+    for (const model of available) {
+      const option = { value: model.id, label: modelLabel(model) };
+      if (isChatModel(model)) {
+        chatOptions.push(option);
+        decisionOptions.push(option);
+      } else if (
+        model.provider_type === "gemini" &&
+        isDecisionModel(model) &&
+        model.profile?.decisions?.calibrated
+      ) {
+        decisionOptions.push(option);
+      }
+    }
+    return { chatOptions, decisionOptions };
+  }, [models, ui]);
 
   const jobModelLabel = (id: string) => {
     const model = byId.get(id);
@@ -314,7 +320,8 @@ export function PresetsTab({
                       </p>
                     ) : (
                       <Combobox
-                        options={options}
+                        options={job === "decision" ? decisionOptions : chatOptions}
+                        ariaLabel={ui(label)}
                         value={value || ORG_DEFAULT}
                         onValueChange={(picked) =>
                           void run(() =>
@@ -325,7 +332,7 @@ export function PresetsTab({
                           )
                         }
                         placeholder={ui("Organization default")}
-                        searchPlaceholder="Search chat models…"
+                        searchPlaceholder={ui("Search models…")}
                         disabled={busy}
                       />
                     )}

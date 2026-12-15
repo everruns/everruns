@@ -236,7 +236,7 @@ async fn a_foundry_decision_model_runs_on_system_one_and_is_priced() {
 }
 
 /// Answers like the Gemini Decisions API and checks the request.
-struct GeminiNetwork;
+struct GeminiNetwork(&'static str);
 #[async_trait]
 impl EgressService for GeminiNetwork {
     async fn send(&self, _: EgressRequest) -> EgressResult<EgressResponse> {
@@ -249,7 +249,7 @@ impl EgressService for GeminiNetwork {
         );
         assert_eq!(request.headers["x-goog-api-key"], "saved-account-key");
         let body: Value = serde_json::from_slice(&request.body).unwrap();
-        assert_eq!(body["model"], "gemini-decision-1");
+        assert_eq!(body["model"], self.0);
         assert_eq!(body["input"], "private content");
         // Caller ids stay local: questions go out under positional keys.
         assert_eq!(body["questions"]["q0"]["type"], "noul");
@@ -267,26 +267,23 @@ impl EgressService for GeminiNetwork {
 
 #[tokio::test]
 async fn a_gemini_decision_model_runs_on_the_decisions_api_and_is_priced() {
-    let (mut context, events) = context(vec![], "active");
-    context.egress_service = Some(Arc::new(GeminiNetwork));
-    let binding = DecisionModelBinding {
-        provider_type: "gemini".into(),
-        model: "gemini-decision-1".into(),
-        profile_key: "google/gemini-decision-1".into(),
-        headers: Default::default(),
-        ..binding()
-    };
-    let result = evaluate(binding, input(), &context).await.unwrap();
-    assert_eq!(result["model"], "gemini-decision-1");
-    assert_eq!(result["answers"]["q"]["probability_yes"], 0.97);
-    let events = events.0.lock().unwrap();
-    assert_eq!(events.len(), 1);
-    assert_eq!(events[0]["data"]["metadata"]["success"], true);
-    // $0.10 per 1M input tokens, output free.
-    let cost = events[0]["data"]["metadata"]["usage"]["estimated_cost_usd"]
-        .as_f64()
-        .unwrap();
-    assert!((cost - 0.0001).abs() < 1e-12, "{cost}");
+    for model in ["gemini-decision-1", "gemini-decision-2"] {
+        let (mut context, events) = context(vec![], "active");
+        context.egress_service = Some(Arc::new(GeminiNetwork(model)));
+        let result = evaluate(gemini_binding(model), input(), &context)
+            .await
+            .unwrap();
+        assert_eq!(result["model"], model);
+        assert_eq!(result["answers"]["q"]["probability_yes"], 0.97);
+        let events = events.0.lock().unwrap();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0]["data"]["metadata"]["success"], true);
+        // $0.10 per 1M input tokens, output free.
+        let cost = events[0]["data"]["metadata"]["usage"]["estimated_cost_usd"]
+            .as_f64()
+            .unwrap();
+        assert!((cost - 0.0001).abs() < 1e-12, "{cost}");
+    }
 }
 
 /// Answers like Gemini when the request carries an attached image.
@@ -317,11 +314,11 @@ impl EgressService for GeminiMediaNetwork {
     }
 }
 
-fn gemini_binding() -> DecisionModelBinding {
+fn gemini_binding(model: &str) -> DecisionModelBinding {
     DecisionModelBinding {
         provider_type: "gemini".into(),
-        model: "gemini-decision-1".into(),
-        profile_key: "google/gemini-decision-1".into(),
+        model: model.into(),
+        profile_key: format!("google/{model}"),
         headers: Default::default(),
         ..binding()
     }
@@ -348,7 +345,7 @@ async fn session_files_reach_gemini_as_inline_media() {
         .unwrap();
     context.file_store = Some(store);
     let result = evaluate(
-        gemini_binding(),
+        gemini_binding("gemini-decision-2"),
         input_with_files(&["/workspace/photo.png"]),
         &context,
     )
@@ -357,16 +354,20 @@ async fn session_files_reach_gemini_as_inline_media() {
     assert_eq!(result["answers"]["q"]["probability_yes"], 0.9);
 
     let error = evaluate(
-        gemini_binding(),
+        gemini_binding("gemini-decision-2"),
         input_with_files(&["/missing.png"]),
         &context,
     )
     .await
     .unwrap_err();
     assert!(error.contains("no such session file"), "{error}");
-    let error = evaluate(gemini_binding(), input_with_files(&["/notes.md"]), &context)
-        .await
-        .unwrap_err();
+    let error = evaluate(
+        gemini_binding("gemini-decision-2"),
+        input_with_files(&["/notes.md"]),
+        &context,
+    )
+    .await
+    .unwrap_err();
     assert!(error.contains("images, audio, video and PDFs"), "{error}");
 }
 

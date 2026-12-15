@@ -1,14 +1,15 @@
 //! Exact System One wire aliases shared by catalog sync and transport.
 
-/// Translate supported Jev aliases without interpreting arbitrary model names.
+/// Translate supported decision model aliases without interpreting arbitrary model names.
 /// Sources: https://openrouter.ai/docs/guides/community/jev and
-/// https://docs.typesafe.ai/models, and https://openrouter.ai/google/gemini-decision-1.
+/// https://docs.typesafe.ai/models, and https://openrouter.ai/api/v1/models?output_modalities=decisions.
 /// Provider selection remains explicit.
 pub fn openrouter_decision_model_id(model: &str) -> &str {
     match model {
         "jev-1.14.0" => "typesafe/jev-1.14",
         "jev-1.13.0" => "typesafe/jev-1.13",
         "jev-latest" | "typesafe/jev-latest" => "~typesafe/jev-latest",
+        "gemini-decision-2" => "google/gemini-decision-2",
         "gemini-decision-1" => "google/gemini-decision-1",
         other => other,
     }
@@ -36,6 +37,7 @@ mod tests {
         assert!(wire_ids.contains(&"typesafe/jev-1.13"));
         assert!(wire_ids.contains(&"~typesafe/jev-latest"));
         assert!(wire_ids.contains(&"google/gemini-decision-1"));
+        assert!(wire_ids.contains(&"google/gemini-decision-2"));
         for entry in decisions {
             let wire = openrouter_decision_model_id(&entry.model_id);
             assert_eq!(
@@ -44,6 +46,7 @@ mod tests {
             );
         }
         for opaque in [
+            "google/gemini-decision-2-20261215",
             "jev-preview",
             "other/jev-1.14.0",
             "typesafe/jev-1.14-20261014",

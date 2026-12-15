@@ -51,7 +51,7 @@ binding carries one key, so Entra-only providers fail closed. Its
 `UTILITY_AZURE_AI_*` key and endpoint; the model is then a deployment name, `Microsoft-Decision-1`
 unless `UTILITY_DECISION_MODEL` says otherwise.
 
-[Gemini](../../crates/drivers/drivers/src/gemini/decisions.rs) serves Gemini Decision 1 at
+[Gemini](../../crates/drivers/drivers/src/gemini/decisions.rs) serves Gemini Decision 1 and 2 at
 `{base}/decisions` on the same provider, key and base URL as Gemini chat. The primitives and answer
 fields are System One's, but the envelope is Google's (`input`, `true_description`/`false_description`,
 `total_input_tokens`), so the driver translates and then validates with the System One decoder.
@@ -60,11 +60,15 @@ driver that declares media: a request's attached images, audio, video and PDFs f
 typed Content parts, and every other driver's capability check rejects a request that carries them
 rather than answering without them. The `jev_decision` tool attaches session files by path only, read
 from the session file store and sent inline, so the vendor never fetches an agent-supplied URL. The API takes up to
-255 score levels; the shared ten-level cap still applies. OpenRouter serves the same model as
-`google/gemini-decision-1` over System One. Its
+255 score levels; the shared ten-level cap still applies. OpenRouter serves both versions over
+System One with text input. The Gemini driver's
 [live smoke](../../crates/integrations/tests/gemini_decisions_live.rs) runs the same way. A deployment
 can make it its default with `UTILITY_DECISION_DRIVER=gemini` and `UTILITY_GEMINI_API_KEY`
-(model `gemini-decision-1` unless `UTILITY_DECISION_MODEL` says otherwise).
+(model `gemini-decision-2` unless `UTILITY_DECISION_MODEL` says otherwise). The driver and the
+Gemini preset share this default. Explicit selections stay pinned. Operators can pin Decision 1
+while reviewing [calibration changes](https://aistudio.google.com/docs/decisions-api#calibration-migration)
+that can affect guardrail outcomes. Preserve the full inclusive probability range and Google's
+spread-aware rubric confidence when decoding a Decision 2 response.
 
 ## Deployment authority
 

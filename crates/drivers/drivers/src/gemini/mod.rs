@@ -5,7 +5,7 @@
 //! It implements the `ChatDriver` contract from `everruns-contracts`, so the agent
 //! loop can run against Google's Gemini API, and registers itself through
 //! [`register_driver`]. The same provider answers calibrated decisions on
-//! Gemini Decision 1 through `GeminiDecisionDriver` (native targets).
+//! Gemini Decision 1 and 2 through `GeminiDecisionDriver` (native targets).
 //!
 //! Core has no knowledge of specific providers; hosts register whichever drivers
 //! they want available via `register_driver` at startup.
@@ -19,6 +19,9 @@
 //! let mut registry = DriverRegistry::new();
 //! register_driver(&mut registry);
 //! ```
+
+/// Default for typed decisions on the Google Gemini provider.
+pub const DEFAULT_DECISION_MODEL: &str = "gemini-decision-2";
 
 // Decisions share the System One transport, which is native-only.
 mod computer_use;

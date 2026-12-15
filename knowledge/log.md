@@ -14,6 +14,9 @@
 - [Runtime MCP](integrations/runtime-mcp.md) adds opt-in outbound workload
   authorization for trusted hosts, including policy and credential boundaries.
 
+- [Decision Service](operations/decisions-service.md) adds Gemini Decision 2 on Gemini and
+  OpenRouter. The Gemini driver and [preset](foundations/model-presets.md) default to Decision 2.
+
 ## 2026-12-12
 
 - [LLM drivers](foundations/llm-drivers.md) records the OpenAI Research
