@@ -609,6 +609,7 @@ async fn concurrent_retries_share_the_first_selection_plan() {
     let empty = checkpoints.create().await.unwrap();
     turn(&session, "alpha").await;
     let command = uuid::Uuid::new_v4();
+    let checkpoint = empty.id;
     let barrier = Arc::new(tokio::sync::Barrier::new(2));
     let mut tasks = Vec::new();
     for _ in 0..2 {
@@ -617,7 +618,7 @@ async fn concurrent_retries_share_the_first_selection_plan() {
         tasks.push(tokio::spawn(async move {
             barrier.wait().await;
             checkpoints
-                .restore_with_command(empty.id, RestoreMode::Branch, command)
+                .restore_with_command(checkpoint, RestoreMode::Branch, command)
                 .await
                 .unwrap()
         }));
