@@ -45,3 +45,6 @@ pub mod system_schedules;
 
 // Time out sessions stuck in waiting_for_tool_results
 pub mod tool_result_timeout;
+
+// Agent triggers, scheduled channels and the lease sweep, off the v1 worker.
+pub mod worker_jobs;

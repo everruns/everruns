@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg"
+     width="1024"
+     height="1024"
+     viewBox="0 0 512 512"
+     fill="none"
+     role="img"
+     aria-labelledby="agentd-logo-title agentd-logo-desc">
+  <!--
+    agentd primary mark: three stacked shard/log slabs on Everruns navy (#0A1636)
+    with gold (#D4A43A) leader and commit accents. Shares the rounded-tile
+    geometry (rx=112 on a 512x512 canvas) and navy/gold palette of the
+    Everruns project family.
+  -->
+  <title id="agentd-logo-title">agentd</title>
+  <desc id="agentd-logo-desc">A rounded navy tile with three stacked horizontal shard bars in gold, white with a gold commit block, and slate.</desc>
+  <defs>
+    <linearGradient id="agentd-tile" x1="0" y1="0" x2="0" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0E1E46"/>
+      <stop offset="1" stop-color="#08122C"/>
+    </linearGradient>
+    <linearGradient id="agentd-gold" x1="108" y1="124" x2="404" y2="180" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#E5BC5A"/>
+      <stop offset="1" stop-color="#D4A43A"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#agentd-tile)"/>
+  <rect x="108" y="124" width="296" height="56" rx="16" fill="url(#agentd-gold)"/>
+  <rect x="108" y="228" width="204" height="56" rx="16" fill="#FFFFFF"/>
+  <rect x="336" y="228" width="68" height="56" rx="16" fill="#D4A43A"/>
+  <rect x="108" y="332" width="296" height="56" rx="16" fill="#6E7B99"/>
+</svg>

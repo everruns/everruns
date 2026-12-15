@@ -213,6 +213,15 @@ pub fn turn_credits(used: u64, limit: u64) -> usize {
     (turns.saturating_sub(used) / TURN_BASE) as usize
 }
 
+/// How often an executor reads its memory and acts on it.
+///
+/// Decision (prod 2026-12-07): at one reading a second, executors went
+/// from under 95% to killed between two readings, so neither handing
+/// turns back nor the clean restart ever ran. Reading the cgroup's two
+/// files costs microseconds. This is the backstop, not the bound: what
+/// keeps an executor inside its limit is that nothing enters it unbounded.
+pub const READ_EVERY: Duration = Duration::from_millis(250);
+
 /// How long an executor may stay parked ([`parked`]) before it restarts.
 pub const PARKED_FOR: std::time::Duration = std::time::Duration::from_secs(60);
 

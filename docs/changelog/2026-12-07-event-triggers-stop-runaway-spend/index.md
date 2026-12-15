@@ -8,6 +8,7 @@ products: [platform]
 surfaces: [operations]
 links:
   docs: [/features/agent-triggers/#limits-on-event-triggers]
+release: "0.55.0"
 ---
 
 A trigger on CI failures met a red main branch and a wave of dependency

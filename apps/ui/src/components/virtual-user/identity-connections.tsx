@@ -13,7 +13,7 @@ export function IdentityConnections({
       <ConnectionsPanel identityId={identityId} />
       <ScopedCredentialsPanel
         owner={{
-          scope: "virtual_user",
+          scope: "actor",
           owner_id: identityId,
           usage: usage === "end_user" ? "user" : "service",
         }}

@@ -246,7 +246,7 @@ test("console Playground Chat — shared transcript and composer", async ({
       },
     }),
   );
-  await page.route("**/api/v1/platform/virtual-users/*", (route) =>
+  await page.route("**/api/v1/platform/actors/*", (route) =>
     route.fulfill({
       json: {
         id: "vuser_smoke",

@@ -1,5 +1,8 @@
 //! Code in the session's sandbox.
 //!
+//! The code lives in the sandbox's code folder ([`SandboxWorkspace::code_root`]):
+//! `/workspace`, or `/repos` when `/workspace` is the session's mounted files.
+//!
 //! The sandbox runs one command at a time and returns its output; there is no
 //! open pipe and no shared disk. Everything here is built from three
 //! operations the sandbox already offers: run a command, read a file, write a
@@ -380,12 +383,13 @@ impl CodeHost for SandboxCodeHost {
     ) -> Result<SourceTree> {
         let sandbox = sandbox(context)?;
         let workspace = sandbox.0.as_ref();
-        let root = workspace
-            .provider_root(context)
+        let code = workspace
+            .code_root(context)
             .await
             .map_err(Passthrough::wrap)?;
+        let root = code.provider.clone();
         let scope = match path {
-            Some(path) => workspace_relative(DISPLAY_ROOT, path)?,
+            Some(path) => workspace_relative(&code.display, path)?,
             None => String::new(),
         };
         let start = if scope.is_empty() {
@@ -432,7 +436,7 @@ impl CodeHost for SandboxCodeHost {
         }
         Ok(SourceTree {
             root: local_root,
-            display_root: DISPLAY_ROOT.to_string(),
+            display_root: code.display,
             scope: (!scope.is_empty()).then_some(scope),
             note,
             _guard: Some(guard),
@@ -451,9 +455,10 @@ impl CodeHost for SandboxCodeHost {
         let sandbox = sandbox(context)?;
         let workspace = sandbox.0.as_ref();
         let root = workspace
-            .provider_root(context)
+            .code_root(context)
             .await
-            .map_err(Passthrough::wrap)?;
+            .map_err(Passthrough::wrap)?
+            .provider;
         let mut files = Vec::with_capacity(changed.len());
         for relative in changed {
             let Some(relative) = safe_relative(Path::new(relative)) else {
@@ -471,28 +476,35 @@ impl CodeHost for SandboxCodeHost {
     }
 
     async fn root(&self, context: &ToolContext) -> Result<String> {
-        sandbox(context)?
+        Ok(sandbox(context)?
             .0
-            .provider_root(context)
+            .code_root(context)
             .await
-            .map_err(Passthrough::wrap)
+            .map_err(Passthrough::wrap)?
+            .provider)
     }
 
     async fn resolve_file(&self, context: &ToolContext, path: &str) -> Result<String> {
-        let relative = workspace_relative(DISPLAY_ROOT, path)?;
+        let code = sandbox(context)?
+            .0
+            .code_root(context)
+            .await
+            .map_err(Passthrough::wrap)?;
+        let relative = workspace_relative(&code.display, path)?;
         if relative.is_empty() {
             bail!("`{path}` is not a file in the workspace");
         }
-        Ok(format!("{}/{relative}", self.root(context).await?))
+        Ok(format!("{}/{relative}", code.provider))
     }
 
     async fn project_root(&self, context: &ToolContext, file: &str) -> Result<String> {
         let sandbox = sandbox(context)?;
         let workspace = sandbox.0.as_ref();
         let root = workspace
-            .provider_root(context)
+            .code_root(context)
             .await
-            .map_err(Passthrough::wrap)?;
+            .map_err(Passthrough::wrap)?
+            .provider;
         // Walk up from the file to the nearest directory holding `.git`,
         // never above the workspace root.
         let script = format!(

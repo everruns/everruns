@@ -18,6 +18,7 @@ use axum::http::{Request, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get};
 use base64::Engine;
+use everruns_integrations::kubernetes_sandbox::client::KubeClient;
 use everruns_integrations::sandbox_guest::server::{GuestConfig, router};
 use serde_json::{Value, json};
 
@@ -402,8 +403,7 @@ pub async fn start() -> MockCluster {
 }
 
 impl MockCluster {
-    pub fn client(&self) -> kube::Client {
-        let config = kube::Config::new(self.url.parse().unwrap());
-        kube::Client::try_from(config).unwrap()
+    pub fn client(&self) -> KubeClient {
+        KubeClient::from_url(&self.url).unwrap()
     }
 }

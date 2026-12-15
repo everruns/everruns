@@ -26,16 +26,15 @@ everruns = { workspace = true, features = ["macros", "capabilities", "builtins",
 everruns-core = { workspace = true, features = ["host", "direct-egress", "session-token"] }
 everruns-contracts = { workspace = true, features = ["dataplane-seal", "http-body"] }
 everruns-cli-contract = { workspace = true, features = ["terminal-ui"] }
-# Managed sandboxes (step 11.3): the `session_sandbox` capability and the
-# same providers as the worker, so an agent's sandbox runs the same way on an
-# executor. The hosted catalog (step 11.6b): the capabilities the v1 worker
-# registers, with the worker's features.
-everruns-capabilities = { workspace = true, features = ["embedded-platform-docs", "environment-capabilities", "hosted-integration-catalog", "portable-builtins", "a2a", "ag-ui", "container-sandbox"] }
-everruns-internal-protocol = { path = "../internal-protocol" }
+# Portable capabilities, environment configuration and managed sandboxes for
+# generic executors. Product catalog and embedded Platform documentation belong
+# to the agentd-hosted companion.
+everruns-capabilities = { workspace = true, features = ["environment-capabilities", "portable-builtins", "a2a", "ag-ui", "container-sandbox"] }
 everruns-integrations = { workspace = true, features = ["daytona", "e2b", "boxd", "modal", "kubernetes-sandbox"] }
 openraft = { version = "=0.9.26", features = ["serde", "storage-v2"] }
 tokio.workspace = true
 tokio-stream = { workspace = true, features = ["sync"] }
+tokio-util = { workspace = true, features = ["io"] }
 futures.workspace = true
 axum.workspace = true
 reqwest.workspace = true
@@ -62,6 +61,7 @@ object_store.workspace = true
 url.workspace = true
 bytes.workspace = true
 sha2.workspace = true
+hmac.workspace = true
 hex.workspace = true
 tar.workspace = true
 zstd.workspace = true
@@ -111,3 +111,14 @@ path = "src/main.rs"
 [dev-dependencies]
 everruns = { workspace = true, features = ["hosting-conformance"] }
 tokio = { workspace = true, features = ["test-util"] }
+# Exhaustive model checking of the shard protocols on the real state machine
+# (tests/protocol_model.rs). Test-only.
+stateright = { version = "0.31", default-features = false }
+
+# Decision: the exhaustive model check needs an optimized build (a debug walk
+# is about eight times slower), so `cargo test` leaves it out and it runs in
+# its own workflow through scripts/agentd/check-protocol-model.sh.
+[[test]]
+name = "protocol_model"
+path = "tests/protocol_model.rs"
+test = false

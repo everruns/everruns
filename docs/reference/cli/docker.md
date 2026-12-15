@@ -81,7 +81,7 @@ everruns docker logs [OPTIONS] [SERVICE]
 | Flag | Description |
 |---|---|
 | `--name <NAME>` | Instance name, for more than one local Everruns. |
-| `<SERVICE>` | Only this service (server, worker-1, ui, caddy, postgres, ...) |
+| `<SERVICE>` | Only this service (server, agentd, ui, caddy, postgres, ...) |
 | `--no-follow` | Print what is there and exit instead of following. |
 
 

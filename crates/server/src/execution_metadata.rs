@@ -4,9 +4,7 @@
 // - Keep provenance in event.metadata so it does not change message payload shape.
 // - Record both initiator and acting_principal, but keep external_actor separate.
 
-use everruns_contracts::typed_id::{
-    AgentChannelId, PrincipalId, ScheduleId, TriggerId, VirtualUserId,
-};
+use everruns_contracts::typed_id::{ActorId, AgentChannelId, PrincipalId, ScheduleId, TriggerId};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -27,10 +25,10 @@ pub fn interactive_user_metadata(
 pub fn scheduled_run_metadata(
     schedule_id: ScheduleId,
     owner_principal_id: PrincipalId,
-    virtual_user_id: Option<VirtualUserId>,
+    actor_id: Option<ActorId>,
 ) -> Value {
-    let acting_principal = virtual_user_id
-        .map(|identity_id| json!({ "type": "virtual_user", "virtual_user_id": identity_id }))
+    let acting_principal = actor_id
+        .map(|identity_id| json!({ "type": "actor", "actor_id": identity_id }))
         .unwrap_or_else(|| json!({ "type": "schedule" }));
     json!({
         "initiator": { "type": "schedule", "schedule_id": schedule_id },
@@ -42,7 +40,7 @@ pub fn scheduled_run_metadata(
 
 /// Provenance for a message injected by an agent's own schedule trigger
 /// (EVE-757). Mirrors [`channel_message_metadata`] but keyed on the trigger; the
-/// acting principal is the agent-owned session owner (no virtual-user layer).
+/// acting principal is the agent-owned session owner (no actor layer).
 pub fn agent_trigger_message_metadata(
     trigger_id: TriggerId,
     owner_principal_id: PrincipalId,
@@ -61,10 +59,10 @@ pub fn agent_trigger_message_metadata(
 pub fn channel_message_metadata(
     channel_id: AgentChannelId,
     owner_principal_id: PrincipalId,
-    virtual_user_id: Option<VirtualUserId>,
+    actor_id: Option<ActorId>,
 ) -> Value {
-    let acting_principal = virtual_user_id
-        .map(|identity_id| json!({ "type": "virtual_user", "virtual_user_id": identity_id }))
+    let acting_principal = actor_id
+        .map(|identity_id| json!({ "type": "actor", "actor_id": identity_id }))
         .unwrap_or_else(|| json!({ "type": "channel", "channel_id": channel_id }));
     json!({
         "initiator": { "type": "channel", "channel_id": channel_id },

@@ -97,7 +97,7 @@ async fn create_test_principal(
         .create_principal(CreatePrincipalRow {
             id: everruns_contracts::typed_id::PrincipalId::new(),
             org_id,
-            kind: "system".to_string(),
+            kind: "organization".to_string(),
             subject_id: Some(Uuid::now_v7()),
             parent_principal_id: None,
             resolved_user_id: None,
@@ -165,7 +165,7 @@ async fn create_test_session(backend: &StorageBackend) -> everruns_contracts::ty
             harness_id: None,
             agent_id: Some(agent.id),
             agent_revision: None,
-            virtual_user_id: None,
+            actor_id: None,
             owner_principal_id,
             resolved_owner_user_id: None,
             title: None,

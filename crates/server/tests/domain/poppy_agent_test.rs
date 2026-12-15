@@ -488,7 +488,9 @@ struct DispatchCommands {
 }
 
 #[async_trait::async_trait]
-impl everruns_worker::internal_commands::InternalCommandTransport for DispatchCommands {
+impl everruns_server::worker_runtime::internal_commands::InternalCommandTransport
+    for DispatchCommands
+{
     async fn execute_internal_command(
         &self,
         name: &str,
@@ -523,7 +525,7 @@ async fn real_model_asks_pi_poppy_company() {
     use everruns_contracts::model_spec::ModelSpec;
     use everruns_core::CapabilityRegistry;
     use everruns_core::host::HostComposition;
-    use everruns_worker::internal_commands::CommandPoppyInvoker;
+    use everruns_server::worker_runtime::internal_commands::CommandPoppyInvoker;
 
     let (Ok(pi_poppy), Ok(_)) = (
         std::env::var("PI_POPPY_DIR"),

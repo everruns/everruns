@@ -1879,7 +1879,7 @@ export function getToolCallsFromContent(content: ContentPart[]): Array<{
 // From legacy payment-types.ts; retained as UI compatibility over generated OpenAPI schemas.
 export type PaymentRail = "mpp_tempo" | "x402_base";
 
-export type PaymentOwnerType = "user" | "virtual_user" | "organization";
+export type PaymentOwnerType = "user" | "actor" | "organization";
 
 export type PaymentStatus = "active" | "disabled" | "pending" | "succeeded" | "failed" | "released";
 
@@ -1919,7 +1919,7 @@ export interface PaymentPolicy {
   id: string;
   organization_id: string;
   payment_account_id: string;
-  subject_type: "user" | "virtual_user" | "agent" | "app" | "session" | "org";
+  subject_type: "user" | "actor" | "agent" | "app" | "session" | "org";
   subject_id: string;
   allowed_capabilities: string[];
   allowed_hosts: string[];
@@ -2112,7 +2112,7 @@ export interface CreateSessionRequest {
   agent_id?: string;
   /** Agent name to work in this session (optional). Mutually exclusive with `agent_id`. */
   agent_name?: string;
-  virtual_user_id?: string;
+  identity_id?: string;
   playground_user_id?: string;
   title?: string;
   locale?: string;

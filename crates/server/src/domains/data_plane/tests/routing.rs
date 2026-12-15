@@ -6,6 +6,28 @@
 use super::*;
 use everruns_contracts::typed_id::{MessageId, SessionId};
 
+// Keep routing-specific synchronization here; other stub cases leave it unset.
+#[derive(Default)]
+pub(super) struct CreateGate {
+    entered: tokio::sync::Notify,
+    first_unknown: tokio::sync::Notify,
+    release: tokio::sync::Notify,
+}
+
+impl CreateGate {
+    pub(super) async fn hold_create(&self) {
+        self.entered.notify_one();
+        self.release.notified().await;
+    }
+}
+
+pub(super) fn answer_unknown_session(seen: &mut Seen) {
+    seen.unknown_session_answers -= 1;
+    if let Some(gate) = &seen.create_gate {
+        gate.first_unknown.notify_one();
+    }
+}
+
 async fn new_session(cp: &ControlPlane) -> (SessionId, everruns_contracts::typed_id::HarnessId) {
     let harness = harness(&cp.db, ORG).await;
     let mut row = crate::storage::test_database::test_session_row(ORG);
@@ -27,9 +49,10 @@ fn trigger_origin() -> everruns_core::message::MessageOrigin {
 async fn a_message_during_the_create_goes_to_the_data_plane_and_waits_for_it() {
     let (cp, seen, _) = control_plane().await;
     let (id, harness) = new_session(&cp).await;
+    let gate = Arc::new(CreateGate::default());
     {
         let mut seen = seen.lock();
-        seen.create_delay = Some(std::time::Duration::from_millis(400));
+        seen.create_gate = Some(gate.clone());
         // The shard has not created it yet when the message lands.
         seen.unknown_session_answers = 2;
     }
@@ -42,17 +65,32 @@ async fn a_message_during_the_create_goes_to_the_data_plane_and_waits_for_it() {
         origin: &origin,
         script: None,
     };
-    let (created, admitted) = tokio::join!(
-        sessions::created(&cp, ORG, id, harness, None, &[], None),
-        async {
-            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-            assert!(
-                sessions::runs_on_data_plane(&cp, ORG, id).await.unwrap(),
-                "marked as the data plane's while the create runs"
-            );
-            run.admit(&cp).await
-        }
-    );
+    let (created, admitted) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(
+            Box::pin(sessions::created(&cp, ORG, id, harness, None, &[], None)),
+            async {
+                // The create request entered the stub, which cannot answer
+                // until admission reaches the unknown-session branch.
+                gate.entered.notified().await;
+                assert!(
+                    sessions::runs_on_data_plane(&cp, ORG, id).await.unwrap(),
+                    "marked as the data plane's while the create runs"
+                );
+                assert!(seen.lock().sessions.is_empty(), "create is still held");
+                let (admitted, ()) = tokio::join!(Box::pin(run.admit(&cp)), async {
+                    gate.first_unknown.notified().await;
+                    assert!(
+                        seen.lock().sessions.is_empty(),
+                        "message preceded the create response"
+                    );
+                    gate.release.notify_one();
+                });
+                admitted
+            }
+        )
+    })
+    .await
+    .expect("create/message rendezvous completed within the fixture bound");
     created.unwrap();
     assert!(admitted.unwrap(), "the data plane took the message");
     let seen = seen.lock();
@@ -99,8 +137,7 @@ async fn a_session_the_data_plane_never_has_fails_the_message() {
 }
 
 /// A refused create keeps its mark (records are never purged), saying the
-/// session was never created, and it does not count as a session the org
-/// ran there.
+/// session was never created.
 #[tokio::test]
 async fn a_refused_create_is_marked_not_created() {
     let (cp, seen, _) = control_plane().await;
@@ -117,11 +154,6 @@ async fn a_refused_create_is_marked_not_created() {
             .unwrap();
     assert_eq!(status, "not_created");
     assert!(seen.lock().sessions.is_empty());
-    // It never ran there, so it does not keep the org on the data plane.
-    assert!(matches!(
-        cp.db.dp_return_org_to_v1(ORG).await.unwrap(),
-        crate::storage::ReturnToV1::Returned(_)
-    ));
 }
 
 /// A schedule fire for a v2 session goes to its data plane under the id the

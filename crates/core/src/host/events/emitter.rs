@@ -1,14 +1,16 @@
 //! The canonical event router: commit to the log, then notify the sink.
 use std::collections::HashMap;
+use std::future::Future;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
 
 use async_trait::async_trait;
 use everruns_contracts::error::{AgentLoopError, Result as CoreResult};
 use everruns_contracts::typed_id::{EventId, SessionId};
+use futures::FutureExt;
 use tokio::sync::Mutex;
 
-use super::{EventDeliveryStats, EventLog, EventSink, EventSinkError};
+use super::{EventDeliveryStats, EventLog, EventLogError, EventSink, EventSinkError};
 use crate::event_emitter::EventEmitter;
 use crate::events::{Event, EventData, EventRequest};
 
@@ -33,6 +35,10 @@ use crate::events::{Event, EventData, EventRequest};
 /// live delta of the session waits for that chain first, so order holds and
 /// a listener still sees only committed events; a failed commit fails the
 /// next one that waits.
+///
+/// Every dispatched append is owned by the emitter until its result is
+/// observed. Dropping an `emit` or `wait_stored` future never detaches its
+/// completion from a later cancellation or lease-release barrier.
 #[derive(Clone)]
 pub struct HostEventEmitter {
     log: Arc<dyn EventLog>,
@@ -45,8 +51,16 @@ pub struct HostEventEmitter {
     behind: Arc<std::sync::Mutex<HashMap<SessionId, Behind>>>,
 }
 
-/// The last commit running behind a session's work.
-type Behind = everruns_contracts::rt::JoinHandle<Result<(), String>>;
+/// A commit belongs to the emitter, even when its caller stops waiting.
+/// Shared results let a cancelled waiter leave the completion tracked, and
+/// keep a failed append authoritative until the epoch is abandoned.
+#[derive(Clone)]
+struct Behind {
+    result: futures::future::Shared<
+        futures::future::BoxFuture<'static, Result<Arc<Vec<Event>>, EventLogError>>,
+    >,
+    finished: Arc<std::sync::atomic::AtomicBool>,
+}
 
 /// When an event must be in the log, relative to the `emit` that accepted
 /// it (see [`HostEventEmitter`]).
@@ -187,19 +201,47 @@ impl HostEventEmitter {
             .unwrap_or_else(|poison| poison.into_inner())
     }
 
-    /// Wait for the session's commits running behind. Callers hold the
-    /// session lock.
-    async fn settle(&self, session_id: SessionId) -> CoreResult<()> {
-        let Some(behind) = self.behind_map().remove(&session_id) else {
-            return Ok(());
+    /// Wait for the session's dispatched commits. Callers hold the session
+    /// lock; held events remain uncommitted.
+    async fn settle(&self, session_id: SessionId) -> CoreResult<Vec<Event>> {
+        let Some(behind) = self.behind_map().get(&session_id).cloned() else {
+            return Ok(Vec::new());
         };
-        match behind.await {
-            Ok(Ok(())) => Ok(()),
-            Ok(Err(error)) => Err(AgentLoopError::store(error)),
-            Err(_) => Err(AgentLoopError::store(
-                "event commit stopped before it finished",
-            )),
+        // Never remove ownership before awaiting: the caller may be dropped
+        // while the backend is still committing a terminal event.
+        let events = behind
+            .result
+            .await
+            .map_err(|error| AgentLoopError::store(error.to_string()))?;
+        self.behind_map().remove(&session_id);
+        // Removing the retained completion releases its Arc. The serialized
+        // foreground path moves the payload out without copying its events.
+        Ok(Arc::try_unwrap(events).unwrap_or_else(|events| (*events).clone()))
+    }
+
+    /// Own an append before its first await. Per-session serialization leaves
+    /// at most one foreground append waiting on the session's existing chain.
+    fn track(
+        &self,
+        session_id: SessionId,
+        commit: impl Future<Output = Result<Arc<Vec<Event>>, EventLogError>> + Send + 'static,
+    ) {
+        let finished = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let done = finished.clone();
+        let task = everruns_contracts::rt::spawn(async move {
+            let result = commit.await;
+            done.store(true, Ordering::Release);
+            result
+        });
+        let result = async move {
+            task.await.map_err(|_| EventLogError::Backend {
+                detail: "event commit stopped before it finished".to_owned(),
+            })?
         }
+        .boxed()
+        .shared();
+        self.behind_map()
+            .insert(session_id, Behind { result, finished });
     }
 
     /// Commit the held events and `barrier` behind the work, then notify
@@ -214,37 +256,32 @@ impl HostEventEmitter {
         requests.extend(barrier);
         let previous = self.behind_map().remove(&session_id);
         let emitter = self.clone();
-        let task = everruns_contracts::rt::spawn(async move {
+        self.track(session_id, async move {
             if let Some(previous) = previous {
-                match previous.await {
-                    Ok(Ok(())) => {}
-                    Ok(Err(error)) => return Err(error),
-                    Err(_) => return Err("event commit stopped before it finished".to_owned()),
-                }
+                previous.result.await?;
             }
-            if !requests.is_empty() {
-                let events = emitter
-                    .log
-                    .append_batch_behind(requests)
-                    .await
-                    .map_err(|error| error.to_string())?;
-                for event in events {
-                    emitter.notify(event);
-                }
+            let events = if requests.is_empty() {
+                Vec::new()
+            } else {
+                emitter.log.append_batch_behind(requests).await?
+            };
+            for event in events {
+                emitter.notify(event);
             }
             if let Some(event) = then {
                 emitter.notify(event);
             }
-            Ok(())
+            // Background callers need only the outcome. Do not retain the
+            // committed payload or clone it for notification.
+            Ok(Arc::new(Vec::new()))
         });
-        self.behind_map().insert(session_id, task);
     }
 
     /// Whether a commit of the session is still running behind.
     fn running_behind(&self, session_id: SessionId) -> bool {
         self.behind_map()
             .get(&session_id)
-            .is_some_and(|behind| !behind.is_finished())
+            .is_some_and(|behind| !behind.finished.load(Ordering::Acquire))
     }
 
     /// Commit the session's held events, then `barrier` when given, and
@@ -258,29 +295,26 @@ impl HostEventEmitter {
         self.settle(session_id).await?;
         let mut requests = self.held_map().remove(&session_id).unwrap_or_default();
         requests.extend(barrier);
-        let events = if requests.len() == 1 {
-            let mut events = Vec::with_capacity(1);
-            for request in requests {
-                events.push(
-                    self.log
-                        .append(request)
-                        .await
-                        .map_err(|error| AgentLoopError::store(error.to_string()))?,
-                );
-            }
-            events
-        } else if requests.is_empty() {
+        if requests.is_empty() {
             return Ok(Vec::new());
-        } else {
-            self.log
-                .append_batch(requests)
-                .await
-                .map_err(|error| AgentLoopError::store(error.to_string()))?
-        };
-        for event in &events {
-            self.notify(event.clone());
         }
-        Ok(events)
+        let emitter = self.clone();
+        self.track(session_id, async move {
+            let events = if requests.len() == 1 {
+                let mut events = Vec::with_capacity(1);
+                for request in requests {
+                    events.push(emitter.log.append(request).await?);
+                }
+                events
+            } else {
+                emitter.log.append_batch(requests).await?
+            };
+            for event in &events {
+                emitter.notify(event.clone());
+            }
+            Ok(Arc::new(events))
+        });
+        self.settle(session_id).await
     }
 
     /// Canonical log used by this router.
@@ -347,16 +381,16 @@ impl EventEmitter for HostEventEmitter {
             crate::causal::attach_turn_trace(&mut request, &carrier);
         }
         if !self.batching.load(Ordering::Acquire) {
-            let event = if request.is_ephemeral() {
-                ephemeral_event(request)
-            } else {
-                self.log
-                    .append(request)
-                    .await
-                    .map_err(|error| AgentLoopError::store(error.to_string()))?
-            };
-            self.notify(event.clone());
-            return Ok(event);
+            if request.is_ephemeral() {
+                let event = ephemeral_event(request);
+                self.notify(event.clone());
+                return Ok(event);
+            }
+            return self
+                .commit(session_id, Some(request))
+                .await?
+                .pop()
+                .ok_or_else(|| AgentLoopError::store("event log returned no committed event"));
         }
         if request.is_ephemeral() {
             // A live delta must not overtake the events it follows: behind
@@ -394,7 +428,7 @@ impl EventEmitter for HostEventEmitter {
     async fn wait_stored(&self, session_id: SessionId) -> CoreResult<()> {
         let lock = self.session_lock(session_id).await;
         let _guard = lock.lock().await;
-        self.settle(session_id).await
+        self.settle(session_id).await.map(|_| ())
     }
 }
 

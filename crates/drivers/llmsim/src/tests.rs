@@ -239,6 +239,28 @@ async fn shared_driver_sequences_are_independent_for_each_session() {
 }
 
 #[tokio::test]
+async fn scripted_retries_after_restart_keep_distinct_call_identities() {
+    let call = |id| SimToolCall {
+        name: "share".into(),
+        arguments: serde_json::json!({"to":"team"}),
+        id,
+    };
+    let driver = LlmSimDriver::new(LlmSimConfig::scripted(vec![SimTurn::ToolCalls(vec![
+        call(None),
+        call(Some("explicit".into())),
+    ])]));
+    let mut prior = Message::text(MessageRole::Tool, "approval required");
+    prior.tool_call_id = Some("call_llmsim_0_0".into());
+    let result = driver
+        .chat_completion(vec![prior], &make_config())
+        .await
+        .unwrap();
+    let calls = result.tool_calls.unwrap();
+    assert_ne!(calls[0].id, "call_llmsim_0_0");
+    assert_eq!(calls[1].id, "explicit");
+}
+
+#[tokio::test]
 async fn test_scripted_multi_turn_tool_call_agent_sequence() {
     let driver = LlmSimDriver::new(
         LlmSimConfig::scripted(vec![

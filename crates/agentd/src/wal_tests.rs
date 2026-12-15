@@ -47,6 +47,110 @@ async fn a_slow_wal_write_does_not_block_the_raft_runtime() {
     vote.await.unwrap().unwrap();
 }
 
+/// Group commit itself waits for the same disk mutex as a segment roll. That
+/// wait must not stop the only heartbeat worker, even before reaching fsync.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_slow_group_flush_does_not_block_the_raft_runtime() {
+    let dir = tempfile::tempdir().unwrap();
+    let wal = Wal::open(dir.path()).unwrap();
+    let (locked_tx, locked_rx) = tokio::sync::oneshot::channel();
+    let (ack_tx, ack_rx) = tokio::sync::oneshot::channel();
+    let inner = wal.inner.clone();
+    let flush = wal.flush.clone();
+    let disk_wait = tokio::task::spawn_blocking(move || {
+        let mut guard = inner.lock();
+        guard.pending.push(Ack::Test(ack_tx));
+        flush.notify_one();
+        locked_tx.send(()).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(900));
+    });
+    let started = std::time::Instant::now();
+    locked_rx.await.unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+    assert!(
+        started.elapsed() < std::time::Duration::from_millis(300),
+        "the Raft runtime waited behind group-commit disk work"
+    );
+    disk_wait.await.unwrap();
+    ack_rx.await.unwrap().unwrap();
+    append_durable(&wal, vec![entry(1, 1)]).await;
+    drop(wal);
+    assert_eq!(held(&Wal::open(dir.path()).unwrap()).await.len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_slow_commit_hint_does_not_block_the_raft_runtime() {
+    let dir = tempfile::tempdir().unwrap();
+    let wal = Wal::open(dir.path()).unwrap();
+    append_durable(&wal, vec![entry(1, 1)]).await;
+    let (locked_tx, locked_rx) = tokio::sync::oneshot::channel();
+    let inner = wal.inner.clone();
+    let held = tokio::task::spawn_blocking(move || {
+        let _guard = inner.lock();
+        locked_tx.send(()).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(900));
+    });
+    locked_rx.await.unwrap();
+    let started = std::time::Instant::now();
+    let (saving_tx, saving_rx) = tokio::sync::oneshot::channel();
+    let mut writer = wal.clone();
+    let saved = tokio::spawn(async move {
+        saving_tx.send(()).unwrap();
+        writer.save_committed(Some(entry(1, 1).log_id)).await
+    });
+    saving_rx.await.unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+    assert!(
+        started.elapsed() < std::time::Duration::from_millis(300),
+        "the Raft runtime waited behind the committed-index mutex"
+    );
+    held.await.unwrap();
+    saved.await.unwrap().unwrap();
+    drop(wal);
+    let mut reopened = Wal::open(dir.path()).unwrap();
+    assert_eq!(
+        reopened.read_committed().await.unwrap(),
+        Some(entry(1, 1).log_id)
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn wal_diagnostics_and_snapshot_backlog_do_not_block_the_raft_runtime() {
+    for snapshot_backlog in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let wal = Wal::open(dir.path()).unwrap();
+        append_durable(&wal, vec![entry(1, 1)]).await;
+        let expected = wal.diagnostics().await.unwrap().held_bytes;
+        let (locked_tx, locked_rx) = tokio::sync::oneshot::channel();
+        let inner = wal.inner.clone();
+        let held = tokio::task::spawn_blocking(move || {
+            let _guard = inner.lock();
+            locked_tx.send(()).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(900));
+        });
+        locked_rx.await.unwrap();
+        let started = std::time::Instant::now();
+        let (reading_tx, reading_rx) = tokio::sync::oneshot::channel();
+        let reader = wal.clone();
+        let read = tokio::spawn(async move {
+            reading_tx.send(()).unwrap();
+            if snapshot_backlog {
+                reader.held_after(0).await.unwrap()
+            } else {
+                reader.diagnostics().await.unwrap().held_bytes
+            }
+        });
+        reading_rx.await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+        assert!(
+            started.elapsed() < std::time::Duration::from_millis(300),
+            "the Raft runtime waited behind WAL diagnostics (snapshot={snapshot_backlog})"
+        );
+        held.await.unwrap();
+        assert_eq!(read.await.unwrap(), expected);
+    }
+}
+
 #[tokio::test]
 async fn a_cancelled_vote_waiter_cannot_reorder_persisted_votes() {
     let dir = tempfile::tempdir().unwrap();
@@ -334,6 +438,32 @@ async fn a_crash_anywhere_in_a_rewrite_keeps_every_entry_before_the_truncation()
 }
 
 #[tokio::test]
+async fn a_group_sync_failure_refuses_every_batched_callback() {
+    let dir = tempfile::tempdir().unwrap();
+    let wal = open(dir.path(), SEGMENT_BYTES);
+    wal.inner.lock().fail_next_sync = true;
+    let mut callbacks = Vec::new();
+    // No await until every append is buffered, so one fsync covers them all.
+    for index in 1..=4 {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        wal.write_entries(vec![entry(1, index)], Ack::Test(tx))
+            .unwrap();
+        callbacks.push(rx);
+    }
+    for callback in callbacks {
+        let error = callback
+            .await
+            .unwrap()
+            .expect_err("the shared fsync failed");
+        assert!(error.to_string().contains("injected WAL sync error"));
+    }
+    let mut reader = wal.clone();
+    assert!(reader.try_get_log_entries(..).await.is_err());
+    let (tx, _rx) = tokio::sync::oneshot::channel();
+    assert!(wal.write_entries(vec![entry(1, 5)], Ack::Test(tx)).is_err());
+}
+
+#[tokio::test]
 async fn a_failed_fsync_fences_speculative_entries_and_future_appends() {
     let dir = tempfile::tempdir().expect("tempdir");
     let wal = open(dir.path(), SEGMENT_BYTES);
@@ -485,18 +615,25 @@ async fn held_after_counts_only_the_entries_past_an_index() {
     let dir = tempfile::tempdir().expect("tempdir");
     let wal = open(dir.path(), 1 << 20);
     append_durable(&wal, (1..=40).map(|index| entry(1, index)).collect()).await;
-    let all = wal.held_bytes();
-    assert_eq!(wal.held_after(0), all);
-    assert_eq!(wal.held_after(40), 0);
-    let tail = wal.held_after(30);
-    assert!(tail > 0 && tail < wal.held_after(20) && wal.held_after(20) < all);
+    let all = wal.diagnostics().await.unwrap().held_bytes;
+    assert_eq!(wal.held_after(0).await.unwrap(), all);
+    assert_eq!(wal.held_after(40).await.unwrap(), 0);
+    let tail = wal.held_after(30).await.unwrap();
+    assert!(
+        tail > 0
+            && tail < wal.held_after(20).await.unwrap()
+            && wal.held_after(20).await.unwrap() < all
+    );
     let mut store = wal.clone();
     store
         .purge(openraft::LogId::new(CommittedLeaderId::new(1, 1), 20))
         .await
         .expect("purge");
-    assert_eq!(wal.held_bytes(), wal.held_after(20));
-    assert_eq!(wal.held_after(30), tail);
+    assert_eq!(
+        wal.diagnostics().await.unwrap().held_bytes,
+        wal.held_after(20).await.unwrap()
+    );
+    assert_eq!(wal.held_after(30).await.unwrap(), tail);
 }
 
 /// A restarted node re-applies its own log at startup only up to the
@@ -566,5 +703,448 @@ async fn an_active_torn_tail_before_the_fsynced_commit_refuses_to_open() {
     assert_eq!(
         std::fs::metadata(&active).expect("segment").len(),
         truncated
+    );
+}
+
+/// Replication reads include the writer's buffered tail before its group fsync.
+#[tokio::test]
+async fn indexed_reads_include_buffered_appends() {
+    let dir = tempfile::tempdir().unwrap();
+    let wal = open(dir.path(), 1 << 20);
+    let expected = entry(7, 1);
+    append_unacked(&wal, vec![expected.clone()]);
+    let mut reader = wal.clone();
+    let found = reader.try_get_log_entries(1..=1).await.unwrap();
+    assert_eq!(
+        serde_json::to_value(found).unwrap(),
+        serde_json::json!([expected])
+    );
+}
+
+/// A stalled disk/index lookup must not stall the one-thread Raft runtime.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_slow_wal_read_does_not_block_the_raft_runtime() {
+    let dir = tempfile::tempdir().unwrap();
+    let wal = open(dir.path(), 1 << 20);
+    append_durable(&wal, vec![entry(1, 1)]).await;
+    let (locked_tx, locked_rx) = tokio::sync::oneshot::channel();
+    let inner = wal.inner.clone();
+    let held = tokio::task::spawn_blocking(move || {
+        let _guard = inner.lock();
+        locked_tx.send(()).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(900));
+    });
+    locked_rx.await.unwrap();
+    let started = std::time::Instant::now();
+    let (reading_tx, reading_rx) = tokio::sync::oneshot::channel();
+    let mut reader = wal.clone();
+    let read = tokio::spawn(async move {
+        reading_tx.send(()).unwrap();
+        reader.try_get_log_entries(1..=1).await
+    });
+    reading_rx.await.unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+    assert!(
+        started.elapsed() < std::time::Duration::from_millis(300),
+        "the Raft runtime waited behind WAL reads"
+    );
+    held.await.unwrap();
+    assert_eq!(read.await.unwrap().unwrap()[0].log_id.index, 1);
+}
+
+/// A read selected before a purge owns its descriptor even after the segment
+/// name is removed. Reopening by pathname would lose this valid read.
+#[tokio::test]
+async fn a_pinned_read_survives_segment_purge() {
+    let dir = tempfile::tempdir().unwrap();
+    let wal = open(dir.path(), 1);
+    let expected = entry(1, 1);
+    append_durable(&wal, vec![expected.clone(), entry(1, 2)]).await;
+    let location = wal.inner.lock().entries.get(&1).unwrap().clone();
+    let old_path = segments(dir.path())[0].clone();
+    let mut store = wal.clone();
+    store.purge(expected.log_id).await.unwrap();
+    assert!(!old_path.exists(), "the old segment name was removed");
+    assert_eq!(
+        serde_json::to_value(location.entry().unwrap()).unwrap(),
+        serde_json::to_value(expected).unwrap()
+    );
+    let found = store.try_get_log_entries(1..=2).await.unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].log_id.index, 2);
+}
+
+/// Bit rot after startup cannot be served from a stale parsed in-memory copy.
+#[tokio::test]
+async fn corruption_after_indexing_fences_reads_and_appends() {
+    let dir = tempfile::tempdir().unwrap();
+    let wal = open(dir.path(), 1 << 20);
+    append_durable(&wal, vec![entry(1, 1)]).await;
+    let path = segments(dir.path()).remove(0);
+    let mut disk = OpenOptions::new().write(true).open(path).unwrap();
+    disk.seek(SeekFrom::Start(8)).unwrap();
+    disk.write_all(b"!").unwrap();
+    disk.sync_all().unwrap();
+    let mut reader = wal.clone();
+    assert!(reader.try_get_log_entries(1..=1).await.is_err());
+    assert!(reader.get_log_state().await.is_err());
+    let (tx, _rx) = tokio::sync::oneshot::channel();
+    assert!(wal.write_entries(vec![entry(1, 2)], Ack::Test(tx)).is_err());
+}
+
+/// A real errno after a partial write leaves no acknowledged speculative prefix.
+/// Restart keeps the old quorum-acknowledged run and discards only the torn tail.
+#[tokio::test]
+async fn eio_and_enospc_after_a_prefix_fence_the_index_and_preserve_acknowledged_entries() {
+    for errno in [libc::EIO, libc::ENOSPC] {
+        let dir = tempfile::tempdir().unwrap();
+        let wal = open(dir.path(), 1 << 20);
+        append_durable(&wal, (1..=3).map(|index| entry(1, index)).collect()).await;
+        let mut store = wal.clone();
+        store
+            .save_committed(Some(entry(1, 3).log_id))
+            .await
+            .unwrap();
+        wal.inner.lock().write_fault = Some((1, 9, errno));
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let error = wal
+            .write_entries((4..=6).map(|index| entry(1, index)), Ack::Test(tx))
+            .unwrap_err();
+        assert_eq!(error.raw_os_error(), Some(errno));
+        assert!(rx.await.is_err(), "the failed batch was never acknowledged");
+        assert!(store.try_get_log_entries(1..=6).await.is_err());
+        assert!(store.get_log_state().await.is_err());
+        let (tx, _rx) = tokio::sync::oneshot::channel();
+        assert!(wal.write_entries(vec![entry(1, 7)], Ack::Test(tx)).is_err());
+        drop(store);
+        drop(wal);
+        tokio::task::yield_now().await;
+        let mut reopened = Wal::open(dir.path()).unwrap();
+        let recovered = reopened.try_get_log_entries(1..=6).await.unwrap();
+        let acknowledged: Vec<_> = recovered
+            .iter()
+            .filter(|entry| entry.log_id.index <= 3)
+            .map(|entry| entry.log_id)
+            .collect();
+        assert_eq!(
+            acknowledged,
+            (1..=3)
+                .map(|index| entry(1, index).log_id)
+                .collect::<Vec<_>>()
+        );
+        assert!(
+            recovered.iter().all(|entry| entry.log_id.index <= 4),
+            "no torn entry recovered"
+        );
+    }
+}
+
+fn payload_entry(index: u64, bytes: usize) -> Entry {
+    let mut entry = entry(1, index);
+    entry.payload = openraft::EntryPayload::Normal(crate::state::Command::Part {
+        id: uuid::Uuid::new_v4(),
+        seq: 0,
+        total: 1,
+        at_ms: 1,
+        data: "x".repeat(bytes),
+    });
+    entry
+}
+
+#[tokio::test]
+async fn replication_decodes_only_the_encoded_prefix_it_can_send() {
+    let dir = tempfile::tempdir().unwrap();
+    let wal = open(dir.path(), 1 << 20);
+    append_durable(
+        &wal,
+        (1..=5)
+            .map(|index| payload_entry(index, 90 * 1024))
+            .collect(),
+    )
+    .await;
+    let mut reader = wal.clone();
+    // Apply and recovery still receive the complete requested range.
+    assert_eq!(reader.try_get_log_entries(1..6).await.unwrap().len(), 5);
+    let first = reader.limited_get_log_entries(1, 6).await.unwrap();
+    assert_eq!(
+        first.iter().map(|e| e.log_id.index).collect::<Vec<_>>(),
+        vec![1, 2]
+    );
+    let second = reader.limited_get_log_entries(3, 6).await.unwrap();
+    assert_eq!(
+        second.iter().map(|e| e.log_id.index).collect::<Vec<_>>(),
+        vec![3, 4]
+    );
+    assert_eq!(
+        reader.limited_get_log_entries(5, 6).await.unwrap()[0]
+            .log_id
+            .index,
+        5
+    );
+    assert!(
+        reader
+            .limited_get_log_entries(3, 3)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    // Corrupt a suffix the first network page cannot send. Reading that
+    // prefix must not decode/discard the suffix and fail on its checksum.
+    let location = wal.inner.lock().entries[&3].clone();
+    let path = segments(dir.path()).remove(0);
+    let mut disk = OpenOptions::new().write(true).open(path).unwrap();
+    disk.seek(SeekFrom::Start(location.offset + 8)).unwrap();
+    disk.write_all(b"!").unwrap();
+    disk.sync_all().unwrap();
+    assert_eq!(reader.limited_get_log_entries(1, 6).await.unwrap().len(), 2);
+    assert!(reader.limited_get_log_entries(3, 6).await.is_err());
+    assert!(reader.get_log_state().await.is_err());
+}
+
+#[tokio::test]
+async fn replication_makes_progress_with_one_older_oversized_record() {
+    let dir = tempfile::tempdir().unwrap();
+    let wal = open(dir.path(), 1 << 20);
+    append_durable(
+        &wal,
+        vec![
+            payload_entry(1, crate::network::APPEND_BUDGET_BYTES + 1),
+            payload_entry(2, 1),
+        ],
+    )
+    .await;
+    let mut reader = wal.clone();
+    let first = reader.limited_get_log_entries(1, 3).await.unwrap();
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0].log_id.index, 1);
+    assert_eq!(
+        reader.limited_get_log_entries(2, 3).await.unwrap()[0]
+            .log_id
+            .index,
+        2
+    );
+    assert_eq!(reader.try_get_log_entries(1..3).await.unwrap().len(), 2);
+}
+
+/// Stall a selected segment read without holding the WAL's index/mutation lock.
+async fn stall_segment(
+    reader: Arc<Mutex<File>>,
+) -> (std::sync::mpsc::Sender<()>, tokio::task::JoinHandle<()>) {
+    let (locked_tx, locked_rx) = tokio::sync::oneshot::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel();
+    let stalled = tokio::task::spawn_blocking(move || {
+        let _guard = reader.lock();
+        locked_tx.send(()).unwrap();
+        let _ = release_rx.recv();
+    });
+    locked_rx.await.unwrap();
+    (release_tx, stalled)
+}
+
+async fn wait_for_selected_read(reader: &Arc<Mutex<File>>, before: usize) {
+    tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        while Arc::strong_count(reader) <= before {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the read pinned its selected segment before decoding");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_stalled_decode_does_not_block_appends_or_votes() {
+    let dir = tempfile::tempdir().unwrap();
+    let wal = open(dir.path(), 1 << 20);
+    append_durable(&wal, vec![entry(1, 1)]).await;
+    let descriptor = wal.inner.lock().entries[&1].reader.clone();
+    let (release, stalled) = stall_segment(descriptor.clone()).await;
+    let before = Arc::strong_count(&descriptor);
+    let mut reader = wal.clone();
+    let read = tokio::spawn(async move { reader.try_get_log_entries(1..=1).await });
+    wait_for_selected_read(&descriptor, before).await;
+
+    // Use the production write-order helper, not the test's synchronous append.
+    let writer = wal.clone();
+    let (ack_tx, ack_rx) = tokio::sync::oneshot::channel();
+    tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        writer
+            .blocking(move |wal| wal.write_entries(vec![entry(1, 2)], Ack::Test(ack_tx)))
+            .await
+            .unwrap();
+        ack_rx.await.unwrap().unwrap();
+        let mut voter = wal.clone();
+        voter.save_vote(&Vote::new(2, 1)).await.unwrap();
+        assert_eq!(voter.read_vote().await.unwrap(), Some(Vote::new(2, 1)));
+    })
+    .await
+    .expect("append and vote complete while the older read remains stalled");
+    assert!(!read.is_finished());
+    release.send(()).unwrap();
+    stalled.await.unwrap();
+    assert_eq!(read.await.unwrap().unwrap()[0].log_id, entry(1, 1).log_id);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn cancelled_reads_keep_their_bounded_slots_until_blocking_work_finishes() {
+    let dir = tempfile::tempdir().unwrap();
+    let wal = open(dir.path(), 1 << 20);
+    append_durable(&wal, vec![entry(1, 1)]).await;
+    let descriptor = wal.inner.lock().entries[&1].reader.clone();
+    let (release, stalled) = stall_segment(descriptor.clone()).await;
+    let mut tasks = Vec::new();
+    for _ in 0..2 {
+        let before = Arc::strong_count(&descriptor);
+        let mut reader = wal.clone();
+        tasks.push(tokio::spawn(async move {
+            reader.try_get_log_entries(1..=1).await
+        }));
+        wait_for_selected_read(&descriptor, before).await;
+    }
+    assert_eq!(wal.read_gate.available_permits(), 0);
+    for task in tasks {
+        task.abort();
+        assert!(task.await.unwrap_err().is_cancelled());
+    }
+    assert_eq!(
+        wal.read_gate.available_permits(),
+        0,
+        "cancelling waiters must not admit more blocking reads"
+    );
+    assert!(wal.read_gate.clone().try_acquire_owned().is_err());
+
+    // Even two abandoned blocking reads never retain the mutation queue.
+    let mut voter = wal.clone();
+    tokio::time::timeout(
+        std::time::Duration::from_secs(2),
+        voter.save_vote(&Vote::new(3, 1)),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    release.send(()).unwrap();
+    stalled.await.unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        while wal.read_gate.available_permits() != 2 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("both blocking reads release their slots on completion");
+    let mut reader = wal.clone();
+    assert_eq!(reader.try_get_log_entries(1..=1).await.unwrap().len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn an_in_flight_read_keeps_its_selected_view_across_purge() {
+    let dir = tempfile::tempdir().unwrap();
+    let wal = open(dir.path(), 1);
+    append_durable(&wal, vec![entry(1, 1), entry(1, 2), entry(1, 3)]).await;
+    let old_path = segments(dir.path())[0].clone();
+    let descriptor = wal.inner.lock().entries[&1].reader.clone();
+    let (release, stalled) = stall_segment(descriptor.clone()).await;
+    let before = Arc::strong_count(&descriptor);
+    let mut reader = wal.clone();
+    let read = tokio::spawn(async move { reader.try_get_log_entries(1..=3).await });
+    wait_for_selected_read(&descriptor, before).await;
+    let mut writer = wal.clone();
+    tokio::time::timeout(
+        std::time::Duration::from_secs(2),
+        writer.purge(entry(1, 2).log_id),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert!(!old_path.exists());
+    release.send(()).unwrap();
+    stalled.await.unwrap();
+    let pinned = read.await.unwrap().unwrap();
+    assert_eq!(
+        pinned.iter().map(|entry| entry.log_id).collect::<Vec<_>>(),
+        vec![entry(1, 1).log_id, entry(1, 2).log_id, entry(1, 3).log_id]
+    );
+    assert_eq!(
+        writer
+            .try_get_log_entries(1..=3)
+            .await
+            .unwrap()
+            .iter()
+            .map(|entry| entry.log_id)
+            .collect::<Vec<_>>(),
+        vec![entry(1, 3).log_id]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn an_in_flight_read_keeps_one_term_view_across_truncate_and_replacement() {
+    let dir = tempfile::tempdir().unwrap();
+    let wal = open(dir.path(), 1);
+    append_durable(&wal, vec![entry(1, 1), entry(1, 2), entry(1, 3)]).await;
+    // Block only the removed suffix. The rewrite can copy the retained prefix
+    // from its other segment descriptors while this read still owns the old one.
+    let descriptor = wal.inner.lock().entries[&3].reader.clone();
+    let (release, stalled) = stall_segment(descriptor.clone()).await;
+    let before = Arc::strong_count(&descriptor);
+    let mut reader = wal.clone();
+    let read = tokio::spawn(async move { reader.try_get_log_entries(1..=3).await });
+    wait_for_selected_read(&descriptor, before).await;
+    let mut writer = wal.clone();
+    tokio::time::timeout(
+        std::time::Duration::from_secs(2),
+        writer.truncate(entry(1, 3).log_id),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    append_durable(&wal, vec![entry(2, 3)]).await;
+    release.send(()).unwrap();
+    stalled.await.unwrap();
+    let pinned = read.await.unwrap().unwrap();
+    assert_eq!(
+        pinned.iter().map(|entry| entry.log_id).collect::<Vec<_>>(),
+        vec![entry(1, 1).log_id, entry(1, 2).log_id, entry(1, 3).log_id]
+    );
+    let current = writer.try_get_log_entries(1..=3).await.unwrap();
+    assert_eq!(
+        current.iter().map(|entry| entry.log_id).collect::<Vec<_>>(),
+        vec![entry(1, 1).log_id, entry(1, 2).log_id, entry(2, 3).log_id]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_concurrent_crc_failure_fences_an_already_selected_healthy_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let wal = open(dir.path(), 1);
+    append_durable(&wal, vec![entry(1, 1), entry(1, 2)]).await;
+    let descriptor = wal.inner.lock().entries[&1].reader.clone();
+    let (release, stalled) = stall_segment(descriptor.clone()).await;
+    let before = Arc::strong_count(&descriptor);
+    let mut reader = wal.clone();
+    let good = tokio::spawn(async move { reader.try_get_log_entries(1..=1).await });
+    wait_for_selected_read(&descriptor, before).await;
+    let path = segments(dir.path()).remove(1);
+    let mut disk = OpenOptions::new().write(true).open(path).unwrap();
+    disk.seek(SeekFrom::Start(8)).unwrap();
+    disk.write_all(b"!").unwrap();
+    disk.sync_all().unwrap();
+    let mut corrupt = wal.clone();
+    tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        assert!(corrupt.try_get_log_entries(2..=2).await.is_err());
+    })
+    .await
+    .expect("a second reader can detect corruption independently");
+    release.send(()).unwrap();
+    stalled.await.unwrap();
+    assert!(
+        good.await.unwrap().is_err(),
+        "post-decode health check rejects the speculative healthy view"
+    );
+    let mut writer = wal.clone();
+    assert!(writer.save_vote(&Vote::new(3, 1)).await.is_err());
+    let (tx, _rx) = tokio::sync::oneshot::channel();
+    assert!(
+        wal.blocking(move |wal| wal.write_entries(vec![entry(1, 3)], Ack::Test(tx)))
+            .await
+            .is_err()
     );
 }

@@ -21,14 +21,15 @@ use crate::platform::{Op, ScheduleChange, next_cron};
 use crate::state::Command;
 
 /// Give an activation's runtime the shard's session services.
-pub(crate) fn attach(backends: HostBackends, port: Port) -> HostBackends {
-    let schedules: Arc<dyn SessionScheduleStore> = Arc::new(ShardSchedules { port });
+pub(crate) fn attach(session: SessionId, backends: HostBackends, port: Port) -> HostBackends {
+    let schedules: Arc<dyn SessionScheduleStore> = Arc::new(ShardSchedules { port, session });
     backends.with_schedule_store_factory(Arc::new(move |_org| schedules.clone()))
 }
 
 /// Schedules in the session's shard state.
 pub(crate) struct ShardSchedules {
     port: Port,
+    session: SessionId,
 }
 
 /// A new schedule, as the local host builds it: recurring from its next cron
@@ -78,6 +79,13 @@ pub fn build(
 
 impl ShardSchedules {
     async fn propose(&self, session: SessionId, op: Op) -> Result<serde_json::Value> {
+        let potential = matches!(&op,Op::CreateSchedule {schedule} if schedule.enabled)
+            || matches!(&op,Op::UpdateSchedule {change,..} if change.enabled==Some(true) && !change.deleted);
+        if potential && let Some(gateway) = self.port.gateway() {
+            return crate::schedule_quota_client::execute(&gateway, session, op)
+                .await
+                .map_err(|(_, reason)| AgentLoopError::store(reason));
+        }
         self.port
             .propose(
                 session,
@@ -214,9 +222,19 @@ impl SessionScheduleStore for ShardSchedules {
             .await
     }
 
-    /// An org's sessions spread over shards, so a shard cannot count them;
-    /// the per-session cap still holds (see `platform.rs`).
+    /// Directory-owned authorized capacity includes uncertain admissions until
+    /// a causally fenced reconciliation can release them. No fake zero count.
     async fn count_active_org_schedules(&self) -> Result<u32> {
-        Ok(0)
+        let tenant = self.port.read(self.session, |s| s.tenant.clone()).await?;
+        let Some(tenant) = tenant else {
+            return Err(AgentLoopError::store("session has no org schedule quota"));
+        };
+        let gateway = self
+            .port
+            .gateway()
+            .ok_or_else(|| AgentLoopError::store("org schedule quota gateway unavailable"))?;
+        crate::schedule_quota_client::count(&gateway, &tenant)
+            .await
+            .map_err(|(_, reason)| AgentLoopError::store(reason))
     }
 }

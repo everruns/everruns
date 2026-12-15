@@ -15,10 +15,12 @@ use everruns_contracts::typed_id::SessionId;
 use everruns_core::events::Event;
 use futures::Stream;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use tokio::sync::{broadcast, mpsc};
 use tokio_stream::StreamExt;
 use tokio_stream::wrappers::ReceiverStream;
 
+use crate::inspect::diagnostics_unavailable;
 use crate::node::{Node, Proposed};
 use crate::state::{Change, Command, Placement, Response, SessionState, ShardId};
 use crate::types::NodeId;
@@ -27,17 +29,42 @@ mod leases;
 mod protocol;
 #[path = "api/query.rs"]
 mod query;
+mod slots;
 
 pub fn router(node: Arc<Node>) -> Router {
     Router::new()
         .route("/health", get(|| async { "ok" }))
         .route("/shard/propose", post(propose))
+        .route(
+            "/shard/sessions/{session}/restore-token",
+            get(crate::event_custody::restore::token),
+        )
         .route("/shard/query", post(query::query))
+        .route(
+            "/shard/deleted/{session}",
+            get(crate::session_lifecycle::deleted),
+        )
+        .route(
+            "/shard/sessions/{session}/delete",
+            post(crate::deleted_history::delete_copy),
+        )
+        .route(
+            "/shard/feed-events/{session}",
+            get(crate::deleted_history::page),
+        )
+        .route(
+            "/shard/sessions/{session}/patch",
+            post(crate::session_record::node_patch),
+        )
+        .route(
+            "/shard/orgs/{org}/session-scoped/{session}",
+            get(crate::scoped_records::page),
+        )
         .route("/shard/activate/{session}", post(activate))
-        .route("/shard/stats", get(stats))
+        .route("/shard/stats", get(stats::stats))
         .route("/shard/usage", get(usage))
         .route("/shard/inspect", get(crate::inspect::shard))
-        .route("/shard/protocol/finalize", post(protocol::finalize))
+        .merge(protocol::routes())
         .route(
             "/shard/sessions/{session}/inspect",
             get(crate::inspect::session),
@@ -63,7 +90,7 @@ pub fn router(node: Arc<Node>) -> Router {
         .route("/shard/tenants/{tenant}/grants", post(grant))
         .route("/shard/allowances", get(allowances))
         .route("/shard/leases/due", post(leases::due))
-        .route("/shard/slots/{slot}/handoff", post(handoff_slot))
+        .route("/shard/slots/{slot}/handoff", post(slots::handoff_slot))
         .route("/shard/sessions/{session}", get(session))
         .route(
             "/shard/sessions/{session}/resources",
@@ -88,7 +115,10 @@ pub fn router(node: Arc<Node>) -> Router {
         // trusted network.
         .layer(axum::extract::DefaultBodyLimit::disable())
         .with_state(node.clone())
-        .merge(crate::event_previews::router(node))
+        .merge(crate::event_previews::router(node.clone()))
+        .merge(crate::session_fork_source::router(node.clone()))
+        .merge(crate::mutable_recovery_api::shard_router(node.clone()))
+        .merge(crate::schedule_quota_api::router(node))
 }
 
 async fn propose(
@@ -102,52 +132,9 @@ async fn propose(
     Ok(Json(Proposed { response, index }))
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
-pub struct Stats {
-    pub shard: ShardId,
-    pub node: NodeId,
-    pub leader: Option<NodeId>,
-    pub applied: u64,
-    pub sessions: usize,
-    pub active_turns: usize,
-    pub running_here: usize,
-    pub queued_inputs: usize,
-    pub turns_completed: u64,
-    /// Sessions whose events are all in the object store, none in memory.
-    #[serde(default)]
-    pub unloaded_sessions: usize,
-    #[serde(default)]
-    pub resident_events: usize,
-    #[serde(default)]
-    pub resident_mb: u64,
-    #[serde(default)]
-    pub rss_mb: u64,
-    pub wal: crate::wal::WalStats,
-    /// Raft log held in memory (not yet purged by a snapshot).
-    #[serde(default)]
-    pub wal_held_mb: u64,
-    /// Feed records waiting for the control plane, as the memory ledger
-    /// counts them (`Feed::held_bytes`).
-    #[serde(default)]
-    pub feed_held_mb: u64,
-    /// Feed records the control plane has not acknowledged yet.
-    #[serde(default)]
-    pub feed_pending: usize,
-    /// The allocator's own figures, to tell live data from allocator
-    /// overhead in what `resident_mb` and `wal_held_mb` do not cover.
-    #[serde(default)]
-    pub heap: crate::heap::Heap,
-    /// The container's memory less inactive file pages, and its limit
-    /// (`memwatch.rs`); 0 outside a cgroup v2 container.
-    #[serde(default)]
-    pub container_mb: u64,
-    #[serde(default)]
-    pub container_limit_mb: u64,
-    /// Restarts that followed a run at the memory limit, across restarts.
-    #[serde(default)]
-    pub oom_kills: u64,
-    pub metrics: crate::metrics::MetricsReport,
-}
+#[path = "api_stats.rs"]
+mod stats;
+pub use stats::Stats;
 
 pub(crate) use crate::memwatch::rss_mb;
 
@@ -245,58 +232,20 @@ fn cpu_usage() -> (f32, f32) {
     ((cores * 100.0).round() / 100.0, limit)
 }
 
-async fn stats(State(node): State<Arc<Node>>) -> Json<Stats> {
-    // One guard for every read here: two temporary reads in one expression
-    // deadlock the fair lock when a write queues between them (CI soak).
-    let (sessions, active_turns, queued_inputs, turns_completed, unloaded_sessions, feed) = {
-        let state = node.shared.state.read();
-        (
-            state.sessions.len(),
-            state.sessions.values().filter(|s| s.turn_running()).count(),
-            state.sessions.values().map(|s| s.queued()).sum(),
-            state.sessions.values().map(|s| s.turns_completed()).sum(),
-            state
-                .sessions
-                .values()
-                .filter(|s| s.events.is_empty() && s.offloaded > 0)
-                .count(),
-            (state.feed.records.len(), state.feed.held_bytes() >> 20),
-        )
-    };
-    let (resident_bytes, resident_events) = node.shared.resident();
-    Json(Stats {
-        shard: node.cfg.shard,
-        node: node.cfg.node_id,
-        leader: node.leader(),
-        applied: *node.shared.applied.borrow(),
-        sessions,
-        active_turns,
-        running_here: node.running_count(),
-        queued_inputs,
-        turns_completed,
-        unloaded_sessions,
-        resident_events,
-        resident_mb: resident_bytes / (1024 * 1024),
-        rss_mb: rss_mb(),
-        wal: node.wal.stats(),
-        wal_held_mb: node.wal.held_bytes() >> 20,
-        feed_held_mb: feed.1,
-        feed_pending: feed.0,
-        heap: crate::heap::heap(),
-        container_mb: crate::memwatch::working().0 >> 20,
-        container_limit_mb: crate::memwatch::working().1 >> 20,
-        oom_kills: crate::memwatch::oom_kills(),
-        metrics: node.metrics.report(),
-    })
-}
-
 /// `GET /metrics`: Prometheus text format. See `prom.rs` for which series
 /// are per node and which per shard.
-async fn metrics(State(node): State<Arc<Node>>) -> impl IntoResponse {
+async fn metrics(State(node): State<Arc<Node>>) -> Result<impl IntoResponse, StatusCode> {
+    let sampled = node.wal.diagnostics().await;
+    let wal = sampled.map_err(diagnostics_unavailable)?;
     use crate::prom::{Writer, render};
     let shard = node.cfg.shard.to_string();
     let id = node.cfg.node_id.to_string();
-    let mut w = Writer::new(&[("shard", &shard), ("node", &id)]);
+    let plane = node
+        .cfg
+        .control_plane
+        .as_ref()
+        .map_or("", |cp| cp.data_plane.as_str());
+    let mut w = Writer::new(&[("data_plane", plane), ("shard", &shard), ("node", &id)]);
     let p = &node.prom;
 
     // Per node: what this process did.
@@ -463,11 +412,6 @@ async fn metrics(State(node): State<Arc<Node>>) -> impl IntoResponse {
         resident_bytes as f64,
     );
     w.gauge(
-        "agentd_shard_wal_held_bytes",
-        "Raft log bytes held in memory (not yet purged).",
-        node.wal.held_bytes() as f64,
-    );
-    w.gauge(
         "agentd_shard_memory_budget_bytes",
         "Memory budget for resident events.",
         node.cfg.memory_budget as f64,
@@ -488,7 +432,7 @@ async fn metrics(State(node): State<Arc<Node>>) -> impl IntoResponse {
         "Pages the allocator holds resident, including kept free pages and metadata (jemalloc).",
         (heap.resident_mb << 20) as f64,
     );
-    crate::pressure::write_ledger(&node, &mut w);
+    crate::pressure::write_ledger(&node, &mut w, wal);
     let (working, limit) = crate::memwatch::working();
     w.gauge(
         "agentd_memory_container_bytes",
@@ -512,16 +456,15 @@ async fn metrics(State(node): State<Arc<Node>>) -> impl IntoResponse {
         "1 while this follower is far behind its leader and steps aside (no elections, no session requests).",
         f64::from(u8::from(node.catchup.behind())),
     );
-    let wal = node.wal.stats();
     w.counter(
         "agentd_shard_wal_fsyncs_total",
         "WAL fsyncs.",
-        wal.fsyncs as f64,
+        wal.stats.fsyncs as f64,
     );
     w.counter(
         "agentd_shard_wal_entries_total",
         "Raft entries written to the WAL.",
-        wal.entries as f64,
+        wal.stats.entries as f64,
     );
     w.counter(
         "agentd_shard_unloaded_events_total",
@@ -532,7 +475,7 @@ async fn metrics(State(node): State<Arc<Node>>) -> impl IntoResponse {
     // Per shard, from the replicated state: only the leader reports, so a
     // sum over the fleet counts each shard once.
     if leader == Some(node.cfg.node_id) {
-        let base = render(&[("shard", &shard)]);
+        let base = render(&[("data_plane", plane), ("shard", &shard)]);
         // Totals only: an agent label would grow with the fleet (see
         // `node::Running`).
         let mut row = [0u64; 5];
@@ -597,7 +540,7 @@ async fn metrics(State(node): State<Arc<Node>>) -> impl IntoResponse {
             state.forwarded.len() as f64,
         );
     }
-    ([("content-type", "text/plain; version=0.0.4")], w.out)
+    Ok(([("content-type", "text/plain; version=0.0.4")], w.out))
 }
 
 async fn reset_metrics(State(node): State<Arc<Node>>) -> StatusCode {
@@ -847,59 +790,15 @@ async fn allowances(State(node): State<Arc<Node>>) -> Json<crate::allowance::All
     Json(node.shared.state.read().allowances.clone())
 }
 
-#[derive(Deserialize)]
-struct Handoff {
-    to: ShardId,
-}
-
-/// `POST /shard/slots/{slot}/handoff?to=B`: hand this shard's directory
-/// entries of `slot` to shard `B`. Seals the slot first, so no entry
-/// changes here while it is copied; `B` keeps any entry it already has
-/// (written after the seal). The directory shard then assigns the slot.
-async fn handoff_slot(
-    State(node): State<Arc<Node>>,
-    Path(slot): Path<u16>,
-    Query(q): Query<Handoff>,
-) -> Result<Json<usize>, (StatusCode, String)> {
-    let error = |e: String| (StatusCode::SERVICE_UNAVAILABLE, e);
-    let gateway = node
-        .gateway
-        .get()
-        .ok_or_else(|| error("no gateway".into()))?;
-    let (_, index) = node
-        .propose(Command::SealSlot { slot, to: q.to })
-        .await
-        .map_err(|e| error(e.to_string()))?;
-    node.shared.wait_applied(index).await;
-    let entries: Vec<(SessionId, crate::state::Placed)> = node
-        .shared
-        .state
-        .read()
-        .directory
-        .iter()
-        .filter(|(session, _)| crate::state::slot_of(**session) == slot)
-        .map(|(session, placed)| (*session, *placed))
-        .collect();
-    let n = entries.len();
-    // At least one Adopt, so the new owner takes the slot even when empty.
-    for chunk in entries
-        .chunks(2000)
-        .chain(entries.is_empty().then_some(&[][..]))
-    {
-        let command = Command::Adopt {
-            slot,
-            entries: chunk.to_vec(),
-        };
-        gateway
-            .propose(q.to, &command)
-            .await
-            .map_err(|(_, e)| error(e))?;
-    }
-    Ok(Json(n))
-}
-
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct SessionView {
+    #[serde(default, flatten)]
+    pub record: crate::session_record::SessionRecord,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::session_record::empty_configuration"
+    )]
+    pub configuration: Value,
     pub id: SessionId,
     pub agent: String,
     pub last_sequence: i32,
@@ -915,12 +814,16 @@ pub struct SessionView {
     /// Tool calls finishing after their turn parked (`detach.rs`).
     #[serde(default)]
     pub detached: usize,
+    #[serde(default, flatten)]
+    pub files: crate::files::FilesView,
 }
 
 impl SessionView {
     fn of(id: SessionId, s: &SessionState) -> Self {
         Self {
             id,
+            record: s.record.clone(),
+            configuration: crate::session_record::configuration_view(s.authority.configuration()),
             agent: s.agent.clone(),
             last_sequence: s.last_sequence().unwrap_or(0),
             inbox: s.queued(),
@@ -929,6 +832,7 @@ impl SessionView {
             placement: s.placement,
             tenant: s.tenant.clone(),
             detached: s.authority.detached.len(),
+            files: crate::files::FilesView::of(&s.files),
         }
     }
 }
@@ -997,7 +901,7 @@ async fn image(
 
 /// One event on a node stream: durable (with a sequence) or ephemeral.
 pub fn sse_event(event: &Event) -> SseEvent {
-    let data = serde_json::to_string(event).unwrap_or_default();
+    let data = serde_json::to_string(&event.clone().into_public()).unwrap_or_default();
     let sse = SseEvent::default()
         .event(event.event_type.clone())
         .data(data);
@@ -1318,6 +1222,10 @@ pub struct MessageBody {
     /// (`senders.rs`). Recorded before the message is admitted.
     #[serde(default)]
     pub sender: Option<String>,
+    /// The message's runtime controls (reasoning effort, model, speed),
+    /// which the turn reads from its last user message, as on v1.
+    #[serde(default)]
+    pub controls: Option<everruns_core::Controls>,
 }
 
 /// Why a message to a session still being imported is refused.
@@ -1373,6 +1281,7 @@ async fn send_message(
     }
     input.metadata = body.metadata;
     input.external_actor = body.external_actor;
+    input.controls = body.controls;
     if let Some(origin) = &body.origin {
         origin.write(&mut input.metadata);
     }

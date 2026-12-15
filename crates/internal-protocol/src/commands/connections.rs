@@ -3,7 +3,7 @@
 //!
 //! Decision: connection tokens are org-scoped work, so the resolver is built
 //! for one org and every lookup runs as that org's internal caller; the server
-//! confirms the session (or virtual user) belongs to it. Bindings travel as
+//! confirms the session (or actor) belongs to it. Bindings travel as
 //! params: `for_execution` adds the invocation, `for_mcp_operation` the MCP
 //! attachment the server re-validates before it resolves an MCP grant.
 //!
@@ -254,6 +254,25 @@ impl<T: InternalCommandTransport + 'static> UserConnectionResolver
         .map(Some)
     }
 
+    async fn roles(
+        &self,
+        session_id: SessionId,
+        request: everruns_contracts::roles::RolesQuery,
+    ) -> Result<Option<everruns_contracts::roles::RolesResponse>> {
+        call(
+            &*self.transport,
+            "Roles",
+            "worker_roles",
+            json!({
+                "session_id": session_id.to_string(),
+                "input_message_id": self.input_message_id,
+                "request": request,
+            }),
+        )
+        .await
+        .map(Some)
+    }
+
     async fn get_web_search_account_key(
         &self,
         session_id: SessionId,
@@ -276,8 +295,8 @@ impl<T: InternalCommandTransport + 'static> UserConnectionResolver
         call_secret(
             &*self.transport,
             "Get connection token for user",
-            "worker_get_virtual_user_connection_token",
-            json!({ "virtual_user_id": user_id, "provider": provider }),
+            "worker_get_actor_connection_token",
+            json!({ "actor_id": user_id, "provider": provider }),
         )
         .await
     }
@@ -285,7 +304,7 @@ impl<T: InternalCommandTransport + 'static> UserConnectionResolver
     async fn get_connection_token_for_connection(
         &self,
         connection_id: Uuid,
-        virtual_user_id: Uuid,
+        actor_id: Uuid,
         provider: &str,
     ) -> Result<Option<String>> {
         call_secret(
@@ -293,7 +312,7 @@ impl<T: InternalCommandTransport + 'static> UserConnectionResolver
             "Get connection token for connection",
             "worker_get_connection_token_for_connection",
             json!({
-                "virtual_user_id": virtual_user_id,
+                "actor_id": actor_id,
                 "connection_id": connection_id,
                 "provider": provider,
             }),
@@ -439,7 +458,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn cleanup_lookups_name_the_virtual_user() {
+    async fn cleanup_lookups_name_the_actor() {
         let (resolver, calls) = resolver(Ok(json!("token")));
         let owner = Uuid::new_v4();
         let connection = Uuid::new_v4();
@@ -452,8 +471,8 @@ mod tests {
             .await
             .unwrap();
         let calls = calls.lock().unwrap();
-        assert_eq!(calls[0].0, "worker_get_virtual_user_connection_token");
-        assert_eq!(calls[0].1["virtual_user_id"], owner.to_string());
+        assert_eq!(calls[0].0, "worker_get_actor_connection_token");
+        assert_eq!(calls[0].1["actor_id"], owner.to_string());
         assert_eq!(calls[1].0, "worker_get_connection_token_for_connection");
         assert_eq!(calls[1].1["connection_id"], connection.to_string());
     }

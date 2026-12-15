@@ -1,21 +1,44 @@
-name: Protocol models (TLA+)
+name: Protocol models
 
-# Data plane v2 protocol models (knowledge/execution/data-plane-v2/). Each model
-# has a safe configuration that must pass and a bug configuration that must
-# keep reproducing the flaw it was written for.
+# Data plane v2 protocol models (knowledge/execution/data-plane-v2/models.md).
+# - tlc: the TLA+ models of the design. Each has a safe configuration that
+#   must pass and a bug configuration that must keep reproducing the flaw it
+#   was written for.
+# - shard-model: the same invariants checked on agentd's real state machine
+#   by Stateright (crates/agentd/tests/protocol_model.rs). Each bug patch
+#   must keep failing the same way. Weekly as well, because the state machine
+#   leans on code outside the paths below (Engine session commands).
 
 on:
   pull_request:
     paths:
       - 'tests/models/**'
       - 'scripts/check-tla-models.sh'
+      - 'scripts/agentd/check-protocol-model.sh'
+      - 'crates/agentd/src/state*.rs'
+      - 'crates/agentd/src/moves.rs'
+      - 'crates/agentd/src/authority.rs'
+      - 'crates/agentd/src/allowance.rs'
+      - 'crates/agentd/src/detach.rs'
+      - 'crates/agentd/tests/protocol_model.rs'
+      - 'crates/agentd/tests/protocol_model_bugs/**'
       - '.github/workflows/tla-models.yml'
   push:
     branches: [main]
     paths:
       - 'tests/models/**'
       - 'scripts/check-tla-models.sh'
+      - 'scripts/agentd/check-protocol-model.sh'
+      - 'crates/agentd/src/state*.rs'
+      - 'crates/agentd/src/moves.rs'
+      - 'crates/agentd/src/authority.rs'
+      - 'crates/agentd/src/allowance.rs'
+      - 'crates/agentd/src/detach.rs'
+      - 'crates/agentd/tests/protocol_model.rs'
+      - 'crates/agentd/tests/protocol_model_bugs/**'
       - '.github/workflows/tla-models.yml'
+  schedule:
+    - cron: '17 7 * * 1'
   workflow_dispatch:
 
 permissions:
@@ -33,3 +56,27 @@ jobs:
       - uses: actions/checkout@v7
       # GitHub's Ubuntu runners ship a JDK; TLC needs nothing else.
       - run: scripts/check-tla-models.sh
+
+  shard-model:
+    name: Shard protocols on the real state machine
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: '-C link-arg=-fuse-ld=lld'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Prepare disk and linker
+        run: |
+          bash scripts/ci-prepare-disk.sh
+          bash scripts/ci-prepare-linker.sh
+
+      - uses: dtolnay/rust-toolchain@1.96.0
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: protocol-model-v1
+
+      # The checks, then each bug patch (one rebuild of agentd apiece).
+      - run: scripts/agentd/check-protocol-model.sh

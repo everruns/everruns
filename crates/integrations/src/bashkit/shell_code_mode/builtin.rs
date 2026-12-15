@@ -8,7 +8,7 @@
 //! Without the policy nothing is dispatched. The child context drops the tool
 //! registry, so a called tool cannot re-enter the shell.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, Mutex, Weak};
 
 use async_trait::async_trait;
@@ -42,7 +42,6 @@ pub struct ToolsBuiltin {
     /// await.
     catalog: Mutex<Catalog>,
     pub(super) context: ToolContext,
-    calls: AtomicUsize,
     pub(super) run: Arc<Run>,
     /// The agent's saved scripts, when the host bound a store.
     pub(super) saved: Option<SavedScripts>,
@@ -60,7 +59,6 @@ impl ToolsBuiltin {
         Arc::new_cyclic(|me| Self {
             catalog: Mutex::new(Catalog::from_context(context)),
             context: context.clone(),
-            calls: AtomicUsize::new(0),
             run: super::run::open(context),
             saved: context.extension::<SavedScripts>().map(|s| (*s).clone()),
             saved_list: Mutex::new(None),
@@ -241,7 +239,7 @@ impl ToolsBuiltin {
                 false,
             )));
         }
-        if self.calls.fetch_add(1, Ordering::Relaxed) >= MAX_CALLS_PER_EXECUTION {
+        if self.run.next_call() >= MAX_CALLS_PER_EXECUTION {
             self.run.stop(
                 StopReason::CallLimit,
                 &entry.command_line(),
@@ -412,6 +410,55 @@ impl ToolsBuiltin {
         }
     }
 
+    /// A tool's own CLI spelling uses the same nested policy as `tools`.
+    /// It may be installed without Shell Code Mode, but never bypasses policy.
+    pub(crate) async fn forward(
+        &self,
+        tool: Arc<dyn everruns_contracts::runtime::tools::Tool>,
+        arguments: Value,
+        ctx: &bashkit::BuiltinContext<'_>,
+    ) -> ExecResult {
+        if self.run.is_stopped() {
+            return stop_script(error(
+                code::STOPPED,
+                "the script was stopped at an earlier tool call",
+                false,
+            ));
+        }
+        if self.run.next_call() >= MAX_CALLS_PER_EXECUTION {
+            self.run
+                .stop(StopReason::CallLimit, tool.name(), &arguments, None);
+            return stop_script(error(
+                code::CALL_LIMIT,
+                "too many forwarded tool calls in one shell call",
+                false,
+            ));
+        }
+        let definition = tool.to_definition();
+        let source = everruns_contracts::runtime::mcp_proxy::mcp_proxy_call_name(&definition)
+            .and_then(everruns_contracts::runtime::mcp_server::parse_mcp_tool_name)
+            .or_else(|| everruns_contracts::runtime::mcp_server::parse_mcp_tool_name(tool.name()))
+            .map(|(source, _)| source);
+        let entry = Entry {
+            tool_name: tool.name().to_owned(),
+            command: tool.name().replace('_', "-"),
+            source,
+            hints: tool.hints(),
+            tool: tool.clone(),
+            scope_parent: self
+                .context
+                .extension::<everruns_contracts::runtime::tools::RuntimeCliTools>()
+                .filter(|declared| {
+                    declared
+                        .0
+                        .iter()
+                        .any(|candidate| Arc::ptr_eq(candidate, &tool))
+                })
+                .map(|_| "bash".to_owned()),
+        };
+        self.call(&entry, arguments, ctx).await
+    }
+
     async fn call(
         &self,
         entry: &Entry,
@@ -446,7 +493,7 @@ impl ToolsBuiltin {
         let name = entry.tool_name.as_str();
         let judged = super::ratings::definition(&self.context, entry).await;
         let tool_def = &judged.definition;
-        let ordinal = self.calls.load(Ordering::Relaxed);
+        let ordinal = self.run.calls();
         let call_id = format!(
             "{}:tools:{ordinal}:{name}",
             self.context.tool_call_id.as_deref().unwrap_or("bash")

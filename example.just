@@ -28,12 +28,6 @@ start tag="latest":
         export DEFAULT_GEMINI_API_KEY="$GEMINI_API_KEY"
     fi
 
-    # Pass through worker gRPC auth token if set
-    if [[ -n "${WORKER_GRPC_AUTH_TOKEN:-}" ]]; then
-        echo "✅ WORKER_GRPC_AUTH_TOKEN found"
-        export WORKER_GRPC_AUTH_TOKEN="$WORKER_GRPC_AUTH_TOKEN"
-    fi
-
     echo "✅ Starting example full stack..."
     cd infra/docker-compose
     docker compose --project-name "$EXAMPLE_COMPOSE_PROJECT_NAME" -f docker-compose.yaml up --pull always -d

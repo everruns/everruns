@@ -85,7 +85,7 @@ mostly never become attachments at all:
 - Files resolve in one gRPC batch capped at 8 files and 11 MiB combined. A
   session with a ninth PDF, or three 4 MB PDFs, fails the batch and **every**
   PDF in the window becomes `[File not found: id]`
-  ([`artifacts.rs`](../../crates/server/src/worker_link/grpc_service/worker/artifacts.rs)).
+  (`artifacts.rs`).
   The in-process worker has no such cap, so the two hosts behave differently.
 - Images have no per-request count, no size budget and no downscaling, so a
   long screenshot-heavy session can hit a provider's image limit.

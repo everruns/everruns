@@ -88,7 +88,7 @@ fn allowed_path(raw: &str, read: bool) -> bool {
             | "sandboxes"
             | "monitoring"
             | "feature-flags"
-            | "virtual-users"
+            | "actors"
             | "session-schedules"
             | "user-preferences"
             | "background-tasks"
@@ -126,8 +126,8 @@ pub(super) async fn call(
     // internal router remains canonical, and self-service retains its URL.
     let canonical;
     let path = if !path.starts_with("/v1/platform/")
-        && path != "/v1/virtual-users/me"
-        && !path.starts_with("/v1/virtual-users/me/")
+        && path != "/v1/actors/me"
+        && !path.starts_with("/v1/actors/me/")
     {
         canonical = path.replacen("/v1/", "/v1/platform/", 1);
         canonical.as_str()

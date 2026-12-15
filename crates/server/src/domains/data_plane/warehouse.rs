@@ -7,11 +7,10 @@
 //! - Opt-in per org (`everruns-dataplane warehouse <org> on`), kept as a
 //!   feature of the org's policy. While it is on, the org's data plane
 //!   copies every event onto the feed (`event_tap::wanted`).
-//! - The control plane writes the files as feed batches arrive, before it
-//!   stores the batch: a file that cannot be written fails the batch, and
-//!   the data plane sends it again. So an event lands at least once; a
-//!   retry that starts later in the batch writes a second file, and readers
-//!   dedupe on the event's `id`.
+//! - The durable feed worker writes after custody is acknowledged. Files
+//!   and page receipts are retried independently of billing and listeners;
+//!   readers continue to deduplicate on the event's `id`. Pointer ranges
+//!   produce one bounded page at a time, with the starting sequence in the key.
 //! - Files are gzipped NDJSON, one per org, hour and batch, under
 //!   `warehouse/{org}/date=YYYY-MM-DD/hour=HH/`, the layout warehouses read
 //!   as partitions. The name is the batch's feed position, so a retried
@@ -78,6 +77,55 @@ pub(super) async fn export(
     through: (u64, u32),
     warehouse_events: &mut WarehouseEvents,
 ) -> anyhow::Result<()> {
+    // A pointer without a cached page is walked one page/file group at a
+    // time. Legacy callers stay bounded too; the durable worker provides a
+    // page itself and checkpoints between calls.
+    let mut cached = FeedBatch {
+        records: Vec::new(),
+        ..batch.clone()
+    };
+    for record in &batch.records {
+        let position = (record.index, record.ordinal);
+        if position <= stored || position > through {
+            continue;
+        }
+        if let Record::Events { from, .. } = &record.record
+            && !warehouse_events.fetched.contains_key(&position)
+            && let Some(org) = org_internal(&record.org_id)
+        {
+            if !enabled(&super::event_tap::policy(&cp.db, org).await?) {
+                continue;
+            }
+            let mut from = *from;
+            loop {
+                let page = super::event_tap::read_record_page(cp, batch, record, from).await?;
+                let mut one = FeedBatch {
+                    records: vec![record.clone()],
+                    ..batch.clone()
+                };
+                one.source = format!("{}-page-{from}", batch.source);
+                let mut fetched = WarehouseEvents::default();
+                fetched.fetched.insert(position, page.events);
+                export_cached(cp, &one, stored, through, &mut fetched).await?;
+                match page.next {
+                    Some(next) => from = next,
+                    None => break,
+                }
+            }
+        } else {
+            cached.records.push(record.clone());
+        }
+    }
+    export_cached(cp, &cached, stored, through, warehouse_events).await
+}
+
+async fn export_cached(
+    cp: &ControlPlane,
+    batch: &FeedBatch,
+    stored: (u64, u32),
+    through: (u64, u32),
+    warehouse_events: &mut WarehouseEvents,
+) -> anyhow::Result<()> {
     let records: Vec<_> = batch
         .records
         .iter()
@@ -115,17 +163,10 @@ pub(super) async fn export(
         }
         let events = match &record.record {
             Record::Event { event, .. } => vec![event.clone()],
-            Record::Events {
-                from, to, types, ..
-            } => match warehouse_events
+            Record::Events { .. } => warehouse_events
                 .fetched
                 .remove(&(record.index, record.ordinal))
-            {
-                Some(events) => events,
-                None => {
-                    super::event_tap::read_range(cp, org_id, session_id, *from, *to, types).await?
-                }
-            },
+                .ok_or_else(|| anyhow::anyhow!("warehouse pointer has no bounded page"))?,
             _ => Vec::new(),
         };
         for event in &events {

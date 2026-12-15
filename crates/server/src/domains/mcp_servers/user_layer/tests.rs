@@ -4,10 +4,10 @@ use crate::domains::mcp_servers::user_servers::{
     AddUserMcpServerRequest, UpdateUserMcpServerRequest, UserMcpServers,
 };
 use crate::domains::sessions::record::{SessionParticipantKind, SessionParticipantRole};
-use crate::storage::CreateVirtualUserRow;
+use crate::storage::CreateActorRow;
 use crate::storage::{CreateMcpServerRow, CreateSessionParticipantRow};
 use everruns_contracts::CapabilityRef;
-use everruns_contracts::typed_id::{PrincipalId, VirtualUserId};
+use everruns_contracts::typed_id::{ActorId, PrincipalId};
 use everruns_core::DEFAULT_ORG_ID;
 
 const TEST_KEY: &str = "kek-v1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
@@ -31,9 +31,9 @@ impl Fixture {
     pub(crate) async fn new(capability: Option<serde_json::Value>) -> Self {
         let db = StorageBackend::test_database();
         let person = db.create_test_user(Uuid::now_v7()).await;
-        db.create_virtual_user(CreateVirtualUserRow {
+        db.create_actor(CreateActorRow {
             org_id: DEFAULT_ORG_ID,
-            id: VirtualUserId::from_uuid(person),
+            id: ActorId::from_uuid(person),
             usage: "end_user".to_string(),
             name: "Alice".to_string(),
             description: None,
@@ -48,7 +48,7 @@ impl Fixture {
             DEFAULT_ORG_ID,
             session_id,
             MESSAGE,
-            Some(VirtualUserId::from_uuid(person)),
+            Some(ActorId::from_uuid(person)),
             None,
             None,
         )

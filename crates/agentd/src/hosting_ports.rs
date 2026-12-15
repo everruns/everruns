@@ -3,30 +3,6 @@
 
 use super::*;
 
-/// Whether an append may go in the background: a lifecycle event no reader
-/// of the authority depends on before the next waited write, and one the
-/// reducer stores unchanged.
-pub(super) fn background(request: &EventRequest) -> bool {
-    use everruns_core::events::EventData;
-    let annotated = request
-        .metadata
-        .as_ref()
-        .and_then(Value::as_object)
-        .is_some_and(|m| m.contains_key("everruns.human_waits"));
-    !annotated
-        && matches!(
-            request.data,
-            EventData::SessionActivated(_)
-                | EventData::SessionIdled(_)
-                | EventData::ReasonStarted(_)
-                | EventData::ReasonCompleted(_)
-                | EventData::OutputMessageStarted(_)
-                | EventData::OutputMessageCompleted(_)
-                | EventData::LlmGeneration(_)
-                | EventData::CapabilityUsage(_)
-        )
-}
-
 #[async_trait]
 impl everruns_core::execution_loading::SessionStore for Ports {
     async fn get_session(&self, session: SessionId) -> Result<Option<ExecutionSession>> {
@@ -214,10 +190,13 @@ impl SessionStorageStore for Ports {
     }
     async fn set_secret(&self, session: SessionId, name: &str, value: &str) -> Result<()> {
         self.scope(session)?;
-        let value = self.seal_secret(name, value).await?;
+        let mut stored = self.seal_secret(name, value).await?;
+        if name == everruns_contracts::session_sandbox::SESSION_SANDBOX_SECRET_NAME {
+            stored = crate::sandbox_mount::bind_secret(value, stored).map_err(store_err)?;
+        }
         self.write(WriteOp::SetSecret {
             key: name.to_owned(),
-            value,
+            value: stored,
         })
         .await
         .map(|_| ())
@@ -431,21 +410,24 @@ impl EventReader for Ports {
             .map_err(|e| EventLogError::Backend {
                 detail: e.to_string(),
             })?;
-        let pending = self.pending_after(high);
-        Ok(Some(
-            pending
-                .last()
-                .and_then(|e| e.sequence)
-                .unwrap_or(high)
-                .max(high),
-        ))
+        Ok((high > 0).then_some(high))
     }
 }
 
 #[async_trait]
 impl EventLog for Ports {
     async fn append(&self, request: EventRequest) -> std::result::Result<Event, EventLogError> {
-        Ports::append(self, request, None).await
+        if self.inner.batch_protocol(self.session) >= 4 && !request.is_dreaming_metadata() {
+            self.append_committed_batch(vec![request], true)
+                .await?
+                .into_iter()
+                .next()
+                .ok_or_else(|| EventLogError::Backend {
+                    detail: "empty committed batch reply".into(),
+                })
+        } else {
+            Ports::append(self, request, None).await
+        }
     }
     async fn append_conditional(
         &self,
@@ -453,6 +435,18 @@ impl EventLog for Ports {
         expected: Option<i32>,
     ) -> std::result::Result<Event, EventLogError> {
         Ports::append(self, request, Some(expected)).await
+    }
+    async fn append_batch(
+        &self,
+        requests: Vec<EventRequest>,
+    ) -> std::result::Result<Vec<Event>, EventLogError> {
+        self.append_committed_batch(requests, true).await
+    }
+    async fn append_batch_behind(
+        &self,
+        requests: Vec<EventRequest>,
+    ) -> std::result::Result<Vec<Event>, EventLogError> {
+        self.append_committed_batch(requests, false).await
     }
     fn durability(&self) -> EventDurability {
         EventDurability::CrashDurable

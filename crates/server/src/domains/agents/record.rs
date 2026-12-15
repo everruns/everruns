@@ -126,10 +126,15 @@ pub struct Agent {
     /// Locale-keyed display overlays; identifiers and execution instructions are unchanged.
     #[serde(default)]
     pub localizations: everruns_contracts::runtime::localization::EntityLocalizations,
-    /// Org-scoped service account used when a tool acts as the agent.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// The agent's own identity: the org-scoped service account used when a tool acts as the agent.
+    #[serde(
+        default,
+        rename = "identity_id",
+        alias = "service_virtual_user_id",
+        skip_serializing_if = "Option::is_none"
+    )]
     #[schema(value_type=Option<String>)]
-    pub service_virtual_user_id: Option<everruns_contracts::typed_id::VirtualUserId>,
+    pub service_actor_id: Option<everruns_contracts::typed_id::ActorId>,
     /// External identifier (agent_<32-hex>). Shown as "id" in API.
     /// Client-supplied or auto-generated.
     #[serde(rename = "id")]
@@ -423,7 +428,7 @@ mod tests {
             localizations: Default::default(),
             is_built_in: false,
             avatar: None,
-            service_virtual_user_id: None,
+            service_actor_id: None,
 
             public_id: "agent_01933b5a000070008000000000000001".parse().unwrap(),
             internal_id: Uuid::nil(),

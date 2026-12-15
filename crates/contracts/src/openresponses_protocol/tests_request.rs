@@ -374,6 +374,7 @@ fn test_build_input_with_tool_calls() {
                 arguments: json!({"timezone": "UTC"}),
             }]),
             tool_call_id: None,
+            tool_result_status: None,
             phase: None,
             reasoning: Vec::new(),
             configuration_update: None,
@@ -385,6 +386,7 @@ fn test_build_input_with_tool_calls() {
             content: MessageContent::Text("2025-01-19T10:30:00Z".to_string()),
             tool_calls: None,
             tool_call_id: Some("call_xyz789".to_string()),
+            tool_result_status: None,
             phase: None,
             reasoning: Vec::new(),
             configuration_update: None,
@@ -430,6 +432,7 @@ fn test_build_input_with_tool_calls_and_text() {
                 arguments: json!({}),
             }]),
             tool_call_id: None,
+            tool_result_status: None,
             phase: None,
             reasoning: Vec::new(),
             configuration_update: None,
@@ -490,6 +493,7 @@ fn openresponses_requests_should_not_mix_previous_response_id_with_full_transcri
                 arguments: json!({"timezone": "UTC"}),
             }]),
             tool_call_id: None,
+            tool_result_status: None,
             phase: None,
             reasoning: Vec::new(),
             configuration_update: None,
@@ -501,6 +505,7 @@ fn openresponses_requests_should_not_mix_previous_response_id_with_full_transcri
             content: MessageContent::Text("2025-01-19T10:30:00Z".to_string()),
             tool_calls: None,
             tool_call_id: Some("call_xyz789".to_string()),
+            tool_result_status: None,
             phase: None,
             reasoning: Vec::new(),
             configuration_update: None,
@@ -977,7 +982,7 @@ fn unconfigured_cache_defaults_require_native_model_and_endpoint() {
 fn auto_cache_keeps_instructions_cacheable_and_history_implicit() {
     use crate::driver_registry::{PromptCacheConfig, PromptCacheStrategy};
     let original = json!({"instructions":"policy", "input":[{"role":"user","content":"q"}]});
-    for model in ["gpt-6.2-sol", "gpt-6.2-astra"] {
+    for model in ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.3-astra"] {
         let mut configured = LlmCallConfig::new(model);
         configured.prompt_cache = Some(PromptCacheConfig {
             enabled: true,

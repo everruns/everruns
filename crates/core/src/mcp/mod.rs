@@ -45,6 +45,7 @@ pub mod oauth;
 pub mod param_headers;
 pub mod protocol;
 pub mod result;
+pub mod saved_scripts;
 #[cfg(feature = "session-token")]
 pub mod session_token;
 pub mod tasks;

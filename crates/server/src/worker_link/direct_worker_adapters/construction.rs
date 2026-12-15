@@ -182,6 +182,8 @@ impl DirectWorkerAdapters {
     ) -> Self {
         Self {
             input_message_id: None,
+            data_plane_maintenance: false,
+            maintenance_before_sequence: None,
             db,
             event_service,
             budget_service: None,
@@ -209,7 +211,7 @@ impl DirectWorkerAdapters {
             org_rate_limiter: None,
             provider_services: None,
             quota: crate::domains::session_files::limits::QuotaLimits::from_env(),
-            engine_routes: everruns_worker::engine_sessions::EngineRoutes::new(),
+            engine_routes: crate::worker_runtime::engine_sessions::EngineRoutes::new(),
         }
     }
 }

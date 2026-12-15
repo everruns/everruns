@@ -4,7 +4,7 @@
 // (`/v1/platform/agents/{agent_id}/github`, `.../github/connect`) are these commands
 // served by the generic HTTP adapter, the `everruns agents github` CLI and MCP
 // `execute` run the same commands, and the identity-scoped routes in
-// `api::github_apps` (`/v1/platform/virtual-users/{id}/connections/github/app`) call the
+// `api::github_apps` (`/v1/platform/actors/{id}/connections/github/app`) call the
 // functions below. Only the GitHub redirects (manifest and setup callbacks)
 // stay hand-written: they are browser redirects that carry none of our auth.
 //
@@ -21,15 +21,15 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use super::AGENT_VIEW;
+use crate::domains::actors::ACTOR_MANAGE;
+use crate::domains::actors::lifecycle::ensure_identity_for_agent;
 use crate::domains::common::*;
-use crate::domains::virtual_users::VIRTUAL_USER_MANAGE;
-use crate::domains::virtual_users::lifecycle::ensure_identity_for_agent;
 use crate::github_apps::{
     AppNeeds, EVERRUNS_APP_CONNECTION_TYPE, GITHUB_APP_CONNECTION_TYPE, GITHUB_PROVIDER,
     GitHubAppApi, GitHubAppContext, ManifestInput, SetupState, app_credentials, app_settings_url,
     build_manifest, default_app_name, install_url, manifest_form_action, missing_permissions,
 };
-use crate::kernel_imports::contracts::typed_id::VirtualUserId;
+use crate::kernel_imports::contracts::typed_id::ActorId;
 use crate::storage::connection_resolver::GitHubIdentityKind;
 use crate::storage::{AgentRow, EncryptionService, StorageBackend};
 
@@ -189,37 +189,50 @@ const CREATE_APP_NEXT_STEP: &str = "Creating the GitHub App needs a browser: ope
 pub(crate) async fn identity_app_needs(
     db: &StorageBackend,
     org_id: i64,
-    identity_id: VirtualUserId,
+    identity_id: ActorId,
+) -> Result<AppNeeds, CommandError> {
+    let mut needs = AppNeeds::default();
+    for agent in db.list_agents_with_identity(org_id, identity_id).await? {
+        needs.merge(agent_app_needs(db, org_id, &agent).await?);
+    }
+    Ok(needs)
+}
+
+/// What one agent does on GitHub (see [`identity_app_needs`]). Also the
+/// ceiling of every token its sessions get: agents that share an identity
+/// share an App, but each session's token is cut down to its own agent's
+/// needs, so a prompt-injected session cannot use a sibling agent's rights.
+pub(crate) async fn agent_app_needs(
+    db: &StorageBackend,
+    org_id: i64,
+    agent: &crate::storage::AgentRow,
 ) -> Result<AppNeeds, CommandError> {
     use everruns_integrations::github::{
         GITHUB_CAPABILITY_ID, GitHubConfig, REPOSITORIES_CAPABILITY_ID, RepositoriesConfig,
     };
 
     let mut needs = AppNeeds::default();
-    for agent in db.list_agents_with_identity(org_id, identity_id).await? {
-        let own =
-            crate::domains::agents::queries::get_capabilities(db, org_id, agent.id.uuid()).await?;
-        let harness =
-            crate::domains::harnesses::queries::resolve_effective(db, org_id, agent.harness_id)
-                .await?;
-        let (inherited, harness_servers) = harness
-            .map(|harness| (harness.capabilities, harness.mcp_servers))
-            .unwrap_or_default();
-        let own_servers: everruns_contracts::runtime::mcp_server::ScopedMcpServers =
-            serde_json::from_value(agent.mcp_servers.clone()).unwrap_or_default();
-        github_mcp_needs(db, org_id, &harness_servers, &own_servers, &mut needs).await?;
-        // The agent's own config replaces the harness's, as at session start.
-        let config_of = |id: &str| {
-            own.iter()
-                .chain(inherited.iter())
-                .find(|capability| capability.capability_id() == id)
-                .map(|capability| capability.config_value())
-        };
-        needs.pushes_code |=
-            config_of(REPOSITORIES_CAPABILITY_ID).is_some_and(RepositoriesConfig::config_can_push);
-        needs.reruns_ci |=
-            config_of(GITHUB_CAPABILITY_ID).is_some_and(GitHubConfig::config_allows_merge);
-    }
+    let own =
+        crate::domains::agents::queries::get_capabilities(db, org_id, agent.id.uuid()).await?;
+    let harness =
+        crate::domains::harnesses::queries::resolve_effective(db, org_id, agent.harness_id).await?;
+    let (inherited, harness_servers) = harness
+        .map(|harness| (harness.capabilities, harness.mcp_servers))
+        .unwrap_or_default();
+    let own_servers: everruns_contracts::runtime::mcp_server::ScopedMcpServers =
+        serde_json::from_value(agent.mcp_servers.clone()).unwrap_or_default();
+    github_mcp_needs(db, org_id, &harness_servers, &own_servers, &mut needs).await?;
+    // The agent's own config replaces the harness's, as at session start.
+    let config_of = |id: &str| {
+        own.iter()
+            .chain(inherited.iter())
+            .find(|capability| capability.capability_id() == id)
+            .map(|capability| capability.config_value())
+    };
+    needs.pushes_code |=
+        config_of(REPOSITORIES_CAPABILITY_ID).is_some_and(RepositoriesConfig::config_can_push);
+    needs.reruns_ci |=
+        config_of(GITHUB_CAPABILITY_ID).is_some_and(GitHubConfig::config_allows_merge);
     Ok(needs)
 }
 
@@ -301,7 +314,7 @@ pub(crate) async fn status_for_agent(
     let suggested_owners = suggested_owners(db, org_id).await?;
     let everruns_app_installations = choosable_installations(db, github, org_id).await?;
     let view_url = Some(format!("agents/{}/github", agent.public_id));
-    let Some(identity_id) = agent.virtual_user_id else {
+    let Some(identity_id) = agent.actor_id else {
         return Ok(AgentGitHubStatus {
             view_url,
             suggested_owners,
@@ -312,7 +325,7 @@ pub(crate) async fn status_for_agent(
     let app = db.get_github_app_for_identity(org_id, identity_id).await?;
     let needs = identity_app_needs(db, org_id, identity_id).await?;
     let any_connection = db
-        .get_virtual_user_connection(identity_id, GITHUB_PROVIDER)
+        .get_actor_connection(identity_id, GITHUB_PROVIDER)
         .await?;
     // The resolver's identity kind. An App created but not yet installed is
     // still the agent's own identity; a person's token is not an agent kind.
@@ -433,7 +446,7 @@ pub(crate) async fn begin_connect(
     encryption: Option<&EncryptionService>,
     org_id: i64,
     user_id: Option<Uuid>,
-    identity_id: VirtualUserId,
+    identity_id: ActorId,
     identity_name: &str,
     request: BeginConnectRequest,
 ) -> Result<BeginConnectResponse, CommandError> {
@@ -487,10 +500,10 @@ pub(crate) async fn disconnect_identity(
     github: &GitHubAppApi,
     encryption: Option<&EncryptionService>,
     org_id: i64,
-    identity_id: VirtualUserId,
+    identity_id: ActorId,
 ) -> Result<GitHubDisconnectOutcome, CommandError> {
     let connection = db
-        .get_virtual_user_connection(identity_id, GITHUB_PROVIDER)
+        .get_actor_connection(identity_id, GITHUB_PROVIDER)
         .await?;
     let app = db.get_github_app_for_identity(org_id, identity_id).await?;
 
@@ -524,7 +537,7 @@ pub(crate) async fn disconnect_identity(
         db.delete_github_app(app.id).await?;
         return Ok(GitHubDisconnectOutcome::StartedOver);
     }
-    db.delete_virtual_user_connection(identity_id, GITHUB_PROVIDER)
+    db.delete_actor_connection(identity_id, GITHUB_PROVIDER)
         .await?;
     Ok(GitHubDisconnectOutcome::Disconnected)
 }
@@ -589,7 +602,7 @@ pub struct ConnectAgentGitHub {
     summary = "Connect an agent to GitHub through its own App",
     method = "POST",
     path = "/v1/platform/agents/{agent_id}/github/connect",
-    policy = VIRTUAL_USER_MANAGE,
+    policy = ACTOR_MANAGE,
     cli = CliRoute::new(&["agents", "github"], "connect").with_examples(&[CliExample::new("Get the link that installs an agent's GitHub App on more repositories", "everruns agents github connect --agent-id agent_01h9 --reason 'Let the reviewer reach the API repo'")]),
     http = plain,
     request_body(BeginConnectRequest),
@@ -603,9 +616,9 @@ impl Command for ConnectAgentGitHub {
         let (identity_id, _) = ensure_identity_for_agent(&ctx.db, ctx.org_id(), &agent).await?;
         let identity = ctx
             .db
-            .get_virtual_user(ctx.org_id(), identity_id)
+            .get_actor(ctx.org_id(), identity_id)
             .await?
-            .ok_or_else(|| CommandError::not_found("Virtual user"))?;
+            .ok_or_else(|| CommandError::not_found("Actor"))?;
         begin_connect(
             &ctx.db,
             &ctx.github_apps,
@@ -638,7 +651,7 @@ pub struct DisconnectAgentGitHub {
     summary = "Disconnect an agent from GitHub",
     method = "DELETE",
     path = "/v1/platform/agents/{agent_id}/github",
-    policy = VIRTUAL_USER_MANAGE,
+    policy = ACTOR_MANAGE,
     cli = CliRoute::new(&["agents", "github"], "disconnect").with_examples(&[
         CliExample::new("Uninstall an agent's GitHub App and remove its connection", "everruns agents github disconnect --agent-id agent_01h9 --reason 'Reviewer retired'"),
         CliExample::new("Start over after creating the App on the wrong account, before installing it", "everruns agents github disconnect --agent-id agent_01h9 --reason 'Recreate the App in the acme organization'"),
@@ -652,7 +665,7 @@ impl Command for DisconnectAgentGitHub {
     async fn execute(self, ctx: &Ctx) -> Result<AgentGitHubDisconnect, CommandError> {
         let agent = load_agent(ctx, &self.agent_id).await?;
         let identity_id = agent
-            .virtual_user_id
+            .actor_id
             .ok_or_else(|| CommandError::not_found("Connection"))?;
         let outcome = disconnect_identity(
             &ctx.db,

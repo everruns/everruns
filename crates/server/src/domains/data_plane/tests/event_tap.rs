@@ -142,7 +142,7 @@ async fn an_org_asks_for_what_it_uses_and_its_events_are_scored_once() {
         ],
     };
     for _ in 0..2 {
-        let ack = feed::ingest(
+        let ack = ingest_and_process(
             &cp,
             &budgets,
             &[listener.clone(), counting.clone()],
@@ -202,7 +202,7 @@ async fn a_warehouse_org_gets_every_event_in_hourly_files() {
         records: vec![tapped(5, ORG, session, event.clone())],
     };
     let budgets = BudgetService::new(cp.db.clone());
-    feed::ingest(&cp, &budgets, &[], batch).await.unwrap();
+    ingest_and_process(&cp, &budgets, &[], batch).await.unwrap();
     let hour = chrono::DateTime::parse_from_rfc3339(event["ts"].as_str().unwrap())
         .unwrap()
         .format("date=%Y-%m-%d/hour=%H")
@@ -232,6 +232,8 @@ async fn a_warehouse_org_gets_every_event_in_hourly_files() {
                 from: 7,
                 to: 8,
                 types: vec!["*".into()],
+                history_branch: None,
+                custody: None,
             },
         }],
     };
@@ -287,6 +289,12 @@ async fn room_conversation_messages_reach_the_posting_listener() {
         wanted
             .iter()
             .any(|kind| kind == everruns_contracts::runtime::events::CONVERSATION_MESSAGE)
+    );
+    // Agents' problem reports open Health issues on the control plane.
+    assert!(
+        wanted
+            .iter()
+            .any(|kind| kind == everruns_contracts::runtime::events::AGENT_PROBLEM_REPORTED)
     );
     let event = Event::new(
         session,

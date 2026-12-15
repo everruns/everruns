@@ -162,7 +162,7 @@ that examples do not: the offline
 [weekend concierge](../../examples/weekend-concierge-host/src/lib.rs), the
 [generic evaluation runner](../../evals/generic/src/subject.rs), the
 [Lua-versus-bash research harness](../../research/lua-vs-bash/src/main.rs), the
-[worker host](../../crates/worker/src/unified_worker.rs), the
+worker host, the
 [local host builder](../../crates/everruns/src/local/runtime_builder.rs), and the
 [live subagent host test](../../crates/llm-tests/tests/subagent_live_test.rs).
 The decision below is the durable decision for each family; individual

@@ -1,0 +1,34 @@
+flowchart LR
+    App["Your App<br/>Users, auth, billing, UI"]
+
+    subgraph agentd["agentd (1 process locally, or scaled cluster)"]
+        GW["Stateless Gateways (:7700)<br/>HTTP push API &amp; /v1/stream<br/>Scale out for HTTP &amp; SSE"]
+
+        subgraph cells["Independent Cells (Shards): add cells for more sessions"]
+            C0["Cell 0 (Raft: Leader + 2 Followers)"]
+            C1["Cell 1 (Raft: Leader + 2 Followers)"]
+            CN["Cell N (live session moves copy metadata only)"]
+        end
+
+        subgraph execs["Stateless Executors: add executors for more concurrent turns"]
+            E1["Executor 1"]
+            E2["Executor 2"]
+            EM["Executor M"]
+        end
+
+        S3["Object Storage (S3 or local dir)<br/>10 s log segments · ship-first writes · idle history · 30-day stream"]
+    end
+
+    LLM["LLM Providers"]
+    Tools["Tools, MCP &amp; Sandboxes"]
+    Res["External Secret Resolver"]
+
+    App -->|HTTP push API| GW
+    GW -->|GET /v1/stream| App
+    GW -->|route by session| cells
+    cells <-->|claim / commit turns| execs
+    cells -->|10 s segments &amp; ship-first| S3
+    execs -.->|page idle history| S3
+    execs --> LLM
+    execs --> Tools
+    execs -.-> Res

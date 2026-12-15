@@ -117,7 +117,7 @@ impl HostedService {
         }
     }
 
-    fn org(session: &VerifiedSession) -> Result<OrgId> {
+    pub(super) fn org(session: &VerifiedSession) -> Result<OrgId> {
         session
             .claims
             .grp
@@ -1138,7 +1138,7 @@ pub mod person_mcp {
 /// connections, MCP sign-ins, GitHub, service keys), as the token's `act`.
 ///
 /// Decisions:
-/// - One tool for the four lookups (`CREDENTIAL_CALLS`), each run by the
+/// - One tool for the typed credential operations (`CREDENTIAL_CALLS`), each run by the
 ///   handler its call names (`data_plane::calls`), with the v1 params, except that the
 ///   session, the person and the turn's input message come from the token:
 ///   the person whose message the shard's record says opened the turn the

@@ -48,6 +48,9 @@ pub struct NativeExecutionCounts {
 /// Result of the ReasonAtom
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ReasonResult {
+    /// Original-call work remains live after this provider response.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub async_tools_pending: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub native_counts: Option<NativeExecutionCounts>,
     /// Whether the LLM call succeeded

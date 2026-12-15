@@ -11,7 +11,7 @@ appliesTo: [framework, platform, cloud]
 | **Features** | None |
 | **Dependencies** | None |
 
-Enables agents to create and manage structured task lists. State is maintained in conversation history, each tool call sends the complete list.
+Enables agents to create and manage structured task lists, report finished work, and report problems they cannot fix. Task state is maintained in conversation history, each tool call sends the complete list.
 
 ## Tools
 
@@ -37,6 +37,24 @@ of the reply, and a thread's `finish` is read the same way.
 | `validation` | string | no | How the work was checked |
 | `outcome` | string | no | `done` (default) or `failed` |
 | `artifacts` | array | no | Up to 10 `{ name, type, url?, path? }` links |
+
+### `report_problem`
+
+Tell the people who run the agent about a problem it cannot fix itself: a credential that is
+missing or refused, a missing file or resource, a tool that errors or fails silently, a broken
+environment, or instructions that cannot be followed. Each report opens a **Agent reported a
+problem** issue on the Health page for that session (one issue per session, showing the latest
+report), and notifies the agent's authors. The notification names the kind and the tool; the
+agent's summary is shown only on the issue. Meant for unattended runs (schedules, channels,
+triggers), where nobody reads the final answer.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `kind` | string | yes | `credential`, `missing_resource`, `tool_failure`, `environment`, `instructions` or `other` |
+| `summary` | string | yes | What failed and what is needed, at most 400 characters |
+| `tool` | string | no | The tool the problem concerns |
+
+It emits an [`agent.problem_reported`](/event-reference/#agentproblem_reported) event.
 
 ## Notes
 

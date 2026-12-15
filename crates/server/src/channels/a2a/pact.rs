@@ -461,13 +461,7 @@ async fn send_message(
     let hook_user = delegation
         .as_ref()
         .zip(runtime_user)
-        .map(|(delegation, (_, virtual_user))| {
-            (
-                delegation.token.clone(),
-                virtual_user,
-                delegation.sub.clone(),
-            )
-        });
+        .map(|(delegation, (_, actor))| (delegation.token.clone(), actor, delegation.sub.clone()));
     let result = turn::start(
         &state,
         turn::A2aTurnRequest {
@@ -491,13 +485,8 @@ async fn send_message(
                     org_id,
                     session_id,
                     config,
-                    hook_user.as_ref().map(|(token, virtual_user, sub)| {
-                        (
-                            token.as_str(),
-                            *virtual_user,
-                            channel_internal_id,
-                            sub.as_str(),
-                        )
+                    hook_user.as_ref().map(|(token, actor, sub)| {
+                        (token.as_str(), *actor, channel_internal_id, sub.as_str())
                     }),
                 )
                 .await

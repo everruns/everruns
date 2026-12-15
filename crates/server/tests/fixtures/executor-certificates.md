@@ -2,7 +2,7 @@
 
 `executor-b-cert.pem` is a public, self-signed client-authentication certificate
 for local transport tests. It reuses the existing synthetic private key at
-`crates/worker/tests/fixtures/test-server-key.pem`. Executor A uses the existing
+`crates/server/tests/fixtures/test-server-key.pem`. Executor A uses the existing
 worker client fixture with a different test key. The test listener explicitly
 trusts both certificates, while the database binds them to different executors.
 

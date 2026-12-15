@@ -21,7 +21,21 @@ keywords = ["everruns", "agents", "lsp", "ast-grep", "coding"]
 categories = ["development-tools"]
 
 [features]
-default = []
+# Decision: the less common grammars are a default-on feature so library users
+# (Yolop) keep every language, while the hosted server opts out with
+# `default-features = false`: SQL, C#, Scala, Kotlin, PHP, Ruby and Zig parse
+# tables are ~35 MB of the server binary.
+default = ["extra-languages"]
+extra-languages = [
+    "ast-grep-language/tree-sitter-c-sharp",
+    "dep:tree-sitter-c-sharp",
+    "dep:tree-sitter-kotlin-ng",
+    "dep:tree-sitter-php",
+    "dep:tree-sitter-ruby",
+    "dep:tree-sitter-scala",
+    "dep:tree-sitter-sequel",
+    "dep:tree-sitter-zig",
+]
 # Code on the machine this process runs on (a terminal agent such as Yolop):
 # reads the disk directly and starts language servers as child processes.
 local = ["dep:rustix", "tokio/process"]
@@ -41,7 +55,6 @@ tracing.workspace = true
 ast-grep-core = "0.51"
 ast-grep-language = { version = "0.51", default-features = false, features = [
     "tree-sitter-bash",
-    "tree-sitter-c-sharp",
     "tree-sitter-css",
     "tree-sitter-go",
     "tree-sitter-html",
@@ -53,22 +66,23 @@ ast-grep-language = { version = "0.51", default-features = false, features = [
 tree-sitter = "0.27"
 tree-sitter-bash = "0.25"
 tree-sitter-c = "0.24"
-tree-sitter-c-sharp = "0.24"
+# Same release as ast-grep-language's, so C# is linked once, not twice.
+tree-sitter-c-sharp = { version = "0.23", optional = true }
 tree-sitter-cpp = "0.23"
 tree-sitter-css = "0.25"
 tree-sitter-go = "0.25"
 tree-sitter-html = "0.23"
 tree-sitter-java = "0.23"
 tree-sitter-javascript = "0.25"
-tree-sitter-kotlin-ng = "1.1"
-tree-sitter-php = "0.25"
+tree-sitter-kotlin-ng = { version = "1.1", optional = true }
+tree-sitter-php = { version = "0.25", optional = true }
 tree-sitter-python = "0.25"
-tree-sitter-ruby = "0.23"
+tree-sitter-ruby = { version = "0.23", optional = true }
 tree-sitter-rust = "0.24"
-tree-sitter-scala = "0.26"
-tree-sitter-sequel = "0.3"
+tree-sitter-scala = { version = "0.26", optional = true }
+tree-sitter-sequel = { version = "0.3", optional = true }
 tree-sitter-typescript = "0.23"
-tree-sitter-zig = "1"
+tree-sitter-zig = { version = "1", optional = true }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1.1", features = ["fs"], optional = true }

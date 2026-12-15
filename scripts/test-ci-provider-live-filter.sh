@@ -54,6 +54,7 @@ for event, ref, changed, rust, paid_expected, workflow_expected in [
         "needs.changes.outputs.mode": "pr" if event == "pull_request" else "nightly" if event == "schedule" else "full" if event == "workflow_dispatch" else "batch",
         "needs.changes.outputs.offline": "true" if event in ("schedule", "workflow_dispatch") else "false",
         "needs.changes.outputs.sdk_compat": "false",
+        "needs.changes.outputs.edge": "false",
         "needs.changes.outputs.docker": "false",
         "needs.changes.outputs.chaos": "false",
         "needs.changes.outputs.run_ci": "true",

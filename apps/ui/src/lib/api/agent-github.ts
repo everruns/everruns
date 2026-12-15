@@ -69,13 +69,13 @@ export async function chooseAgentEverrunsApp(
 }
 
 export async function disconnectAgentGitHub(identityId: string): Promise<void> {
-  await api.delete(`/v1/platform/virtual-users/${identityId}/connections/github/app`);
+  await api.delete(`/v1/platform/actors/${identityId}/connections/github/app`);
 }
 
 export async function listGitHubRepositories(identityId: string): Promise<GitHubRepository[]> {
   return (
     await api.get<GitHubRepository[]>(
-      `/v1/platform/virtual-users/${identityId}/connections/github/repositories`,
+      `/v1/platform/actors/${identityId}/connections/github/repositories`,
     )
   ).data;
 }

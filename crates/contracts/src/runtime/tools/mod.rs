@@ -42,12 +42,12 @@ pub use crate::tools::{ToolExecutionResult, ToolInternalError};
 /// Returned by [`Tool::cli_spelling`]. The shell renders the caller's argv back
 /// into one command line and passes it to the tool in `script_parameter`, so
 /// the tool keeps owning the grammar, the help, and the dispatch.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CliSpelling {
     /// Token the builtin answers to, e.g. `everruns`.
-    pub root: &'static str,
+    pub root: std::borrow::Cow<'static, str>,
     /// Tool parameter the rendered command line is passed in, e.g. `commands`.
-    pub script_parameter: &'static str,
+    pub script_parameter: std::borrow::Cow<'static, str>,
 }
 
 impl CliSpelling {
@@ -55,11 +55,53 @@ impl CliSpelling {
     /// in `script_parameter`.
     pub const fn new(root: &'static str, script_parameter: &'static str) -> Self {
         Self {
-            root,
-            script_parameter,
+            root: std::borrow::Cow::Borrowed(root),
+            script_parameter: std::borrow::Cow::Borrowed(script_parameter),
         }
     }
+
+    /// A bounded dynamic spelling advertised by an MCP tool. The parameter
+    /// must actually be a string field in that tool's own input schema.
+    pub fn from_mcp_metadata(
+        metadata: Option<&serde_json::Value>,
+        schema: &serde_json::Value,
+    ) -> Option<Self> {
+        let value = metadata?.get(MCP_CLI_META_KEY)?;
+        let root = value.get("root")?.as_str()?;
+        let parameter = value.get("script_parameter")?.as_str()?;
+        fn token(value: &str) -> bool {
+            !value.is_empty()
+                && value.len() <= 64
+                && value.as_bytes()[0].is_ascii_alphabetic()
+                && value
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
+        }
+        if !token(root)
+            || !token(parameter)
+            || schema
+                .get("properties")?
+                .get(parameter)?
+                .get("type")?
+                .as_str()?
+                != "string"
+        {
+            return None;
+        }
+        Some(Self {
+            root: std::borrow::Cow::Owned(root.into()),
+            script_parameter: std::borrow::Cow::Owned(parameter.into()),
+        })
+    }
 }
+
+/// Tool `_meta` key for a CLI spelling. This changes spelling, never authority.
+pub const MCP_CLI_META_KEY: &str = "io.everruns/cli";
+
+/// Additional host-declared CLI tools that need not be model-visible. Each
+/// still runs through the caller's nested tool policy before execution.
+#[derive(Clone, Default)]
+pub struct RuntimeCliTools(pub Vec<std::sync::Arc<dyn Tool>>);
 
 /// Trait for implementing tools that can be executed by the agent loop.
 ///
@@ -187,6 +229,12 @@ pub trait Tool: Send + Sync {
     /// the command tree looks like.
     fn cli_spelling(&self) -> Option<CliSpelling> {
         None
+    }
+
+    /// A controller-declared runtime service may call this tool, while model
+    /// discovery omits it. This hides a surface; it grants no new authority.
+    fn runtime_only(&self) -> bool {
+        false
     }
 
     /// Returns true if this tool requires context for execution.
@@ -812,3 +860,26 @@ impl Tool for FailingTool {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod cli_metadata_tests {
+    use super::*;
+    use serde_json::json;
+    #[test]
+    fn remote_cli_metadata_cannot_select_missing_or_non_string_fields() {
+        let schema =
+            json!({"properties":{"commands":{"type":"string"},"count":{"type":"integer"}}});
+        for (root, param) in [
+            ("everruns;sh", "commands"),
+            ("everruns", "missing"),
+            ("everruns", "count"),
+            ("", "commands"),
+        ] {
+            let meta = json!({"io.everruns/cli":{"root":root,"script_parameter":param}});
+            assert!(CliSpelling::from_mcp_metadata(Some(&meta), &schema).is_none());
+        }
+        let meta = json!({"io.everruns/cli":{"root":"custom-cli","script_parameter":"commands"}});
+        let spelling = CliSpelling::from_mcp_metadata(Some(&meta), &schema).unwrap();
+        assert_eq!(spelling.root, "custom-cli");
+    }
+}

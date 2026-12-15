@@ -24,9 +24,10 @@ pre_push_collect_changed_files() {
   fi
 
   {
-    git diff --name-only --diff-filter=ACDMRTUXB "$base" HEAD
-    git diff --name-only --diff-filter=ACDMRTUXB
-    git diff --cached --name-only --diff-filter=ACDMRTUXB
+    # A rename can affect both owners, including their downstream users.
+    git diff --no-renames --name-only --diff-filter=ACDMRTUXB "$base" HEAD
+    git diff --no-renames --name-only --diff-filter=ACDMRTUXB
+    git diff --cached --no-renames --name-only --diff-filter=ACDMRTUXB
     git ls-files --others --exclude-standard
   } | sed '/^$/d' | LC_ALL=C sort -u
 }
@@ -42,7 +43,7 @@ pre_push_workflow_changed() {
 
 pre_push_rust_changed() {
   pre_push_workflow_changed ||
-    pre_push_changed_files_match '(^|/)Cargo\.(toml|lock)$|(^|/)[^/]+\.rs$|^rust-toolchain(\.toml)?$|^\.cargo/|^skills/'
+    pre_push_changed_files_match '(^|/)Cargo\.(toml|lock)$|(^|/)[^/]+\.rs$|^rust-toolchain(\.toml)?$|^\.cargo/|^skills/|^scripts/lib/pre-push-rust\.py$'
 }
 
 pre_push_cargo_graph_changed() {

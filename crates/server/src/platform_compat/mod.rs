@@ -84,9 +84,9 @@ impl Aliases {
             return None;
         }
         // Shared self-service URLs continue accepting runtime credentials.
-        if rest == "virtual-users/me"
-            || rest.starts_with("virtual-users/me/")
-            || (rest.starts_with("virtual-users/") && runtime_credential(request))
+        if rest == "actors/me"
+            || rest.starts_with("actors/me/")
+            || (rest.starts_with("actors/") && runtime_credential(request))
         {
             return None;
         }

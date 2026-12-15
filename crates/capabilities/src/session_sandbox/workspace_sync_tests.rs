@@ -37,21 +37,10 @@ impl SandboxWorkspaceSync for Recording {
         self.0.lock().unwrap().push(format!("push fresh={fresh}"));
         Ok(())
     }
-
-    async fn pull(
-        &self,
-        _: &ToolContext,
-        _: &dyn SessionSandboxProvider,
-        _: &SessionSandboxConfig,
-        _: &mut SessionSandboxState,
-    ) -> Result<(), ToolExecutionResult> {
-        self.0.lock().unwrap().push("pull".into());
-        Ok(())
-    }
 }
 
 #[tokio::test]
-async fn a_syncing_host_pushes_before_calls_and_pulls_instead_of_checkpoints() {
+async fn a_pushing_host_pushes_before_calls_and_never_copies_back() {
     let sync = Arc::new(Recording::default());
     let context = ToolContext::with_storage_store(
         everruns_contracts::typed_id::SessionId::new(),
@@ -73,13 +62,8 @@ async fn a_syncing_host_pushes_before_calls_and_pulls_instead_of_checkpoints() {
 
     assert_eq!(
         *sync.0.lock().unwrap(),
-        [
-            "before_create",
-            "push fresh=true",
-            "push fresh=false",
-            "pull"
-        ]
+        ["before_create", "push fresh=true", "push fresh=false",]
     );
-    // The provider's own archive is not taken.
+    // Nothing is copied back and the provider's own archive is not taken.
     assert!(state.instance.metadata.get("checkpoint_revision").is_none());
 }

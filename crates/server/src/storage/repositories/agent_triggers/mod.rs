@@ -10,7 +10,7 @@ use anyhow::Result;
 use everruns_server_macros::sql;
 use uuid::Uuid;
 
-const COLUMNS: &str = "id, org_id, agent_id, trigger_type, ingress_id, config, config_encrypted, enabled, durable_schedule_id, execution_harness_id, execution_owner_principal_id, execution_resolved_owner_user_id, execution_virtual_user_id, status, created_at, updated_at, archived_at, deleted_at, package_name";
+const COLUMNS: &str = "id, org_id, agent_id, trigger_type, ingress_id, config, config_encrypted, enabled, durable_schedule_id, execution_harness_id, execution_owner_principal_id, execution_resolved_owner_user_id, execution_actor_id, status, created_at, updated_at, archived_at, deleted_at, package_name";
 
 impl Database {
     // ============================================
@@ -23,7 +23,7 @@ impl Database {
     ) -> Result<AgentTriggerRow> {
         let row = sqlx::query_as::<_, AgentTriggerRow>(
             sql!(r#"
-            INSERT INTO agent_triggers (org_id, id, agent_id, trigger_type, ingress_id, config, config_encrypted, enabled, durable_schedule_id, execution_harness_id, execution_owner_principal_id, execution_resolved_owner_user_id, execution_virtual_user_id, status)
+            INSERT INTO agent_triggers (org_id, id, agent_id, trigger_type, ingress_id, config, config_encrypted, enabled, durable_schedule_id, execution_harness_id, execution_owner_principal_id, execution_resolved_owner_user_id, execution_actor_id, status)
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'active')
             RETURNING {AgentTriggerRow}
             "#),
@@ -40,7 +40,7 @@ impl Database {
         .bind(input.execution_harness_id)
         .bind(input.execution_owner_principal_id)
         .bind(input.execution_resolved_owner_user_id)
-        .bind(input.execution_virtual_user_id)
+        .bind(input.execution_actor_id)
         .fetch_one(&self.pool)
         .await?;
 
@@ -217,8 +217,8 @@ impl Database {
     ) -> Result<Option<AgentTriggerDeliveryRow>> {
         let row = sqlx::query_as::<_, AgentTriggerDeliveryRow>(
             sql!(r#"
-            INSERT INTO agent_trigger_deliveries (org_id, trigger_id, source, event_id, event_type, subject, status, reason, requested_by, source_version)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 1)
+            INSERT INTO agent_trigger_deliveries (org_id, trigger_id, source, event_id, event_type, subject, status, reason, requested_by, source_version, sender_actor_id, sender_association)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 1, $10, $11)
             ON CONFLICT (trigger_id, event_id)
                 WHERE event_id IS NOT NULL AND status IN ('dispatched', 'filtered')
                 DO NOTHING
@@ -234,6 +234,8 @@ impl Database {
         .bind(&input.status)
         .bind(&input.reason)
         .bind(input.requested_by)
+        .bind(input.sender_actor_id)
+        .bind(&input.sender_association)
         .fetch_optional(&self.pool)
         .await?;
         Ok(row)
@@ -471,6 +473,15 @@ impl Database {
             .bind(format!("scheduled-trigger:{task_id}"))
             .execute(&self.pool)
             .await?;
+        // The channel outbox serializes on this row without taking the advisory
+        // lock. Failure accounting must wait for its atomic completion too.
+        // Always acquire advisory then row; handoff never reverses that order.
+        sqlx::query(
+            "SELECT task_id FROM scheduled_trigger_invocations WHERE task_id=$1 FOR UPDATE",
+        )
+        .bind(task_id)
+        .execute(&self.pool)
+        .await?;
         Ok(())
     }
 
@@ -480,7 +491,7 @@ impl Database {
         org_id: i64,
         trigger_id: TriggerId,
     ) -> Result<Option<serde_json::Value>> {
-        Ok(sqlx::query_scalar("SELECT result FROM scheduled_trigger_invocations WHERE task_id = $1 AND org_id = $2 AND trigger_id = $3")
+        Ok(sqlx::query_scalar("SELECT result FROM scheduled_trigger_invocations WHERE task_id = $1 AND org_id = $2 AND trigger_id = $3 AND result ? 'session_id'")
             .bind(task_id).bind(org_id).bind(trigger_id).fetch_optional(&self.pool).await?)
     }
 
@@ -571,6 +582,120 @@ impl Database {
     ) -> Result<()> {
         sqlx::query("UPDATE agent_trigger_run_evidence SET input_message_id=$4 WHERE org_id=$1 AND trigger_id=$2 AND execution_id=$3")
             .bind(org).bind(trigger).bind(execution).bind(input).execute(&self.pool).await?;
+        Ok(())
+    }
+}
+
+impl Database {
+    /// A durable channel occurrence has frozen intent but is not yet admitted.
+    pub(crate) async fn scheduled_channel_preparation(
+        &self,
+        task: Uuid,
+        org: i64,
+        trigger: TriggerId,
+    ) -> Result<Option<serde_json::Value>> {
+        Ok(sqlx::query_scalar("SELECT result->'_channel_dispatch' FROM scheduled_trigger_invocations WHERE task_id=$1 AND org_id=$2 AND trigger_id=$3 AND result ? '_channel_dispatch'")
+            .bind(task).bind(org).bind(trigger).fetch_optional(&self.pool).await?)
+    }
+
+    pub(crate) async fn update_scheduled_channel_preparation(
+        &self,
+        task: Uuid,
+        preparation: serde_json::Value,
+    ) -> Result<()> {
+        anyhow::ensure!(
+            crate::storage::transaction::in_transaction(),
+            "channel preparation requires a transaction"
+        );
+        let changed = sqlx::query("UPDATE scheduled_trigger_invocations SET result=jsonb_build_object('_channel_dispatch',$2::jsonb) WHERE task_id=$1 AND NOT result ? 'session_id'")
+            .bind(task).bind(preparation).execute(&self.pool).await?;
+        anyhow::ensure!(
+            changed.rows_affected() == 1,
+            "channel preparation already completed or disappeared"
+        );
+        Ok(())
+    }
+
+    /// Lock a producer receipt before handing its reply to the channel outbox.
+    /// None is an ordinary input; Some(true) is an already committed handoff.
+    pub(crate) async fn lock_scheduled_channel_handoff(
+        &self,
+        message: everruns_contracts::typed_id::MessageId,
+        session: everruns_contracts::typed_id::SessionId,
+        channel: Uuid,
+    ) -> Result<Option<bool>> {
+        anyhow::ensure!(
+            crate::storage::transaction::in_transaction(),
+            "channel handoff requires a transaction"
+        );
+        let row: Option<(i64, Uuid, serde_json::Value)> = sqlx::query_as("SELECT org_id,trigger_id,result FROM scheduled_trigger_invocations WHERE task_id=$1 FOR UPDATE")
+            .bind(message.uuid()).fetch_optional(&self.pool).await?;
+        let Some((org, trigger, receipt)) = row else {
+            return Ok(None);
+        };
+        let Some(prepared) = receipt.get("_channel_dispatch") else {
+            return Ok(None);
+        };
+        // THREAT[TM-TENANT]: an occurrence cannot hand another input or a
+        // session/channel in a different tenant to the provider.
+        anyhow::ensure!(
+            prepared["message_id"].as_str() == Some(message.to_string().as_str())
+                && prepared["channel_internal_id"].as_str() == Some(channel.to_string().as_str())
+                && prepared["result"]["session_id"].as_str() == Some(session.to_string().as_str())
+                && prepared["result"]["input_message_id"].as_str()
+                    == Some(message.to_string().as_str()),
+            "scheduled channel handoff identity mismatch"
+        );
+        let owns: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM agent_triggers t JOIN agents a ON a.id=t.agent_id JOIN agent_channels c ON c.agent_id=a.id JOIN sessions s ON s.org_id=a.org_id JOIN channel_bindings b ON b.channel_id=c.id AND b.session_id=s.id WHERE t.id=$1 AND a.org_id=$2 AND c.id=$3 AND s.id=$4 AND s.deleted_at IS NULL)")
+            .bind(trigger).bind(org).bind(channel).bind(session.uuid()).fetch_one(&self.pool).await?;
+        anyhow::ensure!(
+            owns,
+            "scheduled channel handoff no longer belongs to its binding"
+        );
+        Ok(Some(receipt.get("session_id").is_some()))
+    }
+
+    /// Receipt, successful delivery audit and input evidence share the outbox
+    /// transaction. A failed audit cannot happen after host delivery starts.
+    pub(crate) async fn finish_scheduled_channel_handoff(
+        &self,
+        message: everruns_contracts::typed_id::MessageId,
+        session: everruns_contracts::typed_id::SessionId,
+    ) -> Result<()> {
+        anyhow::ensure!(
+            crate::storage::transaction::in_transaction(),
+            "channel handoff requires a transaction"
+        );
+        let row: Option<(i64, Uuid)> = sqlx::query_as("UPDATE scheduled_trigger_invocations SET result=result||(result#>'{_channel_dispatch,result}') WHERE task_id=$1 AND NOT result ? 'session_id' AND jsonb_typeof(result#>'{_channel_dispatch,result}')='object' RETURNING org_id,trigger_id")
+            .bind(message.uuid()).fetch_optional(&self.pool).await?;
+        let (org, trigger) =
+            row.ok_or_else(|| anyhow::anyhow!("scheduled channel receipt was not finalized"))?;
+        let delivery = self
+            .record_agent_trigger_delivery(CreateAgentTriggerDeliveryRow {
+                org_id: org,
+                requested_by: None,
+                trigger_id: TriggerId::from_uuid(trigger),
+                source: "schedule".into(),
+                event_id: None,
+                event_type: None,
+                subject: None,
+                status: "dispatched".into(),
+                reason: None,
+                sender_actor_id: None,
+                sender_association: None,
+            })
+            .await?
+            .ok_or_else(|| anyhow::anyhow!("scheduled channel delivery audit was not retained"))?;
+        self.finish_agent_trigger_delivery(
+            delivery.id,
+            "dispatched",
+            None,
+            Some(session.uuid()),
+            Some(message.uuid()),
+        )
+        .await?;
+        sqlx::query("UPDATE agent_trigger_run_evidence r SET input_message_id=$2 FROM durable_schedule_executions e WHERE r.execution_id=e.id AND e.task_id=$1")
+            .bind(message.uuid()).bind(message.uuid()).execute(&self.pool).await?;
         Ok(())
     }
 }

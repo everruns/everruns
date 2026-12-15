@@ -227,7 +227,7 @@ mod tests {
             localizations: Default::default(),
             is_built_in: false,
             avatar: None,
-            service_virtual_user_id: None,
+            service_actor_id: None,
 
             public_id: AgentId::from_seed(1),
             internal_id: uuid::Uuid::nil(),

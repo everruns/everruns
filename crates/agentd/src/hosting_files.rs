@@ -21,6 +21,8 @@ use super::*;
 
 use std::collections::BTreeMap;
 
+use futures::StreamExt;
+
 use everruns::hosting::EnvironmentFactory;
 use everruns::{
     Environment, Workspace, WorkspaceBackend, WorkspaceBackendId, WorkspaceBinding,
@@ -41,6 +43,13 @@ const BACKEND_ID: &str = "everruns.shard.workspace.v1";
 const GREP_FILE_MAX: usize = 512 * 1024;
 const GREP_TOTAL_MAX: usize = 5 * 1024 * 1024;
 const PATTERN_MAX: usize = 1_000;
+/// Files one batch commit carries at most (`write_files`).
+const BATCH_CHANGES: usize = 256;
+/// Inline content one batch commit carries at most: a Raft entry stays a
+/// few hundred KiB to a MiB, not the whole checkout.
+const BATCH_INLINE_BYTES: usize = 1024 * 1024;
+/// Blobs a batch stores at once before its commits.
+const STAGE_CONCURRENCY: usize = 8;
 
 /// The shard's workspaces as Engine Environments: one head per session,
 /// named by the session.
@@ -116,6 +125,33 @@ pub(crate) fn info(session: SessionId, path: &str, e: &Entry) -> FileInfo {
     }
 }
 
+/// Why the shard refused a commit, from its reply; `None` when it applied.
+fn refusal(value: &Value) -> Option<AgentLoopError> {
+    let path = || value["path"].as_str().unwrap_or_default();
+    Some(match value["refused"].as_str()? {
+        "read_only" => AgentLoopError::tool(format!("file is read-only: {}", path())),
+        "conflict" => AgentLoopError::tool(format!("file changed since it was read: {}", path())),
+        "not_a_directory" => AgentLoopError::tool(format!("not a directory: {}", path())),
+        "quota" => AgentLoopError::tool("the workspace is full"),
+        "exists" => AgentLoopError::tool(format!("File already exists at path: {}", path())),
+        "missing" => AgentLoopError::tool(format!("Source not found: {}", path())),
+        _ => AgentLoopError::tool(
+            value["reason"]
+                .as_str()
+                .unwrap_or("invalid workspace change")
+                .to_string(),
+        ),
+    })
+}
+
+/// The path a change writes.
+fn change_path(change: &Change) -> &str {
+    match change {
+        Change::Put { path, .. } => path,
+        _ => "",
+    }
+}
+
 fn root(session: SessionId) -> SessionFile {
     SessionFile {
         id: uuid::Uuid::nil(),
@@ -132,6 +168,28 @@ fn root(session: SessionId) -> SessionFile {
     }
 }
 
+impl Inner {
+    /// [`read`](Self::read) for a reader of the workspace's entries: an
+    /// unloaded list is loaded back first (`files.rs`).
+    pub(crate) async fn read_files<T>(
+        &self,
+        session: SessionId,
+        f: impl FnOnce(&SessionState) -> T,
+    ) -> Result<T> {
+        let shared = self.caught_up(session).await?;
+        loop {
+            shared.load_files(session).await.map_err(store_err)?;
+            let state = shared.state.read();
+            match state.sessions.get(&session) {
+                // Unloaded again between the load and the lock: load again.
+                Some(s) if s.files.unloaded() => continue,
+                Some(s) => return Ok(f(s)),
+                None => return Err(missing(&state, session)),
+            }
+        }
+    }
+}
+
 impl ShardFiles {
     fn store(&self) -> Result<crate::store::Store> {
         match &self.inner.source {
@@ -140,14 +198,47 @@ impl ShardFiles {
         }
     }
 
+    /// Check the current sandbox without loading the workspace or opening
+    /// the provider secret. Replacing or deleting that secret revokes access.
+    // THREAT[TM-FS-027]: check the live binding even for unexpired grants.
+    pub(crate) async fn mount_active(
+        &self,
+        session: SessionId,
+        access: &crate::api_files::MountAccess,
+    ) -> Result<bool> {
+        use everruns_contracts::session_sandbox::SESSION_SANDBOX_SECRET_NAME;
+        self.inner
+            .read(session, |state| {
+                state.tenant == access.tenant
+                    && state
+                        .authority
+                        .secrets
+                        .get(SESSION_SANDBOX_SECRET_NAME)
+                        .and_then(|stored| crate::sandbox_mount::stored_binding(stored))
+                        == Some(access.binding)
+            })
+            .await
+    }
+
     pub(crate) async fn entry(&self, session: SessionId, path: &str) -> Result<Option<Entry>> {
         self.inner
-            .read(session, |s| s.files.entries.get(path).cloned())
+            .read_files(session, |s| s.files.entries.get(path).cloned())
             .await
     }
 
     pub(crate) async fn entries(&self, session: SessionId) -> Result<BTreeMap<String, Entry>> {
-        self.inner.read(session, |s| s.files.entries.clone()).await
+        self.inner
+            .read_files(session, |s| s.files.entries.clone())
+            .await
+    }
+
+    /// The session's Memory mounts (`/memory/user`, ...), as its control
+    /// plane gave them with its create (`memory.rs`). The control plane
+    /// serves their files; the workspace API lists only where they hang.
+    pub(crate) async fn memory_mounts(&self, session: SessionId) -> Result<Vec<String>> {
+        self.inner
+            .read(session, |s| s.platform.memory.clone())
+            .await
     }
 
     /// The workspace's version and entries, read together.
@@ -156,16 +247,30 @@ impl ShardFiles {
         session: SessionId,
     ) -> Result<(u64, BTreeMap<String, Entry>)> {
         self.inner
-            .read(session, |s| (s.files.version, s.files.entries.clone()))
+            .read_files(session, |s| (s.files.version, s.files.entries.clone()))
             .await
     }
 
-    pub(crate) async fn content(&self, entry: &Entry) -> Result<Option<String>> {
+    /// The org `session`'s blobs belong to (`Store::put_blob`).
+    pub(crate) async fn owner(&self, session: SessionId) -> Result<Option<String>> {
+        self.inner.read(session, |s| s.tenant.clone()).await
+    }
+
+    pub(crate) async fn content(
+        &self,
+        session: SessionId,
+        entry: &Entry,
+    ) -> Result<Option<String>> {
         match &entry.content {
             Content::None => Ok(None),
             Content::Inline { data } => Ok(Some(data.clone())),
             Content::Blob { sha256 } => {
-                let bytes = self.store()?.get_blob(sha256).await.map_err(store_err)?;
+                let owner = self.owner(session).await?;
+                let bytes = self
+                    .store()?
+                    .get_blob(owner.as_deref(), sha256)
+                    .await
+                    .map_err(store_err)?;
                 String::from_utf8(bytes.to_vec())
                     .map(Some)
                     .map_err(|_| AgentLoopError::store("a workspace blob is not the text it was"))
@@ -184,7 +289,7 @@ impl ShardFiles {
             session_id: session.uuid(),
             path: path.to_string(),
             name: name_of(path),
-            content: self.content(e).await?,
+            content: self.content(session, e).await?,
             encoding: e.encoding.clone(),
             is_directory: e.dir,
             is_readonly: e.readonly,
@@ -195,22 +300,165 @@ impl ShardFiles {
     }
 
     /// The content as a commit carries it: inline, or stored first.
-    pub(crate) async fn stage(&self, content: &str) -> Result<Content> {
+    pub(crate) async fn stage(&self, session: SessionId, content: &str) -> Result<Content> {
+        let owner = self.owner(session).await?;
+        self.stage_owned(owner.as_deref(), content.to_string())
+            .await
+    }
+
+    /// [`stage`](Self::stage) for content the caller gives up, with the
+    /// session's owner already read: a batch reads it once.
+    async fn stage_owned(&self, owner: Option<&str>, content: String) -> Result<Content> {
         if content.len() <= INLINE_MAX {
-            return Ok(Content::Inline {
-                data: content.to_string(),
-            });
+            return Ok(Content::Inline { data: content });
         }
         let sha256 = self
             .store()?
-            .put_blob(content.as_bytes().to_vec())
+            .put_blob(owner, content.into_bytes())
             .await
             .map_err(store_err)?;
         Ok(Content::Blob { sha256 })
     }
 
+    /// Put `files` as a few commits: each [`BATCH_CHANGES`] files or
+    /// [`BATCH_INLINE_BYTES`] of inline content is one commit. A commit is
+    /// all or nothing, so a refused one is tried again file by file, and
+    /// each file gets its own answer.
+    async fn put_batch(&self, session: SessionId, files: Vec<(String, String)>) -> Vec<Result<()>> {
+        let owner = match self.owner(session).await {
+            Ok(owner) => owner,
+            Err(error) => {
+                let message = error.to_string();
+                return files
+                    .iter()
+                    .map(|_| Err(AgentLoopError::store(message.clone())))
+                    .collect();
+            }
+        };
+        let staged: Vec<Result<Change>> = futures::stream::iter(files)
+            .map(|(path, content)| {
+                let owner = owner.as_deref();
+                async move {
+                    let size = content.len() as u64;
+                    Ok(Change::Put {
+                        path: path_of(&path),
+                        encoding: "text".to_string(),
+                        content: self.stage_owned(owner, content).await?,
+                        size,
+                        readonly: false,
+                        if_absent: false,
+                        expected: None,
+                    })
+                }
+            })
+            .buffered(STAGE_CONCURRENCY)
+            .collect()
+            .await;
+
+        let mut results: Vec<Option<Result<()>>> = Vec::with_capacity(staged.len());
+        // (index into results, change) of the chunk being filled.
+        let mut chunk: Vec<(usize, Change)> = Vec::new();
+        let mut chunk_bytes = 0usize;
+        for change in staged {
+            let index = results.len();
+            match change {
+                Err(error) => results.push(Some(Err(error))),
+                Ok(change) => {
+                    results.push(None);
+                    let inline = match &change {
+                        Change::Put {
+                            content: Content::Inline { data },
+                            ..
+                        } => data.len(),
+                        _ => 0,
+                    };
+                    if !chunk.is_empty()
+                        && (chunk.len() >= BATCH_CHANGES
+                            || chunk_bytes + inline > BATCH_INLINE_BYTES)
+                    {
+                        self.commit_chunk(session, std::mem::take(&mut chunk), &mut results)
+                            .await;
+                        chunk_bytes = 0;
+                    }
+                    chunk_bytes += inline;
+                    chunk.push((index, change));
+                }
+            }
+        }
+        if !chunk.is_empty() {
+            self.commit_chunk(session, chunk, &mut results).await;
+        }
+        results
+            .into_iter()
+            .map(|r| r.unwrap_or_else(|| Err(AgentLoopError::store("a batch write lost a result"))))
+            .collect()
+    }
+
+    /// Commit one chunk. A refused commit changed nothing and names the
+    /// path it refused: that file gets the refusal and the rest are
+    /// committed again, so one read-only file does not split the chunk into
+    /// single commits. A failure that names no path is tried file by file.
+    async fn commit_chunk(
+        &self,
+        session: SessionId,
+        chunk: Vec<(usize, Change)>,
+        results: &mut [Option<Result<()>>],
+    ) {
+        let mut chunk = chunk;
+        while !chunk.is_empty() {
+            let changes: Vec<Change> = chunk.iter().map(|(_, change)| change.clone()).collect();
+            let reply = self.commit_reply(session, changes).await;
+            let refused = reply.as_ref().ok().and_then(|value| {
+                let error = refusal(value)?;
+                let path = value["path"].as_str()?;
+                let at = chunk
+                    .iter()
+                    .position(|(_, change)| change_path(change) == path)?;
+                Some((at, error))
+            });
+            match (reply, refused) {
+                (Ok(value), None) if refusal(&value).is_none() => {
+                    for (index, _) in chunk {
+                        results[index] = Some(Ok(()));
+                    }
+                    return;
+                }
+                (Ok(_), Some((at, error))) => {
+                    let (index, _) = chunk.remove(at);
+                    results[index] = Some(Err(error));
+                }
+                // The workspace is full: no file of the chunk would fit alone either.
+                (Ok(value), None)
+                    if matches!(value["refused"].as_str(), Some("quota" | "limit")) =>
+                {
+                    let message = refusal(&value).map(|e| e.to_string()).unwrap_or_default();
+                    for (index, _) in chunk {
+                        results[index] = Some(Err(AgentLoopError::tool(message.clone())));
+                    }
+                    return;
+                }
+                _ => {
+                    for (index, change) in chunk {
+                        results[index] = Some(self.commit(session, vec![change]).await.map(|_| ()));
+                    }
+                    return;
+                }
+            }
+        }
+    }
+
     /// Commit `changes` under this activation's epoch, or as an API write.
     pub(crate) async fn commit(&self, session: SessionId, changes: Vec<Change>) -> Result<Value> {
+        let value = self.commit_reply(session, changes).await?;
+        match refusal(&value) {
+            None => Ok(value),
+            Some(error) => Err(error),
+        }
+    }
+
+    /// The shard's reply to a commit, refusals included: a refused commit
+    /// changed nothing, and its reply names the path that was refused.
+    async fn commit_reply(&self, session: SessionId, changes: Vec<Change>) -> Result<Value> {
         let fence = if self.fenced {
             Some(
                 self.epoch
@@ -236,45 +484,13 @@ impl ShardFiles {
                 },
             )
             .await?;
-        let value = match response {
-            Response::Value { value } => value,
-            Response::Fenced => {
-                return Err(actor_lease_lost(
-                    session,
-                    "workspace write after the epoch ended",
-                ));
-            }
-            other => return Err(refused(session, other)),
-        };
-        match value["refused"].as_str() {
-            None => Ok(value),
-            Some("read_only") => Err(AgentLoopError::tool(format!(
-                "file is read-only: {}",
-                value["path"].as_str().unwrap_or_default()
-            ))),
-            Some("conflict") => Err(AgentLoopError::tool(format!(
-                "file changed since it was read: {}",
-                value["path"].as_str().unwrap_or_default()
-            ))),
-            Some("not_a_directory") => Err(AgentLoopError::tool(format!(
-                "not a directory: {}",
-                value["path"].as_str().unwrap_or_default()
-            ))),
-            Some("quota") => Err(AgentLoopError::tool("the workspace is full")),
-            Some("exists") => Err(AgentLoopError::tool(format!(
-                "File already exists at path: {}",
-                value["path"].as_str().unwrap_or_default()
-            ))),
-            Some("missing") => Err(AgentLoopError::tool(format!(
-                "Source not found: {}",
-                value["path"].as_str().unwrap_or_default()
-            ))),
-            Some(_) => Err(AgentLoopError::tool(
-                value["reason"]
-                    .as_str()
-                    .unwrap_or("invalid workspace change")
-                    .to_string(),
+        match response {
+            Response::Value { value } => Ok(value),
+            Response::Fenced => Err(actor_lease_lost(
+                session,
+                "workspace write after the epoch ended",
             )),
+            other => Err(refused(session, other)),
         }
     }
 
@@ -292,7 +508,7 @@ impl ShardFiles {
         if_absent: bool,
         expected: Option<u64>,
     ) -> Result<Value> {
-        let staged = self.stage(content).await?;
+        let staged = self.stage(session, content).await?;
         self.commit(
             session,
             vec![Change::Put {
@@ -345,7 +561,7 @@ impl ShardFiles {
                     "Grep scan exceeds maximum total size of {GREP_TOTAL_MAX} bytes"
                 )));
             }
-            if let Some(content) = self.content(&entry).await? {
+            if let Some(content) = self.content(session, &entry).await? {
                 files.push((path, content));
             }
         }
@@ -408,6 +624,14 @@ impl SessionFileSystem for ShardFiles {
         self.written(session, &path).await
     }
 
+    async fn write_files(
+        &self,
+        session: SessionId,
+        files: Vec<(String, String)>,
+    ) -> Vec<Result<()>> {
+        self.put_batch(session, files).await
+    }
+
     async fn write_file_if_content_matches(
         &self,
         session: SessionId,
@@ -423,7 +647,7 @@ impl SessionFileSystem for ShardFiles {
         };
         if entry.dir
             || entry.encoding != expected_encoding
-            || self.content(&entry).await?.as_deref() != Some(expected_content)
+            || self.content(session, &entry).await?.as_deref() != Some(expected_content)
         {
             return Ok(None);
         }

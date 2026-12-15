@@ -1,5 +1,5 @@
-//! Triggers that run a saved script: the script must exist, only schedule and
-//! webhook triggers take one, and updates keep or clear it.
+//! Triggers that run a saved script: the script must exist, only schedule,
+//! webhook and GitHub triggers take one, and updates keep or clear it.
 
 use super::*;
 use crate::domains::agent_scripts::commands::CreateAgentScript;
@@ -15,6 +15,7 @@ async fn a_trigger_can_target_an_existing_saved_script() {
         script: script.to_string(),
         input: None,
         wake_agent_on_failure: false,
+        wake_agent_on_output: false,
     };
     let with_script = |script: ScriptRun| CreateAgentTriggerRequest {
         name: None,
@@ -59,13 +60,13 @@ async fn a_trigger_can_target_an_existing_saved_script() {
         agent_id: agent_id.clone(),
         req: CreateAgentTriggerRequest {
             name: None,
-            trigger_type: AgentTriggerType::GitHub,
+            trigger_type: AgentTriggerType::McpEvent,
             ..with_script(run("triage"))
         },
     }
     .run(&ctx)
     .await
-    .expect_err("only schedule and webhook triggers run scripts");
+    .expect_err("MCP event triggers do not run scripts");
     assert_eq!(error.status(), axum::http::StatusCode::BAD_REQUEST);
 
     let trigger = CreateAgentTrigger {

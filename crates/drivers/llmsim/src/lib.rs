@@ -416,11 +416,33 @@ impl ToolCallPattern {
 }
 
 fn materialize_scripted_tool_calls(
+    messages: &[Message],
     turn_index: usize,
     calls: Vec<SimToolCall>,
 ) -> Option<Vec<ToolCall>> {
     if calls.is_empty() {
         return None;
+    }
+
+    // A restored session keeps its tool receipts, but a new simulator starts
+    // at script step zero. Never reuse a recorded call for a fresh attempt.
+    let reserved: std::collections::HashSet<&str> = messages
+        .iter()
+        .flat_map(|message| {
+            message
+                .tool_calls
+                .iter()
+                .flatten()
+                .map(|call| call.id.as_str())
+                .chain(message.tool_call_id.as_deref())
+        })
+        .chain(calls.iter().filter_map(|call| call.id.as_deref()))
+        .collect();
+    let mut generation = turn_index;
+    while calls.iter().enumerate().any(|(index, call)| {
+        call.id.is_none() && reserved.contains(auto_tool_call_id(generation, index).as_str())
+    }) {
+        generation += 1;
     }
 
     Some(
@@ -430,7 +452,7 @@ fn materialize_scripted_tool_calls(
             .map(|(call_index, call)| ToolCall {
                 id: call
                     .id
-                    .unwrap_or_else(|| auto_tool_call_id(turn_index, call_index)),
+                    .unwrap_or_else(|| auto_tool_call_id(generation, call_index)),
                 name: call.name,
                 arguments: call.arguments,
             })
@@ -614,7 +636,7 @@ impl LlmSimDriver {
             on_exhausted,
         } = &self.config.response
         {
-            return self.generate_scripted_turn(turns, *on_exhausted, response);
+            return self.generate_scripted_turn(messages, turns, *on_exhausted, response);
         }
 
         Ok(GeneratedTurn {
@@ -626,6 +648,7 @@ impl LlmSimDriver {
 
     fn generate_scripted_turn(
         &self,
+        messages: &[Message],
         turns: &[SimTurn],
         on_exhausted: OnExhausted,
         counter: &AtomicUsize,
@@ -657,12 +680,12 @@ impl LlmSimDriver {
             }),
             SimTurn::ToolCalls(calls) => Ok(GeneratedTurn {
                 text: String::new(),
-                tool_calls: materialize_scripted_tool_calls(turn_index, calls),
+                tool_calls: materialize_scripted_tool_calls(messages, turn_index, calls),
                 stream_stall: false,
             }),
             SimTurn::Mixed { text, tool_calls } => Ok(GeneratedTurn {
                 text,
-                tool_calls: materialize_scripted_tool_calls(turn_index, tool_calls),
+                tool_calls: materialize_scripted_tool_calls(messages, turn_index, tool_calls),
                 stream_stall: false,
             }),
             SimTurn::Error(error) => Err(error.agent_error()),

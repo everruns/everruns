@@ -83,7 +83,7 @@ impl StorageBackend {
             .credential
             .connection_id
             .ok_or_else(|| anyhow::anyhow!("Missing build account"))?;
-        let result=sqlx::query("INSERT INTO sandbox_template_builds(id,org_id,sandbox_template_id,status,record,credential_snapshot_encrypted) SELECT $1,$2,$3,$4,$5,c.access_token_encrypted FROM virtual_user_connections c JOIN virtual_users v ON v.id=c.virtual_user_id WHERE c.id=$6 AND v.org_id=$2 AND c.owner_scope='organization' AND c.provider='daytona' AND c.access_token_encrypted IS NOT NULL ON CONFLICT DO NOTHING")
+        let result=sqlx::query("INSERT INTO sandbox_template_builds(id,org_id,sandbox_template_id,status,record,credential_snapshot_encrypted) SELECT $1,$2,$3,$4,$5,c.access_token_encrypted FROM actor_connections c JOIN actors v ON v.id=c.actor_id WHERE c.id=$6 AND v.org_id=$2 AND c.owner_scope='organization' AND c.provider='daytona' AND c.access_token_encrypted IS NOT NULL ON CONFLICT DO NOTHING")
             .bind(build.id.uuid()).bind(org).bind(build.sandbox_template_id.uuid())
             .bind(build.status.as_str()).bind(serde_json::to_value(build)?).bind(connection).execute(self.database().tx_pool()).await?;
         Ok(result.rows_affected() == 1)

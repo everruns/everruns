@@ -21,7 +21,7 @@ Status: approved 2026-11-09; implemented in plan step 7 (2026-11-11). Part of [d
 | **Feed** | data → control | Usage, session summaries, refreshed tokens, org events, health | Batched, at least once, deduplicated by cursor |
 | **Keys** | data ← control | Public keys that verify org tokens | The data plane pulls JWKS and caches it |
 
-**Transport:** HTTPS with JSON bodies, mTLS between the planes (until step 10, a bearer token per link: `EVERRUNS_DP_TOKEN` on the control plane, `AGENTD_DP_TOKEN` on the data plane, checked on both sides; a control plane with no token configured refuses every `/dp/v1` call). The link token is accepted only in `Authorization: Bearer`; org-token headers and cookies cannot authenticate the link. This is the same stack as the public `/v1` API (axum, serde types, OpenAPI). Traffic is low volume (config on edits, feed batches about once a second), so nothing here needs streaming. Both sides serve an internal `/dp/v1` prefix that the edge router never exposes publicly.
+**Transport:** HTTPS with JSON bodies, mTLS between the planes (until step 10, a bearer token per registered plane: encrypted operator-configured credentials on the control plane, `AGENTD_DP_TOKEN` on the data plane, checked on both sides; a control plane with no token configured refuses every `/dp/v1` call). The link token is accepted only in `Authorization: Bearer`; org-token headers and cookies cannot authenticate the link. This is the same stack as the public `/v1` API (axum, serde types, OpenAPI). Traffic is low volume (config on edits, feed batches about once a second), so nothing here needs streaming. Both sides serve an internal `/dp/v1` prefix that the edge router never exposes publicly.
 
 A node started with `AGENTD_CONTROL_PLANE` refuses to start without
 `AGENTD_DP_TOKEN`, `AGENTD_JWKS_URL`, and at least one nonempty
@@ -40,9 +40,60 @@ parsed link settings and pooled HTTP client. Its `/dp/v1` requests and injected
 calls share that context; an invalid link configuration remains unavailable
 until the server restarts with corrected settings.
 
+Each registered plane has its own wrapping key and link token. Operators set them
+with `everruns-dataplane link-credentials <id>`, passing a JSON object with
+`dp_key` (base64) and `token` on stdin, never command arguments. The control plane
+stores private material under its encryption service and keeps token hashes and
+public signing JWKS for authentication. Keys and tokens cannot be reused across
+independent planes. Configure the matching key/token on that plane before enabling
+organizations; changing them requires coordinating both ends. Injected service
+registration is loaded at startup, so restart the control plane after configuring
+its first credentials if it previously served no injected capabilities.
+
+The environment link is a bootstrap for exactly one plane and only while no
+explicit credentials exist. That plane is the only one holding live
+organization placements, or the only registered plane while none holds any. A
+renamed plane's kept former row, or a registered plane without organizations,
+does not make it ambiguous: such a plane cannot gain organizations through the
+environment link, because enabling one needs that plane's own link first.
+Materialize the sole plane's credentials before placing organizations on
+another plane; an ambiguous legacy fleet must receive fresh, distinct
+credentials. The shared environment key cannot silently become another
+plane's authority. Feature discovery may use the bootstrap token independently,
+but it grants no organization access. The documented live rename first materializes
+legacy credentials, then moves the existing authority and records explicit old-name
+aliases; it never combines independent authorities.
+
+Incoming link tokens resolve to the registered plane before feed or allowance
+handling. A feed's plane label must match that identity or its rename alias, and
+cursor namespaces are allocated atomically per authenticated plane, so independent
+fleets may use the same local shard name without advancing each other’s cursor.
+Single-plane legacy positions and live-rename cursor identity are preserved. Usage, summaries, listener events,
+warehouse exports and health populations accept only organizations placed on that
+plane. Foreign records advance their cursor without affecting another organization,
+so valid siblings continue. Usage attempt identities are organization-scoped;
+legacy unscoped attempts remain deduplicated only within their original org.
+Summary updates retain the existing row's organization. Feed custody and its authenticated source cursor now commit atomically. The
+acknowledgment means the control plane owns a durable inbox record; it does not
+wait for listeners, warehouse storage, spend-hold HTTP calls or subagent
+reconciliation. Those records survive request cancellation and server restart.
+Core monetary/projection work and external effects have independent, leased
+per-organization lanes. One org's failing record cannot hold another org's
+acknowledgment or billing. Capacity exhaustion remains explicit backpressure:
+nothing advances when the inbox cannot take custody.
+
+The Everruns platform edge is the separate `everruns-edge` process; generic
+agentd does not contain its token-exchange or Platform command router. Legacy
+`agentd edge` commands launch the sibling binary during migration.
+
 **Session traffic is not part of this protocol.** Messages, SSE and webhooks go from the edge router straight to the data plane. If the control plane is down, running sessions continue; edits and new orgs wait until it is back.
 
 **Placement is not part of this protocol either.** The control plane only says which data plane an org uses. Inside the data plane, any shard may host sessions of any org, and sessions move freely between shards (see "Placement" in [design.md](design.md)).
+
+Allowance retries belong to the authenticated organization as well as their
+opaque request identity. Reusing another organization's legacy global identity
+refuses the transaction, including attempted settlements, without exposing its
+grant.
 
 ## Endpoints
 
@@ -68,6 +119,16 @@ For config push and session creation, a non-success response includes the
 data plane's bounded error body in the control plane error so operators can
 distinguish a rejected command from a transport failure.
 
+Move and fork storage imports negotiate batch support before using the
+registered `storage-batch` session command. Missing discovery or an absent
+feature retains single-key writes; authentication and transport failures
+are errors. Batches bound encoded bytes and operation count and accept
+only retry-safe sets. The gateway verifies org/session ownership and all
+key, value and sealed-secret bindings before expanding the batch into
+existing Raft commands, so old shard voters can still apply it. See the
+[command registry](../../../crates/contracts/src/session_commands.rs) and
+[gateway validation](../../../crates/agentd/src/gateway_storage_batch.rs).
+
 Served by the control plane, called by the data plane:
 
 | Method and path | Body → reply | Notes |
@@ -78,6 +139,35 @@ Served by the control plane, called by the data plane:
 | `POST /v1/injected/{name}/mcp` (well-known, under the data plane's `AGENTD_CONTROL_PLANE`) | MCP JSON-RPC with a session token → MCP reply | What a session's tools ask the control plane at call time: its injected servers (`injected::CONTROLLER_SERVERS`: credentials, platform commands, the person's MCP servers, Memory files). The executor signs the token; it names the session's org and, from the session's own record, the person who sent the turn the call acts for. The control plane runs the v1 worker command behind each call (`domains/data_plane/calls.rs`). Org settings never cross this way: they come with the org's pushed config |
 | `POST /dp/v1/connections/{id}/refresh-lease` | `{ holder, token_revision }` → `{ granted, expires_unix_ms }` | One refresher per connection token at a time (served by the data plane registry when `refresh_owner` is `DataPlane`; listed here for completeness) |
 | `GET /.well-known/jwks.json` | → JWKS | Cached; refreshed on unknown `kid` |
+
+## Event-pointer custody and rolling compatibility
+
+Referenced events read from the original authenticated inbox plane with its own
+link credentials, even after organization placement changes. The raw shard,
+original incarnation/feed position, branch and manifest digest bind the read;
+the CP cursor is never a DP source. A present reference never falls back to
+mutable history on missing manifests, unsupported readers or authentication
+errors. Pending custody restricts organization/original-plane removal; explicit
+rename aliases preserve the same logical plane.
+
+Legacy pointers stay unacknowledged until paged effects finish. Completed work
+beyond that prefix remains as durable receipts, excluded from claims, until a
+source retry advances Ack and retires it. This prevents duplicate usage/effects
+without copying a whole long history into the inbox. Legacy source-prefix
+blocking remains until escrow is supported; fast Ack requires a proper immutable
+reference. Independent rolls retain the old inline ingress limit and HTTP 413.
+
+Event pages stream to unlinked temporary files. Two spool/decode slots,
+deadlines, declared-length disk reservation and incremental row/byte checks
+bound work. Manifest canonical-row bounds are checked when provided. One
+oversized event still travels alone: 17 MiB is valid and listeners/warehouse
+receive its complete payload. Memory includes that one-event exception, rather
+than a constant 4 MiB promise. `CP_FEED_SPOOL_DIR` optionally selects the temporary
+filesystem; errors, cancellation and disk-full release temporary resources and
+retain unfinished custody. Temporary spooling is not durable history ownership.
+
+Source: `crates/server/src/domains/data_plane/feed_custody.rs`, `feed_page/mod.rs`
+and `storage/repositories/data_plane_feed_inbox.rs`.
 
 ## Types
 
@@ -222,6 +312,71 @@ struct AllowanceGrant {
 }
 ```
 
+## Runtime authority and typed policy
+
+Delegation uses an operator-installed `RuntimeAuthority` hook, exported by the
+controller's runtime catalog. The generic executor knows only two typed
+decisions: detached-session authorization and child sandbox preparation. It
+never selects a resolver URL from an agent/session declaration and has no
+arbitrary command transport. The signed context fixes the parent, tenant and
+exact input actor; body identity/operation fields are rejected. Ordinary child
+preparation can act as no person. Detached preparation is input-bound and the
+controller rechecks the current management permission before recording or
+pinning the peer. The controller retains identity, membership, connection
+resolution and budget-root authority. Refused, unavailable and malformed
+answers do not fall back to another service. See
+[`RuntimeAuthority`](../../../crates/contracts/src/runtime/runtime_authority.rs).
+
+Approval (including each owner's personal restrictions), egress grants, helper
+models and web-search defaults arrive as one typed `RuntimePolicy`, not magic
+connection identifiers. The directory replaces this policy whole, so revoked
+grants and removed people disappear together; a full snapshot cannot retain an
+omitted policy. Only the recorded session owner selects personal restrictions.
+An unreadable policy fails approval/search/helper lookups and never grants
+egress; an absent policy on a standalone host retains the existing absent-host
+behavior. No connection or credential fallback supplies a missing policy.
+Controller-owned legacy connection projections remain only for old deployments.
+See [`RuntimePolicy`](../../../crates/contracts/src/runtime/runtime_policy.rs).
+
+Initial typed policy publication requires protocol5 and the finalized fleet
+runtime feature. After negotiation, its durable plane floor keeps policy
+revocations and config delivery active through temporary executor-readiness
+loss. CP-owned typed policy rows created before that floor keep the settings sync
+owed until the current plane negotiates; an org-keyed policy is not proof
+about a different destination after a move. User-authored org settings cannot
+supply that proof. New runtime capability attachment still requires fresh
+supporting capacity.
+Before attaching a new runtime-bearing definition (including an existing
+session's refresh), the controller synchronizes and delivers the typed policy.
+Old4 deployments keep their legacy projection and executors until that boundary;
+a portable declaration that carries no new wire data can still use a legacy
+claim. Runtime declarations, policy config and supporting claims cannot be
+emitted before5. Operator catalog endpoints retain normal runtime egress and
+DNS protections; a private service needs an explicit trusted origin, never an
+agent-provided exemption.
+
+## Authenticated conversation input provenance
+
+Protocol-5 persisted runtime definitions can install a neutral conversation
+sender. Before finalization the CP keeps its operator hydration catalog's Always
+sender absent and admits the legacy wire unchanged. After protocol5 readiness,
+the CP's normal message producer attaches an opaque authenticated input envelope;
+the durable runtime floor retains that behavior during failover/capacity loss.
+The envelope is an AES-GCM value under the CP's existing rotating storage KEK,
+not a tenant or executor signing key. Its domain, organization, session, message
+id and canonical digest bind content, metadata and external actor before the CP
+accepts its stored server-authored provenance. A caller-controlled reserved key
+alone is insufficient. Copying a valid envelope to another input or changing its
+Slack/thread metadata cannot authorize delivery. Restores/moves keep the exact
+input and proof; retained history needs the corresponding old CP KEKs, as for
+other encrypted retained data. See [conversation sender](../injected-capabilities.md#conversation-sender).
+
+The canonical CP dispatcher still owns reply/thread resolution. A trusted earlier
+reply reference stays in that earlier thread; an automatic turn in a requester-
+bound conversation posts top-level. Public gateway admission excludes arbitrary
+metadata, while private CP/fleet input routes require link authority. No new
+provenance value is trusted solely because a data plane persisted it.
+
 ## Org tokens
 
 The edge router and gateways check a JWT signed by the control plane (EdDSA). The keys come from `/.well-known/jwks.json`, which the data plane fetches and caches. No call goes back to the control plane per request.
@@ -254,16 +409,132 @@ The browser and CLI need no token code: the edge exchanges the caller's own cred
   feed batch with one database query before processing its org records. A shard
   health report resolves its org population separately, so a failed monitoring
   lookup remains best-effort and cannot refuse the batch.
-- **A record that cannot be stored.** The acknowledgement stops before it, so the shard sends it again. One that is still failing after 10 attempts and longer than a subagent may wait for its parent (10 minutes) plus five minutes is parked: the control plane keeps its position, kind, session and error in `dp_feed_failures` and acknowledges past it. Otherwise a single bad record would hold up every later record on that shard's feed, including usage and summaries. If the failure can't be recorded either (the database is down), nothing is parked. Source: `crates/server/src/domains/data_plane/feed.rs` (`park`).
-  - Every call can be retried safely.
+- **Durable feed custody.** Ingest bounds encoded bytes and record count,
+  authenticates membership in one bulk query while holding placement locks,
+  and stores accepted records and the source cursor in one transaction.
+  Wrong-owner records retain their transport ordinal but enter no inbox or
+  side-effect path. Lost acknowledgments enqueue no extra copy. Global and
+  per-org durable capacity budgets bound pending payload bytes and row count;
+  refusing custody leaves the data plane responsible for retry.
+- **Independent processing.** Supervised workers use the background database
+  pool in both development and production. Fenced leases and bounded attempts
+  prevent an expired worker from completing a replacement worker's job. Core
+  mutable resource/lease records retain accepted order within each session,
+  including during backoff. Immutable Subagent creation can bypass a missing
+  projection dependency; unrelated sessions keep progressing. A missing parent
+  does not expire from accepted custody, and replay never resurrects a deleted
+  child. Mutable resource/lease writes lock the CP session row through their
+  transaction: a committed soft deletion is skipped, a missing projection
+  retries, and a foreign owner never receives a mirror write. A write already
+  holding the guard completes before deletion can commit; retained historical
+  mirrors are not rewritten by later records. [Mutable projections](mutable-projections.md)
+  add session-owned causal revisions and snapshot floors across delayed source
+  histories. An authoritative reset can bypass an older mutable item in backoff,
+  while ordinary resource/lease items retain their session order. External events
+  retain order even if an earlier
+  core transaction retries. Core workers take the organization placement lock
+  before the lane lock. Return-to-v1 is retired with v1; a database trigger
+  still rejects old CLI return writes while custody remains.
+- **Channel schedule custody.** A shard's channel fire uses the protected feed
+  endpoint for live delivery and replay, even when no session summary accompanies
+  it. An older control plane cannot acknowledge an unknown occurrence. The channel
+  delivery state requires protocol four before replication or image import and
+  survives an otherwise empty session image. Fire custody shares the core
+  transaction and session ownership fence: missing projections retry, while
+  foreign and deleted sessions are skipped. See
+  [schedule processing](../../../crates/server/src/domains/data_plane/schedules.rs)
+  and its [regressions](../../../crates/server/src/domains/data_plane/tests/schedules.rs).
+- **Monetary receipts.** A usage journal, cost posting, policy debits, feed
+  cost, monitoring counters and core receipt commit or roll back together.
+  Database failures are not duplicates. Restored incarnation replays preserve
+  logical usage deduplication. Summary outcome counters use a separate
+  `(org, session, full history branch, version)` receipt after protocol four
+  (legacy summaries use branch zero): the producer's list version omits the
+  branch's random low bits, so two restores within one second may reuse it.
+  The complete opaque branch distinguishes those new outcomes, while transport
+  source/incarnation changes cannot make a replay count again. An older version
+  first delivered after a
+  newer projection still counts once, while replay does not count again. The
+  latest projection alone controls mutable CP session state. Existing legacy
+  monitoring totals are not retroactively reconstructed by these receipts.
+  A missing real session projection waits when scoped policies need it.
+  Billable failures stay in custody with bounded error metadata and retry;
+  they are never parked away or acknowledged as processed.
+- **External receipts.** Listener delivery, warehouse export and spend-hold
+  refresh happen after the core transaction. Separate listener/warehouse
+  checkpoints stop a warehouse retry from rerunning completed listener pages.
+  Event pointers are read one bounded page per attempt, with a durable next
+  sequence; warehouse keys include the page's starting sequence. External
+  systems still need their own idempotency keys: a crash after a remote effect
+  and before its receipt can repeat that effect. Existing best-effort listener
+  and task-webhook network failure behavior is unchanged; outbound work no
+  longer escapes the bounded worker group through detached webhook tasks.
+- **Historical pointer ownership.** A feed Ack does not release event history.
+  A negotiated fleet-only event-page read can continue through a public session
+  tombstone, with exact org ownership at both planes. Hosted deletion must
+  retain the referenced immutable history until explicit erase or a separate
+  completed-effects watermark permits reclamation. A missing child projection
+  retries instead of being mistaken for an empty event range. Older fleets
+  retain ordinary live-session event reads; discovery authentication and
+  transport failures never downgrade to that fallback.
 - **Who is the source of truth.**
   - The control plane owns config, secrets and policy.
   - The data plane owns sessions, files, placement and running usage counters.
   - For a connection whose `refresh_owner` is `DATA_PLANE`, the newest token arrives through the feed, and the control plane stores it without refreshing on its own.
   - The control plane owns budgets: its ledger and usage policies decide, and shards enforce locally from spend allowances it grants. The guarantee is a strict cap on authorized spend: grants are reserved when issued, shards reserve each operation's maximum cost before starting it, and money returns to the balance only through a closed settlement. A lost shard's open grants count as spent until disaster recovery reconciles them. If the control plane is down, shards run until their allowances are spent, then new turns wait.
+  - Allowance decisions lock the org before reading its policy cap, then
+    settle, compute exposure and save the idempotent grant in that same
+    transaction. A concurrent feed-cost posting cannot make an old cap combine
+    with newer exposure. The authenticated plane is checked against locked
+    placement. Paused/exhausted policies retain a zero cap; the existing period
+    reset runs before deciding whether a new window may spend. Disabled
+    policies remain excluded. Period reset compares the exact observed policy
+    snapshot; a changed row is reloaded without another reset, so stale checks
+    cannot erase new-window debits or revive a concurrent operator edit.
+    After rollover attempts, the cap uses one complete policy snapshot, so
+    concurrent policy edits cannot combine incompatible allowing versions.
+    Financial helper reads use the caller's transaction connection, including
+    timezone and posting lookups, so concurrent grants cannot exhaust the pool
+    while the lock holder waits for a second connection. Timezone read failure
+    refuses the grant rather than selecting a different calendar boundary.
+    Spend-hold HTTP refresh stays outside the grant
+    transaction.
+  - Feed core takes that same organization lock before its lane lock, so
+    return and billing cannot straddle an uncommitted cap read. Logical
+    summary receipts retain organization ownership independently of latest
+    projection highwater. Protocol four includes the full opaque history branch
+    in logical outcome identity, while current-fleet proof alone authorizes
+    changing the latest summary branch. Restore/activation snapshots are
+    projection-only and do not manufacture another outcome. The database return
+    fence also protects older CLI writers.
   - Allowances carry the org's money only. A session's own budgets (its own, its agent's, its person's) are shared with other sessions, so the control plane checks them after each usage the feed brings, as a v1 worker checks between steps, and holds the session on its shard with the `spend-hold` session command when one stops or pauses it: the shard's gate then answers with that reading instead of a reservation. The call that crossed the line is not undone. The hold is released when a budget changes and re-checked in a bounded background task after the org's shard asks for an allowance, keeping shard HTTP calls off the grant response path ([spend_holds.rs](../../../crates/server/src/domains/data_plane/spend_holds.rs)).
   - A refreshed connection token carries a higher revision than the one it replaces; a lower revision (delayed feed, old snapshot) never overwrites it.
-- **Delivery and retention.** A shard keeps feed records until they are acknowledged, also while draining; a shard is retired only after its feed is fully acknowledged. The feed also stays in the shipped log for 30 days, so a restored control plane can replay from its own cursor.
+- **Delivery and retention.** A shard keeps feed records until they are acknowledged, also while draining; a shard is retired only after its feed is fully acknowledged. The feed also stays in the shipped log for 30 days, so a restored control plane can replay from its own cursor. Inbox processing is independent of that archive window; pending custody has no automatic expiry. A data-plane sender archives only the exact acknowledged prefix it sent, even if the control plane already has a later cursor after a lost Ack.
+- **Large minute populations.** A Health population remains one unchanged
+  committed Raft record and primary feed position. Peers advertise
+  `feed.health_parts` before exchanging its bounded, fixed-boundary parts;
+  semantic binary digests survive JSON field-order changes and replica replay.
+  The control plane durably stores each part and a small receipt before replying,
+  then advances the primary cursor only after explicit whole-population
+  finalization verifies every leaf and the root. Parts can drain independently,
+  so a large population need not fit in a single request or backlog slot. A
+  normal batch cannot pass an unfinished population. Empty populations finalize
+  explicitly. Original records are retained on refusal; monitoring is never
+  silently truncated or replaced with invented primary ordinals.
+  The sender streams the unchanged original archive directly into bounded
+  object-store multipart uploads before retiring the source. It uses no
+  whole-population temporary file. Old control planes receive their original
+  JSON shape as a conditional archive stream; a size refusal explicitly requires
+  a CP upgrade and retains the source/archive. Public stream compatibility is
+  owned by [testing](testing.md) and the replay implementation.
+  Nested org ownership is fixed at durable acceptance under placement locks;
+  later moves do not erase accepted historical population. The first logical
+  report chosen at durable admission for a minute owns all its population parts;
+  a later leader's report cannot win while an earlier body retries. A database
+  owner marker fences legacy NULL header writers during a mixed-worker rollout;
+  they retry until upgraded, while existing historical complete snapshots remain
+  valid. A later report cannot mix a different population into the chosen one. Per-org receipts prevent
+  duplicate fragments from incrementing population twice.
 - **Freshness.** Suspension and policy changes are pushed at once. Every executor, stream node and egress proxy must have heard from the change stream within 30 s, or it stops starting new work; that bounds suspension through a partition.
 - **Bounded reads.** No single read may hold a long session's history in memory, on either plane (2026-12-04: one events read of a 400 MB session ran a server pod out of memory). The `events` and `log` session reads stop at 1000 rows and about 4 MiB (one larger row comes back alone) and, asked with `paged=1`, answer `{events, more}` (`SessionEventPage` in [dataplane.rs](../../../crates/contracts/src/dataplane.rs)); readers continue after the last sequence while `more`. Reads that fold the whole log (`trace`, `cost`, `spend`) walk the shard a byte-bounded page at a time and keep only their narrow rows. On the control plane every events list is a byte-bounded page that says when it stopped (`has_more`, `X-Has-More`), forks read only messages and turn ends, and an export refuses a history over 64 MiB (`session_too_large_to_export`) rather than loading it.
   The data plane's subagent platform store walks those same shard pages. It retains at most 100 recent messages (ten by default) and folds turn outcome across pages; an idle wait resumes from its last read sequence instead of loading the full history on every poll.
@@ -295,3 +566,19 @@ An organization can open its first chat before it has a model to name in the
 agent declaration. When a message arrives, the shard reads the selected model
 from that organization's published agent and stores it on the session before
 admission. A send before model setup returns a configuration error locally.
+
+A standalone install co-locates the gateway and its feed consumer. Authenticated
+feature discovery has one route owner and includes only the consumer operations
+that install implements. Multipart Health is advertised only with the shared
+install archive. At most four whole requests are admitted before body
+materialization; excess intake is refused, and parsing/validation uses the
+shared read CPU lane with cancellation-safe permit ownership. Bounded parts
+acknowledge transport progress, and finalization
+verifies the exact immutable archive header, count and population digest before
+advancing the primary position. No hosted inbox database is needed; the archive
+is this consumer's durable state. A gateway started without an install store
+does not advertise multipart support and retains oversized Health at source
+until a shared archive is configured. Its node persists the feed archive before
+committing source Ack,
+so a consumer response alone cannot discard unarchived history. Public install
+credentials and the private link token keep their separate authorization layers.

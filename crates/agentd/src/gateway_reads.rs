@@ -88,13 +88,42 @@ pub async fn read(
             inputs.children = trace.children.into_iter().map(|(_, child)| child).collect();
             json(serde_json::to_value(inputs))
         }
-        "events" => {
-            let range = Range::parse(query)?;
+        "events" | "canonical-inputs" => {
+            // THREAT[TM-SLACK-005]: only this link-authenticated, org-owned
+            // read may preserve the exact input bound by CP provenance. Never
+            // broaden the ordinary events/log projection or public history.
+            let canonical = read == "canonical-inputs";
+            let mut range = Range::parse(query)?;
+            if canonical {
+                range.types = vec![everruns_core::INPUT_MESSAGE.into()];
+                if range.preview_chars.is_some() {
+                    return Err((
+                        StatusCode::BAD_REQUEST,
+                        "canonical inputs cannot be previewed".into(),
+                    ));
+                }
+            }
             if let Some(chars) = range.preview_chars {
                 return json(serde_json::to_value(
                     crate::event_previews::read(gateway, session, range.from, range.to, chars)
                         .await?,
                 ));
+            }
+            // Newest-first (2026-12-15): a read that wants the newest
+            // `last` rows, or a few messages, walks back from the head a
+            // window at a time and stops once it has them. Walking forward
+            // from sequence 1 read a 35k-event session's whole log for every
+            // Slack post, past the control plane's 10 s deadline.
+            if range.last.is_some() || !range.messages.is_empty() {
+                let events = newest_first(gateway, session, &range, canonical).await?;
+                return if range.paged {
+                    json(serde_json::to_value(SessionEventPage {
+                        events,
+                        more: false,
+                    }))
+                } else {
+                    json(serde_json::to_value(events))
+                };
             }
             // Paged (2026-12-01 prod OOM): only the matching rows and one
             // shard page are held, however long the history; the rows are
@@ -107,7 +136,9 @@ pub async fn read(
             let mut more = false;
             crate::gateway_v1::each_event_page(gateway, session, after, range.to, |page| {
                 for event in range.matching(&page) {
-                    let Some(r) = row(event) else { continue };
+                    let Some(r) = event_row(event, canonical) else {
+                        continue;
+                    };
                     let size = crate::event_pages::json_size(event);
                     if keep.is_none()
                         && !rows.is_empty()
@@ -168,17 +199,19 @@ pub async fn read(
         }
         // Parts of the session's model-call prompts (`prompt_parts.rs`),
         // read from the object store by the shard that holds the session.
-        "prompt-parts" => {
+        "prompt-parts" | "retained-state" => {
             let gw = gateway.clone();
+            let route = read.to_owned();
             let query = query.unwrap_or_default().to_owned();
             gateway
                 .with_shard(session, |shard| {
                     let gw = gw.clone();
                     let query = query.clone();
+                    let route = route.clone();
                     async move {
                         gw.call::<crate::api::Lookup<Value>>(
                             shard,
-                            &format!("/shard/sessions/{session}/prompt-parts?{query}"),
+                            &format!("/shard/sessions/{session}/{route}?{query}"),
                             None,
                         )
                         .await
@@ -385,14 +418,7 @@ impl Range {
     }
 
     fn carries_message(&self, event: &Event) -> bool {
-        let id = match &event.data {
-            everruns_core::events::EventData::InputMessage(data) => data.message.id.to_string(),
-            everruns_core::events::EventData::OutputMessageCompleted(data) => {
-                data.message.id.to_string()
-            }
-            _ => return false,
-        };
-        self.messages.contains(&id)
+        message_id(event).is_some_and(|id| self.messages.contains(&id))
     }
 
     fn matching<'a>(&'a self, events: &'a [Event]) -> impl Iterator<Item = &'a Event> + 'a {
@@ -423,9 +449,139 @@ impl Range {
     }
 }
 
+/// Sequences one newest-first window reads before checking whether it has
+/// what it was asked for.
+const NEWEST_FIRST_WINDOW: i32 = 2_000;
+
+/// The session's last committed sequence (`SessionView::last_sequence`).
+async fn last_sequence(gateway: &Arc<Gateway>, session: SessionId) -> Result<i32, ApiError> {
+    use crate::api::{Lookup, SessionView};
+    let gw = gateway.clone();
+    let view = gateway
+        .with_shard(session, |shard| {
+            let gw = gw.clone();
+            async move {
+                gw.call::<Lookup<SessionView>>(shard, &format!("/shard/sessions/{session}"), None)
+                    .await
+            }
+        })
+        .await?;
+    Ok(view.last_sequence)
+}
+
+/// The rows of `range` that a `last` or `messages` read wants, oldest
+/// first, read back from the head a window at a time.
+async fn newest_first(
+    gateway: &Arc<Gateway>,
+    session: SessionId,
+    range: &Range,
+    canonical: bool,
+) -> Result<Vec<SessionEventRow>, ApiError> {
+    let head = last_sequence(gateway, session).await?;
+    newest_first_from(
+        range,
+        canonical,
+        head,
+        NEWEST_FIRST_WINDOW,
+        |lo, hi| async move {
+            let mut events = Vec::new();
+            crate::gateway_v1::each_event_page(
+                gateway,
+                session,
+                lo.saturating_sub(1),
+                hi,
+                |page| {
+                    events.extend(range.matching(&page).cloned());
+                    true
+                },
+            )
+            .await?;
+            Ok(events)
+        },
+    )
+    .await
+}
+
+/// [`newest_first`] over any reader of `lo..=hi`: it stops once it holds
+/// `last` rows, or a row for every asked message, so the cost follows how
+/// far back the answer is, not the length of the log.
+async fn newest_first_from<F, Fut>(
+    range: &Range,
+    canonical: bool,
+    head: i32,
+    window: i32,
+    mut read: F,
+) -> Result<Vec<SessionEventRow>, ApiError>
+where
+    F: FnMut(i32, i32) -> Fut,
+    Fut: std::future::Future<Output = Result<Vec<Event>, ApiError>>,
+{
+    let keep = range.last.map_or(MAX_EVENTS, |last| last.min(MAX_EVENTS));
+    let wants_all_messages = range.last.is_none() && !range.messages.is_empty();
+    let mut hi = range.to.min(head);
+    // Newest first while collecting; reversed at the end.
+    let mut rows: Vec<SessionEventRow> = Vec::new();
+    let mut bytes = 0usize;
+    let mut found = std::collections::HashSet::new();
+    'windows: while hi >= range.from && keep > 0 {
+        let lo = hi.saturating_sub(window - 1).max(range.from);
+        let events = read(lo, hi).await?;
+        for event in events.iter().rev() {
+            if !range.matching(std::slice::from_ref(event)).any(|_| true) {
+                continue;
+            }
+            let Some(r) = event_row(event, canonical) else {
+                continue;
+            };
+            let size = crate::event_pages::json_size(event);
+            if rows.len() >= keep || (!rows.is_empty() && bytes + size > MAX_BYTES) {
+                break 'windows;
+            }
+            if wants_all_messages && let Some(id) = message_id(event) {
+                found.insert(id);
+            }
+            rows.push(r);
+            bytes += size;
+        }
+        if rows.len() >= keep
+            || (wants_all_messages && range.messages.iter().all(|m| found.contains(m)))
+            || lo <= range.from
+        {
+            break;
+        }
+        hi = lo - 1;
+    }
+    rows.reverse();
+    Ok(rows)
+}
+
+/// The id of the message an input or completed output event carries.
+fn message_id(event: &Event) -> Option<String> {
+    match &event.data {
+        everruns_core::events::EventData::InputMessage(data) => Some(data.message.id.to_string()),
+        everruns_core::events::EventData::OutputMessageCompleted(data) => {
+            Some(data.message.id.to_string())
+        }
+        _ => None,
+    }
+}
+
 /// An event as a public row.
+#[cfg(test)]
 fn row(e: &Event) -> Option<SessionEventRow> {
-    let public = serde_json::to_value(e.clone().into_public()).ok()?;
+    event_row(e, false)
+}
+
+fn event_row(e: &Event, canonical: bool) -> Option<SessionEventRow> {
+    if canonical && !matches!(e.data, everruns_core::events::EventData::InputMessage(_)) {
+        return None;
+    }
+    let mut public = serde_json::to_value(e.clone().into_public()).ok()?;
+    if canonical {
+        // The seal binds ALL admitted content, metadata and external actor.
+        // Restoring only the encrypted stamp after projection would not match.
+        public["data"] = serde_json::to_value(&e.data).ok()?;
+    }
     Some(SessionEventRow {
         id: e.id.to_string(),
         sequence: e.sequence?,
@@ -459,6 +615,125 @@ mod tests {
         let mut event = Event::new(session, EventContext::turn(turn, MessageId::new()), data);
         event.sequence = Some(sequence);
         event
+    }
+
+    #[test]
+    fn canonical_input_preserves_the_sealed_body_without_broadening_public_rows() {
+        use everruns_contracts::runtime::message::RuntimeMessage;
+        use everruns_core::events::InputMessageData;
+        let mut message = RuntimeMessage::user("reply in the earlier thread");
+        message.metadata = Some(std::collections::HashMap::from([
+            (
+                "everruns_trusted_provenance".into(),
+                json!("opaque-cp-seal"),
+            ),
+            ("_channel_id".into(), json!("private-channel")),
+            ("participant_id".into(), json!("private-participant")),
+            ("slack_ts".into(), json!("1.2")),
+        ]));
+        let mut input = Event::new(
+            SessionId::new(),
+            EventContext::empty(),
+            InputMessageData::new(message),
+        );
+        input.sequence = Some(7);
+        let original = serde_json::to_value(&input.data).unwrap();
+        let canonical = event_row(&input, true).unwrap();
+        assert_eq!(canonical.data, original);
+        assert_eq!(canonical.sequence, 7);
+        assert_eq!(canonical.id, input.id.to_string());
+        let public = row(&input).unwrap();
+        assert!(
+            public.data["message"]["metadata"]
+                .get("everruns_trusted_provenance")
+                .is_none()
+        );
+        assert!(
+            public.data["message"]["metadata"]
+                .get("_channel_id")
+                .is_none()
+        );
+        assert!(
+            event_row(
+                &turn(input.session_id, TurnId::new(), "turn.completed", 8),
+                true
+            )
+            .is_none()
+        );
+    }
+
+    fn input(session: SessionId, sequence: i32) -> Event {
+        use everruns_contracts::runtime::message::RuntimeMessage;
+        let mut event = Event::new(
+            session,
+            EventContext::empty(),
+            everruns_core::events::InputMessageData::new(RuntimeMessage::user("hi")),
+        );
+        event.sequence = Some(sequence);
+        event
+    }
+
+    /// A long log, read newest-first by windows of 10, recording the
+    /// windows asked for.
+    async fn walk(log: &[Event], query: &str) -> (Vec<SessionEventRow>, Vec<(i32, i32)>) {
+        let range = Range::parse(Some(query)).unwrap();
+        let mut reads = Vec::new();
+        let head = log.last().and_then(|e| e.sequence).unwrap();
+        let rows = newest_first_from(&range, true, head, 10, |lo, hi| {
+            reads.push((lo, hi));
+            let window: Vec<Event> = log
+                .iter()
+                .filter(|e| e.sequence.is_some_and(|s| (lo..=hi).contains(&s)))
+                .cloned()
+                .collect();
+            async move { Ok(window) }
+        })
+        .await
+        .unwrap();
+        (rows, reads)
+    }
+
+    #[tokio::test]
+    async fn a_newest_read_of_a_long_log_reads_only_the_newest_window() {
+        // 2026-12-15: every Slack post of a 35k-event session read the whole
+        // log forward and missed its 10 s deadline. Every 5th event is an input.
+        let session = SessionId::new();
+        let id = TurnId::new();
+        let log: Vec<Event> = (1..=10_000)
+            .map(|seq| {
+                if seq % 5 == 0 {
+                    input(session, seq)
+                } else {
+                    turn(session, id, "turn.started", seq)
+                }
+            })
+            .collect();
+
+        let (rows, reads) = walk(&log, "types=input.message&last=1").await;
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].sequence, 10_000);
+        assert_eq!(reads, vec![(9_991, 10_000)]);
+
+        // A few rows past one window: two windows, oldest first.
+        let (rows, reads) = walk(&log, "types=input.message&last=3&to=9998").await;
+        assert_eq!(
+            rows.iter().map(|r| r.sequence).collect::<Vec<_>>(),
+            vec![9_985, 9_990, 9_995]
+        );
+        assert_eq!(reads, vec![(9_989, 9_998), (9_979, 9_988)]);
+
+        // A message: stops at the window that holds it.
+        let wanted = log[9_949].clone();
+        let id = message_id(&wanted).unwrap();
+        let (rows, reads) = walk(&log, &format!("messages={id}")).await;
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].sequence, 9_950);
+        assert_eq!(reads.len(), 6);
+
+        // `from` bounds the walk, and a missing message reads back to it.
+        let (rows, reads) = walk(&log, "messages=message_missing&from=9981").await;
+        assert!(rows.is_empty());
+        assert_eq!(reads.last(), Some(&(9_981, 9_990)));
     }
 
     #[test]

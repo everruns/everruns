@@ -70,6 +70,11 @@ pub enum SessionCommand {
         id: String,
         turn: TurnId,
         decisions: Vec<everruns_contracts::execution_api::ToolApprovalAnswer>,
+        /// The person answering, as the host verified them (never the
+        /// request body): recorded on the allow so a gate that depends on
+        /// who answers (roles) can check them.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        authorizer: Option<uuid::Uuid>,
     },
     Resolve {
         id: String,
@@ -370,8 +375,16 @@ impl SessionCommand {
             Self::Seed { messages, .. } => json!(messages),
             Self::Approve { approvals, .. } => json!({"approvals":approvals}),
             Self::SubmitApprovals {
-                turn, decisions, ..
-            } => json!({"turn_id":turn,"decisions":decisions}),
+                turn,
+                decisions,
+                authorizer,
+                ..
+            } => match authorizer {
+                Some(authorizer) => {
+                    json!({"turn_id":turn,"decisions":decisions,"authorizer":authorizer})
+                }
+                None => json!({"turn_id":turn,"decisions":decisions}),
+            },
             Self::Resolve { turn, results, .. } => json!({"turn_id":turn,"results":results}),
             Self::ResolveWaits {
                 turn,
@@ -752,13 +765,19 @@ pub fn prepare(
                 SessionCommand::SubmitApprovals {
                     turn: target,
                     decisions,
+                    authorizer,
                     ..
                 } => {
                     if target != turn {
                         return Err(invalid("approval submission targets another turn"));
                     }
-                    let (approvals, response) =
-                        prepare_approval_submission(&decisions, &view.pending, turn, now)?;
+                    let (approvals, response) = prepare_approval_submission(
+                        &decisions,
+                        &view.pending,
+                        turn,
+                        now,
+                        authorizer,
+                    )?;
                     plan.reply = json!(response);
                     (approvals, Vec::new())
                 }

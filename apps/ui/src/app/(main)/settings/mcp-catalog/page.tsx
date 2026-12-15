@@ -10,6 +10,7 @@ import { useChatPageFilters } from "@/components/chat-mode/page-view-state";
 // servers and grants live in Settings > MCP servers.
 
 import { EntityStatus } from "@/components/ui/entity-status";
+import { AdminWorkloadSettings } from "@/components/organizations/workload-settings";
 import { useMemo, useState } from "react";
 import { Button, LinkButton } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -393,6 +394,7 @@ export default function McpCatalogPage() {
         )}
       </div>
 
+      {canViewCatalog && canManage && <AdminWorkloadSettings />}
       {policyLoading ? (
         loadingTable
       ) : !canViewCatalog ? (

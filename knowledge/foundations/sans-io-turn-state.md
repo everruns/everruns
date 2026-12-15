@@ -121,7 +121,7 @@ the default kernel contains no atom implementation or compatibility module.
 `everruns_core::host::InProcessExecution` retains it for the turn lifetime;
 the retired per-step durable driver restored a `TurnExecution` from a
 checkpoint between activities. A cross-driver conformance test
-(`crates/worker/tests/execution_conformance.rs`) still restores the machine
+(`crates/server/tests/worker_runtime/execution_conformance.rs`) still restores the machine
 from a serialized checkpoint between every phase and compares it with the
 continuous driver, which keeps `TurnExecution` serializable.
 
@@ -141,7 +141,7 @@ phase counters and elapsed turn duration. The answering phase counts once even
 when its completion metrics did not commit; unavailable usage remains unknown,
 rather than presenting a partial total as complete. The
 [log fold](../../crates/core/src/host/turn_resume.rs) and
-[worker recovery regression](../../crates/worker/src/actor_runtime/tests/completion_recovery.rs)
+worker recovery regression
 own this boundary.
 
 ### Stage 3, introduce effects (landed)

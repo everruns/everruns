@@ -201,6 +201,41 @@ impl Database {
         .await?)
     }
 
+    /// The newest inputs (up to 10) of this session that came through
+    /// `endpoint_public_id` and were Slack message `slack_ts`, or sat in thread
+    /// `slack_ts`: what an explicit agent's `reply_to` names. Callers still
+    /// apply the signed-ingress check to each row; metadata alone never
+    /// authorizes a post, and an unsigned row must not hide a signed one.
+    pub async fn channel_inputs_for_slack_ts(
+        &self,
+        session_id: SessionId,
+        endpoint_public_id: &str,
+        slack_ts: &str,
+    ) -> Result<Vec<EventRow>> {
+        let by_ts = serde_json::json!({
+            "message": { "metadata": { "_channel_id": endpoint_public_id, "slack_ts": slack_ts } }
+        });
+        let by_thread = serde_json::json!({
+            "message": { "metadata": { "_channel_id": endpoint_public_id, "slack_thread_ts": slack_ts } }
+        });
+        Ok(sqlx::query_as::<_, EventRow>(sql!(
+            r#"
+            SELECT {EventRow}
+            FROM events
+            WHERE session_id = $1
+              AND event_type = 'input.message'
+              AND (data @> $2 OR data @> $3)
+            ORDER BY sequence DESC
+            LIMIT 10
+            "#
+        ))
+        .bind(session_id.uuid())
+        .bind(&by_ts)
+        .bind(&by_thread)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
     /// Where the turn answering the input at `message_sequence` stands: the
     /// first terminal turn event after it, and the newest event time up to that
     /// end (or up to now while the turn is open).

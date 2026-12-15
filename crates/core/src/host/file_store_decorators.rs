@@ -28,6 +28,38 @@ use std::sync::Arc;
 
 const MAX_POLICY_WALK_ENTRIES: usize = 100_000;
 
+/// Write a batch through `inner`, refusing each file `check` refuses: the
+/// rest go on as one batch, and the results come back in the order given.
+async fn write_checked_batch(
+    inner: &dyn SessionFileSystem,
+    session_id: SessionId,
+    files: Vec<(String, String)>,
+    check: impl Fn(&str) -> Result<()>,
+) -> Vec<Result<()>> {
+    let mut results: Vec<Option<Result<()>>> = Vec::with_capacity(files.len());
+    let mut allowed = Vec::with_capacity(files.len());
+    for (path, content) in files {
+        match check(&path) {
+            Ok(()) => {
+                results.push(None);
+                allowed.push((path, content));
+            }
+            Err(error) => results.push(Some(Err(error))),
+        }
+    }
+    let mut written = inner.write_files(session_id, allowed).await.into_iter();
+    results
+        .into_iter()
+        .map(|result| {
+            result.unwrap_or_else(|| {
+                written
+                    .next()
+                    .unwrap_or_else(|| Err(AgentLoopError::store("a batch write lost a result")))
+            })
+        })
+        .collect()
+}
+
 /// Default vendored / build directory names that `WriteBlocklistFileStore`
 /// rejects writes into. Embedders can override via `with_blocklist`.
 const DEFAULT_WRITE_BLOCKLIST: &[&str] = &[
@@ -234,6 +266,17 @@ impl SessionFileSystem for PolicyFileStore {
         self.inner
             .write_file(session_id, path, content, encoding)
             .await
+    }
+
+    async fn write_files(
+        &self,
+        session_id: SessionId,
+        files: Vec<(String, String)>,
+    ) -> Vec<Result<()>> {
+        write_checked_batch(self.inner.as_ref(), session_id, files, |path| {
+            self.check_write(path)
+        })
+        .await
     }
 
     async fn write_file_if_content_matches(
@@ -500,6 +543,17 @@ impl SessionFileSystem for WriteBlocklistFileStore {
         self.inner
             .write_file(session_id, path, content, encoding)
             .await
+    }
+
+    async fn write_files(
+        &self,
+        session_id: SessionId,
+        files: Vec<(String, String)>,
+    ) -> Vec<Result<()>> {
+        write_checked_batch(self.inner.as_ref(), session_id, files, |path| {
+            self.check(path)
+        })
+        .await
     }
 
     async fn write_file_if_content_matches(
@@ -837,6 +891,35 @@ mod tests {
             .await
             .expect_err("write into .git must be rejected");
         assert!(format!("{err}").contains(".git"));
+    }
+
+    /// A batch keeps the decorator's rule per file: blocked files are
+    /// refused in place, the rest are written, results in the order given.
+    #[tokio::test]
+    async fn write_blocklist_batch_refuses_only_blocked_files() {
+        let inner_store = inner();
+        let store = WriteBlocklistFileStore::new(inner_store.clone());
+        let results = store
+            .write_files(
+                sid(),
+                vec![
+                    ("/src/a.rs".into(), "a".into()),
+                    ("/target/debug/x".into(), "x".into()),
+                    ("/src/b.rs".into(), "b".into()),
+                ],
+            )
+            .await;
+        assert!(results[0].is_ok() && results[2].is_ok(), "{results:?}");
+        assert!(format!("{:?}", results[1]).contains("target"));
+        let read = |path: &'static str| {
+            let inner_store = inner_store.clone();
+            async move { inner_store.read_file(sid(), path).await.unwrap() }
+        };
+        assert_eq!(
+            read("/src/b.rs").await.unwrap().content.as_deref(),
+            Some("b")
+        );
+        assert!(read("/target/debug/x").await.is_none());
     }
 
     #[tokio::test]

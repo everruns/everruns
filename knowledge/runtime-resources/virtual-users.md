@@ -54,9 +54,9 @@ Evidence and implementation entry points:
   [principal service](../../crates/server/src/domains/users/principal.rs).
   External principal identity currently hashes `source:actor_id`; provider realm
   metadata is not part of that key.
-- [Agent identity](../../crates/server/src/domains/virtual_users/record.rs), its
+- [Agent identity](../../crates/server/src/domains/actors/record.rs), its
   [current contract](agent-identities.md), and
-  [identity connections](../../crates/server/src/api/virtual_user_connections.rs).
+  [identity connections](../../crates/server/src/api/actor_connections.rs).
   API-key connections exist, and MCP service OAuth also writes identity grants
   through the [OAuth handlers](../../crates/server/src/api/user_connections/mod.rs).
 - [User connections](../integrations/user-connections.md) are private
@@ -79,8 +79,8 @@ Evidence and implementation entry points:
 - [Private memory](../../crates/server/src/domains/session_files/memory_mounts/mod.rs)
   resolves from the management owner today. Memory functionality is outside
   this proposal's feature scope.
-- [Platform command authorization](../../crates/server/src/worker_link/grpc_service/worker/commands.rs)
-  and [policy resolution](../../crates/server/src/worker_link/grpc_service/worker/policy.rs)
+- Platform command authorization
+  and policy resolution
   reconstruct the management caller from session ownership.
 - [Plugin agents](../integrations/plugins.md) contribute persona/instructions;
   they are behavior, not a credential-bearing identity.
@@ -94,7 +94,7 @@ The source distinctions above govern this proposal.
 ```mermaid
 flowchart LR
     E[Everruns user] -->|management authority| C[Control plane]
-    E -->|verified self binding| V[VirtualUser]
+    E -->|verified self binding| V[Actor]
     X[External consumer identity] -->|verified provider binding| V
     A[Agent behavior] -->|service binding| V
     V --> G[Connections and runtime preferences]
@@ -102,7 +102,7 @@ flowchart LR
     V -. future .-> M[Private user memory]
 ```
 
-VirtualUser denotes one entity type, not one shared account. Alice, Bob, and an
+Actor denotes one entity type, not one shared account. Alice, Bob, and an
 agent's service account are separate instances with separate grants.
 
 ### Everruns user: management account
@@ -118,7 +118,7 @@ administrator, or billing owner does not authorize execution with their grants.
 
 ### Virtual user: one runtime aggregate
 
-Refactor AgentIdentity into VirtualUser. Reuse its org scope, lifecycle,
+Refactor AgentIdentity into Actor. Reuse its org scope, lifecycle,
 presentation/defaults, principal integration, and connector machinery. Virtual
 users can exist without an Everruns account, an Agent, or a chat session.
 
@@ -138,8 +138,63 @@ service use. Conversion UI is not needed for the initial refactor.
 
 Agent remains behavior/configuration. Persona remains instructions. An Agent's
 service virtual-user binding does not identify the person talking to it.
-One service virtual user may serve several agents where explicitly configured;
-one end user may use many agents and sessions.
+One end user may use many agents and sessions.
+
+Every agent has exactly one service virtual user, created in the same statement
+as the agent, never shared with another agent and never rebound; its status
+follows the agent's (archived with it, restored with it). An existing service
+account can become a new agent's identity only at creation and only while no
+other agent holds it. Channels and triggers do not snapshot that identity: they
+act as the agent's identity at the time they run. Two agents never point at one
+identity, because archiving one agent revokes its identity's connections; each
+agent connects its own accounts. The
+[one-to-one migration](../../crates/server/migrations/20261208221855_agent_identity_one_to_one.sql)
+split identities that agents shared before, recording each in
+`agent_identity_splits`.
+
+### Naming: actors
+
+People who use agents are **actors** (owner decision, 2026-12-08; no "virtual"
+prefix). The API (`/v1/platform/actors`, `/v1/actors/me`), commands
+(`create_actor` ...), CLI (`everruns actors`) and schema types (`Actor`,
+`ActorUsage`) carry the name, and so do API fields: an agent's and a session's
+identity is `identity_id`, a person in runtime-auth and eval simulation is
+`actor_id`. The database followed (owner chose "everything", 2026-12-09):
+tables `actors`, `actor_connections`, `actor_bindings`, `actor_preferences`,
+every `*actor_id` column, and the stored value `actor` for principal kind,
+resource scope, connection owner scope, payment owner/subject type and
+change-history kind. Permissions are `org:actors:*`, policies `actor.*`, the
+runtime token audience `everruns-actor`. Readers still accept the old spelling
+where old data or in-flight tokens carry it: serde aliases on request fields,
+`PrincipalKind`, `ResourceScope`, `EntityKind`, sandbox credentials and grant
+settings; event metadata `type = 'virtual_user'`; OAuth `mode=virtual_user`;
+the `everruns-virtual-user` audience. The console page keeps `/virtual-users`
+until its redesign. The actors list
+shows end users only; agent identities need `usage=service`, and application
+and organization identities are never listed.
+
+### Who speaks
+
+Two more identities are records of who caused a turn, not runtime accounts a
+person manages; the Virtual users list and API do not show or edit them:
+
+- **Application** (usage `application`): every agent key has one, created with
+  the key, renamed with it and archived when the key is revoked. A turn the key
+  starts without an end user is spoken by it: v1 records it as the turn's
+  subject and session participant, and both planes carry it in the message's
+  `api_application` metadata. It is not a person, so `actsAs: user` finds no
+  one and the agent's own service connections apply, exactly as on an
+  unattended turn (`runtime_invocation_subject`, `runtime_invocation_has_subject`,
+  `runtime_invocation_automated_responder` treat it as absent).
+- **GitHub sender**: a signed GitHub trigger delivery records the GitHub user
+  who sent it as an end user (provider `github`, realm = GitHub host, subject =
+  numeric user id) on `agent_trigger_deliveries`, with their
+  `author_association` to the repository taken only from what they wrote. The
+  event context exposes `github.sender_id` and `github.author_association`, so
+  a filter can admit only `OWNER`, `MEMBER` or `COLLABORATOR`. The sender is not
+  the turn's subject: the agent still acts with its own GitHub App.
+- The [migration](../../crates/server/migrations/20261209011658_application_and_sender_actors.sql)
+  backfilled one application per existing key.
 
 ### Bindings and principals
 
@@ -166,14 +221,47 @@ Anonymous visitors get a bounded visitor binding and lifetime, not membership
 or management authority. Provisioning needs per-org limits and inactive-visitor
 retention so ingress cannot create unbounded durable accounts.
 
+### Self-service linking
+
+A person joins their own Slack or GitHub account to their console identity by
+proving they own it, never by a matching email and never by an admin's word
+([handlers](../../crates/server/src/api/user_connections/actor_links.rs),
+[storage](../../crates/server/src/storage/runtime_identity/links/mod.rs)):
+
+- GitHub: the person starts a link, then signs in to GitHub; the sign-in writes
+  their own GitHub connection, and a connection updated after the link started
+  proves the numeric account id (realm = the GitHub host, as GitHub senders are
+  recorded).
+- Slack: the console shows a one-time code (15 minutes, stored hashed); the
+  person sends it to any agent in a direct message. The signed event proves the
+  sender, the workspace must be the channel's own, and the code never reaches
+  the agent ([Slack side](../../crates/server/src/channels/slack/events/account_link.rs)).
+- The person then confirms on a screen that shows what moves. The proof stays
+  valid for 15 minutes.
+
+Linking moves the account's bindings and role assignments (duplicates
+revoked, not deleted) to the person. Connections stay with the archived actor:
+connection ownership is immutable (a transfer is not a grant), so the person
+connects again as themselves. The account's previous actor is archived with
+`merged_into_actor_id`; its sessions stay where they are and the person's
+session lists include actors merged into them. A revoked (admin-blocked)
+account or another console user's own identity cannot be linked. Unlinking,
+by the person or an admin, moves the binding to a fresh actor: the account
+starts over as a separate person and what it brought stays. Admins cannot link.
+
 An AgentID agent is a provider binding like any other (provider `agentid`,
 realm `https://auth.agentid.com`, subject `sub`) and an end-user virtual user,
 never a management user. Its AgentID `owner_sub` is kept beside it so an org
 can cap agents per human owner; see [AgentID](../integrations/agentid.md).
 
 Retain Principal as the ownership/provenance reference layer. Management user,
-virtual user, and system principals have distinct meanings. Both runtime usages
-refer to virtual-user principals; agent identity is no longer a separate kind.
+actor, and organization principals have distinct meanings. Every actor usage
+refers to an actor principal; agent identity is no longer a separate kind.
+Only people (`end_user` actors) sit under the person who brought them in.
+Agent, application and organization identities always hang off the org's one
+`organization` principal (formerly `system`), so their unattended work never
+resolves to whoever created them; that person is recorded separately as the
+actor's `created_by`.
 External speakers no longer masquerade as management `user` principals.
 Preserve principal IDs wherever possible so existing references stay valid.
 
@@ -316,7 +404,7 @@ scope visible where it affects which account an action uses.
 | Settings: Members | Label as Team members to identify console operators and organization roles. |
 | Identities navigation | Replace with Virtual users, scoped to the selected org. Search/filter by end-user/service usage, lifecycle, and identity source. |
 | Virtual-user detail | Overview, Connections, Linked identities, and Sessions. Show usage, lifecycle, and links to assigned agents for service accounts. |
-| Agent detail | **More → Service account** selects the binding and links to its virtual-user detail. Distinguish tools that use the initiating end user's grants from those using the service account. |
+| Agent detail | **More → Service account** links to the agent's own virtual-user detail (fixed for the agent's life). Distinguish tools that use the initiating end user's grants from those using the service account. |
 | Session inspector | Participants and per-operation acting identity. Show management authorization separately in audit details. |
 | External chat/setup | Consumer-facing profile and connection setup through verified runtime auth. No console navigation or org membership requirement. |
 
@@ -345,7 +433,7 @@ a Memory tab until the separate memory work defines its behavior.
 
 ## Memory boundary
 
-Future user memory attaches to VirtualUser, not the management account, an
+Future user memory attaches to Actor, not the management account, an
 Agent persona, or a provider ID. No new memory capability, extraction, UI, or
 automatic sharing is in this work.
 
@@ -382,7 +470,7 @@ the main visible migration tradeoff, not a database renaming detail.
 Deliver small slices with a defined removal point; temporary schema expansion
 is acceptable, permanently independent runtime identities are not.
 
-1. **Identity foundation:** Generalize AgentIdentity into VirtualUser and add
+1. **Identity foundation:** Generalize AgentIdentity into Actor and add
    verified self/provider bindings. Retain management authentication. Backfill
    existing service identities and external principals, preserving references.
    Create defaults idempotently for existing console users. Switch runtime
@@ -451,7 +539,7 @@ the identity boundaries, replacement strategy, and observable success bars.
 ## Cutover implementation
 
 The canonical model is implemented in [virtual-user storage](../../crates/server/src/storage/runtime_identity/mod.rs),
-[resource commands](../../crates/server/src/domains/virtual_users/commands.rs),
+[resource commands](../../crates/server/src/domains/actors/commands.rs),
 [runtime authority](../../crates/server/src/auth/runtime.rs), and
 [connection selection](../../crates/server/src/storage/connection_resolver/mod.rs).
 The [API contract](../runtime-resources/virtual-users-api.md) links the exact route and schema owners.

@@ -32,7 +32,7 @@
 //! ```
 
 // Registration used to happen through `inventory::submit!`, with `extern crate`
-// lines in `everruns-server` and `everruns-worker` forcing the integration
+// lines in `everruns-server` and the retired `everruns-worker` forcing the integration
 // crates to link so their submissions survived. That made a registry's contents
 // a linker side effect: a forgotten line dropped an integration with no compile
 // error, the list was maintained in four places, and the same registry differed

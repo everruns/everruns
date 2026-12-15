@@ -121,6 +121,101 @@ impl EmbeddedPostgres {
     }
 }
 
+/// A persistent PostgreSQL cluster for the all-in-one mode (`all_in_one`):
+/// its data stays in `dir/data` across restarts, with durability on.
+///
+/// Decision: the same library and binaries as dev mode, so self-hosters need
+/// no separate database install. The password is the caller's (kept in the
+/// install's private secrets file); the port is chosen by the caller each
+/// start, so the URL is known before the server's runtime reads it.
+#[cfg_attr(not(feature = "all-in-one"), allow(dead_code))] // all-in-one mode only
+pub(crate) struct PersistentPostgres {
+    postgres: PostgreSQL,
+    _cleanup: OwnerCleanup,
+    _socket: TempDir,
+}
+
+#[cfg_attr(not(feature = "all-in-one"), allow(dead_code))] // all-in-one mode only
+impl PersistentPostgres {
+    /// Initialize `dir/data` on first use, then start it on `port`.
+    pub async fn start(dir: &std::path::Path, port: u16, password: &str) -> Result<Self> {
+        // SAFETY: geteuid has no preconditions.
+        if unsafe { libc::geteuid() } == 0 {
+            bail!(
+                "the bundled PostgreSQL refuses to run as root; run all-in-one as a \
+                 non-root user, or give it DATABASE_URL"
+            );
+        }
+        fs::create_dir_all(dir)?;
+        // A short socket path keeps within macOS's length limit.
+        let socket = tempfile::Builder::new().prefix("evr-pg-").tempdir()?;
+        let settings = Settings {
+            releases_url: "https://github.com/zonkyio/embedded-postgres-binaries".into(),
+            version: VersionReq::parse(&format!("^{MAJOR_VERSION}"))?,
+            installation_dir: cache_dir()?,
+            password_file: dir.join("pwfile"),
+            data_dir: dir.join("data"),
+            host: "127.0.0.1".into(),
+            port,
+            username: "postgres".into(),
+            password: password.to_owned(),
+            temporary: false,
+            timeout: Some(Duration::from_secs(120)),
+            configuration: HashMap::from([
+                ("listen_addresses".into(), "127.0.0.1".into()),
+                ("max_connections".into(), "200".into()),
+            ]),
+            trust_installation_dir: false,
+            socket_dir: Some(socket.path().to_owned()),
+        };
+        let mut postgres = PostgreSQL::new(settings);
+        let fresh = !dir.join("data").join("PG_VERSION").exists();
+        postgres
+            .setup()
+            .await
+            .context("set up the bundled PostgreSQL")?;
+        if fresh {
+            fs::write(
+                postgres.settings().data_dir.join("pg_hba.conf"),
+                "local all all scram-sha-256\nhost all all 127.0.0.1/32 scram-sha-256\n",
+            )?;
+        }
+        postgres
+            .start()
+            .await
+            .context("start the bundled PostgreSQL")?;
+        let cleanup = OwnerCleanup::start_persistent(&postgres)?;
+        if !database_exists(&postgres.settings().url("postgres"), "everruns").await? {
+            create_database(&postgres.settings().url("postgres"), "everruns", None).await?;
+        }
+        tracing::info!(port, data = %dir.display(), "bundled PostgreSQL started");
+        Ok(Self {
+            postgres,
+            _cleanup: cleanup,
+            _socket: socket,
+        })
+    }
+
+    /// Stop it cleanly (a fast shutdown: open sessions are closed).
+    pub async fn stop(self) -> Result<()> {
+        self.postgres
+            .stop()
+            .await
+            .context("stop the bundled PostgreSQL")
+    }
+}
+
+#[cfg_attr(not(feature = "all-in-one"), allow(dead_code))] // all-in-one mode only
+async fn database_exists(url: &str, name: &str) -> Result<bool> {
+    let mut conn = sqlx::PgConnection::connect(url).await?;
+    let found: Option<i32> = sqlx::query_scalar("SELECT 1 FROM pg_database WHERE datname = $1")
+        .bind(name)
+        .fetch_optional(&mut conn)
+        .await?;
+    conn.close().await?;
+    Ok(found.is_some())
+}
+
 /// Database operations also serve isolated tests on an explicitly configured,
 /// disposable external cluster. No lifecycle operation touches that server.
 pub(super) async fn create_database(url: &str, name: &str, template: Option<&str>) -> Result<()> {
@@ -184,6 +279,33 @@ fi"#,
             .spawn()
             .context("start embedded PostgreSQL owner cleanup")?;
         let input = child.stdin.take().context("open owner cleanup pipe")?;
+        Ok(Self {
+            input: Some(input),
+            child,
+        })
+    }
+}
+
+impl OwnerCleanup {
+    /// Stop a persistent cluster when its owner dies; never remove its data.
+    #[cfg_attr(not(feature = "all-in-one"), allow(dead_code))]
+    fn start_persistent(postgres: &PostgreSQL) -> Result<Self> {
+        let mut child = Command::new("/bin/sh")
+            .process_group(0)
+            .args([
+                "-c",
+                r#"read -r _ || :
+"$1" -D "$2" stop -m fast -w -t 30 >/dev/null 2>&1 || :"#,
+                "embedded-postgres-stop",
+            ])
+            .arg(postgres.settings().binary_dir().join("pg_ctl"))
+            .arg(&postgres.settings().data_dir)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .context("start bundled PostgreSQL owner watch")?;
+        let input = child.stdin.take().context("open owner watch pipe")?;
         Ok(Self {
             input: Some(input),
             child,

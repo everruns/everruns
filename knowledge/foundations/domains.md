@@ -247,9 +247,9 @@ plumbing:
 - it still declares a policy and its change-history entry like any command.
 
 The runtime-facing store over such commands lives once in
-`everruns_worker::internal_commands`, written against an
-`InternalCommandTransport`: `ExecuteCommand` for a gRPC worker, `dispatch` for
-the in-process one. Event emission, turn context, durable task claims and
+`everruns_server::worker_runtime::internal_commands`, written against an
+`InternalCommandTransport`; the control plane's in-process `dispatch` is its
+one transport now that the gRPC worker is retired. Event emission, turn context, durable task claims and
 heartbeats, and other hot or streaming operations keep dedicated RPCs.
 
 Moved so far, each with its RPCs removed outright (as the session-database and
@@ -278,7 +278,7 @@ a move must be deployed together:
   history-`Exempt`, and the set command's `Debug` is redacted;
 - connection credentials (`worker_get_connection_token`, `worker_get_github_token`,
   `worker_get_sandbox_connection_token`, `worker_get_service_api_key_connection`,
-  `worker_get_connection_user`, `worker_get_virtual_user_connection_token`,
+  `worker_get_connection_user`, `worker_get_actor_connection_token`,
   `worker_get_connection_token_for_connection`) in `user_connections`, and
   the MCP grant pair (`worker_get_mcp_connection_token`,
   `worker_invalidate_mcp_connection`) in `mcp_servers`. They call the same

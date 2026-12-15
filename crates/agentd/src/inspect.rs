@@ -71,8 +71,8 @@ pub struct ShardReport {
     pub feed_pending: usize,
     pub rss_mb: u64,
     /// Of `rss_mb`: the estimate of resident events, and the Raft log
-    /// entries held in memory until a snapshot purges them. The rest is
-    /// session metadata, buffers and allocator slack.
+    /// disk index and writer buffer. Encoded log bytes on disk are not
+    /// subtracted from RSS. The rest is metadata and allocator slack.
     #[serde(default)]
     pub resident_mb: u64,
     #[serde(default)]
@@ -144,11 +144,22 @@ pub struct TailEvent {
     pub ts: Option<String>,
 }
 
+pub(crate) fn diagnostics_unavailable(error: std::io::Error) -> StatusCode {
+    tracing::warn!(%error, "WAL diagnostic sampling failed");
+    StatusCode::SERVICE_UNAVAILABLE
+}
+
 /// `GET /shard/inspect`.
-pub(crate) async fn shard(State(node): State<Arc<Node>>) -> Json<ShardReport> {
+pub(crate) async fn shard(State(node): State<Arc<Node>>) -> Result<Json<ShardReport>, StatusCode> {
     // Before the state lock: `resident` takes it too.
     let resident_mb = node.shared.resident().0 >> 20;
-    let log_mb = node.wal.held_bytes() >> 20;
+    let log_mb = node
+        .wal
+        .diagnostics()
+        .await
+        .map_err(diagnostics_unavailable)?
+        .resident_bytes
+        >> 20;
     let state = node.shared.state.read();
     let mut moves: Vec<MoveView> = state
         .sessions
@@ -164,7 +175,7 @@ pub(crate) async fn shard(State(node): State<Arc<Node>>) -> Json<ShardReport> {
     let moves_total = moves.len();
     moves.sort_by_key(|m| m.session.to_string());
     moves.truncate(MOVES_SHOWN);
-    Json(ShardReport {
+    Ok(Json(ShardReport {
         shard: node.cfg.shard,
         node: node.cfg.node_id,
         leader: node.leader(),
@@ -193,7 +204,7 @@ pub(crate) async fn shard(State(node): State<Arc<Node>>) -> Json<ShardReport> {
         log_mb,
         moves_total,
         moves,
-    })
+    }))
 }
 
 /// `GET /shard/sessions/{session}/sandbox`: the session's managed sandbox as
@@ -321,13 +332,17 @@ pub struct Inspector {
 
 impl Inspector {
     pub fn new(topology: Topology) -> anyhow::Result<Self> {
+        Self::with_token(topology, crate::node_control::link_token().map(Arc::from))
+    }
+
+    fn with_token(topology: Topology, token: Option<Arc<str>>) -> anyhow::Result<Self> {
         Ok(Self {
             http: crate::shard_http::ShardHttp::new(
                 reqwest::Client::builder()
                     .no_proxy()
                     .timeout(Duration::from_secs(5))
                     .build()?,
-                crate::node_control::link_token().map(Arc::from),
+                token,
             ),
             topology,
         })
@@ -454,7 +469,10 @@ pub enum Target {
 }
 
 pub async fn output(topology: Topology, json: bool, target: Target) -> anyhow::Result<String> {
-    let inspector = Inspector::new(topology)?;
+    output_from(Inspector::new(topology)?, json, target).await
+}
+
+async fn output_from(inspector: Inspector, json: bool, target: Target) -> anyhow::Result<String> {
     Ok(match target {
         Target::Shards => {
             let reports = inspector.reports().await;
@@ -546,7 +564,11 @@ async fn serve(
     target: Target,
 ) -> Result<Response, (StatusCode, String)> {
     let topology = gateway.topology()?;
-    let body = output(topology, json, target)
+    // Standalone serve creates its private token in its data directory; it
+    // need not exist in the process environment used by the operator CLI.
+    let inspector = Inspector::with_token(topology, gateway.link_token())
+        .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
+    let body = output_from(inspector, json, target)
         .await
         .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
     let content_type = if json {

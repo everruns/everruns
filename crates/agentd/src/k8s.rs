@@ -121,6 +121,10 @@ pub struct UpArgs {
     /// The label whose value groups sessions for limits, spend and keys
     #[arg(long)]
     pub group_label: Option<String>,
+    /// The install's public address (https://...): sandboxes at the
+    /// provider mount session files from it. Unset: one-way pushes
+    #[arg(long)]
+    pub public_url: Option<String>,
     /// Turns that run at once
     #[arg(long)]
     pub slots: Option<u32>,
@@ -665,7 +669,7 @@ fn up(mut args: UpArgs) -> Result<()> {
         add_env_from(&mut values, &name);
         set_path(&mut values, &["envSecrets"], json!(true));
     }
-    let flags: [(&[&str], Option<Value>); 10] = [
+    let flags: [(&[&str], Option<Value>); 11] = [
         (
             &["ha", "executor", "replicas"],
             args.executors.map(Value::from),
@@ -678,6 +682,7 @@ fn up(mut args: UpArgs) -> Result<()> {
         (&["image", "tag"], args.image_tag.map(Value::from)),
         (&["store"], args.store.map(Value::from)),
         (&["groupLabel"], args.group_label.map(Value::from)),
+        (&["publicUrl"], args.public_url.map(Value::from)),
         // In HA, slots are per executor and the budget per shard node.
         (
             if ha {

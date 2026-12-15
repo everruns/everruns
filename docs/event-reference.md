@@ -20,6 +20,7 @@ This page lists every event type in the Everruns event protocol and documents th
 | [`turn.failed`](#turnfailed) | Turn failed with an error. |
 | [`turn.completion_checked`](#turncompletion_checked) | A finishing turn was reviewed; says whether it finished or continued automatically. |
 | [`turn.credit_shortfall`](#turncredit_shortfall) | The provider refused a request for lack of credits; says whether the turn retried smaller, waits for credits, resumed, or gave up. |
+| [`agent.problem_reported`](#agentproblem_reported) | The agent reported a problem with its task or environment (`report_problem`); opens a Health issue. |
 | `turn.sealed` | Turn stopped without success or error (for example repeated crash-reclaims or exhausted work budget); carries a `reason`. |
 | [`turn.cancelled`](#turncancelled) | Turn cancelled by the user. |
 | [`reason.started`](#reasonstarted) | LLM inference step began. |
@@ -342,6 +343,27 @@ Emitted when the provider refuses a request because the account cannot pay for i
     "affordable_tokens": 283,
     "wait_until": "2026-11-03T15:04:05Z",
     "next_check_at": "2026-11-03T14:05:05Z"
+  }
+}
+```
+
+### agent.problem_reported
+
+Emitted when an agent calls `report_problem` (Task Management capability) because something it cannot fix itself is broken: a credential that is missing or refused, a missing resource, a tool that errors or fails silently, a broken environment, or instructions that cannot be followed. The control plane opens a `session.agent_reported_problem` Health issue for the session, on either data plane; it stays open until someone resolves or dismisses it.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `kind` | string | `credential`, `missing_resource`, `tool_failure`, `environment`, `instructions` or `other` |
+| `summary` | string | The agent's description of what failed and what it needs (at most 400 characters). Written by the agent, so treat it as untrusted text |
+| `tool` | string? | The tool the problem concerns, when there is one |
+
+```json
+{
+  "type": "agent.problem_reported",
+  "data": {
+    "kind": "credential",
+    "summary": "GitHub token returns 401 on every read of acme/api; the connection needs to be re-authorized",
+    "tool": "github_get_file"
   }
 }
 ```

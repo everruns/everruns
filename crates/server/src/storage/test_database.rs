@@ -269,7 +269,7 @@ SELECT n, 'org_' || lpad(to_hex(n), 32, '0'), 'Test org ' || n
 FROM unnest(ARRAY[2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 20, 30, 41, 42, 43, 50, 64, 99, 100, 999]) AS n;
 SELECT setval('organizations_org_id_seq', 1000);
 INSERT INTO principals (id, public_id, org_id, kind)
-SELECT id, 'principal_' || replace(id::text, '-', ''), 1, 'system'
+SELECT id, 'principal_' || replace(id::text, '-', ''), 1, 'organization'
 FROM (SELECT ('00000000-0000-0000-0000-' || lpad(to_hex(n), 12, '0'))::uuid AS id
       FROM unnest(ARRAY[1, 2, 3, 30]) AS n) AS seeds;
 INSERT INTO harnesses (id, org_id, name, system_prompt)
@@ -408,7 +408,7 @@ pub fn test_session_row(org_id: i64) -> super::CreateSessionRow {
         harness_id: None,
         agent_id: None,
         agent_revision: None,
-        virtual_user_id: None,
+        actor_id: None,
         owner_principal_id: everruns_contracts::typed_id::PrincipalId::from_seed(1),
         resolved_owner_user_id: None,
         title: None,
@@ -491,7 +491,7 @@ impl StorageBackend {
     ) -> everruns_contracts::typed_id::PrincipalId {
         sqlx::query(
             "INSERT INTO principals (id, public_id, org_id, kind) \
-             VALUES ($1, 'principal_' || replace($1::text, '-', ''), 1, 'system') \
+             VALUES ($1, 'principal_' || replace($1::text, '-', ''), 1, 'organization') \
              ON CONFLICT (id) DO NOTHING",
         )
         .bind(id.uuid())
@@ -518,31 +518,28 @@ impl StorageBackend {
         id
     }
 
-    /// Insert a service virtual user into `org_id`, for tests that name one.
-    pub async fn create_test_virtual_user(
-        &self,
-        org_id: i64,
-    ) -> everruns_contracts::typed_id::VirtualUserId {
-        self.create_test_virtual_user_with_id(org_id, uuid::Uuid::now_v7())
+    /// Insert a service actor into `org_id`, for tests that name one.
+    pub async fn create_test_actor(&self, org_id: i64) -> everruns_contracts::typed_id::ActorId {
+        self.create_test_actor_with_id(org_id, uuid::Uuid::now_v7())
             .await
     }
 
-    /// Insert a service virtual user with `id` into `org_id`. Connections and
-    /// pins are keyed by virtual user, so a test that keys them by a user's
-    /// id gives that user a virtual user of the same id.
-    pub async fn create_test_virtual_user_with_id(
+    /// Insert a service actor with `id` into `org_id`. Connections and
+    /// pins are keyed by actor, so a test that keys them by a user's
+    /// id gives that user an actor of the same id.
+    pub async fn create_test_actor_with_id(
         &self,
         org_id: i64,
         id: uuid::Uuid,
-    ) -> everruns_contracts::typed_id::VirtualUserId {
-        sqlx::query("INSERT INTO virtual_users (id, org_id, name) VALUES ($1, $2, $3)")
+    ) -> everruns_contracts::typed_id::ActorId {
+        sqlx::query("INSERT INTO actors (id, org_id, name) VALUES ($1, $2, $3)")
             .bind(id)
             .bind(org_id)
-            .bind(format!("Test virtual user {}", id.simple()))
+            .bind(format!("Test actor {}", id.simple()))
             .execute(self.database().pool())
             .await
-            .expect("create test virtual user");
-        everruns_contracts::typed_id::VirtualUserId::from_uuid(id)
+            .expect("create test actor");
+        everruns_contracts::typed_id::ActorId::from_uuid(id)
     }
 
     /// Insert a bare MCP server with `id` into `org_id`, for tests that name

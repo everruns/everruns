@@ -34,7 +34,7 @@ async fn seed_foreign_voice_session(server: &TestServer) -> SessionId {
         .create_principal(CreatePrincipalRow {
             id: PrincipalId::new(),
             org_id: org.org_id,
-            kind: "system".to_string(),
+            kind: "organization".to_string(),
             subject_id: Some(Uuid::now_v7()),
             parent_principal_id: None,
             resolved_user_id: None,

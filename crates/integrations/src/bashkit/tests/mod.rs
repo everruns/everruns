@@ -482,6 +482,8 @@ fn context_with_spelled_tool(
     fail_with: Option<String>,
 ) -> (ToolContext, Arc<std::sync::Mutex<Vec<String>>>) {
     let (mut context, _) = create_context_with_mock_store();
+    // ActAtom supplies this identity: the outer call owns its nested approval report.
+    context.tool_call_id = Some(format!("call_cli_{}", uuid::Uuid::new_v4().simple()));
     let received = Arc::new(std::sync::Mutex::new(Vec::new()));
     let mut registry = everruns_contracts::runtime::tools::ToolRegistry::new();
     registry.register(SpelledTool {
@@ -489,6 +491,7 @@ fn context_with_spelled_tool(
         fail_with,
     });
     context.tool_registry = Some(Arc::new(registry));
+    context.nested_tool_policy = Some(Arc::new(forwarding_policy::Policy::default()));
     (context, received)
 }
 
@@ -827,3 +830,5 @@ async fn test_bash_touch_creates_and_updates_files() {
 mod http_tests;
 mod runtime;
 mod tool_tests;
+
+mod forwarding_policy;

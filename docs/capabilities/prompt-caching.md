@@ -48,7 +48,7 @@ strategy, or disable Everruns-managed controls.
 On Gemini, setting `gemini_cached_content` sends that existing cached content
 resource in the request's `cachedContent` field.
 
-On GPT-6.2 Astra and Sol, `auto` moves reusable instructions into the leading
+On GPT-6.3 Astra, GPT-6.2 Astra and GPT-6.2 Sol, `auto` moves reusable instructions into the leading
 developer message because top-level instructions are outside the cacheable input.
 It uses implicit caching plus explicit boundaries on the last two stable user or
 tool-result prefixes, before volatile runtime facts. This caches growing history

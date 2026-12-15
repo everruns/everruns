@@ -3,6 +3,7 @@
 {{- $caddyfile := .Files.Get "files/Caddyfile" }}
 {{- $caddyfile = $caddyfile
   | replace "edge:7100" (printf "%s:7100" (include "everruns.name" (list . "edge")))
+  | replace "fsd:7200" (printf "%s:7200" (include "everruns.name" (list . "fsd")))
   | replace "server:9000" (printf "%s:9000" (include "everruns.name" (list . "server")))
   | replace "ui:9305" (printf "%s:9305" (include "everruns.name" (list . "ui"))) }}
 apiVersion: v1

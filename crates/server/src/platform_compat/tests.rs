@@ -20,8 +20,8 @@ const PATHS: &[&str] = &[
     "/v1/platform/workspaces/{id}/fs/{path}",
     "/v1/platform/model-profiles/{key}",
     "/v1/platform/hosted/orgs",
-    "/v1/platform/virtual-users/{id}",
-    "/v1/virtual-users/me",
+    "/v1/platform/actors/{id}",
+    "/v1/actors/me",
     "/v1/channels/{id}/sessions",
     "/v1/channels/{id}/webhook",
     "/v1/providers/{id}/oauth/callback",
@@ -87,10 +87,7 @@ fn app(prefix: &str) -> Router {
             "/v1/platform/workspaces/{id}/fs/{*path}",
             get(|request: Request| async move { request.uri().to_string() }),
         )
-        .route(
-            "/v1/platform/virtual-users/{id}",
-            get(|| async { "management" }),
-        )
+        .route("/v1/platform/actors/{id}", get(|| async { "management" }))
         .route(
             "/v1/platform/model-profiles/{*key}",
             get(|request: Request| async move { request.uri().to_string() }),
@@ -113,8 +110,8 @@ fn app(prefix: &str) -> Router {
             get(|| async { "connection callback" }),
         )
         .route("/v1/platform/auth/config", get(|| async { "auth" }))
-        .route("/v1/virtual-users/me", get(|| async { "self" }))
-        .route("/v1/virtual-users/{id}", get(|| async { "runtime" }))
+        .route("/v1/actors/me", get(|| async { "self" }))
+        .route("/v1/actors/{id}", get(|| async { "runtime" }))
         .route(
             "/v1/channels/{id}/sessions",
             get(|| async { "agent execution" }),
@@ -243,7 +240,7 @@ async fn published_protocols_callbacks_and_self_service_are_not_deprecated() {
         "/v1/auth/callback/google",
         "/v1/auth/external/receiver",
         "/v1/providers/provider_1/oauth/callback",
-        "/v1/virtual-users/me",
+        "/v1/actors/me",
     ] {
         let response = app("").oneshot(request("GET", uri, "full")).await.unwrap();
         assert_eq!(response.status(), StatusCode::OK, "{uri}");
@@ -254,7 +251,7 @@ async fn published_protocols_callbacks_and_self_service_are_not_deprecated() {
     let response = app("")
         .oneshot(request(
             "GET",
-            "/v1/virtual-users/person_1",
+            "/v1/actors/person_1",
             &format!("header.{payload}.signature"),
         ))
         .await
@@ -264,7 +261,7 @@ async fn published_protocols_callbacks_and_self_service_are_not_deprecated() {
         "runtime"
     );
     let response = app("")
-        .oneshot(request("GET", "/v1/virtual-users/person_1", "full"))
+        .oneshot(request("GET", "/v1/actors/person_1", "full"))
         .await
         .unwrap();
     assert_eq!(response.headers()["deprecation"], LEGACY_DEPRECATION);

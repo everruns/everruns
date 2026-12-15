@@ -24,7 +24,7 @@ use crate::wal::Wal;
 
 mod health;
 mod membership;
-mod protocol;
+pub mod protocol;
 mod scheduler;
 mod slots;
 use scheduler::LoadCounts;
@@ -128,6 +128,11 @@ pub fn engine(
     host: Arc<dyn Host>,
     orgs: Option<crate::host::OrgServices>,
 ) -> everruns::Engine {
+    hosting.set_host_services(host.as_ref());
+    hosting.set_capability_registry(host.capability_registry());
+    if let Some(catalog) = host.capability_catalog() {
+        hosting.set_capability_catalog(catalog);
+    }
     everruns::Engine::builder()
         .hosting(hosting.clone())
         .definition_environment(hosting.files())
@@ -376,6 +381,9 @@ impl Node {
         tokio::spawn(self.clone().control_loop());
         tokio::spawn(self.clone().tenants_loop());
         tokio::spawn(self.clone().restore_points_loop());
+        tokio::spawn(self.clone().protocol_loop());
+        tokio::spawn(self.clone().schedule_quota_recovery_loop());
+        tokio::spawn(self.clone().mutable_recovery_loop());
     }
 
     /// On the directory shard's leader: move work from the busiest shard to
@@ -628,15 +636,39 @@ impl Node {
             let Ok(directory) = gateway.directory_shard() else {
                 continue;
             };
-            let command = Command::RegisterShard {
-                shard: self.cfg.shard,
-                members: members.clone().into_iter().collect(),
+            let local_protocol = self.shared.state.read().active_protocol_version();
+            let directory_protocol = gateway
+                .call::<crate::inspect::ShardReport>(directory, "/shard/inspect", None)
+                .await
+                .map(|report| report.active_protocol_version)
+                .unwrap_or(1);
+            let command = if local_protocol >= 4 && directory_protocol >= 4 {
+                Command::RegisterQuotaShard {
+                    shard: self.cfg.shard,
+                    members: members.clone().into_iter().collect(),
+                    active_protocol: local_protocol,
+                    empty_metered_schedules: !self
+                        .shared
+                        .state
+                        .read()
+                        .schedule_inventory
+                        .has_metered(),
+                }
+            } else {
+                Command::RegisterShard {
+                    shard: self.cfg.shard,
+                    members: members.clone().into_iter().collect(),
+                }
             };
             match gateway.propose(directory, &command).await {
-                Ok(_) => {
+                Ok(Response::Ok | Response::Duplicate) => {
                     tracing::info!(shard = self.cfg.shard, ?members, "shard registered");
                     registered = Some(members);
                 }
+                Ok(other) => tracing::debug!(
+                    ?other,
+                    "shard registration refused; finalize protocol4 for an empty new shard when quota is active"
+                ),
                 Err((_, error)) => tracing::debug!(%error, "shard registration failed"),
             }
         }
@@ -664,17 +696,10 @@ impl Node {
                 // the shard's async runtime after a snapshot or unload.
                 let _ = tokio::task::spawn_blocking(release_free_pages).await;
             }
-            // Decision: the Raft log keeps every entry in memory until a
-            // snapshot lets it purge them, and entries carry the events. So
-            // the log counts against the memory budget too (threshold and
-            // spacing: `sm::log_wants_snapshot`).
-            //
-            // Only the entries after the last snapshot count. The purge
-            // keeps `keep_log` entries behind it for lagging followers, and
-            // with large entries those alone passed the threshold: the node
-            // then snapshotted the whole shard every few seconds while idle
-            // (13 times in 3 minutes at 37 000 sessions), which is what
-            // filled memory and disk in the 75 000-session run.
+            // Encoded WAL backlog drives snapshot/purge spacing even though
+            // only its disk index is resident. Preserve the existing work
+            // budget and exclude the follower catch-up window behind the last
+            // snapshot, so retained old entries cannot trigger idle rebuilds.
             let took = Duration::from_millis(
                 self.shared
                     .snapshot_ms
@@ -686,8 +711,15 @@ impl Node {
                 .borrow()
                 .snapshot
                 .map_or(0, |id| id.index);
+            let backlog = match self.wal.held_after(snapshot).await {
+                Ok(bytes) => bytes,
+                Err(error) => {
+                    tracing::warn!(%error, "WAL backlog sampling failed; requesting a conservative snapshot");
+                    u64::MAX
+                }
+            };
             if crate::sm::log_wants_snapshot(
-                self.wal.held_after(snapshot),
+                backlog,
                 self.cfg.memory_budget,
                 self.cfg.node_id,
                 last_snapshot.elapsed(),
@@ -795,6 +827,12 @@ impl Node {
             "command needs protocol {} but shard is at {active}",
             command.minimum_write_protocol()
         );
+        if active >= 4
+            && (crate::mutable_projection::requests_mutable(&command)
+                || crate::node_mutable_projection::enabling(&command))
+        {
+            Box::pin(self.maybe_enable_mutable(&command)).await?;
+        }
         let started = Instant::now();
         // THREAT[TM-DURABLE-017]: replay accepts legacy WAL entries, but a
         // new leader must not commit an unfenced detach from an old caller.
@@ -851,7 +889,15 @@ impl Node {
                 tracing::info!(target: "everruns_agentd::prof", ?v, "proposals");
             }
         }
-        let mut command = crate::payload::offload(&self.shared.store, command).await?;
+        let owners = |session: SessionId| {
+            self.shared
+                .state
+                .read()
+                .sessions
+                .get(&session)
+                .and_then(|s| s.tenant.clone())
+        };
+        let mut command = crate::payload::offload(&self.shared.store, &owners, command).await?;
         let deadline = started + Duration::from_secs(15);
         let mut backoff = Duration::from_millis(10);
         loop {
@@ -1231,6 +1277,11 @@ impl Node {
             if !a.owed(now) || a.binding.is_none() {
                 return;
             }
+            if matches!(self.cfg.executors, ExecutorMode::Pull { .. }) {
+                self.dispatch.mark(session, a.attempts);
+                self.dispatch
+                    .require_runtime(session, crate::runtime_services::required_at_claim(s));
+            }
             if self.tenants.admit(s.tenant.as_deref()) != crate::tenants::Admit::Yes {
                 return; // suspended, deleted, or no word from the directory
             }
@@ -1346,8 +1397,7 @@ impl Node {
 
     /// Hand waiting sessions to the credits executors just offered.
     pub fn offer_waiting(self: &Arc<Self>) {
-        let free = self.dispatch.free_credits();
-        for session in self.dispatch.waiting(free) {
+        for session in self.dispatch.waiting_for_credits() {
             self.schedule(session);
         }
     }

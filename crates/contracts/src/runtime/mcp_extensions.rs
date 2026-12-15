@@ -36,11 +36,12 @@ pub const HOOKS_EXTENSION: &str = "io.everruns/hooks";
 pub const UI_EXTENSION: &str = "io.everruns/ui";
 
 /// Every Everruns extension, in the order hosts declare them.
-pub const EVERRUNS_EXTENSIONS: [&str; 4] = [
+pub const EVERRUNS_EXTENSIONS: [&str; 5] = [
     FACTS_EXTENSION,
     FILES_EXTENSION,
     HOOKS_EXTENSION,
     UI_EXTENSION,
+    crate::runtime::mcp_saved_scripts::SAVED_SCRIPTS_EXTENSION,
 ];
 
 /// Resource listing the extensions a server speaks: a JSON object keyed by
@@ -63,7 +64,7 @@ pub const FILES_METHOD_PREFIX: &str = "everruns/files/";
 /// `write_if_matches` takes `expected_content` and `expected_encoding`
 /// instead; `create_if_absent` `content`; `delete` `recursive`. `read` and
 /// `stat` of a file add its `etag`.
-pub const FILES_OPS: [&str; 8] = [
+pub const FILES_OPS: [&str; 9] = [
     "read",
     "write",
     "write_if_matches",
@@ -72,6 +73,7 @@ pub const FILES_OPS: [&str; 8] = [
     "list",
     "stat",
     "mkdir",
+    "grep",
 ];
 
 /// The method of one file operation.

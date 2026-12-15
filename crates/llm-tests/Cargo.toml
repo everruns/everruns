@@ -23,7 +23,7 @@ everruns-contracts = { workspace = true, default-features = false }
 everruns-test-support = { path = "../test-support" }
 everruns-capabilities = { path = "../capabilities" }
 # Host + local wiring for the live subagent end-to-end test.
-everruns = { path = "../everruns", features = ["local"] }
+everruns = { path = "../everruns", features = ["local", "anthropic"] }
 everruns-drivers = { path = "../drivers/drivers", features = [
     "anthropic",
     "bedrock",

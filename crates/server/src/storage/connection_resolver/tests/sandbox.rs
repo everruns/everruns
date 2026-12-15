@@ -24,7 +24,7 @@ async fn sandbox_credentials_require_a_pinned_session_binding() {
                 &fixture.provider,
                 &SessionSandboxCredential {
                     source,
-                    virtual_user_id: Some(owner),
+                    actor_id: Some(owner),
                     connection_id: None,
                 },
             )
@@ -62,7 +62,7 @@ async fn sandbox_credentials_reject_private_and_cross_org_owner_substitution() {
         };
         let credential = SessionSandboxCredential {
             source,
-            virtual_user_id: Some(owner),
+            actor_id: Some(owner),
             connection_id: None,
         };
         pin_sandbox_binding(&fixture, credential.clone()).await;
@@ -106,10 +106,10 @@ async fn sandbox_credentials_reject_private_and_cross_org_owner_substitution() {
             Some(expected_token.to_string()),
         );
         for org_id in [DEFAULT_ORG_ID, 2] {
-            let victim = VirtualUserId::from_uuid(Uuid::now_v7());
+            let victim = ActorId::from_uuid(Uuid::now_v7());
             fixture
                 .db
-                .create_virtual_user(crate::storage::CreateVirtualUserRow {
+                .create_actor(crate::storage::CreateActorRow {
                     org_id,
                     id: victim,
                     usage: "end_user".into(),
@@ -123,8 +123,8 @@ async fn sandbox_credentials_reject_private_and_cross_org_owner_substitution() {
                 .unwrap();
             fixture
                 .db
-                .upsert_virtual_user_connection(CreateVirtualUserConnectionRow {
-                    virtual_user_id: victim,
+                .upsert_actor_connection(CreateActorConnectionRow {
+                    actor_id: victim,
                     provider: fixture.provider.clone(),
                     connection_type: "api_key".into(),
                     provider_user_id: None,
@@ -141,7 +141,7 @@ async fn sandbox_credentials_reject_private_and_cross_org_owner_substitution() {
                 .await
                 .unwrap();
             let forged = SessionSandboxCredential {
-                virtual_user_id: Some(victim.uuid()),
+                actor_id: Some(victim.uuid()),
                 ..credential.clone()
             };
             assert!(worker_lookup(&forged).await.is_none());
@@ -204,7 +204,7 @@ async fn sandbox_organization_credentials_keep_the_exact_account_and_tenant() {
             .unwrap();
         let credential = SessionSandboxCredential {
             source: SessionSandboxCredentialSource::Organization,
-            virtual_user_id: Some(connection.virtual_user_id.uuid()),
+            actor_id: Some(connection.actor_id.uuid()),
             connection_id: Some(connection.id),
         };
         pin_sandbox_binding(&fixture, credential.clone()).await;

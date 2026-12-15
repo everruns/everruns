@@ -1,6 +1,6 @@
 //! Runtime stores served by the control plane's internal domain commands.
 //!
-//! Shared by the v1 worker (`everruns_worker::internal_commands`) and the
+//! Shared by the control plane (`everruns_server::worker_runtime::internal_commands`) and the
 //! data plane's executors (`everruns-agentd`, step 11.6b), which reach the same
 //! commands over the data plane link.
 //!

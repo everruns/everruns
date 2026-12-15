@@ -11,6 +11,7 @@ use everruns_contracts::driver_registry::{
 };
 use everruns_contracts::runtime_provider::{Provider, ProviderEndpoint};
 
+use crate::event_emitter::EventEmitter;
 use crate::events::{Event, EventRequest};
 use crate::host::{
     EventDurability, EventLog, EventLogError, EventPage, EventReadRequest, EventReader,
@@ -34,18 +35,25 @@ impl ChatDriver for CountingModel {
     }
 }
 
-/// While `dying`, an append of `turn.completed` never returns: the holder
-/// dies after its answer is durable and before the turn's end.
+/// The old holder stops before its terminal write. Simulated holder death
+/// rejects that write; dropping only its waiter does not kill the writer.
 struct DiesBeforeTurnEnd {
     inner: Arc<InMemoryEventLog>,
     dying: AtomicBool,
+    entered: tokio::sync::Notify,
+    holder_dead: tokio::sync::Notify,
 }
 
 impl DiesBeforeTurnEnd {
-    async fn gate(&self, request: &EventRequest) {
+    async fn gate(&self, request: &EventRequest) -> Result<(), EventLogError> {
         if self.dying.load(Ordering::SeqCst) && request.event_type == "turn.completed" {
-            std::future::pending::<()>().await;
+            self.entered.notify_one();
+            self.holder_dead.notified().await;
+            return Err(EventLogError::Backend {
+                detail: "holder died before terminal append".into(),
+            });
         }
+        Ok(())
     }
 }
 
@@ -59,7 +67,7 @@ impl EventReader for DiesBeforeTurnEnd {
 #[async_trait]
 impl EventLog for DiesBeforeTurnEnd {
     async fn append(&self, request: EventRequest) -> Result<Event, EventLogError> {
-        self.gate(&request).await;
+        self.gate(&request).await?;
         self.inner.append(request).await
     }
 
@@ -68,7 +76,7 @@ impl EventLog for DiesBeforeTurnEnd {
         request: EventRequest,
         expected_last_sequence: Option<i32>,
     ) -> Result<Event, EventLogError> {
-        self.gate(&request).await;
+        self.gate(&request).await?;
         self.inner
             .append_conditional(request, expected_last_sequence)
             .await
@@ -95,6 +103,8 @@ async fn an_answered_turn_cut_off_before_its_end_completes_without_the_model() {
     let log = Arc::new(DiesBeforeTurnEnd {
         inner: Arc::new(InMemoryEventLog::new()),
         dying: AtomicBool::new(true),
+        entered: tokio::sync::Notify::new(),
+        holder_dead: tokio::sync::Notify::new(),
     });
     let runtime = InProcessRuntime::builder()
         .backends(HostBackends::in_memory().with_event_log(log.clone()))
@@ -112,12 +122,19 @@ async fn an_answered_turn_cut_off_before_its_end_completes_without_the_model() {
         .expect("runtime builds");
     let session_id = runtime.default_session_id().expect("default session");
 
-    let cut = tokio::time::timeout(
-        Duration::from_millis(500),
-        runtime.run_text_turn(session_id, "hi"),
-    )
-    .await;
-    assert!(cut.is_err(), "the turn hangs at its end");
+    let cut = tokio::spawn({
+        let runtime = runtime.clone();
+        async move { runtime.run_text_turn(session_id, "hi").await }
+    });
+    tokio::time::timeout(Duration::from_secs(5), log.entered.notified())
+        .await
+        .expect("the old holder reached its terminal append");
+    cut.abort();
+    assert!(
+        cut.await
+            .expect_err("the waiter was cut off")
+            .is_cancelled()
+    );
     let before = event_types(&runtime).await;
     assert!(
         before.iter().any(|t| t == "output.message.completed"),
@@ -126,11 +143,30 @@ async fn an_answered_turn_cut_off_before_its_end_completes_without_the_model() {
     assert!(!before.iter().any(|t| t == "turn.completed"), "{before:?}");
     assert_eq!(calls.load(Ordering::SeqCst), 1);
 
+    // End the old writer before replacing its epoch. A timeout alone leaves
+    // its dispatched append owned, so recovery must not race another terminal.
+    log.holder_dead.notify_one();
+    let error = tokio::time::timeout(
+        Duration::from_secs(5),
+        runtime.host_event_emitter().wait_stored(session_id),
+    )
+    .await
+    .expect("the dead holder's append settled")
+    .expect_err("the old terminal was rejected");
+    assert!(
+        error
+            .to_string()
+            .contains("holder died before terminal append")
+    );
+    runtime.host_event_emitter().abandon();
     log.dying.store(false, Ordering::SeqCst);
-    let turn = runtime
-        .resume_interrupted_turn(session_id, TurnSteering::new())
-        .await
-        .expect("resume");
+    let turn = tokio::time::timeout(
+        Duration::from_secs(5),
+        runtime.resume_interrupted_turn(session_id, TurnSteering::new()),
+    )
+    .await
+    .expect("recovery cannot wait on a dead writer")
+    .expect("resume");
 
     assert!(turn.success, "{:?}", turn.error);
     assert_eq!(turn.response, "Done.");

@@ -80,7 +80,7 @@ export function nameInitials(name: string): string {
   return `${first}${second}`.toUpperCase();
 }
 
-/** Human operator who started the chat, distinct from the virtual user it talks as. */
+/** Human operator who started the chat, distinct from the actor it talks as. */
 export function playgroundStarter(session: Pick<Session, "effective_owner" | "owner">): {
   name: string;
   initials: string;

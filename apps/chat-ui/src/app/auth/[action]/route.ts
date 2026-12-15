@@ -21,5 +21,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ act
   if (!safeMutation(request) || (await params).action !== "logout")
     return new Response("Forbidden", { status: 403 });
   await logout();
-  return new Response(null, { status: 204 });
+  return new Response(null, {
+    status: 204,
+    headers: { "Clear-Site-Data": '"cache", "storage"', "Cache-Control": "no-store" },
+  });
 }

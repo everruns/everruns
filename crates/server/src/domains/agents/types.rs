@@ -25,9 +25,10 @@ pub struct CreateAgentRequest {
         skip_serializing_if = "everruns_contracts::runtime::localization::EntityLocalizations::is_empty"
     )]
     pub localizations: everruns_contracts::runtime::localization::EntityLocalizations,
-    #[serde(default)]
+    /// The agent's own identity (service account).
+    #[serde(default, rename = "identity_id", alias = "service_virtual_user_id")]
     #[schema(value_type=Option<String>)]
-    pub service_virtual_user_id: Option<everruns_contracts::typed_id::VirtualUserId>,
+    pub service_actor_id: Option<everruns_contracts::typed_id::ActorId>,
     /// Client-supplied agent ID (format: agent_{32-hex}).
     /// If not provided, one is auto-generated.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -170,10 +171,15 @@ pub struct UpdateAgentRequest {
     /// Locale-keyed display overlays; identifiers and execution instructions are unchanged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub localizations: Option<everruns_contracts::runtime::localization::EntityLocalizations>,
-    #[serde(default, with = "crate::domains::change_history::update_field")]
+    /// The agent's own identity (service account).
+    #[serde(
+        default,
+        rename = "identity_id",
+        alias = "service_virtual_user_id",
+        with = "crate::domains::change_history::update_field"
+    )]
     #[schema(value_type=Option<String>)]
-    pub service_virtual_user_id:
-        crate::storage::UpdateField<everruns_contracts::typed_id::VirtualUserId>,
+    pub service_actor_id: crate::storage::UpdateField<everruns_contracts::typed_id::ActorId>,
     /// Name, unique per org. Lowercase alphanumeric and hyphens.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(example = "updated-support")]

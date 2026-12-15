@@ -61,6 +61,9 @@ impl UserConnectionResolver for RecordingResolver {
 /// Runs commands with `sh` under `root`, as a sandbox would.
 struct ShellSandbox {
     root: PathBuf,
+    /// Set when `/workspace` is the session's mounted files: checkouts go to
+    /// this folder, which the model knows as `/repos`.
+    repos: Option<PathBuf>,
     home: PathBuf,
     remotes: PathBuf,
     /// Every command that was handed a secret, with that secret.
@@ -120,7 +123,28 @@ impl SandboxWorkspace for ShellSandbox {
             .lock()
             .unwrap()
             .push((command.to_string(), secret.to_string()));
-        Ok(self.run(command, &self.root, Some(secret)))
+        // The managed sandbox translates the model's `/repos` the same way.
+        let command = match &self.repos {
+            Some(repos) => command.replace("/repos", &repos.to_string_lossy()),
+            None => command.to_string(),
+        };
+        Ok(self.run(&command, &self.root, Some(secret)))
+    }
+
+    async fn code_root(
+        &self,
+        _context: &ToolContext,
+    ) -> Result<everruns_contracts::runtime::sandbox_workspace::CodeRoot, ToolExecutionResult> {
+        Ok(match &self.repos {
+            Some(repos) => everruns_contracts::runtime::sandbox_workspace::CodeRoot {
+                display: "/repos".into(),
+                provider: repos.to_string_lossy().into_owned(),
+            },
+            None => everruns_contracts::runtime::sandbox_workspace::CodeRoot {
+                display: "/workspace".into(),
+                provider: self.root.to_string_lossy().into_owned(),
+            },
+        })
     }
 
     async fn provider_root(&self, _context: &ToolContext) -> Result<String, ToolExecutionResult> {
@@ -162,10 +186,20 @@ impl Fixture {
     }
 
     fn with_resolver(repositories: &[&str], resolver: RecordingResolver) -> Self {
+        Self::build(repositories, resolver, false)
+    }
+
+    /// A sandbox whose `/workspace` is the session's mounted files.
+    fn mounted(repositories: &[&str]) -> Self {
+        Self::build(repositories, RecordingResolver::default(), true)
+    }
+
+    fn build(repositories: &[&str], resolver: RecordingResolver, mounted: bool) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let base = dir.path().canonicalize().unwrap();
         let sandbox = Arc::new(ShellSandbox {
             root: base.join("workspace"),
+            repos: mounted.then(|| base.join("repos")),
             home: base.join("home"),
             remotes: base.join("remotes"),
             secret_commands: Mutex::default(),
@@ -226,7 +260,11 @@ impl Fixture {
     }
 
     fn checkout(&self, directory: &str) -> PathBuf {
-        self.sandbox.root.join(directory)
+        self.sandbox
+            .repos
+            .as_ref()
+            .unwrap_or(&self.sandbox.root)
+            .join(directory)
     }
 
     async fn call(&self, config: &Value, tool: &str, arguments: Value) -> ToolExecutionResult {
@@ -328,6 +366,37 @@ async fn status_checks_out_the_listed_repositories_side_by_side() {
     let again = fixture.ok(&config, "repo_status", json!({})).await;
     assert_eq!(fixture.requests().len(), 1);
     assert!(repository(&again, "acme/app").get("agents_md").is_none());
+}
+
+#[tokio::test]
+async fn a_mounted_workspace_keeps_checkouts_under_repos() {
+    let fixture = Fixture::mounted(&["acme/app", "acme/lib"]);
+    let config = two_repositories();
+    let status = fixture.ok(&config, "repo_status", json!({})).await;
+    assert_eq!(repository(&status, "acme/app")["path"], "/repos/app");
+    assert_eq!(repository(&status, "acme/lib")["path"], "/repos/lib");
+    // On the sandbox's own disk, not in the session's files.
+    assert!(fixture.checkout("app").join(".git").is_dir());
+    assert!(!fixture.sandbox.root.join("app").exists());
+    let again = fixture.ok(&config, "repo_status", json!({})).await;
+    assert_eq!(fixture.requests().len(), 1, "a second look clones nothing");
+    assert_eq!(repository(&again, "acme/app")["path"], "/repos/app");
+
+    // Push works from there too.
+    fixture.sh(
+        &fixture.checkout("app"),
+        "echo change > change.txt && git add change.txt && git commit -qm change",
+    );
+    let pushed = fixture
+        .ok(&config, "repo_push", json!({ "repo": "acme/app" }))
+        .await;
+    assert_eq!(pushed["uncommitted_files"], 0, "{pushed}");
+    assert!(
+        pushed["head_sha"]
+            .as_str()
+            .is_some_and(|sha| sha.len() == 40),
+        "{pushed}"
+    );
 }
 
 #[tokio::test]
@@ -612,14 +681,8 @@ async fn the_model_is_told_what_the_tools_enforce() {
     let config = two_repositories();
     let session = SessionId::from_seed(7);
     let block = environment_block(&RepositoriesConfig::parse(&config).unwrap(), session);
-    assert!(
-        block.contains("`acme/app` at `/workspace/app` (write)"),
-        "{block}"
-    );
-    assert!(
-        block.contains("`acme/lib` at `/workspace/lib` (read)"),
-        "{block}"
-    );
+    assert!(block.contains("`acme/app` as `app` (write)"), "{block}");
+    assert!(block.contains("`acme/lib` as `lib` (read)"), "{block}");
     let branch = RepositoriesConfig::default().work_branch(session);
     assert!(branch.starts_with("everruns/") && branch.len() == "everruns/".len() + 8);
     assert!(block.contains(&branch), "{block}");

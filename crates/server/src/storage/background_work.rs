@@ -37,7 +37,7 @@ pub struct ObservedIssue {
 pub struct WatchedServiceGrantRow {
     pub org_id: i64,
     pub agent_id: Uuid,
-    pub virtual_user_id: Uuid,
+    pub actor_id: Uuid,
     /// `mcp_oauth_<server>`.
     pub provider: String,
 }
@@ -49,7 +49,7 @@ pub struct WatchedServiceGrantRow {
 pub struct AgentGitHubAppRow {
     pub org_id: i64,
     pub agent_id: Uuid,
-    pub virtual_user_id: Uuid,
+    pub actor_id: Uuid,
 }
 
 /// An agent's unattended spend over the last day against its own recent days.
@@ -573,10 +573,10 @@ impl StorageBackend {
         horizon: DateTime<Utc>,
     ) -> Result<Vec<WatchedServiceGrantRow>> {
         Ok(sqlx::query_as(
-            "SELECT a.org_id, a.id AS agent_id, c.virtual_user_id, c.provider
+            "SELECT a.org_id, a.id AS agent_id, c.actor_id, c.provider
              FROM agents a
-             JOIN virtual_users v ON v.id = a.virtual_user_id
-             JOIN virtual_user_connections c ON c.virtual_user_id = v.id
+             JOIN actors v ON v.id = a.actor_id
+             JOIN actor_connections c ON c.actor_id = v.id
              WHERE a.status = 'active' AND v.status = 'active' AND v.usage = 'service'
                AND c.provider LIKE 'mcp_oauth_%' AND c.connection_type = 'oauth'
                AND ((c.provider_metadata ? 'reconnect_required')
@@ -591,14 +591,14 @@ impl StorageBackend {
     /// Agent identities installed through their own GitHub App, one row each.
     pub async fn agent_github_app_identities(&self) -> Result<Vec<AgentGitHubAppRow>> {
         Ok(sqlx::query_as(
-            "SELECT DISTINCT ON (c.virtual_user_id) a.org_id, a.id AS agent_id, c.virtual_user_id
-             FROM virtual_user_connections c
-             JOIN virtual_users v ON v.id = c.virtual_user_id
-             JOIN agents a ON a.virtual_user_id = v.id
+            "SELECT DISTINCT ON (c.actor_id) a.org_id, a.id AS agent_id, c.actor_id
+             FROM actor_connections c
+             JOIN actors v ON v.id = c.actor_id
+             JOIN agents a ON a.actor_id = v.id
              WHERE c.provider = 'github' AND c.connection_type = 'github_app'
                AND v.status = 'active' AND v.usage = 'service'
                AND a.status = 'active' AND a.archived_at IS NULL AND a.deleted_at IS NULL
-             ORDER BY c.virtual_user_id, a.created_at, a.id",
+             ORDER BY c.actor_id, a.created_at, a.id",
         )
         .fetch_all(self.database().pool())
         .await?)

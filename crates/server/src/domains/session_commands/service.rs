@@ -16,6 +16,7 @@ use crate::kernel_imports::{
 use crate::services::{EventService, ProviderResolverService};
 use crate::storage::StorageBackend;
 use crate::worker_link::direct_worker_adapters::DirectWorkerAdapters;
+use crate::worker_runtime::worker_adapters::{OrgAdapter, SessionAdapter};
 use anyhow::Result;
 use everruns_contracts::typed_id::SessionId;
 use everruns_core::command::{
@@ -24,7 +25,6 @@ use everruns_core::command::{
 use everruns_core::execution_loading::AgentStore;
 use everruns_core::host::StoreCommandHost;
 use everruns_core::runtime_context::resolve_runtime_capabilities;
-use everruns_worker::worker_adapters::{OrgAdapter, SessionAdapter};
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -193,6 +193,14 @@ impl SessionCommandService {
                 ))
             })?;
 
+        if req.name == "dream" {
+            crate::domains::data_plane::dreaming::prepare_command(
+                &self.db,
+                caller.org_id,
+                session_id,
+            )
+            .await?;
+        }
         let ctx = CommandExecutionContext::new(
             session_id,
             Arc::new(self.command_host(caller.org_id, session_id)),
@@ -220,7 +228,9 @@ impl SessionCommandService {
             self.driver_registry.clone(),
             self.sqldb_store.clone(),
         );
-        adapters = adapters.with_encryption(self.encryption.clone());
+        adapters = adapters
+            .with_encryption(self.encryption.clone())
+            .with_data_plane_maintenance(None);
         if let Some(registry) = &self.virtual_registry {
             adapters = adapters.with_virtual_registry(registry.clone());
         }
@@ -250,7 +260,7 @@ impl SessionCommandService {
         ))
         .with_dreaming(Arc::new(
             everruns_core::host::dreaming::RuntimeDreamingCommand::new(
-                everruns_worker::WorkerRuntimeHost::new(adapters),
+                crate::worker_runtime::WorkerRuntimeHost::new(adapters),
                 org_id,
                 session_id,
             ),

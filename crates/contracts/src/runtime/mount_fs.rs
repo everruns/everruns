@@ -639,6 +639,27 @@ impl SessionFileSystem for MountFs {
         ))
     }
 
+    async fn write_files(
+        &self,
+        session_id: SessionId,
+        files: Vec<(String, String)>,
+    ) -> Vec<Result<()>> {
+        // Under one mount, a batch for its backend; otherwise file by file.
+        let resolved: Result<Vec<_>> = files.iter().map(|(p, _)| self.resolve(p)).collect();
+        if let Ok(resolved) = resolved
+            && let Some(first) = resolved.first()
+            && resolved.iter().all(|r| {
+                r.mount_point == first.mount_point && Arc::ptr_eq(&r.backend, &first.backend)
+            })
+        {
+            let backend = first.backend.clone();
+            let paths = resolved.into_iter().map(|r| r.backend_path);
+            let batch = paths.zip(files.into_iter().map(|(_, c)| c)).collect();
+            return backend.write_files(session_id, batch).await;
+        }
+        crate::runtime::session_files::write_each(self, session_id, files).await
+    }
+
     async fn write_file_if_content_matches(
         &self,
         session_id: SessionId,

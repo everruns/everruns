@@ -16,7 +16,7 @@ Keep each fact in exactly one layer, and read the layer that owns it.
 | source, `justfile`, `.github/workflows/` | exact commands, fields, shapes, and checks |
 
 Extend the owning layer instead of restating it here. When working in a subtree, check for a
-closer `AGENTS.md` (`apps/ui/`, `crates/server/migrations/`, `plugins/`, `.deepsec/`).
+closer `AGENTS.md` (`apps/ui/`, `crates/server/migrations/`, `plugins/`).
 
 ### Norms
 
@@ -79,9 +79,8 @@ PORT_PREFIX=271 AUTH_MODE=none ./scripts/start-agent-dev.sh
 
 This is the single agent startup contract. The script preserves the caller's `PORT_PREFIX` and
 `AUTH_MODE` through Doppler, then runs `just start-all --no-watch`. It starts PostgreSQL, Valkey,
-and NATS as local processes (no Docker), plus the API, worker, UI, Caddy, and data plane v2 (a
-three-node shard, an executor and the edge router; new orgs run there, `DATA_PLANE=v1` leaves it
-out). The proxy is
+and NATS as local processes (no Docker), plus the API, UI, Caddy, and data plane v2 (a
+three-node shard, an executor and the edge router; every org runs there). The proxy is
 `http://localhost/<PORT_PREFIX>00` (prefix `271` → `http://localhost:27100`). Pick an unused prefix
 from `1` through `654`; never reuse one across concurrent worktrees.
 

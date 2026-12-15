@@ -48,7 +48,7 @@ pub enum DockerCommand {
         #[command(flatten)]
         instance: InstanceArgs,
 
-        /// Only this service (server, worker-1, ui, caddy, postgres, ...)
+        /// Only this service (server, agentd, ui, caddy, postgres, ...)
         service: Option<String>,
 
         /// Print what is there and exit instead of following
@@ -153,7 +153,7 @@ pub struct UpArgs {
     #[arg(long, value_enum)]
     pub tunnel: Option<public::TunnelChoice>,
 
-    /// Installs run data plane v2 only; v1 is refused (deprecated)
+    /// Installs run data plane v2 only; v1 is refused (retired)
     #[arg(long, hide = true)]
     pub data_plane: Option<String>,
 }
@@ -365,17 +365,18 @@ async fn up(args: UpArgs) -> Result<()> {
     s.set_missing(settings::ADMIN_PASSWORD, settings::password);
     s.fill_secrets();
 
-    // Data plane v2 always runs. An instance an older CLI set to v1 keeps its
-    // organizations on the workers; new ones now go to the shard.
+    // Data plane v2 always runs. An instance an older CLI set to v1 has its
+    // organizations moved to the shard by the server on its own.
     if saved_v1(s.value(settings::DATA_PLANE)) {
         ui::detail(
-            "Data plane v1 is deprecated: new organizations now run on data plane v2. \
-             Organizations already on v1 keep running on the workers.",
+            "Data plane v1 is retired: the server moves organizations still on it, \
+             sessions and history included, to data plane v2 within a few minutes of starting.",
         );
     }
     s.remove(settings::DATA_PLANE);
     s.remove(settings::DATA_PLANE_REPLICAS);
     s.remove(settings::DATA_PLANE_PULL_POLICY);
+    s.remove(settings::WORKER_TOKEN);
 
     // LLM provider. The server only turns a default key into the default
     // organization's provider when nobody can sign themselves up; with

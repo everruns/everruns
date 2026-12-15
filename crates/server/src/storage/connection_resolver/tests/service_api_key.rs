@@ -7,8 +7,8 @@ async fn agentmail_grant(fixture: &McpFixture, service: bool, key: &str) {
     if service {
         fixture
             .db
-            .upsert_virtual_user_connection(CreateVirtualUserConnectionRow {
-                virtual_user_id: fixture.identity_id,
+            .upsert_actor_connection(CreateActorConnectionRow {
+                actor_id: fixture.identity_id,
                 provider: "agentmail".into(),
                 connection_type: "api_key".into(),
                 provider_user_id: None,

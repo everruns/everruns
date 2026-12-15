@@ -2,80 +2,6 @@
 
 use super::*;
 
-fn bash(script: &str) -> String {
-    let out = std::process::Command::new("bash")
-        .arg("-c")
-        .arg(script)
-        .output()
-        .unwrap();
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    String::from_utf8(out.stdout).unwrap()
-}
-
-#[test]
-fn a_scan_lists_the_workspace_and_its_digest_matches_the_paths() {
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().join("workspace");
-    std::fs::create_dir_all(root.join("src/deep")).unwrap();
-    std::fs::create_dir_all(root.join("node_modules/x")).unwrap();
-    std::fs::create_dir_all(root.join(".git")).unwrap();
-    std::fs::write(root.join("a.md"), "a").unwrap();
-    std::fs::write(root.join("a.b"), "ab").unwrap();
-    std::fs::write(root.join("src/deep/b.rs"), "fn b() {}").unwrap();
-    std::fs::write(root.join("node_modules/x/i.js"), "skip").unwrap();
-    std::fs::write(root.join(".git/HEAD"), "skip").unwrap();
-    let root = root.to_str().unwrap();
-    let listing = listing_path(root);
-    let script = scan_script(root, "0");
-
-    let scan = parse_scan(&bash(&script)).unwrap();
-
-    assert!(scan.present);
-    assert_eq!(scan.count, 3);
-    let changed = scan.changed.unwrap();
-    let paths: BTreeSet<String> = changed.keys().cloned().collect();
-    assert_eq!(
-        paths,
-        BTreeSet::from(["/a.b".into(), "/a.md".into(), "/src/deep/b.rs".into()])
-    );
-    assert_eq!(
-        digest(&paths),
-        scan.digest,
-        "the shell and Rust digests agree"
-    );
-    assert_eq!(changed["/src/deep/b.rs"].size, 9);
-
-    // Nothing changed since the scan: the next one lists no file.
-    let again = scan_script(root, &scan.now);
-    let next = parse_scan(&bash(&again)).unwrap();
-    assert_eq!(next.changed.unwrap().len(), 0);
-    assert_eq!(next.digest, scan.digest);
-
-    // A change after it is listed, and only it.
-    std::thread::sleep(Duration::from_millis(20));
-    std::fs::write(format!("{root}/a.md"), "changed").unwrap();
-    let after = parse_scan(&bash(&again)).unwrap();
-    assert_eq!(
-        after.changed.unwrap().into_keys().collect::<Vec<_>>(),
-        ["/a.md"]
-    );
-    assert_eq!(
-        parse_listing(&std::fs::read_to_string(&listing).unwrap()).len(),
-        3
-    );
-}
-
-#[test]
-fn a_missing_workspace_scans_as_absent() {
-    let script = scan_script("/nonexistent/everruns-fs-test", "0");
-    let scan = parse_scan(&bash(&script)).unwrap();
-    assert!(!scan.present);
-}
-
 #[test]
 fn skipped_paths_are_tool_caches_and_checkouts() {
     assert!(skipped("/node_modules/x.js"));
@@ -83,31 +9,6 @@ fn skipped_paths_are_tool_caches_and_checkouts() {
     assert!(skipped("/target/debug/x"));
     assert!(!skipped("/src/target.rs"));
     assert!(!skipped("/notes.md"));
-}
-
-#[test]
-fn an_entry_matches_content_inline_or_by_blob_digest() {
-    let entry = |content: Content| -> Entry {
-        let mut entry: Entry = serde_json::from_value(json!({})).unwrap();
-        entry.content = content;
-        entry
-    };
-    let inline = entry(Content::Inline { data: "hi".into() });
-    assert!(same(&inline, "hi", "text"));
-    assert!(!same(&inline, "hi", "base64"));
-    assert!(!same(&inline, "ho", "text"));
-    let blob = entry(Content::Blob {
-        sha256: hex::encode(sha2::Sha256::digest(b"large")),
-    });
-    assert!(same(&blob, "large", "text"));
-    assert!(!same(&blob, "larger", "text"));
-}
-
-#[test]
-fn sandbox_times_compare_as_numbers() {
-    assert!(newer("1731830000.200000000", "1731830000.1"));
-    assert!(!newer("1731830000.1", "1731830000.100000000"));
-    assert!(newer("1", "0"));
 }
 
 #[test]
@@ -233,51 +134,132 @@ async fn a_lease_finds_the_key_its_account_was_sealed_under() {
     }
 }
 
-/// A fresh checkout is thousands of files: its pull goes in commits a shard
-/// takes, in path order, none past the change or byte bounds, and a change
-/// larger than the byte bound goes alone (prod, 2026-12-05: one commit of a
-/// whole checkout came back 413 after every call).
-#[test]
-fn a_large_pull_commits_in_bounded_batches() {
-    let put = |path: String, len: usize| Change::Put {
-        path,
-        encoding: "text".into(),
-        content: Content::Inline {
-            data: "x".repeat(len),
-        },
-        size: len as u64,
-        readonly: false,
-        if_absent: false,
-        expected: None,
-    };
-    // 8,692 small files, as in the everruns checkout.
-    let changes: Vec<Change> = (0..8_692)
-        .map(|i| put(format!("/repo/src/f{i:05}.rs"), 4_000))
-        .collect();
-    let batches = commit_batches(changes);
-    assert!(batches.len() > 1);
-    let mut seen = Vec::new();
-    for batch in &batches {
-        assert!(batch.len() <= COMMIT_CHANGES);
-        assert!(batch.iter().map(change_bytes).sum::<usize>() <= COMMIT_BYTES);
-        seen.extend(batch.iter().map(|c| change_path(c).to_owned()));
-    }
-    assert_eq!(seen.len(), 8_692, "nothing dropped");
-    assert!(seen.windows(2).all(|w| w[0] < w[1]), "order kept");
-
-    let big = vec![
-        put("/a".into(), 10),
-        put("/b".into(), COMMIT_BYTES + 1),
-        put("/c".into(), 10),
-    ];
-    let batches = commit_batches(big);
-    assert_eq!(batches.iter().map(Vec::len).collect::<Vec<_>>(), [1, 1, 1]);
-    assert!(commit_batches(Vec::new()).is_empty());
+fn entry(version: u64, dir: bool) -> Entry {
+    let mut entry: Entry = serde_json::from_value(json!({})).unwrap();
+    entry.version = version;
+    entry.dir = dir;
+    entry
 }
 
-/// The executor's shard path takes what the gateway takes, so a workspace
-/// commit is not refused by a default body limit.
+fn workspace(files: &[(&str, u64)]) -> BTreeMap<String, Entry> {
+    files
+        .iter()
+        .map(|(path, version)| ((*path).to_owned(), entry(*version, path.ends_with('/'))))
+        .map(|(path, entry)| (path.trim_end_matches('/').to_owned(), entry))
+        .collect()
+}
+
+fn mark(version: u64, paths: &[&str]) -> Mark {
+    Mark {
+        sandbox: "box".into(),
+        version,
+        paths: Arc::new(paths.iter().map(|p| (*p).to_owned()).collect()),
+    }
+}
+
+/// A new sandbox gets every session file and directory, minus tool caches.
 #[test]
-fn the_shard_takes_a_commit_far_larger_than_one_batch() {
-    const { assert!(crate::exec_api::PROPOSE_MAX >= 32 * COMMIT_BYTES) };
+fn a_fresh_push_writes_everything_and_deletes_nothing() {
+    let entries = workspace(&[
+        ("/a.md", 1),
+        ("/src/", 2),
+        ("/src/b.rs", 3),
+        ("/node_modules/x.js", 3),
+    ]);
+    let plan = plan(3, &entries, true, None, None).unwrap();
+    assert_eq!(plan.kind, "fresh");
+    assert_eq!(plan.writes, ["/a.md", "/src/b.rs"]);
+    assert_eq!(plan.dirs, ["/src"]);
+    assert!(plan.deletes.is_empty());
+}
+
+/// A warm push sends only what the workspace changed, and removes only
+/// files it pushed itself that the workspace has since removed.
+#[test]
+fn a_warm_push_sends_changes_and_removes_only_what_it_pushed() {
+    let entries = workspace(&[("/a.md", 1), ("/b.md", 5)]);
+    let known = mark(3, &["/a.md", "/gone.md"]);
+    let plan = plan(
+        5,
+        &entries,
+        false,
+        Some(&known),
+        Some(&Record { version: 3 }),
+    )
+    .unwrap();
+    assert_eq!(plan.kind, "warm");
+    assert_eq!(plan.writes, ["/b.md"]);
+    assert_eq!(plan.deletes, ["/gone.md"]);
+    assert_eq!(
+        plan.paths,
+        BTreeSet::from(["/a.md".to_owned(), "/b.md".to_owned()])
+    );
+
+    // An unchanged workspace pushes nothing at all.
+    assert_eq!(plan_none(5, &entries, &mark(5, &["/a.md", "/b.md"])), None);
+}
+
+fn plan_none(
+    version: u64,
+    entries: &BTreeMap<String, Entry>,
+    known: &Mark,
+) -> Option<&'static str> {
+    plan(
+        version,
+        entries,
+        false,
+        Some(known),
+        Some(&Record { version }),
+    )
+    .map(|p| p.kind)
+}
+
+/// Another executor (or a restart) does not know what the sandbox holds:
+/// it sends what changed since the recorded version and deletes nothing,
+/// so files the agent made and never kept survive (before 2026-12-07 a
+/// cold push deleted every file the workspace lacked).
+#[test]
+fn a_cold_push_never_deletes() {
+    let entries = workspace(&[("/a.md", 1), ("/b.md", 4)]);
+    let plan = plan(4, &entries, false, None, Some(&Record { version: 2 })).unwrap();
+    assert_eq!(plan.kind, "cold");
+    assert_eq!(plan.writes, ["/b.md"]);
+    assert!(plan.deletes.is_empty());
+
+    // No record at all: everything goes in, still nothing is deleted.
+    let plan = super::plan(4, &entries, false, None, None).unwrap();
+    assert_eq!(plan.writes, ["/a.md", "/b.md"]);
+    assert!(plan.deletes.is_empty());
+
+    // A record at the workspace's version: nothing to write.
+    let plan = super::plan(4, &entries, false, None, Some(&Record { version: 4 })).unwrap();
+    assert!(plan.writes.is_empty() && plan.deletes.is_empty());
+}
+
+#[test]
+fn push_permits_cover_the_file_but_never_the_whole_budget_twice() {
+    assert_eq!(push_permits(0), 1);
+    assert_eq!(push_permits(2048), 2);
+    let budget = (PUSH_BYTES_IN_FLIGHT / PERMIT_BYTES) as u32;
+    assert_eq!(
+        push_permits(10 * PUSH_BYTES_IN_FLIGHT),
+        budget,
+        "a huge file goes alone"
+    );
+}
+
+/// The record of the old format (`version` and `at`) still reads.
+#[test]
+fn an_old_record_reads_its_version() {
+    let mut state: SessionSandboxState = serde_json::from_value(json!({
+        "provider": "daytona",
+        "status": "running",
+        "instance": { "external_id": "box", "metadata": { "everruns_fs": { "version": 7, "at": "1.5" } } },
+        "created_at": "2026-12-07T00:00:00Z",
+        "updated_at": "2026-12-07T00:00:00Z"
+    }))
+    .unwrap();
+    assert_eq!(Record::of(&state), Some(Record { version: 7 }));
+    state.instance.metadata = json!({});
+    assert_eq!(Record::of(&state), None);
 }

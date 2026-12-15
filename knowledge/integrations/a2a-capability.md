@@ -51,7 +51,7 @@ The capability is opt-in at build time. `everruns-capabilities`'s `a2a` feature 
 `A2aAgentDelegationCapability` registration; the `everruns` facade re-exposes it as its own `a2a`
 feature. Both stay off by default because the A2A client crate carries an independent HTTP/TLS
 stack, which an embedder that only runs local agents would otherwise duplicate against its own.
-The product build (`everruns-server`, `everruns-worker`) enables the platform feature directly, so
+The product build (`everruns-server`) enables the platform feature directly, so
 hosted behavior is unchanged; embedders that delegate to external agents opt in with
 `everruns/a2a`.
 

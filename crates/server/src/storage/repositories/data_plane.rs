@@ -38,18 +38,6 @@ macro_rules! org_columns {
     };
 }
 
-/// What [`Database::dp_return_org_to_v1`] did.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ReturnToV1 {
-    /// Back on v1; it was on this data plane.
-    Returned(String),
-    /// Left alone: this many sessions live on its data plane, and nothing
-    /// moves a session from v2 back to v1.
-    HasSessions(i64),
-    /// Not on a data plane (already v1).
-    NotOnDataPlane,
-}
-
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct DpConfigItemRow {
     pub kind: String,
@@ -146,23 +134,32 @@ impl Database {
     }
 
     /// Orgs on no data plane that have never had a session: the ones a
-    /// default data plane takes (`domains::data_plane::default_plane`). An
-    /// org with v1 sessions stays on v1, since its history lives here.
-    pub async fn dp_orgs_to_place(
-        &self,
-        limit: i64,
-        since: Option<chrono::DateTime<chrono::Utc>>,
-    ) -> Result<Vec<i64>> {
+    /// default data plane takes at once (`domains::data_plane::default_plane`).
+    /// One with v1 sessions is moved with them by the v1 retirement job
+    /// (`domains::data_plane::retire_v1`).
+    pub async fn dp_orgs_to_place(&self, limit: i64) -> Result<Vec<i64>> {
         Ok(sqlx::query_scalar(
             "SELECT o.org_id FROM organizations o
              WHERE NOT EXISTS (SELECT 1 FROM dp_orgs d WHERE d.org_id = o.org_id)
                AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.org_id = o.org_id)
-               AND ($2::timestamptz IS NULL OR o.created_at >= $2)
              ORDER BY o.org_id
              LIMIT $1",
         )
         .bind(limit)
-        .bind(since)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    /// Orgs still on v1: on no data plane and never sent back from one by
+    /// the retired `to-v1` (the v1 retirement job moves those too).
+    /// `move-orgs <plane> all-v1` moves these. Decision (user, 2026-12-09):
+    /// no org stays on v1, the unused ones included.
+    pub async fn dp_v1_orgs(&self) -> Result<Vec<String>> {
+        Ok(sqlx::query_scalar(
+            "SELECT o.public_id FROM organizations o
+             WHERE NOT EXISTS (SELECT 1 FROM dp_orgs d WHERE d.org_id = o.org_id)
+             ORDER BY o.org_id",
+        )
         .fetch_all(&self.pool)
         .await?)
     }
@@ -235,6 +232,9 @@ impl Database {
     pub async fn dp_rename_data_plane(&self, from: &str, to: &str) -> Result<(u64, u64)> {
         anyhow::ensure!(from != to, "the data plane is already named {to}");
         let mut tx = self.pool.begin().await?;
+        // Serialize renames and credential updates; deterministic order avoids deadlocks.
+        sqlx::query("SELECT data_plane_id FROM data_planes WHERE data_plane_id = ANY($1) ORDER BY data_plane_id FOR UPDATE")
+            .bind(vec![from, to]).fetch_all(&mut *tx).await?;
         let row: Option<DataPlaneRow> = sqlx::query_as(
             "SELECT data_plane_id, url, admin_url FROM data_planes WHERE data_plane_id = $1",
         )
@@ -251,6 +251,19 @@ impl Database {
         .bind(&row.admin_url)
         .execute(&mut *tx)
         .await?;
+        // The negotiated runtime floor is durable authority, including when
+        // the destination id was already registered before this rename.
+        sqlx::query(
+            "UPDATE data_planes AS target
+             SET runtime_protocol_floor = GREATEST(target.runtime_protocol_floor, source.runtime_protocol_floor)
+             FROM data_planes AS source
+             WHERE source.data_plane_id = $1 AND target.data_plane_id = $2",
+        )
+        .bind(from)
+        .bind(to)
+        .execute(&mut *tx)
+        .await?;
+        super::data_plane_credentials::rename_link_credentials(&mut tx, from, to).await?;
         let orgs = sqlx::query(
             "UPDATE dp_orgs SET data_plane_id = $2, updated_at = now() WHERE data_plane_id = $1",
         )
@@ -298,7 +311,7 @@ impl Database {
     }
 
     /// Put `org_id` on `data_plane_id` with its new data key. An org already
-    /// on a data plane keeps its key; one that went back to v1 (`to-v1`)
+    /// on a data plane keeps its key; one that went back to v1 (the retired `to-v1`)
     /// comes back with the new plane and key, delivered from scratch.
     pub async fn dp_insert_org(
         &self,
@@ -663,7 +676,12 @@ impl Database {
 
     /// Store a summary unless a newer one is stored.
     pub async fn dp_upsert_session_summary(&self, s: DpSessionSummary<'_>) -> Result<()> {
-        sqlx::query(
+        self.dp_upsert_session_summary_if_new(s).await.map(|_| ())
+    }
+
+    /// Whether this version changed the projection, for replay-safe counters.
+    pub async fn dp_upsert_session_summary_if_new(&self, s: DpSessionSummary<'_>) -> Result<bool> {
+        let result = sqlx::query(
             "INSERT INTO dp_session_summaries
                 (session_id, org_id, data_plane_id, agent_id, session_version, title, status,
                  turns, cost_micros, created_at, last_activity_at)
@@ -674,7 +692,9 @@ impl Database {
                    status = excluded.status, turns = excluded.turns,
                    cost_micros = excluded.cost_micros,
                    last_activity_at = excluded.last_activity_at, updated_at = now()
-               WHERE dp_session_summaries.session_version < excluded.session_version",
+               WHERE dp_session_summaries.org_id = excluded.org_id
+                 AND dp_session_summaries.history_branch IS NULL
+                 AND dp_session_summaries.session_version < excluded.session_version",
         )
         .bind(s.session_id)
         .bind(s.org_id)
@@ -689,7 +709,7 @@ impl Database {
         .bind(s.last_activity_at)
         .execute(&self.pool)
         .await?;
-        Ok(())
+        Ok(result.rows_affected() != 0)
     }
 
     /// A v2 session's record follows its data plane summary: idle after a
@@ -747,10 +767,31 @@ impl Database {
 
     /// The public ids of `org_id`'s v2 sessions that run agent key
     /// `agent_key`, most recently active first.
+    ///
+    /// Decision (2026-12-10): matched through the session's own record (its
+    /// agent and harness, the key's target), not only the summary's
+    /// `agent_id`. The control plane writes the key there at create, but
+    /// the shard's feed then reports the package name (`definition["name"]`,
+    /// the agent's slug), so after its first turn an edited agent found none
+    /// of its sessions and they kept the old definition (prod 2026-12-10).
+    /// A session on no harness (the base one) is included for any key of
+    /// its agent: redefining it recomputes its own key, so an extra one only
+    /// gets what it runs already.
     pub async fn dp_agent_sessions(&self, org_id: i64, agent_key: &str) -> Result<Vec<String>> {
         Ok(sqlx::query_scalar(
-            "SELECT session_id FROM dp_session_summaries
-              WHERE org_id = $1 AND agent_id = $2 ORDER BY last_activity_at DESC",
+            "SELECT d.session_id FROM dp_session_summaries d
+              WHERE d.org_id = $1
+                AND (d.agent_id = $2 OR EXISTS (
+                     SELECT 1 FROM sessions s
+                       JOIN engine_agent_keys k ON k.agent_key = $2 AND k.org_id = s.org_id
+                      WHERE s.org_id = $1
+                        AND d.session_id ~ '^session_[0-9a-f]{32}$'
+                        AND s.id = (CASE WHEN d.session_id ~ '^session_[0-9a-f]{32}$'
+                                         THEN substring(d.session_id from 9)::uuid END)
+                        AND s.agent_id IS NOT DISTINCT FROM k.agent_id
+                        AND (s.harness_id = k.harness_id OR s.harness_id IS NULL)
+                        AND s.deleted_at IS NULL))
+              ORDER BY d.last_activity_at DESC",
         )
         .bind(org_id)
         .bind(agent_key)
@@ -774,6 +815,20 @@ impl Database {
         .await?)
     }
 
+    /// Serialize the budget cap read with feed-cost posting and grant exposure.
+    /// Authorization uses the placement and suspension state from this row.
+    pub async fn dp_lock_allowance_org(
+        &self,
+        org: i64,
+    ) -> anyhow::Result<Option<(String, String)>> {
+        anyhow::ensure!(
+            crate::storage::transaction::in_transaction(),
+            "allowance cap requires transaction"
+        );
+        Ok(sqlx::query_as("SELECT data_plane_id, state FROM dp_orgs WHERE org_id = $1 AND returned_at IS NULL FOR UPDATE")
+            .bind(org).fetch_optional(&self.pool).await?)
+    }
+
     pub async fn dp_add_feed_cost(&self, org_id: i64, micros: i64) -> Result<()> {
         sqlx::query(
             "UPDATE dp_orgs SET feed_cost_micros = feed_cost_micros + $2 WHERE org_id = $1",
@@ -783,53 +838,6 @@ impl Database {
         .execute(&self.pool)
         .await?;
         Ok(())
-    }
-
-    /// Orgs on `data_plane_id` (not gone back to v1).
-    pub async fn dp_plane_orgs(&self, data_plane_id: &str) -> Result<Vec<i64>> {
-        Ok(sqlx::query_scalar(
-            "SELECT org_id FROM dp_orgs
-              WHERE data_plane_id = $1 AND returned_at IS NULL ORDER BY org_id",
-        )
-        .bind(data_plane_id)
-        .fetch_all(&self.pool)
-        .await?)
-    }
-
-    /// Send `org_id` back to v1 if it never had a session on its data
-    /// plane. The row stays, marked with the time ([`Self::dp_org`] then
-    /// answers `None`), so the org's config history is kept and enabling it
-    /// again reuses the row.
-    pub async fn dp_return_org_to_v1(&self, org_id: i64) -> Result<ReturnToV1> {
-        let mut tx = self.pool.begin().await?;
-        let plane: Option<String> = sqlx::query_scalar(
-            "SELECT data_plane_id FROM dp_orgs
-              WHERE org_id = $1 AND returned_at IS NULL FOR UPDATE",
-        )
-        .bind(org_id)
-        .fetch_optional(&mut *tx)
-        .await?;
-        let Some(plane) = plane else {
-            return Ok(ReturnToV1::NotOnDataPlane);
-        };
-        let sessions: i64 =
-            // A session the data plane refused to create never ran there.
-            sqlx::query_scalar(
-                "SELECT count(*) FROM dp_session_summaries
-                  WHERE org_id = $1 AND status <> 'not_created'",
-            )
-            .bind(org_id)
-                .fetch_one(&mut *tx)
-                .await?;
-        if sessions > 0 {
-            return Ok(ReturnToV1::HasSessions(sessions));
-        }
-        sqlx::query("UPDATE dp_orgs SET returned_at = now(), updated_at = now() WHERE org_id = $1")
-            .bind(org_id)
-            .execute(&mut *tx)
-            .await?;
-        tx.commit().await?;
-        Ok(ReturnToV1::Returned(plane))
     }
 
     pub async fn dp_insert_org_event(
@@ -866,11 +874,16 @@ impl Database {
                 .await?;
         let feed_cost = feed_cost
             .ok_or_else(|| anyhow::anyhow!("org {} is not on a data plane", ask.org_id))?;
-        let answered: Option<Value> =
-            sqlx::query_scalar("SELECT answer FROM dp_allowance_requests WHERE request_id = $1")
-                .bind(ask.request_id)
-                .fetch_optional(&mut *tx)
-                .await?;
+        // THREAT[TM-TENANT-028]: opaque request IDs are not authority. A
+        // legacy globally unique ID owned by another org must fail closed at
+        // insert, rolling back every grant/settlement, never return its answer.
+        let answered: Option<Value> = sqlx::query_scalar(
+            "SELECT answer FROM dp_allowance_requests WHERE request_id = $1 AND org_id = $2",
+        )
+        .bind(ask.request_id)
+        .bind(ask.org_id)
+        .fetch_optional(&mut *tx)
+        .await?;
         // Settlements are cumulative: applying one again changes nothing.
         for s in &ask.settlements {
             sqlx::query(
