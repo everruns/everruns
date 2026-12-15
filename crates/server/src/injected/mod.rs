@@ -39,6 +39,7 @@ mod runtime_queries;
 pub mod saved_scripts;
 mod turn_mcp;
 mod user_mcp_chat;
+pub(crate) mod workload;
 
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
@@ -72,6 +73,7 @@ pub struct InjectedCapabilities {
     verifier: Option<SessionTokenVerifier>,
     data_plane_trust: Option<crate::domains::data_plane::ControlPlane>,
     registered_data_planes: bool,
+    workload_keys: std::collections::HashMap<everruns_contracts::typed_id::OrgId, Value>,
     services: BTreeMap<String, Arc<dyn InjectedCapabilityService>>,
     /// The handler hosted services run their tools' calls with
     /// (`data_plane::calls`).
@@ -86,6 +88,7 @@ impl InjectedCapabilities {
             verifier: verifier.filter(|v| !v.is_empty()),
             data_plane_trust: None,
             registered_data_planes: false,
+            workload_keys: Default::default(),
             services: BTreeMap::new(),
             calls: hosted::Calls::default(),
         }
@@ -426,6 +429,13 @@ pub fn routes(state: Arc<InjectedCapabilities>, api_prefix: &str) -> Router {
     let path = format!("{}/injected/{{name}}/mcp", api_prefix.trim_end_matches('/'));
     Router::new()
         .route(&path, post(serve))
+        .route(
+            &format!(
+                "{}/workload-issuers/{{org}}/jwks",
+                api_prefix.trim_end_matches('/')
+            ),
+            axum::routing::get(workload::jwks),
+        )
         .route(
             &format!(
                 "{}/injected/runtime-catalog",

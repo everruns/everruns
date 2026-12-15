@@ -129,6 +129,8 @@ process = ["host", "tokio/process", "tokio/time"]
 native-containment = ["process", "dep:tree-sitter", "dep:tree-sitter-bash", "dep:landlock", "dep:libc", "dep:seccompiler"]
 host-shell = ["native-containment"]
 mcp = ["dep:serde_urlencoded"]
+# Opt-in outbound workload authorization for host-approved remote MCP servers.
+mcp-wag = ["mcp", "dep:jsonwebtoken"]
 mcp-stdio = ["mcp", "process"]
 # Session tokens for injected capabilities (knowledge/execution/injected-capabilities.md):
 # EdDSA signing, JWKS verification and the minting auth provider.
