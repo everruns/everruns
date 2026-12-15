@@ -2,6 +2,8 @@
 
 ## 2026-12-15
 
+- [Injected capabilities](execution/injected-capabilities.md) serve approved remote MCP tools under the agent service identity.
+
 - [Runtime MCP](integrations/runtime-mcp.md) adds opt-in outbound workload
   authorization for trusted hosts, including policy and credential boundaries.
 

@@ -419,3 +419,21 @@ Sources: [neutral contract](../../crates/contracts/src/runtime/mcp_conversation.
 [generic adapter](../../crates/agentd/src/runtime_conversation.rs),
 [CP producer/verifier](../../crates/server/src/domains/messages/trusted_provenance/mod.rs),
 [canonical lookup](../../crates/server/src/channels/slack/actions/canonical_inputs.rs).
+
+## Workload identity for remote MCP
+
+The [workload service](../../crates/server/src/injected/workload.rs) is opt-in.
+It proxies allowlisted tools through the [runtime WAG provider](../integrations/runtime-mcp.md).
+The signed session selects the organization and session. The control plane
+resolves the current agent, service virtual user, ingress and approved history
+revision again on each operation. Child sessions, configuration overrides,
+and mismatched or revoked approvals receive no authority. No external token
+is delivered to the model, executor, or durable history.
+
+Issuer keys are deployment secrets. An operator controls the binding files on
+every replica. A remote server can only describe tools at the approved
+destination. The binding restricts which tools are exposed and the remote
+authorization server remains responsible for enforcing data access. The
+[operator guide](../../docs/integrations/mcp-credentials.md) describes setup
+and the [integration test](../../crates/server/src/injected/workload/tests.rs)
+covers a signed session through the router, database and simulated partner.

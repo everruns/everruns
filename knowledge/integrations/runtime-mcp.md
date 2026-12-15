@@ -220,7 +220,7 @@ implements the [MCP workload federation profile](https://github.com/modelcontext
 for trusted embedded hosts. Enable `mcp-wag` and dedicate a client to the
 verified agent's service connection. The host supplies a live policy, scoped
 egress without redirects, a registered issuer and an approved target. Portable
-declarations cannot request signing. Hosted agents do not yet expose this mode.
+declarations cannot request signing. The [control plane](../execution/injected-capabilities.md) can enable it for operator-approved sessions.
 
 Discovery and invocation each recheck the binding, verify both sets of metadata
 against the approved destination, and exchange a fresh assertion. The protected
