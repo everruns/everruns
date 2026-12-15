@@ -80,6 +80,8 @@ class AgentsVerifier(Hooks):
         run["coding_load"] = coding
 
     def exclusion(self, cfg, run, point, entry, size):
+        if run.get("imported") and not any(e.get("reconciled") for e in run.get("entries", [])):
+            return "legacy cloud import: re-import with driver reconciliation"
         lvl = int(entry["level"][1:])
         density = entry.get("density", run.get("density"))
         want = cfg.goal["density"]["sessions_per_shard"]
@@ -125,7 +127,9 @@ class AgentsVerifier(Hooks):
             if not cfg.accepts(run.get("fingerprint")) or run.get("invalid"):
                 continue
             es = [e for e in run.get("entries", []) if e["point"] in gates and e["level"] in ("L3", "L4")]
-            if es and all(S.passes(cfg.point(e["point"]), e, cfg.target(cfg.point(e["point"]))) for e in es):
+            if not any(e["point"] == "A1" and e.get("reconciled") for e in es):
+                continue
+            if {"A1", "A4"} <= {e["point"] for e in es} and all(S.passes(cfg.point(e["point"]), e, cfg.target(cfg.point(e["point"]))) for e in es):
                 best = max(best, run.get("agents") or 0)
         return best
 

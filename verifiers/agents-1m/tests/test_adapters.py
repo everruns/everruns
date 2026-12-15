@@ -104,11 +104,12 @@ class Drift(unittest.TestCase):
 class CloudImport(unittest.TestCase):
     def test_newest_pass(self):
         run = cloud.read_run(os.path.join(HERE, "fixtures", "runs", "45197793040"))
+        run["summary"]["turns_per_session"] = 10
         out = cloud.import_run(run, "45197793040", "L3", 1_000_000)
         v = vals(out)
         self.assertTrue(v["A1"])
         self.assertEqual(v["A4"], 0)
-        self.assertTrue(v["E1"])
+        self.assertFalse(v["E1"])  # one of three groups faulted
         self.assertEqual(set(v), {"A1", "A4", "E1"})
         # Per-agent costs stay as metrics: the model's inputs, scored in agents-75k.
         m = out.metrics
