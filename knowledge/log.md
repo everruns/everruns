@@ -2,6 +2,9 @@
 
 ## 2026-12-15
 
+- [Turn state](foundations/sans-io-turn-state.md) explains when steering can close,
+  how retries keep the turn open and which exits consume the lease cursor.
+
 - [Data plane file system](execution/data-plane-v2/fs.md) records mount generation
   checks, protected paths, atomic replacement, bounded caching and recovery,
   and how sandbox tools search local checkouts. The [threat model](security/threat-model.md)
