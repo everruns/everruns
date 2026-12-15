@@ -246,10 +246,7 @@ async fn mounted_grep_preserves_alias_segment_boundaries_for_real_backends() {
 
 #[tokio::test]
 async fn decorated_real_disk_grep_crosses_old_retained_byte_limit() {
-    use everruns_contracts::runtime::{Capability, ToolContext, ToolExecutionResult};
     use everruns_core::host::WriteBlocklistFileStore;
-    use everruns_integrations::filesystem::FileSystemCapability;
-    use serde_json::json;
 
     let root = TempDir::new().unwrap();
     // 6 MiB across individually eligible files, beyond the old 5 MiB buffer.
@@ -274,32 +271,63 @@ async fn decorated_real_disk_grep_crosses_old_retained_byte_limit() {
             .len(),
         16
     );
-    let context = ToolContext::with_file_store(session, store);
-    let tool = FileSystemCapability
-        .tools()
-        .into_iter()
-        .find(|tool| tool.name() == "grep")
-        .unwrap();
-    let result = tool
-        .execute_with_context(
-            json!({
-                "pattern": "needle", "glob": "*.txt", "before_context": 1,
-                "after_context": 1, "offset": 14, "limit": 1
-            }),
-            &context,
+    let contextual = store
+        .grep_files_with_options(
+            session,
+            "needle",
+            &GrepOptions {
+                path_pattern: Some("*.txt".into()),
+                before_context: 1,
+                after_context: 1,
+                offset: 14,
+                limit: 1,
+                ..Default::default()
+            },
         )
-        .await;
-    let ToolExecutionResult::Success(value) = result else {
-        panic!("grep failed: {result:?}");
-    };
-    assert_eq!(value["total_matches"], 16);
-    assert_eq!(value["match_count"], 1);
-    assert_eq!(value["blocks"][0]["lines"][1]["line"], "needle 14");
-    assert_eq!(value["blocks"][0]["lines"][0]["line"], "before");
-    assert_eq!(value["blocks"][0]["lines"][2]["line"], "after");
-    assert_eq!(value["truncation"]["next_offset"], 15);
+        .await
+        .unwrap();
+    assert_eq!(contextual.total_matches, 16);
+    assert_eq!(contextual.returned_matches, 1);
+    assert_eq!(contextual.next_offset, Some(15));
+    assert_eq!(contextual.blocks[0].lines[1].line, "needle 14");
+    assert_eq!(contextual.blocks[0].lines[0].line, "before");
+    assert_eq!(contextual.blocks[0].lines[2].line, "after");
+
+    // Minimal hosting profiles exclude the tool integration, but still run
+    // the backend regression above through the normal decorator/mount stack.
+    #[cfg(feature = "filesystem")]
+    {
+        use everruns_contracts::runtime::{Capability, ToolContext, ToolExecutionResult};
+        use everruns_integrations::filesystem::FileSystemCapability;
+        use serde_json::json;
+        let context = ToolContext::with_file_store(session, store);
+        let tool = FileSystemCapability
+            .tools()
+            .into_iter()
+            .find(|tool| tool.name() == "grep")
+            .unwrap();
+        let result = tool
+            .execute_with_context(
+                json!({
+                    "pattern": "needle", "glob": "*.txt", "before_context": 1,
+                    "after_context": 1, "offset": 14, "limit": 1
+                }),
+                &context,
+            )
+            .await;
+        let ToolExecutionResult::Success(value) = result else {
+            panic!("grep failed: {result:?}");
+        };
+        assert_eq!(value["total_matches"], 16);
+        assert_eq!(value["match_count"], 1);
+        assert_eq!(value["blocks"][0]["lines"][1]["line"], "needle 14");
+        assert_eq!(value["blocks"][0]["lines"][0]["line"], "before");
+        assert_eq!(value["blocks"][0]["lines"][2]["line"], "after");
+        assert_eq!(value["truncation"]["next_offset"], 15);
+    }
 }
 
+#[cfg(feature = "filesystem")]
 #[tokio::test]
 async fn decorated_disk_grep_reports_resource_refusals_as_actionable_tool_errors() {
     use everruns_contracts::runtime::{Capability, ToolContext, ToolExecutionResult};
