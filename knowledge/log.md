@@ -1,5 +1,10 @@
 # Everruns Knowledge Update Log
 
+## 2026-12-15
+
+- [Runtime MCP](integrations/runtime-mcp.md) adds opt-in outbound workload
+  authorization for trusted hosts, including policy and credential boundaries.
+
 ## 2026-12-12
 
 - [LLM drivers](foundations/llm-drivers.md) records the OpenAI Research

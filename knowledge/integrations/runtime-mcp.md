@@ -213,6 +213,27 @@ and lives alongside the trait, explicit user config still cannot mint
 connection tokens; only capability-contributed servers and the host-injected
 auth provider can.
 
+#### Outbound workload authorization (experimental)
+
+The optional [WAG provider](../../crates/core/src/mcp/oauth/protocol/wag.rs)
+implements the [MCP workload federation profile](https://github.com/modelcontextprotocol/ext-auth/blob/main/specification/experimental/workload-identity-federation.mdx)
+for trusted embedded hosts. Enable `mcp-wag` and dedicate a client to the
+verified agent's service connection. The host supplies a live policy, scoped
+egress without redirects, a registered issuer and an approved target. Portable
+declarations cannot request signing. Hosted agents do not yet expose this mode.
+
+Discovery and invocation each recheck the binding, verify both sets of metadata
+against the approved destination, and exchange a fresh assertion. The protected
+resource must equal the HTTP endpoint. The provider refuses other credentials,
+user identities and changes to approved scopes. The host must never substitute
+personal credentials after a denial. Revocation blocks subsequent operations.
+An access token already issued remains subject to the external server's expiry
+and revocation policy.
+
+The [offline integration tests](../../crates/core/src/mcp/oauth/protocol/wag/tests.rs)
+verify signatures against the published public key and exercise the MCP client
+through simulated egress, including denial after revocation.
+
 ### D4, Runtime wiring (discovery + execution)
 
 Two integration points in `crates/core/src/host`:

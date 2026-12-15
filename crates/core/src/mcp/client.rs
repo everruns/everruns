@@ -108,6 +108,7 @@ impl McpClient {
     }
 
     async fn credential(&self, connection: &McpConnection) -> Result<Option<McpCredential>> {
+        self.auth.validate_connection(connection)?;
         self.auth
             .authorization(&self.auth_request(connection))
             .await
