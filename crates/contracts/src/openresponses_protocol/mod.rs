@@ -69,6 +69,8 @@ pub use websocket::OPENAI_WEBSOCKET_OPTION;
 pub(crate) use wire::*;
 
 #[cfg(test)]
+mod tests_recovery;
+#[cfg(test)]
 mod tests_replay;
 #[cfg(test)]
 mod tests_request;
