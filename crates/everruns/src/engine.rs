@@ -397,7 +397,10 @@ impl Engine {
                 });
         }
         if let Some(state) = self.state(session_id) {
-            return Ok(Session::from_inner(state));
+            let session = Session::from_inner(state);
+            #[cfg(feature = "local")]
+            crate::threads::validate_resumed_workspace(self, &session).await?;
+            return Ok(session);
         }
         if self.agent(session_id).is_none() {
             return Err(ResumeError::SessionNotFound { session_id });

@@ -406,6 +406,39 @@ impl TaskTransitionObserver for CoordinatorWaker {
     }
 }
 
+// A live handle preserves its runtime and extensions, but a new resume must
+// still validate an opted-in isolated workspace. This does not revoke handles
+// or turns the host already opened before a backend archives a head.
+pub(crate) async fn validate_resumed_workspace(
+    engine: &Engine,
+    session: &Session,
+) -> std::result::Result<(), crate::ResumeError> {
+    let Some(agent) = engine.agent(session.session_id()) else {
+        return Ok(());
+    };
+    if agent.thread_workspaces.is_none() {
+        return Ok(());
+    }
+    let Some(head) = session.workspace_head() else {
+        return Ok(());
+    };
+    if head.access() != crate::WorkspaceHeadAccess::Isolated {
+        return Ok(());
+    }
+    let backends = engine
+        .backends_for(&agent)
+        .await
+        .map_err(|error| error.resume_error())?;
+    let reopened = agent
+        .reopen_session_environment(backends.binding_store.as_ref(), session.session_id())
+        .await?
+        .ok_or(crate::ResumeError::WorkspaceBindingCorrupt)?;
+    if reopened.workspace_head().binding() != head.binding() {
+        return Err(crate::ResumeError::WorkspaceMismatch);
+    }
+    Ok(())
+}
+
 /// Runs threads as sessions of the engine that owns their parent.
 pub(crate) struct EngineSessionRunner {
     hub: Arc<EngineHub>,

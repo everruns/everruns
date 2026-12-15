@@ -244,8 +244,12 @@ async fn concurrent_siblings_use_separate_roots_and_reopen_exact_heads() {
     assert_eq!(reopened_provider.calls.load(Ordering::SeqCst), 0);
 
     // An unavailable root cannot be replaced by the parent's default tree.
-    drop((reopened, restarted));
     std::fs::rename(&lroot, lroot.with_extension("unavailable")).unwrap();
+    assert!(
+        restarted.resume(id).await.is_err(),
+        "a live handle must not bypass workspace validation on resume"
+    );
+    drop((reopened, restarted));
     let restarted = Engine::new();
     restarted
         .attach(
