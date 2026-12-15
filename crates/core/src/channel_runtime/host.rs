@@ -1071,19 +1071,30 @@ impl ChannelHost {
             .get(CHANNEL_MESSAGE_KEY)
             .and_then(Value::as_str)
             .map(str::to_string);
+        let reply_to = message.reply_to.clone();
         let outcome = self
             .send_and_deliver(channel, driver, &session_id, input, message.reply_to)
             .await?;
-        if let (
-            Some(key),
-            SendOutcome::Started { input_message_id } | SendOutcome::Pending { input_message_id },
-        ) = (message_key, &outcome)
+        if let SendOutcome::Started { input_message_id }
+        | SendOutcome::Pending { input_message_id } = &outcome
         {
             let linked = LinkedMessage {
                 session_id: session_id.clone(),
                 message_id: input_message_id.clone(),
             };
-            if let Err(error) = self.inner.store.link_message(name, &key, &linked).await {
+            // Recorded at ingress so the agent's posts find where to answer
+            // without searching the session's history (2026-12-15).
+            if let Err(error) = self
+                .inner
+                .store
+                .record_input_target(name, &linked, message_key.as_deref(), &reply_to)
+                .await
+            {
+                warn!(%session_id, %error, "channel: could not record an input's reply target");
+            }
+            if let Some(key) = message_key
+                && let Err(error) = self.inner.store.link_message(name, &key, &linked).await
+            {
                 warn!(%session_id, %error, "channel: could not link an inbound message");
             }
         }

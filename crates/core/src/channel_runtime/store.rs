@@ -189,6 +189,21 @@ pub trait ChannelStore: Send + Sync {
         Ok(())
     }
 
+    /// Record where the answer to an input that arrived from the platform
+    /// goes, under the platform's key for it when it has one. Only inputs
+    /// the platform delivered are recorded (not a host's own sends), so a
+    /// record vouches that the input came through this channel. The default
+    /// keeps none.
+    async fn record_input_target(
+        &self,
+        _channel: &str,
+        _message: &LinkedMessage,
+        _message_key: Option<&str>,
+        _target: &DeliveryTarget,
+    ) -> Result<(), ChannelError> {
+        Ok(())
+    }
+
     /// The stored message a platform message key was linked to.
     async fn linked_message(
         &self,

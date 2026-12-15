@@ -467,3 +467,113 @@ impl Database {
         .await?)
     }
 }
+
+/// A channel input's reply target (migration channel_input_targets).
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct ChannelInputTargetRow {
+    pub input_message_id: String,
+    pub message_key: Option<String>,
+    pub thread_ref: String,
+    pub target: serde_json::Value,
+}
+
+// Reply targets recorded when a platform input arrives. The first record of
+// an input wins.
+impl Database {
+    /// Record where the answer to a platform input goes.
+    pub async fn record_channel_input_target(
+        &self,
+        session_id: Uuid,
+        input_message_id: &str,
+        channel_id: Uuid,
+        message_key: Option<&str>,
+        thread_ref: &str,
+        target: &serde_json::Value,
+    ) -> Result<()> {
+        sqlx::query(
+            r#"
+            INSERT INTO channel_input_targets
+                (session_id, input_message_id, channel_id, message_key, thread_ref, target)
+            VALUES ($1, $2, $3, $4, $5, $6)
+            ON CONFLICT (session_id, input_message_id) DO NOTHING
+            "#,
+        )
+        .bind(session_id)
+        .bind(input_message_id)
+        .bind(channel_id)
+        .bind(message_key)
+        .bind(thread_ref)
+        .bind(target)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// The reply target of one input of `session` that arrived on `channel_id`.
+    pub async fn channel_input_target(
+        &self,
+        session_id: Uuid,
+        channel_id: Uuid,
+        input_message_id: &str,
+    ) -> Result<Option<ChannelInputTargetRow>> {
+        Ok(sqlx::query_as::<_, ChannelInputTargetRow>(
+            r#"
+            SELECT input_message_id, message_key, thread_ref, target
+            FROM channel_input_targets
+            WHERE session_id = $1 AND channel_id = $2 AND input_message_id = $3
+            "#,
+        )
+        .bind(session_id)
+        .bind(channel_id)
+        .bind(input_message_id)
+        .fetch_optional(&self.pool)
+        .await?)
+    }
+
+    /// The newest recorded input of `session` on `channel_id`.
+    pub async fn latest_channel_input_target(
+        &self,
+        session_id: Uuid,
+        channel_id: Uuid,
+    ) -> Result<Option<ChannelInputTargetRow>> {
+        Ok(sqlx::query_as::<_, ChannelInputTargetRow>(
+            r#"
+            SELECT input_message_id, message_key, thread_ref, target
+            FROM channel_input_targets
+            WHERE session_id = $1 AND channel_id = $2
+            ORDER BY created_at DESC
+            LIMIT 1
+            "#,
+        )
+        .bind(session_id)
+        .bind(channel_id)
+        .fetch_optional(&self.pool)
+        .await?)
+    }
+
+    /// The newest recorded input of `session` on `channel_id` that is the
+    /// platform message `reference` (its key ends in `:<reference>`) or
+    /// sits in the thread `reference` starts.
+    pub async fn channel_input_target_for_reference(
+        &self,
+        session_id: Uuid,
+        channel_id: Uuid,
+        reference: &str,
+    ) -> Result<Option<ChannelInputTargetRow>> {
+        Ok(sqlx::query_as::<_, ChannelInputTargetRow>(
+            r#"
+            SELECT input_message_id, message_key, thread_ref, target
+            FROM channel_input_targets
+            WHERE session_id = $1 AND channel_id = $2
+              AND (thread_ref = $3 OR message_key LIKE '%:' || $3)
+            ORDER BY created_at DESC
+            LIMIT 1
+            "#,
+        )
+        .bind(session_id)
+        .bind(channel_id)
+        .bind(reference)
+        .fetch_optional(&self.pool)
+        .await?)
+    }
+}

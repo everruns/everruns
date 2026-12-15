@@ -33,7 +33,6 @@
 //!   to end (send and wait, health checks) wait the same way on both
 //!   planes.
 
-use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -464,9 +463,11 @@ async fn select_page(
         }
         return Ok(Selected { rows, more });
     }
-    let mut kept: VecDeque<(EventRow, usize)> = VecDeque::new();
+    if newest {
+        return newest_matching(pages, params, from, to, &types, cap).await;
+    }
+    let mut rows = Vec::new();
     let mut bytes = 0;
-    let mut more = false;
     let mut read = 0;
     let mut next = from;
     loop {
@@ -482,55 +483,94 @@ async fn select_page(
                 continue;
             }
             let size = json_bytes(&r);
-            if !newest && !kept.is_empty() && (kept.len() >= cap || bytes + size > MAX_BYTES) {
-                // Oldest first: a bound is reached.
-                return Ok(Selected {
-                    rows: kept.into_iter().map(|(r, _)| r).collect(),
-                    more: true,
-                });
+            if !rows.is_empty() && (rows.len() >= cap || bytes + size > MAX_BYTES) {
+                return Ok(Selected { rows, more: true });
             }
-            kept.push_back((r, size));
+            rows.push(r);
             bytes += size;
-            // Newest first: drop the oldest kept past either bound.
-            while newest && (kept.len() > cap || (bytes > MAX_BYTES && kept.len() > 1)) {
-                if let Some((_, dropped)) = kept.pop_front() {
-                    bytes -= dropped;
-                    more = true;
-                }
-            }
         }
         if !page_more || read >= MAX_LOG || next > to {
-            if page_more && !newest {
-                more = true;
-            }
-            break;
+            return Ok(Selected {
+                rows,
+                more: page_more,
+            });
         }
     }
-    let mut rows: Vec<EventRow> = kept.into_iter().map(|(r, _)| r).collect();
-    if newest {
-        rows.reverse();
-    }
-    Ok(Selected { rows, more })
 }
 
-/// The sequence of event `id`, read from the log's start.
+/// Rows one step of a backward walk asks the shard for.
+const BACKWARD_PAGE: usize = 500;
+
+/// The newest rows of `from..=to` that `params` selects, newest first, at
+/// most `cap` and about [`MAX_BYTES`] of them: read back from `to` a page at
+/// a time, stopping once they are found.
+///
+/// Decision (2026-12-15): newest-first reads with filters the shard lacks
+/// used to read the log forward from its start and keep the tail, so a
+/// session's history list cost its whole log; on a 35k-event session that
+/// ran past the read deadline and answered 500.
+async fn newest_matching(
+    pages: &impl Pages,
+    params: &ListEventsParams,
+    from: i32,
+    to: i32,
+    types: &[&str],
+    cap: usize,
+) -> Result<Selected> {
+    let session = pages.session();
+    let mut rows = Vec::new();
+    let mut bytes = 0;
+    let mut read = 0;
+    let mut hi = to;
+    while hi >= from {
+        let page = pages.page(from, hi, types, Some(BACKWARD_PAGE)).await?;
+        let Some(oldest) = page.events.first().map(|r| r.sequence) else {
+            break;
+        };
+        read += page.events.len();
+        for r in page.events.into_iter().rev() {
+            let r = row(session, r);
+            if !matches(params, &r) {
+                continue;
+            }
+            let size = json_bytes(&r);
+            if rows.len() >= cap || (!rows.is_empty() && bytes + size > MAX_BYTES) {
+                return Ok(Selected { rows, more: true });
+            }
+            bytes += size;
+            rows.push(r);
+        }
+        if oldest <= from {
+            break;
+        }
+        if read >= MAX_LOG {
+            return Ok(Selected { rows, more: true });
+        }
+        hi = oldest.saturating_sub(1);
+    }
+    Ok(Selected { rows, more: false })
+}
+
+/// The sequence of event `id`, read back from the log's head: a cursor is
+/// almost always recent.
 async fn anchor(pages: &impl Pages, id: EventId) -> Result<Option<i32>> {
     let wanted = id.to_string();
-    let mut next = 1;
+    let mut hi = i32::MAX;
     let mut read = 0;
-    loop {
-        let page = pages.page(next, i32::MAX, &[], None).await?;
+    while hi >= 1 {
+        let page = pages.page(1, hi, &[], Some(BACKWARD_PAGE)).await?;
         if let Some(found) = page.events.iter().find(|r| r.id == wanted) {
             return Ok(Some(found.sequence));
         }
         read += page.events.len();
-        match page.events.last() {
-            Some(last) if page.more && read < MAX_LOG => {
-                next = last.sequence.saturating_add(1);
+        match page.events.first() {
+            Some(oldest) if oldest.sequence > 1 && read < MAX_LOG => {
+                hi = oldest.sequence.saturating_sub(1);
             }
             _ => return Ok(None),
         }
     }
+    Ok(None)
 }
 
 /// Whether `params` has filters the shard's read lacks.
@@ -693,6 +733,85 @@ mod tests {
             sequences(&select(&log, &plain, 2).await.unwrap()),
             vec![2_399, 2_398]
         );
+    }
+
+    /// A log that counts the rows each read hands back.
+    struct Counted {
+        log: Log,
+        served: std::sync::atomic::AtomicUsize,
+    }
+
+    impl Pages for Counted {
+        fn session(&self) -> SessionId {
+            self.log.session
+        }
+
+        async fn page(
+            &self,
+            from: i32,
+            to: i32,
+            types: &[&str],
+            last: Option<usize>,
+        ) -> Result<SessionEventPage> {
+            let page = self.log.page(from, to, types, last).await?;
+            self.served
+                .fetch_add(page.events.len(), std::sync::atomic::Ordering::Relaxed);
+            Ok(page)
+        }
+    }
+
+    #[tokio::test]
+    async fn a_filtered_newest_read_of_a_long_log_reads_back_from_the_head() {
+        let counted = Counted {
+            log: log(40_000, |s| {
+                if s % 2 == 0 {
+                    "tool.started"
+                } else {
+                    "turn.completed"
+                }
+            }),
+            served: Default::default(),
+        };
+        let params = ListEventsParams {
+            session_id: counted.log.session,
+            exclude_types: vec!["tool.started".into()],
+            order_desc: true,
+            ..Default::default()
+        };
+        let page = select_page(&counted, &params, 3).await.unwrap();
+        assert_eq!(sequences(&page.rows), vec![39_999, 39_997, 39_995]);
+        assert!(page.more);
+        // One step back from the head, not the whole log.
+        assert_eq!(
+            counted.served.load(std::sync::atomic::Ordering::Relaxed),
+            BACKWARD_PAGE
+        );
+
+        // A match near the start is still found, and the walk ends there.
+        let first = ListEventsParams {
+            before_sequence: Some(3),
+            ..params
+        };
+        let page = select_page(&counted, &first, 10).await.unwrap();
+        assert_eq!(sequences(&page.rows), vec![1]);
+        assert!(!page.more);
+    }
+
+    #[tokio::test]
+    async fn an_event_cursor_is_found_from_the_head() {
+        let counted = Counted {
+            log: log(40_000, |_| "turn.completed"),
+            served: Default::default(),
+        };
+        let recent: EventId = counted.log.rows[39_900].id.parse().unwrap();
+        assert_eq!(anchor(&counted, recent).await.unwrap(), Some(39_901));
+        assert_eq!(
+            counted.served.load(std::sync::atomic::Ordering::Relaxed),
+            BACKWARD_PAGE
+        );
+        let first: EventId = counted.log.rows[0].id.parse().unwrap();
+        assert_eq!(anchor(&counted, first).await.unwrap(), Some(1));
+        assert_eq!(anchor(&counted, EventId::new()).await.unwrap(), None);
     }
 
     #[tokio::test]
