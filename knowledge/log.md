@@ -2,19 +2,24 @@
 
 ## 2026-12-15
 
-- [Threads](runtime-resources/threads.md) adds opt-in host-provisioned isolated
-  workspace heads for local children, durable reopening and session-attributed
-  shell approvals.
+- [Turn state](foundations/sans-io-turn-state.md) explains when steering can close,
+  how retries keep the turn open and which exits consume the lease cursor.
 
 - [Data plane file system](execution/data-plane-v2/fs.md) records mount generation
   checks, protected paths, atomic replacement, bounded caching and recovery,
   and how sandbox tools search local checkouts. The [threat model](security/threat-model.md)
   covers retired mount grants and host-owned paths under TM-FS-027.
 
+- [Managed workload identity](execution/injected-capabilities.md#workload-identity-for-remote-mcp) adds self-service organization keys, approval management, rotation and activity history.
+
 - [Injected capabilities](execution/injected-capabilities.md) serve approved remote MCP tools under the agent service identity.
 
 - [Runtime MCP](integrations/runtime-mcp.md) adds opt-in outbound workload
   authorization for trusted hosts, including policy and credential boundaries.
+
+- [Threads](runtime-resources/threads.md) adds opt-in host-provisioned isolated
+  workspace heads for local children, durable reopening and session-attributed
+  shell approvals.
 
 ## 2026-12-12
 

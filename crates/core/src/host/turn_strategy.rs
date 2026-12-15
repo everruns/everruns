@@ -1,19 +1,10 @@
-// Thin host I/O wrapper over the pure turn planner in `everruns_core::engine`.
-//
-// Decision (EVE-840, Sans-IO Turn State epic): the authoritative turn-planning
-// brain lives in `everruns_core::engine` as pure, deterministic functions. This
-// module is the runtime host's I/O shell around it: it resolves the same facts
-// via the adapter *in exactly the same conditions as before* (fetch the session
-// only when scheduling an act; read the setup_connection hint only when the act
-// paused for tool results), supplies `Utc::now()`, calls the engine planner,
-// then performs any returned `TurnLifecycleEffect`s via `RuntimeSessionLifecycle`
-// (identical order to the pre-extraction code), and returns the plan. The
-// runtime carries no second copy of the planning brain.
+//! Resolve session facts for engine decisions and apply lifecycle effects in order.
+//! External schedulers can also supply a serialized activity result here.
 
 use crate::Controls;
 use crate::engine::{
-    ActOutcome, ActSchedulingFacts, ActivityOutcome, Execution, HostFacts, ReasonResult,
-    TurnLifecycleEffect, TurnPlan, TurnState, reason_schedules_act,
+    ActOutcome, ActSchedulingFacts, ActivityOutcome, Execution, HostFacts, ReasonDecision,
+    ReasonResult, TurnLifecycleEffect, TurnPlan, TurnState,
 };
 use crate::host::{RuntimeHostAdapter, RuntimeSessionLifecycle};
 use chrono::Utc;
@@ -24,7 +15,7 @@ use everruns_contracts::typed_id::{MessageId, SessionId, TurnId};
 ///
 /// The host provides:
 /// - `completed_activity`: which phase just finished
-/// - `state`: host-carried turn state
+/// - `execution`: host-carried turn state
 /// - `output`: serialized activity output
 /// - `pending_user_message_count`: number of queued steering messages already consumed by the host
 ///
@@ -43,123 +34,113 @@ pub async fn advance_host_execution<A: RuntimeHostAdapter, E: Execution>(
     output: &serde_json::Value,
     pending_user_message_count: usize,
 ) -> Result<TurnPlan> {
-    let state = execution.state().clone();
-    match completed_activity {
+    let state = execution.state();
+    let (org_id, session_id) = (state.org_id, state.session_id);
+    let (outcome, facts) = match completed_activity {
         "process_input" => {
             let turn_id: Option<TurnId> = output
                 .get("turn_id")
                 .and_then(|value| value.as_str())
                 .and_then(|value| value.parse().ok());
-            let transition = execution.advance(
+            (
                 ActivityOutcome::ProcessInput { turn_id },
-                pending_user_message_count,
-                Utc::now(),
                 HostFacts::default(),
-            );
-            perform_effects(adapter, state.org_id, state.session_id, transition.effects).await?;
-            Ok(transition.plan)
+            )
         }
         "reason" => {
-            let reason_result: ReasonResult = serde_json::from_value(output.clone())
+            let reason_result: ReasonResult = serde::Deserialize::deserialize(output)
                 .map_err(|error| AgentLoopError::Internal(error.into()))?;
 
-            let act_scheduling = resolve_act_scheduling(adapter, &state, &reason_result).await?;
-
-            let transition = execution.advance(
+            let decision = ReasonDecision::decide(state, &reason_result, Utc::now());
+            let act_scheduling = resolve_act_scheduling(adapter, state, decision).await?;
+            (
                 ActivityOutcome::Reason(Box::new(reason_result)),
-                pending_user_message_count,
-                Utc::now(),
                 HostFacts {
                     act_scheduling,
                     ..HostFacts::default()
                 },
-            );
-            perform_effects(adapter, state.org_id, state.session_id, transition.effects).await?;
-            Ok(transition.plan)
+            )
         }
         "act" => {
-            let results: Vec<crate::engine::ToolCallResult> = output
-                .get("results")
-                .cloned()
-                .map(serde_json::from_value)
-                .transpose()
-                .map_err(|error| AgentLoopError::Internal(error.into()))?
-                .unwrap_or_default();
-            let client_tool_calls: Vec<everruns_contracts::tool_types::ToolCall> = output
-                .get("client_tool_calls")
-                .cloned()
-                .map(serde_json::from_value)
-                .transpose()
-                .map_err(|error| AgentLoopError::Internal(error.into()))?
-                .unwrap_or_default();
-            let ask_user_calls = pending_ask_user_calls_from_slice(&client_tool_calls);
-            let outcome = ActOutcome {
-                blocked: output
-                    .get("blocked")
-                    .and_then(|value| value.as_bool())
-                    .unwrap_or(false),
-                // `ActResult::error_count`: failed calls returned to the model.
-                issue_count: output
-                    .get("error_count")
-                    .and_then(|value| value.as_u64())
-                    .map_or(0, |count| u32::try_from(count).unwrap_or(u32::MAX)),
-                waiting_for_tool_results: output
-                    .get("waiting_for_tool_results")
-                    .and_then(|value| value.as_bool())
-                    .unwrap_or(false),
-                waiting_for_url_elicitation: output
-                    .get("waiting_for_url_elicitation")
-                    .and_then(|value| value.as_bool())
-                    .unwrap_or(false),
-                waiting_for_ask_user: !ask_user_calls.is_empty(),
-                waiting_for_tool_approval: crate::engine::has_pending_tool_approval(
-                    &client_tool_calls,
-                ),
-                soft_approval_requested: soft_approval_requested(&results),
-            };
-
-            let hints = resolve_pause_hints(
+            // External schedulers may send a sparse phase summary. Decode
+            // only the planning fields and share the live interaction policy.
+            #[derive(serde::Deserialize, Default)]
+            #[serde(default)]
+            struct Summary {
+                results: Vec<crate::engine::ToolCallResult>,
+                client_tool_calls: Vec<everruns_contracts::tool_types::ToolCall>,
+                blocked: bool,
+                error_count: u64,
+                waiting_for_tool_results: bool,
+                waiting_for_url_elicitation: bool,
+            }
+            let summary: Summary = serde::Deserialize::deserialize(output)
+                .map_err(|error| AgentLoopError::Internal(error.into()))?;
+            act_facts(
                 adapter,
-                state.org_id,
-                state.session_id,
-                state.input_message_id,
-                outcome,
-            )
-            .await?;
-
-            let transition = execution.advance(
-                ActivityOutcome::Act(outcome),
-                pending_user_message_count,
-                Utc::now(),
-                HostFacts {
-                    setup_connection_hint_enabled: hints.setup_connection,
-                    url_elicitation_hint_enabled: hints.url_elicitation,
-                    ask_user_hint_enabled: hints.ask_user,
-                    ask_user_calls,
-                    ..HostFacts::default()
+                state,
+                ActOutcome {
+                    blocked: summary.blocked,
+                    issue_count: u32::try_from(summary.error_count).unwrap_or(u32::MAX),
+                    waiting_for_tool_results: summary.waiting_for_tool_results,
+                    waiting_for_url_elicitation: summary.waiting_for_url_elicitation,
+                    ..ActOutcome::default()
                 },
-            );
-            perform_effects(adapter, state.org_id, state.session_id, transition.effects).await?;
-            Ok(transition.plan)
+                &summary.results,
+                &summary.client_tool_calls,
+            )
+            .await?
         }
-        other => Err(AgentLoopError::config(format!(
-            "Unknown activity type completed: {other}"
-        ))),
-    }
+        other => {
+            return Err(AgentLoopError::config(format!(
+                "Unknown activity type completed: {other}"
+            )));
+        }
+    };
+    let transition = execution.advance(outcome, pending_user_message_count, Utc::now(), facts);
+    perform_effects(adapter, org_id, session_id, transition.effects).await?;
+    Ok(transition.plan)
 }
 
-/// Resolve the act-scheduling session facts, fetching the session only when the
-/// reason outcome actually schedules an act — the exact condition the
-/// pre-extraction planner fetched under.
-///
-/// Shared by immediate and durable hosts so both resolve the same I/O facts
-/// under the same condition.
+/// Resolve interaction facts once for both live and externally scheduled acts.
+async fn act_facts<A: RuntimeHostAdapter>(
+    adapter: &A,
+    state: &TurnState,
+    mut outcome: ActOutcome,
+    results: &[crate::engine::ToolCallResult],
+    client_calls: &[everruns_contracts::tool_types::ToolCall],
+) -> Result<(ActivityOutcome, HostFacts)> {
+    let ask_user_calls = pending_ask_user_calls_from_slice(client_calls);
+    outcome.waiting_for_ask_user = !ask_user_calls.is_empty();
+    outcome.waiting_for_tool_approval = crate::engine::has_pending_tool_approval(client_calls);
+    outcome.soft_approval_requested = soft_approval_requested(results);
+    let hints = resolve_pause_hints(
+        adapter,
+        state.org_id,
+        state.session_id,
+        state.input_message_id,
+        outcome,
+    )
+    .await?;
+    Ok((
+        ActivityOutcome::Act(outcome),
+        HostFacts {
+            setup_connection_hint_enabled: hints.setup_connection,
+            url_elicitation_hint_enabled: hints.url_elicitation,
+            ask_user_hint_enabled: hints.ask_user,
+            ask_user_calls,
+            ..HostFacts::default()
+        },
+    ))
+}
+
+/// Fetch session facts only for a tool batch that will actually run.
 pub(crate) async fn resolve_act_scheduling<A: RuntimeHostAdapter>(
     adapter: &A,
     state: &TurnState,
-    reason_result: &ReasonResult,
+    decision: ReasonDecision,
 ) -> Result<Option<ActSchedulingFacts>> {
-    if !reason_schedules_act(state, reason_result) {
+    if decision != ReasonDecision::Act {
         return Ok(None);
     }
     let session = adapter
@@ -168,8 +149,6 @@ pub(crate) async fn resolve_act_scheduling<A: RuntimeHostAdapter>(
         .await?;
     Ok(Some(ActSchedulingFacts {
         blueprint_id: session.as_ref().and_then(|s| s.blueprint_id.clone()),
-        // Attach the session's workspace so tool file I/O addresses the
-        // (possibly shared) workspace, not the session's own keyspace.
         workspace_id: session.as_ref().map(|s| s.workspace_id),
     }))
 }
@@ -177,7 +156,7 @@ pub(crate) async fn resolve_act_scheduling<A: RuntimeHostAdapter>(
 /// The pause hints a session declares: which kinds of pause its client can
 /// actually answer.
 #[derive(Debug, Clone, Copy, Default)]
-pub(crate) struct PauseHints {
+struct PauseHints {
     pub setup_connection: bool,
     pub url_elicitation: bool,
     /// The client declared it renders `ask_user` question cards. Without it the
@@ -188,7 +167,7 @@ pub(crate) struct PauseHints {
 
 /// Resolve the pause hints only when the act actually paused for tool results,
 /// so the session fetch happens under exactly the original condition.
-pub(crate) async fn resolve_pause_hints<A: RuntimeHostAdapter>(
+async fn resolve_pause_hints<A: RuntimeHostAdapter>(
     adapter: &A,
     org_id: i64,
     session_id: SessionId,
@@ -318,13 +297,7 @@ pub(crate) async fn perform_effects<A: RuntimeHostAdapter>(
 /// Carried to the planner so it can answer them with declared defaults when no
 /// client declared it renders questions (EVE-1057). Empty unless the act
 /// actually paused on `ask_user`.
-pub(crate) fn pending_ask_user_calls(
-    act_result: &crate::engine::ActResult,
-) -> Vec<(String, serde_json::Value)> {
-    pending_ask_user_calls_from_slice(&act_result.client_tool_calls)
-}
-
-pub(crate) fn pending_ask_user_calls_from_slice(
+fn pending_ask_user_calls_from_slice(
     client_tool_calls: &[everruns_contracts::tool_types::ToolCall],
 ) -> Vec<(String, serde_json::Value)> {
     client_tool_calls
@@ -332,14 +305,6 @@ pub(crate) fn pending_ask_user_calls_from_slice(
         .filter(|call| call.name == everruns_contracts::ASK_USER_TOOL_NAME)
         .map(|call| (call.id.clone(), call.arguments.clone()))
         .collect()
-}
-
-/// True when an act paused on at least one `ask_user` call (EVE-1057).
-pub(crate) fn has_pending_ask_user(act_result: &crate::engine::ActResult) -> bool {
-    act_result
-        .client_tool_calls
-        .iter()
-        .any(|call| call.name == everruns_contracts::ASK_USER_TOOL_NAME)
 }
 
 /// Texts of the messages this act delivered with `send_message`, in call order.
@@ -360,20 +325,25 @@ pub(crate) fn sent_texts(act_result: &crate::engine::ActResult) -> Vec<String> {
         .collect()
 }
 
-/// Build the planner's [`ActOutcome`] from a completed act, deriving the
-/// `ask_user` pause from the client tool calls it left pending (EVE-1057).
-pub(crate) fn act_outcome(act_result: &crate::engine::ActResult) -> ActOutcome {
-    ActOutcome {
-        blocked: act_result.blocked,
-        issue_count: act_result.error_count,
-        waiting_for_tool_results: act_result.waiting_for_tool_results,
-        waiting_for_url_elicitation: act_result.waiting_for_url_elicitation,
-        waiting_for_ask_user: has_pending_ask_user(act_result),
-        waiting_for_tool_approval: crate::engine::has_pending_tool_approval(
-            &act_result.client_tool_calls,
-        ),
-        soft_approval_requested: soft_approval_requested(&act_result.results),
-    }
+pub(crate) async fn after_act<A: RuntimeHostAdapter>(
+    adapter: &A,
+    state: &TurnState,
+    result: &crate::engine::ActResult,
+) -> Result<(ActivityOutcome, HostFacts)> {
+    act_facts(
+        adapter,
+        state,
+        ActOutcome {
+            blocked: result.blocked,
+            issue_count: result.error_count,
+            waiting_for_tool_results: result.waiting_for_tool_results,
+            waiting_for_url_elicitation: result.waiting_for_url_elicitation,
+            ..ActOutcome::default()
+        },
+        &result.results,
+        &result.client_tool_calls,
+    )
+    .await
 }
 
 fn soft_approval_requested(results: &[crate::engine::ToolCallResult]) -> bool {

@@ -791,12 +791,7 @@ async fn v1_turn(
 }
 
 /// The event service and the logged-reasons memory a retirement run takes.
-fn retirement(
-    cp: &ControlPlane,
-) -> (
-    crate::services::EventService,
-    std::sync::Mutex<std::collections::HashMap<SessionId, String>>,
-) {
+fn retirement(cp: &ControlPlane) -> (crate::services::EventService, super::retire_v1::Progress) {
     (
         crate::services::EventService::new(
             cp.db.clone(),
@@ -853,17 +848,31 @@ async fn the_v1_retirement_job_moves_what_v1_still_holds() {
         .unwrap();
     // An org on no data plane, sent back by the retired `to-v1`.
     let returned = ORG + 1;
-    enable_org(&cp, returned, "dp-1").await.unwrap();
+    let original = enable_org(&cp, returned, "dp-1").await.unwrap();
+    outbox::deliver(&cp, &original, cp.db.dp_epoch().await.unwrap())
+        .await
+        .unwrap();
     sqlx::query("UPDATE dp_orgs SET returned_at = now() WHERE org_id = $1")
         .bind(returned)
         .execute(cp.db.pool())
         .await
         .unwrap();
     assert!(cp.db.dp_org(returned).await.unwrap().is_none());
-    let on_v1 = cp.db.dp_orgs_on_v1(1000).await.unwrap();
+    let on_v1 = cp.db.dp_orgs_on_v1(0, 1000).await.unwrap();
     assert!(
         on_v1.contains(&ORG) && on_v1.contains(&returned),
         "{on_v1:?}"
+    );
+
+    // A continuously waiting first page cannot hide the next org.
+    let first = cp.db.dp_orgs_on_v1(0, 1).await.unwrap()[0];
+    assert_eq!(cp.db.dp_orgs_on_v1(first, 1).await.unwrap(), vec![on_v1[1]]);
+    assert_eq!(
+        cp.db
+            .dp_orgs_on_v1(*on_v1.last().unwrap(), 1)
+            .await
+            .unwrap(),
+        vec![first]
     );
 
     let done = retire_v1::run(&cp, &plane, &events, Duration::from_secs(60), &seen)
@@ -881,10 +890,10 @@ async fn the_v1_retirement_job_moves_what_v1_still_holds() {
     for id in [held, fresh, parked, archived] {
         assert!(!on_plane(id).await.unwrap(), "{id} stays on v1");
     }
-    assert_eq!(
-        cp.db.dp_org(returned).await.unwrap().unwrap().data_plane_id,
-        "dp-1"
-    );
+    let reactivated = cp.db.dp_org(returned).await.unwrap().unwrap();
+    assert_eq!(reactivated.data_plane_id, "dp-1");
+    assert_eq!(reactivated.data_key_id, original.data_key_id);
+    assert_eq!(reactivated.data_key_encrypted, original.data_key_encrypted);
     // The stranded turn was ended as a person's cancel would end it.
     let kinds: Vec<String> =
         sqlx::query_scalar("SELECT event_type FROM events WHERE session_id = $1 ORDER BY sequence")

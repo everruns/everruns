@@ -52,6 +52,42 @@ import { messages as roles } from "./zh-CN/roles";
 import { messages as linking } from "./zh-CN/linking";
 export const messages: Readonly<Record<string, string>> = Object.assign(
   Object.create(null),
+  {
+    "Signing key created": "已创建签名密钥",
+    "Access approved": "已批准访问",
+    "Access revoked": "已撤销访问",
+    "Grant signed": "已签署授权",
+    "Tools discovered": "已发现工具",
+    "Discovery failed": "发现失败",
+    "Tool called": "已调用工具",
+    "Tool call failed": "工具调用失败",
+    "Access denied": "访问被拒绝",
+    "No matching activity": "没有匹配的活动",
+    "Register the issuer and JWKS with the partner before approving an agent.":
+      "批准智能体前，请先向合作方注册签发者和 JWKS。",
+    "A new key can be created every five minutes. Previous public keys remain available for ten minutes.":
+      "每五分钟可创建一个新密钥。之前的公钥会保留十分钟。",
+    Confirm: "确认",
+    "MCP workload identity": "MCP 工作负载身份",
+    "Rotate signing key": "轮换签名密钥",
+    "Create signing key": "创建签名密钥",
+    Issuer: "签发者",
+    Scopes: "权限范围",
+    "Approve agent access": "批准智能体访问",
+    "Anyone who can run this agent can use its approved tools. Review the revision before granting access.":
+      "任何可运行此智能体的人都能使用其获批工具。请先检查版本再授予访问权限。",
+    "Resource URL": "资源 URL",
+    "Authorization server": "授权服务器",
+    "Token endpoint": "令牌端点",
+    "Target account (optional)": "目标账户（可选）",
+    "Scopes (space-separated)": "权限范围（以空格分隔）",
+    "Tools (space-separated)": "工具（以空格分隔）",
+    "Scheduled sessions only": "仅限计划会话",
+    "Trigger ID (optional)": "触发器 ID（可选）",
+    "Change failed. Check the revision, policy and key rotation interval.":
+      "更改失败。请检查版本、策略和密钥轮换间隔。",
+    "Workload activity": "工作负载活动",
+  },
   linking,
   roles,
   onboardingModels,

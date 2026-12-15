@@ -201,7 +201,7 @@ async fn cli_auth_start(
         })
         .await
         .map_err(|e| {
-            tracing::error!("Failed to create CLI auth session: {}", e);
+            tracing::error!(error = %e, "Failed to create CLI auth session");
             AuthError::unauthorized("Failed to start CLI login")
         })?;
 
@@ -265,7 +265,7 @@ async fn cli_auth_callback(
         .get_cli_auth_session_by_state(&query.state)
         .await
         .map_err(|e| {
-            tracing::error!("Failed to look up CLI auth session: {}", e);
+            tracing::error!(error = %e, "Failed to look up CLI auth session");
             AuthError::unauthorized("Invalid CLI login session")
         })?
         .ok_or_else(|| AuthError::unauthorized("Invalid or expired CLI login session"))?;
@@ -280,7 +280,7 @@ async fn cli_auth_callback(
         .complete_cli_auth_session(session.id, user.id)
         .await
         .map_err(|e| {
-            tracing::error!("Failed to complete CLI auth session: {}", e);
+            tracing::error!(error = %e, "Failed to complete CLI auth session");
             AuthError::unauthorized("Failed to complete CLI login")
         })?;
 
@@ -323,7 +323,7 @@ async fn cli_auth_exchange(
         .get_cli_auth_session_by_exchange_code(&req.code)
         .await
         .map_err(|e| {
-            tracing::error!("Failed to look up CLI auth session: {}", e);
+            tracing::error!(error = %e, "Failed to look up CLI auth session");
             AuthError::unauthorized("Invalid exchange code")
         })?
         .ok_or_else(|| AuthError::unauthorized("Invalid or expired exchange code"))?;
@@ -344,7 +344,7 @@ async fn cli_auth_exchange(
         .get_user(user_id)
         .await
         .map_err(|e| {
-            tracing::error!("Failed to fetch user: {}", e);
+            tracing::error!(error = %e, "Failed to fetch user");
             AuthError::unauthorized("Failed to fetch user")
         })?
         .ok_or_else(|| AuthError::unauthorized("User not found"))?;
@@ -355,7 +355,7 @@ async fn cli_auth_exchange(
         .list_user_organizations(user_id)
         .await
         .map_err(|e| {
-            tracing::error!("Failed to fetch user organizations: {}", e);
+            tracing::error!(error = %e, "Failed to fetch user organizations");
             AuthError::unauthorized("Failed to fetch organizations")
         })?;
 
@@ -394,7 +394,7 @@ async fn cli_auth_exchange(
         })
         .await
         .map_err(|e| {
-            tracing::error!("Failed to create personal access token: {}", e);
+            tracing::error!(error = %e, "Failed to create personal access token");
             AuthError::unauthorized("Failed to create personal access token")
         })?;
 

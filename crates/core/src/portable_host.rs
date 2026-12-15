@@ -61,8 +61,6 @@ mod budget_gate;
 pub mod execution_snapshot;
 #[path = "host/extensions.rs"]
 mod extensions;
-#[path = "host/in_process_execution.rs"]
-mod in_process_execution;
 #[path = "host/native_async.rs"]
 pub mod native_async;
 #[path = "host/reason_backend.rs"]
@@ -97,6 +95,8 @@ mod thread_cpu {
     }
 }
 
+/// The in-process host uses the engine checkpoint directly.
+pub use crate::engine::TurnExecution as InProcessExecution;
 pub use actor::{
     ActorRunner, DEFAULT_SESSION_LEASE_TTL, InMemorySessionLeases, SessionLease, SessionLeases,
 };
@@ -126,7 +126,6 @@ pub use in_memory::{
     InMemoryProviderStore, InMemorySessionFileStore, InMemorySessionFileSystemFactory,
     InMemorySessionStorageStore, InMemorySessionStore,
 };
-pub use in_process_execution::InProcessExecution;
 pub use runtime::{
     AcceptedTurnInput, InProcessRuntime, InProcessRuntimeBuilder, ParkedToolCalls, TurnSteering,
     TurnSteeringPushError, in_process_internal_org_id,

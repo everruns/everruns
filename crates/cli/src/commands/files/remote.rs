@@ -28,6 +28,23 @@ pub struct RemoteFileEntry {
     pub is_readonly: bool,
 }
 
+impl RemoteFileEntry {
+    /// Remote change marker for sync state: `content_hash` when the server
+    /// provides one, else `updated_at` (production lists `content_hash: null`).
+    pub fn change_marker(&self) -> Option<&str> {
+        self.content_hash.as_deref().or(self.updated_at.as_deref())
+    }
+}
+
+/// Change marker of the entry a write returned. Recording it lets sync skip
+/// the file next cycle instead of downloading its own upload back.
+async fn written_marker(resp: reqwest::Response) -> Option<String> {
+    resp.json::<RemoteFileEntry>()
+        .await
+        .ok()
+        .and_then(|e| e.change_marker().map(str::to_string))
+}
+
 /// File content with encoding info.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RemoteFileContent {
@@ -189,7 +206,13 @@ impl RemoteClient {
     }
 
     /// Create or update a file on remote.
-    pub async fn write_file(&self, path: &str, content: &[u8], create: bool) -> Result<()> {
+    /// Returns the written entry's change marker when the response carries one.
+    pub async fn write_file(
+        &self,
+        path: &str,
+        content: &[u8],
+        create: bool,
+    ) -> Result<Option<String>> {
         let url = self.fs_url(path);
 
         // Detect binary: null bytes in first 8KB
@@ -234,11 +257,11 @@ impl RemoteClient {
                 .into());
         }
 
-        Ok(())
+        Ok(written_marker(resp).await)
     }
 
     /// Update-only helper (avoids async recursion in write_file).
-    async fn update_file(&self, path: &str, body: &serde_json::Value) -> Result<()> {
+    async fn update_file(&self, path: &str, body: &serde_json::Value) -> Result<Option<String>> {
         let url = self.fs_url(path);
         let resp = self
             .apply_auth(self.http.put(&url))
@@ -253,7 +276,7 @@ impl RemoteClient {
                 .await
                 .into());
         }
-        Ok(())
+        Ok(written_marker(resp).await)
     }
 
     /// Delete a file or directory on remote.

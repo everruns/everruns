@@ -2,7 +2,7 @@
 //!
 //! The execution algorithms in `everruns-contracts`, `everruns-core` and
 //! `everruns-engine` run on Tokio in every native host. They also run inside a
-//! JavaScript isolate (a celld or Cloudflare Durable Object, a browser) built
+//! JavaScript isolate (a Cloudflare Durable Object, a browser) built
 //! for `wasm32-unknown-unknown`, where there is no Tokio runtime, no thread to
 //! spawn on, and `std::time::Instant::now` panics.
 //!

@@ -430,8 +430,21 @@ revision again on each operation. Child sessions, configuration overrides,
 and mismatched or revoked approvals receive no authority. No external token
 is delivered to the model, executor, or durable history.
 
-Issuer keys are deployment secrets. An operator controls the binding files on
-every replica. A remote server can only describe tools at the approved
+Operators choose one mode across all replicas. File mode uses deployment-owned
+keys and bindings. In [managed mode](../../crates/server/src/injected/workload/admin.rs)
+the public API base and canonical organization ID fix each issuer. An admin
+creates the first key on demand. Before that, signed session discovery returns
+no tools and writes no activity. There is no per-organization deployment list. Interactive
+administrators must retain current membership and admin privileges. They can
+approve one reviewed policy per agent and must revoke before replacing it.
+The [key store](../../crates/server/src/injected/workload/managed.rs) binds
+encrypted material to issuer and key ID. Rotation serializes across replicas
+and retains only the retired public key during overlap. Issuance records
+precede transmission. Management mutations commit with their activity record.
+These records include identifiers and outcomes, excluding assertions, tokens,
+arguments and results. Disabling the platform setting suspends existing approvals.
+
+A remote server can only describe tools at the approved
 destination. The binding restricts which tools are exposed and the remote
 authorization server remains responsible for enforcing data access. The
 [operator guide](../../docs/integrations/mcp-credentials.md) describes setup

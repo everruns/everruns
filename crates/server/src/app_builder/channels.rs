@@ -92,8 +92,13 @@ impl ChannelStates {
         );
         let injected = crate::injected::from_env(deps.db.clone(), &deps.auth.config.base_url).await;
         let injected = Arc::new(
-            crate::injected::workload::register(injected, deps.db.clone(), deps.egress.clone())
-                .await,
+            crate::injected::workload::register(
+                injected,
+                deps.db.clone(),
+                deps.egress.clone(),
+                deps.encryption.clone(),
+            )
+            .await,
         );
         // Data planes get the served ones in place of hosted capabilities.
         crate::injected::serve_to_data_planes(&injected);

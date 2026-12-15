@@ -310,9 +310,9 @@ impl Database {
         Ok(found.into_iter().collect())
     }
 
-    /// Put `org_id` on `data_plane_id` with its new data key. An org already
-    /// on a data plane keeps its key; one that went back to v1 (the retired `to-v1`)
-    /// comes back with the new plane and key, delivered from scratch.
+    /// The retired `to-v1` only changed placement. The same plane still
+    /// holds the key and sealed secrets, so replay Enable with that key.
+    /// A different plane gets a fresh key, as on first placement.
     pub async fn dp_insert_org(
         &self,
         org_id: i64,
@@ -325,9 +325,12 @@ impl Database {
              VALUES ($1, $2, $3, $4)
              ON CONFLICT (org_id) DO UPDATE SET
                 data_plane_id = EXCLUDED.data_plane_id,
-                data_key_id = EXCLUDED.data_key_id,
-                data_key_encrypted = EXCLUDED.data_key_encrypted,
+                data_key_id = CASE WHEN dp_orgs.data_plane_id = EXCLUDED.data_plane_id
+                                   THEN dp_orgs.data_key_id ELSE EXCLUDED.data_key_id END,
+                data_key_encrypted = CASE WHEN dp_orgs.data_plane_id = EXCLUDED.data_plane_id
+                                          THEN dp_orgs.data_key_encrypted ELSE EXCLUDED.data_key_encrypted END,
                 enabled = false, delivered_epoch = 0, delivered_version = 0,
+                next_attempt_at = now(), attempts = 0, last_error = NULL,
                 returned_at = NULL, updated_at = now()
              WHERE dp_orgs.returned_at IS NOT NULL",
         )

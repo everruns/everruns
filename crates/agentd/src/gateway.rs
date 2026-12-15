@@ -860,9 +860,45 @@ impl Gateway {
         id: Option<MessageId>,
         sender: Option<String>,
     ) -> Result<Value, ApiError> {
+        self.admit_with(session, text, parts, id, sender, None)
+            .await
+    }
+
+    /// [`Gateway::admit_from`] with the message's runtime controls
+    /// (reasoning effort, model, speed), which the turn reads from it.
+    pub async fn admit_with(
+        &self,
+        session: SessionId,
+        text: String,
+        parts: Vec<everruns_core::ContentPart>,
+        id: Option<MessageId>,
+        sender: Option<String>,
+        controls: Option<everruns_core::Controls>,
+    ) -> Result<Value, ApiError> {
+        self.admit_message(
+            session,
+            crate::api::MessageBody {
+                text,
+                parts,
+                id: id.unwrap_or_default(),
+                sender,
+                controls,
+                metadata: None,
+                origin: None,
+                external_actor: None,
+            },
+        )
+        .await
+    }
+
+    /// Only trusted callers construct this body. Public sends strip reserved metadata first.
+    pub(crate) async fn admit_message(
+        &self,
+        session: SessionId,
+        message: crate::api::MessageBody,
+    ) -> Result<Value, ApiError> {
         let started = Instant::now();
-        let message_id = id.unwrap_or_default();
-        let body = json!({ "text": text, "parts": parts, "id": message_id, "sender": sender });
+        let body = json!(message);
         let value = self.session_command(session, "messages", &body).await?;
         self.admitted.inc(&[("status", "accepted")]);
         self.admit_window.observe(started.elapsed());

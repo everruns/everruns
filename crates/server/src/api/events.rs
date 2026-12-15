@@ -287,7 +287,7 @@ pub async fn stream_sse(
         .get(&Caller::from(&org), session_id.uuid(), None)
         .await
         .map_err(|e| {
-            tracing::error!("Failed to get session: {}", e);
+            tracing::error!(error = %e, "Failed to get session");
             ErrorResponse::new("Internal server error".to_string())
                 .into_response(StatusCode::INTERNAL_SERVER_ERROR)
         })?
@@ -681,7 +681,7 @@ pub(crate) async fn session_event_sse(
                             Some((stream::iter(sse_events), new_state))
                         }
                         Err(e) => {
-                            tracing::error!("Failed to replay events from PG: {}", e);
+                            tracing::error!(error = %e, "Failed to replay events from PG");
                             None
                         }
                     }
@@ -805,7 +805,7 @@ pub(crate) async fn session_event_sse(
                             }))
                         }
                         Err(e) => {
-                            tracing::error!("Failed to fetch events: {}", e);
+                            tracing::error!(error = %e, "Failed to fetch events");
                             None
                         }
                     }

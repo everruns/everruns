@@ -1,4 +1,4 @@
-//! The application definition. Identical on native, Cloudflare and celld.
+//! The application definition. Identical on native and Cloudflare Durable Objects.
 use everruns::{Agent, BuildError, FunctionTool, Model, ToolCallContext};
 use serde_json::{Value, json};
 

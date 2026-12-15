@@ -24,14 +24,14 @@ use everruns_contracts::typed_id::{AgentId, HarnessId, MessageId, SessionId, Tur
 
 use crate::ExecutionContext;
 use crate::engine::{
-    ActivityOutcome, Execution, HostFacts, InputAtomInput, ReasonInput, TurnPlan, TurnState,
-    reason_schedules_act,
+    ActivityOutcome, Execution, HostFacts, InputAtomInput, ReasonDecision, ReasonInput, TurnPlan,
+    TurnState,
 };
 use crate::host::InProcessExecution;
 use crate::host::runtime_host::{
     RuntimeHostAdapter, execute_input_activity, execute_reason_activity_with_prompt_messages,
 };
-use crate::host::turn_strategy::{self, resolve_pause_hints};
+use crate::host::turn_strategy;
 use everruns_contracts::turn::TurnStopReason;
 
 /// Summary of one driven turn, as [`drive_turn`] returns it.
@@ -75,6 +75,19 @@ pub struct TurnDrive {
 }
 
 impl TurnDrive {
+    fn reason_input(&self, iteration: u32, previous_response_id: Option<String>) -> ReasonInput {
+        ReasonInput {
+            context: ExecutionContext::new(self.session_id, self.turn_id, self.input_message_id)
+                .with_workspace_id(self.workspace_id),
+            org_id: self.org_id,
+            harness_id: self.harness_id,
+            agent_id: self.agent_id,
+            mcp_tool_definitions: vec![],
+            previous_response_id,
+            iteration,
+        }
+    }
+
     /// A turn of `session_id` with the given identity.
     pub fn new(
         session_id: SessionId,
@@ -290,14 +303,35 @@ pub async fn drive_turn<A: RuntimeHostAdapter>(
     execution: InProcessExecution,
     plan: TurnPlan,
 ) -> Result<TurnResult> {
+    // Keep the public host result stable for existing embedders.
+    match drive_outcome(adapter, inbox, drive, execution, plan).await? {
+        DriveOutcome::Completed(result) | DriveOutcome::Suspended(result) => Ok(result),
+        DriveOutcome::HandedOff => Err(handed_off()),
+        DriveOutcome::RetryLater => Err(everruns_contracts::durable_retry::parked()),
+    }
+}
+
+/// Only a completed turn lets a lease skip past concurrent resolutions.
+pub(super) enum DriveOutcome {
+    Completed(TurnResult),
+    Suspended(TurnResult),
+    HandedOff,
+    RetryLater,
+}
+
+pub(super) async fn drive_outcome<A: RuntimeHostAdapter>(
+    adapter: &A,
+    inbox: &dyn TurnInbox,
+    drive: TurnDrive,
+    execution: InProcessExecution,
+    plan: TurnPlan,
+) -> Result<DriveOutcome> {
     // Messages jobs are native-only. Portable hosts must not create a Tokio
     // timer merely to run an ordinary turn under their injected runtime.
     #[cfg(target_arch = "wasm32")]
-    {
-        drive_turn_inner(adapter, inbox, drive, execution, plan).await
-    }
+    let result = drive_turn_inner(adapter, inbox, drive, execution, plan).await;
     #[cfg(not(target_arch = "wasm32"))]
-    {
+    let result = {
         let slot = super::async_results::slot(
             execution.state().llm_call_count,
             inbox.tool_batch_steering(),
@@ -323,32 +357,28 @@ pub async fn drive_turn<A: RuntimeHostAdapter>(
                     }
                 };
                 if let Some(turn) = slot.turn.lock().await.as_ref() {
-                    let input = ReasonInput {
-                        context: ExecutionContext::new(
-                            drive.session_id,
-                            drive.turn_id,
-                            drive.input_message_id,
-                        )
-                        .with_workspace_id(drive.workspace_id),
-                        org_id: drive.org_id,
-                        harness_id: drive.harness_id,
-                        agent_id: drive.agent_id,
-                        mcp_tool_definitions: vec![],
-                        previous_response_id: None,
-                        iteration: 1,
-                    };
-                    let cleanup = if result.as_ref().is_err_and(is_handed_off) {
+                    let input = drive.reason_input(1, None);
+                    let cleanup = if matches!(result, Ok(DriveOutcome::HandedOff)) {
                         turn.suspend().await
                     } else {
                         turn.finish(adapter, &input).await
                     };
-                    if result.is_ok() {
+                    if matches!(
+                        result,
+                        Ok(DriveOutcome::Completed(_) | DriveOutcome::Suspended(_))
+                    ) {
                         cleanup?;
                     }
                 }
                 result
             })
             .await
+    };
+    match result {
+        Err(error) if everruns_contracts::durable_retry::is_parked(&error) => {
+            Ok(DriveOutcome::RetryLater)
+        }
+        other => other,
     }
 }
 
@@ -358,21 +388,14 @@ async fn drive_turn_inner<A: RuntimeHostAdapter>(
     drive: TurnDrive,
     mut execution: InProcessExecution,
     mut plan: TurnPlan,
-) -> Result<TurnResult> {
+) -> Result<DriveOutcome> {
     let TurnDrive {
         session_id,
         org_id,
         turn_id,
         input_message_id,
-        harness_id,
-        agent_id,
-        workspace_id,
+        ..
     } = drive;
-    let base_context = |exec: bool| {
-        let context = ExecutionContext::new(session_id, turn_id, input_message_id)
-            .with_workspace_id(workspace_id);
-        if exec { context.next_exec() } else { context }
-    };
 
     // Host-side bookkeeping for the returned `TurnResult`. These are
     // summaries of what the host executed, not inputs to any decision.
@@ -389,32 +412,24 @@ async fn drive_turn_inner<A: RuntimeHostAdapter>(
     loop {
         let next_is_step = matches!(plan, TurnPlan::ScheduleReason(_) | TurnPlan::ScheduleAct(_));
         if steps > 0 && next_is_step && inbox.should_hand_off() {
-            return Err(handed_off());
+            return Ok(DriveOutcome::HandedOff);
         }
         steps += 1;
         match plan {
             TurnPlan::ScheduleReason(_) => {
-                let state = execution.state().clone();
+                let state = execution.state();
                 let mut prompt_message_ids = std::mem::take(&mut pending_prompt_message_ids);
                 // Iteration boundary: input that arrived during the previous
                 // step (or, for wakes, while the session was idle) joins this
                 // reason before the LLM call (EVE-681, part A).
                 #[cfg(not(target_arch = "wasm32"))]
-                if let Some(turn) = super::async_results::current().await {
-                    turn.boundary(
-                        adapter,
-                        inbox,
-                        &ReasonInput {
-                            context: base_context(true),
-                            org_id,
-                            harness_id,
-                            agent_id,
-                            mcp_tool_definitions: vec![],
-                            previous_response_id: None,
-                            iteration: state.iteration,
-                        },
-                    )
-                    .await?;
+                if let Some(turn) = super::async_results::current().await
+                    && turn
+                        .boundary(adapter, inbox, &drive.reason_input(state.iteration, None))
+                        .await?
+                        .is_break()
+                {
+                    return Ok(DriveOutcome::HandedOff);
                 }
                 prompt_message_ids.extend(inbox.take(session_id).await?);
                 #[cfg(not(target_arch = "wasm32"))]
@@ -427,77 +442,44 @@ async fn drive_turn_inner<A: RuntimeHostAdapter>(
                 let reason_result = execute_reason_activity_with_prompt_messages(
                     adapter,
                     org_id,
-                    ReasonInput {
-                        context: base_context(true),
-                        harness_id,
-                        agent_id,
-                        org_id,
-                        mcp_tool_definitions: vec![],
-                        previous_response_id: state.previous_response_id.clone(),
-                        iteration: state.iteration,
-                    },
+                    drive.reason_input(state.iteration, state.previous_response_id.clone()),
                     prompt_message_ids,
                 )
                 .await?;
 
-                iterations += reason_result
-                    .native_counts
-                    .as_ref()
-                    .map_or(1, |counts| counts.llm_calls as usize);
+                iterations += reason_result.model_calls() as usize;
                 if let Some(counts) = &reason_result.native_counts {
                     tool_calls_count += counts.tool_calls as usize;
                 }
                 reply.push_text(reason_result.said_text(), reason_result.has_tool_calls);
 
-                // Only a reason that would otherwise finish may close the
-                // inbox; see the module note.
-                let can_continue =
-                    reason_result.success && state.iteration < reason_result.max_iterations as u32;
-                // A send reminder reasons again, so the turn is not finishing.
-                let mut would_finish = !reason_schedules_act(&state, &reason_result)
-                    && can_continue
-                    && !reason_result.send_reminder
-                    && !reason_result.async_tools_pending;
-                // A reason that would finish the turn first passes the
-                // completion check, before the inbox takes input or closes,
-                // so a continuation keeps the inbox open like any steering
-                // (see `turn_completion_check`).
-                let continuation = if would_finish && !reason_result.waiting_for_tool_results {
-                    crate::host::turn_completion_check::check_finishing_turn(
+                // Review and atomic drain-or-close are only legal when
+                // the engine has no further work and can still accept input.
+                let decision = ReasonDecision::decide(state, &reason_result, Utc::now());
+                let finishing = decision == ReasonDecision::CheckCompletion;
+                let continued = finishing
+                    && super::turn_completion_check::check_finishing_turn(
                         adapter,
-                        org_id,
-                        session_id,
-                        turn_id,
-                        input_message_id,
-                        &state,
+                        &drive,
+                        state,
                         &reason_result,
                     )
                     .await?
-                } else {
-                    None
-                };
-                if continuation.is_some() {
-                    would_finish = false;
-                }
-                let mut pending = inbox.after_reason(session_id, would_finish).await?;
-                if continuation.is_some() {
-                    pending.count += 1;
-                }
+                    .is_some();
+                let pending = inbox
+                    .after_reason(session_id, finishing && !continued)
+                    .await?;
                 pending_prompt_message_ids.extend(pending.prompt_message_ids);
-                if !can_continue {
+                if matches!(decision, ReasonDecision::Failed | ReasonDecision::Limit) {
                     inbox.close(session_id).await?;
                 }
-
-                let act_scheduling =
-                    turn_strategy::resolve_act_scheduling(adapter, &state, &reason_result).await?;
-                let transition = execution.advance(
-                    ActivityOutcome::Reason(Box::new(reason_result)),
-                    pending.count,
+                let facts = turn_strategy::resolve_act_scheduling(adapter, state, decision).await?;
+                let transition = execution.advance_reason(
+                    reason_result,
+                    decision,
+                    pending.count + usize::from(continued),
                     Utc::now(),
-                    HostFacts {
-                        act_scheduling,
-                        ..HostFacts::default()
-                    },
+                    facts,
                 );
                 turn_strategy::perform_effects(adapter, org_id, session_id, transition.effects)
                     .await?;
@@ -514,38 +496,26 @@ async fn drive_turn_inner<A: RuntimeHostAdapter>(
                 )
                 .await?;
                 reply.extend_sent(turn_strategy::sent_texts(&act_result));
-                client_tool_calls.clone_from(&act_result.client_tool_calls);
-                let outcome = turn_strategy::act_outcome(&act_result);
-                let ask_user_calls = turn_strategy::pending_ask_user_calls(&act_result);
-                let hints =
-                    resolve_pause_hints(adapter, org_id, session_id, input_message_id, outcome)
-                        .await?;
-                let transition = execution.advance(
-                    ActivityOutcome::Act(outcome),
-                    0,
-                    Utc::now(),
-                    HostFacts {
-                        setup_connection_hint_enabled: hints.setup_connection,
-                        url_elicitation_hint_enabled: hints.url_elicitation,
-                        ask_user_hint_enabled: hints.ask_user,
-                        ask_user_calls,
-                        ..HostFacts::default()
-                    },
-                );
+                let (outcome, facts) =
+                    turn_strategy::after_act(adapter, execution.state(), &act_result).await?;
+                let transition = execution.advance(outcome, 0, Utc::now(), facts);
+                if matches!(transition.plan, TurnPlan::WaitForToolResults { .. }) {
+                    client_tool_calls = act_result.client_tool_calls;
+                }
                 turn_strategy::perform_effects(adapter, org_id, session_id, transition.effects)
                     .await?;
                 plan = transition.plan;
             }
             TurnPlan::Complete { stop_reason, error } => {
                 inbox.close(session_id).await?;
-                return Ok(finish_turn(
+                return Ok(DriveOutcome::Completed(finish_turn(
                     turn_id,
                     stop_reason,
                     error,
                     reply.take(),
                     iterations,
                     tool_calls_count,
-                ));
+                )));
             }
             // A pause returns the turn to the caller, who runs the parked
             // client-side calls and continues it once their results are
@@ -561,14 +531,14 @@ async fn drive_turn_inner<A: RuntimeHostAdapter>(
                         resume,
                     )
                     .await?;
-                return Ok(finish_turn(
+                return Ok(DriveOutcome::Suspended(finish_turn(
                     turn_id,
                     TurnStopReason::EndTurn,
                     None,
                     reply.take(),
                     iterations,
                     tool_calls_count,
-                ));
+                )));
             }
         }
     }

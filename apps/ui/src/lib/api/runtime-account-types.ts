@@ -1,4 +1,4 @@
-import type { PrincipalSummary } from "./legacy-api-types";
+import type { PrincipalSummary } from "./schema-types";
 
 // Actor types
 export type VirtualUserStatus = "active" | "archived" | "deleted";

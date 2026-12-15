@@ -15,6 +15,10 @@ service identity. The experimental integration signs a fresh grant for each
 operation. Operators approve a specific agent revision, destination, scopes
 and tools.
 
+Organizations can opt in and manage approvals in **Settings → Organization**.
+Admins can generate and rotate signing keys, review recent activity and revoke
+access. Operators can also use files for deployment-managed approvals.
+
 Mount the issuer manifest and signing key on the control plane, then set
 the manifest path before startup.
 

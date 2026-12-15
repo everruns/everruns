@@ -407,7 +407,7 @@ pub async fn list_connections(
     auth: ConnectionUser,
 ) -> Result<Json<Vec<ConnectionResponse>>, StatusCode> {
     let rows = state.db.list_user_connections(auth.id).await.map_err(|e| {
-        tracing::error!("Failed to list user connections: {}", e);
+        tracing::error!(error = %e, "Failed to list user connections");
         StatusCode::INTERNAL_SERVER_ERROR
     })?;
 
@@ -716,7 +716,7 @@ pub async fn create_api_key_connection(
 
     // Encrypt and store
     let access_token_encrypted = encryption.encrypt_string(&body.api_key).map_err(|e| {
-        tracing::error!("Failed to encrypt API key: {}", e);
+        tracing::error!(error = %e, "Failed to encrypt API key");
         (
             StatusCode::INTERNAL_SERVER_ERROR,
             "Failed to store connection".to_string(),
@@ -740,7 +740,7 @@ pub async fn create_api_key_connection(
         })
         .await
         .map_err(|e| {
-            tracing::error!("Failed to store {provider_id} connection: {}", e);
+            tracing::error!(provider_id = %provider_id, error = %e, "Failed to store connection");
             (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Failed to store connection".to_string(),
@@ -770,7 +770,7 @@ pub async fn delete_connection(
         .delete_user_connection(auth.id, &provider)
         .await
         .map_err(|e| {
-            tracing::error!("Failed to delete connection: {}", e);
+            tracing::error!(error = %e, "Failed to delete connection");
             StatusCode::INTERNAL_SERVER_ERROR
         })?;
 
@@ -805,7 +805,7 @@ pub async fn verify_connection(
         .get_user_connection(auth.id, &provider_id)
         .await
         .map_err(|e| {
-            tracing::error!("Failed to look up connection for verify: {}", e);
+            tracing::error!(error = %e, "Failed to look up connection for verify");
             (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Failed to look up connection".to_string(),
@@ -841,7 +841,7 @@ pub async fn verify_connection(
         )
     })?;
     let credential = encryption.decrypt_to_string(&encrypted).map_err(|e| {
-        tracing::error!("Failed to decrypt credential for verify: {}", e);
+        tracing::error!(error = %e, "Failed to decrypt credential for verify");
         (
             StatusCode::INTERNAL_SERVER_ERROR,
             "Failed to decrypt credential".to_string(),

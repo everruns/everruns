@@ -27,6 +27,7 @@ struct Partner {
     session: SessionId,
     calls: AtomicUsize,
     actor: ActorId,
+    issuer: String,
     key: std::sync::OnceLock<jsonwebtoken::DecodingKey>,
 }
 
@@ -48,7 +49,7 @@ impl EgressService for Partner {
                 let form: HashMap<String, String> = serde_urlencoded::from_bytes(&r.body).unwrap();
                 let mut validation = jsonwebtoken::Validation::new(jsonwebtoken::Algorithm::ES256);
                 validation.set_audience(&[AUTH]);
-                validation.set_issuer(&["https://issuer.example/acme"]);
+                validation.set_issuer(&[self.issuer.as_str()]);
                 let signed = jsonwebtoken::decode::<Value>(
                     &form["assertion"],
                     self.key.get().unwrap(),
@@ -107,7 +108,7 @@ fn manifest(dir: &std::path::Path, org: OrgId) -> PathBuf {
     path
 }
 
-fn default_org() -> OrgId {
+pub(super) fn default_org() -> OrgId {
     everruns_core::organization::org_public_id_from_internal(DEFAULT_ORG_ID)
         .parse()
         .unwrap()
@@ -138,6 +139,52 @@ async fn issuer_configuration_rejects_duplicate_organizations_issuers_and_keys()
 
 #[tokio::test]
 async fn signed_session_only_sees_approved_tools_and_loses_access_after_revocation() {
+    exercise_partner(false).await;
+}
+
+#[tokio::test]
+async fn managed_policy_issues_audits_and_revokes() {
+    exercise_partner(true).await;
+}
+
+fn managed(db: &StorageBackend) -> Managed {
+    let key = crate::storage::generate_encryption_key("test");
+    Managed {
+        org: DEFAULT_ORG_ID,
+        issuer: "https://issuer.example/acme".into(),
+        pool: db.pool().clone(),
+        encryption: Arc::new(crate::storage::EncryptionService::new(&key, &[]).unwrap()),
+    }
+}
+
+#[tokio::test]
+async fn key_rotation_keeps_only_public_overlap_and_serializes_replicas() {
+    let db = StorageBackend::test_database();
+    let m = managed(&db);
+    assert!(m.signer(None).await.is_err());
+    let user = Uuid::new_v4();
+    let old = m.signer(Some(user)).await.unwrap();
+    assert!(m.signer(Some(user)).await.is_err());
+    sqlx::query("UPDATE workload_signers SET rotated_at=now()-interval '91 days'")
+        .execute(db.pool())
+        .await
+        .unwrap();
+    let (one, two) = tokio::join!(m.signer(None), m.signer(None));
+    let kid = one.unwrap().public_jwk().common.key_id.clone();
+    assert_eq!(kid, two.unwrap().public_jwk().common.key_id);
+    assert_ne!(kid, old.public_jwk().common.key_id);
+    let keys = m.keys().await.unwrap();
+    assert_eq!(keys.len(), 2);
+    assert!(keys.iter().all(|k| k.get("d").is_none()));
+    sqlx::query("UPDATE workload_retired_keys SET expires_at=now()")
+        .execute(db.pool())
+        .await
+        .unwrap();
+    assert_eq!(m.keys().await.unwrap().len(), 1);
+    assert!(managed(&db).signer(None).await.is_err());
+}
+
+async fn exercise_partner(is_managed: bool) {
     let db = Arc::new(StorageBackend::test_database());
     let org = default_org();
     let agent = AgentId::from_uuid(db.create_test_agent(DEFAULT_ORG_ID, Uuid::now_v7()).await);
@@ -172,15 +219,48 @@ async fn signed_session_only_sees_approved_tools_and_loses_access_after_revocati
     let id = db.create_session(row).await.unwrap().id;
 
     let dir = tempfile::tempdir().unwrap();
-    let config = load(manifest(dir.path(), org)).await.unwrap();
+    let mut config = load(manifest(dir.path(), org)).await.unwrap();
     let rules = dir.path().join("rules.json");
     let approved = json!([{"agent":agent,"actor":actor,"revision":1,"source":"api","resource":RESOURCE,"authorization_server":AUTH,"token_endpoint":TOKEN,"scopes":["tickets:read"],"tools":["read"]}]);
     std::fs::write(&rules, approved.to_string()).unwrap();
+    let user = Uuid::new_v4();
+    let mut m = managed(&db);
+    let rule: Rule = serde_json::from_value(approved[0].clone()).unwrap();
+    if is_managed {
+        let base = "https://issuer.example/api/v1";
+        m.issuer = format!("{base}/workload-issuers/{org}");
+        config = Registry {
+            files: Default::default(),
+            platform: Some(Platform {
+                base: base.into(),
+                pool: m.pool.clone(),
+                encryption: m.encryption.clone(),
+            }),
+        };
+        assert!(!m.provisioned().await.unwrap());
+        assert!(m.keys().await.unwrap().is_empty());
+        assert!(m.signer(None).await.is_err());
+        admin::tests::exercise_management(db.clone(), config.clone(), rule.clone(), user).await;
+        assert!(m.provisioned().await.unwrap());
+        assert!(m.change(agent, Some(&rule), user).await.is_err());
+        let other: OrgId =
+            everruns_core::organization::org_public_id_from_internal(DEFAULT_ORG_ID + 1)
+                .parse()
+                .unwrap();
+        let tenant = config.resolve(other).unwrap();
+        let Tenant::Managed(other) = tenant.as_ref() else {
+            unreachable!()
+        };
+        assert!(!other.provisioned().await.unwrap());
+        assert!(other.keys().await.unwrap().is_empty());
+        assert!(other.approved(&agent.to_string()).await.unwrap().is_none());
+    }
     let partner = Arc::new(Partner {
         org,
         session: id,
         calls: AtomicUsize::new(0),
         actor,
+        issuer: m.issuer.clone(),
         key: Default::default(),
     });
     let signer = Arc::new(SessionTokenSigner::generate("https://dp.example").unwrap());
@@ -206,7 +286,9 @@ async fn signed_session_only_sees_approved_tools_and_loses_access_after_revocati
         .await
         .unwrap();
     let jwks: Value = serde_json::from_slice(&public.body).unwrap();
-    assert_eq!(jwks["keys"][0]["kid"], "key1");
+    if !is_managed {
+        assert_eq!(jwks["keys"][0]["kid"], "key1");
+    }
     assert!(jwks["keys"][0].get("d").is_none());
     let key = serde_json::from_value(jwks["keys"][0].clone()).unwrap();
     assert!(
@@ -244,6 +326,9 @@ async fn signed_session_only_sees_approved_tools_and_loses_access_after_revocati
         ("trigger_id", json!(Uuid::new_v4())),
         ("revision", json!(2)),
     ] {
+        if is_managed {
+            break;
+        }
         let mut changed = approved.clone();
         changed[0][field] = other;
         std::fs::write(&rules, changed.to_string()).unwrap();
@@ -268,9 +353,24 @@ async fn signed_session_only_sees_approved_tools_and_loses_access_after_revocati
             .unwrap()
             .contains("ticket 42")
     );
+    if is_managed {
+        m.change(agent, None, user).await.unwrap();
+    }
     std::fs::write(&rules, "[]").unwrap();
     assert!(client.call(&target, "read", json!({}), None).await.is_err());
     std::fs::write(&rules, approved.to_string()).unwrap();
+    if is_managed {
+        let events: Vec<String> =
+            sqlx::query_scalar("SELECT event FROM workload_events WHERE org_id=$1")
+                .bind(DEFAULT_ORG_ID)
+                .fetch_all(db.pool())
+                .await
+                .unwrap();
+        for kind in ["approved", "grant_signed", "called", "revoked", "denied"] {
+            assert!(events.iter().any(|s| s == kind), "{kind}");
+        }
+        m.change(agent, Some(&rule), user).await.unwrap();
+    }
     db.record_entity_change(change(2)).await.unwrap();
     assert!(client.discover(&target).await.unwrap().is_empty());
     assert_eq!(partner.calls.load(Ordering::SeqCst), 1);

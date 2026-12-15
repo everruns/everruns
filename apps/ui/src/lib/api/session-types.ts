@@ -1,10 +1,5 @@
-import type {
-  InitialFile,
-  NetworkAccessList,
-  PrincipalSummary,
-  TokenUsage,
-  ToolDefinition,
-} from "./legacy-api-types";
+import type { InitialFile, TokenUsage, ToolDefinition } from "./legacy-api-types";
+import type { NetworkAccessList, PrincipalSummary } from "./schema-types";
 import type { SessionActivity, SessionSource } from "./schema-types";
 
 // From legacy session-types.ts; retained as UI compatibility over generated OpenAPI schemas.
