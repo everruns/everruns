@@ -2,14 +2,14 @@
 
 ## 2026-12-15
 
-- [Session filesystem](runtime-resources/file-store.md) separates incremental
-  disk grep memory, result and work budgets; [TM-DOS-008](security/threat-model.md)
-  records bounded reads, explicit incomplete-scan refusals and cancellation.
-
 - [Data plane file system](execution/data-plane-v2/fs.md) records mount generation
   checks, protected paths, atomic replacement, bounded caching and recovery,
   and how sandbox tools search local checkouts. The [threat model](security/threat-model.md)
   covers retired mount grants and host-owned paths under TM-FS-027.
+
+- [Session filesystem](runtime-resources/file-store.md) separates incremental
+  disk grep memory, result and work budgets; [TM-DOS-008](security/threat-model.md)
+  records bounded reads, explicit incomplete-scan refusals and cancellation.
 
 - [Managed workload identity](execution/injected-capabilities.md#workload-identity-for-remote-mcp) adds self-service organization keys, approval management, rotation and activity history.
 
