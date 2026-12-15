@@ -13,11 +13,18 @@ Sandbox Templates and Harnesses are separate. A Harness defines behavior and may
 policy or let an Agent offer template bindings. A template selects Bashkit, Daytona, or another
 execution target without changing the ordinary shell and file tools the model uses.
 
-With a managed provider, every file tool works on the Sandbox's `/workspace`: `read_file`,
-`read_many_files`, `write_file`, `edit_file`, `glob`, `grep`, and `list_directory`. Tools that only
-exist for the Session's own files, such as `grep_files` and `delete_file`, are not offered. Skills
-under `/workspace/.agents/skills/` and saved tool output under `/workspace/outputs/` stay readable:
-when the Sandbox does not hold such a file, the read falls back to the Session's files.
+Managed Sandbox file tools use `/workspace` for Session files. When the Sandbox mounts
+those files directly, it keeps repository checkouts on its local disk under `/repos`.
+Use `list_directory` with a path such as `/repos/app` or `glob` with a pattern such as
+`/repos/app/src/*.rs`. Relative paths and glob patterns start in `/workspace`.
+
+On a mounted Sandbox, `grep` searches `/repos` by default. Set its `path` to
+`/workspace` to search Session files or to `/repos/app` to search one checkout.
+On other managed Sandboxes, `grep` defaults to `/workspace`.
+
+Skills under `/workspace/.agents/skills/` and saved tool output under `/workspace/outputs/`
+stay readable. A missing copy in the Sandbox falls back to the Session's files. Tools
+specific to Session storage, such as `grep_files` and `delete_file`, are unavailable.
 
 ## Create a Sandbox Template
 
@@ -314,8 +321,13 @@ in-memory process state do not.
 
 ## Keep files from a Sandbox
 
-On the data plane, a Sandbox's disk is scratch space. The Session's files go into `/workspace`
-before each command, but nothing the Sandbox writes comes back on its own. To keep a file, such as
+When `/workspace` is mounted, saving a file there writes it directly to the Session.
+Use an ordinary folder such as `/workspace/reports`. Attachments, saved tool outputs,
+skills and runtime records are read-only through the mount. Push changes in `/repos`
+to Git to keep them across Sandbox replacements.
+
+Without the mount, the Sandbox receives the Session's files in `/workspace`
+before each command. Files written in the Sandbox stay on its local disk. To keep a file, such as
 a report or a build artifact, the agent calls `keep_file` with its path (and an optional `to`
 session path). The file becomes a Session file: it shows in Files, can be sent with
 `send_message`, and is put back into `/workspace` if the Sandbox is replaced. One call keeps one

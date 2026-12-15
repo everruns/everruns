@@ -74,20 +74,20 @@ impl Remote for Fake {
         Ok(out)
     }
 
-    fn read(&self, path: &str) -> Result<Vec<u8>, RemoteError> {
+    fn read(&self, path: &str) -> Result<Bytes, RemoteError> {
         self.failed()?;
         self.files
             .lock()
             .unwrap()
             .get(path)
-            .map(|(b, _)| b.clone())
+            .map(|(b, _)| Bytes::copy_from_slice(b))
             .ok_or(RemoteError {
                 status: Some(404),
                 message: "not found".into(),
             })
     }
 
-    fn write(&self, path: &str, bytes: &[u8]) -> Result<(), RemoteError> {
+    fn write(&self, path: &str, bytes: Bytes) -> Result<(), RemoteError> {
         self.failed()?;
         self.writes.fetch_add(1, Ordering::SeqCst);
         let mut files = self.files.lock().unwrap();
@@ -123,9 +123,15 @@ impl Remote for Fake {
         Ok(())
     }
 
-    fn rename(&self, from: &str, to: &str) -> Result<(), RemoteError> {
+    fn rename(&self, from: &str, to: &str, no_replace: bool) -> Result<(), RemoteError> {
         self.failed()?;
         let mut files = self.files.lock().unwrap();
+        if no_replace && files.contains_key(to) {
+            return Err(RemoteError {
+                status: Some(409),
+                message: "already exists".into(),
+            });
+        }
         let body = files.remove(from).ok_or(RemoteError {
             status: Some(404),
             message: "not found".into(),
@@ -186,7 +192,9 @@ fn listing_is_cached_until_this_mount_changes_something() {
 fn others_writes_show_after_the_ttl() {
     let fs = Fs::new(Fake::with(&[]));
     assert!(fs.readdir(ROOT).unwrap().is_empty());
-    fs.remote.write("/from-tool.txt", b"x").unwrap();
+    fs.remote
+        .write("/from-tool.txt", Bytes::from_static(b"x"))
+        .unwrap();
     std::thread::sleep(TREE_TTL + Duration::from_millis(50));
     assert_eq!(names(&fs.readdir(ROOT).unwrap()), ["/from-tool.txt"]);
 }
@@ -297,7 +305,15 @@ fn rename_moves_files_replaces_targets_and_refuses_folders() {
     ]));
     let a = fs.lookup(ROOT, "a.txt").unwrap().ino;
     let fh = fs.open(a, false).unwrap();
+    assert_eq!(
+        fs.rename_with(ROOT, "a.txt", ROOT, "b.txt", true),
+        Err(libc::EEXIST)
+    );
+    assert_eq!(fs.remote.body("/b.txt").as_deref(), Some("b"));
+    let old = fs.open(fs.stat("/b.txt").unwrap().ino, false).unwrap();
+    fs.write(old, 0, b"another").unwrap();
     fs.rename(ROOT, "a.txt", ROOT, "b.txt").unwrap();
+    fs.release(old).unwrap();
     assert_eq!(fs.remote.body("/b.txt").unwrap(), "a");
     assert!(fs.remote.body("/a.txt").is_none());
     // Same inode, and the open handle writes to the new path.
@@ -338,4 +354,72 @@ fn service_errors_become_errnos() {
         message: "timeout".into(),
     });
     assert_eq!(fs.readdir(ROOT).unwrap_err(), libc::EIO);
+}
+
+#[test]
+fn failed_rename_does_not_unlink_the_destination() {
+    let fs = Fs::new(Fake::with(&[("/tmp", "new"), ("/dest", "old")]));
+    // The source disappears after lookup, before the server handles the move.
+    fs.stat("/tmp").unwrap();
+    fs.remote.delete("/tmp", false).unwrap();
+    assert_eq!(fs.rename(ROOT, "tmp", ROOT, "dest"), Err(libc::ENOENT));
+    assert_eq!(fs.remote.body("/dest").as_deref(), Some("old"));
+}
+
+#[test]
+fn oversized_writes_and_truncates_fail_before_loading_or_allocating() {
+    let fs = Fs::new(Fake::with(&[("/a", "old")]));
+    let ino = fs.stat("/a").unwrap().ino;
+    let fh = fs.open(ino, false).unwrap();
+    let limit = 256 * 1024 * 1024;
+    for offset in [limit, u64::MAX] {
+        assert_eq!(fs.write(fh, offset, b"x"), Err(libc::EFBIG));
+    }
+    assert_eq!(fs.truncate(ino, Some(fh), limit + 1), Err(libc::EFBIG));
+    assert_eq!(fs.truncate(ino, None, u64::MAX), Err(libc::EFBIG));
+    assert!(fs.lock().handles[&fh].data.is_none());
+    fs.release(fh).unwrap();
+    assert_eq!(fs.remote.writes.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn reopening_shares_clean_bytes_but_edits_are_private_and_flush_can_retry() {
+    let fs = Fs::new(Fake::with(&[("/a", "old")]));
+    let ino = fs.stat("/a").unwrap().ino;
+    let fh = fs.open(ino, false).unwrap();
+    assert_eq!(fs.read(fh, 0, 3).unwrap(), b"old");
+    fs.release(fh).unwrap();
+    let fh = fs.open(ino, false).unwrap();
+    let reader = fs.open(ino, false).unwrap();
+    *fs.remote.fail.lock().unwrap() = Some(RemoteError {
+        status: None,
+        message: "offline".into(),
+    });
+    fs.write(fh, 0, b"new").unwrap();
+    assert_eq!(fs.read(reader, 0, 3).unwrap(), b"old");
+    assert_eq!(fs.flush(fh), Err(libc::EIO));
+    *fs.remote.fail.lock().unwrap() = None;
+    fs.release(fh).unwrap();
+    fs.release(reader).unwrap();
+    let fh = fs.open(ino, false).unwrap();
+    assert_eq!(fs.read(fh, 0, 3).unwrap(), b"new");
+}
+
+#[test]
+fn aggregate_budget_is_released_on_close_and_cache_expires() {
+    let fs = Fs::new(Fake::with(&[("/a", "old")]));
+    let ino = fs.stat("/a").unwrap().ino;
+    let fh = fs.open(ino, false).unwrap();
+    fs.read(fh, 0, 3).unwrap();
+    assert_eq!(fs.lock().buffered, 3);
+    fs.release(fh).unwrap();
+    assert_eq!(fs.lock().buffered, 0);
+    fs.remote.write("/a", Bytes::from_static(b"new")).unwrap();
+    fs.lock().tree.as_mut().unwrap().at -= TREE_TTL;
+    let fh = fs.open(ino, false).unwrap();
+    assert_eq!(fs.read(fh, 0, 3).unwrap(), b"new");
+    let mut state = State::default();
+    state.charge(0, OPEN_BYTES_MAX).unwrap();
+    assert_eq!(state.charge(0, 1), Err(libc::ENOMEM));
+    assert_eq!(state.buffered, OPEN_BYTES_MAX);
 }

@@ -151,14 +151,21 @@ impl<R: Remote> fuser::Filesystem for Mount<R> {
         name_: &OsStr,
         newparent: INodeNo,
         newname: &OsStr,
-        _flags: fuser::RenameFlags,
+        flags: fuser::RenameFlags,
         _owner: Option<fuser::Owner>,
         reply: ReplyEmpty,
     ) {
+        #[cfg(target_os = "linux")]
+        let no_replace = flags == fuser::RenameFlags::RENAME_NOREPLACE;
+        #[cfg(not(target_os = "linux"))]
+        let no_replace = false;
+        if !flags.is_empty() && !no_replace {
+            return reply.error(Errno::EINVAL);
+        }
         let result = name(name_).and_then(|from| {
             name(newname).and_then(|to| {
                 self.fs
-                    .rename(parent.0, from, newparent.0, to)
+                    .rename_with(parent.0, from, newparent.0, to, no_replace)
                     .map_err(errno)
             })
         });

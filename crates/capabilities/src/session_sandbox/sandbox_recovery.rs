@@ -132,6 +132,11 @@ fn carry_mount(
         return;
     }
     mount["mounted"] = serde_json::json!(false);
+    // Saving Running before the next mount must not reactivate the token
+    // from before the pause.
+    if let Some(fields) = mount.as_object_mut() {
+        fields.remove("generation");
+    }
     // A resumed instance names the provider's root again; the files are
     // mounted at the record's.
     if let Some(root) = mount.get("root").and_then(|r| r.as_str()) {
@@ -343,7 +348,7 @@ mod tests {
     #[test]
     fn a_resume_in_place_keeps_the_mount_record_unmounted() {
         let record = json!({
-            "sandbox": "sb_1", "mode": "mount", "mounted": true, "exp_ms": 5,
+            "sandbox": "sb_1", "mode": "mount", "mounted": true, "exp_ms": 5, "generation": "before",
             "root": "/home/daytona/workspace"
         });
         let mut same = test_instance("sb_1");
@@ -358,6 +363,7 @@ mod tests {
         assert_eq!(same.metadata["remote_state"], "started");
         assert_eq!(same.metadata[MOUNT_KEY]["mode"], "mount");
         assert_eq!(same.metadata[MOUNT_KEY]["mounted"], false);
+        assert!(same.metadata[MOUNT_KEY].get("generation").is_none());
 
         let mut replaced = test_instance("sb_2");
         replaced.metadata = json!({});

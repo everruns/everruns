@@ -20,9 +20,8 @@
 //!   files, a failed remount (fsd briefly unreachable) fails the call and
 //!   the next one tries again, rather than leaving the agent a folder that
 //!   silently stopped being durable.
-//! - A mount is found in `/proc/mounts`, not with `mountpoint`, which
-//!   fails with EIO while fsd is unreachable; the mount itself answers EIO
-//!   then and recovers on its own when fsd is back (checked live).
+//! - Check the FUSE connection even on warm calls. statfs is answered
+//!   locally by the daemon. Only detach a disconnected fsd mount.
 //! - The token is a file in the sandbox that `fsdmount` reads on every
 //!   request, never in a command's text; it is replaced before it expires.
 
@@ -72,6 +71,9 @@ impl FsdLink {
 pub(crate) struct MountRecord {
     /// The sandbox this record is about; a replacement starts over.
     pub sandbox: String,
+    /// Fresh on each mount, including when a provider reuses an id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generation: Option<uuid::Uuid>,
     /// `mount`, or `push` after a mount failed.
     pub mode: String,
     #[serde(default)]
@@ -123,6 +125,45 @@ impl MountRecord {
     }
 }
 
+/// The shard can compare this opaque value without ever learning the
+/// provider id or opening a session secret.
+pub fn binding(sandbox: &str, generation: uuid::Uuid) -> uuid::Uuid {
+    uuid::Uuid::new_v5(&generation, sandbox.as_bytes())
+}
+
+/// Project only the running mount's binding onto the stored envelope. The
+/// same SetSecret replaces both atomically. A control-plane overwrite,
+/// pause, failed first mount, or deletion drops the binding automatically.
+pub(crate) fn bind_secret(plain: &str, stored: String) -> serde_json::Result<String> {
+    use everruns_capabilities::session_sandbox::SessionSandboxStatus;
+    let state = serde_json::from_str::<SessionSandboxState>(plain)?;
+    let mut envelope: serde_json::Value = serde_json::from_str(&stored)?;
+    if let Some(obj) = envelope.as_object_mut() {
+        obj.remove("fsd_binding");
+        if state.status == SessionSandboxStatus::Running
+            && let Some(record) = MountRecord::of(&state)
+            && record.mode == "mount"
+            && let Some(generation) = record.generation
+        {
+            obj.insert(
+                "fsd_binding".into(),
+                json!(binding(&record.sandbox, generation)),
+            );
+        }
+    }
+    serde_json::to_string(&envelope)
+}
+
+pub(crate) fn stored_binding(stored: &str) -> Option<uuid::Uuid> {
+    #[derive(Deserialize)]
+    struct Envelope {
+        fsd_binding: uuid::Uuid,
+    }
+    serde_json::from_str::<Envelope>(stored)
+        .ok()
+        .map(|e| e.fsd_binding)
+}
+
 /// What the mount did for one call.
 pub(crate) enum Outcome {
     /// The folder is (now) the session's files: nothing to push.
@@ -150,9 +191,22 @@ pub(crate) fn mount_script(url: &str, root: &str) -> String {
     let script = format!(
         r#"set -e
 D={root}
-mounted() {{ awk -v d="$D" '$2 == d {{ f = 1 }} END {{ exit !f }}' /proc/mounts; }}
-mounted && exit 0
-if ! command -v fsdmount >/dev/null 2>&1; then
+BIN=/usr/local/lib/everruns-fsd-v2/fsdmount
+mounted() {{ awk -v d="$D" '$2 == d && $1 == "fsd" && $3 ~ /^fuse/ {{ f = 1 }} END {{ exit !f }}' /proc/mounts; }}
+if mounted; then
+  if msg=$(LC_ALL=C timeout 5 stat -f -c %T -- "$D" 2>&1); then
+    if [ -x "$BIN" ]; then exit 0; fi
+    # Upgrade the original client, which unlinked before rename. Do not
+    # force a busy live mount off the machine.
+    sudo umount -- "$D"
+  else
+    case "$msg" in
+      *"Transport endpoint is not connected"*) sudo umount -l -- "$D" ;;
+      *) echo "fsdmount probe failed: $msg" >&2; exit 6 ;;
+    esac
+  fi
+fi
+if [ ! -x "$BIN" ]; then
   T=$(mktemp)
   A=$(uname -m)
   if command -v curl >/dev/null 2>&1; then
@@ -160,7 +214,7 @@ if ! command -v fsdmount >/dev/null 2>&1; then
   else
     wget -q -T 60 -O "$T" {url}/v1/fsd/fsdmount/"$A"
   fi
-  sudo install -m 0755 "$T" /usr/local/bin/fsdmount
+  sudo install -D -m 0755 "$T" "$BIN"
   rm -f "$T"
 fi
 sudo mkdir -p "$D"
@@ -169,7 +223,7 @@ if [ -n "$(ls -A "$D" 2>/dev/null)" ]; then
   exit 4
 fi
 U=$(id -u); G=$(id -g)
-sudo setsid -f sh -c 'FSDMOUNT_TOKEN_FILE={token} exec fsdmount --server {url} --uid '"$U"' --gid '"$G"' '"'$D'"' >>/tmp/fsdmount.log 2>&1'
+sudo setsid -f sh -c 'FSDMOUNT_TOKEN_FILE={token} exec "$@" >>/tmp/fsdmount.log 2>&1' sh "$BIN" --server {url} --uid "$U" --gid "$G" "$D"
 i=0
 while [ $i -lt 100 ]; do
   mounted && exit 0
@@ -192,12 +246,16 @@ impl Call<'_> {
         &self,
         state: &SessionSandboxState,
         link: &FsdLink,
+        tenant: Option<&str>,
+        generation: uuid::Uuid,
     ) -> Result<i64, ToolExecutionResult> {
         let ttl = crate::fsd::TOKEN_TTL;
         let token = crate::fsd::mint(
             &link.key,
             self.context.session_id,
+            tenant,
             &state.instance.external_id,
+            generation,
             ttl,
         );
         self.exec(state, format!("umask 077 && mkdir -p {TOKEN_DIR}"))
@@ -220,11 +278,8 @@ impl Call<'_> {
         state: &mut SessionSandboxState,
         link: &FsdLink,
         root: &str,
-        fresh: bool,
+        tenant: Option<&str>,
     ) -> Result<Outcome, ToolExecutionResult> {
-        if !wanted(state, &self.config.provider, fresh) {
-            return Ok(Outcome::Push);
-        }
         let record = MountRecord::of(state);
         let root = record
             .as_ref()
@@ -234,37 +289,55 @@ impl Call<'_> {
         // sandbox that falls back to pushes keeps the provider's.
         let provider_root = state.instance.workspace_path.replace(root.clone());
         let now = crate::node::now_ms();
-        if let Some(mut record) = record.filter(|r| r.mounted) {
-            if record.exp_ms - now > REFRESH_BEFORE.as_millis() as i64 {
-                return Ok(Outcome::Mounted("mounted"));
+        let remount = record.is_some();
+        if let Some(mut current) = record.filter(|r| r.mounted)
+            && let Some(generation) = current.generation
+        {
+            let refresh = current.exp_ms - now <= REFRESH_BEFORE.as_millis() as i64;
+            if refresh {
+                current.exp_ms = self.write_token(state, link, tenant, generation).await?;
+                current.save(self, state).await?;
             }
-            record.exp_ms = self.write_token(state, link).await?;
-            record.save(self, state).await?;
-            return Ok(Outcome::Mounted("refresh"));
+            // Also repairs a missing mount or a dead FUSE connection. An
+            // established durable folder must never fall back to pushes.
+            self.exec(state, mount_script(&link.url, &root)).await?;
+            return Ok(Outcome::Mounted(if refresh {
+                "refresh"
+            } else {
+                "mounted"
+            }));
         }
-        let remount = MountRecord::of(state).is_some_and(|r| r.mode == "mount");
+        let sandbox = state.instance.external_id.clone();
+        let generation = uuid::Uuid::new_v4();
+        let mut pending = MountRecord {
+            sandbox: sandbox.clone(),
+            generation: Some(generation),
+            mode: "mount".into(),
+            mounted: false,
+            exp_ms: 0,
+            error: None,
+            root: Some(root.clone()),
+        };
+        // fsdmount authenticates its first listing before mounting. Publish
+        // this generation first so it can start with no authorization gap.
+        pending.save(self, state).await?;
         let mounted = async {
-            let exp_ms = self.write_token(state, link).await?;
+            let exp_ms = self.write_token(state, link, tenant, generation).await?;
             self.exec(state, mount_script(&link.url, &root)).await?;
             Ok::<_, ToolExecutionResult>(exp_ms)
         }
         .await;
-        let sandbox = state.instance.external_id.clone();
         match mounted {
             Ok(exp_ms) => {
-                MountRecord {
-                    sandbox,
-                    mode: "mount".into(),
-                    mounted: true,
-                    exp_ms,
-                    error: None,
-                    root: Some(root),
-                }
-                .save(self, state)
-                .await?;
+                pending.mounted = true;
+                pending.exp_ms = exp_ms;
+                pending.save(self, state).await?;
                 Ok(Outcome::Mounted("mount"))
             }
             Err(error) if remount => {
+                // This token may already have reached the sandbox.
+                pending.generation = None;
+                pending.save(self, state).await?;
                 tracing::warn!(
                     session = %self.context.session_id,
                     sandbox = %sandbox,
@@ -290,6 +363,7 @@ impl Call<'_> {
                 state.instance.workspace_path = provider_root;
                 MountRecord {
                     sandbox,
+                    generation: None,
                     mode: "push".into(),
                     mounted: false,
                     exp_ms: 0,
@@ -390,7 +464,7 @@ mod tests {
             // Daytona returns one combined stream, in stdout.
             let failed = self
                 .fail_mount
-                .filter(|_| request.command.contains("fsdmount --server"));
+                .filter(|_| request.command.contains("FSDMOUNT_TOKEN_FILE="));
             Ok(SessionSandboxExecResponse {
                 exit_code: if failed.is_some() { 4 } else { 0 },
                 stdout: failed.unwrap_or_default().to_string(),
@@ -467,7 +541,7 @@ mod tests {
         };
         let mut s = state("sbx-1", json!({}));
         s.instance.workspace_path = Some("/home/daytona".into());
-        let outcome = call.mount(&mut s, &link(), "/home/daytona", true).await;
+        let outcome = call.mount(&mut s, &link(), "/home/daytona", None).await;
         assert!(
             matches!(outcome, Ok(Outcome::Mounted("mount"))),
             "{:?}",
@@ -486,7 +560,7 @@ mod tests {
             .commands
             .lock()
             .iter()
-            .find(|c| c.contains("fsdmount --server"))
+            .find(|c| c.contains("FSDMOUNT_TOKEN_FILE="))
             .cloned()
             .unwrap();
         assert!(
@@ -494,12 +568,36 @@ mod tests {
             "{script}"
         );
 
+        // A live record still probes the daemon, without rotating the token.
+        assert!(matches!(
+            call.mount(&mut s, &link(), "/home/daytona", None).await,
+            Ok(Outcome::Mounted("mounted"))
+        ));
+        assert_eq!(sandbox.files.lock().len(), 1);
+        assert!(sandbox.commands.lock().last().unwrap().contains("stat -f"));
+        assert!(script.contains("umount -l"));
+        let failed = FakeSandbox {
+            fail_mount: Some("disconnected"),
+            ..Default::default()
+        };
+        let retry = Call {
+            provider: &failed,
+            ..call
+        };
+        assert!(
+            retry
+                .mount(&mut s, &link(), "/home/daytona", None)
+                .await
+                .is_err()
+        );
+        assert_eq!(MountRecord::of(&s).unwrap().mode, "mount");
+
         // A resumed sandbox names the home again; the record wins.
         s.instance.workspace_path = Some("/home/daytona".into());
         let mut record = MountRecord::of(&s).unwrap();
         record.mounted = false;
         s.instance.metadata[MOUNT_KEY] = serde_json::to_value(&record).unwrap();
-        let outcome = call.mount(&mut s, &link(), "/home/daytona", false).await;
+        let outcome = call.mount(&mut s, &link(), "/home/daytona", None).await;
         assert!(matches!(outcome, Ok(Outcome::Mounted("mount"))));
         assert_eq!(
             s.instance.workspace_path.as_deref(),
@@ -521,7 +619,7 @@ mod tests {
         };
         let mut s = state("sbx-1", json!({}));
         s.instance.workspace_path = Some("/home/daytona".into());
-        let outcome = call.mount(&mut s, &link(), "/home/daytona", true).await;
+        let outcome = call.mount(&mut s, &link(), "/home/daytona", None).await;
         assert!(matches!(outcome, Ok(Outcome::Push)), "{:?}", outcome.err());
         assert_eq!(s.instance.workspace_path.as_deref(), Some("/home/daytona"));
         let record = MountRecord::of(&s).unwrap();
@@ -535,6 +633,46 @@ mod tests {
             "{:?}",
             record.error
         );
+    }
+
+    #[test]
+    fn a_sealed_state_only_exposes_the_current_mount_binding() {
+        use everruns_contracts::dataplane_seal as seal;
+        let generation = uuid::Uuid::new_v4();
+        let mut current = state(
+            "sbx-1",
+            json!({MOUNT_KEY: {
+                "mode": "mount", "generation": generation, "sandbox": "sbx-1"
+            }}),
+        );
+        let key = seal::random_key();
+        let store = |state: &SessionSandboxState| {
+            let plain = serde_json::to_string(state).unwrap();
+            let sealed =
+                seal::seal_session_secret(&key, "key", "org", "session", "session_sandbox", &plain)
+                    .unwrap();
+            let stored = bind_secret(&plain, sealed).unwrap();
+            assert_eq!(
+                seal::open_session_secret(
+                    &key,
+                    "key",
+                    "org",
+                    "session",
+                    "session_sandbox",
+                    &stored
+                )
+                .unwrap(),
+                plain
+            );
+            assert!(!stored.contains("sbx-1"));
+            stored_binding(&stored)
+        };
+        assert_eq!(store(&current), Some(binding("sbx-1", generation)));
+        current.instance.external_id = "sbx-2".into();
+        assert_eq!(store(&current), None);
+        current.instance.external_id = "sbx-1".into();
+        current.status = everruns_capabilities::session_sandbox::SessionSandboxStatus::Paused;
+        assert_eq!(store(&current), None);
     }
 
     #[test]
@@ -583,24 +721,36 @@ mod tests {
         assert!(script.contains("fsd.example.com"));
         assert!(script.contains("work space"));
         assert!(script.contains("FSDMOUNT_TOKEN_FILE=/tmp/.everruns-fsd/token"));
-        assert!(!script.contains("fsd1."));
+        assert!(!script.contains("fsd2."));
     }
 
     #[test]
-    fn the_mount_script_is_valid_sh() {
-        let script = mount_script("https://fsd.example.com", "/w");
-        let inner = script.strip_prefix("sh -c ").unwrap_or_default().to_owned();
-        let out = std::process::Command::new("sh")
-            .arg("-n")
-            .arg("-c")
-            .arg(format!("eval {inner}"))
-            .output();
-        if let Ok(out) = out {
-            assert!(
-                out.status.success(),
-                "{}",
-                String::from_utf8_lossy(&out.stderr)
-            );
-        }
+    fn probe_only_detaches_a_disconnected_daemon() {
+        // Run the real shell branches with a fake mount table and provider
+        // commands. No mount privileges or network are needed.
+        let script = mount_script("https://fsd.example.com", "/work")
+            .replace("/usr/local/lib/everruns-fsd-v2/fsdmount", "/bin/true");
+        let run = |error: &str| {
+            let mocks = r#"
+                awk() { return 0; }
+                timeout() { [ -z "$PROBE_ERROR" ] && return 0; echo "$PROBE_ERROR" >&2; return 1; }
+                sudo() { echo "$@"; }
+                ls() { return 0; }
+            "#;
+            let out = std::process::Command::new("sh")
+                .arg("-c")
+                .arg(script.replacen("set -e", &format!("set -e\n{mocks}"), 1))
+                .env("PROBE_ERROR", error)
+                .output()
+                .unwrap();
+            (out.status.success(), String::from_utf8(out.stdout).unwrap())
+        };
+        assert_eq!(run(""), (true, String::new()));
+        assert_eq!(run("Input/output error"), (false, String::new()));
+        let (ok, actions) = run("Transport endpoint is not connected");
+        assert!(
+            ok && actions.contains("umount -l -- /work") && actions.contains("setsid -f"),
+            "{actions}"
+        );
     }
 }
