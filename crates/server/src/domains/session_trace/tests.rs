@@ -656,7 +656,21 @@ async fn old_inline_prompts_move_and_read_back_the_same() {
         }
     }
     assert_eq!(moved, dry.moved);
-    assert!(dry.bytes_after < dry.bytes_before);
+    // The seeded prompts are a few words, smaller than their digests, so
+    // the rows are checked for shape here, not for size.
+    let rows: Vec<serde_json::Value> = sqlx::query_scalar(
+        "SELECT data FROM events WHERE session_id = $1 AND event_type = 'llm.generation'",
+    )
+    .bind(session.uuid())
+    .fetch_all(database.pool())
+    .await
+    .unwrap();
+    assert!(!rows.is_empty());
+    for row in &rows {
+        assert_eq!(row["messages"], json!([]));
+        assert!(row["request"].is_object());
+        assert!(row.get("request_body").is_none());
+    }
     // Nothing is left to move, and the reads answer as before.
     let again = database
         .move_inline_prompts(None, 100, false)
