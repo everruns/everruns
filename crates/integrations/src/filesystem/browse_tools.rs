@@ -342,6 +342,9 @@ impl Tool for GrepFilesTool {
                 truncation.attach(&mut result);
                 ToolExecutionResult::success(result)
             }
+            Err(error::AgentLoopError::Refused(message)) => {
+                ToolExecutionResult::tool_error(message)
+            }
             Err(e) => {
                 let msg = e.to_string();
                 if msg.contains("regex") || msg.contains("pattern") {

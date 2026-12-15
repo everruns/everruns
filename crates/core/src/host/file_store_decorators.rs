@@ -1440,3 +1440,7 @@ mod tests {
         assert_eq!(final_file.content.as_deref(), Some("intruder"));
     }
 }
+
+#[cfg(test)]
+#[path = "file_store_decorators_grep_tests.rs"]
+mod grep_forwarding_tests;
