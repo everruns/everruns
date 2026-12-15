@@ -393,6 +393,10 @@ impl Checkpoints {
                         .find(|branch| branch.id != lineage.active && same(&branch.ranges, &target))
                 })
                 .flatten();
+            // Preserve the implicit API's hosting override and lineage read.
+            if !durable && let Some(existing) = existing {
+                return self.redo(&existing.id).await;
+            }
             if mode == RestoreMode::Branch
                 && existing.is_none()
                 && lineage.branches.len() >= history::MAX_BRANCHES
@@ -461,14 +465,29 @@ impl Checkpoints {
         if lineage.branch(branch).is_none() {
             return Err(AgentLoopError::config("history branch not found"));
         }
-        let selection =
-            (durable || branch != lineage.active).then(|| SessionCommand::SelectBranch {
-                id: command_id.to_string(),
-                expected_revision: lineage.revision,
-                branch: branch.to_owned(),
-                ranges: None,
-                discard: false,
+        // Existing hosts may override select_history_branch without supporting
+        // durable checkpoint plans; keep that implicit-ID entry point intact.
+        if !durable {
+            if branch == lineage.active {
+                return Ok(unchanged(&lineage));
+            }
+            let selection = profile
+                .select_history_branch(self.session, command_id, lineage.revision, branch, None)
+                .await?;
+            return Ok(RestoreOutcome {
+                revision: selection.revision,
+                branch: selection.branch,
+                changed: selection.changed,
+                undone: selection.changed.then(|| lineage.active.clone()),
             });
+        }
+        let selection = Some(SessionCommand::SelectBranch {
+            id: command_id.to_string(),
+            expected_revision: lineage.revision,
+            branch: branch.to_owned(),
+            ranges: None,
+            discard: false,
+        });
         let mut outcome = unchanged(&lineage);
         outcome.undone = (branch != lineage.active).then(|| lineage.active.clone());
         let plan = CheckpointCommand {
