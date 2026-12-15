@@ -4,6 +4,7 @@ import type { ToolCompletedData } from "@/lib/api/types";
 
 const submitToolResults = jest.fn();
 const useConnectionProviders = jest.fn();
+const useSession = jest.fn();
 
 jest.mock("@/lib/api/sessions", () => ({
   submitToolResults: (...args: unknown[]) => submitToolResults(...args),
@@ -11,6 +12,10 @@ jest.mock("@/lib/api/sessions", () => ({
 
 jest.mock("@/hooks/use-user-connections", () => ({
   useConnectionProviders: () => useConnectionProviders(),
+}));
+
+jest.mock("@/hooks/use-sessions", () => ({
+  useSession: (id: string | undefined) => useSession(id),
 }));
 
 jest.mock("@/components/connections/api-key-dialog", () => ({
@@ -46,6 +51,8 @@ function renderCard({ provider = "mcp_oauth_linear", subject, setupUrl }: Render
 }
 
 beforeEach(() => {
+  useSession.mockReset();
+  useSession.mockReturnValue({ data: undefined, isLoading: false });
   submitToolResults.mockReset();
   submitToolResults.mockResolvedValue(undefined);
   useConnectionProviders.mockReset();
@@ -63,7 +70,14 @@ beforeEach(() => {
         icon: "daytona",
         connection_type: "api_key",
         form_schema: {
-          fields: [{ name: "api_key", label: "API Key", field_type: "password", required: true }],
+          fields: [
+            {
+              name: "api_key",
+              label: "API Key",
+              field_type: "password",
+              required: true,
+            },
+          ],
           instructions_markdown: "Enter your Daytona API key.",
         },
       },
@@ -103,6 +117,20 @@ describe("SetupConnectionToolCall", () => {
         },
       ]),
     );
+  });
+
+  it("sends an agent sign-in without a route to the session agent's MCP tab", () => {
+    const open = jest.spyOn(window, "open").mockImplementation(() => null);
+    useSession.mockImplementation((id: string | undefined) => ({
+      data: id ? { agent_id: "agent_456" } : undefined,
+      isLoading: false,
+    }));
+    renderCard({ subject: "agent" });
+
+    expect(useSession).toHaveBeenCalledWith("session_1");
+    expect(screen.getByText("Linear connection required for this agent")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Open agent MCP" }));
+    expect(open).toHaveBeenCalledWith("/agents/agent_456?tab=mcp", "_blank", "noopener,noreferrer");
   });
 
   it("names the user and opens their Connections page", () => {

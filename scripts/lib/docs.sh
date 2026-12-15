@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Docs operations: dev, build, install
+# Docs operations: dev, build
 
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 
@@ -20,15 +20,8 @@ case "$cmd" in
     echo "✅ Docs build complete!"
     ;;
 
-  install)
-    echo "📦 Installing docs dependencies..."
-    cd "$DOCS_DIR"
-    pnpm install
-    echo "✅ Docs dependencies installed!"
-    ;;
-
   *)
-    echo "Usage: $0 {dev|build|install}"
+    echo "Usage: $0 {dev|build}"
     exit 1
     ;;
 esac

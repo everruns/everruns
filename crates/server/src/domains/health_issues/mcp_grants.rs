@@ -25,7 +25,7 @@ use crate::storage::connection_resolver::grant_health::{EXPIRY_WARNING, reason};
 use crate::storage::encryption::EncryptionService;
 use crate::storage::{DbConnectionResolver, GrantHealth, HealthIssueRow, StorageBackend};
 use chrono::Utc;
-use everruns_contracts::typed_id::VirtualUserId;
+use everruns_contracts::typed_id::ActorId;
 use std::sync::Arc;
 use std::time::Duration;
 use uuid::Uuid;
@@ -115,10 +115,7 @@ pub async fn sweep(db: &StorageBackend, encryption: &EncryptionService) -> anyho
             continue;
         };
         let Some(row) = db
-            .get_virtual_user_connection(
-                VirtualUserId::from_uuid(watched.virtual_user_id),
-                &watched.provider,
-            )
+            .get_actor_connection(ActorId::from_uuid(watched.actor_id), &watched.provider)
             .await?
         else {
             continue;

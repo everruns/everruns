@@ -105,8 +105,10 @@ bounded retries. See [Engine parking](../framework/engine-durable-sessions.md#pa
 The driver supplies a pure request projection using the same endpoint/model/feature
 selection as serialization. Runtime budgeting does not assume that serving a
 vendor's model implies supporting that vendor's inline protocol. Bound providers
-forward their real endpoint; wrappers preserve both projection and summarization
-refusal. The default remains conservative for open extensions. Exact SPI types
+forward their real endpoint; wrappers preserve projection, local-summary policy
+filtering and summarization refusal. Provider-owned summary policy stays typed
+inside the driver; see [compaction](../runtime-resources/compaction.md#local-summary-request-policy).
+The default remains conservative for open extensions. Exact SPI types
 live in [request projection](../../crates/contracts/src/request_projection.rs).
 
 [Completion outcomes](../../crates/contracts/src/completion_outcome.rs) normalize
@@ -1407,7 +1409,7 @@ provider.
 
 The per-driver table is published in `docs/framework/models-and-providers.md` (Credentials section) and pinned
 against the drivers' own declarations by
-`crates/worker/tests/driver_env_declarations.rs`, so it cannot drift.
+`crates/server/tests/worker_runtime/driver_env_declarations.rs`, so it cannot drift.
 
 **A driver that declares no variable is never configured from the environment**,
 however its id is spelled. That is the default the registry's built-in schema
@@ -1477,7 +1479,7 @@ also honors) and, if that vendor defines an endpoint variable,
 `DriverDescriptor::base_url_env`. Then expose `descriptor()` and a `from_env(id)`
 delegating to `provider_from_env`, and add the driver to the table in
 `docs/framework/models-and-providers.md` (Credentials section) and to
-`crates/worker/tests/driver_env_declarations.rs`.
+`crates/server/tests/worker_runtime/driver_env_declarations.rs`.
 
 Declaring nothing is a valid choice and the safe default: the driver is then
 only ever configured explicitly. Never add the names to a central mapping —
@@ -1533,7 +1535,7 @@ env reader, with unit tests in `crates/contracts/src/credential_provider.rs`.
 ## Testing
 
 1. **Unit Tests**: Each driver MUST have tests for error detection functions
-2. **LlmSim**: Use `ProviderType::LlmSim` for integration tests and scripted demos without real API keys. It replays canned responses and runs no inference, so a demo on it shows the surrounding product working, never the model's behavior; public documentation must not present it as an offline mode of the product (see knowledge/framework/provider-extension.md). The production-safe driver lives in `everruns-llmsim` (`crates/drivers/llmsim/src/lib.rs`); core carries no simulation code, and product consumers depend on the simulator rather than test-support. `LlmSimConfig::scripted(...)` supports deterministic multi-turn scenarios with assistant text, tool calls, mixed turns, injected errors, and configurable exhaustion behavior. `everruns-test-support` uses the driver for its in-memory loop and keeps 0.17 simulator paths only as a 0.18 migration bridge.
+2. **LlmSim**: Use `ProviderType::LlmSim` for integration tests and scripted demos without real API keys. It replays canned responses and runs no inference, so a demo on it shows the surrounding product working, never the model's behavior; public documentation must not present it as an offline mode of the product (see knowledge/framework/provider-extension.md). The production-safe driver lives in `everruns-llmsim` (`crates/drivers/llmsim/src/lib.rs`); core carries no simulation code, and product consumers depend on the simulator rather than test-support. `LlmSimConfig::scripted(...)` supports deterministic multi-turn scenarios with assistant text, tool calls, mixed turns, injected errors, and configurable exhaustion behavior. When a script starts over after a restart, generated tool-call IDs skip IDs already in the supplied history or explicitly assigned in the same response. A retry after approval is a new attempt, so it cannot reuse the deferred attempt’s receipt. `everruns-test-support` uses the driver for its in-memory loop and keeps 0.17 simulator paths only as a 0.18 migration bridge.
 
 Named simulation scenarios anchor to human input rather than injected runtime
 facts. Current-time context must neither hide a scenario marker nor reset its
@@ -1562,8 +1564,10 @@ OpenAI Chat Completions does not discard unrelated provider services. See the
 
 ### GPT-6.2 migration
 
-The current balanced and flagship recommendations are `gpt-6.2-sol` and
-`gpt-6.2-astra` on verified Responses surfaces. Explicit predecessor IDs remain
+OpenAI Responses recommends `gpt-6.3-astra` for Research and keeps
+`gpt-6.2-sol` for Coding. Astra 6.3 uses the GPT-6.2 cache strategy and offers
+Standard and Fast speeds only. OpenRouter and Vercel retain `gpt-6.2-astra`
+for Research. Explicit predecessor IDs remain
 valid, and budget-oriented workloads may still choose `gpt-6-luna`. GPT-6.2 rejects `none`
 and `minimal` reasoning, Flex, and sampling controls. Function tools require
 Responses; do not redirect an agent workload to Chat Completions. Both models

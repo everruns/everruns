@@ -58,23 +58,6 @@ impl Database {
         Ok(row)
     }
 
-    pub async fn get_knowledge_base_by_id(
-        &self,
-        org_id: i64,
-        id: Uuid,
-    ) -> Result<Option<KnowledgeBaseRow>> {
-        let sql = format!(
-            "SELECT {KB_COLUMNS} FROM knowledge_bases \
-             WHERE org_id = $1 AND id = $2 AND status != 'deleted'"
-        );
-        let row = sqlx::query_as::<_, KnowledgeBaseRow>(sqlx::AssertSqlSafe(sql.as_str()))
-            .bind(org_id)
-            .bind(id)
-            .fetch_optional(&self.pool)
-            .await?;
-        Ok(row)
-    }
-
     pub async fn list_knowledge_bases(
         &self,
         org_id: i64,

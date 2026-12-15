@@ -247,6 +247,9 @@ pub async fn assemble_resolved_turn_context(
             &turn_agent.model,
         ));
     }
+    // State the turn budget from the first call (stable for the whole turn).
+    #[cfg(feature = "engine")]
+    crate::engine::state_turn_limits(&mut turn_agent);
     let mut reduction_telemetry = ReductionTelemetry::default();
     if let Some((key, value)) = &model.provider_managed_reduction_option {
         turn_agent.driver_options.insert(key.clone(), value.clone());

@@ -35,8 +35,16 @@ use serde_json::{Value, json};
 use crate::domains::data_plane::{DataPlane, for_org, org_public, sessions};
 use crate::domains::messages::MessageService;
 
-/// How long a dropped stream waits before following the session again.
+/// A dropped stream retries with bounded backoff until it delivers an event.
 const RECONNECT_AFTER: Duration = Duration::from_millis(200);
+const MAX_RECONNECT_AFTER: Duration = Duration::from_secs(5);
+
+fn missing_session(error: &anyhow::Error) -> bool {
+    error
+        .downcast_ref::<reqwest::Error>()
+        .and_then(reqwest::Error::status)
+        == Some(reqwest::StatusCode::NOT_FOUND)
+}
 
 /// One of the org's sessions that its data plane runs.
 pub(super) struct DpSession {
@@ -77,10 +85,20 @@ pub(super) async fn find(
 
 /// The body of the data plane's `messages` command for `message`.
 pub(super) fn message_body(id: MessageId, message: &InputMessage) -> Value {
+    let mut metadata = message.metadata.clone();
+    // The host owns origin metadata, but a previous stamp is never a new
+    // authority assertion. Normalize causal hints before binding this input.
+    everruns_core::causal::sanitize_input_metadata(&mut metadata);
+    if let Some(values) = metadata.as_mut() {
+        values.remove(everruns_core::message::TRUSTED_PROVENANCE_METADATA_KEY);
+        if values.is_empty() {
+            metadata = None;
+        }
+    }
     json!({
         "id": id,
         "parts": message.content,
-        "metadata": message.metadata,
+        "metadata": metadata,
         "external_actor": message.external_actor,
     })
 }
@@ -98,8 +116,10 @@ pub(super) fn outcome(id: MessageId, reply: &Value) -> SendOutcome {
 impl DpSession {
     pub(super) async fn send(
         &self,
+        cp: &crate::domains::data_plane::ControlPlane,
         message: &InputMessage,
         stable_id: Option<uuid::Uuid>,
+        provenance: &Value,
     ) -> Result<SendOutcome, ChannelError> {
         crate::domains::data_plane::attachments::stage(
             &self.db,
@@ -112,14 +132,31 @@ impl DpSession {
         .await
         .map_err(|error| other(error.context("the attachments were not copied to the session")))?;
         let id = stable_id.map(MessageId::from_uuid).unwrap_or_default();
+        let mut body = message_body(id, message);
+        if let Some(stamp) = crate::domains::messages::trusted_provenance::seal_for_plane(
+            cp,
+            self.plane.as_ref(),
+            crate::domains::messages::trusted_provenance::Input {
+                org: self.org_id,
+                session: self.session,
+                message: id,
+                parts: &body["parts"],
+                metadata: &body["metadata"],
+                actor: &body["external_actor"],
+            },
+            provenance,
+        )
+        .await
+        .map_err(other)?
+        {
+            if body["metadata"].is_null() {
+                body["metadata"] = json!({});
+            }
+            body["metadata"][everruns_core::message::TRUSTED_PROVENANCE_METADATA_KEY] = stamp;
+        }
         let reply = self
             .plane
-            .session_command(
-                &self.org,
-                self.session,
-                &session_commands::MESSAGES,
-                &message_body(id, message),
-            )
+            .session_command(&self.org, self.session, &session_commands::MESSAGES, &body)
             .await
             .map_err(|error| other(error.context("the data plane did not take the message")))?;
         Ok(outcome(id, &reply))
@@ -167,33 +204,45 @@ impl DpSession {
             .events(&self.org, self.session, after)
             .await
             .map_err(other)?;
-        let state = (Some(first), self, after);
-        let envelopes = futures::stream::unfold(state, |(mut current, me, mut last)| async move {
-            loop {
-                let stream = match current.as_mut() {
-                    Some(stream) => stream,
-                    None => {
-                        tokio::time::sleep(RECONNECT_AFTER).await;
-                        match me.plane.events(&me.org, me.session, last).await {
-                            Ok(stream) => current.insert(stream),
-                            Err(error) => {
-                                tracing::debug!(session = %me.session, %error, "channel: data plane stream not reached, retrying");
-                                continue;
+        let state = (Some(first), self, after, RECONNECT_AFTER);
+        let envelopes = futures::stream::unfold(
+            state,
+            |(mut current, me, mut last, mut delay)| async move {
+                loop {
+                    let stream = match current.as_mut() {
+                        Some(stream) => stream,
+                        None => {
+                            tokio::time::sleep(delay).await;
+                            match me.plane.events(&me.org, me.session, last).await {
+                                Ok(stream) => current.insert(stream),
+                                Err(error) => {
+                                    if missing_session(&error) {
+                                        tracing::debug!(session = %me.session, "channel: data plane session gone, stopping stream");
+                                        return None;
+                                    }
+                                    tracing::debug!(session = %me.session, %error, "channel: data plane stream not reached, retrying");
+                                    delay = delay.saturating_mul(2).min(MAX_RECONNECT_AFTER);
+                                    continue;
+                                }
                             }
                         }
-                    }
-                };
-                match stream.next().await {
-                    Some(envelope) => {
-                        if let Some(sequence) = envelope["sequence"].as_i64() {
-                            last = Some(last.map_or(sequence, |l| l.max(sequence)));
+                    };
+                    match stream.next().await {
+                        Some(envelope) => {
+                            delay = RECONNECT_AFTER;
+                            if let Some(sequence) = envelope["sequence"].as_i64() {
+                                last = Some(last.map_or(sequence, |l| l.max(sequence)));
+                            }
+                            return Some((envelope, (current, me, last, delay)));
                         }
-                        return Some((envelope, (current, me, last)));
+                        None => {
+                            current = None;
+                            delay = delay.saturating_mul(2).min(MAX_RECONNECT_AFTER);
+                        }
                     }
-                    None => current = None,
                 }
-            }
-        });
+            },
+        );
         Ok(envelopes
             .filter_map(|envelope| async move { DeliveryEvent::from_envelope(&envelope) })
             .boxed())
@@ -216,6 +265,44 @@ mod tests {
         assert_eq!(body["metadata"]["thread_ts"], "1700000000.0001");
         assert_eq!(body["parts"][0]["text"], "look at this");
         assert_eq!(body["parts"][1]["type"], "file");
+    }
+
+    #[test]
+    fn a_host_input_keeps_its_origin_but_replaces_stamps_and_sanitizes_causal_hints() {
+        let origin = json!({"kind":"task_wake"});
+        let message = InputMessage::user("scheduled work")
+            .with_metadata(
+                everruns_core::message::MESSAGE_ORIGIN_METADATA_KEY,
+                origin.clone(),
+            )
+            .with_metadata(
+                everruns_core::message::TRUSTED_PROVENANCE_METADATA_KEY,
+                json!("old-stamp"),
+            )
+            .with_metadata(
+                everruns_core::causal::TURN_TRACEPARENT_KEY,
+                json!("untrusted"),
+            )
+            .with_metadata(
+                everruns_core::causal::CAUSAL_LINKS_KEY,
+                json!([{"baggage":"invalid"}]),
+            )
+            .with_metadata("source", json!("schedule"));
+        let id = MessageId::new();
+        let body = message_body(id, &message);
+        assert_eq!(body["id"], json!(id));
+        assert_eq!(
+            body["metadata"][everruns_core::message::MESSAGE_ORIGIN_METADATA_KEY],
+            origin
+        );
+        assert_eq!(body["metadata"]["source"], "schedule");
+        for key in [
+            everruns_core::message::TRUSTED_PROVENANCE_METADATA_KEY,
+            everruns_core::causal::TURN_TRACEPARENT_KEY,
+            everruns_core::causal::CAUSAL_LINKS_KEY,
+        ] {
+            assert!(body["metadata"].get(key).is_none(), "{body}");
+        }
     }
 
     #[test]

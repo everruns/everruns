@@ -141,7 +141,7 @@ pub(super) fn finalize_oauth_redirect(
     }
 }
 
-/// Gate for authorizing a grant owned by an virtual user.
+/// Gate for authorizing a grant owned by an actor.
 ///
 /// Requires the organization MCP-server management permission. Connecting your
 /// own account stays ungated because it spends only your own access (EVE-1030).
@@ -169,7 +169,8 @@ pub(super) fn normalize_oauth_mode(mode: Option<&str>) -> Result<String, (Status
         // A grant owned by the agent itself, shared by every session and every
         // invoking user (EVE-1030).
         "identity" => Ok("identity".to_string()),
-        "virtual_user" => Ok("virtual_user".to_string()),
+        // `virtual_user`: links built before the actor rename.
+        "actor" | "virtual_user" => Ok("actor".to_string()),
         other => Err((
             StatusCode::BAD_REQUEST,
             format!("Invalid OAuth mode: {other}"),
@@ -177,7 +178,7 @@ pub(super) fn normalize_oauth_mode(mode: Option<&str>) -> Result<String, (Status
     }
 }
 
-#[utoipa::path(summary = "Start provider setup bound to the authorized virtual user.", get, path = "/v1/platform/virtual-users/{identity_id}/connections/{provider}/authorize", params(("identity_id" = String, Path),("provider" = String, Path)),  responses((status = 303, description = "Success"), (status = 401, description = "Authentication required"), (status = 403, description = "Permission denied")), tag = "virtual-users")]
+#[utoipa::path(summary = "Start provider setup bound to the authorized actor.", get, path = "/v1/platform/actors/{identity_id}/connections/{provider}/authorize", params(("identity_id" = String, Path),("provider" = String, Path)),  responses((status = 303, description = "Success"), (status = 401, description = "Authentication required"), (status = 403, description = "Permission denied")), tag = "actors")]
 pub(crate) async fn authorize_target_connection(
     State(state): State<AppState>,
     account: crate::auth::runtime::RuntimeAccount,
@@ -269,7 +270,7 @@ async fn start_target_connection_inner(
         management_user_id: account.management.as_ref().and_then(|o| o.user_id),
         runtime_credential: credential,
     };
-    query.mode = Some("virtual_user".into());
+    query.mode = Some("actor".into());
     if provider == "github" {
         let popup = query.popup.unwrap_or(false);
         return github_authorize_inner(state, authority, jar, query.return_to, popup).await;
@@ -283,7 +284,7 @@ pub struct ConnectionSetupResponse {
     #[schema(example = "https://provider.example/authorize?state=opaque")]
     pub authorization_url: String,
 }
-#[utoipa::path(post,path="/v1/platform/virtual-users/{identity_id}/connections/{provider}/authorize", summary="Create a target-bound provider setup URL.",params(("identity_id"=String,Path),("provider"=String,Path)), request_body=OAuthAuthorizeQuery,responses((status=200,description="Browser setup created",body=ConnectionSetupResponse),(status=403,description="Setup not authorized")),tag="virtual-users")]
+#[utoipa::path(post,path="/v1/platform/actors/{identity_id}/connections/{provider}/authorize", summary="Create a target-bound provider setup URL.",params(("identity_id"=String,Path),("provider"=String,Path)), request_body=OAuthAuthorizeQuery,responses((status=200,description="Browser setup created",body=ConnectionSetupResponse),(status=403,description="Setup not authorized")),tag="actors")]
 pub(super) async fn start_target_connection(
     state: State<AppState>,
     account: crate::auth::runtime::RuntimeAccount,
@@ -316,9 +317,9 @@ pub(super) async fn callback_authority(
     org: Result<ResolvedOrg, crate::auth::middleware::AuthError>,
 ) -> Result<OAuthAuthority, (StatusCode, String)> {
     let target = pending
-        .virtual_user_id
+        .actor_id
         .as_deref()
-        .and_then(|id| id.parse::<VirtualUserId>().ok())
+        .and_then(|id| id.parse::<ActorId>().ok())
         .ok_or((StatusCode::BAD_REQUEST, "Missing runtime subject".into()))?;
     if let Some(credential) = &pending.runtime_credential {
         let bytes = URL_SAFE_NO_PAD
@@ -392,7 +393,7 @@ pub(super) async fn callback_authority(
     )
     .await
     .map_err(|_| (StatusCode::FORBIDDEN, "Membership no longer active".into()))?;
-    crate::domains::virtual_users::connection_target(
+    crate::domains::actors::connection_target(
         &state.db,
         state.auth.permission_resolver.as_ref(),
         &caller,
@@ -414,7 +415,7 @@ pub(super) async fn callback_authority(
     })
 }
 
-#[utoipa::path(summary = "List legacy credentials awaiting an organization", description = "List legacy credentials requiring an explicit organization destination.", get, path = "/v1/platform/user/connection-migrations",   responses((status = 200, description = "Success", body = serde_json::Value), (status = 401, description = "Authentication required"), (status = 403, description = "Permission denied")), tag = "virtual-users")]
+#[utoipa::path(summary = "List legacy credentials awaiting an organization", description = "List legacy credentials requiring an explicit organization destination.", get, path = "/v1/platform/user/connection-migrations",   responses((status = 200, description = "Success", body = serde_json::Value), (status = 401, description = "Authentication required"), (status = 403, description = "Permission denied")), tag = "actors")]
 pub(super) async fn list_pending_connection_migrations(
     State(state): State<AppState>,
     auth: ManagementUser,
@@ -428,7 +429,7 @@ pub(super) async fn list_pending_connection_migrations(
         serde_json::json!({"data":rows.into_iter().map(|r|serde_json::json!({"id":r.id,"provider":r.provider,"connection_type":r.connection_type,"provider_username":r.provider_username,"connected_at":r.created_at})).collect::<Vec<_>>()}),
     ))
 }
-#[utoipa::path(summary = "Move a legacy credential into an organization", description = "Move one legacy credential into the selected organization without copying it.", post, path = "/v1/platform/user/connection-migrations/{connection_id}", params(("connection_id" = String, Path)),  responses((status = 204, description = "Success"), (status = 401, description = "Authentication required"), (status = 403, description = "Permission denied")), tag = "virtual-users")]
+#[utoipa::path(summary = "Move a legacy credential into an organization", description = "Move one legacy credential into the selected organization without copying it.", post, path = "/v1/platform/user/connection-migrations/{connection_id}", params(("connection_id" = String, Path)),  responses((status = 204, description = "Success"), (status = 401, description = "Authentication required"), (status = 403, description = "Permission denied")), tag = "actors")]
 pub(super) async fn migrate_pending_connection(
     State(state): State<AppState>,
     org: ResolvedOrg,

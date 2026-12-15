@@ -34,6 +34,8 @@ mod non_streaming;
 #[cfg(not(target_arch = "wasm32"))]
 mod batch;
 mod interactions;
+mod request_policy;
+use request_policy::is_gemini_4;
 mod request;
 mod streaming;
 use streaming::{ContinuationRequest, convert_gemini_stream};
@@ -516,7 +518,7 @@ impl GeminiChatDriver {
                 let last_error = Arc::clone(&last_error);
                 async move {
                     let status = response.status();
-                    let error_text = response.text().await.unwrap_or_default();
+                    let error_text = everruns_contracts::http_body::error_text(response).await;
 
                     // Don't retry if this is a request-too-large error.
                     if is_gemini_request_too_large(status, &error_text) {
@@ -586,6 +588,15 @@ impl GeminiChatDriver {
 
 #[async_trait]
 impl ChatDriver for GeminiChatDriver {
+    fn history_summary_config(
+        &self,
+        _endpoint: &everruns_contracts::ProviderEndpoint,
+        source: &LlmCallConfig,
+        model: &str,
+    ) -> Result<LlmCallConfig> {
+        request_policy::summary_config(source, model)
+    }
+
     fn tool_request_projection(
         &self,
         _endpoint: &everruns_contracts::ProviderEndpoint,
@@ -722,7 +733,7 @@ impl ChatDriver for GeminiChatDriver {
 
         if !response.status().is_success() {
             let status = response.status();
-            let body = response.text().await.unwrap_or_default();
+            let body = everruns_contracts::http_body::error_text(response).await;
             return Err(AgentLoopError::llm(format!(
                 "Models API returned {}: {}",
                 status, body
@@ -869,14 +880,6 @@ impl Default for GeminiChatDriver {
 // ============================================================================
 // SSE Parsing
 // ============================================================================
-
-/// Gemini 4 models share long decode, thinking levels and implicit-only caching.
-fn is_gemini_4(model: &str) -> bool {
-    model
-        .rsplit('/')
-        .next()
-        .is_some_and(|id| id.starts_with("gemini-4-"))
-}
 
 /// Search metadata is cumulative within a request, but its source indices and
 /// segment offsets belong to that request, not the combined continuation text.

@@ -28,6 +28,68 @@ fn session() -> (ShardState, SessionId) {
     (state, id)
 }
 
+#[test]
+fn channel_delivery_without_schedules_survives_session_images_and_requires_protocol_four() {
+    let id = SessionId::new();
+    let mut image = SessionState::default();
+    assert!(image.platform.is_empty());
+    image.platform.channel_delivery = true;
+    assert!(!image.platform.is_empty());
+    let encoded = serde_json::to_value(&image).unwrap();
+    assert_eq!(encoded["platform"]["channel_delivery"], true);
+    let restored: SessionState = serde_json::from_value(encoded).unwrap();
+    assert!(restored.platform.channel_delivery);
+    for command in [
+        Command::Import {
+            session: id,
+            image: Box::new(restored.clone()),
+        },
+        Command::Revert {
+            session: id,
+            image: Box::new(restored),
+            branch: 1,
+            now_ms: T0,
+        },
+    ] {
+        assert_eq!(command.minimum_write_protocol(), 4);
+        let written = serde_json::to_value(&command).unwrap();
+        let decoded: Command = serde_json::from_value(written).unwrap();
+        assert_eq!(decoded.minimum_write_protocol(), 4);
+    }
+    for on in [false, true] {
+        let command = Command::Platform {
+            session: id,
+            action: Op::ChannelDelivery { on },
+            now_ms: T0,
+            seed: EventId::new(),
+        };
+        assert_eq!(command.minimum_write_protocol(), 4);
+        assert_eq!(
+            Command::Batch {
+                commands: vec![command],
+            }
+            .minimum_write_protocol(),
+            4
+        );
+    }
+    image.platform.channel_delivery = false;
+    assert!(image.platform.is_empty());
+    assert!(
+        serde_json::to_value(&image)
+            .unwrap()
+            .get("platform")
+            .is_none()
+    );
+    assert_eq!(
+        Command::Import {
+            session: id,
+            image: Box::new(image),
+        }
+        .minimum_write_protocol(),
+        1
+    );
+}
+
 fn apply(state: &mut ShardState, session: SessionId, action: Op, now_ms: i64) -> Response {
     let mut changes = Vec::new();
     state.apply(
@@ -278,6 +340,13 @@ fn an_occurrence_id_is_the_same_wherever_it_is_computed() {
 fn a_due_schedule_fires_once_and_moves_on() {
     let (mut state, session) = session();
     let schedule = create(&mut state, session, Some("*/5 * * * *"), None);
+    state
+        .sessions
+        .get_mut(&session)
+        .unwrap()
+        .platform
+        .senders
+        .record(MessageId::new(), "admin".into());
     let due = schedule.next_trigger_at.unwrap().timestamp_millis();
     assert_eq!(
         state.sessions[&session].platform.due(due - 1).count(),
@@ -295,6 +364,22 @@ fn a_due_schedule_fires_once_and_moves_on() {
     let fired = fire(&mut state, session, schedule.id, due, due + 40);
     assert_eq!(fired["fired"], true, "{fired}");
     assert_eq!(fired["lag_ms"], 40);
+    assert!(
+        state.sessions[&session].events.iter().any(|event| matches!(
+            &event.data,
+            everruns_core::events::EventData::InputMessage(data)
+                if data.message.id == occurrence_id(&schedule)
+        )),
+        "the scheduled input was admitted"
+    );
+    assert_eq!(
+        state.sessions[&session]
+            .platform
+            .senders
+            .of(occurrence_id(&schedule)),
+        None,
+        "a scheduled turn must not act as the previous user"
+    );
     let after = stored(&state, session, schedule.id);
     assert_eq!(after.trigger_count, 1);
     assert_eq!(
@@ -309,6 +394,89 @@ fn a_due_schedule_fires_once_and_moves_on() {
     assert_eq!(again["fired"], false);
     assert_eq!(stored(&state, session, schedule.id).trigger_count, 1);
     assert_eq!(state.sessions[&session].last_sequence().unwrap_or(0), head);
+}
+
+/// A session whose replies go to a channel conversation: its fire goes on
+/// the feed for the control plane to admit through the channel host, under
+/// the occurrence id, and the schedule moves on as if admitted here.
+#[test]
+fn a_channel_sessions_fire_goes_to_the_control_plane() {
+    let (mut state, session) = session();
+    let schedule = create(&mut state, session, Some("*/5 * * * *"), None);
+    let set = apply(&mut state, session, Op::ChannelDelivery { on: true }, T0);
+    assert!(matches!(set, Response::Value { .. }), "{set:?}");
+    assert!(state.sessions[&session].platform.channel_delivery);
+    let head = state.sessions[&session].last_sequence().unwrap_or(0);
+    let due = schedule.next_trigger_at.unwrap().timestamp_millis();
+
+    let fired = fire(&mut state, session, schedule.id, due, due + 10);
+    assert_eq!(fired["fired"], true, "{fired}");
+    assert_eq!(
+        state.sessions[&session].last_sequence().unwrap_or(0),
+        head,
+        "nothing is admitted here"
+    );
+    let delegated: Vec<_> = state
+        .feed
+        .records
+        .iter()
+        .filter_map(|r| match &r.record {
+            everruns_contracts::dataplane::Record::ScheduleFire {
+                session_id,
+                schedule_id,
+                message_id,
+                text,
+                metadata,
+            } => Some((
+                session_id.clone(),
+                schedule_id.clone(),
+                message_id.clone(),
+                text.clone(),
+                metadata.clone(),
+            )),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(delegated.len(), 1, "one fire on the feed");
+    let (s, id, message, text, metadata) = &delegated[0];
+    assert_eq!(s, &session.to_string());
+    assert_eq!(id, &schedule.id.to_string());
+    assert_eq!(message, &occurrence_id(&schedule).to_string());
+    assert_eq!(text, "check the queue");
+    assert_eq!(metadata["source"], "schedule");
+    assert_eq!(metadata["schedule_id"], schedule.id.to_string());
+    assert!(
+        metadata
+            .get(everruns_contracts::message_origin::MESSAGE_ORIGIN_METADATA_KEY)
+            .is_some(),
+        "{metadata}"
+    );
+    let after = stored(&state, session, schedule.id);
+    assert_eq!(after.trigger_count, 1);
+    assert_eq!(
+        after.next_trigger_at.unwrap().timestamp_millis(),
+        due + 5 * 60_000
+    );
+
+    // The same fire again: nothing more on the feed.
+    let again = fire(&mut state, session, schedule.id, due, due + 900);
+    assert_eq!(again["fired"], false);
+    let count = state
+        .feed
+        .records
+        .iter()
+        .filter(|r| r.record.kind() == "ScheduleFire")
+        .count();
+    assert_eq!(count, 1);
+
+    // Turned off, the shard admits its fires again.
+    apply(&mut state, session, Op::ChannelDelivery { on: false }, T0);
+    let next = after.next_trigger_at.unwrap().timestamp_millis();
+    assert_eq!(
+        fire(&mut state, session, schedule.id, next, next)["fired"],
+        true
+    );
+    assert!(state.sessions[&session].last_sequence().unwrap_or(0) > head);
 }
 
 #[test]
@@ -640,4 +808,40 @@ fn a_schedule_stops_when_its_runs_spend_its_cap() {
     let budget = stored(&state, session, schedule.id).budget.unwrap();
     assert_eq!(budget.status, "active");
     assert!((budget.spent_usd - 0.06).abs() < 1e-9);
+}
+
+#[test]
+fn external_maintenance_records_only_bounded_payload_free_observations() {
+    use everruns_core::events::{EventContext, EventRequest, LlmGenerationData};
+    let session = SessionId::new();
+    let request = EventRequest::new(
+        session,
+        EventContext::empty(),
+        LlmGenerationData::success(
+            vec![],
+            vec![],
+            None,
+            vec![],
+            "model".into(),
+            None,
+            None,
+            None,
+            None,
+        ),
+    )
+    .with_metadata(json!({"dreaming_operation_id":uuid::Uuid::new_v4().to_string()}));
+    assert!(recordable(session, &request).is_ok());
+    assert!(recordable(SessionId::new(), &request).is_err());
+    let mut attributed = request.clone();
+    attributed.context.input_message_id = Some(everruns_contracts::typed_id::MessageId::new());
+    assert!(recordable(session, &attributed).is_err());
+    let mut captured = request.clone();
+    let everruns_core::events::EventData::LlmGeneration(data) = &mut captured.data else {
+        unreachable!()
+    };
+    data.request_body = Some(json!({"private":"evidence"}));
+    assert!(recordable(session, &captured).is_err());
+    let mut forged = request;
+    forged.event_type = "output.message.completed".into();
+    assert!(recordable(session, &forged).is_err());
 }

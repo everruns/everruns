@@ -219,7 +219,7 @@ export function CostsOverviewView({ summary }: { summary: CostSummary }) {
           <NoticeTitle>{ui("Some usage this period has no price")}</NoticeTitle>
           <NoticeDescription>
             {ui(
-              "{count} usage records have no rate and no provider or catalog price. Totals that include them are partial. Add a rate in the price list to price them.",
+              "{count} usage records have no reliable price or runtime. Totals are partial. Review pricing and sandbox history; a rate cannot verify past runtime. Provider invoices remain authoritative.",
               { count: String(summary.unpriced_records) },
             )}
           </NoticeDescription>

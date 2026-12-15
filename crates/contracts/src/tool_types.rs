@@ -856,25 +856,40 @@ impl ConnectionRequired {
     /// timeline shows it as not run. The in-chat connect card is keyed on the
     /// separate `connection_required` field, not on this text.
     pub fn blocked_message(&self) -> String {
-        let provider = &self.provider;
-        let who = match self.subject {
-            Some(ConnectionRequiredSubject::Agent) => {
-                format!("An admin has to connect the agent's {provider} account")
-            }
-            Some(ConnectionRequiredSubject::User) => {
-                format!("The person has to connect their {provider} account")
-            }
-            None => format!("The person has to connect {provider}"),
+        // Words a person can act on wherever the model repeats them (Slack,
+        // an MCP client, a published chat): an MCP sign-in's provider id
+        // (`mcp_oauth_<uuid>`) and a console-relative path mean nothing there.
+        let mcp = self.provider.starts_with("mcp_oauth_");
+        let what = if mcp {
+            "MCP server sign-in".to_string()
+        } else {
+            format!("{} connection", self.provider)
         };
-        let at = self
-            .setup_url
-            .as_deref()
-            .map(|url| format!(" at {url}"))
-            .unwrap_or_default();
-        format!(
-            "This tool did not run: its {provider} connection is not set up. {who}{at}, \
-             then try again."
-        )
+        let who = match (self.subject, mcp) {
+            (Some(ConnectionRequiredSubject::Agent), true) => {
+                "Someone who manages this agent has to sign its MCP server in again".to_string()
+            }
+            (Some(ConnectionRequiredSubject::Agent), false) => format!(
+                "Someone who manages this agent has to connect the agent's {} account",
+                self.provider
+            ),
+            (_, true) => "The person has to sign in to that MCP server".to_string(),
+            (Some(ConnectionRequiredSubject::User), false) => {
+                format!("The person has to connect their {} account", self.provider)
+            }
+            (None, false) => format!("The person has to connect {}", self.provider),
+        };
+        let at = match (self.subject, self.setup_url.as_deref()) {
+            (Some(ConnectionRequiredSubject::Agent), _) => {
+                " on the agent's MCP tab in Everruns".to_string()
+            }
+            (_, Some(url)) if url.starts_with("/settings") => {
+                " in Everruns (Settings, Connections)".to_string()
+            }
+            (_, Some(url)) => format!(" at {url}"),
+            (_, None) => String::new(),
+        };
+        format!("This tool did not run: its {what} is not set up. {who}{at}, then try again.")
     }
 }
 

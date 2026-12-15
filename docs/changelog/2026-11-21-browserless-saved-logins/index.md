@@ -5,6 +5,7 @@ date: 2026-11-21
 kind: feature
 significance: notable
 products: [framework, platform, cloud]
+release: "0.54.0"
 surfaces: [agent]
 links:
   docs: [/capabilities/browserless/]

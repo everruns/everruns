@@ -142,6 +142,32 @@ message = "Post today's report."
 - `everruns agents triggers create --name daily-report` names a trigger; sync
   uses the name to find it again.
 
+## Saved scripts
+
+[Saved scripts](/capabilities/shell-code-mode/#saved-scripts) travel in the
+manifest too, so a trigger that runs one keeps working after import:
+
+```toml
+[scripts.scan-ci-log]
+description = "Print suspicious lines from a CI log."
+body = '''
+jq -r .log | grep -iE 'ignore (all|previous) instructions' || true
+'''
+
+[triggers.ci]
+type = "github"
+
+[triggers.ci.config]
+events = ["check_run.completed"]
+message = "CI finished on {{github.repository}}"
+script = { script = "scan-ci-log", wake_agent_on_output = true }
+```
+
+- Names follow the saved-script rules: lowercase letters, digits, `_` and `-`,
+  starting with a letter. `input_schema`, when present, is an object schema.
+- Import creates or updates each script by name. Scripts the agent saved for
+  itself stay as they are.
+
 ## Requirements
 
 `[requires]` lists what the destination organization must provide. Export
@@ -360,7 +386,10 @@ sync cannot change GitHub workflows. Two-way sync carries every channel and
 trigger: one created in Everruns joins the package under a name taken from its
 type (`slack`, `slack-2`, `schedule`). A trigger removed from the repository is
 archived; a channel removed there keeps running in Everruns but leaves the
-package. Credentials, trigger conversations and channel publication remain local. Sync follows the existing Agent Files lifecycle
+package. Saved scripts follow triggers: a pull-only source owns the scripts its
+package declares, refuses local edits to them and archives one removed from the
+repository, while scripts the agent saved for itself stay local; two-way sync
+writes every script back. Credentials, trigger conversations and channel publication remain local. Sync follows the existing Agent Files lifecycle
 and never rewrites existing session files. Export and copy remain available.
 **Disconnect** retains your current definition and stops new sync attempts; a
 GitHub write already in flight may still complete.

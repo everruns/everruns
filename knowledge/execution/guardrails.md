@@ -278,6 +278,25 @@ Invalid persisted config (only possible if persisted before validation
 existed) is logged and treated as no checks: guardrails must never take down
 the turn pipeline.
 
+## Watch and hold points
+
+Decision (2026-12-08): agents that read hostile text and act unattended need
+checks that do not slow every call and do not fail open where it matters. The
+`watch` block (source: `crates/core/src/builtins/guardrails_watch.rs`) splits
+the work: results of `untrusted_tools` are cleaned of text people cannot see,
+labelled as data, and checked for prompt injection on spawned tasks while the
+turn continues; only `hold_tools` wait, collect the session's verdicts (bounded
+wait), and scan outbound arguments for secret shapes. A hit holds the call on
+the durable tool approval (`approval_deferral`, risk `guardrail`), blocks it or
+logs it. Hold points fail closed: an unchecked result is a hit. Open flags live
+in session storage under the reserved `guardrail_watch/` prefix, so they survive
+a worker change and a model cannot clear them; a person's approval of a held
+call clears them.
+
+Not yet: the `session.followed_injection` Health classifier still only reports,
+and who may answer a held call follows tool approval (whoever is in the
+conversation) until the role-based authorization design lands.
+
 ## Dry run
 
 `POST /v1/platform/capabilities/guardrails/dry-run` evaluates a `GuardrailsConfig`
@@ -357,7 +376,8 @@ Clients localize copy from the code rather than the human text. The
   external, operator-configured MCP guardrail endpoint (data egress,
   TM-LLM-029); the `moderation` check sends a bounded excerpt of the finalized
   assistant message to the utility LLM for decision (TM-LLM-030). All are
-  async, bounded (timeout + per-invocation call cap), and fail open: a guardrail
+  async, bounded (timeout + per-invocation call cap), and fail open (watch
+  hold points fail closed): a guardrail
   outage or hostile endpoint can only block, never make execution more permissive
   than the no-guardrail baseline.
 - The `mcp` check resolves its `server` through the host's per-session scoped-MCP

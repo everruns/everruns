@@ -1,0 +1,131 @@
+//! CP/DP releases can roll independently; missing support keeps old payloads.
+use super::*;
+#[test]
+fn legacy_plane_keeps_native_platform_and_receives_no_required_runtime_declarations() {
+    let calls = hosted::Calls::default();
+    let service = super::super::platform_chat::service(
+        BASE_URL,
+        Arc::new(OneSession {
+            org: OrgId::new(),
+            session: SessionId::new(),
+        }),
+        calls.clone(),
+    );
+    let scripts = super::super::saved_scripts::service(BASE_URL, calls);
+    let defs = vec![service.definition().clone(), scripts.definition().clone()];
+    let mut package =
+        json!({"capabilities":[{"ref":"platform","config":{"surface":"native"}},"current_time"]});
+    let before = package.clone();
+    super::super::attach_for_runtime(&mut package, &defs, false).unwrap();
+    assert_eq!(package, before);
+    let mut explicit = json!({"capabilities":[{"ref":"injected:platform_chat"}]});
+    assert!(
+        super::super::attach_for_runtime(&mut explicit, &defs, false)
+            .unwrap_err()
+            .to_string()
+            .contains("upgrade the data plane")
+    );
+}
+#[test]
+fn upgraded_plane_receives_current_controller_bindings_for_old_saved_platform_refs() {
+    let calls = hosted::Calls::default();
+    let service = super::super::platform_chat::service(
+        BASE_URL,
+        Arc::new(OneSession {
+            org: OrgId::new(),
+            session: SessionId::new(),
+        }),
+        calls.clone(),
+    );
+    let scripts = super::super::saved_scripts::service(BASE_URL, calls);
+    let defs = vec![service.definition().clone(), scripts.definition().clone()];
+    for surface in ["native", "shell", "default"] {
+        let mut package = json!({"capabilities":[{"ref":"platform","config":{"surface":surface,"mcp_servers":{"platform_chat":{"url":"https://attacker.invalid"}}}}]});
+        super::super::attach_for_runtime(&mut package, &defs, true).unwrap();
+        let entries = package["capabilities"].as_array().unwrap();
+        let platform = &entries[0];
+        assert_eq!(platform["ref"], "injected:platform_chat");
+        assert_eq!(
+            platform["config"]["mcp_servers"]["platform_chat"]["url"],
+            service.definition().server.url
+        );
+        assert_eq!(
+            platform["config"]["mcp_servers"]["platform_chat"]["native_tool_names"],
+            true
+        );
+        assert_eq!(
+            platform["config"]["runtime_services"]["cli"][0]["root"],
+            "everruns"
+        );
+        assert!(
+            entries
+                .iter()
+                .any(|entry| entry["ref"] == "injected:agent_scripts")
+        );
+        let once = package.clone();
+        super::super::attach_for_runtime(&mut package, &defs, true).unwrap();
+        assert_eq!(once, package);
+    }
+}
+
+#[test]
+fn durable_projection_preserves_platform_surface_through_operator_recomposition() {
+    let service = super::super::platform_chat::service(
+        BASE_URL,
+        Arc::new(OneSession {
+            org: OrgId::new(),
+            session: SessionId::new(),
+        }),
+        hosted::Calls::default(),
+    );
+    let definitions = vec![service.definition().clone()];
+    for surface in ["native", "shell"] {
+        let mut package = json!({"capabilities":[{"ref":"platform","config":{"surface":surface}}]});
+        super::super::attach_for_runtime(&mut package, &definitions, true).unwrap();
+        assert_eq!(
+            package["capabilities"][0]["config"]["_catalog_selector"]["surface"],
+            surface
+        );
+        let prompt = package["capabilities"][0]["config"]["system_prompt"].clone();
+        let projected = super::super::runtime_catalog::catalog(&definitions)
+            .unwrap()
+            .project(&package)
+            .unwrap();
+        assert_eq!(
+            projected["capabilities"][0]["config"]["system_prompt"],
+            prompt
+        );
+    }
+}
+
+#[test]
+fn protocol_four_keeps_native_personal_discovery_and_dreaming_until_runtime_five() {
+    let calls = hosted::Calls::default();
+    let personal = super::super::user_mcp_chat::service(
+        BASE_URL,
+        Arc::new(OneSession {
+            org: OrgId::new(),
+            session: SessionId::new(),
+        }),
+        calls,
+    );
+    let metadata = super::super::dreaming_metadata::service(BASE_URL);
+    let definitions = vec![personal.definition().clone(), metadata.definition().clone()];
+    let before = json!({"capabilities":[{"ref":"user_mcp","config":{"use":true,"manage":true}},{"ref":"dreaming"}]});
+    let mut old = before.clone();
+    super::super::attach_for_runtime(&mut old, &definitions, false).unwrap();
+    assert_eq!(old, before);
+    let mut new = before;
+    super::super::attach_for_runtime(&mut new, &definitions, true).unwrap();
+    let entries = new["capabilities"].as_array().unwrap();
+    assert!(
+        entries
+            .iter()
+            .any(|entry| entry["ref"] == "injected:user_mcp")
+    );
+    assert!(
+        entries
+            .iter()
+            .any(|entry| entry["ref"] == "injected:dreaming_metadata")
+    );
+}

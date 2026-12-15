@@ -131,7 +131,7 @@ Dedicated workflow `.github/workflows/duckduckgo-integration.yml`:
 External integration crate. It publishes plugin consts and is named in
 `everruns-capabilities::integrations_catalog`.
 
-**Force-link required**: Both `crates/server/src/lib.rs` and `crates/worker/src/lib.rs` must contain `extern crate everruns_integrations_duckduckgo;`.
+**Force-link required**: `crates/server/src/lib.rs` must contain `extern crate everruns_integrations_duckduckgo;`.
 
 | File | Purpose |
 |------|---------|

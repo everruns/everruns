@@ -175,7 +175,7 @@ impl BackgroundResponses {
             .map_err(|e| e.to_string())?;
         if !response.status().is_success() {
             let status = response.status();
-            let body = response.text().await.unwrap_or_default();
+            let body = response.error_text().await;
             return Err(format!("HTTP {status}: {body}"));
         }
         Ok(response)

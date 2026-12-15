@@ -10,13 +10,14 @@ use std::sync::Arc;
 use anyhow::{Context, Result};
 use everruns_contracts::dataplane::OrgState;
 use everruns_server::domains::data_plane::{self, ControlPlane, Link};
-use everruns_server::storage::{Database, EncryptionService, ReturnToV1, StorageBackend};
+use everruns_server::storage::{Database, EncryptionService, StorageBackend};
 
 const HELP: &str = r#"
 everruns-dataplane - operate data planes (v2)
 
 USAGE:
     everruns-dataplane register <data_plane_id> <gateway_url> [<admin_url>]
+    everruns-dataplane link-credentials <data_plane_id>       (JSON on stdin)
     everruns-dataplane enable <org_public_id> <data_plane_id>
     everruns-dataplane suspend <org_public_id> [<reason>]
     everruns-dataplane resume <org_public_id>
@@ -26,10 +27,12 @@ USAGE:
     everruns-dataplane diff <org_public_id>
     everruns-dataplane bump-epoch
     everruns-dataplane rejoin <data_plane_id>
+    everruns-dataplane rename <data_plane_id> <new_data_plane_id>
     everruns-dataplane reconcile <org_public_id> [--keep | --drop]
     everruns-dataplane move <org_public_id> [<session_id> | --archived]
-    everruns-dataplane move-orgs <data_plane_id> <org_public_id>... [--archived]
-    everruns-dataplane to-v1 <data_plane_id> [<org_public_id>...]
+    everruns-dataplane move-orgs <data_plane_id> <org_public_id>... | - | all-v1 [--archived]
+    everruns-dataplane check-orgs <org_public_id>... [--archived]
+    everruns-dataplane settle-moved <org_public_id>...
 
 `enable` switches an org to a data plane: its new sessions run there. After a
 database restore, run `diff` for every v2 org, resolve what it lists, then
@@ -37,16 +40,17 @@ database restore, run `diff` for every v2 org, resolve what it lists, then
 lacked the data plane sets aside: `reconcile` lists it, `--keep` sends it
 again as config, `--drop` forgets it. Running turns finish either way.
 
-`to-v1` sends orgs on a data plane back to the platform's own workers (v1):
-the named ones, or every org on it. Only an org that never ran a session
-there goes back; one that did is listed with its session count and left
-alone, since nothing moves a session from v2 back to v1. `enable` puts an org
-back on a data plane later.
-
 `rejoin` is for a data plane started over empty (new disks, new store
 prefix): every org on it is enabled again and sent a full snapshot, since
 the control plane cannot tell that the data plane lost what it had. A data
 plane restored from its store keeps its orgs and needs no rejoin.
+
+`rename` renames a data plane without stopping it: its orgs and session
+summaries move to the new id, which org tokens name from then on; the old
+row is kept. Start the fleet accepting both ids first
+(`AGENTD_DATA_PLANE=<old>,<new>`), rename, switch the fleet to
+`<new>,<old>` so it reports the new id, run `rename` again for what it
+reported meanwhile, then drop the old id.
 
 `move` moves a running v1 session onto the org's data plane (the org must be
 enabled), keeping its id: its conversation, values, secrets and files go to a
@@ -57,10 +61,23 @@ behind is in its report.
 
 `move-orgs` moves a batch of orgs, one after another: each v1 org is enabled
 on the data plane, then every v1 session of it moves as with `move`. Name the
-orgs, or `-` to read them from stdin, one per line (a batch from a list kept
-elsewhere). An org on another data plane, or one that fails, does not stop the
+orgs, `-` to read them from stdin, one per line (a batch from a list kept
+elsewhere), or `all-v1` for every org on no data plane. The server does the
+same on its own for its default data plane (the v1 retirement job, every few
+minutes); `move-orgs` is for watching it happen or for another data plane.
+An org on another data plane, or one that fails, does not stop the
 batch; it prints one line per org and exits non-zero if any org or session
 did not move. Running it again picks up what was skipped or failed.
+
+Before a session is switched, the move asks the data plane whether it would
+take it; one it would refuse stays on v1, untouched, and is listed as
+refused with the reason. `check-orgs` asks that for every v1 session of the
+named orgs (already on their data plane) and moves nothing: run it before a
+batch, and fix what it lists first.
+
+A move pauses the session's v1 sandbox once the session is drained; the data
+plane starts its own. `settle-moved` pauses the v1 sandboxes that sessions
+moved before that left running.
 
 `warehouse on` exports every event of the org's sessions as hourly gzipped
 NDJSON files under `warehouse/<org>/date=.../hour=.../` in the control
@@ -108,6 +125,18 @@ async fn main() -> Result<()> {
     let encryption = EncryptionService::from_env().ok().map(Arc::new);
     let cp = ControlPlane::new(db.clone(), encryption, Link::from_env()?);
     match command {
+        "link-credentials" => {
+            let id = args.get(1).context("a data plane id is required")?;
+            let mut input = Vec::new();
+            std::io::stdin()
+                .take(16 * 1024 + 1)
+                .read_to_end(&mut input)?;
+            anyhow::ensure!(input.len() <= 16 * 1024, "credential input exceeds 16 KiB");
+            let input: data_plane::credentials::CredentialInput = serde_json::from_slice(&input)
+                .map_err(|_| anyhow::anyhow!("expected JSON with dp_key and token on stdin"))?;
+            data_plane::credentials::configure(&cp, id, input).await?;
+            println!("link credentials configured for {id}");
+        }
         "register" => {
             let id = args.get(1).context("a data plane id is required")?;
             let url = args.get(2).context("the gateway URL is required")?;
@@ -214,6 +243,13 @@ async fn main() -> Result<()> {
             let orgs = db.dp_rejoin(plane).await?;
             println!("{plane}: {orgs} orgs enabled again, each gets a full snapshot");
         }
+        "rename" => {
+            let from = args.get(1).context("the data plane id is required")?;
+            let to = args.get(2).context("the new data plane id is required")?;
+            data_plane::credentials::prepare_rename(&cp, from, to).await?;
+            let (orgs, summaries) = db.dp_rename_data_plane(from, to).await?;
+            println!("{from} is now {to}: {orgs} orgs, {summaries} session summaries moved");
+        }
         "move" => {
             let org_id = org(&db, args.get(1)).await?;
             let drain = std::time::Duration::from_secs(120);
@@ -240,6 +276,10 @@ async fn main() -> Result<()> {
                     Ok(data_plane::moves::Moved::Skipped(reason)) => {
                         println!("{session} skipped: {reason}");
                     }
+                    Ok(data_plane::moves::Moved::Refused(reason)) => {
+                        failed += 1;
+                        eprintln!("{session} refused, still on v1: {reason}");
+                    }
                     Err(error) => {
                         failed += 1;
                         eprintln!("{session} failed: {error:#}");
@@ -262,6 +302,14 @@ async fn main() -> Result<()> {
                 .filter(|a| a.as_str() != "--archived")
                 .cloned()
                 .collect();
+            let all_v1 = names == ["all-v1"];
+            if all_v1 {
+                names = db.dp_v1_orgs().await?;
+                println!("{} orgs still on v1", names.len());
+                if names.is_empty() {
+                    return Ok(());
+                }
+            }
             if names == ["-"] {
                 let mut text = String::new();
                 std::io::stdin().read_to_string(&mut text)?;
@@ -288,17 +336,18 @@ async fn main() -> Result<()> {
                         eprintln!("{org} not moved: {error}");
                     }
                     None => {
-                        if report.skipped + report.failed > 0 {
+                        if report.skipped + report.refused + report.failed > 0 {
                             incomplete += 1;
                         }
                         for failure in &report.failures {
                             eprintln!("{failure}");
                         }
                         println!(
-                            "{org}{}: {} moved, {} skipped (in a turn), {} failed",
+                            "{org}{}: {} moved, {} skipped (in a turn), {} refused (still on v1), {} failed",
                             if report.enabled { " enabled" } else { "" },
                             report.moved,
                             report.skipped,
+                            report.refused,
                             report.failed
                         );
                     }
@@ -311,41 +360,63 @@ async fn main() -> Result<()> {
                 );
             }
         }
-        "to-v1" => {
-            let plane = args.get(1).context("a data plane id is required")?;
-            let orgs = if args.len() > 2 {
-                let mut orgs = Vec::new();
-                for name in &args[2..] {
-                    orgs.push(org(&db, Some(name)).await?);
-                }
-                orgs
-            } else {
-                db.dp_plane_orgs(plane).await?
-            };
-            let mut kept = 0;
-            for org_id in orgs {
-                let name = data_plane::org_public(org_id);
-                match db.dp_return_org_to_v1(org_id).await? {
-                    ReturnToV1::Returned(on) => {
-                        db.dp_insert_org_event(
-                            org_id,
-                            "returned_to_v1",
-                            &format!("left {on}"),
-                            "operator",
-                            chrono::Utc::now(),
-                        )
-                        .await?;
-                        println!("{name} back on v1 (was on {on})");
+        "check-orgs" => {
+            // What `move-orgs` would refuse, moving nothing. Each org must
+            // already be on its data plane.
+            let archived = args.iter().any(|a| a == "--archived");
+            let names: Vec<&String> = args[1..]
+                .iter()
+                .filter(|a| a.as_str() != "--archived")
+                .collect();
+            anyhow::ensure!(!names.is_empty(), "name the orgs to check");
+            let mut refused = 0;
+            for name in names {
+                let org_id = org(&db, Some(name)).await?;
+                let outcomes = data_plane::moves::check_org(&cp, org_id, archived).await?;
+                let total = outcomes.len();
+                let mut org_refused = 0;
+                for (session, outcome) in outcomes {
+                    if let Err(error) = outcome {
+                        org_refused += 1;
+                        eprintln!("{session} would be refused: {error:#}");
                     }
-                    ReturnToV1::HasSessions(n) => {
-                        kept += 1;
-                        println!("{name} kept on {plane}: {n} sessions run there");
-                    }
-                    ReturnToV1::NotOnDataPlane => println!("{name} already on v1"),
                 }
+                refused += org_refused;
+                println!(
+                    "{}: {total} v1 sessions checked, {org_refused} would be refused",
+                    data_plane::org_public(org_id)
+                );
             }
-            if kept > 0 {
-                anyhow::bail!("{kept} orgs have sessions on {plane} and stay there");
+            if refused > 0 {
+                anyhow::bail!("{refused} sessions would be refused; fix them before moving");
+            }
+        }
+        "settle-moved" => {
+            // Pause the v1 sandboxes that sessions moved before the move
+            // paused them left running.
+            anyhow::ensure!(args.len() > 1, "name the orgs to settle");
+            let mut failed = 0;
+            for name in &args[1..] {
+                let org_id = org(&db, Some(name)).await?;
+                let outcomes = data_plane::moves::settle_moved_sandboxes(&cp, org_id).await?;
+                let (mut paused, mut idle) = (0, 0);
+                for (session, outcome) in outcomes {
+                    match outcome {
+                        Ok(true) => paused += 1,
+                        Ok(false) => idle += 1,
+                        Err(error) => {
+                            failed += 1;
+                            eprintln!("{session}: {error:#}");
+                        }
+                    }
+                }
+                println!(
+                    "{}: {paused} v1 sandboxes paused, {idle} already stopped",
+                    data_plane::org_public(org_id)
+                );
+            }
+            if failed > 0 {
+                anyhow::bail!("{failed} sandboxes could not be paused; run settle-moved again");
             }
         }
         other => {

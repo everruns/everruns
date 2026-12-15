@@ -10,6 +10,7 @@ import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { usePageTitle } from "@/hooks";
 import { usePolicies } from "@/hooks/use-policies";
+import { healthIssueSeverity } from "@/lib/warning-dismissals";
 import { useHealthIssues, useHealthIssue } from "@/hooks/use-health-issues";
 import { useOptionalNotificationsContext } from "@/providers/notifications-provider";
 import { HealthIssueDetails } from "@/components/health/health-issue-details";
@@ -130,7 +131,7 @@ export default function HealthPage() {
                           ? ui("Needs check")
                           : issue.stale
                             ? ui("Verification stale")
-                            : issue.code === "agent.unattended_spend_spike"
+                            : healthIssueSeverity(issue) === "warning"
                               ? ui("Warning")
                               : ui("Action required")}
                       </p>

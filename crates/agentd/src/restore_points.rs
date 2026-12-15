@@ -9,8 +9,9 @@
 //!   archived snapshots, named by the incarnation, the last log index and
 //!   the shard clock they hold, so a restore picks one without reading it.
 //! - `shards/<shard>/log/i<inc>/<first>-<last>.json`: the shipped log of
-//!   each incarnation (`ship.rs`). A rebuilt shard reuses log indexes the
-//!   lost one had used, so each incarnation ships under its own prefix.
+//!   each incarnation (`ship.rs`), with a versioned checksum header before
+//!   its JSON entries. A rebuilt shard reuses log indexes the lost one had
+//!   used, so each incarnation ships under its own prefix.
 //! - `shards/<shard>/incarnations/<inc>`: one object per incarnation, created
 //!   once (`claim_incarnation`), so two restores never share a number.
 //! - `retired/<hour>/<session>/<segment>`: legacy segments (objects of
@@ -35,10 +36,12 @@
 
 use std::time::Duration;
 
+use bytes::Bytes;
 use everruns_contracts::typed_id::SessionId;
 use futures::TryStreamExt;
 use object_store::path::Path;
 use object_store::{ObjectStoreExt, PutMode, PutOptions, PutPayload};
+use sha2::Digest;
 
 use crate::store::{SegRef, Store, parse_segment, retry};
 
@@ -46,6 +49,55 @@ use crate::store::{SegRef, Store, parse_segment, retry};
 pub const SNAPSHOT_COPIES: usize = 3;
 
 const HOUR_MS: i64 = 3_600_000;
+const LOG_V2: &[u8] = b"AGENTD-LOG-V2 ";
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct LogHeader {
+    format: u8,
+    sha256: String,
+    len: u64,
+}
+
+fn log_payload(bytes: Vec<u8>) -> anyhow::Result<PutPayload> {
+    let mut header = LOG_V2.to_vec();
+    serde_json::to_writer(
+        &mut header,
+        &LogHeader {
+            format: 2,
+            sha256: hex::encode(sha2::Sha256::digest(&bytes)),
+            len: u64::try_from(bytes.len())?,
+        },
+    )?;
+    header.push(b'\n');
+    Ok([Bytes::from(header), Bytes::from(bytes)]
+        .into_iter()
+        .collect())
+}
+
+fn log_body(bytes: Bytes) -> anyhow::Result<Bytes> {
+    // The original stored format is a raw JSON array of Raft entries.
+    if bytes.starts_with(b"[") {
+        return Ok(bytes);
+    }
+    anyhow::ensure!(bytes.starts_with(LOG_V2), "unsupported shipped log format");
+    let end = bytes
+        .iter()
+        .position(|byte| *byte == b'\n')
+        .ok_or_else(|| anyhow::anyhow!("shipped log has no header terminator"))?;
+    let header: LogHeader = serde_json::from_slice(&bytes[LOG_V2.len()..end])?;
+    anyhow::ensure!(
+        header.format == 2,
+        "unsupported shipped log format {}",
+        header.format
+    );
+    let body = bytes.slice(end + 1..);
+    anyhow::ensure!(
+        header.len == u64::try_from(body.len())?
+            && header.sha256 == hex::encode(sha2::Sha256::digest(&body)),
+        "shipped log failed SHA-256 or length verification"
+    );
+    Ok(body)
+}
 
 /// How far back a shard can be restored.
 pub fn restore_window() -> Duration {
@@ -79,6 +131,19 @@ pub struct Collected {
     pub packs: usize,
 }
 
+/// Snapshots up to this size are copied in one request; larger ones stream
+/// in parts (`Store::put_object_file`).
+const SMALL_SNAPSHOT: u64 = 8 << 20;
+
+/// Where an archived snapshot is kept, relative to the store's prefix.
+fn snapshot_name(shard: u32, id: &str, inc: u64, index: u64, clock_ms: i64) -> String {
+    let id: String = id
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .collect();
+    format!("shards/{shard}/snapshots/i{inc}-n{index}-t{clock_ms}-{id}.snap")
+}
+
 impl Store {
     /// Keep a copy of a shard snapshot, then thin the shard's copies.
     pub async fn put_snapshot(
@@ -90,13 +155,8 @@ impl Store {
         clock_ms: i64,
         parts: impl IntoIterator<Item = bytes::Bytes>,
     ) -> anyhow::Result<()> {
-        let id: String = id
-            .chars()
-            .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
-            .collect();
-        let key = self.key(&format!(
-            "shards/{shard}/snapshots/i{inc}-n{index}-t{clock_ms}-{id}.snap"
-        ));
+        let name = snapshot_name(shard, id, inc, index, clock_ms);
+        let key = self.key(&name);
         let parts: Vec<bytes::Bytes> = parts.into_iter().collect();
         // The sidecar first (`packs.rs`): a kept snapshot always has one.
         if let Some(state) = parts.last() {
@@ -108,6 +168,59 @@ impl Store {
             self.inner.put(&key, payload.clone()).await.map(|_| ())
         })
         .await?;
+        self.thin_snapshots(shard).await
+    }
+
+    /// [`Store::put_snapshot`] for a node's stored snapshot file (header and
+    /// body, the archived format), streamed in parts instead of held, with
+    /// the packs its state names for the sidecar.
+    ///
+    /// Decision: a leader copies its snapshot from the file. Holding the
+    /// bytes kept a second copy of the shard state's size in memory for as
+    /// long as the upload took, at every snapshot and on every start
+    /// (dataplane-live, 2026-12-08: a 2.5 GB snapshot).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn put_snapshot_file(
+        &self,
+        shard: u32,
+        id: &str,
+        inc: u64,
+        index: u64,
+        clock_ms: i64,
+        file: &std::fs::File,
+        packs: &[crate::packs::PackId],
+    ) -> anyhow::Result<()> {
+        use std::io::{Read, Seek, SeekFrom};
+        let name = snapshot_name(shard, id, inc, index, clock_ms);
+        let key = self.key(&name);
+        self.put_pack_list(shard, &key, packs).await?;
+        let mut file = file.try_clone()?;
+        if file.metadata()?.len() <= SMALL_SNAPSHOT {
+            // One request for a small shard's copy, as before.
+            let bytes = tokio::task::spawn_blocking(move || -> std::io::Result<Vec<u8>> {
+                let mut bytes = Vec::new();
+                file.seek(SeekFrom::Start(0))?;
+                file.read_to_end(&mut bytes)?;
+                Ok(bytes)
+            })
+            .await??;
+            let payload = PutPayload::from(bytes);
+            retry(|| async {
+                crate::store::count_put(&key);
+                self.inner.put(&key, payload.clone()).await.map(|_| ())
+            })
+            .await?;
+        } else {
+            crate::store::count_put(&key);
+            self.put_object_file(&name, tokio::fs::File::from_std(file))
+                .await?;
+        }
+        self.thin_snapshots(shard).await
+    }
+
+    /// Delete the copies of `shard`'s snapshots that fell out of the
+    /// restore window's thinning (`thin`).
+    async fn thin_snapshots(&self, shard: u32) -> anyhow::Result<()> {
         let now = now_ms();
         let copies = self.snapshot_copies(shard).await?;
         for gone in thin(&copies, restore_window(), now) {
@@ -157,7 +270,13 @@ impl Store {
         last: u64,
         bytes: Vec<u8>,
     ) -> anyhow::Result<()> {
-        self.put(self.log_key(shard, inc, first, last), bytes).await
+        let key = self.log_key(shard, inc, first, last);
+        let payload = log_payload(bytes)?;
+        retry(|| async {
+            crate::store::count_put(&key);
+            self.inner.put(&key, payload.clone()).await.map(|_| ())
+        })
+        .await
     }
 
     /// The shipped ranges of `shard`'s incarnation `inc`, by first index.
@@ -200,7 +319,7 @@ impl Store {
         first: u64,
         last: u64,
     ) -> anyhow::Result<bytes::Bytes> {
-        self.get(self.log_key(shard, inc, first, last)).await
+        log_body(self.get(self.log_key(shard, inc, first, last)).await?)
     }
 
     fn log_key(&self, shard: u32, inc: u64, first: u64, last: u64) -> Path {
@@ -447,6 +566,56 @@ fn now_ms() -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn shipped_log_checks_body_header_and_length_but_reads_legacy_json() {
+        let store = Store::open("memory:///").unwrap();
+        let key = store.log_key(7, 2, 5, 6);
+        let body = b"[{\"entry\":1}]".to_vec();
+        store.put_log(7, 2, 5, 6, body.clone()).await.unwrap();
+        let original = store.get(key.clone()).await.unwrap();
+        assert!(original.starts_with(LOG_V2));
+        assert_eq!(store.get_log(7, 2, 5, 6).await.unwrap(), body);
+
+        let mut changed = original.to_vec();
+        let digit = changed
+            .windows(b"\"entry\":1".len())
+            .position(|part| part == b"\"entry\":1")
+            .unwrap()
+            + b"\"entry\":".len();
+        changed[digit] = b'2'; // Valid JSON, but a different committed entry.
+        store.put(key.clone(), changed).await.unwrap();
+        assert!(store.get_log(7, 2, 5, 6).await.is_err());
+
+        store
+            .put(key.clone(), original[..original.len() - 1].to_vec())
+            .await
+            .unwrap();
+        assert!(store.get_log(7, 2, 5, 6).await.is_err());
+
+        let mut changed = original.to_vec();
+        let digest = changed
+            .windows(b"\"sha256\":\"".len())
+            .position(|part| part == b"\"sha256\":\"")
+            .unwrap()
+            + b"\"sha256\":\"".len();
+        changed[digest] ^= 1;
+        store.put(key.clone(), changed).await.unwrap();
+        assert!(store.get_log(7, 2, 5, 6).await.is_err());
+
+        let mut changed = original.to_vec();
+        let format = changed
+            .windows(b"\"format\":2".len())
+            .position(|part| part == b"\"format\":2")
+            .unwrap()
+            + b"\"format\":".len();
+        changed[format] = b'3';
+        store.put(key.clone(), changed).await.unwrap();
+        assert!(store.get_log(7, 2, 5, 6).await.is_err());
+
+        store.put(key, body.clone()).await.unwrap();
+        assert_eq!(store.get_log(7, 2, 5, 6).await.unwrap(), body);
+    }
 
     fn copy(stored_ms: i64) -> SnapshotCopy {
         SnapshotCopy {

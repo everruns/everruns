@@ -989,7 +989,7 @@
     {
       "category": "Optimization",
       "dependencies": [],
-      "docs_slug": null,
+      "docs_slug": "native-async-tools",
       "feature_flag": null,
       "features": [],
       "grades": [
@@ -1355,6 +1355,26 @@
       ]
     },
     {
+      "category": "Safety",
+      "dependencies": [],
+      "docs_slug": "roles",
+      "feature_flag": null,
+      "features": [],
+      "grades": [
+        "prod",
+        "dev"
+      ],
+      "id": "roles",
+      "name": "Roles",
+      "status": "available",
+      "tools": [
+        "roles_assign",
+        "roles_current",
+        "roles_list",
+        "roles_remove"
+      ]
+    },
+    {
       "category": "Sandboxes",
       "dependencies": [
         "session_storage"
@@ -1484,6 +1504,7 @@
         "edit_file",
         "glob",
         "grep",
+        "keep_file",
         "list_directory",
         "read_file",
         "read_many_files",
@@ -1723,6 +1744,7 @@
       "status": "available",
       "tools": [
         "report_done",
+        "report_problem",
         "write_todos"
       ]
     },

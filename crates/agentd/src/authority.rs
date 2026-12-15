@@ -7,9 +7,9 @@
 //! The rules follow Everruns' own volatile authority (`MemoryHosting`), with
 //! two differences that come from replication:
 //!
-//! - Time travels in the command (`now_ms`, chosen by the proposer), never
-//!   read while applying.
-//! - Lease expiry is judged against the proposer's clock in the command, so
+//! - Time travels in the command (`now_ms`, stamped by the accepting leader),
+//!   never read while applying.
+//! - Lease expiry is judged against the leader's clock in the command, so
 //!   every replica fences the same writes. As in Everruns' contract
 //!   (`hosting::conformance::lease_expiry`), an expired epoch can no longer
 //!   write even before anyone else claims the session.
@@ -32,6 +32,9 @@ use serde_json::{Value, json};
 
 use crate::types::NodeId;
 
+#[path = "authority_batches.rs"]
+pub mod batches;
+
 /// Per-turn receipts kept for this many recent turns.
 ///
 /// Decision: Everruns' authorities keep every receipt; a session of 5,000
@@ -40,6 +43,11 @@ use crate::types::NodeId;
 /// older ones are dropped: a client that retries an admission more than this
 /// many turns later gets a new turn instead of the old receipt.
 const KEEP_TURNS: usize = 32;
+
+/// The fence of an append made without an execution epoch: leases start
+/// at fence 1, so no holder ever has it. Only a dream's metadata-only
+/// events are accepted under it ([`SessionState::append`]).
+pub const NO_EPOCH: u64 = 0;
 
 /// Turns whose outcome receipt and terminal event are kept.
 ///
@@ -110,6 +118,17 @@ pub struct Authority {
     pub next_input: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub holder: Option<Holder>,
+    /// Recent claim replies, including an empty reply when the session was
+    /// busy. A lost proposal reply must not hand out another epoch.
+    #[serde(default, skip_serializing_if = "VecDeque::is_empty")]
+    pub claim_replies: VecDeque<(EventId, Option<Value>)>,
+    /// Latest atomic event batch retry result; at most 128 positions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub batch_reply: Option<batches::BatchReceipt>,
+    /// Recent release replies, including a lost-lease answer. Replaying a
+    /// release must not change a newer holder or finish a turn twice.
+    #[serde(default, skip_serializing_if = "VecDeque::is_empty")]
+    pub release_replies: VecDeque<(EventId, Option<bool>)>,
     /// The newest epoch handed out.
     #[serde(default)]
     pub fence: u64,
@@ -160,6 +179,10 @@ pub struct Authority {
     /// Session values and secrets (Everruns `SessionStorageStore`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub values: BTreeMap<String, String>,
+    /// Recent TakeValue replies survive lost proposal responses. Bounded so
+    /// a long-running session cannot retain every consumed value.
+    #[serde(default, skip_serializing_if = "VecDeque::is_empty")]
+    pub take_replies: VecDeque<(EventId, Option<String>)>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub secrets: BTreeMap<String, String>,
     /// When each value and secret was first set and last changed, in ms
@@ -319,7 +342,70 @@ pub enum Applied {
     },
 }
 
+impl Authority {
+    /// A turn is open, parked on a wait or being finalized: it keeps the
+    /// definition it started with.
+    pub fn in_turn(&self) -> bool {
+        self.open.is_some() || !self.pending.is_empty() || !self.finalizing.is_empty()
+    }
+}
+
 impl crate::state::SessionState {
+    /// Re-key a binding written before #5856 to the key its session's own
+    /// definition has now; `true` when it did.
+    ///
+    /// Decision: #5856 moved definition keys from FNV-1a to SHA-256, and a
+    /// binding names its build by that key. A binding written before then
+    /// still named the FNV key, which no node resolves any more, so Engine
+    /// suspended the session at its next activation as
+    /// `retained_build_unavailable` and nothing ever ran it again
+    /// (2026-12-06). The new key comes from the session's OWN definition,
+    /// and only when the old key is exactly that definition's legacy key, so
+    /// no session can pick up another's agent (TM-TENANT-027).
+    pub fn adopt_current_build_key(&mut self) -> bool {
+        let Some(binding) = self.authority.binding.as_mut() else {
+            return false;
+        };
+        if binding.behavior.build_id != crate::hosting::BUILD_ID
+            || !crate::state::definitions::is_legacy_key(&binding.behavior.agent)
+            || self.definition.is_null()
+            || binding.behavior.agent != crate::state::definitions::legacy_key(&self.definition)
+        {
+            return false;
+        }
+        binding.behavior.agent = crate::state::definitions::key(&self.definition);
+        true
+    }
+
+    /// [`Self::adopt_current_build_key`], and lift the suspension the stale
+    /// key caused, as [`ControlUpdate::RetryExecution`] would.
+    pub fn recover_legacy_build_key(&mut self) -> bool {
+        if !self.adopt_current_build_key() {
+            return false;
+        }
+        let a = &mut self.authority;
+        if a.suspended && suspended_for_missing_build(a) {
+            a.suspended = false;
+            a.runnable = true;
+            a.holder = None;
+        }
+        true
+    }
+
+    /// A new definition waits ([`crate::state::Command::Redefine`]) and no
+    /// turn holds the old one: the epoch running the session hands it back,
+    /// so the next claim takes the new one. An epoch otherwise stays with
+    /// its session across turns.
+    pub fn redefining(&self) -> bool {
+        self.next_definition.is_some() && !self.authority.in_turn()
+    }
+
+    /// Whether the epoch running this session hands it back: a frozen
+    /// session, or one [`Self::redefining`].
+    pub fn hands_off(&self) -> bool {
+        self.placement == crate::state::Placement::Frozen || self.redefining()
+    }
+
     /// Append one event to the journal, tracking what the authority derives
     /// from events (open turn, pending calls, waits, terminal outcomes).
     pub(crate) fn journal(&mut self, mut request: EventRequest, id: EventId) -> Event {
@@ -328,11 +414,10 @@ impl crate::state::SessionState {
         let event = request.into_event(id, sequence);
         let a = &mut self.authority;
         a.human_waits.observe(&event);
-        let turn = event.context.turn_id;
         match &event.data {
-            EventData::TurnStarted(_) => {
-                a.open = turn;
-                a.open_input = event.context.input_message_id;
+            EventData::TurnStarted(data) => {
+                a.open = Some(data.turn_id);
+                a.open_input = Some(data.input_message_id);
                 self.turn_start = sequence;
             }
             EventData::InputMessage(_) | EventData::OutputMessageCompleted(_) => {
@@ -344,11 +429,19 @@ impl crate::state::SessionState {
             }
             _ => {}
         }
-        if is_terminal(&event.data)
-            && let Some(turn) = turn
-        {
-            a.open = None;
-            a.pending.clear();
+        let ended = match &event.data {
+            EventData::TurnCompleted(data) => Some(data.turn_id),
+            EventData::TurnFailed(data) => Some(data.turn_id),
+            EventData::TurnCancelled(data) => Some(data.turn_id),
+            EventData::TurnSealed(data) => Some(data.turn_id),
+            _ => None,
+        };
+        if let Some(turn) = ended {
+            if a.open == Some(turn) {
+                a.open = None;
+                a.open_input = None;
+                a.pending.clear();
+            }
             a.finalizing.insert(turn);
             a.terminal.insert(turn, event.clone());
         }
@@ -370,7 +463,14 @@ impl crate::state::SessionState {
         if let Some(event) = self.events.iter().rev().take(32).find(|e| e.id == id) {
             return Applied::Done(json!(event), Vec::new());
         }
-        if !self.authority.current(fence, now_ms) {
+        // Decision: a dream's metadata-only events (its activity and usage,
+        // `EventRequest::is_dreaming_metadata`) append under no epoch, as a
+        // v1 worker's unfenced dreaming emitter does. A dream runs after its
+        // turn: on the turn's ports, whose epoch has ended by then, or on an
+        // executor sweep's reader ports, and must not take the session's
+        // actor lease for its model calls (`Ports::append`).
+        let dream = fence == NO_EPOCH && request.is_dreaming_metadata();
+        if !dream && !self.authority.current(fence, now_ms) {
             return Applied::Fenced;
         }
         if is_terminal(&request.data)
@@ -563,7 +663,36 @@ impl crate::state::SessionState {
 
     /// Take a new epoch for `name` on `node`, if the session owes work and
     /// no unexpired epoch holds it. The reply is Engine's `LeasedActor`.
+    pub fn claim_with_id(
+        &mut self,
+        name: &str,
+        node: NodeId,
+        ttl_ms: i64,
+        now_ms: i64,
+        claim_id: Option<&EventId>,
+    ) -> Option<Value> {
+        if let Some(id) = claim_id
+            && let Some((_, reply)) = self
+                .authority
+                .claim_replies
+                .iter()
+                .find(|(old, _)| old == id)
+        {
+            return reply.clone();
+        }
+        let reply = self.claim(name, node, ttl_ms, now_ms);
+        if let Some(id) = claim_id {
+            self.authority.claim_replies.push_back((*id, reply.clone()));
+            while self.authority.claim_replies.len() > 4 {
+                self.authority.claim_replies.pop_front();
+            }
+        }
+        reply
+    }
+
+    /// Take a new epoch without a retry key (legacy stored commands).
     pub fn claim(&mut self, name: &str, node: NodeId, ttl_ms: i64, now_ms: i64) -> Option<Value> {
+        self.adopt_current_build_key();
         let a = &mut self.authority;
         a.binding.as_ref()?;
         if crate::detach::live(a, now_ms) {
@@ -584,6 +713,21 @@ impl crate::state::SessionState {
         if !a.runnable || a.suspended || a.executing(now_ms) {
             return None;
         }
+        // A new turn runs the definition the control plane sent last
+        // (`Command::Redefine`), as a v1 turn read its agent afresh; a turn
+        // already open, parked on a wait or being finalized keeps the one it
+        // started with. Only the build key moves: Engine keeps the
+        // Environment and metadata the session was created with.
+        if !a.in_turn()
+            && let Some(next) = self.next_definition.take()
+            && let Some(binding) = self.authority.binding.as_mut()
+        {
+            let definition = crate::state::definitions::intern(next);
+            binding.behavior.agent = crate::state::definitions::key(&definition);
+            self.agent = definition["name"].as_str().unwrap_or_default().to_owned();
+            self.definition = definition;
+        }
+        let a = &mut self.authority;
         a.fence += 1;
         a.holder = Some(Holder {
             name: name.to_owned(),
@@ -685,6 +829,40 @@ impl crate::state::SessionState {
 
     /// Give `name`'s epoch back. With `hand_off`, mid-turn: the session stays
     /// runnable so the next epoch resumes the open turn at once.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the arguments match the stored Release command and its retry key"
+    )]
+    pub fn release_with_id(
+        &mut self,
+        name: &str,
+        fence: u64,
+        consumed: i64,
+        hand_off: bool,
+        receipts: Vec<(String, Value)>,
+        now_ms: i64,
+        release_id: Option<&EventId>,
+    ) -> (Option<bool>, bool) {
+        if let Some(id) = release_id
+            && let Some((_, reply)) = self
+                .authority
+                .release_replies
+                .iter()
+                .find(|(old, _)| old == id)
+        {
+            return (*reply, false);
+        }
+        let reply = self.release(name, fence, consumed, hand_off, receipts, now_ms);
+        if let Some(id) = release_id {
+            self.authority.release_replies.push_back((*id, reply));
+            while self.authority.release_replies.len() > 4 {
+                self.authority.release_replies.pop_front();
+            }
+        }
+        (reply, true)
+    }
+
+    /// Give an epoch back without a retry key (legacy stored commands).
     pub fn release(
         &mut self,
         name: &str,
@@ -716,11 +894,37 @@ impl crate::state::SessionState {
         Some(a.runnable)
     }
 
+    /// The first reply to a retried value take, including an absent value.
+    /// Look it up before lease fencing: the original epoch may have ended.
+    pub(crate) fn replay_take(&self, op: &WriteOp) -> Option<Value> {
+        let WriteOp::TakeValue {
+            op_id: Some(id), ..
+        } = op
+        else {
+            return None;
+        };
+        self.authority
+            .take_replies
+            .iter()
+            .find(|(old, _)| old == id)
+            .map(|(_, reply)| json!(reply))
+    }
+
     /// A Framework write under epoch `fence`: a receipt, suspension, timer,
     /// session value, session record or compaction state.
     pub fn write(&mut self, fence: u64, op: WriteOp, now_ms: i64) -> Applied {
         if !self.authority.current(fence, now_ms) {
             return Applied::Fenced;
+        }
+        if matches!(&op, WriteOp::Suspend { reason } if reason == MISSING_BUILD)
+            && self.adopt_current_build_key()
+        {
+            // A stale pre-#5856 key, not a missing build: the next epoch
+            // resolves it (`adopt_current_build_key`), so the session stays
+            // runnable once this epoch is given back.
+            self.authority.resume_generation += 1;
+            self.authority.runnable = true;
+            return Applied::Done(Value::Null, Vec::new());
         }
         let a = &mut self.authority;
         let reply = match op {
@@ -748,9 +952,16 @@ impl crate::state::SessionState {
                 a.values.insert(key, value);
                 Value::Null
             }
-            WriteOp::TakeValue { key } => {
+            WriteOp::TakeValue { key, op_id } => {
                 a.unstamp(false, &key);
-                json!(a.values.remove(&key))
+                let reply = a.values.remove(&key);
+                if let Some(id) = op_id {
+                    a.take_replies.push_back((id, reply.clone()));
+                    while a.take_replies.len() > 4 {
+                        a.take_replies.pop_front();
+                    }
+                }
+                json!(reply)
             }
             WriteOp::DeleteValue { key } => {
                 a.unstamp(false, &key);
@@ -854,6 +1065,8 @@ pub enum WriteOp {
     },
     TakeValue {
         key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        op_id: Option<EventId>,
     },
     DeleteValue {
         key: String,
@@ -878,6 +1091,17 @@ pub enum WriteOp {
         key: String,
         attempt: ProactiveAttempt,
     },
+}
+
+/// Engine's suspension reason for a binding no node can resolve
+/// (`SessionCompatibility::MissingBuild`).
+const MISSING_BUILD: &str = "retained_build_unavailable";
+
+fn suspended_for_missing_build(a: &Authority) -> bool {
+    a.records
+        .get("suspension")
+        .and_then(|s| s["reason"].as_str())
+        == Some(MISSING_BUILD)
 }
 
 pub fn is_terminal(data: &EventData) -> bool {
@@ -948,6 +1172,190 @@ mod tests {
             reply["fence"].as_u64().unwrap(),
             reply["attempts"].as_u64().unwrap(),
         )
+    }
+
+    #[test]
+    fn a_retried_claim_returns_its_first_reply_without_another_epoch() {
+        let mut s = owed();
+        let (claim_1, claim_2) = (EventId::new(), EventId::new());
+        let first = s.claim_with_id("exec", 1, TTL, 1, Some(&claim_1)).unwrap();
+        let fence = first["fence"].as_u64().unwrap();
+        assert_eq!(
+            s.claim_with_id("exec", 1, TTL, 2, Some(&claim_1)),
+            Some(first.clone())
+        );
+        assert_eq!(s.authority.fence, fence);
+        assert_eq!(s.authority.attempts, 1);
+
+        s.release("exec", fence, 0, true, Vec::new(), 3).unwrap();
+        assert_eq!(
+            s.claim_with_id("exec", 1, TTL, 4, Some(&claim_1)),
+            Some(first)
+        );
+        assert_eq!(s.authority.fence, fence);
+        let second = s.claim_with_id("exec", 1, TTL, 5, Some(&claim_2)).unwrap();
+        assert_eq!(second["fence"].as_u64(), Some(fence + 1));
+        assert_eq!(s.authority.attempts, 1);
+    }
+
+    #[test]
+    fn a_busy_claim_retry_stays_busy_after_the_lease_expires() {
+        let mut s = owed();
+        let (claim_1, busy, new) = (EventId::new(), EventId::new(), EventId::new());
+        let first = s.claim_with_id("exec", 1, TTL, 1, Some(&claim_1)).unwrap();
+        assert!(s.claim_with_id("other", 2, TTL, 2, Some(&busy)).is_none());
+        assert!(
+            s.claim_with_id("other", 2, TTL, TTL + 2, Some(&busy))
+                .is_none()
+        );
+        assert_eq!(Some(s.authority.fence), first["fence"].as_u64());
+        assert!(
+            s.claim_with_id("other", 2, TTL, TTL + 3, Some(&new))
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn a_retried_release_does_not_release_the_next_epoch() {
+        let mut s = owed();
+        let first = s.claim("first", 1, TTL, 1).unwrap();
+        let old_fence = first["fence"].as_u64().unwrap();
+        let release_id = EventId::new();
+        assert_eq!(
+            s.release_with_id(
+                "first",
+                old_fence,
+                0,
+                true,
+                Vec::new(),
+                2,
+                Some(&release_id)
+            ),
+            (Some(true), true)
+        );
+        let next = s.claim("next", 2, TTL, 3).unwrap();
+        let next_fence = next["fence"].as_u64().unwrap();
+        assert!(next_fence > old_fence);
+        assert_eq!(
+            s.release_with_id(
+                "first",
+                old_fence,
+                999,
+                false,
+                Vec::new(),
+                4,
+                Some(&release_id)
+            ),
+            (Some(true), false)
+        );
+        assert_eq!(s.authority.holder.as_ref().unwrap().fence, next_fence);
+        assert_eq!(s.authority.consumed, 0);
+    }
+
+    #[test]
+    fn a_retried_take_returns_its_first_value_without_consuming_a_new_one() {
+        use crate::state::{Command, Response, ShardState};
+
+        let session = SessionId::new();
+        let mut state = ShardState::default();
+        let mut owned = owed();
+        let (fence, _) = claim(&mut owned, 1);
+        state.sessions.insert(session, owned);
+        let mut changes = Vec::new();
+        let write = |change, now_ms| Command::Write {
+            session,
+            fence,
+            change,
+            now_ms,
+        };
+        state.apply(
+            write(
+                WriteOp::SetValue {
+                    key: "k".into(),
+                    value: "first".into(),
+                },
+                2,
+            ),
+            &mut changes,
+        );
+        let id = EventId::new();
+        let take = || WriteOp::TakeValue {
+            key: "k".into(),
+            op_id: Some(id),
+        };
+        assert!(matches!(
+            state.apply(write(take(), 3), &mut changes),
+            Response::Value { value } if value == json!("first")
+        ));
+        state.apply(
+            write(
+                WriteOp::SetValue {
+                    key: "k".into(),
+                    value: "next".into(),
+                },
+                4,
+            ),
+            &mut changes,
+        );
+        changes.clear();
+        assert!(matches!(
+            state.apply(write(take(), TTL + 2), &mut changes),
+            Response::Value { value } if value == json!("first")
+        ));
+        assert!(changes.is_empty());
+        assert_eq!(state.sessions[&session].authority.values["k"], "next");
+    }
+
+    /// A dream's metadata-only events append with no epoch, beside a turn
+    /// or after it; any other event without the current epoch is fenced.
+    #[test]
+    fn only_dream_metadata_appends_without_an_epoch() {
+        use everruns_core::events::DreamingActivityData;
+        let session = SessionId::new();
+        let mut s = owed();
+        let (fence, _) = claim(&mut s, 0);
+        let dream = || {
+            EventRequest::new(
+                session,
+                EventContext::default(),
+                DreamingActivityData {
+                    operation_id: "op".into(),
+                    status: "started".into(),
+                    note_count: 0,
+                    reason: None,
+                    cost_usd: None,
+                    model: None,
+                    usage: None,
+                },
+            )
+        };
+        let other = || {
+            EventRequest::new(
+                session,
+                EventContext::default(),
+                TurnCompletedData::default(),
+            )
+        };
+        let done = |a: Applied| matches!(a, Applied::Done(..));
+        // While a turn holds the session, and after its epoch ended.
+        assert!(done(s.append(NO_EPOCH, EventId::new(), dream(), None, 1)));
+        assert!(done(s.append(
+            NO_EPOCH,
+            EventId::new(),
+            dream(),
+            None,
+            TTL + 1
+        )));
+        assert!(matches!(
+            s.append(NO_EPOCH, EventId::new(), other(), None, 1),
+            Applied::Fenced
+        ));
+        // A stale epoch's dream event is fenced too: only no epoch skips it.
+        assert!(matches!(
+            s.append(fence + 1, EventId::new(), dream(), None, 1),
+            Applied::Fenced
+        ));
+        assert!(done(s.append(fence, EventId::new(), other(), None, 1)));
     }
 
     /// (a) A holder that dies never reports back: each expired epoch counts,

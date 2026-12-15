@@ -35,6 +35,23 @@ use everruns_contracts::session_sqldb::{
 
 use crate::sqldb::{CONFLICT, Database, LIMIT, SqlChange};
 
+/// Attach this session's SQL databases for the `sql_database` tools on every
+/// shard, with or without a control plane.
+pub(super) fn attach_databases(mut backends: HostBackends, databases: ShardSqlDb) -> HostBackends {
+    use everruns_contracts::session_sqldb::SessionSqlDbStoreExt;
+    let store = Arc::new(SessionSqlDbStoreExt(Arc::new(databases)));
+    let embedder = backends.tool_context_extensions_factory.take();
+    backends.tool_context_extensions_factory = Some(Arc::new(move |org, session| {
+        let mut extensions = embedder
+            .as_ref()
+            .map(|factory| factory(org, session))
+            .unwrap_or_default();
+        extensions.insert(store.clone());
+        extensions
+    }));
+    backends
+}
+
 type SqlResult<T> = std::result::Result<T, SessionSqlDbError>;
 
 /// The first bytes of every SQLite database file.
@@ -50,6 +67,8 @@ pub struct ShardSqlDb {
     /// Whether writes commit under the epoch this hosting holds: the tools'
     /// do, the Databases API's do not (a gateway write).
     fenced: bool,
+    /// The activation's fence, fixed before tools start using this store.
+    epoch: Option<(SessionId, u64)>,
 }
 
 impl RaftHosting {
@@ -58,6 +77,7 @@ impl RaftHosting {
         ShardSqlDb {
             inner: self.inner.clone(),
             fenced: true,
+            epoch: None,
         }
     }
 
@@ -67,7 +87,15 @@ impl RaftHosting {
         ShardSqlDb {
             inner: self.inner.clone(),
             fenced: false,
+            epoch: None,
         }
+    }
+}
+
+impl ShardSqlDb {
+    pub(super) fn for_epoch(mut self, session: SessionId, fence: u64) -> Self {
+        self.epoch = Some((session, fence));
+        self
     }
 }
 
@@ -153,6 +181,14 @@ impl ShardSqlDb {
             Source::Node(_) => Ok(self.inner.node()?.shared.store.clone()),
             Source::Remote(remote) => Ok(remote.shared.store.clone()),
         }
+    }
+
+    /// The org `session`'s blobs belong to (`Store::put_blob`).
+    async fn owner(&self, session: SessionId) -> SqlResult<Option<String>> {
+        self.inner
+            .read(session, |s| s.tenant.clone())
+            .await
+            .map_err(internal)
     }
 
     /// The session's databases as its state holds them.
@@ -248,10 +284,11 @@ impl ShardSqlDb {
         if copy.held.contains_key(name) {
             return Ok(());
         }
+        let owner = self.owner(session).await?;
         let bytes = self
             .store()
             .map_err(internal)?
-            .get_blob(&database.sha256)
+            .get_blob(owner.as_deref(), &database.sha256)
             .await
             .map_err(internal)?;
         if sha256_of(&bytes) != database.sha256 {
@@ -301,9 +338,10 @@ impl ShardSqlDb {
         // leftover the next call drops.
         copy.held.remove(name);
         let size = bytes.len() as u64;
+        let owner = self.owner(session).await?;
         self.store()
             .map_err(internal)?
-            .put_blob(bytes)
+            .put_blob(owner.as_deref(), bytes)
             .await
             .map_err(internal)?;
         let change = SqlChange::Put {
@@ -317,10 +355,15 @@ impl ShardSqlDb {
         Ok(())
     }
 
-    /// Commit `change` under the epoch held here, if fenced; its reply.
+    /// Commit `change` under this activation's epoch, if fenced; its reply.
     async fn commit(&self, session: SessionId, change: SqlChange) -> SqlResult<Value> {
         let fence = if self.fenced {
-            self.inner.epochs.lock().get(&session).copied()
+            Some(
+                self.epoch
+                    .filter(|(bound, _)| *bound == session)
+                    .ok_or_else(|| internal("database write without an active epoch"))?
+                    .1,
+            )
         } else {
             None
         };
@@ -398,9 +441,10 @@ impl ShardSqlDb {
         let before = index.get(name);
         if before.is_none_or(|d| d.sha256 != sha256) {
             let size = bytes.len() as u64;
+            let owner = self.owner(session).await?;
             self.store()
                 .map_err(internal)?
-                .put_blob(bytes)
+                .put_blob(owner.as_deref(), bytes)
                 .await
                 .map_err(internal)?;
             let change = SqlChange::Put {

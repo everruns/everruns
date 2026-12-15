@@ -363,6 +363,14 @@ impl Engine {
         &self,
         session: SessionId,
     ) -> Result<crate::Environment> {
+        self.hosted_environment_for_epoch(session, None).await
+    }
+
+    pub(crate) async fn hosted_environment_for_epoch(
+        &self,
+        session: SessionId,
+        fence: Option<u64>,
+    ) -> Result<crate::Environment> {
         let local_binding = self
             .inner
             .sessions
@@ -386,7 +394,10 @@ impl Engine {
                 "retained Environment does not match binding",
             ));
         }
-        let environment = factory.open(session).await?;
+        let environment = match fence {
+            Some(fence) => factory.open_for_epoch(session, fence).await?,
+            None => factory.open(session).await?,
+        };
         // A cutover retained the legacy workspace head (EVE-1298). A factory
         // that opens any other head would silently move the session to a new
         // workspace; fail instead.

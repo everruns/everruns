@@ -34,6 +34,7 @@ fn make_assistant_with_tool_call(call_id: &str, tool_name: &str) -> Message {
             arguments: json!({"path": "src/main.rs"}),
         }]),
         tool_call_id: None,
+        tool_result_status: None,
         phase: None,
         reasoning: Vec::new(),
         configuration_update: None,
@@ -57,6 +58,7 @@ fn make_assistant_with_tool_calls(calls: &[(&str, &str)]) -> Message {
                 .collect(),
         ),
         tool_call_id: None,
+        tool_result_status: None,
         phase: None,
         reasoning: Vec::new(),
         configuration_update: None,
@@ -71,6 +73,7 @@ fn make_tool_result(call_id: &str, output: &str) -> Message {
         content: MessageContent::Text(output.to_string()),
         tool_calls: None,
         tool_call_id: Some(call_id.to_string()),
+        tool_result_status: None,
         phase: None,
         reasoning: Vec::new(),
         configuration_update: None,
@@ -1284,5 +1287,28 @@ fn aggressive_trim_keeps_the_latest_user_input_alongside_continuity() {
         trimmed
             .iter()
             .any(|message| message.content_as_text().contains("CONVERSATION_SUMMARY"))
+    );
+}
+
+#[test]
+fn emergency_trim_keeps_fixed_continuity_and_correction_at_zero_carryover() {
+    let messages = vec![
+        Message::text(
+            MessageRole::System,
+            "instructions; active worker task_original",
+        ),
+        make_user_msg(&"nonessential oversized candidate ".repeat(10_000)),
+        make_user_msg("Correction: resume the original worker; inspect only."),
+        make_assistant_msg(&"old output ".repeat(100)),
+    ];
+    let trimmed = aggressive_trim(&messages, 0, true);
+    assert_eq!(trimmed.len(), 2);
+    assert_eq!(
+        extract_text(&trimmed[0].content),
+        extract_text(&messages[0].content)
+    );
+    assert_eq!(
+        extract_text(&trimmed[1].content),
+        extract_text(&messages[2].content)
     );
 }

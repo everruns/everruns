@@ -350,7 +350,7 @@ fn result_variants_keep_images_connections_and_classification_distinct() {
                 "/agents/agent_123?tab=mcp",
             ),
             (false, false, true),
-            json!({"tool_call_id":"variant-id","result":{"connection_required":{"provider":"mcp_oauth_linear","subject":"agent","setup_url":"/agents/agent_123?tab=mcp"},"error":"This tool did not run: its mcp_oauth_linear connection is not set up. An admin has to connect the agent's mcp_oauth_linear account at /agents/agent_123?tab=mcp, then try again."},"error":"This tool did not run: its mcp_oauth_linear connection is not set up. An admin has to connect the agent's mcp_oauth_linear account at /agents/agent_123?tab=mcp, then try again.","connection_required":{"provider":"mcp_oauth_linear","subject":"agent","setup_url":"/agents/agent_123?tab=mcp"}}),
+            json!({"tool_call_id":"variant-id","result":{"connection_required":{"provider":"mcp_oauth_linear","subject":"agent","setup_url":"/agents/agent_123?tab=mcp"},"error":"This tool did not run: its MCP server sign-in is not set up. Someone who manages this agent has to sign its MCP server in again on the agent's MCP tab in Everruns, then try again."},"error":"This tool did not run: its MCP server sign-in is not set up. Someone who manages this agent has to sign its MCP server in again on the agent's MCP tab in Everruns, then try again.","connection_required":{"provider":"mcp_oauth_linear","subject":"agent","setup_url":"/agents/agent_123?tab=mcp"}}),
         ),
         (
             ToolExecutionResult::tool_error("visible"),

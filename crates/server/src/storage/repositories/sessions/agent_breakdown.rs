@@ -73,6 +73,10 @@ impl AgentBreakdownScope {
 /// One group's totals, shaped like `SessionAggregateStatsRow`.
 #[derive(Debug, Clone, FromRow)]
 pub struct AgentBreakdownGroupRow {
+    #[sqlx(json)]
+    pub cost_sources: Vec<crate::storage::costs::RecordedCostSourceRow>,
+    pub sandbox_cost_usd: f64,
+    pub unpriced_sandbox_records: i64,
     pub grp_kind: String,
     pub grp_agent: Option<Uuid>,
     #[sqlx(flatten)]
@@ -139,8 +143,53 @@ impl Database {
                   AND ($3::timestamptz IS NULL OR e.ts >= $3)
                 GROUP BY e.session_id
             ),
+            cost_rows AS (
+                SELECT s.id AS session_id, s.grp_kind, s.grp_agent, j.kind,
+                       jsonb_build_array(j.kind, CASE WHEN j.metadata->>'source_key' = 'data_plane'
+                           THEN 'provider:' || COALESCE(j.metadata->>'provider', 'unknown')
+                           ELSE COALESCE(j.metadata->>'source_key', j.metadata->>'source_label', j.kind) END)::text AS key,
+                       COALESCE(NULLIF(j.metadata->>'source_label', 'Data plane'),
+                           j.metadata->>'provider', replace(j.kind, '_', ' ')) AS label,
+                       f.amount, f.basis, f.unpriced
+                FROM usage_cost_facts($1, COALESCE($3, '-infinity'), 'infinity', NULL, ARRAY(SELECT id FROM scoped)) f
+                JOIN usage_journal j ON j.id = f.journal_id AND j.org_id = $1
+                JOIN scoped s ON s.id = f.session_id
+            ),
+            sandbox AS (
+                SELECT session_id, SUM(amount) AS cost, COUNT(*) FILTER (WHERE unpriced) AS unpriced
+                FROM cost_rows WHERE kind = 'sandbox_time' GROUP BY session_id
+            ),
+            cost_sessions AS (SELECT DISTINCT session_id FROM cost_rows),
+            source_totals AS (
+                SELECT grp_kind, grp_agent, key, MAX(label) AS label, kind,
+                       COALESCE(SUM(amount), 0)::float8 AS cost_usd,
+                       COUNT(*) FILTER (WHERE unpriced) AS unpriced_records, COUNT(*) AS records,
+                       CASE WHEN COUNT(DISTINCT basis) = 1 THEN MAX(basis) ELSE 'mixed' END AS basis
+                FROM cost_rows GROUP BY grp_kind, grp_agent, key, kind
+            ),
+            ranked_sources AS (
+                SELECT source_totals.*, row_number() OVER (
+                    PARTITION BY grp_kind, grp_agent ORDER BY cost_usd DESC, key
+                ) AS position FROM source_totals
+            ),
+            bounded_sources AS (
+                SELECT grp_kind, grp_agent, key, label, kind, cost_usd, unpriced_records, records, basis
+                FROM ranked_sources WHERE position <= 100
+                UNION ALL
+                SELECT grp_kind, grp_agent, 'aggregate:other', 'Other recorded sources', 'other',
+                       SUM(cost_usd)::float8, SUM(unpriced_records)::bigint, SUM(records)::bigint, 'mixed'
+                FROM ranked_sources WHERE position > 100 GROUP BY grp_kind, grp_agent
+            ),
+            sources AS (
+                SELECT grp_kind, grp_agent,
+                       jsonb_agg(jsonb_build_object('key', key, 'label', label, 'kind', kind,
+                           'cost_usd', cost_usd, 'unpriced_records', unpriced_records,
+                           'records', records, 'basis', basis) ORDER BY cost_usd DESC, key) AS cost_sources
+                FROM bounded_sources GROUP BY grp_kind, grp_agent
+            ),
             per_session AS (
                 SELECT s.grp_kind, s.grp_agent, s.status, s.created_at, t.last_ts,
+                       COALESCE(sb.cost, 0) AS sandbox_cost, COALESCE(sb.unpriced, 0) AS sandbox_unpriced,
                        COALESCE(t.n, 0) AS n,
                        GREATEST((EXTRACT(EPOCH FROM (COALESCE(s.finished_at, s.updated_at) - COALESCE(s.started_at, s.created_at))) * 1000)::bigint, 0) AS dur,
                        CASE WHEN $3::timestamptz IS NULL THEN s.total_input_tokens ELSE COALESCE(g.it, 0) END AS it,
@@ -153,12 +202,17 @@ impl Database {
                 FROM scoped s
                 LEFT JOIN turns t ON t.session_id = s.id
                 LEFT JOIN gen g ON g.session_id = s.id
+                LEFT JOIN sandbox sb ON sb.session_id = s.id
+                LEFT JOIN cost_sessions cs ON cs.session_id = s.id
                 WHERE $3::timestamptz IS NULL
                    OR s.created_at >= $3
                    OR t.session_id IS NOT NULL
                    OR g.session_id IS NOT NULL
-            )
+                   OR cs.session_id IS NOT NULL
+            ), totals AS (
             SELECT grp_kind, grp_agent,
+                   COALESCE(SUM(sandbox_cost), 0)::float8 AS sandbox_cost_usd,
+                   COALESCE(SUM(sandbox_unpriced), 0)::bigint AS unpriced_sandbox_records,
                    COUNT(*)::bigint AS session_count,
                    COUNT(*) FILTER (WHERE status = 'active')::bigint AS active_session_count,
                    COUNT(*) FILTER (WHERE status = 'idle')::bigint AS idle_session_count,
@@ -180,6 +234,10 @@ impl Database {
                    MAX(last_ts) AS last_execution_at
             FROM per_session
             GROUP BY grp_kind, grp_agent
+            )
+            SELECT totals.*, COALESCE(sources.cost_sources, '[]'::jsonb) AS cost_sources
+            FROM totals LEFT JOIN sources ON sources.grp_kind = totals.grp_kind
+                AND sources.grp_agent IS NOT DISTINCT FROM totals.grp_agent
             ORDER BY total_cost_usd DESC
             "#,
             scoped = scope.scoped_cte(),
@@ -217,10 +275,16 @@ impl Database {
                 UNION ALL
                 SELECT s.grp_kind, s.grp_agent, (g.created_at AT TIME ZONE $4)::date,
                        0, g.input_tokens + g.output_tokens + g.cache_read_tokens + g.cache_creation_tokens,
-                       COALESCE(g.actual_cost_usd, g.estimated_cost_usd, 0), 0
+                       0::double precision, 0
                 FROM llm_generations g
                 INNER JOIN scoped s ON s.id = g.session_id
                 WHERE g.created_at >= $3
+                UNION ALL
+                SELECT s.grp_kind, s.grp_agent, (f.at AT TIME ZONE $4)::date,
+                       0, 0, COALESCE(f.amount, 0), 0
+                FROM usage_cost_facts($1, $3, 'infinity', NULL, ARRAY(SELECT id FROM scoped)) f
+                JOIN usage_journal j ON j.id = f.journal_id AND j.org_id = $1
+                JOIN scoped s ON s.id = f.session_id
                 UNION ALL
                 SELECT s.grp_kind, s.grp_agent, (s.created_at AT TIME ZONE $4)::date, 0, 0, 0, 1
                 FROM scoped s

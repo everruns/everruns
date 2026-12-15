@@ -540,8 +540,8 @@ pub use leased_resource::{
 pub use mcp_deferred::{
     DEFERRED_MCP_REVEAL_KV_PREFIX, DeferredMcpServerTool, MCP_LAST_TOOLS_KV_PREFIX,
     MCP_SIGN_IN_REQUIRED_TOOL, deferred_mcp_server_definition, deferred_mcp_server_prefix,
-    is_mcp_sign_in_required_tool, mcp_sign_in_required_tool, partition_deferred_mcp_servers,
-    reveal_deferred_mcp_server, revealed_mcp_servers,
+    is_mcp_sign_in_required_tool, mcp_person_sign_in_required_tool, mcp_sign_in_required_tool,
+    partition_deferred_mcp_servers, reveal_deferred_mcp_server, revealed_mcp_servers,
 };
 pub use mcp_proxy::{
     McpCallIdentity, McpProxyTool, McpServerTools, McpToolInvoker, ScopedMcpToolInvoker,
@@ -577,7 +577,7 @@ pub use organization::{
 // EVE-837/EVE-845: `Principal` and the `PrincipalStatus` lifecycle enum moved to
 // the `crates/server/src/records/`. `PrincipalSummary` and the `PrincipalKind` that
 // backs it stay here — they are embedded by `Session`/`SessionSchedule`/
-// `VirtualUser`.
+// `Actor`.
 pub use principal::{PrincipalKind, PrincipalSummary};
 pub(crate) use runtime_provider::ProviderKey;
 // EVE-882: the persisted `Session` aggregate and its product lifecycle enums

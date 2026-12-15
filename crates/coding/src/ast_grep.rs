@@ -252,9 +252,8 @@ fn source_filter(arguments: &Value) -> SourceFilter {
         .get("language")
         .and_then(Value::as_str)
         .and_then(|language| resolve_language_filter(language).ok());
-    let languages = LANGUAGES
-        .iter()
-        .filter(|language| wanted.is_none_or(|wanted| language.name == wanted));
+    let languages =
+        languages().filter(|language| wanted.is_none_or(|wanted| language.name == wanted));
     SourceFilter::new(
         languages
             .clone()
@@ -596,7 +595,7 @@ struct LanguageSpec {
     filenames: &'static [&'static str],
 }
 
-const LANGUAGES: &[LanguageSpec] = &[
+const CORE_LANGUAGES: &[LanguageSpec] = &[
     LanguageSpec {
         name: "rust",
         ast_lang: SupportLang::Rust,
@@ -633,13 +632,6 @@ const LANGUAGES: &[LanguageSpec] = &[
         filenames: &[],
     },
     LanguageSpec {
-        name: "csharp",
-        ast_lang: SupportLang::CSharp,
-        filters: &["csharp", "cs", "c#"],
-        extensions: &["cs"],
-        filenames: &[],
-    },
-    LanguageSpec {
         name: "go",
         ast_lang: SupportLang::Go,
         filters: &["go", "golang"],
@@ -670,6 +662,29 @@ const LANGUAGES: &[LanguageSpec] = &[
         filenames: &[".bashrc", ".bash_profile", ".zshrc", ".profile"],
     },
 ];
+
+/// C# (~7 MB of parse tables) is behind `extra-languages`, like the repo map's
+/// less common grammars; hosted servers leave it off.
+#[cfg(feature = "extra-languages")]
+const EXTRA_LANGUAGES: &[LanguageSpec] = &[LanguageSpec {
+    name: "csharp",
+    ast_lang: SupportLang::CSharp,
+    filters: &["csharp", "cs", "c#"],
+    extensions: &["cs"],
+    filenames: &[],
+}];
+#[cfg(not(feature = "extra-languages"))]
+const EXTRA_LANGUAGES: &[LanguageSpec] = &[];
+
+type Languages = std::iter::Chain<
+    std::slice::Iter<'static, LanguageSpec>,
+    std::slice::Iter<'static, LanguageSpec>,
+>;
+
+/// Every language this build supports.
+fn languages() -> Languages {
+    CORE_LANGUAGES.iter().chain(EXTRA_LANGUAGES)
+}
 
 impl LanguageSpec {
     fn matches_filter(&self, filter: &str) -> bool {
@@ -1151,8 +1166,7 @@ fn format_captures(
 }
 
 fn resolve_language_filter(filter: &str) -> Result<&'static str> {
-    LANGUAGES
-        .iter()
+    languages()
         .find(|language| language.matches_filter(filter))
         .map(|language| language.name)
         .with_context(|| format!("unsupported ast-grep language filter: {filter}"))
@@ -1227,7 +1241,7 @@ fn language_for_path(path: &Path, language_filter: Option<&str>) -> Option<&'sta
         .extension()
         .and_then(|extension| extension.to_str())
         .map(str::to_ascii_lowercase);
-    LANGUAGES.iter().find(|language| {
+    languages().find(|language| {
         language_filter.is_none_or(|filter| language.name == filter)
             && (language.filenames.contains(&file_name)
                 || extension

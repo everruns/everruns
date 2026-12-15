@@ -37,22 +37,24 @@
 //! not counted as a kill), stops Raft (its followers elect at once instead
 //! of after a lost heartbeat) and exits with `memwatch::RESTART_EXIT`;
 //! Kubernetes starts it again from its disk. Decision: only while every
-//! peer answers, so a restart never takes the shard's second node down
-//! with the first; a node whose peer is already gone waits for it instead.
+//! voter answers, so a restart never takes the shard's second voter down
+//! with the first; a node whose voter is already gone waits for it instead.
 //!
-//! Decision: the restart is exclusive across the shard's replicas, not only
+//! Decision: the restart is exclusive across the shard's voting replicas, not only
 //! within a process. All of a shard's nodes hold the same sessions, so they
-//! tend to run hot together, and each answering "every peer is up" in the
+//! tend to run hot together, and each answering "every voter is up" in the
 //! same second would restart them all (codex review, 2026-11-24). A node
 //! whose restart is due first announces it in its reading (`pending`) and
 //! waits [`ANNOUNCE`], longer than two rounds of asking plus a read's
-//! timeout, so every peer has seen it. It restarts only if every peer still
+//! timeout, so every voter has seen it. It restarts only if every voter still
 //! answers and none is restarting, catching up after a restart, or pending
-//! with a lower node id. Of nodes due together the lowest id goes; the
+//! with a lower node id. A two-voter membership cannot spare one voter.
+//! Of nodes due together the lowest id goes; the
 //! others wait until it is back and caught up. Not a Raft-committed grant:
 //! that would add a command older replicas cannot apply mid-upgrade, and a
-//! restart already needs every peer answering, which is stricter than a
-//! quorum. A peer that predates these fields never blocks.
+//! restart already needs every voter answering, which is stricter than a
+//! quorum. Learners do not gate a voter's restart. A peer that predates
+//! these fields never blocks.
 //! A restart frees what a kill frees, without a kill's torn writes, and
 //! shows as its own count (`agentd_memory_actions_total{action="restart"}`)
 //! rather than as an out-of-memory kill. Only the `node` binary exits
@@ -82,7 +84,7 @@
 //! while a node is short of memory, which also bounds what a rejoining
 //! node must catch up on.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -108,18 +110,8 @@ const RESTART_AT: u64 = 980;
 /// How long a node's own reading may stay at Emergency before it restarts.
 pub const EMERGENCY_FOR: Duration = Duration::from_secs(30);
 /// How long a due restart is announced before it happens: two rounds of
-/// asking peers (1 s each) plus a read's timeout, so every peer has read it.
+/// asking voters (1 s each) plus a read's timeout, so every voter has read it.
 pub const ANNOUNCE: Duration = Duration::from_secs(3);
-/// How long a node at its restart threshold waits for its peers before it
-/// restarts without them.
-///
-/// Decision: waiting for every peer is right while the wait is short, but a
-/// node still at 98% after a minute is about to be killed by the kernel,
-/// which takes it down just the same, without stopping Raft first. In the
-/// U13 proof on the Mac mini (2026-11-25) a leader sat at 98-100% for 12
-/// minutes, its peers slow to answer under the load, and was killed at
-/// 105%; meanwhile it started no turns and 980 of 1,000 sessions failed.
-pub const FORCE_AFTER: Duration = Duration::from_secs(60);
 /// How long a restarting leader waits for its successor to take over.
 pub const HAND_OVER: Duration = Duration::from_secs(5);
 
@@ -256,6 +248,7 @@ pub struct Pressure {
     hot_since: Mutex<Option<Instant>>,
     /// This node asked to restart itself.
     restarting: AtomicBool,
+    memory_shutdown_started: AtomicBool,
     /// This node fenced itself after Raft stopped on a fatal error.
     fenced: AtomicBool,
     /// Since when this node's restart has been due and announced.
@@ -282,9 +275,12 @@ impl Pressure {
             feed_refused: AtomicU64::new(0),
             hot_since: Mutex::new(None),
             restarting: AtomicBool::new(false),
+            memory_shutdown_started: AtomicBool::new(false),
             fenced: AtomicBool::new(false),
             pending_since: Mutex::new(None),
-            behind: AtomicBool::new(false),
+            // The API can answer before bootstrap starts the pressure loop.
+            // A peer must not treat that unchecked startup window as ready.
+            behind: AtomicBool::new(true),
             peer_flags: Mutex::default(),
             actions: crate::prom::Counters::default(),
         }
@@ -345,13 +341,13 @@ impl Pressure {
     /// Whether this node (`me`) should restart itself now (level 4), from
     /// its own reading: at [`RESTART_AT`], or at Emergency for
     /// [`EMERGENCY_FOR`]; announced for [`ANNOUNCE`] first, and only while
-    /// every peer answers (`peers_answer`) and none holds the restart
+    /// every voter answers (`voters_answer`) and none holds the restart
     /// (module notes). Once.
-    pub fn restart_due(&self, peers_answer: bool, me: NodeId) -> bool {
-        self.restart_due_at(peers_answer, me, Instant::now())
+    pub fn restart_due(&self, voters_answer: bool, me: NodeId) -> bool {
+        self.restart_due_at(voters_answer, me, Instant::now())
     }
 
-    fn restart_due_at(&self, peers_answer: bool, me: NodeId, now: Instant) -> bool {
+    fn restart_due_at(&self, voters_answer: bool, me: NodeId, now: Instant) -> bool {
         let own = self.own().permille();
         let hot = {
             let mut since = self.hot_since.lock();
@@ -372,19 +368,18 @@ impl Pressure {
             *pending.get_or_insert(now)
         };
         let waited = now.duration_since(since);
-        let forced = waited >= FORCE_AFTER && own >= RESTART_AT;
-        if !forced && (!peers_answer || waited < ANNOUNCE || self.peer_holds_restart(me, now)) {
+        if !voters_answer || waited < ANNOUNCE || self.peer_holds_restart(me, now) {
             return false;
         }
         !self.restarting.swap(true, Ordering::Relaxed)
     }
 
     /// A fresh peer reading that rules this node's restart out: the peer is
-    /// restarting, catching up, or announced a restart with a lower id.
+    /// unobserved, restarting, catching up, or pending with a lower id.
     fn peer_holds_restart(&self, me: NodeId, now: Instant) -> bool {
         self.peer_flags.lock().iter().any(|(id, (r, at))| {
             now.saturating_duration_since(*at) < PEER_STALE
-                && (r.restarting || r.behind || (r.pending && *id < me))
+                && (r.rss == 0 || r.restarting || r.behind || (r.pending && *id < me))
         })
     }
 
@@ -397,6 +392,7 @@ impl Pressure {
             .filter(|(id, (r, at))| {
                 **id != me
                     && now.saturating_duration_since(*at) < PEER_STALE
+                    && r.rss > 0
                     && !r.restarting
                     && !r.behind
             })
@@ -406,6 +402,17 @@ impl Pressure {
 
     pub fn restarting(&self) -> bool {
         self.restarting.load(Ordering::Relaxed)
+    }
+
+    /// A normal stop is expected only once the enabled memory-restart path
+    /// actually starts Raft shutdown, not merely after restart admission.
+    fn fatal_requires_fence(&self, fatal: &openraft::error::Fatal<NodeId>) -> bool {
+        !(matches!(fatal, openraft::error::Fatal::Stopped)
+            && self.memory_shutdown_started.load(Ordering::Relaxed))
+    }
+
+    fn begin_fence(&self, fatal: &openraft::error::Fatal<NodeId>) -> bool {
+        self.fatal_requires_fence(fatal) && !self.fenced.swap(true, Ordering::Relaxed)
     }
 
     pub fn level(&self) -> Level {
@@ -466,6 +473,33 @@ pub(crate) fn work_of(command: &Command) -> Option<Work> {
         },
         _ => None,
     }
+}
+
+/// Voters whose memory and restart state matter to this node. A missing
+/// voter address or a two-voter quorum makes restart readiness false.
+fn voting_peers(
+    membership: &openraft::StoredMembership<NodeId, openraft::BasicNode>,
+    me: NodeId,
+) -> (Vec<(NodeId, String)>, bool, BTreeSet<NodeId>) {
+    let voters: BTreeSet<NodeId> = membership.membership().voter_ids().collect();
+    let expected = voters.len() - usize::from(voters.contains(&me));
+    // A one-voter shard can restart itself. In a two-voter config, or a
+    // joint transition still requiring a singleton voter, taking that
+    // voter down loses quorum.
+    let quorum_safe = membership
+        .membership()
+        .get_joint_config()
+        .iter()
+        .all(|config| {
+            !config.contains(&me) || config.len() >= 3 || (voters.len() == 1 && config.len() == 1)
+        });
+    let peers: Vec<_> = membership
+        .nodes()
+        .filter(|&(id, node)| voters.contains(id) && *id != me && !node.addr.is_empty())
+        .map(|(id, node)| (*id, node.addr.clone()))
+        .collect();
+    let ready = !voters.is_empty() && quorum_safe && peers.len() == expected;
+    (peers, ready, voters)
 }
 
 impl Node {
@@ -535,7 +569,7 @@ impl Node {
     /// stopped, and the `node` binary exits with [`FENCE_EXIT`] so the
     /// orchestrator restarts it; a test fleet, sharing one process, counts.
     fn fence(&self, fatal: &openraft::error::Fatal<NodeId>) {
-        if self.pressure.fenced.swap(true, Ordering::Relaxed) {
+        if !self.pressure.begin_fence(fatal) {
             return;
         }
         self.pressure.actions.inc(&[("action", "fence")]);
@@ -568,8 +602,18 @@ impl Node {
         if self.is_leader() {
             self.hand_over().await;
         }
+        self.pressure
+            .memory_shutdown_started
+            .store(true, Ordering::Relaxed);
         if let Err(error) = self.raft.shutdown().await {
             tracing::warn!(%error, "raft did not stop cleanly");
+        }
+        let running_state = self.raft.metrics().borrow().running_state.clone();
+        if let Err(fatal) = running_state
+            && self.pressure.fatal_requires_fence(&fatal)
+        {
+            self.fence(&fatal);
+            return;
         }
         RESTART.notify_one();
     }
@@ -594,7 +638,7 @@ impl Node {
             return;
         };
         let asked = self
-            .http
+            .shard_http
             .post(format!("http://{addr}/shard/pressure"))
             .timeout(Duration::from_secs(2))
             .send()
@@ -609,7 +653,7 @@ impl Node {
     }
 
     /// Every second: read this node's resident set and ask the shard's other
-    /// members for theirs.
+    /// voters for theirs.
     pub(crate) async fn pressure_loop(self: Arc<Self>) {
         let mut tick = tokio::time::interval(Duration::from_secs(1));
         let mut was = Level::Ok;
@@ -638,14 +682,21 @@ impl Node {
                 );
                 was_stalled = stalled;
             }
-            let peers: Vec<(NodeId, String)> = self
-                .members()
-                .into_iter()
-                .filter(|(id, _)| *id != self.cfg.node_id)
-                .collect();
+            let (peers, voters_ready, voters) = voting_peers(
+                &self.raft.metrics().borrow().membership_config,
+                self.cfg.node_id,
+            );
+            self.pressure
+                .peer_flags
+                .lock()
+                .retain(|id, _| voters.contains(id));
+            self.pressure
+                .peers
+                .lock()
+                .retain(|id, _| voters.contains(id));
             let asked = peers.len();
             let readings = futures::future::join_all(peers.into_iter().map(|(id, addr)| {
-                let http = self.http.clone();
+                let http = self.shard_http.clone();
                 async move {
                     let reading = http
                         .get(format!("http://{addr}/shard/pressure"))
@@ -668,7 +719,7 @@ impl Node {
             }
             if self
                 .pressure
-                .restart_due(answered == asked, self.cfg.node_id)
+                .restart_due(voters_ready && answered == asked, self.cfg.node_id)
             {
                 self.restart_for_memory().await;
             }
@@ -767,16 +818,49 @@ pub fn write_metrics(p: &Pressure, w: &mut crate::prom::Writer) {
 /// design's ledger. `unaccounted` is live heap beyond the counted sources
 /// (the remainder the design keeps under 15% of the limit); `fragmentation`
 /// is what the allocator holds beyond live bytes.
-pub(crate) fn write_ledger(node: &Node, w: &mut crate::prom::Writer) {
+pub(crate) fn write_ledger(
+    node: &Node,
+    w: &mut crate::prom::Writer,
+    wal: crate::wal::WalDiagnostics,
+) {
     let events = node.shared.resident().0;
-    let log = node.wal.held_bytes();
-    let feed = node.shared.state.read().feed.held_bytes();
+    let log = wal.resident_bytes;
+    w.gauge(
+        "agentd_shard_wal_held_bytes",
+        "Resident WAL index payload and writer buffer capacity; disk backlog is separate.",
+        log as f64,
+    );
+    w.gauge(
+        "agentd_shard_wal_backlog_bytes",
+        "Encoded unpurged WAL bytes on disk; not resident memory.",
+        wal.held_bytes as f64,
+    );
+
+    let (feed, inline_files, state_memory) = {
+        let state = node.shared.state.read();
+        let inline_files = state
+            .sessions
+            .values()
+            .map(|session| session.files.inline_bytes())
+            .fold(0, u64::saturating_add);
+        (
+            state.feed.held_bytes(),
+            inline_files,
+            crate::state_memory::StateMemory::of(&state),
+        )
+    };
+    state_memory.write_metrics(w);
     let heap = crate::heap::heap();
     let allocated = heap.allocated_mb << 20;
-    let unaccounted = allocated.saturating_sub(events + log + feed);
+    let unaccounted = allocated.saturating_sub(
+        events
+            .saturating_add(log)
+            .saturating_add(feed)
+            .saturating_add(inline_files),
+    );
     w.gauge(
         "agentd_memory_unaccounted_bytes",
-        "Live heap bytes beyond resident events, the Raft log and the feed.",
+        "Live heap bytes beyond resident events, inline files, the Raft log and the feed.",
         unaccounted as f64,
     );
     let base = crate::prom::render(&[
@@ -787,10 +871,11 @@ pub(crate) fn write_ledger(node: &Node, w: &mut crate::prom::Writer) {
     w.family(
         "agentd_memory_bytes",
         "gauge",
-        "The node's memory by source (events, raft_log and feed counted, unaccounted live heap, allocator fragmentation).",
+        "The node's memory by source (events, inline_files, raft_log and feed counted, unaccounted live heap, allocator fragmentation).",
         &base,
         [
             row("events", events),
+            row("inline_files", inline_files),
             row("raft_log", log),
             row("feed", feed),
             row("unaccounted", unaccounted),
@@ -823,13 +908,14 @@ pub(crate) fn feed_cap(budget: u64) -> u64 {
 /// The memory limit of the container this process runs in, if it has one
 /// (cgroup v2, then v1).
 pub fn container_limit() -> Option<u64> {
-    [
-        "/sys/fs/cgroup/memory.max",
-        "/sys/fs/cgroup/memory/memory.limit_in_bytes",
-    ]
-    .iter()
-    .filter_map(|path| std::fs::read_to_string(path).ok())
-    .find_map(|text| parse_limit(&text))
+    let v2_limit = crate::memwatch::working().1;
+    if v2_limit > 0 {
+        return Some(v2_limit);
+    }
+
+    std::fs::read_to_string("/sys/fs/cgroup/memory/memory.limit_in_bytes")
+        .ok()
+        .and_then(|text| parse_limit(&text))
 }
 
 fn parse_limit(text: &str) -> Option<u64> {
@@ -850,6 +936,70 @@ pub fn limit_bytes(configured_mb: u64, budget: u64) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn restart_readiness_counts_voters_but_not_learners() {
+        let nodes: BTreeMap<NodeId, openraft::BasicNode> = (1..=4)
+            .map(|id| {
+                (
+                    id,
+                    openraft::BasicNode {
+                        addr: format!("127.0.0.1:{id}"),
+                    },
+                )
+            })
+            .collect();
+        let membership = openraft::StoredMembership::new(
+            None,
+            openraft::Membership::new(vec![BTreeSet::from([1, 2, 3])], nodes.clone()),
+        );
+        let (peers, ready, voters) = voting_peers(&membership, 1);
+        assert_eq!(peers.iter().map(|(id, _)| *id).collect::<Vec<_>>(), [2, 3]);
+        assert!(ready);
+        assert!(!voters.contains(&4));
+
+        let mut missing = nodes.clone();
+        missing.remove(&3);
+        let membership = openraft::StoredMembership::new(
+            None,
+            openraft::Membership::new(vec![BTreeSet::from([1, 2, 3])], missing),
+        );
+        assert!(!voting_peers(&membership, 1).1);
+
+        let two_voters = openraft::StoredMembership::new(
+            None,
+            openraft::Membership::new(vec![BTreeSet::from([1, 2])], nodes.clone()),
+        );
+        assert!(!voting_peers(&two_voters, 1).1);
+        let joint = openraft::StoredMembership::new(
+            None,
+            openraft::Membership::new(
+                vec![BTreeSet::from([1, 2, 3]), BTreeSet::from([1, 2])],
+                nodes,
+            ),
+        );
+        assert!(!voting_peers(&joint, 1).1);
+        let singleton_joint = openraft::StoredMembership::new(
+            None,
+            openraft::Membership::new(
+                vec![BTreeSet::from([1]), BTreeSet::from([1, 2, 3])],
+                BTreeMap::from([
+                    (1, openraft::BasicNode { addr: "a".into() }),
+                    (2, openraft::BasicNode { addr: "b".into() }),
+                    (3, openraft::BasicNode { addr: "c".into() }),
+                ]),
+            ),
+        );
+        assert!(!voting_peers(&singleton_joint, 1).1);
+        let single = openraft::StoredMembership::new(
+            None,
+            openraft::Membership::new(
+                vec![BTreeSet::from([1])],
+                BTreeMap::from([(1, openraft::BasicNode { addr: "a".into() })]),
+            ),
+        );
+        assert!(voting_peers(&single, 1).1);
+    }
 
     #[test]
     fn a_leader_that_stops_applying_sheds_until_it_applies_again() {
@@ -930,18 +1080,113 @@ mod tests {
         assert_eq!(p.actions.get(&[("action", "emergency")]), 1);
     }
 
-    /// A node at its threshold whose peers keep it waiting restarts on its
-    /// own after a minute rather than wait for the kernel's kill; one only
-    /// in Emergency (below 98%) keeps waiting.
+    fn admitted_memory_restart() -> Pressure {
+        let pressure = Pressure::new(1000);
+        pressure.record_own(985);
+        let now = Instant::now();
+        assert!(!pressure.restart_due_at(true, 1, now));
+        assert!(pressure.own().pending);
+        assert!(!pressure.restarting());
+        assert!(pressure.restart_due_at(true, 1, now + ANNOUNCE));
+        assert!(pressure.restarting());
+        pressure
+    }
+
     #[test]
-    fn a_node_held_at_98_percent_restarts_without_its_peers_after_a_minute() {
+    fn normal_raft_stop_is_expected_only_after_memory_shutdown_starts() {
+        use openraft::error::Fatal;
+        let ordinary = Pressure::new(1000);
+        assert!(ordinary.begin_fence(&Fatal::Stopped));
+        assert!(!ordinary.begin_fence(&Fatal::Stopped), "fence only once");
+
+        let pending = Pressure::new(1000);
+        pending.record_own(985);
+        assert!(!pending.restart_due_at(true, 1, Instant::now()));
+        assert!(pending.own().pending);
+        assert!(
+            pending.begin_fence(&Fatal::Stopped),
+            "pending is not admitted"
+        );
+
+        let admitted = admitted_memory_restart();
+        assert!(
+            admitted.begin_fence(&Fatal::Stopped),
+            "admission without actual shutdown must still fence"
+        );
+
+        let restarting = admitted_memory_restart();
+        restarting
+            .memory_shutdown_started
+            .store(true, Ordering::Relaxed);
+        assert!(!restarting.begin_fence(&Fatal::Stopped));
+        assert!(!restarting.fenced.load(Ordering::Relaxed));
+        assert!(!restarting.begin_fence(&Fatal::Stopped));
+        assert!(
+            restarting.begin_fence(&Fatal::Panicked),
+            "expected stop cannot hide a later panic"
+        );
+    }
+
+    #[test]
+    fn storage_failure_and_panic_still_fence_during_memory_restart() {
+        use openraft::error::Fatal;
+        let failures = [
+            Fatal::Panicked,
+            Fatal::StorageError(openraft::StorageError::from_io_error(
+                openraft::ErrorSubject::Store,
+                openraft::ErrorVerb::Write,
+                std::io::Error::from_raw_os_error(libc::EIO),
+            )),
+            Fatal::StorageError(openraft::StorageError::from_io_error(
+                openraft::ErrorSubject::Store,
+                openraft::ErrorVerb::Write,
+                std::io::Error::from_raw_os_error(libc::ENOSPC),
+            )),
+        ];
+        for fatal in failures {
+            let restarting = admitted_memory_restart();
+            restarting
+                .memory_shutdown_started
+                .store(true, Ordering::Relaxed);
+            assert!(!restarting.begin_fence(&Fatal::Stopped));
+            assert!(restarting.fatal_requires_fence(&fatal));
+            assert!(restarting.begin_fence(&fatal), "must fence {fatal:?}");
+            assert!(restarting.fenced.load(Ordering::Relaxed));
+            assert!(!restarting.begin_fence(&fatal), "fence only once");
+            assert!(
+                restarting.fatal_requires_fence(&fatal),
+                "an already-latched fatal must still block the restart notification"
+            );
+        }
+    }
+
+    /// A node at its threshold still waits for every voter and a free
+    /// restart slot after a minute; two simultaneous restarts lose quorum.
+    #[test]
+    fn a_node_held_at_98_percent_still_waits_for_its_voters_after_a_minute() {
         let t0 = Instant::now();
         let at = |secs| t0 + Duration::from_secs(secs);
         let p = Pressure::new(1000);
         p.record_own(985);
         assert!(!p.restart_due_at(false, 3, at(0)));
         assert!(!p.restart_due_at(false, 3, at(59)), "peers silent: waits");
-        assert!(p.restart_due_at(false, 3, at(60)), "then restarts anyway");
+        assert!(!p.restart_due_at(false, 3, at(60)), "still waits");
+        p.peer_flags.lock().insert(
+            1,
+            (
+                Reading {
+                    behind: true,
+                    ..Default::default()
+                },
+                at(60),
+            ),
+        );
+        assert!(
+            !p.restart_due_at(true, 3, at(60)),
+            "a catching-up voter still blocks it"
+        );
+        p.peer_flags.lock().clear();
+        assert!(p.restart_due_at(true, 3, at(61)), "then restarts safely");
         let p = Pressure::new(1000);
         p.record_own(960);
         assert!(!p.restart_due_at(false, 3, at(0)));
@@ -958,6 +1203,7 @@ mod tests {
         let p = Pressure::new(1000);
         let now = Instant::now();
         let reading = |restarting, behind| Reading {
+            rss: 100,
             restarting,
             behind,
             ..Pressure::new(1000).own()
@@ -976,11 +1222,70 @@ mod tests {
     }
 
     #[test]
+    fn a_legacy_zero_rss_reading_cannot_authorize_restart_or_handoff() {
+        let candidate = Pressure::new(1000);
+        let now = Instant::now();
+        candidate.record_own(985);
+        let unobserved = Reading {
+            limit: 1000,
+            ..Default::default()
+        };
+        // An older producer can expose zero RSS before its first loop update,
+        // with behind defaulting false. The caller must still fail closed.
+        candidate.peer_flags.lock().insert(2, (unobserved, now));
+        assert!(!candidate.restart_due_at(true, 1, now));
+        assert!(!candidate.restart_due_at(true, 1, now + ANNOUNCE));
+        assert_eq!(candidate.successor(1, now + ANNOUNCE), None);
+
+        let observed = Reading {
+            rss: 100,
+            ..unobserved
+        };
+        candidate
+            .peer_flags
+            .lock()
+            .insert(2, (observed, now + ANNOUNCE));
+        assert_eq!(candidate.successor(1, now + ANNOUNCE), Some(2));
+        assert!(candidate.restart_due_at(true, 1, now + ANNOUNCE));
+    }
+
+    #[test]
+    fn an_unchecked_voter_does_not_authorize_a_peers_restart() {
+        let candidate = Pressure::new(1000);
+        let voter = Pressure::new(1000);
+        let now = Instant::now();
+        candidate.record_own(985);
+        assert!(voter.own().behind);
+        candidate.peer_flags.lock().insert(2, (voter.own(), now));
+        assert!(!candidate.restart_due_at(true, 1, now));
+        assert!(!candidate.restart_due_at(true, 1, now + ANNOUNCE));
+
+        voter.record_own(100);
+        assert!(voter.own().behind, "RSS alone is not catch-up evidence");
+        candidate
+            .peer_flags
+            .lock()
+            .insert(2, (voter.own(), now + ANNOUNCE));
+        assert!(!candidate.restart_due_at(true, 1, now + ANNOUNCE));
+
+        voter.set_behind(false);
+        assert!(!voter.own().behind);
+        candidate
+            .peer_flags
+            .lock()
+            .insert(2, (voter.own(), now + ANNOUNCE));
+        assert!(candidate.restart_due_at(true, 1, now + ANNOUNCE + Duration::from_secs(1)));
+    }
+
+    #[test]
     fn replicas_hot_together_restart_one_at_a_time() {
         // Three replicas of one shard at 98% in the same second, each asking
         // the others every second: the review's race. Only the lowest id
         // restarts; the others wait while it is down and catching up.
         let nodes: Vec<(NodeId, Pressure)> = (1..=3).map(|id| (id, Pressure::new(1000))).collect();
+        for (_, pressure) in &nodes {
+            pressure.set_behind(false); // All three completed their startup check.
+        }
         let t0 = Instant::now();
         let mut restarted = vec![];
         for tick in 0..20u64 {

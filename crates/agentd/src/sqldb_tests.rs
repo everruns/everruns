@@ -108,13 +108,13 @@ async fn shard() -> Shard {
         memory_limit: 0,
         raft_port_offset: 0,
         unload_idle: None,
-        claim_ttl: Duration::from_secs(10),
         max_turns_per_node: 64,
         pressure_turns: 1024,
         snapshot_every: 100_000,
         keep_log: 256,
         executors: Default::default(),
         control_plane: None,
+        services: Default::default(),
     };
     let node = Node::start(
         cfg,
@@ -206,10 +206,23 @@ impl Shard {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_tool_database_write_without_an_epoch_fails_closed() {
+    let shard = shard().await;
+    let result = shard
+        .node
+        .hosting
+        .databases()
+        .sql_execute(shard.session, "notes", "CREATE TABLE t (n INTEGER)")
+        .await;
+    assert!(result.is_err(), "tool write must not become an API write");
+    assert!(shard.index().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_sessions_databases_live_in_its_shard_and_the_api_reads_them_there() {
     let shard = shard().await;
     let session = shard.session;
-    let tools = shard.node.hosting.databases();
+    let tools = shard.node.hosting.databases_api();
 
     tools
         .sql_execute(session, "notes", "CREATE TABLE t (n INTEGER, body TEXT)")
@@ -232,7 +245,7 @@ async fn a_sessions_databases_live_in_its_shard_and_the_api_reads_them_there() {
         .node
         .shared
         .store
-        .get_blob(&notes.sha256)
+        .get_blob(None, &notes.sha256)
         .await
         .unwrap();
     assert_eq!(bytes.len() as u64, notes.size);
@@ -305,7 +318,7 @@ async fn a_sessions_databases_live_in_its_shard_and_the_api_reads_them_there() {
 async fn the_working_copy_follows_the_index_not_its_own_file() {
     let shard = shard().await;
     let session = shard.session;
-    let tools = shard.node.hosting.databases();
+    let tools = shard.node.hosting.databases_api();
     tools
         .sql_execute(session, "notes", "CREATE TABLE t (n INTEGER)")
         .await

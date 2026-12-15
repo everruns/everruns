@@ -6,6 +6,7 @@
 //! app inspect --topology cluster.json shards
 //! app inspect --topology cluster.json session <id>
 //! app inspect --topology cluster.json moves
+//! app inspect --url https://agentd.example.com shards
 //! ```
 //!
 //! Decisions:
@@ -22,13 +23,16 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::Json;
-use axum::extract::{Path, State};
-use axum::http::StatusCode;
+use axum::extract::{Path, Query, State};
+use axum::http::{StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use axum::{Json, Router};
 use everruns::SessionId;
 use serde::{Deserialize, Serialize};
 
 use crate::cluster::Topology;
+use crate::gateway::Gateway;
 use crate::node::Node;
 use crate::state::{Placed, Placement, ShardId};
 use crate::types::NodeId;
@@ -45,6 +49,14 @@ pub struct ShardReport {
     pub shard: ShardId,
     pub node: NodeId,
     pub leader: Option<NodeId>,
+    /// Reader and writer range supported by this node's binary.
+    #[serde(default = "crate::protocol::version_one")]
+    pub min_protocol_version: u32,
+    #[serde(default = "crate::protocol::version_one")]
+    pub max_protocol_version: u32,
+    /// Version committed by this shard. Absent in older inspect responses.
+    #[serde(default = "crate::protocol::version_one")]
+    pub active_protocol_version: u32,
     pub incarnation: u64,
     pub applied: u64,
     /// Highest index this node shipped, if it leads and has shipped.
@@ -59,8 +71,8 @@ pub struct ShardReport {
     pub feed_pending: usize,
     pub rss_mb: u64,
     /// Of `rss_mb`: the estimate of resident events, and the Raft log
-    /// entries held in memory until a snapshot purges them. The rest is
-    /// session metadata, buffers and allocator slack.
+    /// disk index and writer buffer. Encoded log bytes on disk are not
+    /// subtracted from RSS. The rest is metadata and allocator slack.
     #[serde(default)]
     pub resident_mb: u64,
     #[serde(default)]
@@ -132,11 +144,22 @@ pub struct TailEvent {
     pub ts: Option<String>,
 }
 
+pub(crate) fn diagnostics_unavailable(error: std::io::Error) -> StatusCode {
+    tracing::warn!(%error, "WAL diagnostic sampling failed");
+    StatusCode::SERVICE_UNAVAILABLE
+}
+
 /// `GET /shard/inspect`.
-pub(crate) async fn shard(State(node): State<Arc<Node>>) -> Json<ShardReport> {
+pub(crate) async fn shard(State(node): State<Arc<Node>>) -> Result<Json<ShardReport>, StatusCode> {
     // Before the state lock: `resident` takes it too.
     let resident_mb = node.shared.resident().0 >> 20;
-    let log_mb = node.wal.held_bytes() >> 20;
+    let log_mb = node
+        .wal
+        .diagnostics()
+        .await
+        .map_err(diagnostics_unavailable)?
+        .resident_bytes
+        >> 20;
     let state = node.shared.state.read();
     let mut moves: Vec<MoveView> = state
         .sessions
@@ -152,10 +175,13 @@ pub(crate) async fn shard(State(node): State<Arc<Node>>) -> Json<ShardReport> {
     let moves_total = moves.len();
     moves.sort_by_key(|m| m.session.to_string());
     moves.truncate(MOVES_SHOWN);
-    Json(ShardReport {
+    Ok(Json(ShardReport {
         shard: node.cfg.shard,
         node: node.cfg.node_id,
         leader: node.leader(),
+        min_protocol_version: crate::protocol::MIN_PROTOCOL_VERSION,
+        max_protocol_version: crate::protocol::MAX_PROTOCOL_VERSION,
+        active_protocol_version: state.active_protocol_version(),
         incarnation: state.incarnation,
         applied: *node.shared.applied.borrow(),
         shipped: node.shipper.shipped(),
@@ -178,7 +204,7 @@ pub(crate) async fn shard(State(node): State<Arc<Node>>) -> Json<ShardReport> {
         log_mb,
         moves_total,
         moves,
-    })
+    }))
 }
 
 /// `GET /shard/sessions/{session}/sandbox`: the session's managed sandbox as
@@ -300,16 +326,24 @@ pub(crate) async fn session(
 
 /// What the inspector reads from the fleet.
 pub struct Inspector {
-    http: reqwest::Client,
+    http: crate::shard_http::ShardHttp,
     topology: Topology,
 }
 
 impl Inspector {
     pub fn new(topology: Topology) -> anyhow::Result<Self> {
+        Self::with_token(topology, crate::node_control::link_token().map(Arc::from))
+    }
+
+    fn with_token(topology: Topology, token: Option<Arc<str>>) -> anyhow::Result<Self> {
         Ok(Self {
-            http: reqwest::Client::builder()
-                .timeout(Duration::from_secs(5))
-                .build()?,
+            http: crate::shard_http::ShardHttp::new(
+                reqwest::Client::builder()
+                    .no_proxy()
+                    .timeout(Duration::from_secs(5))
+                    .build()?,
+                token,
+            ),
             topology,
         })
     }
@@ -426,6 +460,125 @@ impl Inspector {
     }
 }
 
+/// The same read-only inspection, whether called directly with a topology
+/// file or through an install gateway.
+pub enum Target {
+    Shards,
+    Session(SessionId),
+    Moves,
+}
+
+pub async fn output(topology: Topology, json: bool, target: Target) -> anyhow::Result<String> {
+    output_from(Inspector::new(topology)?, json, target).await
+}
+
+async fn output_from(inspector: Inspector, json: bool, target: Target) -> anyhow::Result<String> {
+    Ok(match target {
+        Target::Shards => {
+            let reports = inspector.reports().await;
+            if json {
+                serde_json::to_string_pretty(&reports)?
+            } else {
+                render_shards(&reports)
+            }
+        }
+        Target::Session(session) => {
+            let placed = inspector.placed(session).await;
+            let report = match placed {
+                Some(p) => inspector.session(p.shard, session).await,
+                None => None,
+            };
+            if json {
+                serde_json::to_string_pretty(
+                    &serde_json::json!({"placed": placed, "session": report}),
+                )?
+            } else {
+                render_session(session, placed, report.as_ref())
+            }
+        }
+        Target::Moves => {
+            let reports = inspector.reports().await;
+            let mut placed = std::collections::HashMap::new();
+            for nodes in reports.values() {
+                for (_, report) in nodes {
+                    for moving in report.iter().flat_map(|report| &report.moves) {
+                        if let std::collections::hash_map::Entry::Vacant(entry) =
+                            placed.entry(moving.session)
+                        {
+                            entry.insert(inspector.placed(moving.session).await);
+                        }
+                    }
+                }
+            }
+            if json {
+                serde_json::to_string_pretty(&reports)?
+            } else {
+                render_moves(&reports, &placed)
+            }
+        }
+    })
+}
+
+/// Installed gateways expose the inspector without exposing their shard
+/// topology or fleet token to the CLI. The install's auth wraps these routes.
+pub fn routes() -> Router<Arc<Gateway>> {
+    Router::new()
+        .route("/v1/inspect/shards", get(serve_shards))
+        .route("/v1/inspect/session/{session}", get(serve_session))
+        .route("/v1/inspect/moves", get(serve_moves))
+}
+
+#[derive(Default, Deserialize)]
+struct Format {
+    #[serde(default)]
+    json: bool,
+}
+
+async fn serve_shards(
+    State(gateway): State<Arc<Gateway>>,
+    Query(format): Query<Format>,
+) -> Result<Response, (StatusCode, String)> {
+    serve(gateway, format.json, Target::Shards).await
+}
+
+async fn serve_session(
+    State(gateway): State<Arc<Gateway>>,
+    Path(session): Path<String>,
+    Query(format): Query<Format>,
+) -> Result<Response, (StatusCode, String)> {
+    let session =
+        SessionId::parse(&session).map_err(|error| (StatusCode::BAD_REQUEST, error.to_string()))?;
+    serve(gateway, format.json, Target::Session(session)).await
+}
+
+async fn serve_moves(
+    State(gateway): State<Arc<Gateway>>,
+    Query(format): Query<Format>,
+) -> Result<Response, (StatusCode, String)> {
+    serve(gateway, format.json, Target::Moves).await
+}
+
+async fn serve(
+    gateway: Arc<Gateway>,
+    json: bool,
+    target: Target,
+) -> Result<Response, (StatusCode, String)> {
+    let topology = gateway.topology()?;
+    // Standalone serve creates its private token in its data directory; it
+    // need not exist in the process environment used by the operator CLI.
+    let inspector = Inspector::with_token(topology, gateway.link_token())
+        .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
+    let body = output_from(inspector, json, target)
+        .await
+        .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
+    let content_type = if json {
+        "application/json"
+    } else {
+        "text/plain; charset=utf-8"
+    };
+    Ok(([(header::CONTENT_TYPE, content_type)], body).into_response())
+}
+
 /// The text the `shards` subcommand prints.
 pub fn render_shards(reports: &BTreeMap<ShardId, Vec<(NodeId, Option<ShardReport>)>>) -> String {
     let mut out = String::new();
@@ -453,6 +606,10 @@ pub fn render_shards(reports: &BTreeMap<ShardId, Vec<(NodeId, Option<ShardReport
                 r.unshipped_ms
                     .map_or(String::new(), |ms| format!(" (oldest unshipped {ms} ms)")),
                 r.last_snapshot_s,
+            ));
+            out.push_str(&format!(
+                "  protocol active {}, leader supports {}..={}\n",
+                r.active_protocol_version, r.min_protocol_version, r.max_protocol_version,
             ));
             out.push_str(&format!(
                 "  {} sessions, {} turns running, {} inputs queued, {} feed records unacknowledged\n",
@@ -592,4 +749,54 @@ pub fn render_session(
         ));
     }
     out
+}
+
+#[cfg(test)]
+mod route_tests {
+    use super::*;
+    use axum::body::Body;
+    use axum::http::{Request, header};
+    use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn gateway_inspection_requires_an_install_credential() {
+        let dir = tempfile::tempdir().unwrap();
+        let topology = dir.path().join("topology.json");
+        std::fs::write(
+            &topology,
+            serde_json::to_vec(&Topology {
+                directory_shard: ShardId::default(),
+                shards: BTreeMap::new(),
+            })
+            .unwrap(),
+        )
+        .unwrap();
+        let gateway = Gateway::new(crate::cluster::TopologySource { path: topology });
+        let secret = "12345678901234567890123456789012";
+        let auth = crate::install_auth::Auth::default()
+            .with_keys(&format!("ops:{secret}"))
+            .unwrap();
+        let app = routes()
+            .with_state(gateway)
+            .layer(axum::middleware::from_fn_with_state(
+                auth,
+                crate::install_auth::check,
+            ));
+        let request = || {
+            Request::builder()
+                .uri("/v1/inspect/shards?json=true")
+                .body(Body::empty())
+                .unwrap()
+        };
+        let refused = app.clone().oneshot(request()).await.unwrap();
+        assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
+        let mut authorized = request();
+        authorized.headers_mut().insert(
+            header::AUTHORIZATION,
+            format!("Bearer {secret}").parse().unwrap(),
+        );
+        let response = app.oneshot(authorized).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()[header::CONTENT_TYPE], "application/json");
+    }
 }

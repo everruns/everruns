@@ -129,7 +129,11 @@ fn hash(token: &str) -> u64 {
 
 /// Keep one channel's socket open until the supervisor aborts it.
 async fn hold(state: SlackState, channel_id: String, token: String) {
-    let http = reqwest::Client::new();
+    let http = reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(10))
+        .read_timeout(std::time::Duration::from_secs(60))
+        .build()
+        .unwrap_or_default();
     let api_base = everruns_integrations::slack_channel::web_api::SLACK_API_BASE;
     let mut backoff = Duration::from_secs(1);
     loop {
@@ -343,6 +347,7 @@ async fn dispatch(state: SlackState, channel_id: String, envelope: Envelope) {
     }
     match envelope.kind.as_str() {
         "events_api" => {
+            let org_id = app.org_id;
             let Some(channels) = state.channels.clone() else {
                 return;
             };
@@ -352,6 +357,17 @@ async fn dispatch(state: SlackState, channel_id: String, envelope: Envelope) {
             else {
                 return;
             };
+            if super::events::account_link::link_code_message(&envelope.payload).is_some()
+                && super::events::account_link::try_link_code(
+                    &state,
+                    org_id,
+                    &config,
+                    &envelope.payload,
+                )
+                .await
+            {
+                return;
+            }
             let request = ChannelRequest {
                 path: SOCKET_MODE_PATH.to_string(),
                 headers: Default::default(),

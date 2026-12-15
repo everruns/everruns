@@ -5,6 +5,7 @@ date: 2026-11-19
 kind: fix
 significance: minor
 products: [platform, framework]
+release: "0.54.0"
 surfaces: [agent]
 links:
   docs: [/features/mcp/]

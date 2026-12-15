@@ -2,33 +2,38 @@
 graph TB
     subgraph Public["Public Surface"]
         Clients["Clients<br/>SDK · CLI · App"]
-        Proxy["Reverse Proxy<br/>TLS · /api · /mcp"]
+        Proxy["Reverse Proxy<br/>TLS · routing"]
         UI["Management UI<br/>(Optional)"]
     end
 
     subgraph CP["Control Plane"]
-        Server["Control Plane (Server)<br/>REST :9301 · gRPC :9001"]
+        Server["API server<br/>REST · MCP :9000 · gRPC :9001"]
+        Worker["Worker<br/>Triggers · schedules · cleanup"]
     end
 
-    subgraph Workers["Worker Pool · Stateless"]
-        W1["Worker 1"]
-        W2["Worker 2"]
-        Wn["Worker N"]
+    subgraph DP["Data Plane (agentd)"]
+        Edge["Edge :7100"]
+        Shards["Shard nodes<br/>1 or 3 per shard"]
+        Executors["Executors<br/>Run turns"]
     end
 
     subgraph Data["State & Messaging"]
-        PG["PostgreSQL 17<br/>Required<br/>Task queue · Event log"]
+        PG["PostgreSQL 17<br/>Required<br/>Configuration · Task queue"]
+        Store["Object store<br/>Required<br/>Log copies · Restore points"]
         Valkey["Valkey<br/>Optional<br/>Distributed rate limiting"]
-        NATS["NATS JetStream<br/>Optional<br/>Event push · Task notifs"]
+        NATS["NATS<br/>Optional<br/>Live updates · Task notifs"]
     end
 
     Clients -->|HTTPS| Proxy
     UI -.->|HTTPS| Proxy
-    Proxy -->|HTTP| Server
+    Proxy -->|API| Server
+    Proxy -->|Sessions| Edge
 
-    Server <-->|gRPC| W1
-    Server <-->|gRPC| W2
-    Server <-->|gRPC| Wn
+    Worker <-->|gRPC| Server
+    Server <-->|/dp/v1| Shards
+    Edge --> Shards
+    Executors <--> Shards
+    Shards --> Store
 
     Server -->|SQL| PG
     Server -.->|optional| Valkey

@@ -41,7 +41,7 @@ describe("eval case draft", () => {
         done_when: "A refund ticket exists.",
         max_turns: 6,
         model_id: null,
-        virtual_user_id: null,
+        actor_id: null,
       },
       tool_fixtures: [{ name: "create_ticket", description: null, response: { ticket: "T-1" } }],
       timeout_seconds: 300,

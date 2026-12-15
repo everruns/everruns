@@ -103,7 +103,7 @@ async fn verify_upgrade(db: Arc<StorageBackend>, opted_in: bool) {
         .create_principal(CreatePrincipalRow {
             id: PrincipalId::new(),
             org_id,
-            kind: "system".to_string(),
+            kind: "organization".to_string(),
             subject_id: Some(Uuid::now_v7()),
             parent_principal_id: None,
             resolved_user_id: None,
@@ -176,7 +176,7 @@ async fn verify_upgrade(db: Arc<StorageBackend>, opted_in: bool) {
             execution_harness_id: Some(preview.id),
             execution_owner_principal_id: Some(owner),
             execution_resolved_owner_user_id: None,
-            execution_virtual_user_id: None,
+            execution_actor_id: None,
         })
         .await
         .unwrap();

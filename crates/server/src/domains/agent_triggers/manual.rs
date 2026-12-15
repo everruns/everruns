@@ -174,6 +174,17 @@ impl From<TriggerEventOutcome> for ManualFireResult {
                 created_session: false,
                 reason: Some(reason),
             },
+            // A person's fire is never held by the event limits; these only
+            // come back from a real source's event.
+            TriggerEventOutcome::Skipped { reason } | TriggerEventOutcome::Coalesced { reason } => {
+                Self {
+                    input_message_id: None,
+                    status: ManualFireStatus::Filtered,
+                    session_id: None,
+                    created_session: false,
+                    reason: Some(reason),
+                }
+            }
             TriggerEventOutcome::Duplicate => Self {
                 input_message_id: None,
                 status: ManualFireStatus::Duplicate,
@@ -279,6 +290,10 @@ pub(super) async fn fire(
                     row: trigger,
                     agent,
                     config: &config,
+                },
+                super::events::ChannelHost {
+                    channels: ctx.channels.as_deref(),
+                    encryption: ctx.encryption.as_ref(),
                 },
                 &delivery,
                 Some(&fire),
@@ -416,7 +431,7 @@ async fn pull_request_event(
                 )
             })?,
     };
-    let identity = agent.virtual_user_id.ok_or_else(|| {
+    let identity = agent.actor_id.ok_or_else(|| {
         CommandError::bad_request(
             "The agent has no GitHub connection. Connect GitHub on the agent first",
         )

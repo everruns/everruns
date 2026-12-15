@@ -30,14 +30,14 @@ it("passes search to the paginated API without losing the selected user or usage
       includeNone={false}
     />,
   );
-  fireEvent.click(screen.getByRole("combobox", { name: "Select virtual user" }));
-  const input = await screen.findByRole("combobox", { name: "Search virtual users" });
+  fireEvent.click(screen.getByRole("combobox", { name: "Select actor" }));
+  const input = await screen.findByRole("combobox", { name: "Search actors" });
   expect(screen.queryByRole("option", { name: "Service" })).not.toBeInTheDocument();
   expect(screen.getByRole("option", { name: "Archived (archived)" })).toHaveAttribute(
     "aria-disabled",
     "true",
   );
-  fireEvent.click(screen.getByRole("button", { name: "Load more virtual users" }));
+  fireEvent.click(screen.getByRole("button", { name: "Load more actors" }));
   expect(next).toHaveBeenCalled();
   fireEvent.change(input, { target: { value: "  Carol  " } });
   expect(list).toHaveBeenLastCalledWith({
@@ -56,7 +56,7 @@ it("passes search to the paginated API without losing the selected user or usage
       includeNone={false}
     />,
   );
-  expect(screen.getByRole("combobox", { name: "Select virtual user" })).toHaveTextContent("Alice");
+  expect(screen.getByRole("combobox", { name: "Select actor" })).toHaveTextContent("Alice");
   expect(screen.getByRole("status")).toHaveTextContent("No results found");
   expect(change).not.toHaveBeenCalled();
 });
@@ -66,7 +66,7 @@ it("preserves an archived selected user outside the current page as a disabled e
     typeof useVirtualUsers
   >);
   render(<VirtualUserSelect value="user-b" onValueChange={jest.fn()} usage="end_user" />);
-  fireEvent.click(screen.getByRole("combobox", { name: "Select virtual user" }));
+  fireEvent.click(screen.getByRole("combobox", { name: "Select actor" }));
   expect(await screen.findByRole("option", { name: "Archived" })).toHaveAttribute(
     "aria-disabled",
     "true",

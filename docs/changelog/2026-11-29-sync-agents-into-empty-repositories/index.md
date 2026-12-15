@@ -5,6 +5,7 @@ date: 2026-11-29
 kind: improvement
 significance: minor
 products: [platform, cloud]
+release: "0.54.0"
 surfaces: [api, cli]
 links:
   docs: [/how-to/define-agents-as-files/]

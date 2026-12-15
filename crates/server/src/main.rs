@@ -37,12 +37,40 @@ struct Args {
     /// With --doctor, print the report as JSON
     #[arg(long, requires = "doctor")]
     json: bool,
+
+    #[command(subcommand)]
+    command: Option<Command>,
 }
 
-#[tokio::main]
-async fn main() -> Result<()> {
-    let args = Args::parse();
+#[derive(clap::Subcommand)]
+enum Command {
+    /// Run all of Everruns in this one process: the API, a data plane,
+    /// the console and (unless DATABASE_URL is set) PostgreSQL, on one port.
+    AllInOne(everruns_server::all_in_one::AllInOneArgs),
+}
 
+fn main() -> Result<()> {
+    let args = Args::parse();
+    // Decision: the all-in-one mode writes its environment before the
+    // runtime's threads exist (`all_in_one::prepare`), so the runtime is
+    // built here rather than by `#[tokio::main]`.
+    let all_in_one = match &args.command {
+        Some(Command::AllInOne(options)) => {
+            Some(everruns_server::all_in_one::prepare(options.clone())?)
+        }
+        None => None,
+    };
+    // The server's startup futures are deep: run on the main thread under
+    // `#[tokio::main]` they had its 8 MiB stack, but spawned onto a worker
+    // (all-in-one mode) they overflow tokio's 2 MiB default on arm64 macOS.
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .thread_stack_size(8 * 1024 * 1024)
+        .build()?
+        .block_on(run(args, all_in_one))
+}
+
+async fn run(args: Args, all_in_one: Option<everruns_server::all_in_one::Prepared>) -> Result<()> {
     if args.health_check {
         let addr = ServerConfig::from_env().addr;
         match everruns_server::health_probe::probe(&addr, std::time::Duration::from_secs(3)) {
@@ -71,12 +99,22 @@ async fn main() -> Result<()> {
         telemetry_config.service_name = "everruns-server".to_string();
     }
     if telemetry_config.log_filter.is_none() {
-        telemetry_config.log_filter = Some("everruns_api=debug,tower_http=debug".to_string());
+        // All-in-one prints its sign-in to a person's terminal; request logs
+        // at debug would bury it.
+        telemetry_config.log_filter = Some(if all_in_one.is_some() {
+            "info,openraft=warn".to_string()
+        } else {
+            "everruns_api=debug,tower_http=debug".to_string()
+        });
     }
     telemetry_config.service_version = Some(env!("CARGO_PKG_VERSION").to_string());
     let _telemetry_guard = init_telemetry(telemetry_config);
     // Pre-compile the embedded CPython payload (see ensure_cpython_warm).
     everruns_integrations::bashkit::shell_code_mode::ensure_cpython_warm();
+
+    if let Some(prepared) = all_in_one {
+        return everruns_server::all_in_one::run(prepared, args.no_migrations).await;
+    }
 
     // Load server config from environment
     let mut config = ServerConfig::from_env();

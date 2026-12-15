@@ -965,10 +965,11 @@ fn provider_external_id<'a>(
     on_shard: bool,
     shard_sandbox: Option<&'a serde_json::Value>,
 ) -> Option<&'a str> {
-    if on_shard {
-        shard_sandbox?["external_id"].as_str()
-    } else {
-        recorded
+    // A session moved from v1 whose sandbox never ran on its shard still
+    // has the box v1 started, under the recorded id: ask about that one.
+    match shard_sandbox.and_then(|sandbox| sandbox["external_id"].as_str()) {
+        Some(id) if on_shard => Some(id),
+        _ => recorded,
     }
 }
 

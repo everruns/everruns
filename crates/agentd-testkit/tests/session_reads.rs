@@ -10,7 +10,13 @@
 
 mod support;
 
+use everruns_agentd::platform::Op;
+use everruns_agentd::session_records::RecordOp;
+use everruns_agentd::state::Command;
 use everruns_agentd_testkit::fake_cp::FakeCp;
+use everruns_contracts::runtime::session_resource::{
+    RegisterSessionResource, SessionResourceStatus,
+};
 use everruns_contracts::typed_id::{EventId, SessionId};
 use everruns_core::{EventContext, EventData, EventRequest, MessageReactionData};
 use reqwest::{Method, StatusCode};
@@ -43,6 +49,51 @@ fn reaction(session: &str, message: &str) -> EventRequest {
         EventContext::empty(),
         EventData::message_reaction(data, true),
     )
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn standalone_resources_read_the_shards_session_registry() {
+    let fleet = Fleet::start().await;
+    let session = fleet.create_in("echo", 0).await;
+    let id = SessionId::parse(&session).unwrap();
+    let path = format!("/v1/sessions/{session}/resources");
+    assert_eq!(fleet.get(&path).await, json!([]));
+
+    let entry = RegisterSessionResource {
+        session_id: id,
+        resource_id: "sandbox-1".into(),
+        kind: "sandbox".into(),
+        display_name: "Sandbox".into(),
+        status: SessionResourceStatus::Active,
+        metadata: json!({ "provider": "test" }),
+    };
+    let command = Command::Platform {
+        session: id,
+        action: Op::Records(RecordOp::RegisterResource { entry }),
+        now_ms: chrono::Utc::now().timestamp_millis(),
+        seed: EventId::new(),
+    };
+    let reply = fleet
+        .propose(0, serde_json::to_value(command).unwrap())
+        .await;
+    assert_eq!(reply["result"], "value", "{reply}");
+
+    fleet
+        .until(
+            "resource visible on the gateway's shard replica",
+            || async {
+                fleet
+                    .get(&path)
+                    .await
+                    .as_array()
+                    .is_some_and(|rows| rows.len() == 1)
+            },
+        )
+        .await;
+    let resources = fleet.get(&path).await;
+    assert_eq!(resources.as_array().unwrap().len(), 1, "{resources}");
+    assert_eq!(resources[0]["resource_id"], "sandbox-1");
+    assert_eq!(resources[0]["status"], "active");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -205,4 +256,56 @@ async fn the_control_plane_reads_and_changes_a_v2_sessions_storage() {
     // sealed with.
     let (key, id) = org_executor(&fleet).data_key(ORG).await.unwrap().unwrap();
     assert_eq!((key, id.as_str()), (DATA_KEY, DATA_KEY_ID));
+}
+
+// 2026-12-04: one events read of a long session's large rows ran a server
+// pod out of memory. A paged read stops at its byte bound, says so, and
+// the next page continues after it; the newest rows fit the bound too.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_events_read_is_bounded_by_bytes_and_says_more() {
+    let (fleet, cp) = org_fleet(&[]).await;
+    let session = session(&fleet, &cp).await;
+    let large = "x".repeat(1536 * 1024);
+    for turn in 1..=4 {
+        let message =
+            json!({ "id": everruns_contracts::typed_id::MessageId::new(), "text": large });
+        let (status, sent) = command(&fleet, &cp, ORG, &session, "messages", message).await;
+        assert_eq!(status, StatusCode::OK, "{sent}");
+        fleet.turns(&session, turn).await;
+    }
+    let bound = everruns_contracts::dataplane::SESSION_EVENTS_MAX_BYTES;
+    let size = |page: &Value| page["events"].to_string().len();
+
+    let (status, first) = read(&fleet, &cp, &session, "events?types=input.message&paged=1").await;
+    assert_eq!(status, StatusCode::OK);
+    let rows = first["events"].as_array().unwrap();
+    assert_eq!(rows.len(), 2, "two 1.5 MiB rows fit 4 MiB");
+    assert_eq!(first["more"], true);
+    assert!(size(&first) <= bound + 4096, "{}", size(&first));
+    let next = rows[1]["sequence"].as_i64().unwrap() + 1;
+    let (_, second) = read(
+        &fleet,
+        &cp,
+        &session,
+        &format!("events?types=input.message&paged=1&from={next}"),
+    )
+    .await;
+    assert_eq!(second["events"].as_array().unwrap().len(), 2);
+    assert_eq!(second["more"], false);
+
+    // The newest: as many as fit, newest kept.
+    let (_, newest) = read(
+        &fleet,
+        &cp,
+        &session,
+        "events?types=input.message&paged=1&last=4",
+    )
+    .await;
+    let rows = newest["events"].as_array().unwrap();
+    assert_eq!(rows.len(), 2, "{}", size(&newest));
+    assert_eq!(rows[1]["sequence"], second["events"][1]["sequence"]);
+
+    // A control plane from before pages still gets the bare rows, bounded.
+    let (_, bare) = read(&fleet, &cp, &session, "events?types=input.message").await;
+    assert_eq!(bare.as_array().unwrap().len(), 2);
 }

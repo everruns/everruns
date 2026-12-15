@@ -178,12 +178,21 @@ Source of truth: [`conversation.rs`](../../crates/contracts/src/runtime/conversa
   already was. That generation was repeating the message and holding the chat
   open. Work that should continue has to share the step with the message, or
   come before it.
-- **Not built yet.** The turn-end reminder when nothing was sent,
-  `send_message(final: true)`, the inbound sender envelope, and all of phase 3
-  (`update_status`, `ask_decision`, `edit_message`, `react`, streamed
-  `send_message` text). Until the reminder lands, a Slack turn that ends
-  without a post or a `no_reply` gets only the "finished without a reply"
-  notice; `no_reply` keeps the thread silent.
+- **Turn-end reminder** (2026-12-05, after a Housekeeping Slack answer was
+  left in notes). When the latest input is a person's message (no message
+  origin) and a generation ends with no tool calls and no `send_message` or
+  `no_reply` since that message, the generation is stamped and the turn
+  reasons once more with a runtime note telling the model nothing was sent
+  ([`send_reminder.rs`](../../crates/core/src/engine/execution/reason/send_reminder.rs)).
+  The stamp limits it to once per input and keeps the note at the same place
+  on every later request. Platform-written input (wake-ups, triggers, thread
+  results) may still end in notes. A stamped answer is committed at once, not
+  held for `turn.completed`, so the next step reads it.
+- **Not built yet.** `send_message(final: true)`, the inbound sender envelope,
+  and all of phase 3 (`update_status`, `ask_decision`, `edit_message`,
+  streamed `send_message` text). A turn that ends without a post or a
+  `no_reply` after the reminder gets the "finished without a reply" notice;
+  `no_reply` keeps the thread silent.
 
 ### Deviations from the plan
 

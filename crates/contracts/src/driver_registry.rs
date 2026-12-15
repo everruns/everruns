@@ -85,12 +85,33 @@ pub trait ChatDriver: Send + Sync {
         true
     }
 
+    /// Prepare an independent local summary on this request's bound provider
+    /// and endpoint. This is pure configuration, never a provider call.
+    ///
+    /// Drivers may extend the typed allowlist with supported data-handling or
+    /// routing policy only when `model == source.model`. Never copy arbitrary
+    /// options, headers, tools, credentials or provider conversation state.
+    /// Callers retain their own summary output/sampling overrides.
+    fn history_summary_config(
+        &self,
+        _endpoint: &crate::ProviderEndpoint,
+        source: &LlmCallConfig,
+        model: &str,
+    ) -> Result<LlmCallConfig> {
+        Ok(source.for_history_summary(model))
+    }
+
     /// Provider-native offline requests, when implemented. Never falls back to chat.
     fn batch_driver(&self) -> Option<&dyn crate::batch::BatchDriver> {
         None
     }
 
     /// Opt in on a supported provider/model, retaining the synchronous fallback.
+    /// Uses running/late tool results rather than response-ID continuations.
+    fn uses_async_tool_results(&self) -> bool {
+        false
+    }
+
     fn native_async_driver(
         &self,
         _model: &str,
@@ -304,6 +325,15 @@ pub trait ChatDriver: Send + Sync {
 /// Implement ChatDriver for `Box<dyn ChatDriver>` to allow dynamic dispatch
 #[async_trait]
 impl ChatDriver for Box<dyn ChatDriver> {
+    fn history_summary_config(
+        &self,
+        endpoint: &crate::ProviderEndpoint,
+        source: &LlmCallConfig,
+        model: &str,
+    ) -> Result<LlmCallConfig> {
+        (**self).history_summary_config(endpoint, source, model)
+    }
+
     fn supports_history_summarization(&self) -> bool {
         (**self).supports_history_summarization()
     }
@@ -319,6 +349,11 @@ impl ChatDriver for Box<dyn ChatDriver> {
 
     fn batch_driver(&self) -> Option<&dyn crate::batch::BatchDriver> {
         (**self).batch_driver()
+    }
+
+    /// Uses running/late tool results rather than response-ID continuations.
+    fn uses_async_tool_results(&self) -> bool {
+        (**self).uses_async_tool_results()
     }
 
     fn native_async_driver(
@@ -806,6 +841,15 @@ impl CredentialGateDriver {
 
 #[async_trait]
 impl ChatDriver for CredentialGateDriver {
+    fn history_summary_config(
+        &self,
+        endpoint: &crate::ProviderEndpoint,
+        source: &LlmCallConfig,
+        model: &str,
+    ) -> Result<LlmCallConfig> {
+        self.inner.history_summary_config(endpoint, source, model)
+    }
+
     fn supports_history_summarization(&self) -> bool {
         self.inner.supports_history_summarization()
     }
@@ -915,6 +959,15 @@ impl RequestOptionsDriver {
 
 #[async_trait]
 impl ChatDriver for RequestOptionsDriver {
+    fn history_summary_config(
+        &self,
+        endpoint: &crate::ProviderEndpoint,
+        source: &LlmCallConfig,
+        model: &str,
+    ) -> Result<LlmCallConfig> {
+        self.inner.history_summary_config(endpoint, source, model)
+    }
+
     fn supports_history_summarization(&self) -> bool {
         self.inner.supports_history_summarization()
     }
@@ -927,6 +980,11 @@ impl ChatDriver for RequestOptionsDriver {
     ) -> ToolRequestProjection {
         self.inner
             .tool_request_projection(endpoint, messages, &self.apply(config))
+    }
+
+    /// Uses running/late tool results rather than response-ID continuations.
+    fn uses_async_tool_results(&self) -> bool {
+        self.inner.uses_async_tool_results()
     }
 
     fn native_async_driver(

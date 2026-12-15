@@ -11,7 +11,7 @@ running session cannot disagree about the conversation.
 | --- | --- | --- | --- |
 | `Engine::new()` | Volatile memory | One Engine in one process | Embedding, tests, and short-lived tools |
 | `Engine` with `LocalConfig` | Crash-durable local canonical events and catalog | One trusted application process | Desktop apps, CLIs, and single-node services |
-| Everruns Platform | PostgreSQL-backed durable workflow state and canonical events | Distributed server and workers | Restarts, retries, horizontal workers, and remote clients |
+| Everruns Platform | Sessions in agentd shards: a replicated log with an object store behind it | Control plane plus the agentd data plane | Restarts, retries, horizontal executors and shards, and remote clients |
 
 ## Default: engine-lifetime memory
 
@@ -94,10 +94,10 @@ representation.
 ## Platform: distributed durable execution
 
 The Everruns Platform uses the same `everruns-engine` turn state machine as the
-Framework, but adapts it through `everruns-durable`. The server schedules work,
-workers execute phases and apply effects, and PostgreSQL stores workflow
-checkpoints and canonical events. A worker can disappear between phases and a
-later worker can continue from the committed checkpoint.
+Framework, hosted on agentd. Each session lives in a shard that commits every
+step to a replicated log and copies it to an object store; executors run the
+turns. An executor can disappear mid-turn and another continues the turn from
+the session's log.
 
 This is a deployment boundary, not another configuration mode on
 `everruns::Engine`. Remote applications use the Platform API or an SDK; product

@@ -398,7 +398,7 @@ impl EntraOAuthProvider {
             // Entra error bodies can include client_secret echoes only on
             // request, never response; the body here is the AADSTS error which
             // is safe (and useful) to surface for diagnosis.
-            let body = response.text().await.unwrap_or_default();
+            let body = everruns_contracts::http_body::error_text(response).await;
             return Err(AgentLoopError::llm(format!(
                 "Entra ID token request failed ({status}): {body}"
             )));

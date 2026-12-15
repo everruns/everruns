@@ -23,7 +23,7 @@ export const BASIS_DESCRIPTIONS: Record<Exclude<CostBasis, "mixed">, string> = {
   rate: "A rate from your price list.",
   provider: "The provider sent its cost with the response (OpenRouter does).",
   list_price: "The model catalog price for the model, cache-aware.",
-  unpriced: "No price anywhere. Counted as usage, cost unknown, never shown as $0.",
+  unpriced: "No reliable price or runtime. Counted as usage, cost unknown, never shown as $0.",
 };
 
 const BASIS_CLASSES: Record<CostBasis, string> = {

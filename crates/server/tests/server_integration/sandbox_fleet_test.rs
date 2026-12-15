@@ -452,6 +452,99 @@ async fn idle_sweep_selects_running_sandboxes_past_their_limit() {
     assert!(!overdue().await, "a paused Sandbox is done");
 }
 
+/// The v1 passes leave data plane sessions to their own pass, and a failed
+/// v1 pause cools down instead of heading every batch.
+#[tokio::test]
+async fn v1_sweep_skips_data_plane_sessions_and_cools_down_failures() {
+    let (pool, backend, session_id) = setup("fleet-v1-sweep-scope").await;
+    let pinned = backend
+        .pin_primary_sandbox(session_id, "build", &managed_spec())
+        .await
+        .expect("pin");
+    sqlx::query(
+        "UPDATE sandboxes SET observed_state = 'ready', desired_state = 'ready',
+                last_activity_at = now() - interval '10 minutes',
+                updated_at = now() - interval '10 minutes'
+         WHERE id = $1",
+    )
+    .bind(pinned.id)
+    .execute(&pool)
+    .await
+    .expect("idle running sandbox");
+    sqlx::query("UPDATE sessions SET status = 'idle' WHERE id = $1")
+        .bind(session_id.uuid())
+        .execute(&pool)
+        .await
+        .expect("idle session");
+    let overdue = || async {
+        overdue_idle_sandbox_sessions(&pool, std::time::Duration::from_secs(60), 1000)
+            .await
+            .expect("sweep query")
+            .contains(&session_id.uuid())
+    };
+    assert!(overdue().await);
+
+    backend
+        .record_sandbox_event_for_session(
+            session_id.uuid(),
+            &events::event(
+                events::actor::IDLE_SWEEP,
+                events::outcome::FAILED,
+                events::reason::PROVIDER_ERROR,
+                "Idle pause timed out after 45s.",
+            ),
+        )
+        .await
+        .expect("record failure");
+    assert!(!overdue().await, "a recent failure cools down");
+    sqlx::query(
+        "UPDATE sandbox_events SET at = now() - interval '6 minutes' WHERE sandbox_id = $1",
+    )
+    .bind(pinned.id)
+    .execute(&pool)
+    .await
+    .expect("age the failure");
+    assert!(overdue().await, "it retries after the cooldown");
+
+    sqlx::query(
+        "INSERT INTO dp_session_summaries
+             (session_id, org_id, data_plane_id, agent_id, session_version, status, created_at, last_activity_at)
+         VALUES ($1, $2, 'fleet-dp', 'fleet-agent', 1, 'idle', now(), now() - interval '1 minute')",
+    )
+    .bind(session_id.to_string())
+    .bind(DEFAULT_ORG_ID)
+    .execute(&pool)
+    .await
+    .expect("move to a data plane");
+    assert!(!overdue().await, "a data plane session is the v2 pass's");
+
+    let (rows, _) = backend
+        .list_sandbox_fleet(DEFAULT_ORG_ID, &only(&[pinned.id]), 10, 0)
+        .await
+        .expect("list");
+    assert!(
+        rows[0].last_activity_at > Some(Utc::now() - Duration::minutes(2)),
+        "the fleet shows the shard's activity"
+    );
+
+    sqlx::query(
+        "UPDATE sandboxes SET observed_state = 'paused',
+                profile_snapshot = jsonb_set(profile_snapshot, '{lifecycle,idle_action}', '\"delete\"')
+         WHERE id = $1",
+    )
+    .bind(pinned.id)
+    .execute(&pool)
+    .await
+    .expect("paused, delete on idle");
+    assert!(
+        !expired_paused_sandbox_sessions(&pool, 1000)
+            .await
+            .expect("retention query")
+            .contains(&session_id.uuid()),
+        "v1 retention leaves a data plane session alone"
+    );
+}
+
 /// The retention sweep picks a paused Sandbox past its lifecycle's
 /// `delete_after_seconds` (three days when the snapshot predates the field),
 /// and never one whose template keeps paused Sandboxes.

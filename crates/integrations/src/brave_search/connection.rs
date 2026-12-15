@@ -57,7 +57,11 @@ impl Connector for BraveSearchConnector {
     }
 
     async fn validate(&self, credential: &str) -> Result<ConnectorValidation, String> {
-        let client = reqwest::Client::new();
+        let client = reqwest::Client::builder()
+            .connect_timeout(std::time::Duration::from_secs(10))
+            .read_timeout(std::time::Duration::from_secs(60))
+            .build()
+            .unwrap_or_default();
         let response = client
             .get(format!("{BRAVE_SEARCH_API_BASE}/web/search?q=test&count=1"))
             .header("X-Subscription-Token", credential)

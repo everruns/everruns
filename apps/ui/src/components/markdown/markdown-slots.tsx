@@ -8,8 +8,8 @@
  *   innerHTML, so React cannot render inside it directly. The link hook leaves empty
  *   `data-md-slot` placeholders instead; this component watches the container and portals
  *   a React node into each one. A placeholder Words replaces is dropped with its portal.
- * - Portals render into nodes Words created and React never removes them itself: when a
- *   slot leaves the DOM its portal unmounts into the detached node, which is harmless.
+ * - Each portal owns a child mount node. Words may clear a placeholder's contents before
+ *   React unmounts the portal; the detached mount keeps React's children intact.
  */
 
 import { useEffect, useState } from "react";
@@ -31,8 +31,24 @@ function slotId(el: Element): number {
   return id;
 }
 
-function sameSlots(a: readonly Element[], b: readonly Element[]): boolean {
-  return a.length === b.length && a.every((el, i) => el === b[i]);
+interface Mount {
+  host: Element;
+  container: HTMLSpanElement;
+}
+
+function sameMounts(a: readonly Mount[], b: readonly Mount[]): boolean {
+  return a.length === b.length && a.every((mount, i) => mount.container === b[i].container);
+}
+
+function mountIn(host: Element, mounts: WeakMap<Element, HTMLSpanElement>): Mount {
+  let container = mounts.get(host);
+  if (!container || container.parentNode !== host) {
+    container = document.createElement("span");
+    container.style.display = "contents";
+    host.appendChild(container);
+    mounts.set(host, container);
+  }
+  return { host, container };
 }
 
 export function MarkdownSlots({
@@ -42,22 +58,27 @@ export function MarkdownSlots({
   container: HTMLElement | null;
   citations?: Map<number, CitationSource>;
 }) {
-  const [slots, setSlots] = useState<Element[]>([]);
-  const [diagrams, setDiagrams] = useState<Element[]>([]);
+  const [slots, setSlots] = useState<Mount[]>([]);
+  const [diagrams, setDiagrams] = useState<Mount[]>([]);
 
   useEffect(() => {
     if (!container) return;
+    const mounts = new WeakMap<Element, HTMLSpanElement>();
     const scan = () => {
-      const found = Array.from(container.querySelectorAll("[data-md-slot]"));
-      setSlots((current) => (sameSlots(current, found) ? current : found));
+      const found = Array.from(container.querySelectorAll("[data-md-slot]"), (slot) =>
+        mountIn(slot, mounts),
+      );
+      setSlots((current) => (sameMounts(current, found) ? current : found));
       // Zoom controls go into the header of each code block that holds a drawn diagram.
       const headers = Array.from(
         container.querySelectorAll(
           '[data-markdown="code-block"]:has([data-markdown="mermaid"] svg)',
         ),
         (block) => block.querySelector('[data-markdown="code-header"] > span:last-child'),
-      ).filter((el): el is Element => el !== null);
-      setDiagrams((current) => (sameSlots(current, headers) ? current : headers));
+      )
+        .filter((el): el is Element => el !== null)
+        .map((actions) => mountIn(actions, mounts));
+      setDiagrams((current) => (sameMounts(current, headers) ? current : headers));
     };
     scan();
     const observer = new MutationObserver(scan);
@@ -67,12 +88,12 @@ export function MarkdownSlots({
 
   return (
     <>
-      {slots.map((slot) => {
-        const node = renderSlot(slot, citations);
-        return node ? createPortal(node, slot, String(slotId(slot))) : null;
+      {slots.map(({ host, container }) => {
+        const node = renderSlot(host, citations);
+        return node ? createPortal(node, container, String(slotId(container))) : null;
       })}
-      {diagrams.map((actions) =>
-        createPortal(<DiagramZoom actions={actions} />, actions, `zoom-${slotId(actions)}`),
+      {diagrams.map(({ host, container }) =>
+        createPortal(<DiagramZoom actions={host} />, container, `zoom-${slotId(container)}`),
       )}
     </>
   );

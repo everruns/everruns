@@ -62,7 +62,7 @@ pub enum K8sCommand {
         #[command(flatten)]
         instance: InstanceArgs,
 
-        /// Only this part (server, worker, ui, proxy, nats, postgresql, ...)
+        /// Only this part (server, agentd, ui, proxy, nats, postgresql, ...)
         component: Option<String>,
 
         /// Print what is there and exit instead of following
@@ -189,10 +189,9 @@ pub struct UpArgs {
     #[arg(long = "values", short = 'f', value_name = "FILE")]
     pub values: Vec<PathBuf>,
 
-    /// Where new organizations run agents: v2 (shards, the default) or v1
-    /// (workers). Organizations that already have sessions stay where they are
-    #[arg(long, value_enum)]
-    pub data_plane: Option<docker::DataPlaneChoice>,
+    /// Installs run data plane v2 only; v1 is refused (retired)
+    #[arg(long, hide = true)]
+    pub data_plane: Option<String>,
 
     /// Local port for the port-forward when there is no public URL (default 9300)
     #[arg(long)]
@@ -291,11 +290,6 @@ struct Record {
     admin_email: Option<String>,
     #[serde(default)]
     bundled_postgres: bool,
-    /// `v1` or `v2`. A reinstall after `uninstall` finds no release values,
-    /// so without this it would fall to the chart default and move a v1
-    /// install to v2.
-    #[serde(default)]
-    data_plane: Option<String>,
 }
 
 struct Instance {
@@ -397,6 +391,7 @@ fn require(checks: &[cluster::Check], verbose: bool, what: &str) -> Result<()> {
 }
 
 async fn up(args: UpArgs) -> Result<()> {
+    docker::check_data_plane_flag(args.data_plane.as_deref())?;
     require(&tool_checks(), false, "This machine")?;
     let inst = Instance::new(&args.instance.name)?;
     let asker = asker(args.yes);
@@ -517,20 +512,16 @@ async fn up(args: UpArgs) -> Result<()> {
         bail!("with --auth accounts, add provider keys in the UI; drop --provider");
     }
     answers.image_tag = args.image_tag.clone();
-    answers.data_plane = data_plane_choice(args.data_plane, known.data_plane(), remembered);
+    if known.ran_v1() {
+        ui::detail(
+            "Data plane v1 is retired: the server moves organizations still on it, \
+             sessions and history included, to data plane v2 within a few minutes of starting.",
+        );
+    }
 
     let values = values::build(&known_value, &answers);
     let bundled = Known(&values).bundled_postgres();
-    let autoscaling = Known(&values).autoscaling()
-        || args
-            .set
-            .iter()
-            .any(|s| s.replace(' ', "") == "worker.autoscaling.enabled=true");
-    require(
-        &cluster_checks(&target, false, autoscaling),
-        first_install,
-        "Cluster",
-    )?;
+    require(&cluster_checks(&target, false), first_install, "Cluster")?;
 
     // The chart. A rerun keeps the deployed version; only `upgrade` moves it.
     let chart = match &args.chart {
@@ -587,7 +578,6 @@ async fn up(args: UpArgs) -> Result<()> {
         auth: Some(auth.server_mode().to_string()),
         admin_email: Some(email.clone()),
         bundled_postgres: bundled,
-        data_plane: Known(&values).data_plane().map(|p| p.as_str().to_string()),
     };
     inst.save(&record)?;
 
@@ -980,22 +970,6 @@ fn provider_key(provider: LlmProvider, asker: Asker) -> Result<Option<(&'static 
 }
 
 /// An install this machine set up, or a friendly "nothing here yet".
-/// The flag wins; then the release's own value; then what this machine
-/// remembers, which is all a reinstall after `uninstall` has left.
-fn data_plane_choice(
-    flag: Option<docker::DataPlaneChoice>,
-    released: Option<docker::DataPlaneChoice>,
-    remembered: Option<&Record>,
-) -> Option<docker::DataPlaneChoice> {
-    match (flag, released) {
-        (Some(p), _) => Some(p),
-        (None, Some(_)) => None,
-        (None, None) => remembered
-            .and_then(|r| r.data_plane.as_deref())
-            .and_then(docker::DataPlaneChoice::parse),
-    }
-}
-
 fn existing(args: &InstanceArgs) -> Result<Option<(Instance, Record)>> {
     let inst = Instance::new(&args.name)?;
     match inst.load()? {
@@ -1237,7 +1211,7 @@ fn doctor(args: &InstanceArgs) -> Result<()> {
     let target = record.target();
     let values = target.release_values()?.unwrap_or(Value::Null);
     let known = Known(&values);
-    let checks = cluster_checks(&target, known.bundled_postgres(), known.autoscaling());
+    let checks = cluster_checks(&target, known.bundled_postgres());
     ui::section("Cluster");
     for c in &checks {
         c.print();

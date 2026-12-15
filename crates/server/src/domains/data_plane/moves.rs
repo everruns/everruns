@@ -50,7 +50,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::session_plane::{SessionPlane, conversation_message};
-use super::{ControlPlane, org_public};
+use super::{ControlPlane, DataPlane, org_public};
 use crate::storage::SessionRow;
 
 /// The most a seeded conversation carries, serialized.
@@ -59,6 +59,8 @@ pub const SEED_BYTES: usize = 1 << 20;
 pub const SEED_MESSAGES: usize = 4_000;
 /// Files sent in one call, base64 encoded, before a call is sent.
 const FILES_BATCH_BYTES: usize = 1 << 20;
+/// Empty files and long paths must not accumulate without a count bound.
+const FILES_BATCH_COUNT: usize = 128;
 /// The largest file a shard holds (`crates/agentd/src/api_files.rs`).
 const FILE_MAX: i64 = 32 * 1024 * 1024;
 
@@ -86,6 +88,9 @@ pub enum Moved {
     Done(MoveReport),
     /// Not moved, and why (nothing changed).
     Skipped(String),
+    /// Not moved because the data plane would not take it
+    /// ([`check_session`]): it stays on v1, untouched, and why.
+    Refused(String),
 }
 
 /// Whether the v1 session `row` runs or waits on a turn now.
@@ -162,6 +167,12 @@ pub async fn move_session(
             if let Some(reason) = busy(cp, &row).await? {
                 return Ok(Moved::Skipped(reason));
             }
+            // Asked before the switch: a session the data plane would refuse
+            // used to be switched first and then left closed to messages
+            // until a fix shipped (org moves, 2026-12-02).
+            if let Err(error) = check(cp, org_id, &row, harness_id).await {
+                return Ok(Moved::Refused(format!("{error:#}")));
+            }
             let (key, _) = crate::domains::agent_definitions::key_for(
                 &cp.db,
                 org_id,
@@ -200,6 +211,14 @@ pub async fn move_session(
     }
 
     let mut report = MoveReport::default();
+    // No v1 turn runs from here on, so the box v1 started is idle for good.
+    // A pause that fails does not stop the move: the box still has its
+    // provider's own idle stop.
+    if let Err(error) = super::sandboxes::pause_v1(cp, session).await {
+        report
+            .left_behind
+            .push(format!("v1 sandbox not paused: {error:#}"));
+    }
     super::sessions::create_on_plane(
         cp,
         org_id,
@@ -210,6 +229,7 @@ pub async fn move_session(
             initial_files: &[],
             layer: layer(&row),
             importing: true,
+            check: false,
         },
     )
     .await?;
@@ -232,8 +252,52 @@ pub async fn move_session(
     Ok(Moved::Done(report))
 }
 
+/// Whether `org_id`'s data plane would take the v1 session `session`'s
+/// move, changing nothing about the session: the create a move starts with,
+/// only asked (`sessions::Joining::check`). What follows the create (files,
+/// databases, the seed) is bounded and reported per item, and a move that
+/// stops there is resumed by running it again.
+pub async fn check_session(
+    cp: &ControlPlane,
+    org_id: i64,
+    session: SessionId,
+) -> anyhow::Result<()> {
+    let row = cp
+        .db
+        .get_session(org_id, session)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("org {org_id} has no session {session}"))?;
+    let harness_id = row
+        .harness_id
+        .ok_or_else(|| anyhow::anyhow!("session {session} has no harness"))?;
+    check(cp, org_id, &row, harness_id).await
+}
+
+async fn check(
+    cp: &ControlPlane,
+    org_id: i64,
+    row: &SessionRow,
+    harness_id: everruns_contracts::typed_id::HarnessId,
+) -> anyhow::Result<()> {
+    super::sessions::create_on_plane(
+        cp,
+        org_id,
+        row.id,
+        harness_id,
+        row.agent_id,
+        super::sessions::Joining {
+            initial_files: &[],
+            layer: layer(row),
+            importing: true,
+            check: true,
+        },
+    )
+    .await
+    .map(|_| ())
+}
+
 /// The session's own settings, as a layer over its agent.
-fn layer(row: &SessionRow) -> Option<AgentConfigOverlay> {
+pub(crate) fn layer(row: &SessionRow) -> Option<AgentConfigOverlay> {
     let layer = AgentConfigOverlay {
         system_prompt: row
             .system_prompt
@@ -248,9 +312,23 @@ fn layer(row: &SessionRow) -> Option<AgentConfigOverlay> {
         max_iterations: crate::max_iterations::from_db(row.max_iterations),
         parallel_tool_calls: row.parallel_tool_calls,
         default_model_id: row.model_id,
+        // Its own capabilities (a sandbox one is stripped later, the data
+        // plane pins its own) and a room's explicit sends, as a new v2
+        // session's layer carries them (`sessions::session_layer`): a moved
+        // session lost both (v2 parity S1).
+        capabilities: serde_json::from_value(row.capabilities.clone()).unwrap_or_default(),
+        communication: row
+            .hints
+            .as_ref()
+            .and_then(|hints| {
+                hints.get(everruns_contracts::runtime::config_layer::COMMUNICATION_HINT)
+            })
+            .and_then(|value| serde_json::from_value(value.clone()).ok()),
         ..AgentConfigOverlay::default()
     };
     let empty = layer.system_prompt.is_none()
+        && layer.capabilities.is_empty()
+        && layer.communication.is_none()
         && layer.tools.is_empty()
         && layer.mcp_servers.is_empty()
         && layer.network_access.is_none()
@@ -344,24 +422,20 @@ async fn storage(
     session: SessionId,
     report: &mut MoveReport,
 ) -> anyhow::Result<()> {
+    let mut seeder = super::storage_batches::StorageSeeder::new(plane);
     for key in cp.db.list_session_keys(session.uuid()).await? {
         if let Some(row) = cp
             .db
             .get_session_key_value(session.uuid(), &key.key)
             .await?
         {
-            plane
-                .command(
-                    &session_commands::STORAGE,
-                    &json!({ "kind": "set_value", "key": row.key, "value": row.value }),
-                )
-                .await?;
+            seeder.value(row.key, row.value).await?;
             report.values += 1;
         }
     }
     let secrets = cp.db.list_session_secrets(session.uuid()).await?;
     if secrets.is_empty() {
-        return Ok(());
+        return seeder.finish().await;
     }
     let data_key = cp.data_key(org)?;
     let org_id = org_public(org.org_id);
@@ -390,15 +464,10 @@ async fn storage(
             &value,
         )
         .map_err(|e| anyhow::anyhow!(e.to_string()))?;
-        plane
-            .command(
-                &session_commands::STORAGE,
-                &json!({ "kind": "set_secret", "name": row.name, "sealed": sealed }),
-            )
-            .await?;
+        seeder.secret(row.name, sealed).await?;
         report.secrets += 1;
     }
-    Ok(())
+    seeder.finish().await
 }
 
 /// Copy the workspace's files, each written only where nothing is yet.
@@ -482,24 +551,36 @@ async fn databases(
 }
 
 /// Files written into a session on its shard, in `seed` calls of about a
-/// megabyte each (a larger file goes alone). A move and a fork share it.
+/// megabyte each (a larger file goes alone), at most 128 files per call.
+/// Moves, forks and attachment staging share the same bound.
 pub(crate) struct FileSeeder<'a> {
-    plane: &'a SessionPlane,
+    plane: &'a dyn DataPlane,
+    org: &'a str,
+    session: SessionId,
     batch: Vec<InitialFile>,
     bytes: usize,
 }
 
 impl<'a> FileSeeder<'a> {
     pub(crate) fn new(plane: &'a SessionPlane) -> Self {
+        Self::for_session(plane.plane.as_ref(), &plane.org, plane.session)
+    }
+
+    pub(crate) fn for_session(plane: &'a dyn DataPlane, org: &'a str, session: SessionId) -> Self {
         Self {
             plane,
+            org,
+            session,
             batch: Vec::new(),
             bytes: 0,
         }
     }
 
     pub(crate) async fn push(&mut self, file: InitialFile) -> anyhow::Result<()> {
-        if !self.batch.is_empty() && self.bytes + file.content.len() > FILES_BATCH_BYTES {
+        if !self.batch.is_empty()
+            && (self.bytes + file.content.len() > FILES_BATCH_BYTES
+                || self.batch.len() >= FILES_BATCH_COUNT)
+        {
             self.send().await?;
         }
         self.bytes += file.content.len();
@@ -519,7 +600,9 @@ impl<'a> FileSeeder<'a> {
         self.bytes = 0;
         let reply: Value = self
             .plane
-            .command(
+            .session_command(
+                self.org,
+                self.session,
                 &session_commands::FS,
                 &json!({ "op": "seed", "files": files }),
             )
@@ -631,6 +714,57 @@ pub async fn move_org(
     }
 }
 
+/// [`check_session`] for each of `org_id`'s v1 sessions (not deleted;
+/// archived ones too with `archived`), moving none: what a move of the org
+/// would refuse, and why. The org must already be on its data plane.
+pub async fn check_org(
+    cp: &ControlPlane,
+    org_id: i64,
+    archived: bool,
+) -> anyhow::Result<Vec<(SessionId, anyhow::Result<()>)>> {
+    anyhow::ensure!(
+        cp.db.dp_org(org_id).await?.is_some(),
+        "org {org_id} is not on a data plane"
+    );
+    let mut outcomes = Vec::new();
+    let mut after = uuid::Uuid::nil();
+    loop {
+        let page = cp.db.dp_v1_sessions(org_id, archived, after, 200).await?;
+        let Some(last) = page.last() else {
+            return Ok(outcomes);
+        };
+        after = *last;
+        for id in page {
+            let session = SessionId::from_uuid(id);
+            // A session switched by an earlier move is resumed, not checked.
+            if cp.db.dp_session_move(&session.to_string()).await?.is_some() {
+                continue;
+            }
+            outcomes.push((session, check_session(cp, org_id, session).await));
+        }
+    }
+}
+
+/// Pause the v1 sandboxes that `org_id`'s already-moved sessions left
+/// running: moves before the move itself paused them ([`move_session`])
+/// left the box and its record behind, and neither the data plane's idle
+/// sweep nor the v1 one reaches a moved session. One outcome per session,
+/// `Ok(true)` when a box was paused.
+pub async fn settle_moved_sandboxes(
+    cp: &ControlPlane,
+    org_id: i64,
+) -> anyhow::Result<Vec<(String, anyhow::Result<bool>)>> {
+    let mut outcomes = Vec::new();
+    for public in cp.db.dp_moved_with_v1_sandbox(org_id).await? {
+        let outcome = match public.parse::<SessionId>() {
+            Ok(session) => super::sandboxes::pause_v1(cp, session).await,
+            Err(error) => Err(anyhow::anyhow!("not a session id: {error}")),
+        };
+        outcomes.push((public, outcome));
+    }
+    Ok(outcomes)
+}
+
 /// What a batch move did to one org ([`move_orgs`]).
 #[derive(Debug, Default, serde::Serialize)]
 pub struct OrgMoved {
@@ -640,6 +774,9 @@ pub struct OrgMoved {
     pub moved: usize,
     /// Sessions in a turn, left on v1 for a later run.
     pub skipped: usize,
+    /// Sessions the data plane would not take, left on v1 untouched; their
+    /// reasons are in `failures`.
+    pub refused: usize,
     pub failed: usize,
     /// Why each failed session did not move, as `session: error`.
     pub failures: Vec<String>,
@@ -695,6 +832,12 @@ pub async fn move_orgs(
                     match outcome {
                         Ok(Moved::Done(_)) => report.moved += 1,
                         Ok(Moved::Skipped(_)) => report.skipped += 1,
+                        Ok(Moved::Refused(reason)) => {
+                            report.refused += 1;
+                            report
+                                .failures
+                                .push(format!("{session}: refused: {reason}"));
+                        }
                         Err(error) => {
                             report.failed += 1;
                             report.failures.push(format!("{session}: {error:#}"));

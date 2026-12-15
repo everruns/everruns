@@ -14,6 +14,9 @@
 //!   session with no tenant is reachable only with `admin`.
 //! - `dp` must name this data plane when one is configured
 //!   (`AGENTD_DATA_PLANE`): a token minted for another data plane is refused.
+//!   The variable may list several ids, comma-separated: the first is the
+//!   plane's own, the rest are former ids still accepted while the control
+//!   plane renames it ([`data_plane_ids`]).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -39,9 +42,26 @@ const LEEWAY_SECS: u64 = 5;
 
 type ApiError = (StatusCode, String);
 
+/// The ids in an `AGENTD_DATA_PLANE` value: the plane's own first, then
+/// former ones.
+///
+/// Decision: renaming a data plane must not take it down. The control plane
+/// renames its rows in one transaction and mints tokens for the new id from
+/// then on, so the fleet first accepts both (`new,old` or `old,new`), then
+/// reports the new one, then drops the old.
+pub fn data_plane_ids(value: &str) -> Vec<String> {
+    value
+        .split(',')
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
 pub struct OrgTokens {
     jwks_url: Option<String>,
-    data_plane: Option<String>,
+    /// Ids a token may name; empty: any.
+    data_planes: Vec<String>,
     http: reqwest::Client,
     keys: Mutex<Keys>,
 }
@@ -67,10 +87,22 @@ impl OrgTokens {
     pub fn new(jwks_url: Option<String>, data_plane: Option<String>) -> Self {
         Self {
             jwks_url,
-            data_plane,
-            http: reqwest::Client::new(),
+            data_planes: data_plane
+                .as_deref()
+                .map(data_plane_ids)
+                .unwrap_or_default(),
+            http: reqwest::Client::builder()
+                .connect_timeout(std::time::Duration::from_secs(10))
+                .read_timeout(std::time::Duration::from_secs(60))
+                .build()
+                .unwrap_or_default(),
             keys: Mutex::default(),
         }
+    }
+
+    /// Whether a token for data plane `dp` is for this one (any of its ids).
+    fn accepts(&self, dp: &str) -> bool {
+        self.data_planes.is_empty() || self.data_planes.iter().any(|id| id == dp)
     }
 
     /// Trust `set` (tests, and a JWKS handed over at start).
@@ -144,9 +176,7 @@ impl OrgTokens {
         let claims = jsonwebtoken::decode::<OrgTokenClaims>(token, &key, &validation)
             .map_err(unauthorized)?
             .claims;
-        if let Some(dp) = &self.data_plane
-            && claims.dp != *dp
-        {
+        if !self.accepts(&claims.dp) {
             return Err(unauthorized("the token is for another data plane"));
         }
         Ok(claims)
@@ -229,5 +259,16 @@ mod tests {
         assert_eq!(bearer(&headers), Some("c"));
         headers.insert(HEADER, HeaderValue::from_static("h"));
         assert_eq!(bearer(&headers), Some("h"));
+    }
+
+    #[test]
+    fn a_renamed_plane_accepts_its_former_id_until_dropped() {
+        assert_eq!(data_plane_ids(" new , old,,"), ["new", "old"]);
+        let renaming = OrgTokens::new(None, Some("new,old".into()));
+        assert!(renaming.accepts("new") && renaming.accepts("old"));
+        assert!(!renaming.accepts("other"));
+        let renamed = OrgTokens::new(None, Some("new".into()));
+        assert!(renamed.accepts("new") && !renamed.accepts("old"));
+        assert!(OrgTokens::new(None, None).accepts("anything"));
     }
 }

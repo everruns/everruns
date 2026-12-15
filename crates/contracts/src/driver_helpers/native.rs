@@ -167,7 +167,9 @@ fn streaming_http_client(read_timeout: Duration) -> reqwest::Client {
     .unwrap_or_else(|_| {
         harden_builder(reqwest::Client::builder())
             .build()
-            .unwrap_or_else(|_| reqwest::Client::new())
+            .unwrap_or_else(
+                |_| reqwest::Client::new(), /* fallback: builder failed */
+            )
     })
 }
 
@@ -204,7 +206,9 @@ pub fn shared_request_http_client() -> reqwest::Client {
             .unwrap_or_else(|_| {
                 harden_builder(reqwest::Client::builder())
                     .build()
-                    .unwrap_or_else(|_| reqwest::Client::new())
+                    .unwrap_or_else(
+                        |_| reqwest::Client::new(), /* fallback: builder failed */
+                    )
             })
         })
         .clone()

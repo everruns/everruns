@@ -20,12 +20,12 @@ SECRET="$REL-everruns-generated"
 step() { printf '\n==> %s\n' "$*"; }
 # shellcheck source=lib/smoke-turn.sh
 . "$ROOT/scripts/lib/smoke-turn.sh"
-DATA_PLANE="$(smoke_data_plane "$TAG")"
+smoke_has_data_plane "$TAG" || exit 0
 fail() {
   echo "::error title=helm chart smoke::$*" >&2
   kubectl -n "$NS" get pods -o wide >&2 || true
   kubectl -n "$NS" logs "deploy/$REL-everruns-server" --tail 80 >&2 || true
-  kubectl -n "$NS" logs "statefulset/$REL-agentd" --tail 40 >&2 || true
+  kubectl -n "$NS" logs "statefulset/$REL-everruns-agentd" --tail 40 >&2 || true
   exit 1
 }
 pf_pid=""
@@ -40,23 +40,20 @@ trap cleanup EXIT
 
 install() {
   helm upgrade --install "$REL" "$CHART" -n "$NS" --create-namespace \
-    --set image.tag="$TAG" --set postgresql.enabled=true --set auth.adminEmail="$EMAIL" \
-    --set dataPlane.version="$DATA_PLANE" "$@"
+    --set image.tag="$TAG" --set postgresql.enabled=true --set auth.adminEmail="$EMAIL" "$@"
 }
 secrets() {
   { kubectl -n "$NS" get secret "$SECRET" -o jsonpath='{.data}'
     kubectl -n "$NS" get secret "$REL-everruns-internal" -o jsonpath='{.data}'; } | sha256sum
 }
 wait_ready() {
-  for deploy in server worker ui proxy; do
+  for deploy in server ui proxy; do
     kubectl -n "$NS" rollout status "deploy/$REL-everruns-$deploy" --timeout 600s \
       || fail "$deploy did not become ready"
   done
-  if [ "$DATA_PLANE" = v2 ]; then
-    for workload in statefulset/$REL-agentd statefulset/$REL-everruns-executor deploy/$REL-everruns-edge; do
-      kubectl -n "$NS" rollout status "$workload" --timeout 600s || fail "$workload did not become ready"
-    done
-  fi
+  for workload in statefulset/$REL-everruns-agentd statefulset/$REL-everruns-executor deploy/$REL-everruns-edge deploy/$REL-everruns-fsd; do
+    kubectl -n "$NS" rollout status "$workload" --timeout 600s || fail "$workload did not become ready"
+  done
 }
 
 step "Install"
@@ -70,6 +67,10 @@ sign_in() {
   curl -fsS http://127.0.0.1:19300/health || fail "/health through the proxy failed"
   echo
   curl -fsS -o /dev/null http://127.0.0.1:19300/ || fail "the UI did not answer through the proxy"
+  # The file service answers its own routes: a call without a mount token is
+  # refused there (401), not passed to the UI (200) or missing (404).
+  fsd_status="$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:19300/v1/fsd/tree)"
+  [ "$fsd_status" = 401 ] || fail "GET /v1/fsd/tree through the proxy: HTTP $fsd_status, want 401 from fsd"
   password="$(kubectl -n "$NS" get secret "$SECRET" -o jsonpath='{.data.AUTH_ADMIN_PASSWORD}' | base64 -d)"
   local management_api
   management_api="$(smoke_management_api_url http://127.0.0.1:19300)" || fail "could not select the management API"
@@ -81,14 +82,14 @@ sign_in() {
 step "Reach it through the proxy and sign in"
 sign_in
 
-step "A turn runs on data plane $DATA_PLANE"
+step "A turn runs on data plane v2"
 kubectl -n "$NS" port-forward "svc/$REL-everruns" 19300:9300 >/dev/null 2>&1 &
 pf_pid=$!
 for _ in $(seq 1 30); do curl -fsS http://127.0.0.1:19300/health >/dev/null 2>&1 && break; sleep 1; done
 password="$(kubectl -n "$NS" get secret "$SECRET" -o jsonpath='{.data.AUTH_ADMIN_PASSWORD}' | base64 -d)"
 token="$(smoke_token http://127.0.0.1:19300 "$EMAIL" "$password")"
 smoke_turn http://127.0.0.1:19300 "$token" helm-smoke >/dev/null
-smoke_check_plane "$DATA_PLANE" kubectl -n "$NS" exec "statefulset/$REL-everruns-postgresql" -- \
+smoke_check_plane v2 kubectl -n "$NS" exec "statefulset/$REL-everruns-postgresql" -- \
   psql -U everruns -d everruns -tAc
 kill "$pf_pid"; pf_pid=""
 
@@ -96,7 +97,7 @@ step "Upgrade to the hosted service's shape keeps the generated secrets"
 # Two servers rolled one at a time, password-protected NATS and Valkey,
 # network policies (kind's network plugin enforces them) and the egress proxy.
 before="$(secrets)"
-install --set worker.replicas=2 --set server.replicas=2 --set valkey.enabled=true \
+install --set server.replicas=2 --set valkey.enabled=true \
   --set networkPolicy.enabled=true --set egressProxy.enabled=true || fail "helm upgrade failed"
 wait_ready
 kubectl -n "$NS" rollout status "deploy/$REL-everruns-egress-proxy" --timeout 300s || fail "egress proxy did not become ready"

@@ -238,7 +238,7 @@ async fn the_session_sandbox_provider_runs_a_full_lifecycle() {
         provider: "boxd".into(),
         credential: SessionSandboxCredential {
             source: SessionSandboxCredentialSource::SessionUser,
-            virtual_user_id: Some(uuid::Uuid::nil()),
+            actor_id: Some(uuid::Uuid::nil()),
             connection_id: None,
         },
         provider_config: json!({"size": "1x4"}),

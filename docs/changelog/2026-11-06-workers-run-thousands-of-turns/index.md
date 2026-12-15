@@ -8,7 +8,7 @@ products: [platform, cloud]
 release: "0.52.0"
 surfaces: [operations]
 links:
-  docs: [/sre/environment-variables/]
+  docs: [/advanced/physical-architecture/]
 ---
 
 A turn spends almost all of its time waiting on the model, a sandbox or the network, yet it held
@@ -24,10 +24,12 @@ Engine simulator, 600 agents, two turns each:
 | turns running at once | 60 | 600 |
 | wait before a turn starts, p99 | 190 s | 14 s |
 
-Tool calls now park after 5 minutes instead of 30 seconds. See
-[Environment Variables](/sre/environment-variables/#worker_max_running_turns):
+Tool calls now park after 5 minutes instead of 30 seconds:
 
 ```bash
 WORKER_MAX_RUNNING_TURNS=0        # 0: from the memory limit
 WORKER_TOOL_DETACH_AFTER_SECS=300
 ```
+
+Data plane v1 and these settings have since been retired; see
+[Physical architecture](/advanced/physical-architecture/).

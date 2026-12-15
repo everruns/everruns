@@ -992,3 +992,234 @@ async fn the_session_read_carries_a_work_report_shaped_by_visibility() {
         }
     }
 }
+
+fn secret_question_call() -> Value {
+    json!({
+        "id": "toolu_secret",
+        "name": "ask_user",
+        "arguments": {
+            "questions": [{
+                "kind": "secret",
+                "id": "stripe",
+                "header": "Stripe key",
+                "question": "Paste your Stripe API key",
+                "secret_name": "STRIPE_API_KEY",
+                "purpose": "To list this month's invoices"
+            }],
+            "timeout_seconds": 300
+        }
+    })
+}
+
+/// A person in a published Work Chat types a credential into a password
+/// field: it is stored as a session secret and the agent gets only its name.
+/// A program holding an agent key never may (TM-AGENT-016).
+#[tokio::test]
+async fn only_a_person_in_work_chat_enters_a_secret_and_the_agent_gets_its_name() {
+    let server = parked_server().await;
+
+    // An agent key on an API channel is refused, whatever it asks.
+    let api = api_channel(&server, json!({ "visibility": "messages" }), true).await;
+    let key = create_key(&server, &api, "k").await;
+    let key_secret = key["secret"].as_str().unwrap();
+    let api_base = format!("/v1/channels/{}", api.channel_id);
+    let api_session = parked_api_session(
+        &server,
+        &api_base,
+        key_secret,
+        json!([secret_question_call()]),
+    )
+    .await;
+    call(
+        &server,
+        Method::POST,
+        &format!("{api_base}/sessions/{api_session}/secret-answer"),
+        Some(key_secret),
+        Some(
+            json!({"tool_call_id": "toolu_secret", "question_id": "stripe", "value": "sk_live_x"}),
+        ),
+    )
+    .await
+    .assert_status(StatusCode::FORBIDDEN);
+
+    // The person in a Work Chat.
+    let chat = crate::work_chat_test::setup(&server, json!([]), "multi_chat").await;
+    crate::work_chat_test::publish(&server, &chat)
+        .await
+        .assert_success();
+    let alice = crate::work_chat_test::consumer_token(&server, &chat, "alice").await;
+    let base = format!("/v1/channels/{}", chat.channel_id);
+    let session_id =
+        parked_api_session(&server, &base, &alice, json!([secret_question_call()])).await;
+    let answer = format!("{base}/sessions/{session_id}/secret-answer");
+
+    let session: Value = call(
+        &server,
+        Method::GET,
+        &format!("{base}/sessions/{session_id}"),
+        Some(&alice),
+        None,
+    )
+    .await
+    .assert_status(StatusCode::OK)
+    .json();
+    assert_eq!(
+        session["pending_questions"][0]["questions"][0]["kind"],
+        "secret"
+    );
+
+    // Only the waiting question, and never an empty value.
+    call(
+        &server,
+        Method::POST,
+        &answer,
+        Some(&alice),
+        Some(json!({"tool_call_id": "toolu_secret", "question_id": "other", "value": "x"})),
+    )
+    .await
+    .assert_status(StatusCode::NOT_FOUND);
+    call(
+        &server,
+        Method::POST,
+        &answer,
+        Some(&alice),
+        Some(json!({"tool_call_id": "toolu_secret", "question_id": "stripe", "value": ""})),
+    )
+    .await
+    .assert_status(StatusCode::BAD_REQUEST);
+
+    let resolved: Value = call(
+        &server,
+        Method::POST,
+        &answer,
+        Some(&alice),
+        Some(
+            json!({"tool_call_id": "toolu_secret", "question_id": "stripe", "value": "sk_live_x"}),
+        ),
+    )
+    .await
+    .assert_status(StatusCode::OK)
+    .json();
+    assert!(
+        !resolved.to_string().contains("sk_live_x"),
+        "the value never comes back: {resolved}"
+    );
+    let session_uuid = session_id
+        .parse::<everruns_contracts::typed_id::SessionId>()
+        .unwrap()
+        .uuid();
+    let stored = server.db.list_session_secrets(session_uuid).await.unwrap();
+    assert!(
+        stored.iter().any(|secret| secret.name == "STRIPE_API_KEY"),
+        "stored under the question's name"
+    );
+}
+
+/// A key speaks as its own application: the turn records it as the speaker,
+/// it is never a person, and it is archived with the key.
+#[tokio::test]
+async fn an_agent_key_speaks_as_its_application() {
+    let server = TestServer::in_memory().await;
+    let channel = api_channel(&server, json!({}), true).await;
+    let key = create_key(&server, &channel, "Billing backend").await;
+    let secret = key["secret"].as_str().unwrap();
+    let base = format!("/v1/channels/{}", channel.channel_id);
+    let session: Value = call(
+        &server,
+        Method::POST,
+        &format!("{base}/sessions"),
+        Some(secret),
+        None,
+    )
+    .await
+    .assert_status(StatusCode::CREATED)
+    .json();
+    let session_id = session["id"].as_str().unwrap().to_string();
+    call(
+        &server,
+        Method::POST,
+        &format!("{base}/sessions/{session_id}/messages"),
+        Some(secret),
+        Some(text_message("hello")),
+    )
+    .await
+    .assert_status(StatusCode::CREATED);
+
+    let session_uuid = session_id
+        .parse::<everruns_contracts::typed_id::SessionId>()
+        .unwrap()
+        .uuid();
+    let (usage, name): (String, String) = sqlx::query_as(
+        "SELECT v.usage, v.name FROM runtime_invocations r
+         JOIN actors v ON v.id = r.actor_id AND v.org_id = r.org_id
+         WHERE r.session_id = $1",
+    )
+    .bind(session_uuid)
+    .fetch_one(&server.pool)
+    .await
+    .expect("the turn names its speaker");
+    assert_eq!(
+        (usage.as_str(), name.as_str()),
+        ("application", "Billing backend")
+    );
+
+    // Not a person: tools acting as the user find no one.
+    let message_id: uuid::Uuid = sqlx::query_scalar(
+        "SELECT input_message_id FROM runtime_invocations WHERE session_id = $1",
+    )
+    .bind(session_uuid)
+    .fetch_one(&server.pool)
+    .await
+    .unwrap();
+    let session_typed = everruns_contracts::typed_id::SessionId::from_uuid(session_uuid);
+    assert_eq!(
+        server
+            .db
+            .runtime_invocation_subject(session_typed, message_id)
+            .await
+            .unwrap(),
+        None
+    );
+    assert!(
+        !server
+            .db
+            .runtime_invocation_has_subject(session_typed, message_id)
+            .await
+            .unwrap()
+    );
+
+    // Hidden from the actors list, and archived with its key.
+    let listed: Value = server
+        .get("/v1/platform/actors?include_archived=true")
+        .await
+        .assert_status(StatusCode::OK)
+        .json();
+    assert!(
+        !listed["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v["name"] == "Billing backend"),
+        "{listed}"
+    );
+    server
+        .post(
+            &format!(
+                "/v1/platform/agents/{}/channels/{}/keys/{}/revoke",
+                channel.agent_id,
+                channel.channel_id,
+                key["id"].as_str().unwrap()
+            ),
+            json!({}),
+        )
+        .await
+        .assert_status(StatusCode::OK);
+    let status: String = sqlx::query_scalar(
+        "SELECT v.status FROM agent_keys k JOIN actors v ON v.id = k.actor_id
+         WHERE k.name = 'Billing backend'",
+    )
+    .fetch_one(&server.pool)
+    .await
+    .unwrap();
+    assert_eq!(status, "archived");
+}

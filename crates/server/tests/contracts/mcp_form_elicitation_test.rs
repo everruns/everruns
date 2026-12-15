@@ -597,10 +597,24 @@ async fn a_secret_question_never_becomes_a_form_field() {
         "a secret question must not be elicited as a form: {response}"
     );
     assert!(response["result"]["inputRequests"].is_null());
+    // The secret's name is not a credential: the status points the client at
+    // `session_set_secret`, whose secure form takes the value, so the name
+    // appears only in that pointer and never as a form property.
+    let status = &response["result"]["structuredContent"];
+    assert_eq!(
+        status["secret_needed"],
+        json!([{
+            "tool_call_id": "call_1",
+            "secret_name": "STRIPE_API_KEY",
+            "purpose": "Read-only charge lookups."
+        }]),
+        "{response}"
+    );
     assert!(
-        !serde_json::to_string(&response)
-            .unwrap()
-            .contains("STRIPE_API_KEY")
+        status["secret_hint"]
+            .as_str()
+            .is_some_and(|hint| hint.contains("session_set_secret")),
+        "{response}"
     );
 }
 

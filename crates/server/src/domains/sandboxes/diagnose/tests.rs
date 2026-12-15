@@ -351,10 +351,13 @@ fn provider_lookup_uses_the_shards_current_primary_resource() {
         super::provider_external_id(Some("old-sandbox"), true, Some(&shard)),
         Some("current-sandbox")
     );
+    // No sandbox on the shard (a session moved from v1 that has not used
+    // one since): the box v1 started is the only one there is.
     assert_eq!(
         super::provider_external_id(Some("old-sandbox"), true, None),
-        None
+        Some("old-sandbox")
     );
+    assert_eq!(super::provider_external_id(None, true, None), None);
     assert_eq!(
         super::provider_external_id(Some("resource-sandbox"), false, Some(&shard)),
         Some("resource-sandbox")

@@ -113,10 +113,16 @@ fn limit_on_path(own: &str, read: impl Fn(&str) -> String) -> u64 {
 
 /// This process's resident set size, from `/proc` (0 elsewhere).
 pub(crate) fn rss_mb() -> u64 {
+    // `statm` reports pages, whose size is set by the host kernel.
+    let page_size = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
+    let page_size = u64::try_from(page_size)
+        .ok()
+        .filter(|size| *size > 0)
+        .unwrap_or(4096);
     std::fs::read_to_string("/proc/self/statm")
         .ok()
         .and_then(|s| s.split_whitespace().nth(1)?.parse::<u64>().ok())
-        .map(|pages| pages * 4096 / (1024 * 1024))
+        .map(|pages| pages.saturating_mul(page_size) / (1024 * 1024))
         .unwrap_or(0)
 }
 
@@ -206,6 +212,15 @@ pub fn turn_credits(used: u64, limit: u64) -> usize {
     let turns = (u128::from(limit) * u128::from(TURNS_SHARE) / 1000) as u64;
     (turns.saturating_sub(used) / TURN_BASE) as usize
 }
+
+/// How often an executor reads its memory and acts on it.
+///
+/// Decision (prod 2026-12-07): at one reading a second, executors went
+/// from under 95% to killed between two readings, so neither handing
+/// turns back nor the clean restart ever ran. Reading the cgroup's two
+/// files costs microseconds. This is the backstop, not the bound: what
+/// keeps an executor inside its limit is that nothing enters it unbounded.
+pub const READ_EVERY: Duration = Duration::from_millis(250);
 
 /// How long an executor may stay parked ([`parked`]) before it restarts.
 pub const PARKED_FOR: std::time::Duration = std::time::Duration::from_secs(60);

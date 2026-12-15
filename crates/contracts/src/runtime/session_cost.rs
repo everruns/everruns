@@ -54,26 +54,49 @@ pub struct SessionCostInputs {
 }
 
 pub fn cost_inputs(events: &[crate::runtime::events::Event]) -> SessionCostInputs {
-    use crate::message_origin::MessageOrigin;
-    use crate::runtime::events::EventData;
-    let mut inputs = SessionCostInputs::default();
-    let mut origins = std::collections::HashMap::new();
+    let mut fold = CostFold::default();
     for event in events {
-        if let EventData::InputMessage(data) = &event.data {
-            origins.insert(
-                data.message.id,
-                MessageOrigin::from_message_metadata(data.message.metadata.as_ref()),
-            );
-        }
+        fold.push(event);
     }
-    for event in events {
+    fold.finish()
+}
+
+/// [`cost_inputs`] an event at a time, so a reader can page through a long
+/// log and hold only the narrow rows (2026-12-04: whole-log reads of a long
+/// session's payloads can run a data plane node out of memory).
+#[derive(Default)]
+pub struct CostFold {
+    inputs: SessionCostInputs,
+    origins: std::collections::HashMap<
+        crate::typed_id::MessageId,
+        Option<crate::message_origin::MessageOrigin>,
+    >,
+    /// Turns waiting for their input message's origin, resolved at the end
+    /// against every input message, as the whole-log read did.
+    turns: Vec<(
+        String,
+        crate::typed_id::MessageId,
+        Option<crate::message_origin::MessageOrigin>,
+    )>,
+}
+
+impl CostFold {
+    pub fn push(&mut self, event: &crate::runtime::events::Event) {
+        use crate::message_origin::MessageOrigin;
+        use crate::runtime::events::EventData;
         match &event.data {
+            EventData::InputMessage(data) => {
+                self.origins.insert(
+                    data.message.id,
+                    MessageOrigin::from_message_metadata(data.message.metadata.as_ref()),
+                );
+            }
             EventData::LlmGeneration(data) => {
                 if let Some(call) = super::session_spend::spend_call(
                     event.context.turn_id.map(|id| id.uuid()),
                     &data.metadata,
                 ) {
-                    inputs.generations.push(CostGenerationRow {
+                    self.inputs.generations.push(CostGenerationRow {
                         turn_id: call.turn_id,
                         created_at: event.ts,
                         provider: call.provider,
@@ -88,20 +111,29 @@ pub fn cost_inputs(events: &[crate::runtime::events::Event]) -> SessionCostInput
                 }
             }
             EventData::TurnStarted(data) => {
-                let origin = data
-                    .origin
-                    .as_ref()
-                    .or_else(|| origins.get(&data.input_message_id).and_then(|o| o.as_ref()));
-                inputs.origins.push(CostTurnOriginRow {
-                    turn_id: data.turn_id.to_string(),
-                    kind: origin.map(|o| o.kind.as_str().to_owned()),
-                    source_id: origin.and_then(|o| o.source_id.clone()),
-                });
+                self.turns.push((
+                    data.turn_id.to_string(),
+                    data.input_message_id,
+                    data.origin.clone(),
+                ));
             }
             _ => {}
         }
     }
-    inputs
+
+    pub fn finish(mut self) -> SessionCostInputs {
+        for (turn_id, input, origin) in self.turns {
+            let origin = origin
+                .as_ref()
+                .or_else(|| self.origins.get(&input).and_then(|o| o.as_ref()));
+            self.inputs.origins.push(CostTurnOriginRow {
+                turn_id,
+                kind: origin.map(|o| o.kind.as_str().to_owned()),
+                source_id: origin.and_then(|o| o.source_id.clone()),
+            });
+        }
+        self.inputs
+    }
 }
 
 #[cfg(test)]

@@ -9,12 +9,12 @@
 //! app restore-org --topology cluster.json --store s3://... --org <org> \
 //!             --at 2026-11-12T09:00:00Z
 //! app k8s up   # agentd on its own in a Kubernetes cluster (k8s.rs)
-//! app edge    --topology cluster.json --listen 127.0.0.1:7100 \
-//!             --control-plane http://127.0.0.1:9000
+//! Platform routing is a separate `everruns-edge` binary, distributed alongside agentd.
 //! ```
 //! A node also serves the gateway API, so a single node is a complete local
 //! runtime.
 
+use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -32,6 +32,9 @@ use crate::types::NodeId;
 #[derive(Parser)]
 #[command(about = "A Raft-replicated shard node for Everruns agents")]
 struct Cli {
+    /// Operator-owned capability composition, loaded before serving work.
+    #[arg(long, global = true, env = "AGENTD_CAPABILITY_CATALOG")]
+    capability_catalog: Option<PathBuf>,
     #[command(subcommand)]
     command: Mode,
 }
@@ -76,8 +79,6 @@ enum Mode {
         /// node is short of memory (memory design, step 3).
         #[arg(long, env = "AGENTD_UNLOAD_IDLE_SECS", default_value = "600")]
         unload_idle_secs: u64,
-        #[arg(long, default_value = "5000")]
-        claim_ttl_ms: u64,
         /// Turns one node runs at once; more wait in their session's inbox.
         #[arg(long, env = "AGENTD_MAX_TURNS_PER_NODE", default_value = "256")]
         max_turns_per_node: usize,
@@ -110,6 +111,9 @@ enum Mode {
         /// its origin for injected capabilities and Memory (`run`).
         #[arg(long, env = "AGENTD_CONTROL_PLANE")]
         control_plane: Option<String>,
+        /// Named MCP service root: `--service catalog=https://example.com`.
+        #[arg(long = "service", value_name = "NAME=URL")]
+        services: Vec<String>,
     },
     /// Run an executor: pull turns from every shard and run them.
     Executor {
@@ -137,28 +141,37 @@ enum Mode {
         /// container's.
         #[arg(long, env = "AGENTD_EXECUTOR_MEMORY_LIMIT_MB", default_value = "0")]
         memory_limit_mb: u64,
+        /// Named MCP service root: `--service catalog=https://example.com`.
+        #[arg(long = "service", value_name = "NAME=URL")]
+        services: Vec<String>,
+        /// Discover per-turn MCP servers through an operator's NAME=URL capability.
+        #[arg(long, env = "AGENTD_TURN_MCP", value_name = "NAME=URL")]
+        turn_mcp: Option<crate::turn_mcp::McpServiceHook>,
+        /// Resolve typed credentials through an operator's NAME=URL capability.
+        #[arg(long, env = "AGENTD_CREDENTIAL_MCP", value_name = "NAME=URL")]
+        credential_mcp: Option<crate::turn_mcp::McpServiceHook>,
+        /// Take only quarantined turns, ones whose holders kept dying; run
+        /// it with `--slots 1`.
+        #[arg(long, env = "AGENTD_EXECUTOR_QUARANTINE")]
+        quarantine: bool,
     },
-    /// Run the edge router: one public URL for the control plane and the
-    /// data plane (`edge.rs`).
+    /// Compatibility launcher; platform routing lives in the everruns-edge binary.
+    #[command(hide = true, disable_help_flag = true, trailing_var_arg = true)]
     Edge {
+        #[arg(allow_hyphen_values=true,num_args=0..)]
+        args: Vec<std::ffi::OsString>,
+    },
+    /// Run the file service (`fsd.rs`): the mount protocol sandboxes'
+    /// `fsdmount` folders use, contents straight to the object store, on
+    /// its own. `agentd serve` and install
+    /// gateways run it in process.
+    Fsd {
         #[arg(long, env = "AGENTD_TOPOLOGY")]
         topology: PathBuf,
-        #[arg(long, env = "AGENTD_EDGE_LISTEN")]
+        #[arg(long, env = "AGENTD_STORE")]
+        store: String,
+        #[arg(long, env = "AGENTD_FSD_LISTEN")]
         listen: SocketAddr,
-        /// The control plane's base URL (its `/v1` API).
-        #[arg(long, env = "AGENTD_EDGE_CONTROL_PLANE")]
-        control_plane: String,
-        /// The control plane's org token keys; its
-        /// `/.well-known/jwks.json` when unset.
-        #[arg(long, env = "AGENTD_JWKS_URL")]
-        jwks_url: Option<String>,
-        /// The data plane org tokens must name.
-        #[arg(long, env = "AGENTD_DATA_PLANE")]
-        data_plane: Option<String>,
-        /// The path the API is served under (`/api` behind the local
-        /// proxy); empty when it is served at the root.
-        #[arg(long, env = "AGENTD_EDGE_API_PREFIX", default_value = "")]
-        api_prefix: String,
     },
     /// Rebuild a shard from its restore points in the object store, as a
     /// new incarnation (`restore.rs`): after it lost quorum, or to take it
@@ -208,8 +221,13 @@ enum Mode {
     /// Where a session is and what it is doing, and how each shard keeps
     /// up (`inspect.rs`). Read only.
     Inspect {
-        #[arg(long, env = "AGENTD_TOPOLOGY")]
-        topology: PathBuf,
+        #[arg(long, env = "AGENTD_TOPOLOGY", conflicts_with = "url")]
+        topology: Option<PathBuf>,
+        /// Inspect an installed gateway with its API key.
+        #[arg(long, env = "AGENTD_URL", conflicts_with = "topology")]
+        url: Option<String>,
+        #[arg(long, env = "AGENTD_API_KEY")]
+        api_key: Option<String>,
         /// Print JSON instead of text.
         #[arg(long)]
         json: bool,
@@ -236,6 +254,14 @@ enum Mode {
         /// control plane (`install.rs`; the nodes' `AGENTD_CONTROL_PLANE`).
         #[arg(long, env = "AGENTD_INSTALL")]
         install: bool,
+        /// PEM certificate chain and key: serve TLS.
+        #[arg(long, env = "AGENTD_TLS_CERT", requires = "tls_key")]
+        tls_cert: Option<PathBuf>,
+        #[arg(long, env = "AGENTD_TLS_KEY", requires = "tls_cert")]
+        tls_key: Option<PathBuf>,
+        /// PEM CA: require client certificates it signed (mTLS).
+        #[arg(long, env = "AGENTD_CLIENT_CA", requires = "tls_cert")]
+        client_ca: Option<PathBuf>,
         #[command(flatten)]
         options: InstallOptions,
     },
@@ -255,6 +281,15 @@ enum Mode {
         slots: usize,
         #[arg(long, env = "AGENTD_MEMORY_BUDGET_MB", default_value = "1024")]
         memory_budget_mb: u64,
+        /// Named MCP service root: `--service catalog=https://example.com`.
+        #[arg(long = "service", value_name = "NAME=URL")]
+        services: Vec<String>,
+        /// Discover per-turn MCP servers through an operator's NAME=URL capability.
+        #[arg(long, env = "AGENTD_TURN_MCP", value_name = "NAME=URL")]
+        turn_mcp: Option<crate::turn_mcp::McpServiceHook>,
+        /// Resolve typed credentials through an operator's NAME=URL capability.
+        #[arg(long, env = "AGENTD_CREDENTIAL_MCP", value_name = "NAME=URL")]
+        credential_mcp: Option<crate::turn_mcp::McpServiceHook>,
         /// PEM certificate chain and key: serve TLS.
         #[arg(long, env = "AGENTD_TLS_CERT", requires = "tls_key")]
         tls_cert: Option<PathBuf>,
@@ -266,6 +301,9 @@ enum Mode {
         #[command(flatten)]
         options: InstallOptions,
     },
+    /// Transfer install ownership or recover it with the private fleet credential.
+    #[command(subcommand)]
+    Controller(crate::controller::Controller),
     /// Push every agent file in a folder to an install (`push.rs`).
     Push {
         /// A folder of agent definitions, one `.json` or `.yaml` per agent.
@@ -277,6 +315,22 @@ enum Mode {
         /// Delete the install's agents that have no file.
         #[arg(long)]
         prune: bool,
+    },
+    /// Create a session for a pushed agent and run one prompt.
+    Run {
+        /// A previously pushed agent id.
+        agent: String,
+        /// Prompt text, or `-` to read all of standard input.
+        prompt: String,
+        #[command(flatten)]
+        client: crate::run_chat::ClientOptions,
+    },
+    /// Create a session for a pushed agent and chat until EOF.
+    Chat {
+        /// A previously pushed agent id.
+        agent: String,
+        #[command(flatten)]
+        client: crate::run_chat::ClientOptions,
     },
     /// Run agentd in a Kubernetes cluster with its Helm chart (`k8s.rs`).
     #[command(subcommand)]
@@ -294,15 +348,28 @@ struct InstallOptions {
     #[arg(long, env = "AGENTD_GROUP_LABEL")]
     group_label: Option<String>,
     /// Let pushed secrets come from the executor's environment, and push
-    /// the provider keys found there.
-    #[arg(long, env = "AGENTD_ENV_SECRETS")]
-    env_secrets: bool,
+    /// provider keys found there. On `serve --dev`, enabled by default;
+    /// `--env-secrets=false` disables it.
+    #[arg(
+        long,
+        env = "AGENTD_ENV_SECRETS",
+        num_args = 0..=1,
+        default_missing_value = "true"
+    )]
+    env_secrets: Option<bool>,
+    /// Let pushed secrets use the operator-configured resolver.
+    #[arg(long, env = "AGENTD_ALLOW_SECRET_RESOLVER")]
+    allow_secret_resolver: bool,
     /// A file of API keys, `id:secret` per line (also `AGENTD_API_KEYS`).
     #[arg(long, env = "AGENTD_API_KEYS_FILE")]
     api_keys_file: Option<PathBuf>,
 }
 
 impl InstallOptions {
+    fn env_secrets(&self, dev: bool) -> bool {
+        self.env_secrets.unwrap_or(dev)
+    }
+
     /// An empty variable (Compose's `${X:-}`) means unset.
     fn normalized(mut self) -> Self {
         self.store = self.store.filter(|s| !s.is_empty());
@@ -331,6 +398,57 @@ impl InstallOptions {
     }
 }
 
+/// A hosted shard must not expose `/dp/v1` or org routes with missing
+/// credentials. Standalone `serve` supplies its own link token and auth; an
+/// HA install uses its authenticated install gateway in place of a JWKS.
+// THREAT[TM-AUTH-042]: require the fleet link in both modes and a JWKS for
+// externally hosted org tokens.
+fn require_hosted_security(
+    token: Option<&str>,
+    jwks_url: Option<&str>,
+    data_plane: Option<&str>,
+    install: bool,
+) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        token.is_some_and(|value| !value.trim().is_empty()),
+        "a hosted node needs AGENTD_DP_TOKEN"
+    );
+    if !install {
+        anyhow::ensure!(
+            jwks_url.is_some_and(|value| !value.trim().is_empty()),
+            "a hosted node needs AGENTD_JWKS_URL"
+        );
+    }
+    require_data_plane(data_plane)
+}
+
+fn require_data_plane(data_plane: Option<&str>) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        data_plane.is_some_and(|value| !crate::org_token::data_plane_ids(value).is_empty()),
+        "a hosted data plane needs AGENTD_DATA_PLANE"
+    );
+    Ok(())
+}
+
+fn require_install_link(token: Option<&str>) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        token.is_some_and(|value| !value.trim().is_empty()),
+        "an install gateway needs AGENTD_DP_TOKEN for shard and control-plane requests"
+    );
+    Ok(())
+}
+
+fn require_shard_listener_token(
+    listen: SocketAddr,
+    token: &crate::node_control::LinkToken,
+) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        listen.ip().is_loopback() || token.is_some(),
+        "a non-loopback shard listener needs AGENTD_DP_TOKEN"
+    );
+    Ok(())
+}
+
 #[derive(Subcommand)]
 enum Inspect {
     /// Every shard: leader, shipping, snapshot age, load, and each node's lag.
@@ -353,6 +471,40 @@ fn hostname_ordinal() -> anyhow::Result<u64> {
 
 fn ordinal(host: &str) -> Option<u64> {
     host.rsplit_once('-')?.1.parse().ok()
+}
+
+fn parse_services(specs: &[String]) -> anyhow::Result<BTreeMap<String, String>> {
+    let mut services = BTreeMap::new();
+    for spec in specs {
+        let (name, root) = spec
+            .split_once('=')
+            .ok_or_else(|| anyhow::anyhow!("--service must be NAME=URL"))?;
+        anyhow::ensure!(
+            !name.is_empty()
+                && name.len() <= 64
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'),
+            "invalid service name: {name}"
+        );
+        let parsed = reqwest::Url::parse(root)?;
+        anyhow::ensure!(
+            matches!(parsed.scheme(), "http" | "https")
+                && parsed.host().is_some()
+                && parsed.username().is_empty()
+                && parsed.password().is_none()
+                && parsed.query().is_none()
+                && parsed.fragment().is_none(),
+            "--service {name} needs an HTTP(S) root without credentials, query, or fragment"
+        );
+        anyhow::ensure!(
+            services
+                .insert(name.to_owned(), root.trim_end_matches('/').to_owned())
+                .is_none(),
+            "duplicate --service {name}"
+        );
+    }
+    Ok(services)
 }
 
 pub fn init_tracing() {
@@ -390,7 +542,19 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
     if truthy("AGENTD_ENV_SECRETS") {
         crate::secret_sources::allow_env(true);
     }
-    match Cli::parse().command {
+    if truthy("AGENTD_ALLOW_SECRET_RESOLVER") {
+        crate::secret_sources::allow_resolver(true);
+    }
+    let cli = Cli::parse();
+    let host: Arc<dyn Host> = if let Some(path) = cli.capability_catalog {
+        Arc::new(crate::capability_catalog::CatalogHost {
+            inner: host,
+            catalog: crate::capability_catalog::load(&path)?,
+        })
+    } else {
+        host
+    };
+    match cli.command {
         Mode::Node {
             topology,
             shard,
@@ -401,7 +565,6 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
             memory_limit_mb,
             raft_port_offset,
             unload_idle_secs,
-            claim_ttl_ms,
             max_turns_per_node,
             pressure_turns,
             snapshot_every,
@@ -410,7 +573,20 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
             listen,
             executor_cap,
             control_plane,
+            services,
         } => {
+            if let Some(url) = control_plane.as_deref() {
+                anyhow::ensure!(
+                    !url.trim().is_empty(),
+                    "AGENTD_CONTROL_PLANE must not be empty"
+                );
+                require_hosted_security(
+                    crate::node_control::link_token().as_deref(),
+                    std::env::var("AGENTD_JWKS_URL").ok().as_deref(),
+                    std::env::var("AGENTD_DATA_PLANE").ok().as_deref(),
+                    truthy("AGENTD_INSTALL"),
+                )?;
+            }
             let node = match node {
                 Some(node) => node,
                 None => hostname_ordinal()? + 1,
@@ -435,7 +611,6 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
                 memory_limit: memory_limit_mb << 20,
                 raft_port_offset,
                 unload_idle: (unload_idle_secs > 0).then(|| Duration::from_secs(unload_idle_secs)),
-                claim_ttl: Duration::from_millis(claim_ttl_ms),
                 max_turns_per_node,
                 pressure_turns,
                 snapshot_every,
@@ -448,17 +623,19 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
                     }
                 },
                 control_plane: control_plane.map(crate::node_control::ControlPlane::new),
+                services: parse_services(&services)?,
             };
             // A node out of memory restarts itself (`pressure`, level 4).
             crate::pressure::enable_restart();
             tokio::select! {
-                served = serve_node(cfg, host, source, addr.parse()?, join) => served,
-                () = crate::pressure::restart_requested() => {
-                    std::process::exit(crate::memwatch::RESTART_EXIT)
-                }
+                biased;
                 () = crate::pressure::fence_requested() => {
                     std::process::exit(crate::pressure::FENCE_EXIT)
                 }
+                () = crate::pressure::restart_requested() => {
+                    std::process::exit(crate::memwatch::RESTART_EXIT)
+                }
+                served = serve_node(cfg, host, source, addr.parse()?, join) => served,
             }
         }
         Mode::Executor {
@@ -470,6 +647,10 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
             cache_mb,
             listen,
             memory_limit_mb,
+            services,
+            turn_mcp,
+            credential_mcp,
+            quarantine,
         } => {
             let id = match id {
                 Some(id) => id,
@@ -482,32 +663,35 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
                 slots,
                 mirror_sessions,
                 pull_wait: Duration::from_secs(1),
-                dream_sweep: Duration::from_secs(60),
                 memory_limit: memory_limit_mb << 20,
+                control_plane: std::env::var("AGENTD_CONTROL_PLANE")
+                    .ok()
+                    .filter(|url| !url.is_empty()),
+                services: parse_services(&services)?,
+                turn_mcp,
+                credential_mcp,
+                link_token: crate::node_control::link_token(),
+                quarantine,
             };
             serve_executor(cfg, host, listen).await
         }
-        Mode::Edge {
+        Mode::Edge { args } => crate::edge_compat::run(args),
+        Mode::Fsd {
             topology,
+            store,
             listen,
-            control_plane,
-            jwks_url,
-            data_plane,
-            api_prefix,
         } => {
-            let jwks = jwks_url.unwrap_or_else(|| {
-                format!(
-                    "{}{}/.well-known/jwks.json",
-                    control_plane.trim_end_matches('/'),
-                    api_prefix.trim_end_matches('/'),
-                )
-            });
-            let tokens = Arc::new(crate::org_token::OrgTokens::new(Some(jwks), data_plane));
             let gateway = Gateway::new(TopologySource { path: topology });
-            let edge = crate::edge::Edge::with_prefix(gateway, &control_plane, tokens, &api_prefix);
+            gateway.set_capability_registry(host.capability_registry());
+            gateway.set_capability_catalog(host.capability_catalog());
+            let store = crate::store::Store::open(&store)?.with_cache(64 << 20);
+            let fsd = crate::fsd::Fsd::new(gateway, store);
+            let app = fsd
+                .router()
+                .route("/health", axum::routing::get(|| async { "ok" }));
             let listener = tokio::net::TcpListener::bind(listen).await?;
-            tracing::info!(%listen, control_plane, "edge listening");
-            axum::serve(listener, edge.router().into_make_service()).await?;
+            tracing::info!(%listen, "fsd listening");
+            axum::serve(listener, app.into_make_service()).await?;
             Ok(())
         }
         Mode::Restore {
@@ -545,6 +729,8 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
         } => {
             let store = crate::store::Store::open(&store)?;
             let gateway = Gateway::new(TopologySource { path: topology });
+            gateway.set_capability_registry(host.capability_registry());
+            gateway.set_capability_catalog(host.capability_catalog());
             gateway.refresh_registry().await;
             let report = crate::restore::restore_org(&store, &gateway, &org, at).await?;
             println!("{}", serde_json::to_string_pretty(&report)?);
@@ -552,9 +738,16 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
         }
         Mode::Inspect {
             topology,
+            url,
+            api_key,
             json,
             what,
-        } => inspect(Topology::load(&topology)?, json, what).await,
+        } => match (topology, url) {
+            (Some(topology), None) => inspect(Topology::load(&topology)?, json, what).await,
+            (None, Some(url)) => inspect_url(&url, api_key.as_deref(), json, what).await,
+            _ => anyhow::bail!("give --topology or --url"),
+        },
+        Mode::Controller(command) => crate::controller::run(command).await,
         Mode::Usage => {
             println!("{}", serde_json::to_string(&crate::container::read())?);
             Ok(())
@@ -572,16 +765,35 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
             topology,
             listen,
             install,
+            tls_cert,
+            tls_key,
+            client_ca,
             options,
         } => {
+            let tls = match (tls_cert, tls_key) {
+                (Some(cert), Some(key)) => Some(crate::install_tls::TlsFiles {
+                    cert,
+                    key,
+                    client_ca,
+                }),
+                _ => None,
+            };
+            if install {
+                require_install_link(crate::node_control::link_token().as_deref())?;
+            }
             let gateway = Gateway::new(TopologySource { path: topology });
+            gateway.set_capability_registry(host.capability_registry());
+            gateway.set_capability_catalog(host.capability_catalog());
             let mut app = crate::gateway::router(gateway.clone());
             if install {
-                app = install_gateway(&gateway, &options)?;
+                app = install_gateway(&gateway, &options, tls.as_ref())?;
             }
             let listener = tokio::net::TcpListener::bind(listen).await?;
-            tracing::info!(%listen, install, "gateway listening");
-            axum::serve(listener, app.into_make_service()).await?;
+            tracing::info!(%listen, install, tls = tls.is_some(), "gateway listening");
+            match tls {
+                Some(files) => crate::install_tls::serve(listener, app, &files).await?,
+                None => axum::serve(listener, app.into_make_service()).await?,
+            }
             Ok(())
         }
         Mode::Serve {
@@ -590,6 +802,9 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
             dev,
             slots,
             memory_budget_mb,
+            services,
+            turn_mcp,
+            credential_mcp,
             tls_cert,
             tls_key,
             client_ca,
@@ -604,30 +819,37 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
                 }),
                 _ => None,
             };
+            let scheme = if tls.is_some() { "https" } else { "http" };
             let cfg = crate::serve::ServeConfig {
                 data,
                 listen,
                 store: options.store.clone(),
                 group_label: options.group_label.clone(),
                 dev,
-                env_secrets: options.env_secrets,
+                env_secrets: options.env_secrets(dev),
+                allow_secret_resolver: options.allow_secret_resolver,
                 auth: options.auth(dev)?,
                 slots,
                 memory_budget_mb,
+                services: parse_services(&services)?,
+                turn_mcp,
+                credential_mcp,
                 tls,
             };
-            let served = crate::serve::start(cfg, host).await?;
-            println!("agentd serving on http://{}", served.addr);
+            let mut served = crate::serve::start(cfg, host).await?;
+            println!("agentd serving on {scheme}://{}", served.addr);
             // SIGTERM too: in a container agentd is PID 1, which ignores a
             // signal it has no handler for, so `docker stop` would wait out
             // its grace period.
             let mut term =
                 tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
             tokio::select! {
-                result = served.wait() => result,
-                _ = tokio::signal::ctrl_c() => Ok(()),
-                _ = term.recv() => Ok(()),
-            }
+                result = served.wait() => return result,
+                _ = tokio::signal::ctrl_c() => {},
+                _ = term.recv() => {},
+            };
+            served.shutdown().await;
+            Ok(())
         }
         Mode::Push {
             dir,
@@ -641,6 +863,12 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
             }
             Ok(())
         }
+        Mode::Run {
+            agent,
+            prompt,
+            client,
+        } => crate::run_chat::run(&agent, &prompt, client).await,
+        Mode::Chat { agent, client } => crate::run_chat::chat(&agent, client).await,
         // Blocking: it only waits on kubectl and helm.
         Mode::K8s(command) => tokio::task::spawn_blocking(move || crate::k8s::run(command)).await?,
     }
@@ -652,21 +880,23 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
 fn install_gateway(
     gateway: &Arc<Gateway>,
     options: &InstallOptions,
+    tls: Option<&crate::install_tls::TlsFiles>,
 ) -> anyhow::Result<axum::Router> {
     let options = &options.clone().normalized();
     let dp_key = crate::executor::data_plane_key()?
         .ok_or_else(|| anyhow::anyhow!("an install's gateway needs AGENTD_DP_KEY"))?;
     let auth = options.auth(false)?;
     anyhow::ensure!(
-        auth.has_credentials(),
-        "an install needs credentials: AGENTD_API_KEYS, --api-keys-file or AGENTD_JWKS_URL"
+        auth.has_credentials() || tls.is_some_and(|files| files.client_ca.is_some()),
+        "an install needs credentials: AGENTD_API_KEYS, --api-keys-file, AGENTD_JWKS_URL or --client-ca"
     );
     let store = options
         .store
         .as_deref()
         .map(crate::store::Store::open)
         .transpose()?;
-    crate::secret_sources::allow_env(options.env_secrets);
+    crate::secret_sources::allow_env(options.env_secrets(false));
+    crate::secret_sources::allow_resolver(options.allow_secret_resolver);
     let install = crate::install::Install::new(
         crate::install::INSTALL,
         options.group_label.clone(),
@@ -675,7 +905,7 @@ fn install_gateway(
         auth.clone(),
     );
     gateway.set_install(install.clone());
-    if let Some(store) = store {
+    if let Some(store) = store.clone() {
         tokio::spawn(crate::install_stream::trim_loop(gateway.clone(), store));
     }
     // As `serve` does: the install's own group, and the environment's
@@ -684,10 +914,10 @@ fn install_gateway(
     tokio::spawn(crate::serve::bootstrap(
         gateway.clone(),
         install,
-        options.env_secrets,
+        options.env_secrets(false),
     ));
     let token = crate::node_control::link_token().map(Arc::from);
-    Ok(crate::gateway::router(gateway.clone())
+    let app = crate::gateway::router(gateway.clone())
         // Open, like `serve`'s: probes and `agentd k8s up` read it.
         .route("/health", axum::routing::get(|| async { "ok" }))
         .layer(axum::middleware::from_fn_with_state(
@@ -696,7 +926,13 @@ fn install_gateway(
         ))
         .merge(crate::install_stream::control_plane(gateway.clone()).layer(
             axum::middleware::from_fn_with_state(token, crate::node_control::require_link_token),
-        )))
+        ));
+    // As `serve` does: the file service, which checks its own per-sandbox
+    // tokens, so sandboxes mount from the install's public address.
+    Ok(match store {
+        Some(store) => app.merge(crate::fsd::Fsd::new(gateway.clone(), store).router()),
+        None => app,
+    })
 }
 
 /// What the `restore` command restores from.
@@ -838,13 +1074,33 @@ pub async fn serve_node_with(
     join: bool,
     extra: impl FnOnce(Arc<Gateway>) -> axum::Router,
 ) -> anyhow::Result<()> {
+    let gateway = Gateway::new(topology);
+    serve_node_with_gateway(cfg, host, listener, join, gateway, extra).await
+}
+
+/// Node listener with the gateway owned by a standalone install. Its route
+/// table deliberately excludes install push routes, even when the shared
+/// gateway is already configured for the public listener.
+pub(crate) async fn serve_node_with_gateway(
+    cfg: NodeConfig,
+    host: Arc<dyn Host>,
+    listener: tokio::net::TcpListener,
+    join: bool,
+    gateway: Arc<Gateway>,
+    extra: impl FnOnce(Arc<Gateway>) -> axum::Router,
+) -> anyhow::Result<()> {
     let shard = cfg.shard;
     let id = cfg.node_id;
     let listen = listener.local_addr()?;
+    require_shard_listener_token(
+        listen,
+        &crate::node_control::shard_link_token(cfg.control_plane.as_ref()),
+    )?;
+    gateway.set_capability_registry(host.capability_registry());
+    gateway.set_capability_catalog(host.capability_catalog());
     let node = Node::start(cfg, host).await?;
-    let gateway = Gateway::new(topology);
+    let shard_token = node.shard_http.token();
     if let Some(cp) = &node.cfg.control_plane {
-        gateway.set_link_token(cp.token.clone());
         if let Some(key) = &cp.dp_key {
             gateway.set_dp_key(Some(key.0));
         }
@@ -855,17 +1111,16 @@ pub async fn serve_node_with(
             )));
         }
     }
+    gateway.set_link_token(shard_token.as_ref().map(ToString::to_string));
     let _ = node.gateway.set(gateway.clone());
     let offset = node.cfg.raft_port_offset;
+    let (raft_router, _raft_admission_owner) = crate::network::router(&node, shard_token.clone());
     let raft = if offset == 0 {
-        crate::network::router(node.raft.clone(), node.catchup.clone())
+        raft_router
     } else {
         let raft_listen = SocketAddr::new(listen.ip(), listen.port().saturating_add(offset));
-        node.raft_threads.serve(
-            raft_listener(raft_listen)?,
-            node.raft.clone(),
-            node.catchup.clone(),
-        )?;
+        node.raft_threads
+            .serve(raft_listener(raft_listen)?, raft_router)?;
         tracing::info!(shard, node = id, %raft_listen, "raft listening");
         axum::Router::new()
     };
@@ -877,11 +1132,15 @@ pub async fn serve_node_with(
         .merge(crate::api_files::router(node.clone()))
         .merge(crate::sqldb::router(node.clone()))
         .merge(crate::gateway_dp::shard_router(node.clone()))
-        .merge(crate::gateway::router(gateway.clone()))
+        .merge(crate::gateway::router_without_install(gateway.clone()))
         .merge(extra(gateway))
         .layer(axum::middleware::from_fn_with_state(
             node.clone(),
             crate::catchup::guard,
+        ))
+        .layer(axum::middleware::from_fn_with_state(
+            shard_token,
+            crate::node_control::require_shard_token,
         ));
     tracing::info!(shard, node = id, %listen, "node listening");
     // Decision: serve a make-service, not the router. axum 0.8 serving a
@@ -890,6 +1149,9 @@ pub async fn serve_node_with(
     // that 7,000 streams reconnected to after a peer's kill (heap profile,
     // 2026-11-23). `into_make_service` builds it once.
     let server = tokio::spawn(async move { axum::serve(listener, app.into_make_service()).await });
+    // The parent is aborted when a standalone install stops. A detached
+    // server would keep its saved loopback address bound across a restart.
+    let _stop_server = AbortServerOnDrop(server.abort_handle());
     if !join && let Err(error) = node.bootstrap().await {
         // Decision: a node that can't form its shard stops serving too, so
         // it reads as down rather than as a member that never elects.
@@ -899,6 +1161,14 @@ pub async fn serve_node_with(
     node.spawn_loops();
     server.await??;
     Ok(())
+}
+
+struct AbortServerOnDrop(tokio::task::AbortHandle);
+
+impl Drop for AbortServerOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
 }
 
 /// Raft's listener on `addr`, not yet tied to any runtime. Reusing the
@@ -990,59 +1260,170 @@ pub fn local_topology(shards: u32, nodes: u64, base: u16) -> Topology {
 }
 
 async fn inspect(topology: Topology, json: bool, what: Inspect) -> anyhow::Result<()> {
-    use crate::inspect::{Inspector, render_moves, render_session, render_shards};
-    let inspector = Inspector::new(topology)?;
-    let out = match what {
-        Inspect::Shards => {
-            let reports = inspector.reports().await;
-            if json {
-                serde_json::to_string_pretty(&reports)?
-            } else {
-                render_shards(&reports)
-            }
-        }
+    use crate::inspect::Target;
+    let target = match what {
+        Inspect::Shards => Target::Shards,
+        Inspect::Session { id } => Target::Session(everruns::SessionId::parse(&id)?),
+        Inspect::Moves => Target::Moves,
+    };
+    println!("{}", crate::inspect::output(topology, json, target).await?);
+    Ok(())
+}
+
+async fn inspect_url(
+    url: &str,
+    api_key: Option<&str>,
+    json: bool,
+    what: Inspect,
+) -> anyhow::Result<()> {
+    let path = match what {
+        Inspect::Shards => "/v1/inspect/shards".to_owned(),
         Inspect::Session { id } => {
             let session = everruns::SessionId::parse(&id)?;
-            let placed = inspector.placed(session).await;
-            let report = match placed {
-                Some(p) => inspector.session(p.shard, session).await,
-                None => None,
-            };
-            if json {
-                serde_json::to_string_pretty(
-                    &serde_json::json!({"placed": placed, "session": report}),
-                )?
-            } else {
-                render_session(session, placed, report.as_ref())
-            }
+            format!("/v1/inspect/session/{session}")
         }
-        Inspect::Moves => {
-            let reports = inspector.reports().await;
-            let mut placed = std::collections::HashMap::new();
-            for nodes in reports.values() {
-                for (_, report) in nodes {
-                    for m in report.iter().flat_map(|r| &r.moves) {
-                        if let std::collections::hash_map::Entry::Vacant(entry) =
-                            placed.entry(m.session)
-                        {
-                            entry.insert(inspector.placed(m.session).await);
-                        }
-                    }
-                }
-            }
-            if json {
-                serde_json::to_string_pretty(&reports)?
-            } else {
-                render_moves(&reports, &placed)
-            }
-        }
+        Inspect::Moves => "/v1/inspect/moves".to_owned(),
     };
-    println!("{out}");
+    let url = format!("{}{}?json={json}", url.trim_end_matches('/'), path);
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(120))
+        .build()?;
+    let mut request = client.get(url);
+    if let Some(key) = api_key {
+        request = request.bearer_auth(key);
+    }
+    let response = request.send().await?;
+    let status = response.status();
+    let body = response.text().await?;
+    anyhow::ensure!(status.is_success(), "inspection failed ({status}): {body}");
+    println!("{body}");
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
+    use clap::Parser;
+
+    use super::{
+        Cli, InstallOptions, Mode, parse_services, require_data_plane, require_hosted_security,
+        require_install_link, require_shard_listener_token,
+    };
+
+    #[test]
+    fn service_roots_are_named_and_operator_configured() {
+        let parsed = Cli::try_parse_from([
+            "agentd",
+            "serve",
+            "--dev",
+            "--service",
+            "catalog=https://catalog.example/api",
+        ])
+        .unwrap();
+        let Mode::Serve { services, .. } = parsed.command else {
+            panic!("serve command");
+        };
+        assert_eq!(
+            parse_services(&services).unwrap()["catalog"],
+            "https://catalog.example/api"
+        );
+        for spec in [
+            "missing",
+            "bad name=https://example.com",
+            "cp=file:///etc",
+            "cp=https://user:pass@example.com",
+        ] {
+            assert!(parse_services(&[spec.to_owned()]).is_err(), "{spec}");
+        }
+    }
+
+    #[test]
+    fn inspect_accepts_url_without_topology_and_rejects_both() {
+        let parsed = Cli::try_parse_from([
+            "agentd",
+            "inspect",
+            "--url",
+            "https://agentd.example.com",
+            "shards",
+        ])
+        .unwrap();
+        assert!(matches!(parsed.command, Mode::Inspect { url: Some(_), .. }));
+        assert!(
+            Cli::try_parse_from([
+                "agentd",
+                "inspect",
+                "--url",
+                "https://agentd.example.com",
+                "--topology",
+                "cluster.json",
+                "shards",
+            ])
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn hosted_modes_refuse_missing_link_and_org_token_configuration() {
+        assert!(require_hosted_security(None, Some("https://keys"), Some("dp-a"), false).is_err());
+        assert!(require_hosted_security(Some("token"), None, Some("dp-a"), false).is_err());
+        assert!(require_hosted_security(Some("token"), Some("https://keys"), None, false).is_err());
+        assert!(
+            require_hosted_security(Some("token"), Some("https://keys"), Some(", "), false)
+                .is_err()
+        );
+        assert!(
+            require_hosted_security(Some("token"), Some("https://keys"), Some("dp-a,old"), false)
+                .is_ok()
+        );
+        // An HA standalone install authenticates at its install gateway; its
+        // shard still needs the fleet link and data-plane identity.
+        assert!(require_hosted_security(Some("token"), None, Some("agentd"), true).is_ok());
+        assert!(require_hosted_security(None, None, Some("agentd"), true).is_err());
+        assert!(require_hosted_security(Some("token"), None, None, true).is_err());
+        assert!(require_data_plane(None).is_err());
+        assert!(require_data_plane(Some("dp-a")).is_ok());
+        assert!(require_install_link(None).is_err());
+        assert!(require_install_link(Some("token")).is_ok());
+        assert!(require_install_link(Some(" ")).is_err());
+    }
+
+    #[test]
+    fn non_loopback_shard_listener_requires_a_token() {
+        assert!(require_shard_listener_token("127.0.0.1:7001".parse().unwrap(), &None).is_ok());
+        assert!(require_shard_listener_token("0.0.0.0:7001".parse().unwrap(), &None).is_err());
+        assert!(
+            require_shard_listener_token(
+                "0.0.0.0:7001".parse().unwrap(),
+                &Some(std::sync::Arc::from("token")),
+            )
+            .is_ok()
+        );
+    }
+
+    #[test]
+    fn dev_environment_providers_default_on_but_can_be_disabled() {
+        let options = InstallOptions {
+            store: None,
+            group_label: None,
+            env_secrets: None,
+            allow_secret_resolver: false,
+            api_keys_file: None,
+        };
+        assert!(options.env_secrets(true));
+        assert!(!options.env_secrets(false));
+
+        let cli = Cli::try_parse_from(["agentd", "serve", "--dev", "--env-secrets=false"]).unwrap();
+        let Mode::Serve { dev, options, .. } = cli.command else {
+            panic!("expected serve command");
+        };
+        assert!(!options.env_secrets(dev));
+
+        let cli = Cli::try_parse_from(["agentd", "serve", "--env-secrets"]).unwrap();
+        let Mode::Serve { dev, options, .. } = cli.command else {
+            panic!("expected serve command");
+        };
+        assert!(options.env_secrets(dev));
+    }
+
     #[test]
     fn a_statefulset_pod_names_its_ordinal() {
         assert_eq!(super::ordinal("shard0-2"), Some(2));
@@ -1051,3 +1432,11 @@ mod tests {
         assert_eq!(super::ordinal("shard0-x"), None);
     }
 }
+
+#[cfg(test)]
+#[path = "cli_turn_mcp_tests.rs"]
+mod turn_mcp_tests;
+
+#[cfg(test)]
+#[path = "cli_controller_tests.rs"]
+mod controller_tests;

@@ -27,3 +27,8 @@ reaches all of them from one place. Over the API:
 ```
 
 See [Organization research model](/providers/#organization-research-model).
+
+## Update 2026-12-12
+
+OpenAI now recommends [GPT-6.3 Astra](/changelog/2026-12-12-gpt-6-3-astra/)
+for research. Explicit model selections stay in place.

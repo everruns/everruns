@@ -756,6 +756,17 @@ impl crate::driver_registry::EmbeddingsDriver for ProviderBoundEmbeddingsDriver 
 
 #[async_trait]
 impl ChatDriver for ProviderBoundDriver {
+    fn history_summary_config(
+        &self,
+        _endpoint: &ProviderEndpoint,
+        source: &crate::driver_registry::LlmCallConfig,
+        model: &str,
+    ) -> Result<crate::driver_registry::LlmCallConfig> {
+        self.0
+            .driver()?
+            .history_summary_config(self.0.endpoint(), source, model)
+    }
+
     fn tool_request_projection(
         &self,
         _endpoint: &ProviderEndpoint,
@@ -778,6 +789,14 @@ impl ChatDriver for ProviderBoundDriver {
     // No batch hook: this legacy adapter hides its bound endpoint from the
     // caller. Exposing it would fingerprint the caller's unrelated endpoint in
     // persisted tickets. Batch clients must retain the RuntimeProvider instead.
+
+    /// Uses running/late tool results rather than response-ID continuations.
+    fn uses_async_tool_results(&self) -> bool {
+        self.0
+            .driver
+            .as_ref()
+            .is_some_and(|driver| driver.uses_async_tool_results())
+    }
 
     fn native_async_driver(
         &self,

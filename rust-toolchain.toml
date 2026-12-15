@@ -1,3 +1,6 @@
 [toolchain]
-channel = "1.96.0"
+channel = "1.100.0"
 components = ["rustfmt", "clippy"]
+# Declared here so every wasm32 job builds on the override toolchain, not on
+# whichever toolchain the job's setup action installed.
+targets = ["wasm32-unknown-unknown"]

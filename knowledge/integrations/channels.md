@@ -51,7 +51,11 @@ Hosts never re-implement it.
 - **Messaging**: a request arrives (usually a webhook), the request is
   acknowledged at once, and replies are delivered later through the driver.
   Slack, [Discord](discord.md), webhook, scheduled posts with a delivery target,
-  and later providers. Driven by reply delivery.
+  and later providers. Driven by reply delivery. A session schedule in a
+  session bound to a Slack conversation (`slack:user:` or `slack:channel:`)
+  fires through the host too, so its replies are delivered the same way on
+  either data plane; a data plane's `send_message` only records the message
+  (prod, 2026-12-07: scheduled briefings were written and never posted).
 - **Streaming**: the request carries the response (AG-UI, A2A, voice, the
   `api` channel of the [Agent Execution API](agent-execution-api.md)). A
   streaming channel has no driver: the host binds its conversation to a
@@ -291,6 +295,29 @@ title/view state belongs to an application ConversationStore; view data enters t
 next input as untrusted reference context. Platform events cannot change executable
 agent configuration. Slack bindings are always thread-scoped. See the
 [public guide](../../docs/framework/slack-services.md) for explicit lifetime limits.
+
+## Scheduled delivery handoff
+
+A data-plane schedule occurrence keeps its stable input identity across an
+uncertain admission. The server's channel store atomically transfers that
+occurrence into pending reply delivery and records its producer receipt before
+starting delivery. Completed pending rows can be removed without reopening the
+occurrence on a stale scheduler retry. Admission and input sealing happen before
+this short transaction, so an independent durable admission receipt never waits
+for a second connection held by the handoff. Failed transfers remain eligible for
+retry; attempt counts do not prove that an uncertain admission was rejected.
+The [fault tests](../../crates/server/src/background/session_scheduler/data_plane_fires/tests.rs)
+exercise lost admission replies, receipt rollback and concurrent stale claims.
+
+A stable admission identity belongs to any channel; it does not identify an
+email intake receipt. The [server port](../../crates/server/src/channels/host/port.rs)
+checks email receipt authority only for actual email intake metadata, independently
+of the canonical input id. Production-port regressions cover stable Slack ids,
+original actors and server-authored provenance on both execution planes.
+
+Durable channel-targeted agent triggers use this host handoff with their own
+prepared occurrence receipt. Their transaction and retry contract belongs to
+[Agent Triggers](../runtime-resources/agent-triggers.md#event-pipeline).
 
 ## Output delivery checkpoints
 

@@ -18,7 +18,7 @@ use aes_gcm::{Aes256Gcm, Nonce};
 use base64::{Engine as _, engine::general_purpose::STANDARD as B64};
 use rand::Rng;
 
-use crate::dataplane::SealedSecret;
+use crate::dataplane::{SealedSecret, SecretSource};
 
 /// A 32-byte AES-256 key.
 pub type Key = [u8; 32];
@@ -42,6 +42,16 @@ fn err(what: impl Into<String>) -> SealError {
 /// The additional data of a sealed secret.
 pub fn secret_aad(org: &str, secret_id: &str, revision: u64) -> String {
     format!("everruns/dp/v1/secret/{org}/{secret_id}/{revision}")
+}
+
+fn source_aad(org: &str, secret_id: &str, revision: u64, source: SecretSource) -> String {
+    match source {
+        SecretSource::Stored => secret_aad(org, secret_id, revision),
+        SecretSource::Env => format!("everruns/dp/v2/secret/{org}/{secret_id}/{revision}/env"),
+        SecretSource::Resolve => {
+            format!("everruns/dp/v2/secret/{org}/{secret_id}/{revision}/resolve")
+        }
+    }
 }
 
 /// The additional data of a wrapped data key.
@@ -144,11 +154,41 @@ pub fn seal(
     plain: &[u8],
     nonce: [u8; 12],
 ) -> Result<SealedSecret, SealError> {
+    seal_with_source(
+        data_key,
+        data_key_id,
+        org,
+        secret_id,
+        revision,
+        SecretPlaintext {
+            bytes: plain,
+            source: SecretSource::Stored,
+        },
+        nonce,
+    )
+}
+
+/// Bytes and authenticated source type of a secret before sealing.
+pub struct SecretPlaintext<'a> {
+    pub bytes: &'a [u8],
+    pub source: SecretSource,
+}
+
+/// Seal an explicit source. The source type is bound to the ciphertext.
+pub fn seal_with_source(
+    data_key: &Key,
+    data_key_id: &str,
+    org: &str,
+    secret_id: &str,
+    revision: u64,
+    plain: SecretPlaintext<'_>,
+    nonce: [u8; 12],
+) -> Result<SealedSecret, SealError> {
     let sealed = encrypt(
         data_key,
         &nonce,
-        &secret_aad(org, secret_id, revision),
-        plain,
+        &source_aad(org, secret_id, revision, plain.source),
+        plain.bytes,
     )?;
     Ok(SealedSecret {
         secret_id: secret_id.to_owned(),
@@ -156,6 +196,7 @@ pub fn seal(
         ciphertext: B64.encode(sealed),
         nonce: B64.encode(nonce),
         data_key_id: data_key_id.to_owned(),
+        source: plain.source,
     })
 }
 
@@ -170,7 +211,7 @@ pub fn unseal(data_key: &Key, org: &str, secret: &SealedSecret) -> Result<Vec<u8
     decrypt(
         data_key,
         &nonce,
-        &secret_aad(org, &secret.secret_id, secret.revision),
+        &source_aad(org, &secret.secret_id, secret.revision, secret.source),
         &sealed,
     )
 }
@@ -297,6 +338,56 @@ mod tests {
         let key = unwrap_data_key(&DP_KEY, "org-1", "dk-1", WRAPPED_VECTOR).unwrap();
         assert_eq!(key, DATA_KEY);
         assert_eq!(unseal(&key, "org-1", &sealed).unwrap(), b"hunter2");
+    }
+
+    #[test]
+    fn external_secret_source_is_authenticated() {
+        let sealed = seal_with_source(
+            &DATA_KEY,
+            "dk-1",
+            "org-1",
+            "s-1",
+            3,
+            SecretPlaintext {
+                bytes: br#"{"source":"env","var":"MY_KEY"}"#,
+                source: SecretSource::Env,
+            },
+            [3u8; 12],
+        )
+        .unwrap();
+        assert_eq!(
+            unseal(&DATA_KEY, "org-1", &sealed).unwrap(),
+            br#"{"source":"env","var":"MY_KEY"}"#
+        );
+        let mut changed = sealed.clone();
+        changed.source = SecretSource::Stored;
+        assert!(unseal(&DATA_KEY, "org-1", &changed).is_err());
+        changed.source = SecretSource::Resolve;
+        assert!(unseal(&DATA_KEY, "org-1", &changed).is_err());
+        let json = serde_json::to_string(&sealed).unwrap();
+        assert_eq!(serde_json::from_str::<SealedSecret>(&json).unwrap(), sealed);
+    }
+
+    #[test]
+    fn old_sealed_secrets_remain_stored_values() {
+        let old = seal(
+            &DATA_KEY,
+            "dk-1",
+            "org-1",
+            "s-1",
+            3,
+            b"\0agentd-source\0{}",
+            [4u8; 12],
+        )
+        .unwrap();
+        let json = serde_json::to_value(&old).unwrap();
+        assert!(json.get("source").is_none());
+        let read: SealedSecret = serde_json::from_value(json).unwrap();
+        assert_eq!(read.source, SecretSource::Stored);
+        assert_eq!(
+            unseal(&DATA_KEY, "org-1", &read).unwrap(),
+            b"\0agentd-source\0{}"
+        );
     }
 
     const WRAPPED_VECTOR: &str =

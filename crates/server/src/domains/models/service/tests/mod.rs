@@ -272,6 +272,7 @@ async fn bootstrap_elects_latest_sol_over_astra_and_luna() {
     let provider_id = create_keyed_provider(&db, org_id).await;
 
     for model_id in [
+        "gpt-6.3-astra",
         "gpt-6.2-astra",
         "gpt-6.2-sol",
         "gpt-6-astra",

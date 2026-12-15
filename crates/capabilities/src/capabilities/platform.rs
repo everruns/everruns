@@ -204,23 +204,30 @@ impl Capability for PlatformCapability {
         ctx: &SystemPromptContext,
         config: &Value,
     ) -> Option<String> {
-        if config.get("surface").and_then(Value::as_str) == Some("native") {
-            return Some(format!(
-                "{}\n{}\n{}",
-                skills_prompt_addition(),
-                super::platform_native::SYSTEM_PROMPT,
-                shell_prompt_addition().unwrap_or_default()
-            ));
-        }
-        if shell_surface(config) {
-            return Some(format!(
-                "{}\n{}",
-                skills_prompt_addition(),
-                shell_prompt_addition().unwrap_or_default()
-            ));
-        }
-        self.system_prompt_contribution(ctx).await
+        let _ = ctx;
+        prompt_for_config(config)
     }
+}
+
+/// The Platform prompt for a controller-projected config. The same helper
+/// serves native workers and injected definitions, so surface prose cannot drift.
+pub fn prompt_for_config(config: &Value) -> Option<String> {
+    if config.get("surface").and_then(Value::as_str) == Some("native") {
+        return Some(format!(
+            "{}\n{}\n{}",
+            skills_prompt_addition(),
+            super::platform_native::SYSTEM_PROMPT,
+            shell_prompt_addition().unwrap_or_default()
+        ));
+    }
+    if shell_surface(config) {
+        return Some(format!(
+            "{}\n{}",
+            skills_prompt_addition(),
+            shell_prompt_addition().unwrap_or_default()
+        ));
+    }
+    Some(system_prompt_with_context().to_string())
 }
 
 /// Whether this attachment asks for the shell surface.
@@ -383,14 +390,24 @@ impl Tool for PlatformCommandTool {
                 "organization_id is not accepted; Platform commands use the current session organization",
             );
         }
-        let Some(store) = context.extension::<crate::platform_store::PlatformStoreExt>() else {
-            return ToolExecutionResult::tool_error("Platform command service is unavailable");
+        let requested = match self.operation {
+            PlatformCommandOperation::Discover => {
+                crate::PlatformCommand::Discover(arguments.clone())
+            }
+            PlatformCommandOperation::Query => crate::PlatformCommand::Query(arguments.clone()),
+            PlatformCommandOperation::Execute => crate::PlatformCommand::Execute(arguments.clone()),
         };
-        let store = &store.0;
-        let result = match self.operation {
-            PlatformCommandOperation::Discover => store.platform_discover(arguments).await,
-            PlatformCommandOperation::Query => store.platform_query(arguments).await,
-            PlatformCommandOperation::Execute => store.platform_execute(arguments).await,
+        let result = if let Some(service) = context.extension::<crate::PlatformCommandServiceExt>()
+        {
+            service.0.invoke(requested).await
+        } else if let Some(store) = context.extension::<crate::platform_store::PlatformStoreExt>() {
+            match self.operation {
+                PlatformCommandOperation::Discover => store.0.platform_discover(arguments).await,
+                PlatformCommandOperation::Query => store.0.platform_query(arguments).await,
+                PlatformCommandOperation::Execute => store.0.platform_execute(arguments).await,
+            }
+        } else {
+            return ToolExecutionResult::tool_error("Platform command service is unavailable");
         };
         match result {
             Ok(output) => ToolExecutionResult::success(output),

@@ -59,6 +59,10 @@ deleted the grant, and a server rejecting the token (401), which deleted it too.
    is usable again or the server leaves the catalog. The 15-minute sweep only
    reads grants: a v2 org's grant is refreshed on its data plane, and a refresh
    from the control plane would spend the refresh token the data plane holds.
+   The attention list presents both expiry and required sign-in as warnings.
+   A person can dismiss that occurrence in their own view; the grant remains
+   unusable and the issue stays open until recovery. A new episode or changed
+   sign-in condition resurfaces it. See [Health issues](../operations/health-issues.md).
 5. **The MCP sheet shows the real sign-in state.** Users read "Connected as
    stend" for 11 days while the tools were gone, so each attachment carries
    `sign_in` (`working`, `expires_soon` with `expires_at`, `needs_sign_in`
@@ -76,9 +80,29 @@ deleted the grant, and a server rejecting the token (401), which deleted it too.
    (no credential, so `connection_required` with the sign-in step). On the
    control plane it replaces the tools when no credential resolves; in the
    runtime (data plane cells, embedded hosts) when the server rejects the
-   credential with 401/403. A person's own login (`actsAs: user`) is theirs to
-   add and keeps its old behavior. The placeholder is never stored as the
-   server's last listed tools.
+   credential with 401/403. A person's own login (`actsAs: user`) gets the
+   same placeholder in the runtime, worded for the person ("connect your own
+   account"): a data-plane host strips the server's provider and asks the
+   control plane for the turn's grant per call, so without it the server's
+   tools vanished silently. The runtime learns who must sign in from
+   `McpAuthProvider::sign_in_required`, asked after a rejection and for the
+   placeholder (which never reaches the server). The placeholder is never
+   stored as the server's last listed tools.
+9. **Every surface gets the sign-in, in words people use.** The tool result
+   is structured (`code: connection_required`, `server`, `provider`,
+   `subject`, optional `setup_url`) and its text names the server and the
+   step ("on the agent's MCP tab", "Settings, Connections"), never a
+   `mcp_oauth_<uuid>` id or a console-relative path. The console pauses on a
+   Connect card (`setup_connection` hint); an agent sign-in that arrives
+   without a route (data plane hosts do not know the agent's id) opens the
+   session agent's MCP tab. Surfaces that cannot pause read the latest
+   turn's completions (`crates/server/src/domains/sessions/sign_in.rs`): MCP
+   callers get `sign_in_needed` with absolute links from
+   `session_get_status`, a published Work Chat or Application shows a
+   Connect button (person) or "ask whoever runs this chat" (agent) from the
+   session's `sign_in_needed`, and Slack posts a button to the console page
+   through the channel runtime's `connections()` adapter. Reading only the
+   latest turn makes a prompt clear itself once a later turn succeeds.
 7. **Same states in the CLI, MCP and Platform Chat.** Listing and revoking
    agent MCP sign-ins are commands (`everruns agents mcp list`,
    `everruns agents mcp revoke`), not console-only routes, so Platform Chat
@@ -94,3 +118,5 @@ deleted the grant, and a server rejecting the token (401), which deleted it too.
   control plane sees the grant expire with no refresh and reports it only when
   it cannot renew it (unbound, no refresh token, or marked by a v1 turn).
 - A person's own grants (`actsAs: user`) get no Health issue.
+- A Slack person connecting their own account needs an Everruns console
+  account; the button opens Connections, it cannot connect for them.

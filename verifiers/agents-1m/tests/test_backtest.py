@@ -15,15 +15,17 @@ EXPECT = {  # run: (A1, A4 kills, E1)
     "43774871232": (False, 3, False),
     "43803384547": (False, 14, False),
     "43827766384": (False, 6, False),
-    "44355318472": (True, 3, True),
-    "44396952768": (True, 0, True),
-    "45179434646": (True, 5, True),
-    "45197793040": (True, 0, True),
+    "44355318472": (True, 3, False),
+    "44396952768": (True, 0, False),
+    "45179434646": (True, 5, False),
+    "45197793040": (True, 0, False),
 }
 
 
 def imported(rid):
-    out = cloud.import_run(cloud.read_run(os.path.join(RUNS, rid)), rid, "L3", 1_000_000)
+    data = cloud.read_run(os.path.join(RUNS, rid))
+    data["summary"]["turns_per_session"] = 10  # the archived workload
+    out = cloud.import_run(data, rid, "L3", 1_000_000)
     run = {"run": rid, "at": "2026-11-23T00:00:00Z", "commit": "x", "fingerprint": CFG.fingerprint,
            "levels": ["L3"], "agents": out.agents, "density": out.density, "entries": out.entries, "invalid": []}
     return out, run
@@ -34,7 +36,7 @@ class Backtest(unittest.TestCase):
         for rid, (a1, kills, e1) in EXPECT.items():
             out, run = imported(rid)
             v = {e["point"]: e["value"] for e in out.entries}
-            self.assertEqual((v["A1"], v["A4"], v["E1"]), (a1, kills, e1), rid)
+            self.assertEqual((v["A1"], v["A4"], v["E1"]), (a1, kills, e1), rid)  # only one of three groups faulted
             sts = S.states(CFG, [run], fresh())
             failed = sorted(p for p, st in sts.items() if st.gate_failed)
             want = sorted(([] if a1 else ["A1"]) + (["A4"] if kills else []))

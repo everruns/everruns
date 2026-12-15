@@ -269,7 +269,10 @@ pub(crate) async fn priced_sandboxes(
             list_running,
             &rates,
         );
-        let (usd, basis) = match rated.amount {
+        // The session's own tool must not reintroduce an estimate withdrawn
+        // by accounting. A per-sandbox total cannot price only part of an
+        // uncertain lifecycle, so keep its bounds and mark the cost unknown.
+        let (usd, basis) = match rated.amount.filter(|_| !row.runtime_unverified) {
             Some(amount) => {
                 let basis = match rated.basis {
                     CostBasis::Rate => SpendBasis::PriceList,

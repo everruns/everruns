@@ -52,6 +52,8 @@ pub struct GitHubWebhookResponse {
     pub dispatched: usize,
     pub filtered: usize,
     pub duplicate: usize,
+    pub skipped: usize,
+    pub coalesced: usize,
     pub failed: usize,
 }
 
@@ -144,6 +146,10 @@ async fn receive(
         &state.db,
         &state.session_service,
         &state.message_service,
+        crate::domains::agent_triggers::events::ChannelHost {
+            channels: Some(&state.channels),
+            encryption: state.encryption.as_ref(),
+        },
         &GitHubDeliveryRecipients::agent_app(&app),
         &GitHubDelivery {
             event,
@@ -171,6 +177,8 @@ pub(super) fn tally(
             Ok(TriggerEventOutcome::Dispatched(_)) => response.dispatched += 1,
             Ok(TriggerEventOutcome::Filtered { .. }) => response.filtered += 1,
             Ok(TriggerEventOutcome::Duplicate) => response.duplicate += 1,
+            Ok(TriggerEventOutcome::Skipped { .. }) => response.skipped += 1,
+            Ok(TriggerEventOutcome::Coalesced { .. }) => response.coalesced += 1,
             Err(_) => response.failed += 1,
         }
     }
@@ -185,18 +193,14 @@ async fn forget_installation(
     payload: &serde_json::Value,
 ) {
     let installation_id = payload.pointer("/installation/id").and_then(|v| v.as_i64());
-    let Ok(Some(connection)) = state
-        .db
-        .get_virtual_user_connection(app.virtual_user_id, "github")
-        .await
-    else {
+    let Ok(Some(connection)) = state.db.get_actor_connection(app.actor_id, "github").await else {
         return;
     };
     if connection.installation_id.is_some()
         && connection.installation_id == installation_id
         && let Err(e) = state
             .db
-            .delete_virtual_user_connection(app.virtual_user_id, "github")
+            .delete_actor_connection(app.actor_id, "github")
             .await
     {
         tracing::warn!(error = %e, "Failed to drop uninstalled GitHub connection");
@@ -215,11 +219,7 @@ async fn refresh_installation_permissions(
     let Some(permissions) = payload.pointer("/installation/permissions") else {
         return;
     };
-    let Ok(Some(connection)) = state
-        .db
-        .get_virtual_user_connection(app.virtual_user_id, "github")
-        .await
-    else {
+    let Ok(Some(connection)) = state.db.get_actor_connection(app.actor_id, "github").await else {
         return;
     };
     if connection.installation_id.is_none() || connection.installation_id != installation_id {
@@ -227,8 +227,8 @@ async fn refresh_installation_permissions(
     }
     let result = state
         .db
-        .upsert_virtual_user_connection(crate::storage::CreateVirtualUserConnectionRow {
-            virtual_user_id: connection.virtual_user_id,
+        .upsert_actor_connection(crate::storage::CreateActorConnectionRow {
+            actor_id: connection.actor_id,
             provider: connection.provider,
             connection_type: connection.connection_type,
             provider_user_id: connection.provider_user_id,

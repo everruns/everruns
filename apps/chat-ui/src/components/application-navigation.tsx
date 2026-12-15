@@ -2,6 +2,9 @@
 import { LayoutDashboard, MessageSquare, Users, Database, Menu } from "lucide-react";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { usePresentation } from "../presentation/provider";
+import { InstallApplication } from "./install-application";
+import { clearOffline } from "../client/offline";
+import { useOnline } from "../client/connection";
 
 export type Resource = {
   slug: string;
@@ -39,6 +42,7 @@ export function ApplicationNavigation({
   children: ReactNode;
 }) {
   const { t } = usePresentation();
+  const online = useOnline();
   const [target, setTarget] = useState<HTMLDivElement | null>(null);
   const [footerTarget, setFooterTarget] = useState<HTMLDivElement | null>(null);
   const [opened, setOpened] = useState(false);
@@ -64,6 +68,22 @@ export function ApplicationNavigation({
     sidebar.current?.querySelector<HTMLElement>("a, button")?.focus();
     const escape = (event: KeyboardEvent) => {
       if (event.key === "Escape") close();
+      if (event.key === "Tab") {
+        const items = Array.from(
+          sidebar.current?.querySelectorAll<HTMLElement>(
+            "a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled)",
+          ) ?? [],
+        ).filter((item) => item.getClientRects().length);
+        const first = items[0],
+          last = items.at(-1);
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last?.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first?.focus();
+        }
+      }
     };
     window.addEventListener("keydown", escape);
     return () => window.removeEventListener("keydown", escape);
@@ -96,6 +116,9 @@ export function ApplicationNavigation({
           ref={sidebar}
           id="application-sidebar"
           className={`application-sidebar${opened ? " open" : ""}`}
+          role={opened ? "dialog" : undefined}
+          aria-modal={opened ? true : undefined}
+          aria-label={opened ? t("Application navigation") : undefined}
         >
           <a className="application-wordmark" href="/">
             <span className="application-mark">{name.slice(0, 1)}</span>
@@ -153,20 +176,26 @@ export function ApplicationNavigation({
               );
             })}
           </nav>
-          {signedIn && (
-            <div className="application-sidebar-footer">
-              <div className="application-chat-actions" ref={setFooterTarget} />
-              <button
-                className="application-signout"
-                onClick={async () => {
-                  await fetch("/auth/logout", { method: "POST" });
-                  location.reload();
-                }}
-              >
-                {t("Sign out")}
-              </button>
-            </div>
-          )}
+          <div className="application-sidebar-footer">
+            <InstallApplication />
+            {signedIn && (
+              <>
+                <div className="application-chat-actions" ref={setFooterTarget} />
+                <button onClick={() => clearOffline()}>{t("Clear offline data")}</button>
+                <button
+                  className="application-signout"
+                  disabled={!online}
+                  onClick={async () => {
+                    clearOffline();
+                    await fetch("/auth/logout", { method: "POST" });
+                    location.reload();
+                  }}
+                >
+                  {t("Sign out")}
+                </button>
+              </>
+            )}
+          </div>
         </aside>
         <div className="application-content" inert={opened}>
           {children}

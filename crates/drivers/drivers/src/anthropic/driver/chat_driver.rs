@@ -440,6 +440,7 @@ impl AnthropicChatDriver {
                 .then(AnthropicCacheControl::ephemeral),
             speed: fast_mode(config.speed.as_deref(), profile.as_ref()),
         };
+        async_tools::prepare(self.async_tools.as_ref(), config, &mut request)?;
         super::cache::apply_ttl(
             &mut request,
             prompt_cache.and_then(|cfg| cfg.retention.anthropic_ttl()),
@@ -467,6 +468,24 @@ mod projection_tests;
 
 #[async_trait]
 impl ChatDriver for AnthropicChatDriver {
+    fn uses_async_tool_results(&self) -> bool {
+        true
+    }
+
+    fn native_async_driver(
+        &self,
+        model: &str,
+        tools: BTreeMap<String, Option<Value>>,
+        continuation: Option<everruns_contracts::native_async::Delivery>,
+    ) -> Option<Arc<dyn ChatDriver>> {
+        if continuation.is_some() || !async_tools::supported(model) {
+            return None;
+        }
+        let mut driver = self.clone();
+        driver.async_tools = Some(tools);
+        Some(Arc::new(driver))
+    }
+
     fn tool_request_projection(
         &self,
         endpoint: &everruns_contracts::ProviderEndpoint,
@@ -1293,7 +1312,7 @@ impl ChatDriver for AnthropicChatDriver {
 
         if !response.status().is_success() {
             let status = response.status();
-            let body = response.text().await.unwrap_or_default();
+            let body = everruns_contracts::http_body::error_text(response).await;
             // Classified at the boundary: a rejected key is not an outage.
             return Err(AgentLoopError::llm_http(
                 status.as_u16(),

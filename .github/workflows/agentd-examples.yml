@@ -1,0 +1,65 @@
+# The examples that use agentd directly (no control plane), run against a
+# real model: examples/agentd-standalone, examples/agentd-client-tools and
+# examples/agentd-assistant, each on its own `agentd serve --dev` install
+# (scripts/check-agentd-examples.sh). They call gpt-6.2-sol and gpt-6-luna.
+#
+# Main only: the run needs the Doppler vault token (the OpenAI key), which
+# never runs next to pull request code (scripts/test-workflow-vault-token-scope.sh).
+# Pull requests compile the binaries in ci.yml; a change to an example is
+# checked by the push to main that lands it, and nightly after that.
+name: agentd Examples
+
+on:
+  schedule:
+    - cron: '30 7 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'examples/agentd-standalone/**'
+      - 'examples/agentd-client-tools/**'
+      - 'examples/agentd-assistant/**'
+      - 'crates/agentd/**'
+      - 'scripts/check-agentd-examples.sh'
+      - '.github/workflows/agentd-examples.yml'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  examples:
+    name: agentd examples (real model)
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@01ba1edad32c6f80dbcce879d3e0fa5a00b2a84e # 1.96.0
+
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          shared-key: "debug"
+
+      - name: Build agentd and the embedding example
+        run: cargo build -p everruns-agentd --bin agentd && cargo build -p everruns-agentd-example-assistant
+
+      - name: Install Doppler CLI
+        uses: ./.github/actions/install-doppler
+
+      # `doppler run` scopes OPENAI_API_KEY to this one command; see
+      # scripts/test-workflow-secret-handling.sh.
+      - name: Run the examples
+        env:
+          DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
+        run: doppler run -- scripts/check-agentd-examples.sh

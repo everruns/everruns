@@ -89,6 +89,19 @@ impl OpenRouterChatDriver {
 
 #[async_trait]
 impl ChatDriver for OpenRouterChatDriver {
+    fn history_summary_config(
+        &self,
+        _endpoint: &ProviderEndpoint,
+        source: &LlmCallConfig,
+        model: &str,
+    ) -> Result<LlmCallConfig> {
+        let mut summary = source.for_history_summary(model);
+        if source.model == model {
+            crate::openrouter::request_ext::inherit_summary_policy(source, &mut summary)?;
+        }
+        Ok(summary)
+    }
+
     fn supports_response_format(&self, model: &str) -> bool {
         self.inner.supports_response_format(model)
             && everruns_contracts::model_profile_data::get_model_profile("openrouter", model)

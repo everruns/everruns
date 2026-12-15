@@ -304,3 +304,14 @@ test("legacy and malformed spend evidence stays readable without unsafe links or
   expect(screen.queryByRole("link", { name: /Session / })).not.toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Agent sessions" })).toBeInTheDocument();
 });
+
+jest.mock("@/hooks/use-warning-dismissals", () => ({
+  useWarningDismissals: () => ({
+    keys: new Set(),
+    isLoading: false,
+    isSaving: false,
+    error: null,
+    dismiss: jest.fn(),
+    restore: jest.fn(),
+  }),
+}));

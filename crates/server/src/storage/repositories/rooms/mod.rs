@@ -14,7 +14,7 @@ pub(super) mod rows;
 use rows::*;
 
 use super::Database;
-use crate::kernel_imports::contracts::typed_id::{AgentId, RoomId, RoomMemberId, RoomMessageId};
+use crate::kernel_imports::contracts::typed_id::{RoomId, RoomMemberId, RoomMessageId};
 use anyhow::Result;
 use chrono::{DateTime, Utc};
 use everruns_server_macros::sql;
@@ -307,23 +307,6 @@ impl Database {
         ))
         .bind(room_id)
         .bind(user_id)
-        .fetch_optional(&self.pool)
-        .await?)
-    }
-
-    pub async fn find_room_member_by_agent(
-        &self,
-        room_id: RoomId,
-        agent_id: AgentId,
-    ) -> Result<Option<RoomMemberRow>> {
-        Ok(sqlx::query_as::<_, RoomMemberRow>(sql!(
-            r#"
-            SELECT {RoomMemberRow} FROM room_members
-            WHERE room_id = $1 AND agent_id = $2 AND left_at IS NULL
-            "#
-        ))
-        .bind(room_id)
-        .bind(agent_id)
         .fetch_optional(&self.pool)
         .await?)
     }
@@ -827,20 +810,6 @@ impl Database {
         .await?)
     }
 
-    pub async fn list_room_read_marks(
-        &self,
-        room_id: RoomId,
-        member_id: RoomMemberId,
-    ) -> Result<Vec<RoomReadMarkRow>> {
-        Ok(sqlx::query_as::<_, RoomReadMarkRow>(sql!(
-            "SELECT {RoomReadMarkRow} FROM room_read_marks WHERE room_id = $1 AND member_id = $2"
-        ))
-        .bind(room_id)
-        .bind(member_id)
-        .fetch_all(&self.pool)
-        .await?)
-    }
-
     /// Marks in one scope at or past `at`: who has read up to there.
     pub async fn list_room_readers(
         &self,
@@ -1064,22 +1033,6 @@ impl Database {
         ))
         .bind(session_id)
         .fetch_optional(&self.pool)
-        .await?)
-    }
-
-    pub async fn list_room_agent_sessions(
-        &self,
-        room_id: RoomId,
-    ) -> Result<Vec<RoomAgentSessionRow>> {
-        Ok(sqlx::query_as::<_, RoomAgentSessionRow>(sql!(
-            r#"
-            SELECT {RoomAgentSessionRow} FROM room_agent_sessions
-            WHERE room_id = $1
-            ORDER BY created_at
-            "#
-        ))
-        .bind(room_id)
-        .fetch_all(&self.pool)
         .await?)
     }
 }

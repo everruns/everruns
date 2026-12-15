@@ -40,29 +40,9 @@ use everruns_core::{
 use serde_json::Value;
 
 use crate::authority::{ProactiveAttempt, WriteOp};
-use crate::mcp::ControllerServer;
 use crate::memory::SessionMemory;
 use crate::node::{Node, now_ms};
 use crate::state::{Checkpoint, Command, Response, SessionState};
-use crate::user_mcp;
-
-/// `backends` with the session's SQL databases for the `sql_database`
-/// tools (`hosting_sqldb.rs`), on every shard, with or without a control
-/// plane.
-fn attach_databases(mut backends: HostBackends, databases: sqldb::ShardSqlDb) -> HostBackends {
-    use everruns_contracts::session_sqldb::SessionSqlDbStoreExt;
-    let store = Arc::new(SessionSqlDbStoreExt(Arc::new(databases)));
-    let embedder = backends.tool_context_extensions_factory.take();
-    backends.tool_context_extensions_factory = Some(Arc::new(move |org, session| {
-        let mut extensions = embedder
-            .as_ref()
-            .map(|factory| factory(org, session))
-            .unwrap_or_default();
-        extensions.insert(store.clone());
-        extensions
-    }));
-    backends
-}
 
 /// The agent behavior version sessions are bound to. Decision: this is NOT
 /// the binary's version. Engine's `AgentBuild::build_id` names retained Agent
@@ -82,15 +62,20 @@ pub fn build_for(definition: &Value, build_id: &str) -> everruns::hosting::Agent
 
 struct Inner {
     source: Source,
+    lease_cleanup: std::sync::OnceLock<Arc<dyn crate::host::LeasedResourceCleanup>>,
+    decision_executor: std::sync::OnceLock<
+        Arc<dyn everruns_contracts::runtime::connection_services::DecisionModelExecutor>,
+    >,
+    capabilities: std::sync::OnceLock<Arc<everruns_core::capabilities::CapabilityRegistry>>,
+    catalog: std::sync::OnceLock<
+        Arc<everruns_contracts::runtime::capability_catalog::CapabilityCatalog>,
+    >,
     /// Per session, the newest log index this node wrote: reads wait for it.
     fences: parking_lot::Mutex<HashMap<SessionId, u64>>,
     /// Per session, Engine's change hint (`SessionHosting::changes`).
     hints: parking_lot::Mutex<HashMap<SessionId, Weak<tokio::sync::Notify>>>,
     /// Per session, the hand-off flag of the epoch running here.
     hand_offs: parking_lot::Mutex<HashMap<SessionId, Weak<AtomicBool>>>,
-    /// Per session, the fence of the epoch running here, for workspace
-    /// commits.
-    epochs: parking_lot::Mutex<HashMap<SessionId, u64>>,
     /// Per session, the renew poke of the epoch running here.
     pokes: parking_lot::Mutex<HashMap<SessionId, Weak<actors::Poke>>>,
     /// Managed sandboxes of the sessions that run here (`sandbox.rs`).
@@ -166,10 +151,13 @@ impl RaftHosting {
         Self {
             inner: Arc::new(Inner {
                 source,
+                lease_cleanup: Default::default(),
+                decision_executor: Default::default(),
+                capabilities: Default::default(),
+                catalog: Default::default(),
                 fences: Default::default(),
                 hints: Default::default(),
                 hand_offs: Default::default(),
-                epochs: Default::default(),
                 pokes: Default::default(),
                 sandboxes: Default::default(),
                 detached: Default::default(),
@@ -214,7 +202,6 @@ impl RaftHosting {
     /// it from its mirror).
     pub fn forget(&self, session: SessionId) {
         self.inner.fences.lock().remove(&session);
-        self.inner.epochs.lock().remove(&session);
     }
 
     /// Forget hints and flags nobody holds any more.
@@ -471,57 +458,74 @@ impl SessionHosting for RaftHosting {
         crate::store::outage()
     }
 
-    async fn prepare_activation(
+    async fn prepare_activation_for_epoch(
         &self,
         _engine: &everruns::Engine,
         session: SessionId,
+        fence: u64,
         _environment: &everruns::Environment,
         backends: HostBackends,
     ) -> Result<HostBackends> {
         let backends = actors::with_allowance(self.inner.clone(), session, backends);
-        let backends = crate::platform_store::attach(backends, Port(self.inner.clone()));
+        let backends = crate::platform_store::attach(session, backends, Port(self.inner.clone()));
+        // Read the lease proof with the material already needed for this
+        // activation, so a remote executor makes only one mirror read here.
+        let (holder, memory, definition) = self
+            .inner
+            .read(session, |s| {
+                (
+                    s.authority
+                        .holder
+                        .as_ref()
+                        .filter(|holder| holder.fence == fence)
+                        .map(|holder| holder.name.clone()),
+                    SessionMemory::of(&s.platform),
+                    s.definition.clone(),
+                )
+            })
+            .await?;
+        let definition = self.catalog_definition(definition)?;
+        let holder = holder.ok_or_else(|| store_err("the execution epoch is no longer held"))?;
         let backends = self
             .inner
             .detached
             .get_or_init(|| crate::detach::Runner::start(Port(self.inner.clone())))
-            .attach(session, backends);
+            .attach(
+                session,
+                crate::detach::DetachLease { holder, fence },
+                backends,
+            );
         let backends = crate::subagents::attach(session, backends, Port(self.inner.clone())).await;
         // The session's Memory, in the control plane (`memory.rs`), and the
         // read-only files its capabilities bring (`capability_files.rs`).
-        let (memory, definition, servers) = self
-            .inner
-            .read(session, |s| {
-                (
-                    SessionMemory::of(&s.platform),
-                    s.definition.clone(),
-                    s.platform.servers.clone(),
-                )
-            })
-            .await?;
-        let backends = crate::capability_files::attach(backends, &definition);
+        let backends =
+            crate::capability_files::attach(backends, &definition, &self.capability_registry());
         let material = self.inner.material.get();
+        let backends = crate::runtime_services::attach(backends, &definition, material, session)?;
+        let memory = memory.on_linked(material, session);
         let backends = crate::memory::attach(backends, material, session, &memory);
         // The session's resources and leases (`session_records.rs`).
         let backends = crate::session_records::attach(
             backends,
             crate::session_records::ShardRecords::new(Port(self.inner.clone()), session),
         );
-        // The person's own MCP servers and the session's MCP records (`user_mcp.rs`).
-        let person_mcp = servers.get(user_mcp::SERVER).and_then(|url| {
-            ControllerServer::for_session(material, session, user_mcp::SERVER, url)
-        });
-        let backends = user_mcp::attach(
-            backends,
-            person_mcp,
-            Port(self.inner.clone()),
-            session,
-            &definition,
-        );
-        let backends = attach_databases(backends, self.databases());
-        Ok(match self.inner.sandboxes.get() {
-            Some(sandboxes) => sandboxes.attach(session, backends, self.files(), &definition),
+        let backends =
+            crate::turn_mcp::attach(backends, material, Port(self.inner.clone()), session);
+        let backends =
+            sqldb::attach_databases(backends, self.databases().for_epoch(session, fence));
+        let backends = match self.inner.sandboxes.get() {
+            Some(sandboxes) => sandboxes.attach(
+                session,
+                backends,
+                self.files().for_epoch(session, fence),
+                &definition,
+            ),
             None => backends,
-        })
+        };
+        Ok(crate::host::attach_decision_executor(
+            backends,
+            self.inner.decision_executor.get(),
+        ))
     }
 
     async fn command(&self, session: SessionId, command: SessionCommand) -> Result<Value> {
@@ -637,16 +641,22 @@ impl SessionHosting for RaftHosting {
         holder: &str,
         ttl: Duration,
     ) -> Result<Option<SessionActivation>> {
+        let injected_runtime = self
+            .inner
+            .read(session, crate::runtime_services::required_at_claim)
+            .await?;
         let response = self
             .inner
             .propose(
                 session,
                 Command::Claim {
+                    injected_runtime,
                     session,
                     holder: holder.to_owned(),
                     node: self.inner.holder_id()?,
                     ttl_ms: ttl.as_millis() as i64,
                     now_ms: now_ms(),
+                    claim_id: Some(everruns_contracts::typed_id::EventId::new()),
                 },
             )
             .await?;
@@ -685,7 +695,6 @@ impl SessionHosting for RaftHosting {
             .hand_offs
             .lock()
             .insert(session, Arc::downgrade(&hand_off));
-        self.inner.epochs.lock().insert(session, fence);
         let poke = Arc::new(actors::Poke::new(seen));
         self.inner
             .pokes
@@ -731,44 +740,34 @@ struct Epoch {
     riding: parking_lot::Mutex<Vec<(String, Value)>>,
 }
 
-/// One epoch's writes to the shard, in order, a batch per round trip.
-///
-/// Decision: an Engine turn makes about 23 authority writes one after
-/// another (each event, the turn records, schedules, renewals, the
-/// release), and each waited for its own Raft commit: most of a turn's
-/// time on a shard. The epoch is its session's only writer, so most
-/// lifecycle events need not wait: the epoch predicts their sequence,
-/// returns at once, and sends them with whatever follows in one ordered
-/// `Chain`. Everything that needs its answer or must be durable first
-/// (terminal and tool events, `turn.started`, inputs, records, renewals,
-/// the release) waits for its chain, so a write is acknowledged only once
-/// every earlier one is committed, and an effect never runs ahead of the
-/// events before it. Engine's emitter contract allows this: a host may
-/// store lifecycle events in the background, never the `tool.started` of
-/// an at-most-once call (tool events always wait here). A chain stops at
-/// its first failure; a failed background append (an input admitted
-/// meanwhile took the predicted sequence, or the epoch was superseded)
-/// fails every later write of the epoch, and Engine resumes the turn from
-/// what is durable, as after a crash.
+/// One epoch's writes in order. Engine's emitter owns provisional events;
+/// this pipe returns only quorum-confirmed authority replies.
 struct Pipe {
     tx: tokio::sync::mpsc::UnboundedSender<Op>,
     state: Arc<parking_lot::Mutex<PipeState>>,
-    /// Held while predicting a sequence and queueing, so queue order is
-    /// sequence order.
+    /// Serializes queue acceptance order.
     order: tokio::sync::Mutex<()>,
+    /// Holds the latest batch receipt until its result is read.
+    batch: Arc<tokio::sync::Mutex<()>>,
+    #[cfg(test)]
+    pause_batch: Arc<parking_lot::Mutex<Option<Arc<BatchPause>>>>,
+}
+
+#[cfg(test)]
+#[derive(Default)]
+struct BatchPause {
+    queued: tokio::sync::Notify,
+    resume: tokio::sync::Notify,
 }
 
 #[derive(Default)]
 struct PipeState {
-    /// Background appends not yet seen applied on this replica.
-    pending: Vec<Event>,
-    /// The sequence the next append of this epoch gets, when known.
-    next: Option<i32>,
     failed: Option<String>,
 }
 
 struct Op {
     command: Command,
+    waited: bool,
     reply: Option<tokio::sync::oneshot::Sender<Result<Response>>>,
 }
 
@@ -777,6 +776,10 @@ impl Pipe {
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Op>();
         let state = Arc::new(parking_lot::Mutex::new(PipeState::default()));
         let shared = state.clone();
+        #[cfg(test)]
+        let pause_batch: Arc<parking_lot::Mutex<Option<Arc<BatchPause>>>> = Default::default();
+        #[cfg(test)]
+        let worker_pause = pause_batch.clone();
         tokio::spawn(async move {
             while let Some(first) = rx.recv().await {
                 let mut ops = vec![first];
@@ -795,9 +798,20 @@ impl Pipe {
                     }
                     continue;
                 }
+                let waited = ops.iter().any(|op| op.waited);
                 let (commands, replies): (Vec<_>, Vec<_>) =
                     ops.into_iter().map(|op| (op.command, op.reply)).unzip();
-                let waited = replies.iter().any(Option::is_some);
+                #[cfg(test)]
+                if commands
+                    .iter()
+                    .any(|command| matches!(command, Command::AppendBatch { .. }))
+                {
+                    let pause = worker_pause.lock().take();
+                    if let Some(pause) = pause {
+                        pause.queued.notify_one();
+                        pause.resume.notified().await;
+                    }
+                }
                 let result = inner
                     .propose_as(session, Command::Chain { commands }, waited)
                     .await;
@@ -843,36 +857,15 @@ impl Pipe {
             tx,
             state,
             order: tokio::sync::Mutex::new(()),
+            batch: Arc::new(tokio::sync::Mutex::new(())),
+            #[cfg(test)]
+            pause_batch,
         }
     }
 
     fn failure(&self) -> Option<String> {
         self.state.lock().failed.clone()
     }
-}
-
-/// Whether an append may go in the background: a lifecycle event no reader
-/// of the authority depends on before the next waited write, and one the
-/// reducer stores unchanged.
-fn background(request: &EventRequest) -> bool {
-    use everruns_core::events::EventData;
-    let annotated = request
-        .metadata
-        .as_ref()
-        .and_then(Value::as_object)
-        .is_some_and(|m| m.contains_key("everruns.human_waits"));
-    !annotated
-        && matches!(
-            request.data,
-            EventData::SessionActivated(_)
-                | EventData::SessionIdled(_)
-                | EventData::ReasonStarted(_)
-                | EventData::ReasonCompleted(_)
-                | EventData::OutputMessageStarted(_)
-                | EventData::OutputMessageCompleted(_)
-                | EventData::LlmGeneration(_)
-                | EventData::CapabilityUsage(_)
-        )
 }
 
 struct StoredView {
@@ -914,91 +907,44 @@ impl Ports {
     }
 
     /// Propose `command` after this epoch's earlier writes (read-only
-    /// ports: directly), and wait for its reply.
+    /// ports: directly), and wait for its reply. A failed write pipe still
+    /// allows lease cleanup, so a background append cannot strand its epoch.
     async fn order(&self, command: Command) -> Result<Response> {
+        self.order_as(command, true).await
+    }
+
+    async fn order_as(&self, command: Command, waited: bool) -> Result<Response> {
         let Some(epoch) = self.epoch.as_deref() else {
-            return self.inner.propose(self.session, command).await;
+            return self.inner.propose_as(self.session, command, waited).await;
         };
         let (reply, answer) = tokio::sync::oneshot::channel();
         {
             let _order = epoch.pipe.order.lock().await;
             if let Some(reason) = epoch.pipe.failure() {
+                // The pipe already rejected all later writes. Lease-ending
+                // commands must still reach Raft to free or forgive the
+                // epoch; they do not depend on the failed append's sequence.
+                if matches!(
+                    &command,
+                    Command::Release { .. } | Command::Progress { forgive: true, .. }
+                ) {
+                    return self.inner.propose(self.session, command).await;
+                }
                 return Err(AgentLoopError::store(reason));
             }
-            let append = matches!(command, Command::Append { .. });
             epoch
                 .pipe
                 .tx
                 .send(Op {
                     command,
+                    waited,
                     reply: Some(reply),
                 })
                 .map_err(|_| AgentLoopError::store("epoch writer stopped"))?;
-            if append {
-                // Its sequence is the authority's to assign; predict again
-                // from its reply.
-                epoch.pipe.state.lock().next = None;
-            }
         }
         answer
             .await
             .map_err(|_| AgentLoopError::store("epoch writer stopped"))?
-    }
-
-    /// Queue a lifecycle event behind this epoch's earlier writes and
-    /// return it with the sequence it will get (see [`Pipe`]).
-    async fn append_in_background(&self, epoch: &Epoch, request: EventRequest) -> Result<Event> {
-        let _order = epoch.pipe.order.lock().await;
-        if let Some(reason) = epoch.pipe.failure() {
-            return Err(AgentLoopError::store(reason));
-        }
-        let next = epoch.pipe.state.lock().next;
-        let sequence = match next {
-            Some(next) => next,
-            None => {
-                self.inner
-                    .read(self.session, |s| s.last_sequence().unwrap_or(0))
-                    .await?
-                    + 1
-            }
-        };
-        let id = EventId::new();
-        let expected = Some((sequence > 1).then_some(sequence - 1));
-        let event = request.clone().into_event(id, sequence);
-        {
-            let mut state = epoch.pipe.state.lock();
-            state.pending.push(event.clone());
-            state.next = Some(sequence + 1);
-        }
-        epoch
-            .pipe
-            .tx
-            .send(Op {
-                command: Command::Append {
-                    session: self.session,
-                    fence: epoch.fence,
-                    event_id: id,
-                    request,
-                    expected,
-                    now_ms: now_ms(),
-                    blobs: false,
-                },
-                reply: None,
-            })
-            .map_err(|_| AgentLoopError::store("epoch writer stopped"))?;
-        Ok(event)
-    }
-
-    /// Background appends of this epoch past `high`, the replica's end.
-    fn pending_after(&self, high: i32) -> Vec<Event> {
-        let Some(epoch) = self.epoch.as_deref() else {
-            return Vec::new();
-        };
-        let mut state = epoch.pipe.state.lock();
-        state
-            .pending
-            .retain(|e| e.sequence.is_some_and(|seq| seq > high));
-        state.pending.clone()
     }
 
     /// Count an appended event; a thread's turn events settle its assignment.
@@ -1045,8 +991,9 @@ impl Ports {
                 detail: format!("ephemeral event {} is sink-only", request.event_type),
             });
         }
-        let epoch = self.epoch().map_err(|e| backend(e.to_string()))?;
-        let fence = epoch.fence;
+        // A dream's metadata needs no epoch (decision: `authority::NO_EPOCH`).
+        let epoch = (!request.is_dreaming_metadata()).then(|| self.epoch());
+        let epoch = epoch.transpose().map_err(|e| backend(e.to_string()))?;
         // A model call's prompt goes to the object store by part, before
         // the event that names it, so neither the log nor this executor's
         // copy of the event carries it (`prompt_parts.rs`).
@@ -1054,18 +1001,10 @@ impl Ports {
         let store = self.inner.store().map_err(|e| backend(e.to_string()))?;
         crate::prompt_parts::detach(&store, self.session, &mut request).await;
         let started = std::time::Instant::now();
-        if expected.is_none() && background(&request) {
-            let event = self
-                .append_in_background(epoch, request)
-                .await
-                .map_err(|e| backend(e.to_string()))?;
-            self.appended(&event, None);
-            return Ok(event);
-        }
         let response = self
             .order(Command::Append {
                 session: self.session,
-                fence,
+                fence: epoch.map_or(crate::authority::NO_EPOCH, |e| e.fence),
                 event_id: EventId::new(),
                 request,
                 expected,
@@ -1078,7 +1017,6 @@ impl Ports {
             Response::Value { value } => {
                 let event: Event =
                     serde_json::from_value(value).map_err(|e| backend(e.to_string()))?;
-                epoch.pipe.state.lock().next = event.sequence.map(|seq| seq + 1);
                 self.appended(&event, Some(started));
                 Ok(event)
             }
@@ -1103,7 +1041,7 @@ impl Ports {
     /// session costs a turn its messages, not its log. Read-only ports
     /// (clients, Engine's frontends) see every event.
     /// Events after `after` (see [`window_applied`](Self::window_applied)),
-    /// with this epoch's background appends; `true` when the page stops
+    /// committed events only; `true` when the page stops
     /// short of `limit` with more to read.
     async fn window(&self, after: i32, limit: usize) -> Result<(Vec<Event>, i32, bool)> {
         let (mut events, high, partial) = self.window_applied(after, limit).await?;
@@ -1115,23 +1053,7 @@ impl Ports {
             .resolved(self.session, &mut events)
             .await
             .map_err(|e| AgentLoopError::store(e.to_string()))?;
-        let pending = self.pending_after(high);
-        let Some(last) = pending.last().and_then(|e| e.sequence) else {
-            return Ok((events, high, partial));
-        };
-        if partial {
-            return Ok((events, high.max(last), true));
-        }
-        // This epoch's own background appends read as written.
-        if events.len() <= limit {
-            events.extend(
-                pending
-                    .into_iter()
-                    .filter(|e| e.sequence.is_some_and(|seq| seq > after)),
-            );
-            events.truncate(limit + 1);
-        }
-        Ok((events, high.max(last), false))
+        Ok((events, high, partial))
     }
 
     async fn window_applied(&self, after: i32, limit: usize) -> Result<(Vec<Event>, i32, bool)> {
@@ -1253,6 +1175,10 @@ impl Ports {
         Ok((events, high, false))
     }
 }
+
+#[cfg(test)]
+#[path = "hosting_pipe_tests.rs"]
+mod pipe_tests;
 
 /// A page of `events` (in sequence order, gaps allowed) with the snapshot
 /// semantics `EventReader` requires; `current_high` is the log's end.
@@ -1381,23 +1307,21 @@ impl SessionEpoch for Ports {
                     change: WriteOp::Schedule { wake_at },
                     now_ms: now,
                 },
+                waited: false,
                 reply: None,
             })
             .map_err(|_| AgentLoopError::store("epoch writer stopped"))
     }
     fn backends(&self) -> HostBackends {
         let mut backends = HostBackends::in_memory();
+        // External maintenance owns persistence and wakeups. Never fall back to
+        // the portable host's process-local maintenance defaults.
+        backends.dreaming_store =
+            Arc::new(everruns_core::engine::dreaming::UnsupportedDreamingStore);
         backends.event_log = Arc::new(self.clone());
         backends.session_store = Arc::new(self.clone());
         backends.storage_store = Arc::new(self.clone());
         backends.compaction_checkpoint_store = Arc::new(self.clone());
-        // Dreaming's state is the session's own (`session_records.rs`):
-        // the turn that records it and a later sweep that runs the dream
-        // (`Executor::dreams_loop`, through reader ports) use it.
-        backends.dreaming_store = Arc::new(crate::session_records::ShardRecords::new(
-            Port(self.inner.clone()),
-            self.session,
-        ));
         // An activation attaches the session's Memory from its caught-up
         // record (`prepare_activation`); reader ports, which a dream sweep
         // runs on, attach it from what this replica holds now.
@@ -1407,6 +1331,7 @@ impl SessionEpoch for Ports {
                 .peek(self.session, |s| SessionMemory::of(&s.platform))
         {
             let material = self.inner.material.get();
+            let memory = memory.on_linked(material, self.session);
             backends = crate::memory::attach(backends, material, self.session, &memory);
         }
         backends
@@ -1469,6 +1394,9 @@ impl SessionEpoch for Ports {
 #[path = "hosting_ports.rs"]
 mod ports;
 
+#[path = "hosting_batches.rs"]
+mod batches;
+
 #[path = "hosting_deltas.rs"]
 mod deltas;
 
@@ -1494,3 +1422,6 @@ mod org_tests {
 }
 #[path = "hosting_leases.rs"]
 mod leases;
+
+#[path = "hosting_catalog.rs"]
+mod catalog;

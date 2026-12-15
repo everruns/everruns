@@ -49,7 +49,16 @@ class EndToEnd(unittest.TestCase):
             return json.load(f)
 
     def test_climb_loop(self):
-        code, md = self.main("--import-run", RUN, "--commit", "4e2953d0", "--record")
+        _, partial = self.main("--import-run", RUN, "--commit", "4e2953d0")
+        self.assertIn("Proven agents 0", partial)
+        # Compact fixtures omit logs. Restore the workload declaration separately.
+        path = shutil.copytree(RUN, os.path.join(self.tmp, "45197793040"))
+        summary = os.path.join(path, "summary.json")
+        with open(summary) as f:
+            data = json.load(f)
+        with open(summary, "w") as f:
+            json.dump(dict(data, turns_per_session=10), f)
+        code, md = self.main("--import-run", path, "--commit", "4e2953d0", "--record")
         self.assertEqual(code, 0)
         self.assertIn("Proven agents 72,537", md)
         rows = T.read_jsonl(T.RESULTS)

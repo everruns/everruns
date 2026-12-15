@@ -218,7 +218,7 @@ already consented, and otherwise stands the elicitation down:
 
 Three properties of the consent record matter, all enforced in
 `StoredConsent::grant_for` and `SessionElicitationConsents`
-(`crates/worker/src/mcp_elicitation_consent.rs`):
+(`crates/server/src/worker_runtime/mcp_elicitation_consent.rs`):
 
 - **Single use.** It is deleted before it is honoured, so one consent authorises
   exactly one `accept` and the next elicitation asks again.
@@ -763,8 +763,7 @@ A demo agent "Microsoft Learn Assistant" is also seeded, configured to use this 
 |-------|----------------|
 | `everruns-core` | Neutral MCP wire/scoped config types (`ScopedMcpServer`, `McpToolDefinition`) and transport-independent tool-name helpers (`mcp_tool_name`, `parse_mcp_tool_name`, `is_mcp_tool`) |
 | `everruns-core` (`mcp` feature) | MCP client transports plus virtual-capability IDs and adapter (`McpCapability`) |
-| `everruns-server` | Control-plane `McpServer` records, API routes, gRPC services, database operations |
-| `everruns-worker` | Runtime adapter and scoped server resolution injected into `everruns-core` (`mcp` feature) |
+| `everruns-server` | Control-plane `McpServer` records, API routes, database operations; its `worker_runtime` module holds the runtime adapter and scoped server resolution injected into `everruns-core` (`mcp` feature) |
 
 ### Key Components
 

@@ -76,13 +76,13 @@ pub struct CreateAgentTriggerRequest {
     /// asking the model. The run is recorded under `message`.
     #[serde(default)]
     pub script: Option<ScriptRun>,
-    /// Schedule only: the agent's channel whose conversation each run speaks
+    /// Schedule and GitHub only: the agent's channel whose conversation each run speaks
     /// in, instead of a session of the trigger's own. Needs
     /// `target_binding_key`.
     #[serde(default)]
     #[schema(example = "appchan_01933b5a000070008000000000000001")]
     pub target_channel_id: Option<String>,
-    /// Schedule only: the conversation on `target_channel_id`, keyed the way
+    /// Schedule and GitHub only: the conversation on `target_channel_id`, keyed the way
     /// the channel binds sessions: `slack:user:{user_id}` (a direct message)
     /// or `slack:channel:{channel_id}` (top-level posts).
     #[serde(default)]

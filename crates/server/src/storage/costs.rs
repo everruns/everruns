@@ -6,6 +6,8 @@
 //! Decision: these read and write PostgreSQL directly, like
 //! `background_limits`, because costs are a server concern with no embedded
 //! or in-memory counterpart (the embedded host keeps no usage ledger).
+//! Queries use the transaction-aware pool: financial commands must reuse
+//! their current connection for journal, cost, policy and timezone operations.
 use super::StorageBackend;
 use anyhow::Result;
 use chrono::{DateTime, Utc};
@@ -75,6 +77,18 @@ pub struct CostSummaryRow {
     pub quantity: f64,
 }
 
+/// One recorded cost source in a session group. New meters need no new Stats column.
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct RecordedCostSourceRow {
+    pub key: String,
+    pub label: String,
+    pub kind: String,
+    pub cost_usd: f64,
+    pub unpriced_records: i64,
+    pub records: i64,
+    pub basis: String,
+}
+
 /// A closed span of a sandbox running, not yet in the usage record.
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct SandboxSpanRow {
@@ -89,6 +103,8 @@ pub struct SandboxSpanRow {
     pub options: Option<serde_json::Value>,
     pub start_at: DateTime<Utc>,
     pub end_at: DateTime<Utc>,
+    /// The closure observes a stop without proving when the provider stopped.
+    pub runtime_unverified: bool,
 }
 
 /// Filters apply to usage facts before grouping, never to budget debits.
@@ -120,7 +136,7 @@ impl StorageBackend {
              ORDER BY effective_from DESC, created_at DESC"
         )))
         .bind(org_id)
-        .fetch_all(self.database().pool())
+        .fetch_all(self.database().tx_pool())
         .await?)
     }
 
@@ -140,7 +156,7 @@ impl StorageBackend {
         .bind(org_id)
         .bind(meter)
         .bind(at)
-        .fetch_all(self.database().pool())
+        .fetch_all(self.database().tx_pool())
         .await?;
         Ok(rows.into_iter().filter(|row| !row.retired).collect())
     }
@@ -161,7 +177,7 @@ impl StorageBackend {
         .bind(input.retired)
         .bind(input.reason.as_deref())
         .bind(input.created_by)
-        .fetch_one(self.database().pool())
+        .fetch_one(self.database().tx_pool())
         .await?)
     }
 
@@ -171,7 +187,7 @@ impl StorageBackend {
         )))
         .bind(org_id)
         .bind(id)
-        .fetch_optional(self.database().pool())
+        .fetch_optional(self.database().tx_pool())
         .await?)
     }
 
@@ -195,7 +211,7 @@ impl StorageBackend {
         .bind(org_id)
         .bind(source_type)
         .bind(source_id)
-        .fetch_optional(self.database().pool())
+        .fetch_optional(self.database().tx_pool())
         .await?)
     }
 
@@ -205,13 +221,13 @@ impl StorageBackend {
         let row: (Option<f64>, Option<i64>, Option<i64>) = sqlx::query_as(
             "SELECT SUM(amount) FILTER (WHERE basis IS DISTINCT FROM 'unpriced'), \
                     COUNT(*) FILTER (WHERE meter_source = 'cost_host'), \
-                    COUNT(*) FILTER (WHERE basis IS DISTINCT FROM 'unpriced') \
+                    COUNT(*) FILTER (WHERE meter_source = 'cost_invalidated') \
              FROM usage_ledger WHERE journal_id = $1 AND budget_id IS NULL",
         )
         .bind(journal_id)
-        .fetch_one(self.database().pool())
+        .fetch_one(self.database().tx_pool())
         .await?;
-        let priced = row.2.unwrap_or(0) > 0;
+        let priced = row.0.is_some() && (row.1.unwrap_or(0) > 0 || row.2.unwrap_or(0) == 0);
         Ok((
             if priced {
                 Some(row.0.unwrap_or(0.0))
@@ -258,10 +274,10 @@ impl StorageBackend {
             "basis" => ("per.basis", "per.basis"),
             "agent" => ("a.public_id", "a.name"),
             "session" => (
-                "'session_' || replace(j.session_id::text, '-', '')",
-                "'session_' || replace(j.session_id::text, '-', '')",
+                "'session_' || replace(per.session_id::text, '-', '')",
+                "'session_' || replace(per.session_id::text, '-', '')",
             ),
-            "user" => ("j.user_id::text", "u.name"),
+            "user" => ("per.user_id::text", "u.name"),
             "source" => (
                 "COALESCE(j.metadata->>'source_key', j.kind)",
                 "COALESCE(j.metadata->>'source_label', j.kind)",
@@ -281,29 +297,21 @@ impl StorageBackend {
         let sql = format!(
             r#"
             WITH per AS (
-                SELECT l.journal_id,
-                       MIN(l.created_at) AS at,
-                       CASE WHEN bool_or(l.meter_source = 'cost_host') THEN 'host' ELSE MAX(l.basis) END AS basis,
-                       SUM(l.amount) FILTER (WHERE l.basis IS DISTINCT FROM 'unpriced') AS amount
-                FROM usage_ledger l
-                WHERE l.org_id = $1 AND l.budget_id IS NULL AND l.currency = 'usd'
-                  AND l.created_at >= $2 AND l.created_at < $3
-                  AND $4::text IS NOT NULL
-                GROUP BY l.journal_id
+                SELECT * FROM usage_cost_facts($1, $2, $3, NULL, CASE WHEN $6::uuid IS NULL THEN NULL ELSE ARRAY[$6::uuid] END, $5) WHERE $4::text IS NOT NULL
             )
             SELECT {key} AS key,
                    MAX({label}) AS label,
                    CASE WHEN COUNT(DISTINCT per.basis) = 1 THEN MAX(per.basis) ELSE 'mixed' END AS basis,
                    COALESCE(SUM(per.amount), 0)::float8 AS amount_usd,
-                   COUNT(*) FILTER (WHERE per.basis = 'unpriced') AS unpriced,
+                   COUNT(*) FILTER (WHERE per.unpriced) AS unpriced,
                    COUNT(*) AS records,
                    COALESCE(SUM((j.measures->>'quantity')::float8), 0)::float8 AS quantity
             FROM per
             JOIN usage_journal j ON j.id = per.journal_id
-            LEFT JOIN agents a ON a.id = j.agent_id
-            LEFT JOIN users u ON u.id = j.user_id
-            WHERE ($5::uuid IS NULL OR j.agent_id=$5)
-              AND ($6::uuid IS NULL OR j.session_id=$6)
+            LEFT JOIN agents a ON a.id = per.agent_id AND a.org_id = $1
+            LEFT JOIN users u ON u.id = per.user_id
+            WHERE ($5::uuid IS NULL OR per.agent_id=$5)
+              AND ($6::uuid IS NULL OR per.session_id=$6)
               AND ($7::text IS NULL OR COALESCE(j.metadata->>'source_key',j.kind)=$7)
               AND ($8::text IS NULL OR COALESCE(j.metadata->>'started_by','unknown')=$8)
             GROUP BY 1
@@ -321,7 +329,7 @@ impl StorageBackend {
             .bind(filter.session_id)
             .bind(&filter.source)
             .bind(&filter.started_by)
-            .fetch_all(self.database().pool())
+            .fetch_all(self.database().tx_pool())
             .await?)
     }
 
@@ -350,20 +358,15 @@ impl StorageBackend {
         Ok(sqlx::query_as(
             r#"
             WITH per AS (
-                SELECT l.journal_id,
-                       SUM(l.amount) FILTER (WHERE l.basis IS DISTINCT FROM 'unpriced') AS amount
-                FROM usage_ledger l
-                WHERE l.org_id = $1 AND l.budget_id IS NULL AND l.currency = 'usd'
-                  AND l.created_at >= $2 AND l.created_at < $3
-                GROUP BY l.journal_id
+                SELECT * FROM usage_cost_facts($1, $2, $3, NULL, CASE WHEN $5::uuid IS NULL THEN NULL ELSE ARRAY[$5::uuid] END, $4)
             ),
             spent AS (
-                SELECT COALESCE(s.root_session_id, s.id) AS root, j.agent_id, per.amount
+                SELECT COALESCE(s.root_session_id, s.id) AS root, per.agent_id, per.amount
                 FROM per
                 JOIN usage_journal j ON j.id = per.journal_id
-                JOIN sessions s ON s.id = j.session_id
-                WHERE ($4::uuid IS NULL OR j.agent_id=$4)
-                  AND ($5::uuid IS NULL OR j.session_id=$5)
+                JOIN sessions s ON s.id = per.session_id AND s.org_id = $1
+                WHERE ($4::uuid IS NULL OR per.agent_id=$4)
+                  AND ($5::uuid IS NULL OR per.session_id=$5)
                   AND ($6::text IS NULL OR COALESCE(j.metadata->>'source_key',j.kind)=$6)
                   AND ($7::text IS NULL OR COALESCE(j.metadata->>'started_by','unknown')=$7)
             ),
@@ -402,11 +405,12 @@ impl StorageBackend {
         .bind(from)
         .bind(to)
         .bind(filter.agent_id).bind(filter.session_id).bind(&filter.source).bind(&filter.started_by)
-        .fetch_all(self.database().pool())
+        .fetch_all(self.database().tx_pool())
         .await?)
     }
 
-    /// Cost so far in `[from, to)` for each agent, keyed by internal id.
+    /// Corrected recorded cost since `from`. Feed journals can omit the resolved
+    /// agent; filter the original posting's scope before aggregating corrections.
     pub async fn agent_cost_since(
         &self,
         org_id: i64,
@@ -414,15 +418,13 @@ impl StorageBackend {
         from: DateTime<Utc>,
     ) -> Result<(f64, i64)> {
         let row: (Option<f64>, Option<i64>) = sqlx::query_as(
-            "SELECT SUM(amount) FILTER (WHERE basis IS DISTINCT FROM 'unpriced'), \
-                    COUNT(*) FILTER (WHERE basis = 'unpriced') \
-             FROM usage_ledger WHERE org_id = $1 AND agent_id = $2 AND budget_id IS NULL \
-               AND currency = 'usd' AND created_at >= $3",
+            "SELECT SUM(per.amount), COUNT(*) FILTER (WHERE per.unpriced) \
+             FROM usage_cost_facts($1, $3, 'infinity', NULL, NULL, $2) per",
         )
         .bind(org_id)
         .bind(agent_id)
         .bind(from)
-        .fetch_one(self.database().pool())
+        .fetch_one(self.database().tx_pool())
         .await?;
         Ok((row.0.unwrap_or(0.0), row.1.unwrap_or(0)))
     }
@@ -448,7 +450,7 @@ impl StorageBackend {
         .bind(session_id)
         .bind(approved_by)
         .bind(window_started_at)
-        .execute(self.database().pool())
+        .execute(self.database().tx_pool())
         .await?;
         Ok(())
     }
@@ -468,7 +470,7 @@ impl StorageBackend {
         .bind(budget_id)
         .bind(session_id)
         .bind(window_started_at)
-        .fetch_optional(self.database().pool())
+        .fetch_optional(self.database().tx_pool())
         .await?;
         Ok(found.is_some())
     }
@@ -487,7 +489,7 @@ impl StorageBackend {
         .bind(budget_id)
         .bind(step_at)
         .bind(window_started_at)
-        .execute(self.database().pool())
+        .execute(self.database().tx_pool())
         .await?;
         Ok(result.rows_affected() > 0)
     }
@@ -498,7 +500,7 @@ impl StorageBackend {
             "SELECT user_id FROM organization_members WHERE org_id = $1 AND role IN ('owner', 'admin')",
         )
         .bind(org_id)
-        .fetch_all(self.database().pool())
+        .fetch_all(self.database().tx_pool())
         .await?)
     }
 
@@ -511,7 +513,7 @@ impl StorageBackend {
         let stored: Option<Option<String>> =
             sqlx::query_scalar("SELECT timezone FROM organization_settings WHERE org_id = $1")
                 .bind(org_id)
-                .fetch_optional(self.database().pool())
+                .fetch_optional(self.database().tx_pool())
                 .await?;
         Ok(stored.flatten())
     }
@@ -523,7 +525,7 @@ impl StorageBackend {
         )
         .bind(org_id)
         .bind(timezone)
-        .execute(self.database().pool())
+        .execute(self.database().tx_pool())
         .await?;
         Ok(())
     }
@@ -532,33 +534,45 @@ impl StorageBackend {
     // Sandbox time meter
     // ------------------------------------------------------------------
 
+    /// Late lifecycle evidence can invalidate an earlier estimate. The same
+    /// append-only repair runs at migration time and in bounded meter batches.
+    pub async fn reconcile_sandbox_runtime_estimates(&self, limit: i32) -> Result<i32> {
+        Ok(sqlx::query_scalar(
+            "SELECT reconcile_sandbox_runtime_estimates(now() - interval '35 days', $1)",
+        )
+        .bind(limit)
+        .fetch_one(self.database().tx_pool())
+        .await?)
+    }
+
     /// Closed spans of sandboxes running (`ready`) that the usage record
     /// does not have yet, oldest first.
     pub async fn unmetered_sandbox_spans(&self, limit: i64) -> Result<Vec<SandboxSpanRow>> {
         Ok(sqlx::query_as(
             r#"
             WITH t AS (
-                SELECT tr.id, tr.sandbox_id, tr.org_id, tr.state, tr.at,
+                SELECT tr.id, tr.sandbox_id, tr.org_id, tr.generation, tr.state, tr.at,
                        lead(tr.at) OVER (PARTITION BY tr.sandbox_id ORDER BY tr.at, tr.id) AS next_at
                 FROM sandbox_state_transitions tr
                 WHERE tr.at > now() - interval '35 days'
             )
             SELECT t.id AS transition_id, t.org_id, t.sandbox_id, s.session_id, s.agent_id,
                    s.provider, s.profile_name, s.profile_snapshot->'target'->'options' AS options,
-                   t.at AS start_at, t.next_at AS end_at
+                   t.at AS start_at, t.next_at AS end_at,
+                   sandbox_runtime_unverified(t.org_id, t.sandbox_id, t.generation, t.next_at) AS runtime_unverified
             FROM t
-            JOIN sandboxes s ON s.id = t.sandbox_id
-            WHERE t.state = 'ready' AND t.next_at IS NOT NULL
+            JOIN sandboxes s ON s.id = t.sandbox_id AND s.org_id = t.org_id
+            WHERE t.state = 'ready' AND t.next_at < now() - interval '5 minutes'
               AND NOT EXISTS (
                   SELECT 1 FROM usage_journal j
-                  WHERE j.source_type = 'sandbox_span' AND j.source_id = t.id::text
+                  WHERE j.org_id = t.org_id AND j.source_type = 'sandbox_span' AND j.source_id = t.id::text
               )
             ORDER BY t.at
             LIMIT $1
             "#,
         )
         .bind(limit)
-        .fetch_all(self.database().pool())
+        .fetch_all(self.database().tx_pool())
         .await?)
     }
 }
@@ -579,10 +593,10 @@ impl StorageBackend {
             // THREAT[TM-SQL]: only fixed fragments enter SQL, never caller text.
             let expression = match *dimension {
                 "agent" => "a.public_id",
-                "session" => "'session_' || replace(j.session_id::text, '-', '')",
+                "session" => "'session_' || replace(per.session_id::text, '-', '')",
                 "source" => "COALESCE(j.metadata->>'source_key',j.kind)",
                 "started_by" => "COALESCE(j.metadata->>'started_by','unknown')",
-                "user" => "j.user_id::text",
+                "user" => "per.user_id::text",
                 "basis" => "per.basis",
                 "day" => "to_char(per.at AT TIME ZONE $4::text,'YYYY-MM-DD')",
                 _ => anyhow::bail!("Unknown cost dimension"),
@@ -593,21 +607,15 @@ impl StorageBackend {
         let sql = format!(
             r#"
             WITH per AS (
-                SELECT l.journal_id, MIN(l.created_at) AS at,
-                    CASE WHEN bool_or(l.meter_source='cost_host') THEN 'host' ELSE MAX(l.basis) END AS basis,
-                    SUM(l.amount) FILTER (WHERE l.basis IS DISTINCT FROM 'unpriced') AS amount
-                FROM usage_ledger l
-                WHERE l.org_id=$1 AND l.budget_id IS NULL AND l.currency='usd'
-                  AND l.created_at >= $2 AND l.created_at < $3 AND $4::text IS NOT NULL
-                GROUP BY l.journal_id
+                SELECT * FROM usage_cost_facts($1, $2, $3, NULL, CASE WHEN $6::uuid IS NULL THEN NULL ELSE ARRAY[$6::uuid] END, $5) WHERE $4::text IS NOT NULL
             )
             SELECT jsonb_build_object({keys}) AS dimensions,
                 COALESCE(SUM(per.amount),0)::float8 AS cost_usd,
-                COUNT(*) FILTER (WHERE per.basis='unpriced') AS unpriced_records,
+                COUNT(*) FILTER (WHERE per.unpriced) AS unpriced_records,
                 COUNT(*) AS records
             FROM per JOIN usage_journal j ON j.id=per.journal_id
-            LEFT JOIN agents a ON a.id=j.agent_id
-            WHERE ($5::uuid IS NULL OR j.agent_id=$5) AND ($6::uuid IS NULL OR j.session_id=$6)
+            LEFT JOIN agents a ON a.id=per.agent_id AND a.org_id=$1
+            WHERE ($5::uuid IS NULL OR per.agent_id=$5) AND ($6::uuid IS NULL OR per.session_id=$6)
               AND ($7::text IS NULL OR COALESCE(j.metadata->>'source_key',j.kind)=$7)
               AND ($8::text IS NULL OR COALESCE(j.metadata->>'started_by','unknown')=$8)
             GROUP BY 1 ORDER BY cost_usd DESC, dimensions LIMIT 201
@@ -622,7 +630,7 @@ impl StorageBackend {
             .bind(filter.session_id)
             .bind(&filter.source)
             .bind(&filter.started_by)
-            .fetch_all(self.database().pool())
+            .fetch_all(self.database().tx_pool())
             .await?)
     }
 }

@@ -169,7 +169,7 @@ jobs:
           shared-key: "agentd-k8s"
 
       - name: Build agentd
-        run: cargo build -p everruns-agentd --bin agentd
+        run: cargo build -p everruns-agentd --bin agentd -p everruns-edge --bin everruns-edge -p everruns-agentd-hosted --bin agentd-hosted
 
       - name: Install helm and kind
         run: |
@@ -193,7 +193,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p /tmp/agentd-image
-          cp target/debug/agentd /tmp/agentd-image/
+          cp target/debug/agentd target/debug/agentd-hosted target/debug/everruns-edge /tmp/agentd-image/
           # The runner's own Ubuntu release: the binary needs its glibc, and
           # its HTTP client needs the system CA certificates to start.
           . /etc/os-release
@@ -202,6 +202,8 @@ jobs:
           RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \\
             && rm -rf /var/lib/apt/lists/*
           COPY --chmod=0755 agentd /app/agentd
+          COPY --chmod=0755 everruns-edge /app/everruns-edge
+          COPY --chmod=0755 agentd-hosted /app/agentd-hosted
           USER 65532:65532
           ENTRYPOINT ["/app/agentd"]
           EOF

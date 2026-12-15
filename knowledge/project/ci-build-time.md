@@ -19,6 +19,18 @@ question does not have to be re-investigated, and separates the levers that work
 the ones that look plausible and do not. The shape generalises to the other Rust jobs,
 which share the same cache and linker characteristics.
 
+## Local pre-push linting
+
+Local Clippy checks changed packages and their reverse Cargo dependencies,
+including optional and dev dependencies, with all targets and features retained.
+This avoids linting the server's large library and test targets for an agentd-only
+change. Cross-package renames select both owners. Manifest, toolchain, build
+configuration and lint-workflow changes, unknown Rust owners, failed selection,
+and explicit full runs retain workspace-wide linting. CI's full lint gate stays
+unchanged. Selection and fallback regression tests live in
+[`scripts/test-pre-push-rust.sh`](../../scripts/test-pre-push-rust.sh) and the
+[`pre-push context test`](../../scripts/test-pre-push-context.sh).
+
 ## Validation policy
 
 Pull requests run formatting, linting, repository guards, affected workspace tests,
@@ -98,17 +110,9 @@ infrastructure triage. See [failure tracking](../../.github/scripts/ci/track_fai
 The accepted tradeoff is that cross-component regressions can be found after merge.
 Target ordinary PR wall time below ten minutes; measure it rather than infer savings
 from removed jobs. Compare warm runs with warm runs and record both wall time and
-runner minutes. The manual [test archive pilot](../../.github/workflows/ci-test-archive.yml) compiles
-one server libtest executable and runs identical verified bytes on native and durable
-PostgreSQL runners. The durable leg also verifies a committed write survives an
-abrupt restart of its disposable PostgreSQL service. Compare its compile/transfer/execute times before adopting it
-on the critical path. Broader workspace artifact caching and larger runners need
-warm-run benchmarks after workload reduction. The pilot compares dependency-only
-and workspace-crate caches with separate revision-scoped keys and identical build
-flags. Run it twice at the same revision, record exact hits/misses and cache sizes,
-and compare gzip speed/size alongside per-directory cleanup timings. Its gzip payload
-is uploaded without a second compression pass. Experiment keys must not become the
-normal CI cache baseline without evidence; account for repository cache pressure.
+runner minutes. Broader workspace artifact caching and larger runners need
+warm-run benchmarks after workload reduction; experiment keys must not become the
+normal CI cache baseline without evidence, accounting for repository cache pressure.
 
 ## Measured Baseline
 
@@ -126,6 +130,32 @@ durable 9.1m to 2-3m.
 
 ## Constraints
 
+- **Server release builds bound compiler concurrency.** The product server's
+  release library compiler was killed with two jobserver slots on a standard
+  runner. Its image build retries at one slot after a two-slot attempt while
+  retaining the production optimization and LTO settings. Other packages
+  retain their existing parallelism; this is not an alternate release profile.
+- **Server and tools image completion have bounded headroom and progress evidence.** The
+  [amd64 server job](https://github.com/everruns/everruns/actions/runs/48357756934/job/148495794584)
+  reached its 120-minute deadline after about 85 minutes without a Cargo progress
+  line; the log showed neither a Rust diagnostic nor a completed build. The
+  [tools job](https://github.com/everruns/everruns/actions/runs/48431598329/job/148759603623)
+  also exhausted that deadline before producing its binaries. Both groups get
+  the same bounded build allowance and observer; exact limits live in the
+  [image workflow](../../.github/workflows/docker-publish.yml). A 60-second
+  observer reports descendant CPU, summed RSS, and compiler/crate or linker labels
+  without logging full arguments or environment. Samples cannot identify an
+  internal LLVM pass, prove a hang, or guarantee completion within the new limit.
+  Cancellation terminates and reaps only owned children with bounded escalation.
+  Production profiles, features, compiler concurrency and required checks stay
+  unchanged. No native Cargo cache is introduced by this deadline change.
+- **Core has no workspace-docs build dependency.** Its old build script
+  emitted a documentation-presence flag with no consumers in the core crate
+  and watched the entire documentation tree. Cargo consequently rebuilt the
+  library after unrelated changelog edits. Removing that unused script keeps
+  the core cache independent of those edits; crates that embed documentation
+  declare their own inputs. A small Cargo reproduction with the original
+  script confirms that the library stays fresh after the script is removed.
 - **Generated descriptors are outputs.** The [E2B build](../../crates/integrations/build.rs)
   generates a descriptor before calling ConnectRPC codegen. Registering that same
   descriptor as a Cargo input invalidated warm integration and downstream builds.
@@ -227,6 +257,26 @@ durable 9.1m to 2-3m.
   ([run](https://github.com/everruns/everruns/actions/runs/43303479124/job/131480765761)).
   That run exposed an obsolete Browserless opt-in fixture, removed separately;
   additional headroom does not waive a failing test.
+  The foundation leg also has a sixty-minute ceiling: a cold run reached its
+  forty-minute limit during documentation tests after 170 completed test
+  summaries reported no failures
+  ([job](https://github.com/everruns/everruns/actions/runs/47959687336/job/147118841484)).
+  Its cancellation left the PR without a verdict despite its other checks
+  passing. The commands, selected tests, cache keys, and build parallelism stay
+  the same; the larger bound permits completion without excusing test failures.
+  The broad llm-core unit leg also needs sixty minutes: its 14m58s build
+  followed by serial test suites exhausted forty minutes during the 10,000-schedule
+  case, after all 19 install cases and all five recovery cases had passed
+  ([job](https://github.com/everruns/everruns/actions/runs/48253692761/job/148130321663)).
+  Qualification artifact packaging was not reached, leaving the real control-plane
+  custody consumer skipped. The broad facade-cli leg also needs sixty minutes:
+  its forty-minute deadline cancelled the penultimate no-hosted TypeSafe check
+  after 85 passing test summaries; the final OpenAI Decisions suite had not run
+  ([job](https://github.com/everruns/everruns/actions/runs/48354538661/job/148484566091)).
+  Completed compile/check invocations included 10m14s for the facade build and
+  7m48s for bare-facade linting. Provider-engine and host-mcp retain forty minutes.
+  Test selection, assertions, profiles, invocations and serialization are unchanged;
+  additional job time does not turn either cancelled run into a passing verdict.
   The S3 blob backend job (a `save-if: false` consumer of `integration-v2`) found
   neither its Rust nor its sqlx-cli cache, and thirty minutes cancelled it seconds
   after both suites passed
@@ -237,14 +287,6 @@ durable 9.1m to 2-3m.
   as the twenty-minute job expired. Release-card checks never ran. The docs job
   allows thirty minutes for notebook compilation, the site and those final checks;
   successful site output alone is not complete validation.
-- **Benchmark optimization and concurrency separately.** The manual
-  [pilot](../../.github/workflows/ci-test-archive.yml) compares CI binary optimization
-  on a pinned runner image using empty targets followed by dependency-only warm
-  targets. It writes no experiment caches. A separate server trial compiles once
-  and repeats the same library executable at bounded concurrency in both orders,
-  preserving each test's private PostgreSQL database. Global-state integration
-  targets retain their serial policy. Profile choices require compile, archive and
-  execution evidence plus the existing downstream functional assertions.
 - **Rotate the key name when changing producers.** Immutability means a pinned producer
   cannot replace an entry written under the old race; the `-v2` suffixes exist for that
   reason. Bump the suffix again if a key is ever poisoned the same way.
@@ -258,8 +300,16 @@ durable 9.1m to 2-3m.
   with 85 GiB free, yet Android deletion consumed 76–100 seconds. Focused PR groups
   and the largest unit-test shards now skip SDK cleanup when at least 50 GiB is
   available. Smaller images retain their previous cleanup paths, including the
-  extended tooling list for the heaviest shards; the free-space threshold covers
-  cache extraction, build artifacts and temporary linker output together. See
+  extended tooling list for the heaviest shards. The broad focused foundation
+  group requests 100 GiB instead: its runner skipped cleanup at 87 GiB free,
+  restored a 2,568,785,536-byte Rust cache archive, then had only 89 MB left when the
+  agentd library-test linker died with SIGBUS
+  ([job](https://github.com/everruns/everruns/actions/runs/48261963018/job/148158102240)).
+  The earlier passing run used the identical selected Cargo command without that
+  Rust cache restore. Other groups keep the 50 GiB preparation threshold; the
+  existing cleanup paths, cache, profiles and complete selected tests are unchanged.
+  The threshold decides whether to clean installed SDKs, not a guarantee of
+  available capacity after cleanup or a passing runtime result. See
   [disk preparation](../../scripts/ci-prepare-disk.sh). This avoids trading latency
   for the earlier disk-exhaustion failure.
 
@@ -304,7 +354,30 @@ compiling and 251.9s executing library/contracts. Remaining ordinary-PR latency 
 still dominated by Rust compilation; sub-ten-minute whole PR latency is unproven.
 Private database isolation is unchanged. See [concurrency trial](https://github.com/everruns/everruns/actions/runs/38659951614).
 
+Explicit full dispatches also run the offline CLI chat check against the candidate
+server with an enabled LlmSim model. Provider credentials stay out of that job.
+
+The control-plane history custody consumer reuses the qualification executable
+from the existing llm-core invocation and the shared server binary producer. Cargo
+JSON identifies the executable from that invocation; a revision/checksum manifest
+and exact case inventory prevent selecting an older target directory artifact.
+After [v1 retirement](../execution/data-plane-v2/v1-retirement.md), the same server
+runs the persisted channel trigger through its cluster job pool. The runtime case
+requires a completed durable task, a single canonical admission and one captured
+provider delivery. The PostgreSQL consumer performs no Cargo build. Its additional wall time remains
+to be measured in hosted CI; binary reuse alone is not a measured speedup.
+
 ## Success Bar
+
+The agentd mixed-version workflow caches the same dedicated Cargo target directory
+with the previous source isolated in a nested target. The staged old executable
+is verified before and after cleaning its workspace artifacts. Its former cache selected the
+repository's default `target/`, while the build redirected output elsewhere, so no
+compiled dependency artifacts survived. The corrected cache generation includes the
+actual target path; the old and new binaries are still rebuilt and the live upgrade
+proof still runs. A cold sample spent 20m50s building and 40s proving the upgrade
+([run](https://github.com/everruns/everruns/actions/runs/47921185505)); a warm-cache
+improvement requires a later restore and is not established by this correction alone.
 
 - A claim that a CI job is slow cites the build/test split from its log, not the job
   duration alone.
@@ -317,3 +390,23 @@ Relevant references:
 - [`knowledge/project/build-artifact-size.md`](build-artifact-size.md) - why the crates compile large in the first place.
 - [`knowledge/project/dismissed-options.md`](dismissed-options.md) - `codegen-units` tuning.
 - [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) - the shards, cache keys, and linker wiring.
+
+The full PostgreSQL server leg has a ninety-minute bound after a measured
+[sixty-minute cancellation](https://github.com/everruns/everruns/actions/runs/48382447159/job/148584307129).
+Compilation took 42m28s; all 4,764 server and 81 contract tests passed, then
+163 repository tests passed with steady progress until cancellation. The remaining
+repository suite had no final verdict. Domain retains sixty minutes and durable
+forty; selected tests, assertions, profiles and concurrency are unchanged. Extra
+time permits completion and does not make the cancelled run green.
+
+Independent unit suites finish after one fails, so a fixture failure cannot cancel
+the producer of the real control-plane process tests. Process qualification can
+consume its same-run, revision-verified artifacts after an unrelated suite fails;
+missing artifacts remain a hard failure. Both exact process cases and every unit
+suite still gate the aggregate result. A compiled process executable is inventoried
+and exported even if an ordinary test in its producer fails; a missing or invalid
+executable fails inventory, and only a successful inventory is uploaded. This
+uses the original Cargo invocation and leaves the unit failure red. Explicit
+cancellation stops qualification.
+The [workflow policy tests](../../.github/scripts/ci/test_policy.py) preserve those
+failure and cancellation boundaries.

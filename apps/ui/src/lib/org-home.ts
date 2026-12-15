@@ -4,6 +4,7 @@
 // Every item links to the page where it is fixed; snoozing stays on that page.
 
 import type { AttentionItem } from "@/lib/agents-home";
+import { healthIssueSeverity, healthWarningKey } from "@/lib/warning-dismissals";
 import type {
   AgentActivity,
   DoctorReport,
@@ -29,6 +30,7 @@ export interface HomeAttentionItem {
   action: string;
   /** When the condition started, for ordering and the age column. */
   since?: string;
+  warningKey?: string;
 }
 
 /** Turns in the burst window before a failure share is judged at all. */
@@ -105,6 +107,7 @@ export function homeAttentionItems(inputs: HomeInputs): HomeAttentionItem[] {
       key: `agent:${item.key}`,
       source: "agents",
       severity: item.severity,
+      warningKey: item.warningKey,
       title: item.title,
       body: item.body,
       subject: item.agentName,
@@ -123,10 +126,8 @@ export function homeAttentionItems(inputs: HomeInputs): HomeAttentionItem[] {
     items.push({
       key: `health:${issue.id}`,
       source: "health",
-      severity:
-        issue.code.startsWith("org.") || issue.code === "agent.unattended_spend_spike"
-          ? "warning"
-          : "error",
+      severity: healthIssueSeverity(issue),
+      warningKey: healthWarningKey(issue),
       title: issue.title,
       body: issue.body,
       subject: issue.agent_name ?? undefined,

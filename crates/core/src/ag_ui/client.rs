@@ -117,7 +117,11 @@ impl AgUiClient {
     /// A client for the agent at `url`, with a default HTTP client.
     pub fn new(url: impl Into<String>) -> Self {
         Self {
-            http: reqwest::Client::new(),
+            http: reqwest::Client::builder()
+                .connect_timeout(std::time::Duration::from_secs(10))
+                .read_timeout(std::time::Duration::from_secs(300))
+                .build()
+                .unwrap_or_default(),
             url: url.into(),
             bearer_token: None,
             headers: HeaderMap::new(),
@@ -189,7 +193,7 @@ impl AgUiClient {
         let response = request.send().await.map_err(ClientError::Http)?;
         let status = response.status();
         if !status.is_success() {
-            let body = response.text().await.unwrap_or_default();
+            let body = everruns_contracts::http_body::error_text(response).await;
             return Err(ClientError::Status {
                 status: status.as_u16(),
                 body: body.chars().take(2048).collect(),

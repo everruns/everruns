@@ -212,7 +212,17 @@ question in the form mode elicitation it uses for choice questions
 `ElicitationIntent::SessionSecret` — a signed, principal-bound token and a form
 writing through `BatchSetSessionSecrets`. A2A refuses outright: a remote agent is
 never handed a prompt for a human's credential, so a secret question projects as
-`auth_required` carrying a URL, never a `DataPart` asking for the value. Forking
+`auth_required` carrying a URL, never a `DataPart` asking for the value. A
+published Work Chat or Application renders a password field: its person posts
+the value to `POST /v1/channels/{id}/sessions/{id}/secret-answer`, which stores
+it through `BatchSetSessionSecrets` and answers the question with the
+`secret_ref`. That route serves only a Work Chat channel's runtime-token caller
+(a person in their own browser); an agent key is refused, so TM-AGENT-016 still
+holds for programs, and `question-answers` keeps refusing `secret_ref`. The
+form's Decline answers through `question-answers` as `declined`. An MCP caller
+sees the waiting question as `secret_needed` in `session_get_status` with a
+hint to call `session_set_secret` (URL mode). Slack has no secure field, so a
+secret is never typed there. Forking
 needs no work; `session_secrets` copy ciphertext verbatim, so a `secret_ref`
 survives a fork.
 

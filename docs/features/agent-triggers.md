@@ -62,7 +62,44 @@ An `event` holds:
 | `repository`, `pull_request`, `action` | GitHub | A pull request to build the `pull_request` event from, instead of a `payload` |
 | `id` | all | Idempotency key. Leave it out to always run; repeat an id to test deduplication |
 
-The response's `status` is `dispatched`, `filtered` (with the `reason`: the condition the event missed) or `duplicate`. An event the trigger does not listen to, or a field that does not apply to its type, is refused with an explanation.
+The response's `status` is `dispatched`, `filtered` (with the `reason`: the condition the event missed) or `duplicate`. A manual fire is never held by the [limits on event triggers](#limits-on-event-triggers). An event the trigger does not listen to, or a field that does not apply to its type, is refused with an explanation.
+
+## Limits on event triggers
+
+Webhook, GitHub and MCP event triggers run without a person watching, so each event passes a few limits before it starts a run. Firing a trigger by hand skips them.
+
+| Limit | What happens |
+|---|---|
+| One CI result per branch every 10 minutes | A GitHub CI result (`check_suite`, `check_run`, `workflow_run`, `status`) for a branch and workflow that already started a run in the last 10 minutes is recorded as `coalesced`. Reruns and checks finishing one after another become one run. Pushes, comments and other events are never coalesced. |
+| 12 runs an hour | Past 12 runs in the last hour, events are recorded as `skipped` and a **Trigger hit its hourly limit** item appears in Health. |
+| 36 events an hour | The trigger turns itself off. Something upstream is probably looping, such as the agent's own pushes firing its trigger again. Turn it back on once the cause is fixed. |
+| $2 a day per trigger | On its first event a trigger gets a daily budget that counts its sessions and every subagent or thread they start. When it is spent, events are `skipped` until the next day. Raise or lower it on the trigger's budget. |
+| Agent and organization budgets | An event is also `skipped` while the agent's budget or the organization's daily limit on unattended work is spent. |
+
+Held events start nothing and are not queued for later. The trigger's delivery history shows each one with the reason.
+
+## Only GitHub people you trust
+
+Anyone who can comment on a public repository can send a GitHub event. Every GitHub event carries `github.sender` (the login), `github.sender_id` and `github.author_association`: how the sender relates to the repository (`OWNER`, `MEMBER`, `COLLABORATOR`, `CONTRIBUTOR`, `FIRST_TIME_CONTRIBUTOR`, `FIRST_TIMER` or `NONE`). The association comes from what the sender wrote, their comment, review, issue or pull request; it is empty when they wrote nothing in the event, such as adding a label. A filter condition keeps strangers out:
+
+```json
+{
+  "filter": {
+    "conditions": [
+      {
+        "path": "github.author_association",
+        "any_of": [
+          "OWNER",
+          "MEMBER",
+          "COLLABORATOR"
+        ]
+      }
+    ]
+  }
+}
+```
+
+Each delivery also records the sender as a person of your organization, so you can see who caused a run.
 
 ## API
 
@@ -82,7 +119,7 @@ Schedule create requests accept `trigger_type: "schedule"`, `cron_expression`, `
 
 ## Run a saved script
 
-A schedule or webhook trigger can run one of the Agent's
+A schedule, webhook or GitHub trigger can run one of the Agent's
 [saved scripts](/capabilities/shell-code-mode/#saved-scripts) instead of asking
 the model. Set `script` on the trigger:
 
@@ -106,6 +143,12 @@ the model. Set `script` on the trigger:
 - With `"wake_agent_on_failure": true`, a run that fails or stops hands its
   result to the Agent's model, which answers in the same turn. Without it, the
   run only records the result.
+- With `"wake_agent_on_output": true`, a run that finishes cleanly and prints
+  something hands its output to the Agent's model. A run that prints nothing
+  ends without a model call. This makes a script a cheap sensor: a GitHub
+  trigger on `check_run.completed` can scan every CI log and wake the Agent
+  only when the scan prints a finding.
+- A trigger that runs in a channel conversation cannot run a script.
 - Input strings are templates over the event, like the message. A string that
   is only one placeholder passes that value as is, so on a webhook trigger
   `{"pr": "{{payload.pull_request}}"}` gives the script the request's
@@ -147,6 +190,19 @@ Agent. Set `target_channel_id` and `target_binding_key` on create or update:
   a session of its own.
 - `session_mode` does not apply, and the trigger cannot also run a saved
   script. Update with `"target_channel_id": ""` to remove the target.
+
+A GitHub trigger can run in a conversation the same way. Point it, the Agent's
+schedules and the channel itself at one conversation and the Agent has a single
+session for everything, an inbox: an event that arrives while the Agent is busy
+is its next message there, not a parallel session that cannot see the first. A
+coordinator that hands work to other agents should run this way, so two events
+about the same problem never start two pieces of work.
+
+```bash
+everruns agents triggers update --agent-id agent_01h9 --trigger-id trg_01h9 \
+  --target-channel-id appchan_01h9 --target-binding-key slack:channel:C0123456789 \
+  --reason 'CI failures go to the #ops conversation'
+```
 
 ## Migrated App Schedules
 

@@ -5,6 +5,7 @@ date: 2026-11-21
 kind: feature
 significance: minor
 products: [platform, cloud, framework]
+release: "0.54.0"
 surfaces: [api]
 links:
   docs: [/providers/anthropic/]

@@ -210,7 +210,7 @@ impl DockerClient {
             .build()
             .unwrap_or_else(|error| {
                 warn!(error = %error, "failed to configure DockerClient HTTP client; using defaults");
-                reqwest::Client::new()
+                reqwest::Client::new() // fallback: builder failed
             });
 
         Self { http, base_url }

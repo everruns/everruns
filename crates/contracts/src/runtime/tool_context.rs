@@ -220,20 +220,41 @@ impl ToolContextServices {
 /// hosted service (EVE-839).
 #[derive(Clone, Default)]
 pub struct ToolContextExtensions {
-    values: Arc<HashMap<TypeId, Arc<dyn Any + Send + Sync>>>,
+    values: Arc<HashMap<TypeId, Extension>>,
+}
+
+/// An extension and its type's name (kept for [`ToolContextExtensions::type_names`]).
+#[derive(Clone)]
+struct Extension {
+    name: &'static str,
+    value: Arc<dyn Any + Send + Sync>,
 }
 
 impl ToolContextExtensions {
     /// Insert (or replace) an extension keyed by its concrete type.
     pub fn insert<T: Any + Send + Sync>(&mut self, value: Arc<T>) {
-        Arc::make_mut(&mut self.values).insert(TypeId::of::<T>(), value);
+        Arc::make_mut(&mut self.values).insert(
+            TypeId::of::<T>(),
+            Extension {
+                name: short_type_name(std::any::type_name::<T>()),
+                value,
+            },
+        );
     }
 
     /// Resolve an extension by its concrete type.
     pub fn get<T: Any + Send + Sync>(&self) -> Option<Arc<T>> {
         self.values
             .get(&TypeId::of::<T>())
-            .and_then(|value| value.clone().downcast::<T>().ok())
+            .and_then(|extension| extension.value.clone().downcast::<T>().ok())
+    }
+
+    /// The installed extensions' type names without their module paths,
+    /// sorted (diagnostics, see [`ToolContextServices::installed`]).
+    pub fn type_names(&self) -> Vec<&'static str> {
+        let mut names: Vec<&'static str> = self.values.values().map(|e| e.name).collect();
+        names.sort_unstable();
+        names
     }
 
     pub fn is_empty(&self) -> bool {
@@ -899,3 +920,7 @@ impl std::fmt::Debug for ToolContext {
             .finish()
     }
 }
+
+#[path = "tool_context_wiring.rs"]
+mod wiring;
+use wiring::{short_type_name, wiring};

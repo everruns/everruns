@@ -57,6 +57,13 @@ When a tool returns `ConnectionRequired`, the worker checks the session's `setup
 
 The Chat UI auto-declares `setup_connection: true` in `useCreateSession()` so all UI-created sessions get the interactive flow. API-only clients that don't handle synthetic tool calls simply omit the hint and get the fallback behavior.
 
+Without the hint the person is still offered the sign-in, outside the turn: an
+MCP tool's `connection_required` result is structured (server, provider,
+subject, route), and MCP callers, published chats and Slack read it from the
+latest turn and show a link or button
+([mcp-oauth-grant-health.md](../integrations/mcp-oauth-grant-health.md),
+decision 9).
+
 ## `url_elicitation` gating
 
 The same shape, for a different card. When an MCP tool call stops on a URL mode

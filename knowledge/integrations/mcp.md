@@ -338,6 +338,15 @@ result carrying one `elicitation/create` with `mode: "form"` and a
 `requestedSchema`. It answers on the retry, echoing `requestState` and its
 `inputResponses`, and that same poll then reports the resumed session.
 
+Two things a person must do outside the poll are reported beside the status,
+for every client and protocol era: `sign_in_needed` (an MCP server or
+connection the latest turn could not use: server, who signs in, absolute
+console link) with a `sign_in_hint`, and `secret_needed` (a waiting secret
+question: name and purpose) with a `secret_hint` pointing at
+`session_set_secret`. A client that cannot render elicitations can still show
+the link instead of the agent's prose alone
+(`crates/server/src/api/mcp_endpoint/session_status.rs`).
+
 ### The mapping
 
 `requestedSchema` is a restricted profile: a flat object of primitives and

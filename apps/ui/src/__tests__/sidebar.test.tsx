@@ -3,6 +3,7 @@ import { Sidebar } from "@/components/layout/sidebar";
 import type { SidebarConfig, NavigationSection } from "@/components/layout/sidebar";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { Settings, Zap } from "lucide-react";
+import { ChatModeContext, type ChatModeState } from "@/components/chat-mode/chat-mode-context";
 
 jest.mock("next/link", () => ({
   __esModule: true,
@@ -230,6 +231,20 @@ describe("Sidebar", () => {
     expect(screen.getByRole("link", { name: "Main chat" })).toHaveAttribute("href", "/chats");
     expect(screen.getByTestId("sidebar-chat-threads")).toBeInTheDocument();
     expect(screen.getByText("Side conversation")).toBeInTheDocument();
+  });
+
+  it("opens full-screen Main chat even when Chat floats or docks beside the page", () => {
+    const openBeside = jest.fn();
+    render(
+      <ChatModeContext.Provider value={{ openBeside } as unknown as ChatModeState}>
+        <Sidebar />
+      </ChatModeContext.Provider>,
+    );
+    const link = screen.getByRole("link", { name: /Main chat/ });
+    expect(link).toHaveAttribute("href", "/chats");
+    // The click follows the link (not prevented) instead of opening the panel.
+    expect(fireEvent.click(link)).toBe(true);
+    expect(openBeside).not.toHaveBeenCalled();
   });
 
   it("opens admitted published Applications without management permission", () => {

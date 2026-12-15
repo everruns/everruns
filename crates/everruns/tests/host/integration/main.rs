@@ -6,6 +6,7 @@
 //! Run with: `cargo test -p everruns --features lua,bashkit,host-shell --test host -- --test-threads=1`
 //! Run one module: `cargo test -p everruns --features lua,bashkit,host-shell --test host integration::<module>:: -- --test-threads=1`
 
+mod active_worker_recovery_test;
 mod compaction_test;
 mod durable_ask_user_pause_test;
 mod engine_planned_turn_test;
@@ -24,6 +25,8 @@ mod pre_tool_policy_recheck_test;
 mod resolved_snapshot_test;
 mod runtime_artifact_store_test;
 mod runtime_host_test;
+#[cfg(feature = "openrouter")]
+mod summary_policy_wire;
 mod tool_scheduler_e2e_test;
 mod turn_loop_test;
 mod turn_recovery_test;

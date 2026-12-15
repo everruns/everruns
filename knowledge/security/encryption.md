@@ -58,7 +58,8 @@ Field descriptions:
 
 1. **Environment Variables**:
    - `SECRETS_ENCRYPTION_KEY`: Primary KEK in format `<key_id>:<base64_key>` (e.g., `kek-v1:base64...`)
-   - `SECRETS_ENCRYPTION_KEY_PREVIOUS`: Optional previous KEK for rotation (same format)
+   - `SECRETS_ENCRYPTION_KEY_PREVIOUS`: Optional legacy single previous KEK for rotation (same format)
+   - `SECRETS_ENCRYPTION_KEYS_PREVIOUS`: Optional JSON array of versioned previous KEKs; combine with the legacy single key when retaining more than one generation. Duplicate key IDs across primary and previous settings are rejected. Configuration errors never echo the supplied keys.
 
 2. **Key Format**: 32-byte key, base64-encoded, with version prefix
    - Example: `kek-v1:8B3uCQ4Znx45hl5nB+PKVriRrj/KtEVM+wBZ2VGa9vY=`
@@ -70,8 +71,8 @@ Field descriptions:
 
 1. **Preparation**:
    - Generate new KEK with incremented version (e.g., `kek-v2`)
-   - Move current `SECRETS_ENCRYPTION_KEY` to `SECRETS_ENCRYPTION_KEY_PREVIOUS`
-   - Set new key as `SECRETS_ENCRYPTION_KEY`
+   - Retain every KEK still used by readable data or immutable input proofs. The legacy single previous key remains supported; use `SECRETS_ENCRYPTION_KEYS_PREVIOUS` for additional retained generations.
+   - Set new key as `SECRETS_ENCRYPTION_KEY`; do not duplicate an ID across the settings.
 
 2. **Deployment**:
    - Deploy with both keys configured
@@ -84,8 +85,9 @@ Field descriptions:
    - Updates database record with new ciphertext
 
 4. **Cleanup**:
-   - After all values are re-encrypted, remove `SECRETS_ENCRYPTION_KEY_PREVIOUS`
-   - Old key can be securely archived for disaster recovery
+   - Re-encryption completion covers only mutable registered columns. It does **not** authorize removing a KEK used by retained DP input provenance seals or CP admission receipts.
+   - Immutable proofs keep their exact ciphertext because it is part of a remote admission's retry identity; they are never rewritten by the rotation job. Keep all referenced KEKs configured for their owning session lifetime, including soft-deleted sessions.
+   - Remove a previous key only after no readable data or retained input proof needs it. Secure disaster-recovery archival alone does not make an online retained proof decryptable.
 
 ### Security Requirements
 
@@ -119,3 +121,8 @@ rotation identity independent of its tenant-scoped lookup key. The
 uses stable keyset traversal and compares the old ciphertext before replacing it,
 so cleanup cannot skip retained rows and concurrent writes cannot be rolled back.
 The CLI and database-backed regression tests use that same implementation.
+
+The registry explicitly separates immutable admission ciphertext from re-encryptable
+columns. CP atomically retains each input's original stamp before DP send; see
+[the conversation provenance contract](../execution/injected-capabilities.md#conversation-sender)
+and [storage owner](../../crates/server/src/storage/repositories/data_plane_input_provenance.rs).

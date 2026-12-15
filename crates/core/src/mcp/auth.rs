@@ -12,12 +12,18 @@ use async_trait::async_trait;
 use std::collections::HashMap;
 
 /// A resolved credential to apply to an outbound MCP request.
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct McpCredential {
     /// Full `Authorization` header value, e.g. `"Bearer xyz"`.
     pub authorization: Option<String>,
     /// Additional headers to merge onto the request.
     pub headers: HashMap<String, String>,
+}
+
+impl std::fmt::Debug for McpCredential {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("McpCredential").finish_non_exhaustive()
+    }
 }
 
 impl McpCredential {
@@ -56,10 +62,31 @@ pub struct McpAuthRequest<'a> {
 /// Resolves (and, in stateful implementations, refreshes) MCP credentials.
 #[async_trait]
 pub trait McpAuthProvider: Send + Sync {
+    /// Reject incompatible connection settings before acquiring a credential.
+    fn validate_connection(&self, _connection: &super::McpConnection) -> anyhow::Result<()> {
+        Ok(())
+    }
+
     async fn authorization(
         &self,
         request: &McpAuthRequest<'_>,
     ) -> anyhow::Result<Option<McpCredential>>;
+
+    /// The sign-in a person must give before `request`'s server accepts a
+    /// call, when this provider resolves its credential from a grant only a
+    /// person can create (the agent's own login, or the turn's person's).
+    ///
+    /// Decision: a host whose connection resolver cannot mark a missing grant
+    /// in advance (the data plane resolves grants per call) still owes the
+    /// person the same Connect card the control plane's worker shows. The
+    /// executor asks this after the server rejects the call, and for the
+    /// `sign_in_required` placeholder, instead of reporting a bare 401.
+    fn sign_in_required(
+        &self,
+        _request: &McpAuthRequest<'_>,
+    ) -> Option<everruns_contracts::ConnectionRequired> {
+        None
+    }
 }
 
 /// Provider that never returns a credential. Used for `auth_mode = None`

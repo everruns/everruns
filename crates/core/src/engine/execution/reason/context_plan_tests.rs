@@ -189,6 +189,7 @@ mod lifecycle_tests {
             provider: "openrouter",
             provider_id: "configured-provider",
             model: "model-a",
+            source_config: &LlmCallConfig::new("model-a"),
             reason: crate::events::CompactionReason::ProactiveBudget,
             source_sequence,
             budget: 4096,
@@ -245,49 +246,7 @@ mod lifecycle_tests {
         assert!(driver.0.calls.load(Ordering::SeqCst) > 0);
     }
 
-    #[tokio::test]
-    async fn request_local_overflow_summary_supports_models_without_temperature() {
-        let journal = history(80);
-        let driver = DefaultSamplingOnly(Summarizer {
-            calls: AtomicUsize::new(0),
-            finish: "stop",
-        });
-        let mut wire: Vec<_> = journal
-            .0
-            .iter()
-            .map(crate::llm_conversions::llm_message_from_message)
-            .collect();
-        let result = super::super::compaction::apply_reactive_compaction(
-            super::super::compaction::ReactiveCompactionContext {
-                retriever: &journal,
-                history: &journal.0,
-                allow_portable: false,
-                chat_driver: &driver,
-                policy: policy().as_ref(),
-                checkpoint_store: None,
-                event_emitter: &TestEventEmitter::new(),
-                event_context: &EventContext::default(),
-                session_id: SessionId::new(),
-                message_source_sequence: None,
-                provider_type: "openrouter",
-                provider_id: "configured-provider",
-                model: "model-a",
-                summarization_model_fallback: "model-a",
-                system_prompt: None,
-                stateful_response_continuation: false,
-            },
-            &mut wire,
-            &mut LlmCallConfig::new("model-a"),
-        )
-        .await
-        .unwrap();
-        assert!(result.is_some());
-        assert_eq!(
-            driver.0.calls.load(Ordering::SeqCst),
-            1,
-            "must summarize, not silently fall back to trimming"
-        );
-    }
+    include!("context_plan_summary_policy_tests.rs");
 
     // Pi: multiple compactions, retained-window growth and stale pre-compaction usage.
     // Codex: compact_resume_fork preserves the installed model history view.
@@ -352,6 +311,7 @@ mod lifecycle_tests {
                 provider: "test",
                 provider_id: "configured-provider",
                 model: "small-window",
+                source_config: &LlmCallConfig::new("small-window"),
                 reason: crate::events::CompactionReason::ProactiveBudget,
                 source_sequence: 100,
                 budget: 4096,
@@ -390,6 +350,7 @@ mod lifecycle_tests {
             provider: "test",
             provider_id: "configured-provider",
             model: "test",
+            source_config: &LlmCallConfig::new("test"),
             reason: crate::events::CompactionReason::ProactiveBudget,
             source_sequence: 100,
             budget: 4096,
@@ -752,6 +713,7 @@ mod lifecycle_tests {
                 provider: "openrouter",
                 provider_id: "configured-provider",
                 model: "model-a",
+                source_config: &LlmCallConfig::new("model-a"),
                 reason: crate::events::CompactionReason::ProactiveBudget,
                 source_sequence: 8,
                 budget: 4096,
@@ -1113,6 +1075,7 @@ mod lifecycle_tests {
             provider: "test",
             provider_id: "configured-provider",
             model: "test",
+            source_config: &LlmCallConfig::new("test"),
             reason: crate::events::CompactionReason::ProactiveBudget,
             source_sequence: journal.0.len() as i64,
             budget: 4096,

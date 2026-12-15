@@ -4,24 +4,24 @@ graph LR
         UI["UI · SDKs<br/>Platform REST"]
         Person["Person<br/>in a terminal"]
         MCPC["MCP client<br/>ChatGPT, Claude, ..."]
-        subgraph Worker["worker process"]
+        subgraph Worker["executor (agentd)"]
             AgentTools["Agent, tools<br/>platform capability"]
             AgentShell["Agent, shell<br/>bash in its session"]
-            WorkerSelf["Worker itself<br/>session db, files"]
+            WorkerSelf["Executor itself<br/>session db, files"]
         end
     end
 
     REST["REST handlers<br/>api/*"]
     CLI["everruns CLI<br/>MAPPER · hand-written -> REST"]
     MCP["/mcp endpoint<br/>execute · query · discover"]
-    PlatformTools["platform tools<br/>gRPC · Execute"]
-    Builtin["everruns builtin<br/>MAPPER · gRPC · Run(name, params)"]
-    Transport["command transport<br/>gRPC · ExecuteCommand"]
+    PlatformTools["platform tools<br/>token · Execute"]
+    Builtin["everruns builtin<br/>MAPPER · token · Run(name, params)"]
+    Transport["command transport<br/>token · ExecuteCommand"]
 
     Dispatcher["Dispatcher<br/>builds the typed command"]
     Commands["Platform commands<br/>POST /v1/platform/commands"]
     Toolset["Scripted toolset<br/>MAPPER · bashkit · flat names · query refuses mutations"]
-    GrpcHandlers["Worker gRPC handlers<br/>session and org re-checked<br/>Run: same toolset gate<br/>ExecuteCommand: internal"]
+    GrpcHandlers["Data plane call handlers<br/>session and org re-checked<br/>Run: same toolset gate<br/>ExecuteCommand: internal"]
 
     ByName["Dispatch by name<br/>DISPATCH_TABLE<br/>params -> typed command"]
     Run["Command::run<br/>policy check · tracing · metrics"]

@@ -124,7 +124,11 @@ async fn run_oauth_login(api_url: &str, profile: &str) -> Result<()> {
     drop(listener); // Release so our HTTP server can bind it
 
     // 2. Call POST /v1/platform/auth/cli/start to get the auth URL
-    let client = reqwest::Client::new();
+    let client = reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(10))
+        .read_timeout(std::time::Duration::from_secs(60))
+        .build()
+        .unwrap_or_default();
     let management_api = super::api::management_base_url(&client, api_url).await?;
     let start_resp = client
         .post(format!("{management_api}/auth/cli/start"))
@@ -305,7 +309,11 @@ async fn run_token_login(api_url: &str, profile: &str) -> Result<()> {
         .context("Failed to read personal access token")?;
 
     // Validate the token by calling /v1/platform/auth/me
-    let client = reqwest::Client::new();
+    let client = reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(10))
+        .read_timeout(std::time::Duration::from_secs(60))
+        .build()
+        .unwrap_or_default();
     let management_api = super::api::management_base_url(&client, api_url).await?;
     let me_resp = client
         .get(format!("{management_api}/auth/me"))

@@ -14,6 +14,8 @@ pub mod actor {
     pub const IDLE_SWEEP: &str = "idle_sweep";
     pub const RETENTION_SWEEP: &str = "retention_sweep";
     pub const PERSON: &str = "person";
+    /// A session's move to its data plane (`data_plane/moves.rs`).
+    pub const MOVE: &str = "move";
 }
 
 pub mod action {
@@ -46,6 +48,8 @@ pub mod reason {
     pub const PROVIDER_ERROR: &str = "provider_error";
     /// A person asked through the API, UI or CLI.
     pub const REQUESTED: &str = "requested";
+    /// Its session moved to a data plane, whose shard starts its own sandbox.
+    pub const MOVED: &str = "moved";
 }
 
 /// Record `event` on the Session's primary Sandbox; never fails.

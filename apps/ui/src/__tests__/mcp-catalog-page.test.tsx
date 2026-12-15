@@ -1,6 +1,10 @@
 import { render, screen, within, fireEvent, waitFor } from "@testing-library/react";
 import McpCatalogPage from "@/app/(main)/settings/mcp-catalog/page";
 
+jest.mock("@/components/organizations/workload-settings", () => ({
+  AdminWorkloadSettings: () => null,
+}));
+
 const mockUseMcpServerCatalog = jest.fn();
 const mockUseMcpServerUsage = jest.fn();
 const mockUseCreateMcpServer = jest.fn();

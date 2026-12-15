@@ -53,7 +53,16 @@ pub(super) fn requested(
     }
 }
 
-/// A target `agent` may run a schedule trigger in, or why not (D3).
+/// Trigger types that can speak in a channel conversation. Webhook and MCP
+/// event triggers could too; nothing has asked for it yet.
+pub(super) fn runs_in_conversations(trigger_type: AgentTriggerType) -> bool {
+    matches!(
+        trigger_type,
+        AgentTriggerType::Schedule | AgentTriggerType::GitHub
+    )
+}
+
+/// A target `agent` may run a schedule or GitHub trigger in, or why not (D3).
 pub(super) async fn validate(
     ctx: &Ctx,
     trigger_type: AgentTriggerType,
@@ -61,9 +70,9 @@ pub(super) async fn validate(
     channel_id: &str,
     binding_key: &str,
 ) -> Result<ScheduleTriggerTarget, CommandError> {
-    if trigger_type != AgentTriggerType::Schedule {
+    if !runs_in_conversations(trigger_type) {
         return Err(CommandError::bad_request(
-            "Only schedule triggers can run in a channel conversation",
+            "Only schedule and GitHub triggers can run in a channel conversation",
         ));
     }
     let channel_id: AgentChannelId = channel_id
@@ -90,7 +99,7 @@ pub(super) async fn validate(
     })
 }
 
-fn conversation(binding_key: &str) -> Result<SlackConversation, CommandError> {
+pub(super) fn conversation(binding_key: &str) -> Result<SlackConversation, CommandError> {
     SlackConversation::parse(binding_key).ok_or_else(|| {
         CommandError::bad_request(
             "target_binding_key must be slack:user:{user_id} or slack:channel:{channel_id}",
@@ -100,7 +109,7 @@ fn conversation(binding_key: &str) -> Result<SlackConversation, CommandError> {
 
 /// The agent's own live, enabled Slack channel `channel_id`. Another tenant's
 /// or another agent's channel reads as not found.
-async fn own_slack_channel(
+pub(super) async fn own_slack_channel(
     db: &StorageBackend,
     encryption: Option<&Arc<EncryptionService>>,
     org_id: i64,

@@ -14,10 +14,10 @@ describe("navigationGroupForPath", () => {
   });
 
   it("matches on segment boundaries, not string prefixes", () => {
-    // `/virtual-users` starts with `/agent` but is its own route; a naive
+    // `/identities` starts with `/agent` but is its own route; a naive
     // prefix match would resolve it through `/agents`.
-    expect(navigationGroupForPath("/virtual-users")).toBe("Blocks");
-    expect(navigationGroupForPath("/virtual-users/id-1")).toBe("Blocks");
+    expect(navigationGroupForPath("/identities")).toBe("Blocks");
+    expect(navigationGroupForPath("/identities/id-1")).toBe("Blocks");
   });
 
   it("prefers the longest matching route", () => {
@@ -63,7 +63,7 @@ describe("navigationGroupForPath", () => {
       "Skills",
       "Knowledge",
       "Memory",
-      "Virtual Users",
+      "Identities",
       "Models",
       "Web search",
       "Email",

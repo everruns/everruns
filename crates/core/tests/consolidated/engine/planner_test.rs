@@ -48,6 +48,7 @@ fn turn_state() -> TurnState {
 fn reason_result() -> ReasonResult {
     ReasonResult {
         native_counts: None,
+        async_tools_pending: false,
         success: true,
         text: String::new(),
         commentary: false,
@@ -68,6 +69,7 @@ fn reason_result() -> ReasonResult {
         parallel_tool_calls: None,
         waiting_for_tool_results: false,
         truncation_retry: false,
+        send_reminder: false,
         review_tool_free_answers: false,
         has_completion_requirements: false,
     }
@@ -749,6 +751,46 @@ fn truncation_retry_without_calls_schedules_another_reason() {
     assert!(effects.is_empty());
 }
 
+/// An explicit agent that answered a person only in notes reasons once more,
+/// with the reminder note in a full (unchained) request.
+#[test]
+fn send_reminder_schedules_another_reason() {
+    let state = turn_state();
+    let result = ReasonResult {
+        text: "notes the person never saw".into(),
+        commentary: true,
+        send_reminder: true,
+        ..reason_result()
+    };
+    assert!(!reason_schedules_act(&state, &result));
+    let (plan, effects) = plan_after_reason(&state, result, 0, fixed_now(), None);
+    let TurnPlan::ScheduleReason(next) = plan else {
+        panic!("expected another reason step, got {plan:?}");
+    };
+    assert_eq!(next.iteration, 2);
+    assert!(effects.is_empty());
+}
+
+/// The reminder never goes past the iteration budget: the turn completes and
+/// the channel shows its "finished without a reply" notice.
+#[test]
+fn send_reminder_at_max_iterations_completes_the_turn() {
+    let result = ReasonResult {
+        max_iterations: 1,
+        commentary: true,
+        send_reminder: true,
+        ..reason_result()
+    };
+    let (plan, _) = plan_after_reason(&turn_state(), result, 0, fixed_now(), None);
+    assert!(matches!(
+        plan,
+        TurnPlan::Complete {
+            stop_reason: TurnStopReason::EndTurn,
+            error: None,
+        }
+    ));
+}
+
 /// Calls that survived the cut run first; the retry happens after the act.
 #[test]
 fn truncation_retry_with_surviving_calls_schedules_act() {
@@ -867,4 +909,46 @@ fn model_calls_count_against_max_iterations() {
             ..
         }
     ));
+}
+
+#[test]
+fn intermediate_reply_with_pending_async_delivery_keeps_reasoning() {
+    let state = turn_state();
+    let result = ReasonResult {
+        text: "Answer to the quick question".into(),
+        async_tools_pending: true,
+        ..reason_result()
+    };
+    assert!(!reason_schedules_act(&state, &result));
+    let (plan, effects) = plan_after_reason(&state, result, 0, fixed_now(), None);
+    assert!(matches!(plan, TurnPlan::ScheduleReason(_)));
+    assert!(
+        effects.is_empty(),
+        "no turn completion while original-call delivery remains"
+    );
+}
+
+#[test]
+fn replayed_native_receipt_preserves_the_last_request_for_delivery() {
+    let state = TurnState {
+        iteration: 4,
+        llm_call_count: 3,
+        ..turn_state()
+    };
+    let result = ReasonResult {
+        native_counts: Some(everruns_core::engine::NativeExecutionCounts {
+            llm_calls: 0,
+            tool_calls: 0,
+        }),
+        max_iterations: 4,
+        async_tools_pending: true,
+        ..reason_result()
+    };
+    let (plan, effects) = plan_after_reason(&state, result, 0, fixed_now(), None);
+    let TurnPlan::ScheduleReason(next) = plan else {
+        panic!("receipt replay spent the final request: {plan:?}");
+    };
+    assert_eq!(next.iteration, 4);
+    assert_eq!(next.llm_call_count, 3);
+    assert!(effects.is_empty());
 }

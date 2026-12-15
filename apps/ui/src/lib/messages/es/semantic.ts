@@ -18,7 +18,7 @@ export const messages: Readonly<Record<string, string>> = {
     "Ingrese una configuración regional única y válida. Se admiten hasta 64 configuraciones regionales.",
   "Interface language": "Idioma de la interfaz",
   "System (browser language)": "Sistema (idioma del navegador)",
-  "Changes the interface on this device. Agent response language is configured separately in session and virtual user settings.":
+  "Changes the interface on this device. Agent response language is configured separately in session and actor settings.":
     "Cambia la interfaz en este dispositivo. El idioma de respuesta del agente se configura por separado en la configuración de sesión y de usuario virtual.",
   thinking: "pensando",
   "Iteration {value}": "Iteración {value}",

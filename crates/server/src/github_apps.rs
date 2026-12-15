@@ -62,14 +62,47 @@ pub struct AppNeeds {
     /// Its `repositories` capability lets it push: a writable repository, or
     /// leave to add one.
     pub pushes_code: bool,
-    /// Its `github` capability lets it merge pull requests. An agent trusted to
-    /// merge green work may also re-run that work's failed CI jobs, so its App
-    /// asks for Actions write instead of read.
+    /// Its `github` capability lets it merge pull requests. GitHub's merge
+    /// endpoint needs Contents write, so a merging agent asks for it even when
+    /// it never pushes. An agent trusted to merge green work may also re-run
+    /// that work's failed CI jobs, so its App asks for Actions write instead
+    /// of read. Merging a pull request that edits `.github/workflows/` also
+    /// needs Workflows write: without it GitHub refuses the merge with a 403,
+    /// so a merging agent asks for it too.
     pub reruns_ci: bool,
+    /// A GitHub MCP server acting as the agent exposes Dependabot alert tools.
+    pub reads_dependabot_alerts: bool,
+    /// A GitHub MCP server acting as the agent exposes code scanning tools.
+    pub reads_code_scanning_alerts: bool,
+    /// A GitHub MCP server acting as the agent exposes secret scanning tools.
+    pub reads_secret_scanning_alerts: bool,
+}
+
+impl AppNeeds {
+    /// Fold in the tools of a GitHub MCP server that acts as the agent, so the
+    /// App asks for the read permissions those tools call with. Tool names are
+    /// the official GitHub MCP server's (`list_dependabot_alerts`, ...).
+    pub fn add_mcp_tools<'a>(&mut self, tools: impl IntoIterator<Item = &'a str>) {
+        for tool in tools {
+            let tool = tool.to_ascii_lowercase();
+            self.reads_dependabot_alerts |= tool.contains("dependabot");
+            self.reads_code_scanning_alerts |= tool.contains("code_scanning");
+            self.reads_secret_scanning_alerts |= tool.contains("secret_scanning");
+        }
+    }
+
+    /// Merge another agent's needs (agents sharing one identity share an App).
+    pub fn merge(&mut self, other: AppNeeds) {
+        self.pushes_code |= other.pushes_code;
+        self.reruns_ci |= other.reruns_ci;
+        self.reads_dependabot_alerts |= other.reads_dependabot_alerts;
+        self.reads_code_scanning_alerts |= other.reads_code_scanning_alerts;
+        self.reads_secret_scanning_alerts |= other.reads_secret_scanning_alerts;
+    }
 }
 
 /// Permissions an agent's App requests. Contents becomes writable only for an
-/// agent that pushes code, and Actions only for one that merges: every other
+/// agent that pushes code or merges, and Actions only for one that merges: every other
 /// agent keeps a read-only App, so a reviewer bot never gains push or CI
 /// rights it does not use.
 pub fn agent_permissions(needs: AppNeeds) -> Value {
@@ -78,7 +111,19 @@ pub fn agent_permissions(needs: AppNeeds) -> Value {
         permissions["contents"] = json!("write");
     }
     if needs.reruns_ci {
+        // PUT /pulls/{n}/merge is refused with 403 without Contents write.
+        permissions["contents"] = json!("write");
         permissions["actions"] = json!("write");
+        permissions["workflows"] = json!("write");
+    }
+    if needs.reads_dependabot_alerts {
+        permissions["vulnerability_alerts"] = json!("read");
+    }
+    if needs.reads_code_scanning_alerts {
+        permissions["security_events"] = json!("read");
+    }
+    if needs.reads_secret_scanning_alerts {
+        permissions["secret_scanning_alerts"] = json!("read");
     }
     permissions
 }
@@ -135,6 +180,59 @@ pub fn missing_permissions(scopes: Option<&str>, needs: AppNeeds) -> Vec<String>
         .collect();
     missing.sort();
     missing
+}
+
+/// The permissions a session's token is minted with: what the installation
+/// grants (`installation_scopes`, as stored), cut down to what the session's
+/// agent needs (`ceiling`, from [`agent_permissions`]) and, when the use asked
+/// for specific permissions, to those.
+///
+/// Decision (hostile-input protection part 3, 2026-12-08): agents that share
+/// an identity share its App, so before this every session got the union of
+/// all those agents' rights; a review-only coordinator held its developer's
+/// push and workflow rights. The ceiling never asks for more than the
+/// installation grants, because GitHub refuses to mint a token that does.
+/// `None` when the installation's grants are unknown: the caller keeps the
+/// requested scope rather than guess.
+pub fn session_token_permissions(
+    installation_scopes: Option<&str>,
+    ceiling: &Value,
+    requested: &std::collections::BTreeMap<String, String>,
+) -> Option<std::collections::BTreeMap<String, String>> {
+    let rank = |level: &str| match level {
+        "write" | "admin" => 2,
+        "read" => 1,
+        _ => 0,
+    };
+    let level_of = |rank: u8| if rank >= 2 { "write" } else { "read" };
+    let granted: Vec<(&str, &str)> = installation_scopes?
+        .split(',')
+        .filter_map(|scope| scope.trim().split_once(':'))
+        .collect();
+    if granted.is_empty() {
+        return None;
+    }
+    let mut permissions = std::collections::BTreeMap::new();
+    for (name, have) in granted {
+        let Some(allowed) = ceiling.get(name).and_then(Value::as_str) else {
+            continue;
+        };
+        let mut level = rank(have).min(rank(allowed));
+        if !requested.is_empty() {
+            let Some(asked) = requested.get(name) else {
+                continue;
+            };
+            level = level.min(rank(asked));
+        }
+        if level > 0 {
+            permissions.insert(name.to_string(), level_of(level).to_string());
+        }
+    }
+    // An empty permission map mints everything the installation holds.
+    if permissions.is_empty() {
+        permissions.insert("metadata".to_string(), "read".to_string());
+    }
+    Some(permissions)
 }
 
 /// GitHub endpoints. Overridable for GitHub Enterprise and for tests.
@@ -340,7 +438,7 @@ pub fn install_url(web_url: &str, slug: &str, state: &str) -> String {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct SetupState {
     pub org_id: i64,
-    pub virtual_user_id: Uuid,
+    pub actor_id: Uuid,
     pub user_id: Uuid,
     /// Row id the created App is stored under.
     pub app_row_id: Uuid,
@@ -353,14 +451,14 @@ pub struct SetupState {
 impl SetupState {
     pub fn new(
         org_id: i64,
-        virtual_user_id: Uuid,
+        actor_id: Uuid,
         user_id: Uuid,
         app_row_id: Uuid,
         return_to: Option<String>,
     ) -> Self {
         Self {
             org_id,
-            virtual_user_id,
+            actor_id,
             user_id,
             app_row_id,
             return_to: return_to.filter(|path| is_safe_return_path(path)),
@@ -838,20 +936,22 @@ mod tests {
         // An agent that pushes code needs Contents write on top.
         let pushes = AppNeeds {
             pushes_code: true,
-            reruns_ci: false,
+            ..AppNeeds::default()
         };
         assert_eq!(
             missing_permissions(Some(all), pushes),
             vec!["contents:write"]
         );
-        // An agent that merges needs Actions write, so it can re-run failed jobs.
+        // An agent that merges needs Contents write (GitHub's merge endpoint),
+        // Actions write, so it can re-run failed jobs, and Workflows write, so
+        // a workflow-editing PR merges.
         let merges = AppNeeds {
-            pushes_code: false,
             reruns_ci: true,
+            ..AppNeeds::default()
         };
         assert_eq!(
             missing_permissions(Some(all), merges),
-            vec!["actions:write"]
+            vec!["actions:write", "contents:write", "workflows:write"]
         );
         // An App created before CI triggers.
         assert_eq!(
@@ -872,6 +972,33 @@ mod tests {
             vec!["issues:write"]
         );
         assert_eq!(missing_permissions(None, AppNeeds::default()).len(), 6);
+    }
+
+    #[test]
+    fn github_mcp_alert_tools_ask_for_alert_reads() {
+        let mut needs = AppNeeds::default();
+        needs.add_mcp_tools(["get_pull_request", "list_issues"]);
+        assert_eq!(needs, AppNeeds::default());
+        needs.add_mcp_tools(["list_dependabot_alerts", "get_dependabot_alert"]);
+        let all =
+            "actions:read,checks:read,contents:read,issues:write,metadata:read,pull_requests:write";
+        // The Housekeeping case: alert tools attached, App never asked for them.
+        assert_eq!(
+            missing_permissions(Some(all), needs),
+            vec!["vulnerability_alerts:read"]
+        );
+        needs.add_mcp_tools(["list_code_scanning_alerts", "list_secret_scanning_alerts"]);
+        assert_eq!(
+            missing_permissions(Some(all), needs),
+            vec![
+                "secret_scanning_alerts:read",
+                "security_events:read",
+                "vulnerability_alerts:read"
+            ]
+        );
+        let mut merged = AppNeeds::default();
+        merged.merge(needs);
+        assert_eq!(merged, needs);
     }
 
     #[test]
@@ -1010,7 +1137,7 @@ mod tests {
             app_row_id: id,
             needs: AppNeeds {
                 pushes_code: true,
-                reruns_ci: false,
+                ..AppNeeds::default()
             },
         });
         assert_eq!(pushing["default_permissions"]["contents"], "write");
@@ -1022,12 +1149,14 @@ mod tests {
             frontend_url: "https://app.everruns.com",
             app_row_id: id,
             needs: AppNeeds {
-                pushes_code: false,
                 reruns_ci: true,
+                ..AppNeeds::default()
             },
         });
         assert_eq!(merging["default_permissions"]["actions"], "write");
-        assert_eq!(merging["default_permissions"]["contents"], "read");
+        assert_eq!(merging["default_permissions"]["workflows"], "write");
+        assert!(manifest["default_permissions"].get("workflows").is_none());
+        assert_eq!(merging["default_permissions"]["contents"], "write");
         assert_eq!(manifest["public"], false);
         assert!(
             manifest["default_events"]
@@ -1252,5 +1381,75 @@ mod tests {
         let error = api.convert_manifest("abc").await.unwrap_err().to_string();
         assert!(error.contains("404"));
         assert!(!error.contains("secret-ish"));
+    }
+
+    #[test]
+    fn a_session_token_holds_only_its_own_agents_rights() {
+        // The identity's App was granted for a developer that pushes and merges.
+        let installation = "actions:write,checks:read,contents:write,issues:write,metadata:read,pull_requests:write,vulnerability_alerts:read,workflows:write";
+        let none = std::collections::BTreeMap::new();
+
+        // A review-only coordinator on the same identity gets read contents
+        // and no CI or workflow writes.
+        let reviewer = agent_permissions(AppNeeds {
+            reads_dependabot_alerts: true,
+            ..AppNeeds::default()
+        });
+        let got = session_token_permissions(Some(installation), &reviewer, &none).unwrap();
+        assert_eq!(got["contents"], "read");
+        assert_eq!(got["actions"], "read");
+        assert_eq!(got["pull_requests"], "write");
+        assert_eq!(got["vulnerability_alerts"], "read");
+        assert!(!got.contains_key("workflows"));
+
+        // The developer keeps what it needs.
+        let developer = agent_permissions(AppNeeds {
+            pushes_code: true,
+            reruns_ci: true,
+            ..AppNeeds::default()
+        });
+        let got = session_token_permissions(Some(installation), &developer, &none).unwrap();
+        assert_eq!(got["contents"], "write");
+        assert_eq!(got["workflows"], "write");
+
+        // Never more than the installation grants, nor than the use asked for.
+        let older = "contents:read,metadata:read,pull_requests:write";
+        let got = session_token_permissions(Some(older), &developer, &none).unwrap();
+        assert_eq!(got["contents"], "read");
+        assert!(!got.contains_key("workflows"));
+        let asked =
+            std::collections::BTreeMap::from([("contents".to_string(), "read".to_string())]);
+        let got = session_token_permissions(Some(installation), &developer, &asked).unwrap();
+        assert_eq!(got.len(), 1);
+        assert_eq!(got["contents"], "read");
+
+        // Nothing in common still never mints an unlimited token.
+        let got =
+            session_token_permissions(Some("administration:write"), &reviewer, &none).unwrap();
+        assert_eq!(got.len(), 1);
+        assert_eq!(got["metadata"], "read");
+
+        // Unknown grants: no guess.
+        assert!(session_token_permissions(None, &reviewer, &none).is_none());
+    }
+
+    #[test]
+    fn a_merging_agent_that_never_pushes_can_still_merge() {
+        // GitHub's merge endpoint needs Contents write. A merging agent
+        // without the `repositories` capability got Contents read and every
+        // merge failed with 403 (Housekeeping Developer, 2026-12-11).
+        let merger = agent_permissions(AppNeeds {
+            reruns_ci: true,
+            ..AppNeeds::default()
+        });
+        assert_eq!(merger["contents"], "write");
+        let installation = "actions:write,checks:read,contents:write,issues:write,metadata:read,pull_requests:write,workflows:write";
+        let asked = std::collections::BTreeMap::from([
+            ("contents".to_string(), "write".to_string()),
+            ("pull_requests".to_string(), "write".to_string()),
+        ]);
+        let got = session_token_permissions(Some(installation), &merger, &asked).unwrap();
+        assert_eq!(got["contents"], "write");
+        assert_eq!(got["pull_requests"], "write");
     }
 }

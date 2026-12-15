@@ -47,6 +47,10 @@ fn detach(state: &mut ShardState, session: SessionId, id: &str) {
         turn: TurnId::new(),
         holder: "runner".into(),
         ttl_ms: 30_000,
+        lease: Some(DetachLease {
+            holder: "exec".into(),
+            fence: 1,
+        }),
     };
     assert!(matches!(
         call(state, session, op, NOW),
@@ -189,6 +193,29 @@ fn a_call_appends_only_after_its_turn_parked() {
 }
 
 #[test]
+fn an_expired_call_cannot_append_an_event() {
+    let (mut state, session) = held();
+    detach(&mut state, session, "call-1");
+    park(&mut state, session);
+    let before = state.sessions[&session].last_sequence();
+    let event = CallOp::Event {
+        call: "call-1".into(),
+        holder: "runner".into(),
+        event_id: EventId::new(),
+        request: Box::new(EventRequest::new(
+            session,
+            EventContext::default(),
+            everruns_core::events::TurnCompletedData::default(),
+        )),
+    };
+    assert!(matches!(
+        call(&mut state, session, event, NOW + 30_000),
+        Response::Rejected { .. }
+    ));
+    assert_eq!(state.sessions[&session].last_sequence(), before);
+}
+
+#[test]
 fn a_call_detaches_only_while_its_turn_runs() {
     let (mut state, session) = held();
     park(&mut state, session);
@@ -197,11 +224,98 @@ fn a_call_detaches_only_while_its_turn_runs() {
         turn: TurnId::new(),
         holder: "runner".into(),
         ttl_ms: 30_000,
+        lease: Some(DetachLease {
+            holder: "exec".into(),
+            fence: 1,
+        }),
     };
     assert!(matches!(
         call(&mut state, session, op, NOW),
         Response::Rejected { .. }
     ));
+}
+
+#[test]
+fn a_zombie_epoch_cannot_detach_under_a_new_holder() {
+    let (mut state, session) = held();
+    let detach_with = |holder: &str, fence| CallOp::Detach {
+        call: "late".into(),
+        turn: TurnId::new(),
+        holder: "runner".into(),
+        ttl_ms: 30_000,
+        lease: Some(DetachLease {
+            holder: holder.into(),
+            fence,
+        }),
+    };
+    let a = &mut state.sessions.get_mut(&session).unwrap().authority;
+    a.fence = 2;
+    a.holder = Some(Holder {
+        name: "new-exec".into(),
+        node: 2,
+        fence: 2,
+        expires_ms: NOW + 10_000,
+    });
+
+    assert!(matches!(
+        call(&mut state, session, detach_with("exec", 1), NOW),
+        Response::Rejected { .. }
+    ));
+    assert!(matches!(
+        call(&mut state, session, detach_with("new-exec", 1), NOW),
+        Response::Rejected { .. }
+    ));
+    assert!(authority(&state, session).detached.is_empty());
+    assert!(matches!(
+        call(&mut state, session, detach_with("new-exec", 2), NOW),
+        Response::Value { .. }
+    ));
+}
+
+#[test]
+fn old_detach_commands_replay_but_new_proposals_require_a_lease() {
+    let (mut state, session) = held();
+    let legacy = Command::Platform {
+        session,
+        action: crate::platform::Op::Call(CallOp::Detach {
+            call: "old".into(),
+            turn: TurnId::new(),
+            holder: "runner".into(),
+            ttl_ms: 30_000,
+            lease: None,
+        }),
+        now_ms: NOW,
+        seed: EventId::new(),
+    };
+    let encoded = serde_json::to_string(&legacy).unwrap();
+    assert!(!encoded.contains("\"lease\""));
+    let replay: Command = serde_json::from_str(&encoded).unwrap();
+    assert!(unfenced_proposal(&replay));
+    let mut changes = Vec::new();
+    assert!(matches!(
+        state.apply(replay, &mut changes),
+        Response::Value { .. }
+    ));
+    assert!(authority(&state, session).detached.contains_key("old"));
+    assert!(unfenced_proposal(&Command::Batch {
+        commands: vec![legacy]
+    }));
+    let fenced = Command::Platform {
+        session,
+        action: crate::platform::Op::Call(CallOp::Detach {
+            call: "new".into(),
+            turn: TurnId::new(),
+            holder: "runner".into(),
+            ttl_ms: 30_000,
+            lease: Some(DetachLease {
+                holder: "exec".into(),
+                fence: 1,
+            }),
+        }),
+        now_ms: NOW,
+        seed: EventId::new(),
+    };
+    assert!(!unfenced_proposal(&fenced));
 }
 
 #[test]

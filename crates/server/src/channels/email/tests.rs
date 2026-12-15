@@ -387,7 +387,7 @@ async fn email_delivery_stages_one_immutable_reply_after_successful_turn() {
                 auth_encrypted: None,
                 enabled: true,
                 status: "live".into(),
-                virtual_user_id: None,
+                actor_id: None,
                 owner_principal_id: PrincipalId::from_seed(1).uuid(),
                 resolved_owner_user_id: None,
             },

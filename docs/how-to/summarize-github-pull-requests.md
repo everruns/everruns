@@ -94,6 +94,12 @@ Deliveries that were filtered out (for example, a repository outside the
 trigger's list) or deduplicated (a GitHub redelivery) are listed with the
 reason, so you can see why an event did not start a run.
 
+Events the Agent's own bot causes, such as its own comment or a push it made,
+do not wake it, so it cannot trigger itself in a loop. CI results are the
+exception: a `check_suite` or `workflow_run` completion on a commit the Agent
+pushed still reaches its triggers, so an Agent can watch the checks on its own
+pull requests.
+
 To run the trigger on a pull request that is already open, without pushing to
 it, fire it with a reference to the pull request. The run continues that pull
 request's own session, as a real delivery would:

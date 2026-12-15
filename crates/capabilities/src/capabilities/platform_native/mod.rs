@@ -98,14 +98,29 @@ impl Tool for PlatformNativeTool {
             Ok(params) => params,
             Err(error) => return ToolExecutionResult::tool_error(error),
         };
-        let Some(store) = context.extension::<crate::PlatformStoreExt>() else {
+        let service = context.extension::<crate::PlatformCommandServiceExt>();
+        let store = context.extension::<crate::PlatformStoreExt>();
+        if service.is_none() && store.is_none() {
             return ToolExecutionResult::tool_error("Platform command service is unavailable");
-        };
+        }
         // THREAT[TM-AUTHZ-017]: Discovery is not execution authority.
         // The execution scope binds this store to the real initiating message.
         // platform_run enforces current capability attachment, caller policy,
         // feature flags, reason/context gates and canonical payload validation.
-        match store.0.platform_run(&self.operation.name, params).await {
+        let result = if let Some(service) = service {
+            service
+                .0
+                .invoke(crate::PlatformCommand::Run {
+                    command: self.operation.name.clone(),
+                    params,
+                })
+                .await
+        } else if let Some(store) = store {
+            store.0.platform_run(&self.operation.name, params).await
+        } else {
+            return ToolExecutionResult::tool_error("Platform command service is unavailable");
+        };
+        match result {
             Ok(output) => ToolExecutionResult::success(output),
             Err(error) => ToolExecutionResult::tool_error(error.to_string()),
         }

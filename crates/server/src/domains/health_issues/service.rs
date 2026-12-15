@@ -258,6 +258,9 @@ pub fn issue_copy(row: &HealthIssueRow) -> (String, String) {
     if row.code == super::mcp_grants::MCP_SIGN_IN {
         return super::mcp_grants::copy(row);
     }
+    if row.code == super::github_access::GITHUB_ACCESS {
+        return super::github_access::copy(row);
+    }
     if row.code == super::relevance_fallback::CODE {
         return super::relevance_fallback::copy(&row.status);
     }

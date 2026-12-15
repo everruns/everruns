@@ -118,4 +118,22 @@ impl Database {
 
         Ok(result.rows_affected() > 0)
     }
+
+    /// Mark whether the Agent's package owns a script (source sync).
+    pub async fn set_agent_script_package_owned(
+        &self,
+        org_id: i64,
+        id: ScriptId,
+        owned: bool,
+    ) -> Result<()> {
+        sqlx::query(
+            "UPDATE agent_scripts SET package_owned = $3 WHERE org_id = $1 AND id = $2 AND package_owned != $3",
+        )
+        .bind(org_id)
+        .bind(id)
+        .bind(owned)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
 }

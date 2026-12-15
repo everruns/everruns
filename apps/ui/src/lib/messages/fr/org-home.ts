@@ -1,5 +1,17 @@
 // fr product copy for Home (knowledge/ui/org-home.md).
 export const messages: Readonly<Record<string, string>> = {
+  "Dismiss warning: {title}": "Masquer l’avertissement : {title}",
+  "Restore warning: {title}": "Rétablir l’avertissement : {title}",
+  "Dismiss warning": "Masquer l’avertissement",
+  "Restore warning": "Rétablir l’avertissement",
+  "Could not save dismissed warnings. Try again.":
+    "Impossible d’enregistrer les avertissements masqués. Réessayez.",
+  "No active alerts.": "Aucune alerte active.",
+  "Review or restore dismissed warnings below.":
+    "Consultez ou rétablissez les avertissements masqués ci-dessous.",
+  "{count} dismissed warnings": "{count} avertissements masqués",
+  "1 dismissed warning": "1 avertissement masqué",
+
   "1 sandbox needs attention": "1 sandbox demande votre attention",
   "1 session paused at its usage limit": "1 session en pause à sa limite d'utilisation",
   "Add provider": "Ajouter un fournisseur",

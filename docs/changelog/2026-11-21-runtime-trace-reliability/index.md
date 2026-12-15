@@ -5,6 +5,7 @@ date: 2026-11-21
 kind: fix
 significance: minor
 products: [platform, cloud]
+release: "0.54.0"
 surfaces: [api, agent]
 links:
   docs: [/features/ui/#sessions]

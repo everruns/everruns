@@ -54,9 +54,26 @@ opposite gap: its numbers did not say they came from someone else's runs.
 ## Periods
 
 All time reads the session counters, so it matches `/stats` exactly. 7 and 30 days
-read the activity inside the window: generations for tokens and cost, `turn.started`
-for executions; a session counts when it was created or active then. Session time
-stays the whole session's duration.
+read activity inside the window: generations for tokens, `turn.started` for
+executions, and corrected usage postings for recorded cost; a session counts
+when it was created or active then. Session lifetime stays the whole session's
+duration, including idle time; it is not active execution time.
+
+## Cost scope
+
+Recorded cost, its daily chart and each agent's share use the corrected usage ledger for the selected session groups and
+posting window. The breakdown enumerates reported sources, including new service
+kinds without adding a dedicated Stats column. Large source lists retain a
+bounded set of named rows and aggregate the remainder without dropping spend. Child agents' independent work is
+excluded; usage attributed on a data-plane cost posting still belongs to its session.
+
+Each source retains its pricing basis. Unverified runtime and unpriced components
+make totals partial even when another component has a known amount. An entirely
+unknown amount reads Unpriced, not zero. Recorded cost is not a complete bill:
+unreported expenses and shared organization charges cannot be assigned to an agent
+without attribution. Images, search, fetch, storage and indexing appear only when
+reported; a bundled request is not split into invented component charges. The
+Costs link exposes organization sources and pricing bases.
 
 ## Left out
 

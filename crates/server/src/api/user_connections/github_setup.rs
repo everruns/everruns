@@ -63,10 +63,10 @@ pub(super) async fn github_authorize_inner(
             return_to.as_deref(),
             "/settings/connections?connected=github",
         ),
-        mode: "virtual_user".into(),
+        mode: "actor".into(),
         session_id: None,
         agent_id: None,
-        virtual_user_id: Some(VirtualUserId::from_uuid(authority.target_id).to_string()),
+        actor_id: Some(ActorId::from_uuid(authority.target_id).to_string()),
         popup,
         code_verifier: String::new(),
         github_installation_id: None,
@@ -81,7 +81,7 @@ pub(super) async fn github_authorize_inner(
 }
 
 /// Agents act on GitHub through their own App or an org link, never through a
-/// sign-in or an installation on their service virtual user (D3).
+/// sign-in or an installation on their service actor (D3).
 async fn refuse_service_target(
     state: &AppState,
     org_id: i64,
@@ -89,7 +89,7 @@ async fn refuse_service_target(
 ) -> Result<(), (StatusCode, String)> {
     let target = state
         .db
-        .get_virtual_user(org_id, VirtualUserId::from_uuid(target_id))
+        .get_actor(org_id, ActorId::from_uuid(target_id))
         .await
         .map_err(|e| sanitized_internal_error("GitHub sign-in", &e))?;
     if target.is_some_and(|target| target.usage == "service") {

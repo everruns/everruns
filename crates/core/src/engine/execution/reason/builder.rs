@@ -3,6 +3,14 @@
 use super::*;
 
 impl ReasonAtom {
+    pub(crate) fn with_async_result_sink(
+        mut self,
+        sink: Arc<dyn crate::engine::async_results::AsyncToolResponseSink>,
+    ) -> Self {
+        self.async_results = Some(sink);
+        self
+    }
+
     /// Create a new ReasonAtom
     pub fn new(
         context_resolver: impl TurnContextResolver + 'static,
@@ -13,6 +21,7 @@ impl ReasonAtom {
         Self {
             causal_context: Default::default(),
             native_async: None,
+            async_results: None,
             context_resolver: Arc::new(context_resolver),
             message_retriever: Arc::new(message_retriever),
             capability_registry,
@@ -29,6 +38,7 @@ impl ReasonAtom {
             mcp_invoker: None,
             schedule_store: None,
             compaction_checkpoint_store: None,
+            session_task_registry: None,
             background_call: Default::default(),
         }
     }
@@ -48,6 +58,15 @@ impl ReasonAtom {
         store: Arc<dyn crate::engine::CompactionCheckpointStore>,
     ) -> Self {
         self.compaction_checkpoint_store = Some(store);
+        self
+    }
+
+    /// Rebuild bounded active-worker identity from the existing session registry.
+    pub fn with_session_task_registry(
+        mut self,
+        registry: Arc<dyn crate::engine::session_task::SessionTaskRegistry>,
+    ) -> Self {
+        self.session_task_registry = Some(registry);
         self
     }
 

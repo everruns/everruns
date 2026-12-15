@@ -116,6 +116,32 @@ pub(super) fn history_budget(
         .max(system_tokens.saturating_add(1)))
 }
 
+/// Restored fixed continuity may exceed a soft trim target, but must still fit
+/// the real request window. Stateful/opaque requests have driver-owned history.
+pub(in crate::engine::execution::reason) fn check_fixed_input(
+    policy: &dyn CompactionPolicy,
+    messages: &[Message],
+    config: &LlmCallConfig,
+    input: Option<&Message>,
+    projection: ToolRequestProjection,
+    context_window: usize,
+) -> Result<()> {
+    if config.provider_opaque_context.is_some() || config.previous_response_id.is_some() {
+        return Ok(());
+    }
+    let request_messages = messages_for_request(projection, config, messages);
+    let required = system_tokens(policy, &request_messages)
+        .saturating_add(input.map_or(0, |m| policy.estimate_total_tokens(std::slice::from_ref(m))))
+        .saturating_add(tool_tokens_for_request(projection, config, messages))
+        .saturating_add(config.max_tokens.unwrap_or(0) as usize);
+    if required > context_window {
+        return Err(AgentLoopError::request_too_large(format!(
+            "System context, current input, tool declarations and reserved output require approximately {required} tokens, exceeding the {context_window}-token context window. Reduce fixed input or use a larger-context model; compaction cannot discard current instructions or input."
+        )));
+    }
+    Ok(())
+}
+
 #[cfg(all(test, feature = "builtins"))]
 mod tests {
     use super::*;
@@ -130,6 +156,41 @@ mod tests {
 
     fn tool(description: &str) -> ToolDefinition {
         ToolDefinition::function("lookup", description, json!({"type": "object"}))
+    }
+
+    #[test]
+    fn fixed_continuity_and_correction_still_obey_the_hard_window() {
+        let p = policy();
+        let messages = vec![
+            Message::text(MessageRole::System, "active worker task_original"),
+            Message::text(MessageRole::User, "correction ".repeat(100)),
+        ];
+        let retained = p.aggressive_trim(&messages, 0, true);
+        assert_eq!(retained.len(), 2);
+        let config = LlmCallConfig::new("test");
+        assert!(
+            check_fixed_input(
+                p.as_ref(),
+                &retained,
+                &config,
+                Some(&messages[1]),
+                ToolRequestProjection::Current,
+                100
+            )
+            .unwrap_err()
+            .is_request_too_large()
+        );
+        assert!(
+            check_fixed_input(
+                p.as_ref(),
+                &retained,
+                &config,
+                Some(&messages[1]),
+                ToolRequestProjection::Current,
+                1000
+            )
+            .is_ok()
+        );
     }
 
     #[test]

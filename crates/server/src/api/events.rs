@@ -865,7 +865,11 @@ impl<S: Stream> Stream for GuardedStream<S> {
 ///   with the count of non-delta events for the session
 /// - Turn boundary snapping: when fetching older pages, the batch boundary
 ///   snaps to the nearest `turn.started` event to avoid splitting turns
-/// - Without `limit`, all events are returned (backward compatible)
+/// - Without `limit`, events are returned forward from `since_id`
+/// - Every response is bounded by rows and by about 4 MiB of event data
+///   (at least one event). When matching events were left, the response
+///   carries `X-Has-More: true`: continue after the last event, or before
+///   the first when paging backward.
 #[utoipa::path(
     get,
     path = "/v1/platform/sessions/{session_id}/events",
@@ -876,7 +880,8 @@ impl<S: Stream> Stream for GuardedStream<S> {
     responses(
         (status = 200, description = "Events list", body = ListResponse<Event>,
          headers(
-             ("X-Total-Count" = i64, description = "Total non-delta event count for the session (only present when limit is used)")
+             ("X-Total-Count" = i64, description = "Total non-delta event count for the session (only present when limit is used)"),
+             ("X-Has-More" = bool, description = "Present (true) when the response stopped at its row or byte bound with matching events left")
          )),
         (status = 400, description = "Invalid session ID or invalid event type filter"),
         (status = 404, description = "Session not found"),
@@ -918,12 +923,15 @@ pub async fn list_events(
     let mut headers = HeaderMap::new();
     if let Some(total_count) = result.total {
         headers.insert("X-Total-Count", total_count.to_string().parse().unwrap());
-        // Expose X-Total-Count to browser JS (CORS)
-        headers.insert(
-            "Access-Control-Expose-Headers",
-            "X-Total-Count".parse().unwrap(),
-        );
     }
+    if result.has_more {
+        headers.insert("X-Has-More", axum::http::HeaderValue::from_static("true"));
+    }
+    // Expose the paging headers to browser JS (CORS)
+    headers.insert(
+        "Access-Control-Expose-Headers",
+        axum::http::HeaderValue::from_static("X-Total-Count, X-Has-More"),
+    );
 
     let body = Json(ListResponse { data: result.data });
     Ok((headers, body).into_response())

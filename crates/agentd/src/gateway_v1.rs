@@ -88,6 +88,8 @@ pub fn routes() -> Router<Arc<Gateway>> {
         )
         // The session's SQL databases (`sqldb.rs`).
         .merge(crate::sqldb::gateway_routes())
+        .merge(crate::gateway_storage::routes())
+        .merge(crate::session_fork::routes())
         .route("/v1/sessions/{session}/{*feature}", any(not_yet))
 }
 
@@ -127,10 +129,14 @@ struct SendBody {
     id: Option<String>,
     #[serde(default)]
     metadata: Option<Value>,
+    /// Runtime controls for the turn (reasoning effort, model, speed).
+    #[serde(default)]
+    controls: Option<everruns_core::Controls>,
 }
 
 /// An input message's parts, inline images written to the session's
 /// files first (`gateway_input.rs`).
+#[allow(clippy::result_large_err)] // the Err is the caller's HTTP response
 async fn input_parts(
     gateway: &Gateway,
     session: SessionId,
@@ -221,15 +227,30 @@ async fn send(
     let sender = claims
         .and_then(|axum::Extension(claims)| uuid::Uuid::parse_str(&claims.sub).ok())
         .map(|user| user.to_string());
+    let controls = body.controls;
     let admitted = match crate::gateway_input::text_only(&parts) {
         Some(text) => {
             gateway
-                .admit_from(session, text, Vec::new(), Some(id), sender)
+                .admit_with(
+                    session,
+                    text,
+                    Vec::new(),
+                    Some(id),
+                    sender,
+                    controls.clone(),
+                )
                 .await
         }
         None => {
             gateway
-                .admit_from(session, String::new(), parts.clone(), Some(id), sender)
+                .admit_with(
+                    session,
+                    String::new(),
+                    parts.clone(),
+                    Some(id),
+                    sender,
+                    controls.clone(),
+                )
                 .await
         }
     };
@@ -242,6 +263,7 @@ async fn send(
         "sequence": 0,
         "role": "user",
         "content": parts,
+        "controls": controls,
         "metadata": body.metadata,
         "created_at": chrono::Utc::now(),
         "status": "accepted",
@@ -250,28 +272,6 @@ async fn send(
         Some(budget) => crate::gateway_wait::answer(&gateway, session, id, accepted, budget).await,
         None => (StatusCode::CREATED, Json(accepted)).into_response(),
     }
-}
-
-/// Every committed event of `session` after `after`.
-pub(crate) async fn read_events(
-    gateway: &Arc<Gateway>,
-    session: SessionId,
-    after: i32,
-) -> Result<Vec<Event>, ApiError> {
-    let gw = gateway.clone();
-    gateway
-        .with_shard(session, |shard| {
-            let gw = gw.clone();
-            async move {
-                gw.call::<Lookup<Vec<Event>>>(
-                    shard,
-                    &format!("/shard/sessions/{session}/events?after={after}"),
-                    None,
-                )
-                .await
-            }
-        })
-        .await
 }
 
 /// One byte-bounded page of `session`'s committed events in
@@ -330,7 +330,7 @@ pub(crate) fn message_of(event: &Event) -> Option<Value> {
         "output.message.completed" => "agent",
         _ => return None,
     };
-    let data = serde_json::to_value(&event.data).ok()?;
+    let data = serde_json::to_value(event.data.clone().into_public()).ok()?;
     let message = &data["message"];
     let mut out = json!({
         "id": message["id"],
@@ -354,8 +354,13 @@ async fn messages(
     Path(session): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
     let session = parse(&session)?;
-    let events = read_events(&gateway, session, 0).await?;
-    let data: Vec<Value> = events.iter().filter_map(message_of).collect();
+    // A page at a time: only the messages are kept, not every payload.
+    let mut data: Vec<Value> = Vec::new();
+    each_event_page(&gateway, session, 0, i32::MAX, |page| {
+        data.extend(page.iter().filter_map(message_of));
+        true
+    })
+    .await?;
     Ok(Json(json!({ "data": data })))
 }
 
@@ -521,6 +526,150 @@ impl EventsQuery {
     }
 }
 
+/// Bytes of events one `/v1` events read holds at most.
+const EVENTS_READ_MAX_BYTES: usize = 32 << 20;
+
+/// What a `/v1` events read gathered: the events `select` and `around`
+/// choose from, how many followed the cursor, and whether it stopped at
+/// [`EVENTS_READ_MAX_BYTES`] with events left.
+struct Gathered {
+    events: Vec<Event>,
+    total: usize,
+    more: bool,
+}
+
+/// The events `query` reads, a byte-bounded shard page at a time
+/// (2026-12-04: loading a long session's whole log can run a node out of
+/// memory).
+async fn gather(
+    gateway: &Arc<Gateway>,
+    session: SessionId,
+    query: &EventsQuery,
+) -> Result<Gathered, ApiError> {
+    let mut fold = Gather::new(query, EVENTS_READ_MAX_BYTES);
+    each_event_page(
+        gateway,
+        session,
+        query.stream.after_sequence.unwrap_or(0),
+        i32::MAX,
+        |page| page.into_iter().all(|event| fold.push(event)),
+    )
+    .await?;
+    fold.finish()
+}
+
+/// [`gather`]'s fold, an event at a time. A read for the newest events (a
+/// limit, or newest first) keeps only those within the byte bound; an
+/// `around` read keeps the window and stops `window` events past the
+/// anchor; any other read stops at the byte bound and says so, and the
+/// caller continues from its last sequence.
+struct Gather<'q> {
+    query: &'q EventsQuery,
+    max_bytes: usize,
+    window: usize,
+    newest: bool,
+    since: Option<&'q str>,
+    kept: std::collections::VecDeque<(Event, usize)>,
+    bytes: usize,
+    total: usize,
+    more: bool,
+    after_anchor: Option<usize>,
+}
+
+impl<'q> Gather<'q> {
+    fn new(query: &'q EventsQuery, max_bytes: usize) -> Self {
+        Self {
+            query,
+            max_bytes,
+            window: query
+                .search
+                .window
+                .unwrap_or(AROUND_WINDOW)
+                .clamp(1, MAX_AROUND_WINDOW),
+            newest: query.search.around.is_none() && (query.limit.is_some() || query.order_desc),
+            since: query.stream.since_id.as_deref(),
+            kept: Default::default(),
+            bytes: 0,
+            total: 0,
+            more: false,
+            after_anchor: None,
+        }
+    }
+
+    /// Take `event`; false once the read has what it needs.
+    fn push(&mut self, event: Event) -> bool {
+        let query = self.query;
+        let around = query.search.around.as_deref();
+        if let Some(id) = self.since {
+            if event.id.to_string() == id {
+                self.since = None;
+            }
+            return true;
+        }
+        self.total += 1;
+        // `around` counts its window over every event, as before; `select`
+        // filters the window afterwards.
+        if around.is_none()
+            && !(query.stream.passes(&event.event_type)
+                && query.search.passes(&event)
+                && query
+                    .before_sequence
+                    .is_none_or(|before| event.sequence.is_some_and(|s| s < before)))
+        {
+            return true;
+        }
+        if !self.newest && around.is_none() && !self.kept.is_empty() && self.bytes > self.max_bytes
+        {
+            self.more = true;
+            return false;
+        }
+        let is_anchor = around.is_some_and(|a| event.id.to_string() == a);
+        let size = crate::event_pages::json_size(&event);
+        self.kept.push_back((event, size));
+        self.bytes += size;
+        if let Some(seen) = self.after_anchor.as_mut() {
+            *seen += 1;
+            return *seen < self.window;
+        }
+        if is_anchor {
+            self.after_anchor = Some(0);
+        } else if around.is_some() {
+            while self.kept.len() > self.window {
+                self.drop_oldest();
+            }
+        }
+        let limit = query.limit.unwrap_or(usize::MAX);
+        while self.newest
+            && (self.kept.len() > limit || (self.bytes > self.max_bytes && self.kept.len() > 1))
+        {
+            // Dropped for size rather than the limit: older matches exist
+            // that this read does not return.
+            if self.kept.len() <= limit {
+                self.more = true;
+            }
+            self.drop_oldest();
+        }
+        true
+    }
+
+    fn drop_oldest(&mut self) {
+        if let Some((_, dropped)) = self.kept.pop_front() {
+            self.bytes -= dropped;
+        }
+    }
+
+    fn finish(self) -> Result<Gathered, ApiError> {
+        if let Some(id) = self.since {
+            return Err((StatusCode::BAD_REQUEST, format!("unknown since_id {id}")));
+        }
+        Ok(Gathered {
+            events: self.kept.into_iter().map(|(event, _)| event).collect(),
+            total: self.total,
+            more: self.more,
+        })
+    }
+}
+
 /// `GET /v1/sessions/{id}/events`.
 async fn events(
     State(gateway): State<Arc<Gateway>>,
@@ -530,29 +679,32 @@ async fn events(
     let run = async {
         let session = parse(&session)?;
         let query = EventsQuery::parse(raw.as_deref())?;
-        let mut events =
-            read_events(&gateway, session, query.stream.after_sequence.unwrap_or(0)).await?;
-        if let Some(since) = &query.stream.since_id {
-            let at = events
-                .iter()
-                .position(|e| e.id.to_string() == *since)
-                .ok_or((StatusCode::BAD_REQUEST, format!("unknown since_id {since}")))?;
-            events.drain(..=at);
-        }
+        let Gathered {
+            events,
+            total,
+            more,
+        } = gather(&gateway, session, &query).await?;
         let events = query.search.around(events)?;
-        let total = events.len();
         let chosen = query.select(events);
         let mut headers = HeaderMap::new();
         if query.limit.is_some() {
             headers.insert("x-total-count", HeaderValue::from(total));
-            headers.insert(
-                header::ACCESS_CONTROL_EXPOSE_HEADERS,
-                HeaderValue::from_static("X-Total-Count"),
-            );
         }
-        Ok::<_, ApiError>((headers, Json(json!({ "data": chosen }))).into_response())
+        if more {
+            headers.insert("x-has-more", HeaderValue::from_static("true"));
+        }
+        headers.insert(
+            header::ACCESS_CONTROL_EXPOSE_HEADERS,
+            HeaderValue::from_static("X-Total-Count, X-Has-More"),
+        );
+        Ok::<_, ApiError>((headers, Json(public_events_response(chosen))).into_response())
     };
     run.await.unwrap_or_else(IntoResponse::into_response)
+}
+
+/// Only the public response projects events; journal readers retain originals.
+fn public_events_response(events: Vec<Event>) -> Value {
+    json!({"data": events.into_iter().map(Event::into_public).collect::<Vec<_>>()})
 }
 
 /// `GET /v1/sessions/{id}/events/summary`: counts by type (by name), first
@@ -563,35 +715,70 @@ async fn events_summary(
     Path(session): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
     let session = parse(&session)?;
-    let events = read_events(&gateway, session, 0).await?;
-    Ok(Json(summary(&events)))
+    // A page at a time: only the counts are kept, not every payload.
+    let mut fold = Summary::default();
+    each_event_page(&gateway, session, 0, i32::MAX, |page| {
+        page.iter().for_each(|event| fold.push(event));
+        true
+    })
+    .await?;
+    Ok(Json(fold.finish()))
 }
 
+#[cfg(test)]
 fn summary(events: &[Event]) -> Value {
-    let mut by_type: std::collections::BTreeMap<&str, i64> = Default::default();
-    for event in events {
-        *by_type.entry(event.event_type.as_str()).or_default() += 1;
+    let mut fold = Summary::default();
+    events.iter().for_each(|event| fold.push(event));
+    fold.finish()
+}
+
+/// [`events_summary`]'s counts, an event at a time.
+#[derive(Default)]
+struct Summary {
+    by_type: std::collections::BTreeMap<String, i64>,
+    total: usize,
+    first_ts: Option<chrono::DateTime<chrono::Utc>>,
+    last_ts: Option<chrono::DateTime<chrono::Utc>>,
+}
+
+impl Summary {
+    fn push(&mut self, event: &Event) {
+        *self.by_type.entry(event.event_type.clone()).or_default() += 1;
+        self.total += 1;
+        self.first_ts = Some(self.first_ts.map_or(event.ts, |t| t.min(event.ts)));
+        self.last_ts = Some(self.last_ts.map_or(event.ts, |t| t.max(event.ts)));
     }
-    let turn_count = by_type.get("turn.started").copied().unwrap_or(0);
-    let error_count: i64 = by_type
-        .iter()
-        .filter(|(kind, _)| {
-            matches!(**kind, "turn.failed" | "tool.failed" | "subagent.failed")
-                || kind.ends_with(".error")
-        })
-        .map(|(_, count)| count)
-        .sum();
-    json!({
-        "total": events.len(),
-        "by_type": by_type
+
+    fn finish(self) -> Value {
+        let Self {
+            by_type,
+            total,
+            first_ts,
+            last_ts,
+        } = self;
+        let turn_count = by_type.get("turn.started").copied().unwrap_or(0);
+        let error_count: i64 = by_type
             .iter()
-            .map(|(kind, count)| json!({ "event_type": kind, "count": count }))
-            .collect::<Vec<_>>(),
-        "first_ts": events.iter().map(|e| e.ts).min(),
-        "last_ts": events.iter().map(|e| e.ts).max(),
-        "turn_count": turn_count,
-        "error_count": error_count,
-    })
+            .filter(|(kind, _)| {
+                matches!(
+                    kind.as_str(),
+                    "turn.failed" | "tool.failed" | "subagent.failed"
+                ) || kind.ends_with(".error")
+            })
+            .map(|(_, count)| count)
+            .sum();
+        json!({
+            "total": total,
+            "by_type": by_type
+                .iter()
+                .map(|(kind, count)| json!({ "event_type": kind, "count": count }))
+                .collect::<Vec<_>>(),
+            "first_ts": first_ts,
+            "last_ts": last_ts,
+            "turn_count": turn_count,
+            "error_count": error_count,
+        })
+    }
 }
 
 /// `POST /v1/sessions/{id}/cancel`: cancel the running turn.
@@ -619,6 +806,7 @@ struct ApprovalsBody {
 async fn approvals(
     State(gateway): State<Arc<Gateway>>,
     Path(session): Path<String>,
+    claims: Option<axum::Extension<crate::org_token::OrgTokenClaims>>,
     Json(body): Json<ApprovalsBody>,
 ) -> Result<Json<Value>, ApiError> {
     let session = parse(&session)?;
@@ -629,7 +817,11 @@ async fn approvals(
         ));
     }
     let command = body.command_id.unwrap_or_else(uuid::Uuid::new_v4);
-    let body = json!({ "command": command, "decisions": body.decisions });
+    // Who answers comes from the verified org token, so a gate that depends
+    // on who answers (roles) can check them; the public body cannot say.
+    let authorizer =
+        claims.and_then(|axum::Extension(claims)| uuid::Uuid::parse_str(&claims.sub).ok());
+    let body = json!({ "command": command, "decisions": body.decisions, "authorizer": authorizer });
     Ok(Json(
         gateway.session_command(session, "approvals", &body).await?,
     ))
@@ -677,6 +869,10 @@ async fn sse(
 }
 
 #[cfg(test)]
+#[path = "gateway_v1_public_tests.rs"]
+mod public_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use everruns_core::events::{EventContext, SessionActivatedData};
@@ -701,6 +897,63 @@ mod tests {
 
     fn seqs(events: &[Event]) -> Vec<i32> {
         events.iter().filter_map(|e| e.sequence).collect()
+    }
+
+    fn gathered(raw: &str, events: Vec<Event>, max_bytes: usize) -> Gathered {
+        let query = EventsQuery::parse(Some(raw)).unwrap();
+        let mut fold = Gather::new(&query, max_bytes);
+        for event in events {
+            if !fold.push(event) {
+                break;
+            }
+        }
+        fold.finish().unwrap()
+    }
+
+    #[test]
+    fn a_plain_read_stops_at_the_byte_bound_and_says_more() {
+        // Timestamp precision varies. Measure the exact events being read.
+        let page = events(10);
+        let bound = page[..3].iter().map(crate::event_pages::json_size).sum();
+        let read = gathered("", page, bound);
+        // Stops once past the bound: four events (the fourth crosses it).
+        assert_eq!(seqs(&read.events), vec![1, 2, 3, 4]);
+        assert!(read.more);
+        let all = gathered("", events(10), usize::MAX);
+        assert_eq!(all.events.len(), 10);
+        assert!(!all.more);
+    }
+
+    #[test]
+    fn a_newest_read_keeps_the_newest_within_the_bound() {
+        let page = events(10);
+        let bound = page[7..].iter().map(crate::event_pages::json_size).sum();
+        let read = gathered("order_desc=true", page, bound);
+        assert_eq!(seqs(&read.events), vec![8, 9, 10]);
+        assert!(read.more, "older events were left out for size");
+        let limited = gathered("limit=2", events(10), usize::MAX);
+        assert_eq!(seqs(&limited.events), vec![9, 10]);
+        assert_eq!(limited.total, 10);
+        assert!(!limited.more, "the limit, not the bound, cut it");
+    }
+
+    #[test]
+    fn an_around_read_keeps_the_window_and_stops_after_it() {
+        let all = events(20);
+        let anchor = all[9].id.to_string();
+        let read = gathered(&format!("around={anchor}&window=2"), all, usize::MAX);
+        assert_eq!(seqs(&read.events), vec![8, 9, 10, 11, 12]);
+        assert_eq!(read.total, 12, "stopped two past the anchor");
+    }
+
+    #[test]
+    fn an_unknown_since_id_is_refused() {
+        let query = EventsQuery::parse(Some("since_id=nope")).unwrap();
+        let mut fold = Gather::new(&query, usize::MAX);
+        events(3).into_iter().for_each(|e| {
+            fold.push(e);
+        });
+        assert!(fold.finish().is_err());
     }
 
     #[test]
@@ -1014,6 +1267,12 @@ async fn create_push_config(
     Path((session, task)): Path<(String, String)>,
     Json(body): Json<PushConfigBody>,
 ) -> Result<Json<Value>, ApiError> {
+    if gateway.install().is_some() {
+        return Err((
+            StatusCode::NOT_IMPLEMENTED,
+            "task push configs need a linked control plane for webhook delivery".into(),
+        ));
+    }
     let session = parse(&session)?;
     everruns_contracts::url_validation::validate_safe_url(&body.url).map_err(|error| {
         (

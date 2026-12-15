@@ -341,6 +341,15 @@ owning sessions → tasks). It has no org-wide event stream, so it reconciles th
 same `task.created`/`task.updated` snapshots by `task_id` across one per-session
 SSE subscription per owning session.
 
+## Context continuity
+
+Active worker identity is rebuilt from this registry by the shared reason phase,
+including after compaction and interrupted-turn recovery. The bounded projection
+contains only same-session active task identifiers, linked child identifiers and
+lifecycle states. Free-form task content remains behind the existing task tools.
+This is a current-state view of this registry, not another task store or a source
+of approval. See [Compaction](compaction.md#active-worker-continuity).
+
 ## Agent-facing tools
 
 Task lists keep outcome summaries bounded so diagnostics cannot crowd out task

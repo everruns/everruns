@@ -50,6 +50,12 @@ pub enum SlackAction {
         /// Files shared into the same conversation right after the text.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         files: Vec<SlackFile>,
+        /// Answer an earlier Slack message of this conversation in its
+        /// thread: that message's `ts`, as the model saw it. The host only
+        /// accepts a message one of this session's own signed inputs carried,
+        /// so the model still cannot pick an arbitrary destination.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reply_to: Option<String>,
     },
     /// `reactions.add` — acknowledge a message with an emoji.
     AddReaction {

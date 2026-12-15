@@ -23,5 +23,9 @@ the agent only when the outcome for a workflow and branch changes, for example
 from passing to failing, instead of on every run. Triggers expose this as the
 `changes_only` filter.
 
+CI results on commits the agent pushed itself also reach its triggers, so an
+agent can watch the checks on its own pull requests. Other events its own bot
+causes, such as its comments, still never wake it.
+
 See [Agent triggers](/features/agent-triggers/),
 [Summarize GitHub pull requests](/how-to/summarize-github-pull-requests/) and [#4541](https://github.com/everruns/everruns/pull/4541), [#4546](https://github.com/everruns/everruns/pull/4546).

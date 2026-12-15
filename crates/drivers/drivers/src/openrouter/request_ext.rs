@@ -46,11 +46,17 @@ impl OpenResponsesRequestExtension for OpenRouterRequestExtension {
             return Ok(());
         };
 
-        // Group related generations under the Everruns session in OpenRouter's
-        // dashboard by forwarding the session id as the top-level `session_id`.
-        if let Some(session_id) = config.metadata.get("session_id") {
-            obj.insert("session_id".to_string(), json!(session_id));
-        }
+        // Never forward the Everruns session id as OpenRouter's `session_id`
+        // (body field or `x-session-id` header). Since about 2026-12-08 a
+        // request carrying one is served through OpenRouter's router-side tool
+        // deferral: the model runs hidden `tool_search`/`tool_exec` rounds,
+        // only the last call comes back, and its arguments are often empty
+        // (`read_file {}`), so the agent's tools fail and the turn ends without
+        // its work. The same request without the id returns every parallel
+        // call with its arguments (Muse Spark 1.3 and DeepSeek V4.1 Flash,
+        // streaming and not). The id stays in `metadata`, which does not
+        // trigger it; OpenRouter's dashboard no longer groups by session.
+        obj.remove("session_id");
         remove_attribution_metadata(obj);
 
         apply_private_reasoning_policy(obj, config);
@@ -424,6 +430,44 @@ fn effective_routing(config: &LlmCallConfig) -> Result<Option<OpenRouterRoutingC
     let routing: OpenRouterRoutingConfig =
         serde_json::from_value(raw.clone()).map_err(|e| AgentLoopError::llm(e.to_string()))?;
     Ok((!routing.is_empty()).then_some(routing))
+}
+
+/// THREAT[TM-LLM-059]: summaries carry raw history. Resolve supported policy
+/// presets with normal request precedence, then select fields explicitly so
+/// tools, model fallback, arbitrary options and future fields cannot ride along.
+pub(super) fn inherit_summary_policy(
+    source: &LlmCallConfig,
+    summary: &mut LlmCallConfig,
+) -> Result<()> {
+    use crate::openrouter::options::{OpenRouterProviderRouting, insert_routing_option};
+    let Some(routing) = effective_routing(source)? else {
+        return Ok(());
+    };
+    routing
+        .validate_for_primary_model(&source.model)
+        .map_err(AgentLoopError::llm)?;
+    let effective = resolve_effective_routing(&routing)?;
+    if let Some(provider) = &effective.provider {
+        let policy = OpenRouterProviderRouting {
+            order: provider.order.clone(),
+            only: provider.only.clone(),
+            ignore: provider.ignore.clone(),
+            allow_fallbacks: provider.allow_fallbacks,
+            data_collection: provider.data_collection,
+            zdr: provider.zdr,
+            ..Default::default()
+        };
+        if !policy.is_empty() {
+            insert_routing_option(
+                &mut summary.driver_options,
+                &OpenRouterRoutingConfig {
+                    provider: Some(policy),
+                    ..Default::default()
+                },
+            );
+        }
+    }
+    Ok(())
 }
 
 fn resolve_effective_routing(

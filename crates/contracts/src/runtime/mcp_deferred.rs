@@ -308,6 +308,23 @@ pub fn mcp_sign_in_required_tool(
     }
 }
 
+/// The placeholder for a server that signs in as the person in the chat, who
+/// has not connected it (or whose login stopped working). Same name as
+/// [`mcp_sign_in_required_tool`]; only who must act differs.
+pub fn mcp_person_sign_in_required_tool(
+    server_name: &str,
+) -> crate::runtime::mcp_server::McpToolDefinition {
+    let server = crate::mcp_metadata::visible_mcp_description(server_name);
+    let mut tool = mcp_sign_in_required_tool(server_name);
+    tool.description = Some(format!(
+        "The `{server}` MCP server signs in as the person you are talking to, and they are not \
+         connected (or their sign-in stopped working), so none of its other tools are \
+         available. Do not pretend its work was done. Call this tool: it shows them a Connect \
+         card where the chat can, and returns the sign-in step to relay otherwise."
+    ));
+    tool
+}
+
 /// Whether `tool_name` (`mcp_<prefix>__<tool>`) is the sign-in placeholder.
 pub fn is_mcp_sign_in_required_tool(tool_name: &str) -> bool {
     tool_name

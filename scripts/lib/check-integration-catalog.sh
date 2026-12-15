@@ -3,7 +3,7 @@
 # catalog, and that plugin registration stays an explicit list.
 #
 # Why: capabilities and connectors used to register through `inventory::submit!`,
-# with `extern crate` lines in everruns-server and everruns-worker forcing the
+# with `extern crate` lines in everruns-server and the retired worker forcing the
 # integration crates to link so their submissions survived. Presence in a
 # registry was a linker side effect — dropping a line removed an integration
 # with no compile error, the list was maintained in four places, and a registry

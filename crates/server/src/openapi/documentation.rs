@@ -83,7 +83,8 @@ const GROUPS: &[(&str, &str, &str, &[&str])] = &[
         "Manage organizations, members, end users, invitations and connected identities.",
         &[
             "users",
-            "virtual-users",
+            "actors",
+            "roles",
             "credentials",
             "Organizations",
             "organization invitations",
@@ -471,6 +472,7 @@ fn agent_summary(id: &str) -> Option<&'static str> {
         "agent_api_list_events" => "Read events",
         "agent_api_stream_events" => "Stream events",
         "agent_api_answer_questions" => "Answer questions",
+        "agent_api_answer_secret" => "Enter a secret",
         "agent_api_submit_tool_approvals" => "Approve tool calls",
         "agent_api_cancel" => "Cancel a turn",
         "agent_api_add_reaction" => "Add a reaction",
@@ -587,7 +589,7 @@ mod tests {
                 "verify_connection",
             ),
             (
-                "/v1/platform/virtual-users/{identity_id}/sessions",
+                "/v1/platform/actors/{identity_id}/sessions",
                 "get",
                 "list_sessions",
             ),

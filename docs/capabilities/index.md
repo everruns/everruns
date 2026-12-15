@@ -41,7 +41,7 @@ Fundamental capabilities for file operations, command execution, web access, ses
 | [Current Time](/capabilities/current-time/) | `current_time` | 1 |
 | [Message Metadata](/capabilities/message-metadata/) | `message_metadata` | 0 |
 | [Ask User](/capabilities/ask-user/) | `ask_user` | 1 |
-| [Task Management](/capabilities/task-management/) | `stateless_todo_list` | 2 |
+| [Task Management](/capabilities/task-management/) | `stateless_todo_list` | 3 |
 | [Schedules](/capabilities/session-schedules/) | `session_schedule` | 3 |
 | [Auto-Continue After Usage Limit](/capabilities/usage-limit-auto-continue/) | `usage_limit_auto_continue` | 0 |
 | [AGENTS.md](/capabilities/agent-instructions/) | `agent_instructions` | 0 |
@@ -71,7 +71,7 @@ Cloud and container sandbox environments for isolated code execution.
 
 | Capability | ID | Tools |
 |---|---|---|
-| Managed Environment | `session_sandbox` | 8 |
+| Managed Environment | `session_sandbox` | 9 |
 | [Sandbox Desktop](/capabilities/computer-use/#desktop-in-a-sandbox) | `sandbox_desktop` | 1 (added by a Sandbox Template with a desktop) |
 | [Sandbox Fleet](/capabilities/sandbox-fleet/) | `sandbox_fleet` | 8 |
 | [Daytona](/capabilities/daytona/) | `daytona` | 10 |
@@ -188,7 +188,7 @@ Performance and cost optimization for LLM interactions.
 | [Budgeting](/capabilities/budgeting/) | `budgeting` | 1 |
 | [Self-Budget](/capabilities/self-budget/) | `self_budget` | 0 |
 | [Parallel Tool Calls](/capabilities/parallel-tool-calls/) | `parallel_tool_calls` | 0 |
-| Native Async Tools | `native_async_tools` | 0 |
+| [Native Async Tools](/capabilities/native-async-tools/) | `native_async_tools` | 0 |
 | [Completion Requirements](/capabilities/completion-requirements/) | `completion_requirements` | 0 |
 | [Gemini Stateless](/capabilities/gemini-stateless/) | `gemini_stateless` | 0 |
 | [Prompt Caching](/capabilities/prompt-caching/) | `prompt_caching` | 0 |
@@ -204,6 +204,7 @@ Streaming-output guardrails and runtime safety nets.
 | [Tool Call Repair](/capabilities/tool-call-repair/) | `tool_call_repair` | 0 |
 | [Output Truncation](/capabilities/output-truncation/) | `output_truncation` | 0 |
 | [Guardrails](/capabilities/guardrails/) | `guardrails` | 0 |
+| [Roles](/capabilities/roles/) | `roles` | 4 |
 | [Tool Approval](/capabilities/tool-approval/) | `tool_approval` | 0 |
 | [Dry Run](/capabilities/dry-run/) | `dry_run` | 0 |
 | Progress Guard | `progress_guard` | 0 |

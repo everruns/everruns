@@ -50,7 +50,7 @@ await asyncio.sleep(2)
 await client.sessions.cancel(session.id)
 ```
 
-Cancellation records `turn.cancelled` and a system-origin cancellation message. A live worker records the cancellation; when no worker owns the turn, the control plane records it and settles the session. Do not depend on a final agent message to detect cancellation. The session itself stays open and accepts new messages.
+Cancellation records `turn.cancelled` and a system-origin cancellation message. The executor running the turn records the cancellation; when no executor holds the turn, the session's shard records it and settles the session. Do not depend on a final agent message to detect cancellation. The session itself stays open and accepts new messages.
 
 ## React to terminal states
 

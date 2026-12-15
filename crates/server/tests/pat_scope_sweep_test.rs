@@ -53,7 +53,6 @@ fn configure_server_environment(database_url: &str) {
         std::env::set_var("DEPLOYMENT_GRADE", "dev");
         std::env::set_var("AUTH_MODE", "full");
         std::env::set_var("AUTH_JWT_SECRET", "pat-scope-sweep-test-secret-0123456789");
-        std::env::set_var("WORKER_GRPC_AUTH_TOKEN", "pat-scope-sweep-test");
         // One request per route, twice: the per-IP API limiter must not trip.
         std::env::set_var("RATE_LIMIT_API_REQUESTS_PER_MINUTE", "0");
     }
@@ -74,7 +73,6 @@ async fn start_real_server(port: u16) -> ServerContext {
         api_prefix: String::new(),
         cors_origins: vec![],
         addr: format!("127.0.0.1:{port}"),
-        grpc_addr: "127.0.0.1:0".to_string(),
     };
     let (context_tx, context_rx) = tokio::sync::oneshot::channel();
     let mut server = tokio::spawn(
@@ -192,6 +190,7 @@ const NOT_DENIED_BY_THE_EXTRACTOR: &[(&str, &str, &str)] = &[
         "/v1/channels/{}/sessions/{}/question-answers",
         INGRESS,
     ),
+    ("POST", "/v1/channels/{}/sessions/{}/secret-answer", INGRESS),
     (
         "POST",
         "/v1/channels/{}/sessions/{}/tool-approvals",
@@ -213,6 +212,7 @@ const NOT_DENIED_BY_THE_EXTRACTOR: &[(&str, &str, &str)] = &[
     ("POST", "/v1/e/{}/sessions/{}/cancel", INGRESS),
     ("POST", "/v1/e/{}/sessions/{}/messages", INGRESS),
     ("POST", "/v1/e/{}/sessions/{}/question-answers", INGRESS),
+    ("POST", "/v1/e/{}/sessions/{}/secret-answer", INGRESS),
     ("POST", "/v1/e/{}/sessions/{}/tool-approvals", INGRESS),
     ("POST", "/v1/e/{}/webhook", INGRESS),
     // OAuth and app-install callbacks: they finish a flow whose start is
@@ -486,8 +486,8 @@ async fn sweep(port: u16, context: ServerContext) {
         ),
         (
             format!(
-                "/v1/virtual-users/{}/self-profile",
-                everruns_contracts::typed_id::VirtualUserId::new()
+                "/v1/actors/{}/self-profile",
+                everruns_contracts::typed_id::ActorId::new()
             ),
             serde_json::json!({"name": "Review profile"}),
             "Profile not found",

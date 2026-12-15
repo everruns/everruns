@@ -76,24 +76,120 @@ pub const SERVICE_API_KEY: &str = "service_api_key";
 /// `prepare`, `commit`): what web_fetch and MCP sign-ins with an org's
 /// credential bindings use, as the turn's person.
 pub const CREDENTIAL_SERVICE: &str = "credential_service";
+/// One lookup of the org's model accounts for tools that call a provider
+/// themselves (image generation, OpenRouter, model scout, Jev and the org's
+/// decision default): `default_credentials`, `image_model`,
+/// `decision_model` or `system_decision_model`. What a v1 worker's provider
+/// credential store asks over its link.
+pub const PROVIDER_CREDENTIALS: &str = "provider_credentials";
+/// A roles question or change as the turn's person
+/// (`everruns_contracts::roles::RolesRequest`): the turn's authority, the
+/// agent's role set, an assign or a remove.
+pub const ROLES: &str = "roles";
 /// The credential lookups [`CREDENTIALS`] serves.
-pub const CREDENTIAL_CALLS: [&str; 5] = [
+pub const CREDENTIAL_CALLS: [&str; 7] = [
     CONNECTION_TOKEN,
     MCP_CONNECTION_TOKEN,
     GITHUB_TOKEN,
     SERVICE_API_KEY,
     CREDENTIAL_SERVICE,
+    PROVIDER_CREDENTIALS,
+    ROLES,
 ];
+/// Closed set of operations available through the credential MCP server.
+/// These are capability operations, not arbitrary control-plane commands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CredentialCall {
+    ConnectionToken,
+    McpConnectionToken,
+    GithubToken,
+    ServiceApiKey,
+    CredentialService,
+    ProviderCredentials,
+    Roles,
+}
+
+impl CredentialCall {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::ConnectionToken => CONNECTION_TOKEN,
+            Self::McpConnectionToken => MCP_CONNECTION_TOKEN,
+            Self::GithubToken => GITHUB_TOKEN,
+            Self::ServiceApiKey => SERVICE_API_KEY,
+            Self::CredentialService => CREDENTIAL_SERVICE,
+            Self::ProviderCredentials => PROVIDER_CREDENTIALS,
+            Self::Roles => ROLES,
+        }
+    }
+}
+
+/// A credential refusal's stable wire shape. Unknown kinds remain failures;
+/// they must never fall back to another identity or credential source.
+#[derive(Debug, Deserialize)]
+pub struct CredentialError {
+    pub kind: i32,
+    pub message: String,
+}
+
+impl CredentialError {
+    // These values are the existing credential MCP protocol, independent of
+    // the implementation used by a controller behind that capability.
+    pub fn bad_request(message: impl Into<String>) -> Self {
+        Self {
+            kind: 1,
+            message: message.into(),
+        }
+    }
+
+    pub fn is_forbidden(&self) -> bool {
+        self.kind == 2
+    }
+
+    pub fn is_not_found(&self) -> bool {
+        self.kind == 3
+    }
+}
+
 pub const CONTROLLER_SERVERS: [&str; 4] =
     [MEMORY_FILES, PLATFORM_COMMANDS, PERSON_MCP, CREDENTIALS];
 
 pub const SESSION_TOKEN_TYP: &str = "everruns-session+jwt";
+/// The audience of every session token: the control plane, not one of its
+/// server URLs.
+///
+/// Decision (user, 2026-12-04: tokens scoped to what the session can do,
+/// checked on the control plane): a token names the session, its org, the
+/// person and turn it acts for, and the one capability it calls (`cap`);
+/// the control plane checks those. Its address carries no meaning, so a
+/// control plane that moves its servers (a public address to the
+/// cluster's own) or a data plane that calls them at another address never
+/// invalidates a token. Before, the audience was the server's URL.
+pub const SESSION_TOKEN_AUDIENCE: &str = "everruns-control-plane";
 /// How long a minted session token stays valid. Short, like the host-call
 /// receipts it replaces: a token is minted per call, never stored.
 pub const SESSION_TOKEN_TTL_SECS: u64 = 300;
 /// Well-known path where a data plane publishes the keys that verify its
 /// session tokens.
 pub const SESSION_TOKEN_JWKS_PATH: &str = "/.well-known/jwks.json";
+
+/// The well-known address of a control plane's injected server `name`,
+/// under its API root (`.../api`, or one already ending in `/v1`): the
+/// one schema both sides build it with, and the audience of its session
+/// tokens.
+///
+/// Decision: a data plane builds these from its own linked control plane
+/// (`AGENTD_CONTROL_PLANE`) rather than from addresses a session's create
+/// carried. An address is a fact of how the control plane is deployed
+/// (inside the cluster or behind the public edge), not of a session: a
+/// copy in every session went stale for good, as when the credentials
+/// server was added (sessions made before had none) and when the public
+/// URL sent internal calls out through the internet and back.
+pub fn injected_server_url(api_root: &str, name: &str) -> String {
+    let base = api_root.trim_end_matches('/');
+    let version = if base.ends_with("/v1") { "" } else { "/v1" };
+    format!("{base}{version}/injected/{name}/mcp")
+}
 
 pub fn injected_capability_id(name: &str) -> String {
     format!("{INJECTED_CAPABILITY_PREFIX}{name}")
@@ -201,6 +297,7 @@ impl InjectedCapabilityDefinition {
             url: self.server.url.clone(),
             auth_mode: McpServerAuthMode::SessionToken,
             tool_timeout_ms: self.server.tool_timeout_ms,
+            native_tool_names: self.tools == InjectedToolNames::Native,
             description: Some(self.capability.description.clone()),
             ..ScopedMcpServer::default()
         };
@@ -219,6 +316,7 @@ impl InjectedCapabilityDefinition {
     }
 
     pub fn validate(&self) -> Result<(), String> {
+        self.capability.runtime_services.validate()?;
         let name = &self.capability.name;
         if name.is_empty() || name.len() > MAX_NAME_BYTES {
             return Err(format!("name must be 1..={MAX_NAME_BYTES} bytes"));
@@ -242,6 +340,9 @@ impl InjectedCapabilityDefinition {
         let mut declarative = self.capability.clone();
         declarative.name = "injected".to_string();
         declarative.mcp_servers = None;
+        // This controller owns the service; user-authored definitions cannot
+        // declare runtime hooks. The hook always targets this exact server.
+        declarative.runtime_services = Default::default();
         super::declarative::validate_declarative_capability_definition(&declarative)?;
         validate_server_url(&self.server.url)?;
         validate_mcp_tool_timeout_ms(self.server.tool_timeout_ms)?;
@@ -293,13 +394,13 @@ pub fn reject_session_token_servers<'a>(
 /// Claims of a session token.
 ///
 /// The data plane signs one per call to an injected capability's server. The
-/// server verifies signature, `typ`, `aud` (its own URL) and expiry, then acts
+/// server verifies signature, `typ`, the declared `aud` and expiry, then acts
 /// for `sub` in `grp`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionTokenClaims {
     /// Data plane that signed it (its base URL or install id).
     pub iss: String,
-    /// The injected capability's server URL.
+    /// The declared audience for injected capability calls.
     pub aud: String,
     /// Session id.
     pub sub: String,
@@ -309,16 +410,38 @@ pub struct SessionTokenClaims {
     /// in an Everruns deployment). Absent on installs without a group label.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grp: Option<String>,
+    /// Labels recorded at session creation. They are signed context for the
+    /// declared capability server; the group remains a separate claim.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub labels: BTreeMap<String, String>,
     /// The person whose message opened the session's turn, as the data
     /// plane recorded it (RFC 8693 `act`). Absent when no person did (a
     /// channel message, a trigger). A server that acts as a person rechecks
     /// that they are a member of `grp`, and refuses without one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub act: Option<SessionActor>,
+    /// The input message of the turn the token was minted for, from the
+    /// data plane's own record, whether or not a person opened it (a channel
+    /// message, a trigger). A server that acts for the turn's invocation
+    /// names it from [`SessionTokenClaims::turn`], never from a tool's
+    /// arguments.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn: Option<String>,
     pub iat: u64,
     pub exp: u64,
     /// Unique token id, for audit.
     pub jti: String,
+}
+
+impl SessionTokenClaims {
+    /// The token's turn: the person's (`act.turn`), else the turn no person
+    /// opened (`turn`).
+    pub fn turn(&self) -> Option<&str> {
+        self.act
+            .as_ref()
+            .and_then(|actor| actor.turn.as_deref())
+            .or(self.turn.as_deref())
+    }
 }
 
 /// The `act` claim of a session token.
@@ -463,13 +586,16 @@ mod tests {
             sub: "ses_1".into(),
             cap: "injected:knowledge".into(),
             grp: None,
+            labels: BTreeMap::new(),
             act: None,
+            turn: None,
             iat: 1,
             exp: 2,
             jti: "j".into(),
         };
         let wire = serde_json::to_value(&claims).unwrap();
         assert!(wire.get("grp").is_none());
+        assert!(wire.get("labels").is_none());
         assert!(wire.get("act").is_none());
         assert_eq!(
             serde_json::from_value::<SessionTokenClaims>(wire).unwrap(),
@@ -485,5 +611,38 @@ mod tests {
         };
         let wire = serde_json::to_value(&acted).unwrap();
         assert_eq!(wire["act"], json!({ "sub": "usr_1" }));
+        assert!(wire.get("turn").is_none());
+        assert_eq!(acted.turn(), None);
+        // A turn no person opened still names its message.
+        let unacted = SessionTokenClaims {
+            act: None,
+            turn: Some("m1".into()),
+            ..acted.clone()
+        };
+        assert_eq!(serde_json::to_value(&unacted).unwrap()["turn"], "m1");
+        assert_eq!(unacted.turn(), Some("m1"));
+        let both = SessionTokenClaims {
+            act: Some(SessionActor {
+                sub: "usr_1".into(),
+                turn: Some("m2".into()),
+            }),
+            ..unacted
+        };
+        assert_eq!(both.turn(), Some("m2"));
+    }
+}
+
+#[cfg(test)]
+mod credential_call_wire_tests {
+    use super::*;
+
+    #[test]
+    fn every_advertised_credential_operation_has_a_typed_wire_variant() {
+        for name in CREDENTIAL_CALLS {
+            let operation: CredentialCall =
+                serde_json::from_value(serde_json::Value::String(name.into())).unwrap();
+            assert_eq!(operation.as_str(), name);
+        }
+        assert!(serde_json::from_str::<CredentialCall>("\"worker_roles\"").is_err());
     }
 }

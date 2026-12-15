@@ -18,7 +18,8 @@
 //!   executor resumes each turn from the journal.
 //! - Memory (memory design, "Executor"): an executor offers a shard the
 //!   smaller of its free slots and the turns its memory has room for
-//!   (`memwatch::turn_credits`). At 95% of its limit it starts nothing and
+//!   (`memwatch::turn_credits`). It reads its memory four times a second
+//!   (`memwatch::READ_EVERY`). At 95% of its limit it starts nothing and
 //!   hands its newest turns back, which resume on another executor from the
 //!   session's log; at 98% it drains and exits for a clean restart, before
 //!   the kernel would kill it. Past half its limit it drops its coldest idle
@@ -35,7 +36,7 @@
 //!   directory shard within the bound pulls nothing, and one offered a
 //!   session of a suspended or deleted tenant gives it back unrun.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
@@ -51,6 +52,13 @@ use crate::remote::{ExecutorId, Remote};
 use crate::state::{Placement, ShardId};
 use crate::store::Store;
 
+/// How often a quarantine executor tells each shard it is there while its
+/// one slot pulls elsewhere: well inside `dispatch::QUARANTINE_PRESENT`.
+const QUARANTINE_ANNOUNCE: Duration = Duration::from_secs(10);
+/// How long a quarantine executor's empty puller waits before taking its
+/// slot again, so the other shards' pullers get it in turn.
+const QUARANTINE_ROTATE: Duration = Duration::from_millis(100);
+
 #[derive(Debug, Clone)]
 pub struct ExecutorConfig {
     pub id: ExecutorId,
@@ -62,14 +70,30 @@ pub struct ExecutorConfig {
     pub mirror_sessions: usize,
     /// How long a shard may hold this executor's credits.
     pub pull_wait: Duration,
-    /// How often due dreams are looked for (`Executor::dreams_loop`).
-    pub dream_sweep: Duration,
     /// Memory limit in bytes; 0: the container's, if any.
     pub memory_limit: u64,
+    /// The linked control plane's API root (`AGENTD_CONTROL_PLANE`): its
+    /// injected servers are at the well-known addresses under it
+    /// (`injected_server_url`), whatever a session's create named.
+    pub control_plane: Option<String>,
+    /// Operator-named MCP service roots used when hydrating definitions.
+    pub services: BTreeMap<String, String>,
+    /// Operator-declared turn MCP discovery; no legacy fallback when set.
+    pub turn_mcp: Option<crate::turn_mcp::McpServiceHook>,
+    /// Operator-declared typed external credential resolver.
+    pub credential_mcp: Option<crate::turn_mcp::McpServiceHook>,
+    /// Bearer token on internal shard requests; standalone passes its
+    /// generated token, hosted executors use `AGENTD_DP_TOKEN`.
+    pub link_token: Option<String>,
+    /// Take only quarantined turns (`dispatch.rs`, "quarantine"): run with
+    /// one slot, so such a turn can take down nothing but itself.
+    pub quarantine: bool,
 }
 
 pub struct Executor {
     pub cfg: ExecutorConfig,
+    /// Validated operator catalog endpoint, never a session-provided URL.
+    authority: Option<crate::turn_mcp::McpServiceHook>,
     pub remote: Arc<Remote>,
     pub hosting: RaftHosting,
     pub engine: everruns::Engine,
@@ -98,26 +122,72 @@ pub struct Executor {
 
 impl Executor {
     pub fn start(cfg: ExecutorConfig, host: Arc<dyn Host>) -> anyhow::Result<Arc<Self>> {
+        let gateway = crate::gateway::Gateway::new(cfg.topology.clone());
+        Self::start_with_gateway(cfg, host, gateway)
+    }
+
+    /// Standalone `serve` shares its gateway's topology and load polling
+    /// with the node and public listener.
+    pub(crate) fn start_with_gateway(
+        mut cfg: ExecutorConfig,
+        host: Arc<dyn Host>,
+        gateway: Arc<crate::gateway::Gateway>,
+    ) -> anyhow::Result<Arc<Self>> {
+        let authority = host
+            .capability_catalog()
+            .and_then(|catalog| catalog.hooks.authority.clone())
+            .map(|endpoint| format!("{}={}", endpoint.name, endpoint.url).parse())
+            .transpose()
+            .map_err(anyhow::Error::msg)?;
+        if let Some(catalog) = host.capability_catalog() {
+            if cfg.turn_mcp.is_none() {
+                cfg.turn_mcp = catalog
+                    .hooks
+                    .turn_discovery
+                    .as_ref()
+                    .map(|endpoint| format!("{}={}", endpoint.name, endpoint.url).parse())
+                    .transpose()
+                    .map_err(anyhow::Error::msg)?;
+            }
+            if cfg.credential_mcp.is_none() {
+                cfg.credential_mcp = catalog
+                    .hooks
+                    .credentials
+                    .as_ref()
+                    .map(|endpoint| format!("{}={}", endpoint.name, endpoint.url).parse())
+                    .transpose()
+                    .map_err(anyhow::Error::msg)?;
+            }
+        }
         anyhow::ensure!(
             cfg.id >= crate::remote::EXECUTOR_IDS,
             "executor ids start at {}",
             crate::remote::EXECUTOR_IDS
         );
         let remote = Remote::new(cfg.id, cfg.store.clone())?;
+        remote.set_quarantine(cfg.quarantine);
+        remote.set_capacity(cfg.slots);
+        remote.set_link_token(cfg.link_token.clone());
         remote.set_shards(cfg.topology.read()?.shards);
         let hosting = RaftHosting::remote(remote.clone());
         let sandboxes = Arc::new(crate::sandbox::OrgSandboxes::default());
         hosting.set_sandboxes(sandboxes.clone());
-        hosting.set_gateway(crate::gateway::Gateway::new(cfg.topology.clone()));
+        gateway.set_link_token(cfg.link_token.clone());
+        hosting.set_gateway(gateway.clone());
         let orgs = Arc::new(crate::providers::OrgProviders::default());
         let mcp = Arc::new(crate::mcp::OrgMcp::from_env());
         let services = crate::host::OrgServices {
-            providers: orgs.host_providers(),
+            providers: orgs.host_providers(host.as_ref()),
             mcp: mcp.clone(),
+            controller: cfg.control_plane.clone(),
+            services: cfg.services.clone(),
         };
+        gateway.set_capability_registry(host.capability_registry());
+        gateway.set_capability_catalog(host.capability_catalog());
         let engine = crate::node::engine(hosting.clone(), host, Some(services));
         let executor = Arc::new(Self {
             free: AtomicUsize::new(cfg.slots),
+            authority,
             cfg,
             remote,
             hosting,
@@ -162,7 +232,7 @@ impl Executor {
                     .read()
                     .sessions
                     .get(session)
-                    .is_none_or(|s| s.placement == Placement::Frozen);
+                    .is_none_or(crate::state::SessionState::hands_off);
                 executor.hosting.changed(*session, frozen);
             }));
         Ok(executor)
@@ -172,7 +242,6 @@ impl Executor {
     /// the tenants.
     pub fn spawn(self: &Arc<Self>) {
         tokio::spawn(self.clone().tenants_loop());
-        tokio::spawn(self.clone().dreams_loop());
         tokio::spawn(self.clone().leases_loop());
         tokio::spawn(self.clone().memory_loop());
         let executor = self.clone();
@@ -240,7 +309,7 @@ impl Executor {
         )?;
         let plain = found.open(org, &dp_key)?;
         // A pushed secret may name where its value comes from instead.
-        let plain = crate::secret_sources::open(plain, org, secret_id).await?;
+        let plain = crate::secret_sources::open(plain, found.secret.source, org, secret_id).await?;
         Ok(Some(crate::mcp::OpenedSecret {
             revision: found.secret.revision,
             plain,
@@ -364,17 +433,23 @@ impl Executor {
         self.restart.load(Ordering::SeqCst)
     }
 
-    /// Every second: act on this executor's memory level.
+    /// Every [`READ_EVERY`](crate::memwatch::READ_EVERY): act on this
+    /// executor's memory level.
     async fn memory_loop(self: Arc<Self>) {
         use crate::memwatch::ExecLevel;
-        let mut tick = tokio::time::interval(Duration::from_secs(1));
+        let mut tick = tokio::time::interval(crate::memwatch::READ_EVERY);
         let mut parked_since: Option<std::time::Instant> = None;
+        // Trimming mirrors and handing turns back act once a second: what
+        // they free shows in the next readings, not the next one.
+        let mut acted_at: Option<std::time::Instant> = None;
         loop {
             tick.tick().await;
             let (used, limit) = crate::memwatch::reading(self.cfg.memory_limit);
+            let act = acted_at.is_none_or(|at| at.elapsed() >= Duration::from_secs(1));
             let idle = self.recent.lock().len();
             let trim = crate::memwatch::mirror_trim(used, limit, idle);
-            if trim > 0 {
+            if act && trim > 0 {
+                acted_at = Some(std::time::Instant::now());
                 self.forget_coldest(trim);
                 self.stats.add(&[("mirror", "trimmed")], trim as u64);
             }
@@ -392,22 +467,32 @@ impl Executor {
             };
             match level {
                 ExecLevel::Ok => {}
-                ExecLevel::Stop => {
+                ExecLevel::Stop if act => {
+                    acted_at = Some(std::time::Instant::now());
                     let handed = self.hand_back_newest();
                     if handed > 0 {
+                        let heap = crate::heap::heap();
                         tracing::warn!(
                             used_mb = used >> 20,
                             limit_mb = limit >> 20,
                             handed,
+                            running = self.running(),
+                            heap_allocated_mb = heap.allocated_mb,
+                            heap_resident_mb = heap.resident_mb,
                             "executor memory at 95%: handing its newest turns back"
                         );
                     }
                 }
+                ExecLevel::Stop => {}
                 ExecLevel::Restart => {
                     if !self.restart.swap(true, Ordering::SeqCst) {
+                        let heap = crate::heap::heap();
                         tracing::error!(
                             used_mb = used >> 20,
                             limit_mb = limit >> 20,
+                            running = self.running(),
+                            heap_allocated_mb = heap.allocated_mb,
+                            heap_resident_mb = heap.resident_mb,
                             "executor memory at 98%, or parked full and idle: draining to restart"
                         );
                         self.stats.inc(&[("memory", "restart")]);
@@ -479,79 +564,73 @@ impl Executor {
         }
     }
 
-    /// Run the due dreams of the sessions this executor mirrors.
-    ///
-    /// Decision: a turn that leaves a dream owed runs it from its own timer
-    /// (`after_turn` in core's dreaming host); this sweep is what a v1
-    /// worker's `run_due` is, for a dream that timer did not finish (a
-    /// retry, a restart, a budget that reopened). A session's dreaming
-    /// state is its own (`session_records.rs`), so the sweep reads the due
-    /// time from the sessions it mirrors. Every executor may sweep the same
-    /// session: the dream's claim is a compare-exchange, so one runs it.
-    async fn dreams_loop(self: Arc<Self>) {
-        let mut tick = tokio::time::interval(self.cfg.dream_sweep);
-        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        loop {
-            tick.tick().await;
-            if self.draining.load(Ordering::SeqCst) {
-                return;
-            }
-            let now = everruns_contracts::rt::utc_now().timestamp();
-            let due: Vec<SessionId> = self
-                .remote
-                .shared
-                .state
-                .read()
-                .sessions
-                .iter()
-                .filter(|(id, s)| s.platform.dream_due(**id, now))
-                .map(|(id, _)| *id)
-                .take(32)
-                .collect();
-            for session in due {
-                match self.engine.maintain_dreaming(session).await {
-                    Ok(ran) => self
-                        .stats
-                        .inc(&[("event", if ran { "dreamed" } else { "dream_waited" })]),
-                    Err(error) => {
-                        tracing::warn!(%session, %error, "a due dream did not run");
-                    }
-                }
-            }
-        }
-    }
-
-    /// Release the leased provider resources of the sessions this executor
-    /// mirrors once their leases are due (`lease_sweep.rs`).
+    /// Release provider resources after asking each shard leader for due
+    /// leases, including sessions this executor no longer mirrors.
     async fn leases_loop(self: Arc<Self>) {
         let mut tick = tokio::time::interval(crate::lease_sweep::EVERY);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut shard_cursor = 0usize;
         loop {
             tick.tick().await;
             if self.draining.load(Ordering::SeqCst) {
                 return;
             }
-            let now = everruns_contracts::rt::utc_now();
-            let due: Vec<_> = self
-                .remote
-                .shared
-                .state
-                .read()
-                .sessions
-                .iter()
-                .flat_map(|(id, s)| {
-                    s.platform
-                        .records
-                        .due_leases(now, crate::lease_sweep::STALE_AFTER)
-                        .map(|lease| (*id, lease.clone()))
-                        .collect::<Vec<_>>()
-                })
-                .take(crate::lease_sweep::BATCH)
-                .collect();
+            let mut due = Vec::new();
+            let mut newly_mirrored = HashSet::new();
+            let mut shards = self.remote.shards();
+            if shards.is_empty() {
+                continue;
+            }
+            let rotate = shard_cursor % shards.len();
+            shards.rotate_left(rotate);
+            shard_cursor = shard_cursor.wrapping_add(1);
+            let mut candidates_by_shard = Vec::new();
+            for shard in shards {
+                let candidates = match self.remote.due_leases(shard).await {
+                    Ok(candidates) => candidates,
+                    Err(error) => {
+                        tracing::warn!(shard, %error, "due leases could not be read");
+                        continue;
+                    }
+                };
+                candidates_by_shard.push((shard, VecDeque::from(candidates)));
+            }
+            loop {
+                let mut found = false;
+                for (shard, candidates) in &mut candidates_by_shard {
+                    if due.len() == crate::lease_sweep::BATCH {
+                        break;
+                    }
+                    let Some((session, lease)) = candidates.pop_front() else {
+                        continue;
+                    };
+                    found = true;
+                    let mirrored = self
+                        .remote
+                        .shared
+                        .state
+                        .read()
+                        .sessions
+                        .contains_key(&session);
+                    let moved = self.remote.bind(session, *shard);
+                    if !mirrored || moved {
+                        newly_mirrored.insert(session);
+                    }
+                    due.push((session, lease));
+                }
+                if !found || due.len() == crate::lease_sweep::BATCH {
+                    break;
+                }
+            }
             if due.is_empty() {
                 continue;
             }
             let pass = crate::lease_sweep::sweep(&self.hosting, due).await;
+            for session in newly_mirrored {
+                if !self.running.lock().contains_key(&session) {
+                    self.retire(session);
+                }
+            }
             for (event, n) in [
                 ("lease_released", pass.released),
                 ("lease_failed", pass.failed),
@@ -564,6 +643,7 @@ impl Executor {
     }
 
     async fn puller(self: Arc<Self>, shard: ShardId) {
+        let mut announced: Option<std::time::Instant> = None;
         loop {
             if self.draining.load(Ordering::SeqCst) {
                 return;
@@ -575,6 +655,16 @@ impl Executor {
             }
             let credits = self.take_credits();
             if credits == 0 {
+                // Every busy executor keeps its total-capacity/support receipt
+                // fresh on each shard, even while it has no credit to offer.
+                // This also preserves quarantine executor presence.
+                if announced.is_none_or(|at| at.elapsed() >= QUARANTINE_ANNOUNCE) {
+                    announced = Some(std::time::Instant::now());
+                    if let Err(error) = self.remote.pull(shard, 0, Duration::ZERO).await {
+                        tracing::debug!(shard, %error, "executor capability heartbeat failed");
+                    }
+                    continue;
+                }
                 let _ =
                     tokio::time::timeout(Duration::from_millis(500), self.freed.notified()).await;
                 continue;
@@ -592,6 +682,11 @@ impl Executor {
                         self.clone().run(shard, session);
                     }
                     self.give_back(credits - used);
+                    if self.cfg.quarantine && used == 0 {
+                        // Let another shard's puller take the one slot, so it
+                        // reaches the shard where a quarantined turn waits.
+                        tokio::time::sleep(QUARANTINE_ROTATE).await;
+                    }
                 }
                 Err(error) => {
                     self.give_back(credits);
@@ -854,6 +949,29 @@ pub fn router(executor: Arc<Executor>) -> axum::Router {
 
 #[async_trait::async_trait]
 impl crate::providers::OrgMaterial for Executor {
+    fn credential_mcp_hook(&self) -> Option<crate::turn_mcp::McpServiceHook> {
+        self.cfg.credential_mcp.clone()
+    }
+    fn turn_mcp_hook(&self) -> Option<crate::turn_mcp::McpServiceHook> {
+        self.cfg.turn_mcp.clone()
+    }
+    fn runtime_authority_hook(&self) -> Option<crate::turn_mcp::McpServiceHook> {
+        self.authority.clone()
+    }
+    async fn runtime_policy(
+        &self,
+        org: &str,
+    ) -> anyhow::Result<Option<everruns_contracts::runtime::runtime_policy::RuntimePolicy>> {
+        let directory = self.cfg.topology.read()?.directory_shard;
+        self.remote
+            .post(
+                directory,
+                &format!("/shard/orgs/{org}/runtime-policy"),
+                &serde_json::json!({}),
+                Duration::from_secs(5),
+            )
+            .await
+    }
     fn tenant(&self, session: SessionId) -> Option<String> {
         self.remote
             .shared
@@ -862,6 +980,17 @@ impl crate::providers::OrgMaterial for Executor {
             .sessions
             .get(&session)
             .and_then(|s| s.tenant.clone())
+    }
+
+    fn session_labels(&self, session: SessionId) -> std::collections::BTreeMap<String, String> {
+        self.remote
+            .shared
+            .state
+            .read()
+            .sessions
+            .get(&session)
+            .map(|s| s.labels.clone())
+            .unwrap_or_default()
     }
 
     fn scopes(&self, session: SessionId) -> Vec<String> {
@@ -938,13 +1067,18 @@ impl crate::providers::OrgMaterial for Executor {
     ) -> Option<everruns_contracts::runtime::capabilities::injected::SessionActor> {
         let state = self.remote.shared.state.read();
         let s = state.sessions.get(&session)?;
-        let message = s.authority.open.and(s.authority.open_input)?;
+        let message = s.turn_input()?;
         s.platform.senders.of(message).map(|sub| {
             everruns_contracts::runtime::capabilities::injected::SessionActor {
                 sub: sub.to_owned(),
                 turn: Some(message.uuid().to_string()),
             }
         })
+    }
+
+    fn open_turn(&self, session: SessionId) -> Option<everruns_contracts::typed_id::MessageId> {
+        let state = self.remote.shared.state.read();
+        state.sessions.get(&session)?.turn_input()
     }
 
     fn message_actor(
@@ -967,15 +1101,46 @@ impl crate::providers::OrgMaterial for Executor {
         state.sessions.get(&session)?.platform.owner.clone()
     }
 
+    fn service_roots(&self) -> BTreeMap<String, String> {
+        self.cfg.services.clone()
+    }
+
     fn controller_url(&self, session: SessionId, name: &str) -> Option<String> {
-        let state = self.remote.shared.state.read();
-        state
-            .sessions
-            .get(&session)?
-            .platform
-            .servers
-            .get(name)
-            .cloned()
+        // The linked control plane's well-known address wins over the one a
+        // session's create named (`injected_server_url`).
+        if let Some(root) = &self.cfg.control_plane {
+            return Some(
+                everruns_contracts::runtime::capabilities::injected::injected_server_url(
+                    root, name,
+                ),
+            );
+        }
+        let url = {
+            let state = self.remote.shared.state.read();
+            state
+                .sessions
+                .get(&session)?
+                .platform
+                .servers
+                .get(name)
+                .cloned()
+        }?;
+        // Decision: say it once, loudly. Without `AGENTD_CONTROL_PLANE` the
+        // MCP client trusts no control-plane origin, so a session address on
+        // an internal host (a cluster service) is refused as a private
+        // address and every injected capability and Memory call fails. That
+        // took down injected calls on prod once (2026-12-04) with only
+        // per-call refusals to show for it.
+        static WARNED: std::sync::Once = std::sync::Once::new();
+        WARNED.call_once(|| {
+            tracing::warn!(
+                url = %url,
+                "executor has no AGENTD_CONTROL_PLANE: injected capabilities use the session's \
+                 address, which is refused if it is internal; set AGENTD_CONTROL_PLANE to the \
+                 linked control plane"
+            );
+        });
+        Some(url)
     }
 
     async fn data_key(

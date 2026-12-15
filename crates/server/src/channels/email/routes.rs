@@ -46,7 +46,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-pub type AppState = crate::api::virtual_user_connections::AppState;
+pub type AppState = crate::api::actor_connections::AppState;
 type ApiError = (StatusCode, Json<ErrorResponse>);
 fn bad(message: &str) -> ApiError {
     ErrorResponse::new(message).into_response(StatusCode::BAD_REQUEST)

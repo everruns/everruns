@@ -109,6 +109,15 @@ impl HostedMcpDriver {
 
 #[async_trait]
 impl ChatDriver for HostedMcpDriver {
+    fn history_summary_config(
+        &self,
+        endpoint: &ProviderEndpoint,
+        source: &LlmCallConfig,
+        model: &str,
+    ) -> Result<LlmCallConfig> {
+        self.inner.history_summary_config(endpoint, source, model)
+    }
+
     fn tool_request_projection(
         &self,
         endpoint: &crate::ProviderEndpoint,
@@ -121,6 +130,11 @@ impl ChatDriver for HostedMcpDriver {
 
     fn supports_history_summarization(&self) -> bool {
         self.inner.supports_history_summarization()
+    }
+
+    /// Uses running/late tool results rather than response-ID continuations.
+    fn uses_async_tool_results(&self) -> bool {
+        self.inner.uses_async_tool_results()
     }
 
     fn native_async_driver(

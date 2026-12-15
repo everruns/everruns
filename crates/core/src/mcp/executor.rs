@@ -208,6 +208,17 @@ impl McpExecutor {
                 None,
             ));
         }
+        // The placeholder listed for a server nobody is signed in to is not a
+        // tool of that server: answer it with the sign-in step instead of
+        // sending it there.
+        if original_tool_name == crate::MCP_SIGN_IN_REQUIRED_TOOL
+            && let Some(required) = self.client.sign_in_required(&connection)
+        {
+            return Ok((
+                connection_required_result(tool_call.id.clone(), &connection, &required),
+                None,
+            ));
+        }
 
         let mut arguments = tool_call.arguments.clone();
         let mut injected_secrets = Vec::new();
@@ -292,6 +303,14 @@ impl McpExecutor {
                         None,
                     ));
                 }
+                // A host that resolves grants per call (the data plane) learns
+                // a grant is missing only from the server's rejection.
+                if let Some(required) = self.client.sign_in_required(&connection) {
+                    return Ok((
+                        connection_required_result(tool_call.id.clone(), &connection, &required),
+                        None,
+                    ));
+                }
                 Err(error)
             }
             result => result,
@@ -359,31 +378,45 @@ fn connection_required_result(
         Some(everruns_contracts::ConnectionRequiredSubject::User) => "user",
         None => "user",
     };
+    // Plain words the model can repeat on any surface. A raw provider id
+    // (`mcp_oauth_<uuid>`) or a console-relative path means nothing in Slack,
+    // an MCP client or a published chat, so neither goes in the text.
+    let step = if subject == "agent" {
+        format!(
+            "Someone who manages this agent must sign '{connection_name}' in again on the \
+             agent's MCP tab in Everruns"
+        )
+    } else {
+        format!(
+            "The person you are talking to must connect their own '{connection_name}' account \
+             in Everruns (Settings, Connections)"
+        )
+    };
+    // Structured either way, so a surface that cannot pause on a card (Slack,
+    // an MCP client, a published chat) can still read who must sign in where
+    // from the tool's completion and offer a link.
+    let mut detail = serde_json::json!({
+        "code": "connection_required",
+        "server": connection_name,
+        "provider": required.provider,
+        "subject": subject,
+        "connect_in_chat": connection.connect_in_chat,
+    });
+    if let Some(setup_url) = &required.setup_url {
+        detail["setup_url"] = serde_json::json!(setup_url);
+    }
     if !connection.connect_in_chat.allows_card() {
-        let setup_url = required
-            .setup_url
-            .clone()
-            .unwrap_or_else(|| "/settings/connections".to_string());
-        let whose = if subject == "agent" {
-            "An admin must authorize the agent's sign-in"
-        } else {
-            "The person must connect their account"
-        };
+        if required.setup_url.is_none() && subject == "user" {
+            detail["setup_url"] = serde_json::json!("/settings/connections");
+        }
         return ToolResult {
             details: None,
             tool_call_id,
-            result: Some(serde_json::json!({
-                "code": "connection_required",
-                "server": connection_name,
-                "provider": required.provider,
-                "subject": subject,
-                "setup_url": setup_url,
-                "connect_in_chat": connection.connect_in_chat,
-            })),
+            result: Some(detail),
             images: None,
             error: Some(format!(
                 "MCP server '{connection_name}' is not connected and cannot be connected from \
-                 this chat. {whose} at {setup_url}, then try again."
+                 this chat. {step}, then try again."
             )),
             connection_required: None,
             raw_output: None,
@@ -392,12 +425,11 @@ fn connection_required_result(
     ToolResult {
         details: None,
         tool_call_id,
-        result: None,
+        result: Some(detail),
         images: None,
         error: Some(format!(
-            "MCP server '{connection_name}' requires an OAuth connection. \
-             Ask the {subject} to connect provider '{}'.",
-            required.provider
+            "MCP server '{connection_name}' is not connected, so this tool did not run. {step}. \
+             Where the chat can show it, the person sees a Connect card; then try again."
         )),
         connection_required: Some(required.clone()),
         raw_output: None,
@@ -734,6 +766,63 @@ mod tests {
             result.error.unwrap_or_default().contains("docs"),
             "names the server"
         );
+    }
+
+    /// A data-plane style provider: it learns of a missing grant only when
+    /// asked, and the person must sign in.
+    struct PersonMustSignIn;
+
+    #[async_trait::async_trait]
+    impl crate::mcp::McpAuthProvider for PersonMustSignIn {
+        async fn authorization(
+            &self,
+            _request: &crate::mcp::McpAuthRequest<'_>,
+        ) -> anyhow::Result<Option<crate::mcp::McpCredential>> {
+            Ok(None)
+        }
+
+        fn sign_in_required(
+            &self,
+            request: &crate::mcp::McpAuthRequest<'_>,
+        ) -> Option<everruns_contracts::ConnectionRequired> {
+            (request.server_name == "docs").then(|| {
+                everruns_contracts::ConnectionRequired::with_setup(
+                    "mcp_oauth_docs",
+                    everruns_contracts::ConnectionRequiredSubject::User,
+                    "/settings/connections",
+                )
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn the_sign_in_placeholder_answers_with_the_connect_step_without_calling_the_server() {
+        // Egress is disabled: reaching the server would fail the call.
+        let client = Arc::new(McpClient::new(
+            Arc::new(crate::DisabledEgressService),
+            Arc::new(PersonMustSignIn),
+        ));
+        let resolver = StaticConnectionResolver::new()
+            .with(McpConnection::http("docs", "https://example.com/mcp"));
+        let executor = McpExecutor::new(client, Arc::new(resolver));
+        let call = ToolCall {
+            id: "call_1".into(),
+            name: crate::mcp_tool_name("docs", crate::MCP_SIGN_IN_REQUIRED_TOOL),
+            arguments: serde_json::json!({}),
+        };
+        let result = executor.execute_mcp_tool(&call).await.unwrap();
+        let required = result.connection_required.expect("a Connect card");
+        assert_eq!(required.provider, "mcp_oauth_docs");
+        let detail = result.result.expect("structured detail");
+        assert_eq!(detail["code"], "connection_required");
+        assert_eq!(detail["server"], "docs");
+        assert_eq!(detail["subject"], "user");
+        let error = result.error.unwrap_or_default();
+        assert!(
+            error.contains("connect their own 'docs' account"),
+            "{error}"
+        );
+        assert!(!error.contains("mcp_oauth_"), "no internal ids: {error}");
     }
 
     #[tokio::test]

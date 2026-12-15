@@ -28,18 +28,24 @@
 //! a follow-up the design lists.
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
 use everruns::SessionId;
+use everruns::hosting::SessionBinding;
+use everruns::hosting::spi::session_commands::SessionCommand;
+use everruns_agentd::authority::WriteOp;
 use everruns_agentd::ship::Shipper;
 use everruns_agentd::sm::{Shared, StateMachine};
 use everruns_agentd::state::{Command, Response};
 use everruns_agentd::store::Store;
 use everruns_agentd::types::{NodeId, Raft, TypeConfig};
 use everruns_agentd::wal::Wal;
+use everruns_contracts::runtime::message::RuntimeMessage;
+use everruns_contracts::typed_id::{EventId, MessageId};
+use everruns_core::events::EventData;
 use openraft::error::{
     InstallSnapshotError, NetworkError, RPCError, RaftError, RemoteError, Unreachable,
 };
@@ -50,6 +56,7 @@ use openraft::raft::{
 };
 use openraft::{BasicNode, Config, SnapshotPolicy};
 use parking_lot::Mutex;
+use serde_json::{Value, json};
 
 /// xorshift64*: a seed replays the same fault schedule.
 struct Rng(u64);
@@ -77,7 +84,8 @@ const NODES: [NodeId; 3] = [1, 2, 3];
 /// The simulated network: who is up, who can reach whom, how lossy it is.
 struct Router {
     rafts: Mutex<HashMap<NodeId, Raft>>,
-    /// Pairs that cannot talk, in both directions.
+    /// Directed links that cannot carry messages. A one-way cut models a
+    /// peer that can receive Raft RPCs but cannot send them back.
     cut: Mutex<BTreeSet<(NodeId, NodeId)>>,
     /// Percent of messages lost.
     loss: Mutex<u64>,
@@ -87,7 +95,7 @@ struct Router {
 impl Router {
     fn reachable(&self, from: NodeId, to: NodeId) -> bool {
         let cut = self.cut.lock();
-        !cut.contains(&(from, to)) && !cut.contains(&(to, from))
+        !cut.contains(&(from, to))
     }
 
     /// The target, if the message gets through; after a random delay.
@@ -299,7 +307,7 @@ impl Shard {
     /// Write through whichever node says it leads. `Some(Some(index))`: the
     /// shard acknowledged it at that log index; `None`: the outcome is
     /// unknown.
-    async fn write(&self, command: Command, rng: &mut Rng) -> Option<Option<u64>> {
+    async fn write_reply(&self, command: Command, rng: &mut Rng) -> Option<(Response, u64)> {
         let up = self.up();
         if up.is_empty() {
             return None;
@@ -311,13 +319,18 @@ impl Shard {
         let result =
             tokio::time::timeout(Duration::from_millis(1500), raft.client_write(command)).await;
         match result {
-            // A retry of a write that already landed answers Duplicate.
-            Ok(Ok(response)) => Some(
-                matches!(response.data, Response::Ok | Response::Duplicate)
-                    .then_some(response.log_id.index),
-            ),
+            Ok(Ok(response)) => Some((response.data, response.log_id.index)),
             _ => None,
         }
+    }
+
+    async fn write(&self, command: Command, rng: &mut Rng) -> Option<Option<u64>> {
+        self.write_reply(command, rng)
+            .await
+            .map(|(response, index)| {
+                // A retry of a write that already landed answers Duplicate.
+                matches!(response, Response::Ok | Response::Duplicate).then_some(index)
+            })
     }
 
     /// One shipping round, on whichever node leads (as `Node::ship_loop`).
@@ -350,6 +363,17 @@ impl Shard {
     }
 }
 
+/// Initial commands run before faults, but still wait for the first election.
+async fn initial_write(shard: &Shard, command: Command, rng: &mut Rng) -> Response {
+    for _ in 0..100 {
+        if let Some((response, _)) = shard.write_reply(command.clone(), rng).await {
+            return response;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("the initialized shard did not accept an initial command");
+}
+
 async fn run(seed: u64) {
     let mut rng = Rng::new(seed);
     let root = tempfile::tempdir().unwrap();
@@ -377,10 +401,97 @@ async fn run(seed: u64) {
         .collect();
     shard.raft(1).unwrap().initialize(members).await.unwrap();
 
+    // Keep a real session under the same failures as the directory writes.
+    // The binding makes Claim and fenced Write exercise the replicated
+    // authority, not just directory placement.
+    let actor = SessionId::new();
+    let definition = json!({ "name": "sim" });
+    let binding = serde_json::to_value(SessionBinding {
+        framework: 1,
+        behavior: everruns_agentd::hosting::build_for(
+            &definition,
+            everruns_agentd::hosting::BUILD_ID,
+        ),
+        harness: None,
+        environment: None,
+        metadata: Value::Null,
+    })
+    .unwrap();
+    let created = initial_write(
+        &shard,
+        Command::Host {
+            session: actor,
+            command: SessionCommand::Create { binding },
+            definition: Some(definition),
+            now_ms: 1_000,
+            seed: EventId::new(),
+            blobs: false,
+        },
+        &mut rng,
+    )
+    .await;
+    assert!(matches!(created, Response::Value { .. }), "{created:?}");
+    let assigned = initial_write(
+        &shard,
+        Command::Assign {
+            session: actor,
+            tenant: "sim-org".into(),
+            labels: Default::default(),
+        },
+        &mut rng,
+    )
+    .await;
+    assert!(matches!(assigned, Response::Ok), "{assigned:?}");
+    let first_message = RuntimeMessage::user("begin");
+    let first_input = first_message.id;
+    let admitted = initial_write(
+        &shard,
+        Command::Host {
+            session: actor,
+            command: SessionCommand::Admit {
+                message: Box::new(first_message),
+                cancelled: false,
+                context: None,
+            },
+            definition: None,
+            now_ms: 1_001,
+            seed: EventId::new(),
+            blobs: false,
+        },
+        &mut rng,
+    )
+    .await;
+    assert!(matches!(admitted, Response::Value { .. }), "{admitted:?}");
+    let claim_id = EventId::new();
+    let claim = Command::Claim {
+        injected_runtime: false,
+        session: actor,
+        holder: "sim-executor".into(),
+        node: 1,
+        ttl_ms: 1_000_000,
+        now_ms: 1_002,
+        claim_id: Some(claim_id),
+    };
+    let claimed = initial_write(&shard, claim.clone(), &mut rng).await;
+    let Response::Value { value } = claimed else {
+        panic!("initial Claim failed: {claimed:?}");
+    };
+    let fence = value["fence"].as_u64().expect("Claim returned a fence");
+    let replayed = initial_write(&shard, claim, &mut rng).await;
+    assert!(
+        matches!(&replayed, Response::Value { value } if value["fence"].as_u64() == Some(fence)),
+        "seed {seed}: a lost Claim reply minted another epoch: {replayed:?}"
+    );
+
     let mut kills = 0;
+    let mut directed_cuts = 0;
     let mut written: HashMap<SessionId, u32> = HashMap::new();
     let mut acked: HashMap<SessionId, u32> = HashMap::new();
     let mut acked_at: Vec<(SessionId, u32, u64)> = Vec::new();
+    let mut attempted_records = BTreeSet::new();
+    let mut acked_records = Vec::new();
+    let mut attempted_inputs = HashSet::from([first_input]);
+    let mut acked_inputs: Vec<(MessageId, u64)> = Vec::new();
     let mut shipped = 0u64;
     let mut last_ship = tokio::time::Instant::now();
     for step in 0..400u32 {
@@ -411,6 +522,7 @@ async fn run(seed: u64) {
                 let b = NODES[rng.below(3) as usize];
                 if a != b {
                     shard.router.cut.lock().insert((a, b));
+                    directed_cuts += 1;
                 }
             }
             13..=17 => shard.router.cut.lock().clear(),
@@ -438,6 +550,62 @@ async fn run(seed: u64) {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(50 + rng.below(100))).await;
+        }
+        if step % 20 == 0 {
+            let key = format!("sim/{seed}/{step}");
+            attempted_records.insert(key.clone());
+            let command = Command::Write {
+                session: actor,
+                fence,
+                change: WriteOp::Commit {
+                    key: key.clone(),
+                    value: json!(step),
+                    absent: true,
+                },
+                now_ms: 1_003 + i64::from(step),
+            };
+            for _ in 0..5 {
+                match shard.write_reply(command.clone(), &mut rng).await {
+                    Some((
+                        Response::Value {
+                            value: Value::Bool(_),
+                        },
+                        index,
+                    )) => {
+                        acked_records.push((key.clone(), step, index));
+                        break;
+                    }
+                    Some((other, _)) => panic!("seed {seed}: fenced write failed: {other:?}"),
+                    None => tokio::time::sleep(Duration::from_millis(50)).await,
+                }
+            }
+        }
+        if step % 40 == 0 {
+            let message = RuntimeMessage::user(format!("input {step}"));
+            attempted_inputs.insert(message.id);
+            let input = message.id;
+            let command = Command::Host {
+                session: actor,
+                command: SessionCommand::Admit {
+                    message: Box::new(message),
+                    cancelled: false,
+                    context: None,
+                },
+                definition: None,
+                now_ms: 1_003 + i64::from(step),
+                seed: EventId::new(),
+                blobs: false,
+            };
+            for _ in 0..5 {
+                match shard.write_reply(command.clone(), &mut rng).await {
+                    Some((Response::Value { .. }, index)) => {
+                        acked_inputs.push((input, index));
+                        break;
+                    }
+                    Some((other, _)) => panic!("seed {seed}: Host Admit failed: {other:?}"),
+                    None => tokio::time::sleep(Duration::from_millis(50)).await,
+                }
+            }
         }
         tokio::time::sleep(Duration::from_millis(rng.below(30))).await;
     }
@@ -472,6 +640,32 @@ async fn run(seed: u64) {
             Some(&placed.shard),
             "seed {seed}: restore holds {session}, which nobody wrote"
         );
+    }
+    let restored_actor = restored.state.sessions.get(&actor);
+    for (key, step, index) in &acked_records {
+        if *index <= shipped {
+            assert_eq!(
+                restored_actor.and_then(|session| session.authority.records.get(key)),
+                Some(&json!(step)),
+                "seed {seed}: restore lost shipped fenced write {key} at {index}"
+            );
+        }
+    }
+    let restored_inputs: HashSet<_> = restored_actor
+        .into_iter()
+        .flat_map(|session| &session.events)
+        .filter_map(|event| match &event.data {
+            EventData::InputMessage(data) => Some(data.message.id),
+            _ => None,
+        })
+        .collect();
+    for (input, index) in &acked_inputs {
+        if *index <= shipped {
+            assert!(
+                restored_inputs.contains(input),
+                "seed {seed}: restore lost shipped input {input} at {index}"
+            );
+        }
     }
     eprintln!(
         "seed {seed}: restored through {} from a snapshot at {}, {covered} acknowledged writes shipped",
@@ -536,6 +730,10 @@ async fn run(seed: u64) {
     assert!(converged, "seed {seed}: every node applies the whole log");
 
     let reference = shard.directory(1);
+    let reference_records = shard.shared.lock()[&1].state.read().sessions[&actor]
+        .authority
+        .records
+        .clone();
     for node in NODES {
         let directory = shard.directory(node);
         assert_eq!(
@@ -559,6 +757,51 @@ async fn run(seed: u64) {
                 "seed {seed}: node {node} holds {session}, which nobody wrote"
             );
         }
+        let shared = shard.shared.lock()[&node].clone();
+        let state = shared.state.read();
+        let records = &state.sessions[&actor].authority.records;
+        assert_eq!(
+            records, &reference_records,
+            "seed {seed}: node {node} lost session writes"
+        );
+        for (key, step, _) in &acked_records {
+            assert_eq!(records.get(key), Some(&json!(step)));
+        }
+        for key in records.keys().filter(|key| key.starts_with("sim/")) {
+            assert!(
+                attempted_records.contains(key),
+                "seed {seed}: unwritten record {key}"
+            );
+        }
+        let inputs: Vec<_> = state.sessions[&actor]
+            .events
+            .iter()
+            .filter_map(|event| match &event.data {
+                EventData::InputMessage(data) => Some(data.message.id),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            inputs
+                .iter()
+                .filter(|actual| **actual == first_input)
+                .count(),
+            1,
+            "seed {seed}: node {node} lost the initial input"
+        );
+        for (input, _) in &acked_inputs {
+            assert_eq!(
+                inputs.iter().filter(|actual| **actual == *input).count(),
+                1,
+                "seed {seed}: node {node} lost or duplicated input {input}"
+            );
+        }
+        for input in inputs {
+            assert!(
+                attempted_inputs.contains(&input),
+                "seed {seed}: node {node} has unwritten input {input}"
+            );
+        }
     }
     let regressions = shard.regressions.lock().clone();
     assert!(
@@ -570,6 +813,15 @@ async fn run(seed: u64) {
         "seed {seed}: the shard made progress ({} of 400 acknowledged)",
         acked.len()
     );
+    assert!(
+        acked_records.len() > 5,
+        "seed {seed}: only {} fenced writes acknowledged",
+        acked_records.len()
+    );
+    assert!(
+        directed_cuts > 0,
+        "seed {seed}: no directed partition was injected"
+    );
     let snapshots: Vec<Option<u64>> = NODES
         .iter()
         .map(|node| {
@@ -579,7 +831,7 @@ async fn run(seed: u64) {
         })
         .collect();
     eprintln!(
-        "seed {seed}: {} of 400 acknowledged, {} leaders, {kills} kills, snapshots at {snapshots:?}",
+        "seed {seed}: {} of 400 acknowledged, {} leaders, {kills} kills, {directed_cuts} directed cuts, snapshots at {snapshots:?}",
         acked.len(),
         shard.leaders.lock().len(),
     );

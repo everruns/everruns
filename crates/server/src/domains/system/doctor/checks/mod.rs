@@ -10,7 +10,6 @@ pub(crate) mod replicas;
 pub(super) mod security;
 pub(super) mod slack;
 pub(super) mod storage;
-pub(super) mod worker_reports;
 pub(super) mod workers;
 
 pub(crate) use database::readiness;

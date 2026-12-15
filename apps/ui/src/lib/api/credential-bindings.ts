@@ -1,6 +1,6 @@
 import { api } from "./client";
 
-export type CredentialScope = "session" | "agent" | "virtual_user" | "organization";
+export type CredentialScope = "session" | "agent" | "actor" | "organization";
 export type CredentialUsage = "user" | "service";
 export interface CredentialOwner {
   scope: CredentialScope;

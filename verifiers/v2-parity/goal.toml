@@ -1,0 +1,50 @@
+# The v2 parity goal: every session and agent shape that runs on the v1
+# worker runs on data plane v2 (agentd) with the same observable result, and
+# production holds no shape v2 would refuse.
+#
+# Owned by the project owner (CODEOWNERS). Changing a number here changes what
+# the score means, so every report prints this file's fingerprint, and results
+# recorded under another fingerprint earn nothing. A climbing agent never
+# edits this file. Everything outside the [approval] and [meta] tables is
+# fingerprinted.
+#
+# Scope (owner, 2026-12-03): the control plane to data plane path (compile,
+# package, create, move) and what a turn sees (tools, extensions, services,
+# events, files). Scale and efficiency are agents-75k's and agents-1m's; the
+# general sandbox lifecycle is the Housekeeping thread's. No staging level.
+# Production data never leaves production: the CI levels use fixtures built
+# from counted shapes, and only the prod level (L4) reads real definitions,
+# read-only.
+
+[meta]                       # not fingerprinted
+title = "v2 parity verifier"
+
+[wiring]
+# W1: capabilities whose tools or tool context differ between the planes,
+# beyond the differences accepted.toml lists with the owner's reason.
+unaccepted_diffs_max = 0
+
+[shapes]
+# S1/S2: share of the counted production shapes that compile for v2 and run
+# one simulated turn there.
+share_min = 1.0
+
+[differential]
+# D1: share of scenarios whose events, tool calls, files and API answers
+# match on both planes (an accepted.toml difference counts as a match).
+share_min = 1.0
+# D2: share of inventory items (generated from code) with at least one D1 row.
+inventory_share_min = 1.0
+
+[moves]
+# M2: the largest histories a move must carry within its limits.
+large_history_mb = 400
+huge_history_mb = 8000
+
+[production]
+# P1: sessions `everruns-dataplane check-orgs` reports it would refuse.
+refused_max = 0
+
+[approval]                   # not fingerprinted
+# Earlier goal fingerprints whose results still count.
+carry_from = []

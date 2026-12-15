@@ -16,7 +16,7 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::storage::{
-    CreatePrincipalRow, PrincipalRow, StorageBackend, UpdatePrincipalRow, VirtualUserRow,
+    ActorRow, CreatePrincipalRow, PrincipalRow, StorageBackend, UpdatePrincipalRow,
 };
 
 const MAX_PRINCIPAL_DEPTH: usize = 8;
@@ -100,30 +100,28 @@ impl PrincipalService {
                 management_user_id: None,
             })
             .await?;
-        let parent = self
-            .ensure_system_principal(org_id, "external-users")
-            .await?;
-        self.ensure_virtual_user_principal(org_id, user.id, parent.id)
+        let parent = self.ensure_org_principal(org_id).await?;
+        self.ensure_actor_principal(org_id, user.id, parent.id)
             .await
     }
 
-    pub async fn ensure_default_virtual_user_principal(
+    pub async fn ensure_default_actor_principal(
         &self,
         org_id: i64,
         user_id: Uuid,
     ) -> Result<PrincipalRow> {
-        let v = self.db.default_virtual_user(org_id, user_id).await?;
-        self.ensure_default_virtual_user_principal_for(org_id, user_id, &v)
+        let v = self.db.default_actor(org_id, user_id).await?;
+        self.ensure_default_actor_principal_for(org_id, user_id, &v)
             .await
     }
 
-    /// [`Self::ensure_default_virtual_user_principal`] for a caller that
-    /// already resolved `default_virtual_user(org_id, user_id)` in this request.
-    pub async fn ensure_default_virtual_user_principal_for(
+    /// [`Self::ensure_default_actor_principal`] for a caller that
+    /// already resolved `default_actor(org_id, user_id)` in this request.
+    pub async fn ensure_default_actor_principal_for(
         &self,
         org_id: i64,
         user_id: Uuid,
-        v: &VirtualUserRow,
+        v: &ActorRow,
     ) -> Result<PrincipalRow> {
         if v.status != "active" {
             return Err(anyhow!("Runtime account is not active"));
@@ -132,14 +130,13 @@ impl PrincipalService {
             return Err(anyhow!("Runtime account belongs to another organization"));
         }
         let parent = self.ensure_user_principal(org_id, user_id).await?;
-        self.ensure_virtual_user_principal_under(org_id, v, &parent)
-            .await
+        self.ensure_actor_principal_under(org_id, v, &parent).await
     }
 
     pub async fn default_runtime_owner_principal(
         &self,
         caller: &Caller,
-        service: Option<everruns_contracts::typed_id::VirtualUserId>,
+        service: Option<everruns_contracts::typed_id::ActorId>,
     ) -> Result<PrincipalRow> {
         if service.is_none()
             && !caller.is_internal
@@ -148,17 +145,20 @@ impl PrincipalService {
             })
         {
             return self
-                .ensure_default_virtual_user_principal(caller.org_id, user_id)
+                .ensure_default_actor_principal(caller.org_id, user_id)
                 .await;
         }
         self.default_owner_principal(caller, service).await
     }
 
-    pub async fn ensure_system_principal(&self, org_id: i64, name: &str) -> Result<PrincipalRow> {
+    /// The organization principal: one row per org (subject = org id), the
+    /// root that non-person identities hang off and the owner of work no
+    /// person started. It resolves to no human.
+    pub async fn ensure_org_principal(&self, org_id: i64) -> Result<PrincipalRow> {
         let subject_id = Uuid::from_u128(org_id as u128);
         if let Some(row) = self
             .db
-            .get_principal_by_subject(org_id, "system", subject_id)
+            .get_principal_by_subject(org_id, "organization", subject_id)
             .await?
         {
             return Ok(row);
@@ -168,22 +168,22 @@ impl PrincipalService {
             .create_principal(CreatePrincipalRow {
                 id: PrincipalId::new(),
                 org_id,
-                kind: "system".to_string(),
+                kind: "organization".to_string(),
                 subject_id: Some(subject_id),
                 parent_principal_id: None,
                 resolved_user_id: None,
                 metadata: json!({
-                    "name": name,
-                    "source": "system",
+                    "name": "organization",
+                    "source": "organization",
                 }),
             })
             .await
     }
 
-    pub async fn ensure_virtual_user_principal(
+    pub async fn ensure_actor_principal(
         &self,
         org_id: i64,
-        virtual_user_id: everruns_contracts::typed_id::VirtualUserId,
+        actor_id: everruns_contracts::typed_id::ActorId,
         parent_principal_id: PrincipalId,
     ) -> Result<PrincipalRow> {
         let parent = self
@@ -193,20 +193,32 @@ impl PrincipalService {
             .ok_or_else(|| anyhow!("Parent principal not found"))?;
         let identity = self
             .db
-            .get_virtual_user(org_id, virtual_user_id)
+            .get_actor(org_id, actor_id)
             .await?
             .ok_or_else(|| anyhow!("Agent identity not found"))?;
-        self.ensure_virtual_user_principal_under(org_id, &identity, &parent)
+        self.ensure_actor_principal_under(org_id, &identity, &parent)
             .await
     }
 
-    async fn ensure_virtual_user_principal_under(
+    async fn ensure_actor_principal_under(
         &self,
         org_id: i64,
-        identity: &VirtualUserRow,
+        identity: &ActorRow,
         parent: &PrincipalRow,
     ) -> Result<PrincipalRow> {
-        let virtual_user_id = identity.id;
+        let actor_id = identity.id;
+        // Only people (end users) sit under the person who brought them in.
+        // Every other identity (agent, application, organization) hangs off
+        // the organization principal, so its unattended work never resolves
+        // to whoever happened to create it; that person is recorded as the
+        // actor's `created_by_user_id` instead.
+        let org_root;
+        let parent = if identity.usage == "end_user" {
+            parent
+        } else {
+            org_root = self.ensure_org_principal(org_id).await?;
+            &org_root
+        };
         let resolved_user_id = self.resolve_user_from_lineage(org_id, parent).await?;
 
         let metadata = json!({
@@ -215,16 +227,21 @@ impl PrincipalService {
             "avatar_url": identity.avatar_url,
             "locale": identity.locale,
             "timezone": identity.timezone,
-            "source": "virtual_user",
+            "source": "actor",
         });
 
         if let Some(existing) = self
             .db
-            .get_principal_by_subject(org_id, "virtual_user", virtual_user_id.uuid())
+            .get_principal_by_subject(org_id, "actor", actor_id.uuid())
             .await?
         {
+            // A non-person identity made before the principal cleanup may
+            // still hang off a person; move it under the organization.
+            let reparent = identity.usage != "end_user"
+                && (existing.parent_principal_id != Some(parent.id)
+                    || existing.resolved_user_id.is_some());
             // Sending a message runs this every time; write only on change.
-            if existing.metadata == metadata && existing.status == identity.status {
+            if !reparent && existing.metadata == metadata && existing.status == identity.status {
                 return Ok(existing);
             }
             return self
@@ -233,8 +250,16 @@ impl PrincipalService {
                     org_id,
                     existing.id,
                     UpdatePrincipalRow {
-                        parent_principal_id: UpdateField::Unchanged,
-                        resolved_user_id: UpdateField::Unchanged,
+                        parent_principal_id: if reparent {
+                            UpdateField::Set(parent.id)
+                        } else {
+                            UpdateField::Unchanged
+                        },
+                        resolved_user_id: if reparent {
+                            UpdateField::Clear
+                        } else {
+                            UpdateField::Unchanged
+                        },
                         metadata: Some(metadata),
                         status: Some(identity.status.clone()),
                     },
@@ -247,8 +272,8 @@ impl PrincipalService {
             .create_principal(CreatePrincipalRow {
                 id: PrincipalId::new(),
                 org_id,
-                kind: "virtual_user".to_string(),
-                subject_id: Some(virtual_user_id.uuid()),
+                kind: "actor".to_string(),
+                subject_id: Some(actor_id.uuid()),
                 parent_principal_id: Some(parent.id),
                 resolved_user_id,
                 metadata,
@@ -259,7 +284,7 @@ impl PrincipalService {
     pub async fn default_owner_principal(
         &self,
         caller: &Caller,
-        virtual_user_id: Option<everruns_contracts::typed_id::VirtualUserId>,
+        actor_id: Option<everruns_contracts::typed_id::ActorId>,
     ) -> Result<PrincipalRow> {
         let base_user_id = caller.user_id.or({
             if !caller.is_internal && caller.org_id == everruns_core::DEFAULT_ORG_ID {
@@ -271,15 +296,12 @@ impl PrincipalService {
 
         let human_owner = match base_user_id {
             Some(user_id) => self.ensure_user_principal(caller.org_id, user_id).await?,
-            None => {
-                self.ensure_system_principal(caller.org_id, "system-owner")
-                    .await?
-            }
+            None => self.ensure_org_principal(caller.org_id).await?,
         };
 
-        if let Some(identity_id) = virtual_user_id {
+        if let Some(identity_id) = actor_id {
             return self
-                .ensure_virtual_user_principal(caller.org_id, identity_id, human_owner.id)
+                .ensure_actor_principal(caller.org_id, identity_id, human_owner.id)
                 .await;
         }
 
@@ -291,7 +313,7 @@ impl PrincipalService {
         org_id: i64,
         current_owner_principal_id: PrincipalId,
         current_resolved_owner_user_id: Option<Uuid>,
-        virtual_user_id: Option<everruns_contracts::typed_id::VirtualUserId>,
+        actor_id: Option<everruns_contracts::typed_id::ActorId>,
     ) -> Result<PrincipalRow> {
         let current_owner = self
             .db
@@ -300,7 +322,7 @@ impl PrincipalService {
             .ok_or_else(|| anyhow!("Current owner principal not found"))?;
         let base_owner = if let Some(user_id) = current_resolved_owner_user_id {
             self.ensure_user_principal(org_id, user_id).await?
-        } else if current_owner.kind == "virtual_user" {
+        } else if current_owner.kind == "actor" {
             match current_owner.parent_principal_id {
                 Some(parent_id) => self
                     .db
@@ -313,9 +335,9 @@ impl PrincipalService {
             current_owner.clone()
         };
 
-        match virtual_user_id {
-            Some(virtual_user_id) => {
-                self.ensure_virtual_user_principal(org_id, virtual_user_id, base_owner.id)
+        match actor_id {
+            Some(actor_id) => {
+                self.ensure_actor_principal(org_id, actor_id, base_owner.id)
                     .await
             }
             None => Ok(base_owner),
@@ -338,15 +360,15 @@ impl PrincipalService {
             .map(|principal| principal.summary()))
     }
 
-    pub async fn sync_virtual_user_status(
+    pub async fn sync_actor_status(
         &self,
         org_id: i64,
-        virtual_user_id: everruns_contracts::typed_id::VirtualUserId,
+        actor_id: everruns_contracts::typed_id::ActorId,
         status: PrincipalStatus,
     ) -> Result<()> {
         let Some(existing) = self
             .db
-            .get_principal_by_subject(org_id, "virtual_user", virtual_user_id.uuid())
+            .get_principal_by_subject(org_id, "actor", actor_id.uuid())
             .await?
         else {
             return Ok(());
@@ -369,8 +391,8 @@ impl PrincipalService {
     /// Walk a principal's parent chain to the human user that ultimately owns
     /// it, if any. Returns `None` when the lineage terminates at the org's
     /// system principal: a system-owned (unattended) principal has no resolved
-    /// human user. This lets an virtual-user principal be parented to the
-    /// org system-owner — e.g. a lazily-created agent-trigger identity (EVE-758)
+    /// human user. This lets an actor principal be parented to the
+    /// organization principal — e.g. a lazily-created agent-trigger identity (EVE-758)
     /// — resolving to "no user" (system-owned) rather than erroring.
     async fn resolve_user_from_lineage(
         &self,
@@ -395,8 +417,8 @@ impl PrincipalService {
                 return Ok(Some(user_id));
             }
 
-            // The org system-owner is a terminal root with no human behind it.
-            if current.kind == "system" {
+            // The organization principal is a terminal root with no human behind it.
+            if current.kind == "organization" {
                 return Ok(None);
             }
 
@@ -436,8 +458,8 @@ mod tests {
     use crate::domains::organizations::record::{
         ANONYMOUS_USER_EMAIL, ANONYMOUS_USER_ID, ANONYMOUS_USER_NAME,
     };
-    use crate::kernel_imports::{DEFAULT_ORG_ID, VirtualUserId};
-    use crate::storage::{CreateUserRow, CreateVirtualUserRow, StorageBackend};
+    use crate::kernel_imports::{ActorId, DEFAULT_ORG_ID};
+    use crate::storage::{CreateActorRow, CreateUserRow, StorageBackend};
 
     async fn create_user_with_principal(
         db: &Arc<StorageBackend>,
@@ -467,11 +489,15 @@ mod tests {
             .unwrap()
     }
 
-    async fn create_virtual_user(db: &Arc<StorageBackend>, name: &str) -> VirtualUserId {
-        db.create_virtual_user(CreateVirtualUserRow {
-            usage: "service".to_string(),
+    async fn create_actor(db: &Arc<StorageBackend>, name: &str) -> ActorId {
+        create_actor_with_usage(db, name, "end_user").await
+    }
+
+    async fn create_actor_with_usage(db: &Arc<StorageBackend>, name: &str, usage: &str) -> ActorId {
+        db.create_actor(CreateActorRow {
+            usage: usage.to_string(),
             org_id: DEFAULT_ORG_ID,
-            id: VirtualUserId::new(),
+            id: ActorId::new(),
             name: name.to_string(),
             description: None,
             avatar_url: None,
@@ -503,19 +529,19 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn ensure_virtual_user_principal_preserves_existing_parent() {
+    async fn ensure_actor_principal_preserves_existing_parent() {
         let db = Arc::new(StorageBackend::test_database());
         let service = PrincipalService::new(db.clone());
         let owner_a = create_user_with_principal(&db, &service, "owner-a@example.com").await;
         let owner_b = create_user_with_principal(&db, &service, "owner-b@example.com").await;
-        let identity_id = create_virtual_user(&db, "Ops Bot").await;
+        let identity_id = create_actor(&db, "Ops Bot").await;
 
         let original = service
-            .ensure_virtual_user_principal(DEFAULT_ORG_ID, identity_id, owner_a.id)
+            .ensure_actor_principal(DEFAULT_ORG_ID, identity_id, owner_a.id)
             .await
             .unwrap();
         let preserved = service
-            .ensure_virtual_user_principal(DEFAULT_ORG_ID, identity_id, owner_b.id)
+            .ensure_actor_principal(DEFAULT_ORG_ID, identity_id, owner_b.id)
             .await
             .unwrap();
 
@@ -525,14 +551,61 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_non_person_identity_hangs_off_the_organization_principal() {
+        let db = Arc::new(StorageBackend::test_database());
+        let service = PrincipalService::new(db.clone());
+        let admin = create_user_with_principal(&db, &service, "admin@example.com").await;
+        let identity_id = create_actor_with_usage(&db, "Ops Bot", "service").await;
+
+        let principal = service
+            .ensure_actor_principal(DEFAULT_ORG_ID, identity_id, admin.id)
+            .await
+            .unwrap();
+        let org = service.ensure_org_principal(DEFAULT_ORG_ID).await.unwrap();
+
+        assert_eq!(org.kind, "organization");
+        assert_eq!(principal.parent_principal_id, Some(org.id));
+        assert_eq!(principal.resolved_user_id, None, "no person owns its runs");
+    }
+
+    #[tokio::test]
+    async fn a_non_person_identity_made_under_a_person_moves_to_the_organization() {
+        let db = Arc::new(StorageBackend::test_database());
+        let service = PrincipalService::new(db.clone());
+        let admin = create_user_with_principal(&db, &service, "old-admin@example.com").await;
+        let identity_id = create_actor_with_usage(&db, "Legacy Bot", "service").await;
+        // How a hand-made service identity looked before the principal cleanup.
+        db.create_principal(CreatePrincipalRow {
+            id: PrincipalId::new(),
+            org_id: DEFAULT_ORG_ID,
+            kind: "actor".to_string(),
+            subject_id: Some(identity_id.uuid()),
+            parent_principal_id: Some(admin.id),
+            resolved_user_id: admin.resolved_user_id,
+            metadata: json!({}),
+        })
+        .await
+        .unwrap();
+
+        let principal = service
+            .ensure_actor_principal(DEFAULT_ORG_ID, identity_id, admin.id)
+            .await
+            .unwrap();
+        let org = service.ensure_org_principal(DEFAULT_ORG_ID).await.unwrap();
+
+        assert_eq!(principal.parent_principal_id, Some(org.id));
+        assert_eq!(principal.resolved_user_id, None);
+    }
+
+    #[tokio::test]
     async fn owner_for_entity_clears_identity_back_to_human_owner() {
         let db = Arc::new(StorageBackend::test_database());
         let service = PrincipalService::new(db.clone());
         let user_principal =
             create_user_with_principal(&db, &service, "session-owner@example.com").await;
-        let identity_id = create_virtual_user(&db, "Scheduler").await;
+        let identity_id = create_actor(&db, "Scheduler").await;
         let identity_principal = service
-            .ensure_virtual_user_principal(DEFAULT_ORG_ID, identity_id, user_principal.id)
+            .ensure_actor_principal(DEFAULT_ORG_ID, identity_id, user_principal.id)
             .await
             .unwrap();
 
@@ -552,18 +625,18 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn sync_virtual_user_status_updates_principal_row() {
+    async fn sync_actor_status_updates_principal_row() {
         let db = Arc::new(StorageBackend::test_database());
         let service = PrincipalService::new(db.clone());
         let user_principal = create_user_with_principal(&db, &service, "status@example.com").await;
-        let identity_id = create_virtual_user(&db, "Notifier").await;
+        let identity_id = create_actor(&db, "Notifier").await;
         let principal = service
-            .ensure_virtual_user_principal(DEFAULT_ORG_ID, identity_id, user_principal.id)
+            .ensure_actor_principal(DEFAULT_ORG_ID, identity_id, user_principal.id)
             .await
             .unwrap();
 
         service
-            .sync_virtual_user_status(DEFAULT_ORG_ID, identity_id, PrincipalStatus::Archived)
+            .sync_actor_status(DEFAULT_ORG_ID, identity_id, PrincipalStatus::Archived)
             .await
             .unwrap();
 
@@ -614,7 +687,7 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(owner.kind, "system");
+        assert_eq!(owner.kind, "organization");
         assert_eq!(
             owner.subject_id,
             Some(Uuid::from_u128(DEFAULT_ORG_ID as u128))

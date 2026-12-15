@@ -4,6 +4,7 @@ pub mod commands;
 mod ensure_platform_chat;
 pub mod events;
 pub mod record;
+pub mod sign_in;
 pub use ensure_platform_chat::EnsurePlatformChat;
 pub mod limits;
 #[cfg(test)]

@@ -66,6 +66,43 @@ pub struct SegRef {
     /// `(offset, length)` of its context events in its pack.
     #[serde(rename = "c", default, skip_serializing_if = "is_empty_range")]
     pub context: (u32, u32),
+    /// Version 2 records SHA-256 for each independently fetched range.
+    #[serde(rename = "v", default, skip_serializing_if = "is_zero_u8")]
+    pub pack_format: u8,
+    #[serde(rename = "eh", default, skip_serializing_if = "Option::is_none")]
+    pub events_sha256: Option<RangeDigest>,
+    #[serde(rename = "ch", default, skip_serializing_if = "Option::is_none")]
+    pub context_sha256: Option<RangeDigest>,
+}
+
+/// SHA-256 of one pack range, kept compact in replicated segment references.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct RangeDigest([u8; 32]);
+
+impl RangeDigest {
+    pub(crate) fn of(bytes: &[u8]) -> Self {
+        use sha2::Digest;
+        Self(sha2::Sha256::digest(bytes).into())
+    }
+
+    fn verify(self, bytes: &[u8]) -> bool {
+        self == Self::of(bytes)
+    }
+}
+
+impl Serialize for RangeDigest {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&hex::encode(self.0))
+    }
+}
+
+impl<'de> Deserialize<'de> for RangeDigest {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = String::deserialize(deserializer)?;
+        let mut bytes = [0; 32];
+        hex::decode_to_slice(value, &mut bytes).map_err(serde::de::Error::custom)?;
+        Ok(Self(bytes))
+    }
 }
 
 impl SegRef {
@@ -84,8 +121,41 @@ fn is_zero(n: &u64) -> bool {
     *n == 0
 }
 
+fn is_zero_u8(n: &u8) -> bool {
+    *n == 0
+}
+
 fn is_empty_range(range: &(u32, u32)) -> bool {
     *range == (0, 0)
+}
+
+// Verify the exact ranged GET before decoding events during normal reads or restore.
+fn verify_pack_range(
+    seg: SegRef,
+    range: (u32, u32),
+    expected: Option<RangeDigest>,
+    bytes: &[u8],
+    kind: &str,
+) -> anyhow::Result<()> {
+    match seg.pack_format {
+        0 => anyhow::ensure!(
+            seg.events_sha256.is_none() && seg.context_sha256.is_none(),
+            "legacy pack reference unexpectedly has checksums"
+        ),
+        2 => {
+            anyhow::ensure!(
+                seg.events_sha256.is_some() && seg.context_sha256.is_some(),
+                "pack reference is missing a checksum"
+            );
+            anyhow::ensure!(
+                bytes.len() == range.1 as usize && expected.is_some_and(|hash| hash.verify(bytes)),
+                "pack {:?} {kind} range failed SHA-256 verification",
+                seg.pack
+            );
+        }
+        version => anyhow::bail!("unsupported pack reference format {version}"),
+    }
+    Ok(())
 }
 
 #[derive(Clone)]
@@ -181,22 +251,64 @@ impl std::fmt::Debug for Store {
     }
 }
 
-/// `AGENTD_STORE_THROTTLE_MS` (`store_throttle.rs`); unset or 0: no wait.
-fn throttled(inner: Arc<dyn ObjectStore>) -> Arc<dyn ObjectStore> {
+/// Test fleet's object-store delay and deterministic faults (`store_throttle.rs`).
+fn throttled(inner: Arc<dyn ObjectStore>) -> anyhow::Result<Arc<dyn ObjectStore>> {
     let ms: u64 = std::env::var("AGENTD_STORE_THROTTLE_MS")
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(0);
-    if ms == 0 {
-        return inner;
+    #[cfg(feature = "store-faults")]
+    let faults = std::env::var("AGENTD_STORE_FAULTS")
+        .ok()
+        .filter(|value| !value.is_empty());
+    #[cfg(feature = "store-faults")]
+    if ms == 0 && faults.is_none() {
+        return Ok(inner);
     }
-    Arc::new(crate::store_throttle::Slow::new(
-        inner,
-        Duration::from_millis(ms),
-    ))
+    #[cfg(not(feature = "store-faults"))]
+    if ms == 0 {
+        return Ok(inner);
+    }
+    let wrapper = crate::store_throttle::Slow::new(inner, Duration::from_millis(ms));
+    #[cfg(feature = "store-faults")]
+    let wrapper = match faults {
+        Some(spec) => wrapper.with_faults(&spec)?,
+        None => wrapper,
+    };
+    Ok(Arc::new(wrapper))
+}
+
+/// Faults consumed by this process's test-fleet store wrappers.
+#[cfg(feature = "store-faults")]
+pub fn injected_faults() -> u64 {
+    crate::store_throttle::injected_faults()
+}
+
+/// An owned deterministic test fault queue. Cloned Stores keep the same queue;
+/// a different fleet cannot satisfy this handle's consumption assertion.
+#[cfg(any(test, feature = "store-faults"))]
+#[derive(Clone, Debug)]
+pub struct StoreFaults(Arc<crate::store_throttle::Slow>);
+
+#[cfg(any(test, feature = "store-faults"))]
+impl StoreFaults {
+    pub fn remaining(&self) -> usize {
+        self.0.remaining_faults()
+    }
 }
 
 impl Store {
+    /// Attach an instance-scoped test fault queue without process environment.
+    /// Normal binaries do not expose this feature-only fixture hook.
+    #[cfg(any(test, feature = "store-faults"))]
+    pub fn with_test_faults(mut self, spec: &str) -> anyhow::Result<(Self, StoreFaults)> {
+        let wrapper = Arc::new(
+            crate::store_throttle::Slow::new(self.inner, Duration::ZERO).with_faults(spec)?,
+        );
+        self.inner = wrapper.clone();
+        Ok((self, StoreFaults(wrapper)))
+    }
+
     /// Open `url`: `file:///dir`, `memory://`, or `s3://bucket/prefix`.
     pub fn open(url: &str) -> anyhow::Result<Self> {
         let parsed = url::Url::parse(url)?;
@@ -209,7 +321,7 @@ impl Store {
         let (inner, prefix) = object_store::parse_url_opts(&parsed, options)?;
         let inner: Arc<dyn ObjectStore> = Arc::from(inner);
         Ok(Self {
-            inner: throttled(inner),
+            inner: throttled(inner)?,
             prefix,
             cache: None,
         })
@@ -229,16 +341,92 @@ impl Store {
             .map_or((0, 0), |c| (c.hits.load(Relaxed), c.misses.load(Relaxed)))
     }
 
-    fn blob_key(&self, sha256: &str) -> Path {
-        self.key(&format!("blobs/{sha256}"))
+    /// Where blob `sha256` of `owner` lives: `orgs/<owner>/blobs/<sha256>`,
+    /// or `blobs/<sha256>` for a session with no tenant.
+    ///
+    /// Decision (session files redesign, 2026-12-07): blobs are kept per org,
+    /// so one org's content is never named, deduplicated or served through
+    /// another's, and an org's objects can be listed, exported or moved by
+    /// prefix. Blobs written before this stay at `blobs/` and are read from
+    /// there when the org's copy is missing ([`get_blob`](Self::get_blob));
+    /// nothing is copied or deleted (data rule).
+    fn blob_key(&self, owner: Option<&str>, sha256: &str) -> anyhow::Result<Path> {
+        Ok(self.key(&format!("{}blobs/{sha256}", org_root(owner)?)))
     }
 
-    /// Store `bytes` by their SHA-256 (hex), which names them. Idempotent.
-    pub async fn put_blob(&self, bytes: Vec<u8>) -> anyhow::Result<String> {
+    /// Store `bytes` for `owner` (the session's tenant) by their SHA-256
+    /// (hex), which names them. Idempotent.
+    pub async fn put_blob(&self, owner: Option<&str>, bytes: Vec<u8>) -> anyhow::Result<String> {
         use sha2::Digest;
         let sha256 = hex::encode(sha2::Sha256::digest(&bytes));
-        self.put(self.blob_key(&sha256), bytes).await?;
+        self.put(self.blob_key(owner, &sha256)?, bytes).await?;
         Ok(sha256)
+    }
+
+    /// Store the list of `session`'s workspace at `version` for `owner`
+    /// (`files.rs`, "The list leaves memory"): one object, named by the
+    /// session, the version and the SHA-256 of its bytes, never replaced or
+    /// deleted (data rule; a restore point may name it).
+    pub async fn put_file_list(
+        &self,
+        owner: Option<&str>,
+        session: SessionId,
+        version: u64,
+        list: &crate::files::StoredList,
+    ) -> anyhow::Result<crate::files::ListRef> {
+        use sha2::Digest;
+        let bytes = serde_json::to_vec(list)?;
+        let sha256 = hex::encode(sha2::Sha256::digest(&bytes));
+        let key = format!(
+            "{}fs/lists/{session}/{version:020}-{sha256}.json",
+            org_root(owner)?
+        );
+        self.put(self.key(&key), bytes).await?;
+        Ok(crate::files::ListRef {
+            version,
+            key,
+            sha256,
+            count: list.entries.len(),
+            last_op: list.ops.back().map(|(op, _)| op.clone()),
+        })
+    }
+
+    /// What `list` holds, checked against its digest, count and latest
+    /// reply.
+    pub async fn get_file_list(
+        &self,
+        list: &crate::files::ListRef,
+    ) -> anyhow::Result<crate::files::StoredList> {
+        use sha2::Digest;
+        let bytes = self.get(self.key(&list.key)).await?;
+        let fault = |why: String| {
+            anyhow::Error::new(ListFault(format!("workspace list {}: {why}", list.key)))
+        };
+        if hex::encode(sha2::Sha256::digest(&bytes)) != list.sha256 {
+            return Err(fault("failed SHA-256 verification".into()));
+        }
+        // Lists stored before they held replies are a bare entry map.
+        let stored = serde_json::from_slice::<crate::files::StoredList>(&bytes)
+            .or_else(|_| {
+                serde_json::from_slice(&bytes).map(|entries| crate::files::StoredList {
+                    entries,
+                    ops: Default::default(),
+                })
+            })
+            .map_err(|e| fault(e.to_string()))?;
+        if stored.entries.len() != list.count {
+            return Err(fault(format!(
+                "holds {} entries, not {}",
+                stored.entries.len(),
+                list.count
+            )));
+        }
+        if list.last_op.is_some()
+            && stored.ops.back().map(|(op, _)| op.as_str()) != list.last_op.as_deref()
+        {
+            return Err(fault("latest reply does not match".into()));
+        }
+        Ok(stored)
     }
 
     /// Store one part of `session`'s model-call prompts under its digest
@@ -275,6 +463,64 @@ impl Store {
         self.put(self.key(name), bytes).await
     }
 
+    /// Upload a generated export from a file without retaining the archive
+    /// in memory. Fixed-size non-final parts satisfy S3-compatible minimums.
+    pub async fn put_object_file(
+        &self,
+        name: &str,
+        mut file: tokio::fs::File,
+    ) -> anyhow::Result<()> {
+        use tokio::io::{AsyncReadExt, AsyncSeekExt};
+
+        const PART_BYTES: usize = 8 << 20;
+        let key = self.key(name);
+        let mut delay = Duration::from_millis(50);
+        for attempt in 0..=5 {
+            file.rewind().await?;
+            let result = async {
+                let mut upload = self.inner.put_multipart(&key).await?;
+                let transfer = async {
+                    loop {
+                        let mut part = Vec::with_capacity(PART_BYTES);
+                        let len = (&mut file)
+                            .take(PART_BYTES as u64)
+                            .read_to_end(&mut part)
+                            .await?;
+                        if len == 0 {
+                            break;
+                        }
+                        upload.put_part(part.into()).await?;
+                    }
+                    upload.complete().await?;
+                    Ok::<(), anyhow::Error>(())
+                }
+                .await;
+                if transfer.is_err() {
+                    let _ = upload.abort().await;
+                }
+                transfer
+            }
+            .await;
+            match result {
+                Ok(()) => {
+                    store_succeeded();
+                    return Ok(());
+                }
+                Err(error) if attempt == 5 => {
+                    store_failed();
+                    return Err(error);
+                }
+                Err(error) => {
+                    store_failed();
+                    tracing::debug!(%error, "multipart export retry");
+                    tokio::time::sleep(delay).await;
+                    delay *= 2;
+                }
+            }
+        }
+        unreachable!()
+    }
+
     /// The object at `name` (exports).
     pub async fn get_object(&self, name: &str) -> anyhow::Result<bytes::Bytes> {
         self.get(self.key(name)).await
@@ -299,44 +545,33 @@ impl Store {
             .await
     }
 
-    /// The archived feed records of `source` from `from_index` on, in order.
-    pub async fn feed_since(
+    /// `owner`'s blob named `sha256`; for an org, a blob written before
+    /// blobs were kept per org is read from where it was written.
+    pub async fn get_blob(
         &self,
-        source: &str,
-        incarnation: u64,
-        from_index: u64,
-    ) -> anyhow::Result<Vec<crate::dp::FeedRecord>> {
-        let dir = self.key(&format!("feed/{source}/{incarnation}"));
-        let mut metas: Vec<_> = self.inner.list(Some(&dir)).try_collect().await?;
-        metas.sort_by(|a, b| a.location.as_ref().cmp(b.location.as_ref()));
-        let mut out: Vec<crate::dp::FeedRecord> = Vec::new();
-        for meta in metas {
-            // `<first index>-<ordinal>-<last index>-<ordinal>.json`
-            let last = meta
-                .location
-                .filename()
-                .and_then(|f| f.split('-').nth(2))
-                .and_then(|n| n.parse::<u64>().ok());
-            if last.is_some_and(|last| last < from_index) {
-                continue;
-            }
-            let bytes = self.get(meta.location.clone()).await?;
-            let records: Vec<crate::dp::FeedRecord> = serde_json::from_slice(&bytes)?;
-            out.extend(records.into_iter().filter(|r| r.index >= from_index));
-        }
-        // Overlapping archives (a resend after a lost ack) hold the same
-        // records under the same ids.
-        out.sort_by_key(|r| (r.index, r.ordinal));
-        out.dedup_by_key(|r| (r.index, r.ordinal));
-        Ok(out)
-    }
-
-    /// The blob named `sha256`.
-    pub async fn get_blob(&self, sha256: &str) -> anyhow::Result<bytes::Bytes> {
+        owner: Option<&str>,
+        sha256: &str,
+    ) -> anyhow::Result<bytes::Bytes> {
+        use sha2::Digest;
         if sha256.len() != 64 || !sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
             anyhow::bail!("not a blob name: {sha256}");
         }
-        self.get_immutable(self.blob_key(sha256)).await
+        let permit = crate::read_cpu::permit().await?;
+        let bytes = match self.get_immutable(self.blob_key(owner, sha256)?).await {
+            Err(error) if owner.is_some() && is_not_found(&error) => {
+                self.get_immutable(self.blob_key(None, sha256)?).await?
+            }
+            other => other?,
+        };
+        let sha256 = sha256.to_owned();
+        crate::read_cpu::run(permit, move || {
+            anyhow::ensure!(
+                hex::encode(sha2::Sha256::digest(&bytes)) == sha256,
+                "blob {sha256} failed SHA-256 verification"
+            );
+            Ok(bytes)
+        })
+        .await
     }
 
     /// `get` for content that never changes under its key, through the cache.
@@ -533,6 +768,7 @@ impl Store {
         session: SessionId,
         seg: SegRef,
     ) -> anyhow::Result<Vec<Event>> {
+        let permit = crate::read_cpu::permit().await?;
         let bytes = match seg.pack {
             Some(pack) => {
                 self.get_immutable_range(self.pack_key(pack), seg.events)
@@ -540,31 +776,47 @@ impl Store {
             }
             None => self.get_immutable(self.segment_key(session, seg)).await?,
         };
-        Ok(serde_json::from_slice(&bytes)?)
+        crate::read_cpu::run(permit, move || {
+            if seg.pack.is_some() {
+                verify_pack_range(seg, seg.events, seg.events_sha256, &bytes, "events")?;
+            }
+            Ok(serde_json::from_slice(&bytes)?)
+        })
+        .await
     }
 
-    /// One segment's context events: its pack's context range, the
-    /// messages object beside a legacy segment, or (for a segment stored
-    /// before messages were) the segment itself, filtered.
+    /// Context decoding shares the bounded CPU lane, with no state guard.
     pub(crate) async fn segment_context(
         &self,
         session: SessionId,
         seg: SegRef,
     ) -> anyhow::Result<Vec<Event>> {
+        let permit = crate::read_cpu::permit().await?;
         if let Some(pack) = seg.pack {
             let bytes = self
                 .get_immutable_range(self.pack_key(pack), seg.context)
                 .await?;
-            return Ok(serde_json::from_slice(&bytes)?);
+            return crate::read_cpu::run(permit, move || {
+                verify_pack_range(seg, seg.context, seg.context_sha256, &bytes, "context")?;
+                Ok(serde_json::from_slice(&bytes)?)
+            })
+            .await;
         }
         match self.get_immutable(self.messages_key(session, seg)).await {
-            Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
+            Ok(bytes) => {
+                crate::read_cpu::run(permit, move || Ok(serde_json::from_slice(&bytes)?)).await
+            }
             Err(error) if is_not_found(&error) => {
+                // Release before calling another operation on the same lane.
+                drop(permit);
                 let events = self.segment_events(session, seg).await?;
-                Ok(events
-                    .into_iter()
-                    .filter(|e| is_context(&e.event_type))
-                    .collect())
+                crate::read_cpu::spawn(move || {
+                    Ok(events
+                        .into_iter()
+                        .filter(|e| is_context(&e.event_type))
+                        .collect())
+                })
+                .await
             }
             Err(error) => Err(error),
         }
@@ -611,6 +863,36 @@ impl Store {
 
 fn out_last(out: &[Event]) -> i32 {
     out.last().and_then(|e| e.sequence).unwrap_or(i32::MIN)
+}
+
+/// A stored workspace list that is not the one its reference names: no
+/// retry will read another.
+#[derive(Debug)]
+pub struct ListFault(pub String);
+
+impl std::fmt::Display for ListFault {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for ListFault {}
+
+/// The prefix an org's objects live under, `orgs/<org>/`, or nothing for a
+/// session with no tenant (`Store::put_blob`).
+fn org_root(owner: Option<&str>) -> anyhow::Result<String> {
+    let Some(org) = owner else {
+        return Ok(String::new());
+    };
+    anyhow::ensure!(
+        !org.is_empty()
+            && org.len() <= 128
+            && org
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'),
+        "not an org id: {org:?}"
+    );
+    Ok(format!("orgs/{org}/"))
 }
 
 pub(crate) fn is_not_found(error: &anyhow::Error) -> bool {
@@ -671,7 +953,7 @@ fn cover(mut stored: Vec<SegRef>, chain: &[SegRef], from: i32, to: i32) -> Vec<S
 
 /// What an object write was for, by where it goes: the request counts
 /// `agentd_store_puts_total` reports, for knowing what a run costs.
-pub const PUT_KINDS: [&str; 8] = [
+pub const PUT_KINDS: [&str; 9] = [
     "log",
     "snapshot",
     "segment",
@@ -679,6 +961,7 @@ pub const PUT_KINDS: [&str; 8] = [
     "blob",
     "retired",
     "incarnation",
+    "file_list",
     "other",
 ];
 
@@ -702,10 +985,14 @@ fn put_kind(key: &Path) -> usize {
             "sessions" | "packs" => "segment",
             "feed" => "feed",
             "blobs" => "blob",
+            "fs" => "file_list",
             "retired" => "retired",
             _ => continue,
         };
-        return PUT_KINDS.iter().position(|k| *k == kind).unwrap_or(7);
+        return PUT_KINDS
+            .iter()
+            .position(|k| *k == kind)
+            .unwrap_or(PUT_KINDS.len() - 1);
     }
     PUT_KINDS.len() - 1
 }
@@ -799,6 +1086,144 @@ where
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn a_file_export_uploads_in_parts_with_the_same_bytes() {
+        use std::io::{Seek, Write};
+
+        let store = Store::open("memory://").unwrap();
+        let expected: Vec<u8> = (0..(8 << 20) + 7).map(|n| (n % 251) as u8).collect();
+        let mut file = tempfile::tempfile().unwrap();
+        file.write_all(&expected).unwrap();
+        file.rewind().unwrap();
+        store
+            .put_object_file("exports/example", tokio::fs::File::from_std(file))
+            .await
+            .unwrap();
+        assert_eq!(store.get_object("exports/example").await.unwrap(), expected);
+    }
+
+    #[tokio::test]
+    async fn object_store_retries_throttling_service_errors_and_lost_put_replies() {
+        let inner = Arc::new(object_store::memory::InMemory::new());
+        let faulty = crate::store_throttle::Slow::new(inner, Duration::ZERO)
+            .with_faults(
+                "put:blobs/:503:1,put:blobs/:429:1,put:blobs/:lost_ack:1,get:blobs/:503:1,get:blobs/:429:1",
+            )
+            .unwrap();
+        let store = Store {
+            inner: Arc::new(faulty),
+            prefix: Path::from(""),
+            cache: None,
+        };
+        let bytes = b"retry-safe blob";
+        let name = store.put_blob(None, bytes.to_vec()).await.unwrap();
+        assert_eq!(store.get_blob(None, &name).await.unwrap().as_ref(), bytes);
+    }
+
+    #[tokio::test]
+    async fn a_blob_with_bytes_other_than_its_name_is_rejected() {
+        let store = Store::open("memory://").unwrap();
+        let name = store.put_blob(None, b"original".to_vec()).await.unwrap();
+        store
+            .inner
+            .put(
+                &store.blob_key(None, &name).unwrap(),
+                PutPayload::from("corrupt"),
+            )
+            .await
+            .unwrap();
+        assert!(store.get_blob(None, &name).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn blobs_are_kept_per_org_and_old_shared_ones_still_read() {
+        let store = Store::open("memory://").unwrap();
+        let name = store
+            .put_blob(Some("org_a"), b"a's notes".to_vec())
+            .await
+            .unwrap();
+        let listed = |prefix: &'static str| {
+            let store = store.clone();
+            async move {
+                use futures::TryStreamExt;
+                let path = Path::from(prefix);
+                store
+                    .inner
+                    .list(Some(&path))
+                    .map_ok(|m| m.location.to_string())
+                    .try_collect::<Vec<_>>()
+                    .await
+                    .unwrap()
+            }
+        };
+        assert_eq!(
+            listed("orgs/org_a/blobs").await,
+            vec![format!("orgs/org_a/blobs/{name}")]
+        );
+        assert!(
+            listed("blobs").await.is_empty(),
+            "nothing lands in the shared prefix"
+        );
+        assert_eq!(
+            store.get_blob(Some("org_a"), &name).await.unwrap().as_ref(),
+            b"a's notes"
+        );
+        assert!(
+            store.get_blob(Some("org_b"), &name).await.is_err(),
+            "another org cannot read it by name"
+        );
+
+        // Written before blobs were kept per org: still readable by its org.
+        let old = store.put_blob(None, b"older".to_vec()).await.unwrap();
+        assert_eq!(
+            store.get_blob(Some("org_a"), &old).await.unwrap().as_ref(),
+            b"older"
+        );
+
+        // A list goes under the org too, and reads back whole.
+        let mut entries = std::collections::BTreeMap::new();
+        entries.insert(
+            "/a.md".to_string(),
+            serde_json::from_value::<crate::files::Entry>(serde_json::json!({
+                "content": {"kind": "inline", "data": "alpha"}, "size": 5
+            }))
+            .unwrap(),
+        );
+        let session = SessionId::new();
+        let stored = crate::files::StoredList {
+            entries,
+            ops: [("op1".to_string(), serde_json::json!({"version": 7}))].into(),
+        };
+        let list = store
+            .put_file_list(Some("org_a"), session, 7, &stored)
+            .await
+            .unwrap();
+        assert!(
+            list.key
+                .starts_with(&format!("orgs/org_a/fs/lists/{session}/"))
+        );
+        assert_eq!((list.version, list.count), (7, 1));
+        assert_eq!(list.last_op.as_deref(), Some("op1"));
+        assert_eq!(store.get_file_list(&list).await.unwrap(), stored);
+        let forged = crate::files::ListRef {
+            count: 2,
+            ..list.clone()
+        };
+        assert!(store.get_file_list(&forged).await.is_err());
+        let other_reply = crate::files::ListRef {
+            last_op: Some("op2".into()),
+            ..list.clone()
+        };
+        assert!(store.get_file_list(&other_reply).await.is_err());
+
+        for bad in ["", "../x", "a/b", "org a"] {
+            assert!(
+                store.put_blob(Some(bad), b"x".to_vec()).await.is_err(),
+                "{bad:?}"
+            );
+        }
+    }
+
     #[test]
     fn a_missing_object_is_not_an_outage_but_calls_failing_together_are() {
         use std::sync::atomic::Ordering::Relaxed;
@@ -830,6 +1255,8 @@ mod tests {
         assert_eq!(kind("shards/3/packrefs/i0-n9-t1-x.json"), "snapshot");
         assert_eq!(kind("feed/0/1/a.json"), "feed");
         assert_eq!(kind("blobs/abc"), "blob");
+        assert_eq!(kind("live/orgs/org_a/blobs/abc"), "blob");
+        assert_eq!(kind("orgs/org_a/fs/lists/s1/1-ab.json"), "file_list");
         assert_eq!(kind("retired/0000000001/s1/1-9.json"), "retired");
         assert_eq!(kind("exports/org.json"), "other");
     }
@@ -876,3 +1303,10 @@ mod tests {
         );
     }
 }
+
+#[path = "store_feed.rs"]
+pub(crate) mod feed_replay;
+
+#[cfg(test)]
+#[path = "store_fault_upload_tests.rs"]
+mod fault_uploads;

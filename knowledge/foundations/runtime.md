@@ -16,9 +16,9 @@ and the Everruns Framework; its purpose and terminology are owned by
 [knowledge/framework/](../framework/).
 
 It lets embedders run sessions inside their own process without the durable
-execution engine, gRPC worker boundary, or control-plane server. It also owns
-the reusable host-phase execution contract that durable/server-backed workers
-use for `input -> reason -> act`.
+execution engine, data plane, or control-plane server. It also owns
+the reusable host-phase execution contract that agentd executors and
+custom-worker hosts use for `input -> reason -> act`.
 
 The host module composes the same core `engine` phase algorithms and capability
 resolution path as the worker, so embedded execution stays behaviorally aligned
@@ -70,9 +70,9 @@ own backends through the same contracts.
   session's turn on a leased session actor, through host's experimental
   `TurnBackend` seam (see
   [Execution Backends](../framework/execution-backends.md)).
-- `everruns-server` and `everruns-worker` remain control-plane and execution
-  hosts. They adapt host effects, session leases and durable scheduling while
-  owning worker polling, retries, and process boundaries.
+- `everruns-server` remains the control-plane host and agentd the execution
+  host. They adapt host effects, session leases and durable scheduling while
+  owning retries and process boundaries.
 
 ## Public Contract
 
@@ -217,7 +217,7 @@ Required behavior:
    through `everruns-core` (`host` feature) instead of maintaining a separate execution loop in
    the worker crate: since the actor cutover they run a whole turn with
    core's `drive_turn` and resume one with its log fold
-   ([`actor_runtime`](../../crates/worker/src/actor_runtime/mod.rs)).
+   (`actor_runtime`).
 8. Platform workers must use engine-owned turn planning for input, reason
    and act, steering continuation, dependency-blocked completion, and
    `waiting_for_tool_results` pause/resume.
@@ -336,9 +336,9 @@ This keeps `everruns-core` storage traits read-oriented where they already were,
 while making custom embedded backends a supported public path.
 
 `everruns-core` (`host` feature) owns the public extension boundary for embedder-supplied
-backends. `everruns-worker` ships the first-party durable/server-backed host
-adapter (`WorkerRuntimeHost`) that bridges worker storage/adapters into the
-runtime host contract.
+backends. The server's `worker_runtime` module keeps the server-backed host adapter
+(`WorkerRuntimeHost`) that bridges control-plane storage into the runtime host
+contract for control plane activities and custom-worker sessions.
 
 ### Canonical event log
 
@@ -552,7 +552,7 @@ test binaries in `crates/everruns/tests/host/`.
 - `examples/weekend-concierge-host/src/main.rs`
 - `crates/everruns/tests/host/integration/in_process_runtime_test.rs`
 - `crates/everruns/tests/host/integration/runtime_host_test.rs`
-- `crates/worker/src/runtime_host.rs`
+- `crates/server/src/worker_runtime/runtime_host/mod.rs`
 - `crates/core/src/runtime_context.rs`
 - `crates/core/src/engine/turn.rs`
 - `crates/core/src/host/composition.rs`

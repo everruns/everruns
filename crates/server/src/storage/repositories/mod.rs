@@ -45,18 +45,18 @@ mod model_presets;
 pub use model_presets::rows::*;
 mod compaction_checkpoints;
 pub use compaction_checkpoints::rows::*;
-mod virtual_user_connections;
-pub use virtual_user_connections::github_everruns_app::EverrunsAppOrgLink;
-pub use virtual_user_connections::rows::*;
-mod virtual_users;
+mod actor_connections;
+pub use actor_connections::github_everruns_app::EverrunsAppOrgLink;
+pub use actor_connections::rows::*;
+mod actors;
+pub use actor_connections::OrganizationConnectionInUse;
+pub use actors::rows::*;
 pub use advisory_locks::ADVISORY_LOCK_WAIT;
 pub use agent_activity::{
     AGENT_ACTIVITY_HOURS, AgentActivityRows, AgentLoadRow, AgentRunBucketRow,
     AgentTriggerSummaryRow, CHANNEL_ACTIVITY_DAYS, ChannelAudienceRow, ChannelSessionBucketRow,
 };
 pub use budgets::BudgetSubjectLookup;
-pub use virtual_user_connections::OrganizationConnectionInUse;
-pub use virtual_users::rows::*;
 mod a2a_push_configs;
 mod advisory_locks;
 mod channel_host;
@@ -69,6 +69,17 @@ mod agent_trigger_mcp_subscriptions;
 mod command_idempotency;
 mod declarative_capabilities;
 pub use declarative_capabilities::rows::*;
+mod data_plane_credentials;
+pub use data_plane_credentials::DpLinkCredentialsRow;
+mod data_plane_input_provenance;
+mod data_plane_runtime;
+pub use data_plane_runtime::RuntimeRefresh;
+mod data_plane_feed_core;
+mod data_plane_feed_health;
+mod data_plane_mutable;
+pub use data_plane_feed_health::DpFeedHealthRecord;
+mod data_plane_feed_inbox;
+pub use data_plane_feed_inbox::{DpFeedInboxClaim, DpFeedInboxRecord};
 mod data_plane;
 pub use data_plane::*;
 mod data_plane_moves;
@@ -176,7 +187,7 @@ pub use user_mcp_servers::{
 pub use user_preferences::rows::*;
 mod users;
 pub use users::rows::*;
-mod virtual_user_preferences;
+mod actor_preferences;
 mod waiting_turn_resolutions;
 mod workspaces;
 pub use workspaces::rows::*;
@@ -376,6 +387,27 @@ const PING_AFTER_IDLE: std::time::Duration = std::time::Duration::from_secs(30);
 /// connection that was in use moments ago is almost certainly alive, so only
 /// one idle past `PING_AFTER_IDLE` is checked; a failed ping drops it and the
 /// pool hands out another.
+/// The longest one statement may run on the server's pools
+/// (`DATABASE_STATEMENT_TIMEOUT_SECS`, default 120; `0` turns it off).
+///
+/// Decision (2026-12-04 hardening): with two request connections per pod, a
+/// runaway query holds half the pod's database access and Postgres memory
+/// until it ends. Postgres cancels it at this bound instead. It is a startup
+/// option of the direct connections; a transaction pooler takes no startup
+/// options, so the pooler sets it on its own server connections (the saas
+/// PgBouncer's `connect_query`). Migrations turn it off on their connection
+/// (`setup/migrations.rs`), so a long index build is not cut.
+pub(crate) fn statement_timeout() -> Option<std::time::Duration> {
+    static TIMEOUT: std::sync::OnceLock<Option<std::time::Duration>> = std::sync::OnceLock::new();
+    *TIMEOUT.get_or_init(|| {
+        let secs = std::env::var("DATABASE_STATEMENT_TIMEOUT_SECS")
+            .ok()
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .unwrap_or(120);
+        (secs > 0).then(|| std::time::Duration::from_secs(secs))
+    })
+}
+
 fn pool_options() -> PgPoolOptions {
     PgPoolOptions::new()
         .test_before_acquire(false)
@@ -495,12 +527,19 @@ impl Database {
             Some(url) => url.parse()?,
             None => direct.clone(),
         };
+        let with_timeout = |options: sqlx::postgres::PgConnectOptions| match statement_timeout() {
+            Some(timeout) => {
+                options.options([("statement_timeout", timeout.as_millis().to_string())])
+            }
+            None => options,
+        };
+        let session = with_timeout(session);
         let pooled = match pool_sizing::pooler_address()? {
             Some((host, port)) => {
                 tracing::info!(%host, port, "Request and liveness pools go through a connection pooler");
                 pool_sizing::through_pooler(direct, &host, port)
             }
-            None => direct,
+            None => with_timeout(direct),
         };
         Self::connect_with_options(pooled, session, config).await
     }
@@ -624,12 +663,6 @@ impl Database {
     /// `DatabasePoolConfig::liveness_max_connections`.
     pub fn liveness_pool(&self) -> &PgPool {
         &self.liveness_pool
-    }
-
-    /// Renew leases on `pool` instead of the request pool.
-    pub fn with_liveness_pool(mut self, pool: PgPool) -> Self {
-        self.liveness_pool = pool;
-        self
     }
 
     /// A view of this database whose queries run on the background pool.

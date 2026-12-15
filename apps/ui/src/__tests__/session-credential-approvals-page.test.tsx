@@ -57,7 +57,7 @@ beforeEach(() => {
                   {
                     name: "MAIL_TOKEN",
                     from: "/access_token",
-                    scope: "virtual_user",
+                    scope: "actor",
                     owner_label: "Alice",
                     binding: { url: "https://mail.example/api", auth: { type: "bearer" } },
                   },

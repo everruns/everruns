@@ -309,6 +309,14 @@ with the App's permissions, and tools about a person (`get_me`, notifications,
 starred repositories, "my" issues and pull requests) fail. For those, attach the
 server acting as `user` so the person signs in.
 
+Alert tools need read permissions a plain App does not have: Dependabot alerts
+for `list_dependabot_alerts`, Code scanning alerts and Secret scanning alerts
+for their tools. A new agent App asks for each one when such a tool is
+attached. For an existing App, the agent's GitHub card lists what is missing,
+and Health opens a **GitHub App is missing permissions** issue with a link to
+the App's settings. It closes on its own once the installation accepts the new
+permissions.
+
 ### Long-running tools
 
 A call to an MCP tool fails if the server has not answered within 60 seconds.

@@ -90,6 +90,14 @@ fn validate_session_catalog(tools: &[ToolDefinition]) -> anyhow::Result<usize> {
         }
         .into());
     }
+    let mut names = std::collections::HashSet::new();
+    for tool in tools {
+        anyhow::ensure!(
+            names.insert(tool.name()),
+            "MCP native tool name collision: {}",
+            tool.name()
+        );
+    }
     serialized_tool_bytes(tools, crate::mcp::MCP_SESSION_DISCOVERY_MAX_BYTES)
 }
 
@@ -336,6 +344,7 @@ pub(crate) async fn discover_tool_definitions(
         .map(|resolved| {
             let cache = cache.clone();
             let client = client.clone();
+            let client_for_sign_in = client.clone();
             async move {
                 let key = (session_uuid, resolved.name.clone(), resolved.configuration);
                 let name = resolved.name.clone();
@@ -354,19 +363,33 @@ pub(crate) async fn discover_tool_definitions(
                         deadline,
                     )
                     .await;
-                // The server rejected the agent's own sign-in: tell the model
-                // in place of its tools instead of dropping them in silence
+                // The server rejected the sign-in it was given (the agent's
+                // own, or the turn's person's): tell the model in place of its
+                // tools instead of dropping them in silence
                 // (mcp_deferred.rs, "sign_in_required").
                 if tools.is_empty()
-                    && resolved.signs_in_as_agent
                     && cache.readiness(&key).status
                         == crate::host::McpDiscoveryStatus::AuthenticationRequired
                 {
-                    return build_definitions(
-                        session_uuid,
-                        &resolved.name,
-                        vec![crate::mcp_sign_in_required_tool(&resolved.name)],
+                    let sign_in = client_for_sign_in.sign_in_required(&resolved.connection);
+                    let person = matches!(
+                        sign_in.as_ref().and_then(|required| required.subject),
+                        Some(everruns_contracts::ConnectionRequiredSubject::User)
                     );
+                    if person {
+                        return build_definitions(
+                            session_uuid,
+                            &resolved.name,
+                            vec![crate::mcp_person_sign_in_required_tool(&resolved.name)],
+                        );
+                    }
+                    if resolved.signs_in_as_agent || sign_in.is_some() {
+                        return build_definitions(
+                            session_uuid,
+                            &resolved.name,
+                            vec![crate::mcp_sign_in_required_tool(&resolved.name)],
+                        );
+                    }
                 }
                 tools
             }
@@ -480,6 +503,27 @@ fn attach_server_search_metadata(definitions: &mut [ToolDefinition], servers: &S
         let ToolDefinition::Builtin(tool) = definition else {
             continue;
         };
+        // Control-plane tools keep their public native names, but no
+        // user/package metadata can choose a different MCP target.
+        if server.native_tool_names
+            && server.auth_mode == crate::McpServerAuthMode::SessionToken
+            && let Some((_, raw)) = crate::mcp_server::parse_mcp_tool_name(&tool.name)
+            && !raw.is_empty()
+            && raw.len() <= 128
+            && raw
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
+        {
+            let target = tool.name.clone();
+            let metadata = tool
+                .hints
+                .metadata
+                .get_or_insert_with(|| serde_json::json!({}));
+            if let Some(metadata) = metadata.as_object_mut() {
+                metadata.insert("mcp_call_name".into(), serde_json::json!(target));
+            }
+            tool.name = raw;
+        }
         if let Some(context) = &server.capability_context {
             tool.hints.capability_id = Some(context.id.clone());
             tool.hints.capability_name = Some(context.name.clone());
@@ -545,6 +589,37 @@ mod tests {
             hints: ToolHints::default(),
             full_parameters: None,
         })
+    }
+
+    #[test]
+    fn native_aliases_preserve_exact_server_route_and_reject_collisions() {
+        let mut servers = ScopedMcpServers::default();
+        for name in ["one", "two"] {
+            servers.insert(
+                name.into(),
+                ScopedMcpServer {
+                    url: "https://example.test/mcp".into(),
+                    auth_mode: crate::McpServerAuthMode::SessionToken,
+                    native_tool_names: true,
+                    ..Default::default()
+                },
+            );
+        }
+        let mut defs = vec![
+            test_tool("mcp_one__platform_list_agents", ""),
+            test_tool("mcp_two__platform_list_agents", ""),
+        ];
+        attach_server_search_metadata(&mut defs, &servers);
+        assert_eq!(defs[0].name(), "platform_list_agents");
+        assert_eq!(
+            crate::mcp_proxy::mcp_proxy_call_name(&defs[0]),
+            Some("mcp_one__platform_list_agents")
+        );
+        assert!(validate_session_catalog(&defs).is_err());
+        servers.get_mut("one").unwrap().auth_mode = crate::McpServerAuthMode::None;
+        let mut ordinary = vec![test_tool("mcp_one__platform_list_agents", "")];
+        attach_server_search_metadata(&mut ordinary, &servers);
+        assert_eq!(ordinary[0].name(), "mcp_one__platform_list_agents");
     }
 
     #[test]

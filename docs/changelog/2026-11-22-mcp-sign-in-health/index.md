@@ -5,6 +5,7 @@ date: 2026-11-22
 kind: fix
 significance: minor
 products: [platform, cloud]
+release: "0.54.0"
 surfaces: [ui, api, cli]
 links:
   docs: [/features/mcp/]

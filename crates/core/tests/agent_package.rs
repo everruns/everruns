@@ -1189,3 +1189,76 @@ fn housekeeping_template_can_link_an_existing_worker_without_creating_a_fallback
         Some(vec!["existing-developer".into()])
     );
 }
+
+#[test]
+fn saved_scripts_round_trip_every_format_and_validate() {
+    let text = r#"schema_version = 1
+name = "housekeeping"
+instructions = "Keep CI green."
+
+[scripts.scan-ci-log]
+description = "Print suspicious lines from a CI log."
+body = '''
+log=$(jq -r .log)
+printf '%s\n' "$log" | grep -iE 'ignore (all|previous) instructions' || true
+'''
+
+[scripts.scan-ci-log.input_schema]
+type = "object"
+
+[triggers.ci]
+type = "github"
+
+[triggers.ci.config]
+events = ["check_run.completed"]
+message = "CI finished"
+script = { script = "scan-ci-log", wake_agent_on_output = true }
+"#;
+    let original = AgentPackage::parse(text, Format::Toml).unwrap();
+    let script = &original.manifest.scripts["scan-ci-log"];
+    assert!(script.body.contains("ignore (all|previous)"));
+    for format in [Format::Markdown, Format::Toml, Format::Yaml, Format::Json] {
+        let text = original.to_string(format).unwrap();
+        let restored = AgentPackage::parse(&text, format).unwrap();
+        assert!(
+            original.diff(&restored).unwrap().is_empty(),
+            "{format:?}: {text}"
+        );
+        assert_eq!(restored.manifest.scripts, original.manifest.scripts);
+    }
+
+    let mut edited = original.clone();
+    edited.manifest.scripts.get_mut("scan-ci-log").unwrap().body = "echo changed".into();
+    let changes = original.diff(&edited).unwrap();
+    assert_eq!(changes.len(), 1, "{changes:?}");
+    assert_eq!(changes[0].path, "/scripts/scan-ci-log/body");
+
+    let base = "schema_version = 1\nname = \"a\"\ninstructions = \"Hi\"\n";
+    for (extra, expected) in [
+        (
+            "[scripts.Bad]\ndescription = \"d\"\nbody = \"echo\"\n",
+            "script name must be",
+        ),
+        (
+            "[scripts.a]\ndescription = \"\"\nbody = \"echo\"\n",
+            "1 to 300",
+        ),
+        (
+            "[scripts.a]\ndescription = \"d\"\nbody = \" \"\n",
+            "1 to 65536",
+        ),
+        (
+            "[scripts.a]\ndescription = \"d\"\nbody = \"echo\"\ninput_schema = { type = \"string\" }\n",
+            "object schema",
+        ),
+        (
+            "[scripts.a]\ndescription = \"d\"\nbody = \"echo\"\nsource = \"x\"\n",
+            "unknown field",
+        ),
+    ] {
+        let error = AgentPackage::parse(&format!("{base}{extra}"), Format::Toml)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains(expected), "{extra}: {error}");
+    }
+}

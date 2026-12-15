@@ -4,6 +4,7 @@ use native_compaction::try_apply_native_compaction;
 
 #[path = "request_budget.rs"]
 mod request_budget;
+pub(super) use request_budget::check_fixed_input;
 
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
@@ -137,7 +138,33 @@ fn context_window(
         .unwrap_or(128_000)
 }
 
+/// Take the request's volatile suffix (turn-limit notice, trailing facts,
+/// loop warnings) out of what compaction reads, measures and rewrites.
+///
+/// Decision (2026-12-09): those messages describe this one request and are
+/// not replayed on the next, so a summary or provider-compacted context must
+/// not freeze them, and their per-call text must not count as source growth.
+/// They go back on the end of the compacted request.
+fn hold_volatile_suffix(
+    messages: &mut Vec<Message>,
+    config: &crate::engine::driver_registry::LlmCallConfig,
+) -> Vec<Message> {
+    let keep = messages.len().saturating_sub(config.volatile_suffix_len);
+    messages.split_off(keep)
+}
+
 pub(super) async fn apply_proactive_compaction(
+    context: ProactiveCompactionContext<'_>,
+    messages: &mut Vec<Message>,
+    config: &mut crate::engine::driver_registry::LlmCallConfig,
+) -> Result<Option<LlmCompactionInfo>> {
+    let held = hold_volatile_suffix(messages, config);
+    let outcome = proactive_compaction(context, messages, config).await;
+    messages.extend(held);
+    outcome
+}
+
+async fn proactive_compaction(
     context: ProactiveCompactionContext<'_>,
     messages: &mut Vec<Message>,
     config: &mut crate::engine::driver_registry::LlmCallConfig,
@@ -598,6 +625,17 @@ pub(super) async fn apply_reactive_compaction(
     messages: &mut Vec<Message>,
     config: &mut crate::engine::driver_registry::LlmCallConfig,
 ) -> Result<Option<ReactiveCompactionResult>> {
+    let held = hold_volatile_suffix(messages, config);
+    let outcome = reactive_compaction(context, messages, config).await;
+    messages.extend(held);
+    outcome
+}
+
+async fn reactive_compaction(
+    context: ReactiveCompactionContext<'_>,
+    messages: &mut Vec<Message>,
+    config: &mut crate::engine::driver_registry::LlmCallConfig,
+) -> Result<Option<ReactiveCompactionResult>> {
     use crate::engine::compaction_policy::CompactionStrategy;
 
     let settings = context.policy.settings();
@@ -834,6 +872,7 @@ pub(super) async fn apply_reactive_compaction(
             provider: context.provider_type,
             provider_id: context.provider_id,
             model: context.model,
+            source_config: config,
             reason: CompactionReason::RequestTooLarge,
             source_sequence,
             budget: working
@@ -904,6 +943,7 @@ pub(super) async fn apply_reactive_compaction(
                     content: MessageContent::Text(context.policy.summarization_prompt()),
                     tool_calls: None,
                     tool_call_id: None,
+                    tool_result_status: None,
                     phase: None,
                     reasoning: Vec::new(),
                     configuration_update: None,
@@ -919,18 +959,46 @@ pub(super) async fn apply_reactive_compaction(
                     ),
                     tool_calls: None,
                     tool_call_id: None,
+                    tool_result_status: None,
                     phase: None,
                     reasoning: Vec::new(),
                     configuration_update: None,
                     tool_changes: None,
                 },
             ];
-            let mut summary_config = crate::engine::driver_registry::LlmCallConfig::new(
-                settings
-                    .summarization_model
-                    .clone()
-                    .unwrap_or_else(|| context.summarization_model_fallback.to_string()),
-            );
+            let summary_model = settings
+                .summarization_model
+                .clone()
+                .unwrap_or_else(|| context.summarization_model_fallback.to_string());
+            let mut summary_config = context.chat_driver.history_summary_config(
+                &crate::engine::ProviderEndpoint::default(),
+                config,
+                &summary_model,
+            )?;
+            // Keep only attribution identifiers; the summary policy deliberately
+            // starts a separate request without arbitrary caller metadata.
+            for key in [
+                "session_id",
+                "turn_id",
+                "agent_id",
+                "org_id",
+                "exec_id",
+                "eval_run_id",
+                "eval_case_id",
+                "eval_trial",
+                "eval_binary",
+                "github_run_id",
+                "github_run_attempt",
+            ] {
+                if let Some(value) = config.metadata.get(key) {
+                    summary_config
+                        .metadata
+                        .insert(key.to_owned(), value.clone());
+                }
+            }
+            summary_config
+                .metadata
+                .insert("purpose".into(), "compaction_summary".into());
             // Match portable continuity: internal summaries must also work on
             // models that do not accept a temperature override.
             summary_config.max_tokens = Some(2000);

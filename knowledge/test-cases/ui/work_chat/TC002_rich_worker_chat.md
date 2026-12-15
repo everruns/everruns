@@ -5,11 +5,24 @@ description: Verify structured widgets, per-turn activity, artifacts, consumer h
 ---
 # TC002: Work Chat - Rich results and conversation controls
 
+## Description
+
+Verify rich conversation controls and recovery through slow initial selection,
+failed first sends and delayed attachment preparation.
+
 ## Preconditions
 
 Publish a multi-chat Work Chat channel with workspace tools and OpenUI/A2UI
-capabilities. Configure one permitted model. Use two authenticated consumers.
+capabilities. Configure the Agent's model. Use two authenticated consumers.
 Keep the existing consumer-isolation case as the authentication prerequisite.
+
+## Test Data
+
+| Fixture | Purpose |
+| --- | --- |
+| Two authenticated consumers | Conversation and share access isolation |
+| Empty history and delayed history response | First-send and initial selection recovery |
+| Small CSV attachments and a rejected message request | Draft/file retention and safe Retry |
 
 ## Steps
 
@@ -26,11 +39,18 @@ Keep the existing consumer-isolation case as the authentication prerequisite.
 5. Search, rename, pin and archive a conversation. Reload, find it under archived
    history, reopen and send. Another consumer must not read or mutate it. The
    permanent main conversation in single mode must retain its lifecycle.
-6. Select the publisher-permitted model and effort. Verify an unlisted model is
-   rejected by the API. Other execution channel types retain their model policy.
+6. Adjust reasoning effort where available. Verify the Agent's model remains
+   publisher-owned and a consumer request cannot override it. Other execution
+   channel types retain their model policy.
 7. Publish a read-only link. Open it signed out. Verify messages/widgets render,
    with no composer, workspace, pending approvals or message actions. Revoke the
    link and confirm it fails. Unpublishing the channel also removes access.
+8. Delay the initial history response. Verify the composer waits for its target
+   conversation before accepting text, then becomes editable without losing it.
+9. With empty history, attach files and fail the first send while file preparation
+   is delayed. Verify text and files remain for Retry. Type a newer draft during
+   preparation, reload after the failure, and verify Retry retains the original
+   body and key while keeping the newer unsent text.
 
 ## Expected Result
 

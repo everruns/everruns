@@ -135,7 +135,7 @@ async fn framework_and_server_share_discovery_registration_pkce_exchange_and_aud
         .to_string();
     authorization_contract(&target);
     let pending = pending_state(&jar, &provider);
-    let identity: VirtualUserId = pending.virtual_user_id.as_deref().unwrap().parse().unwrap();
+    let identity: ActorId = pending.actor_id.as_deref().unwrap().parse().unwrap();
     complete_mcp_oauth_callback(
         &state,
         Ok(org.clone()),
@@ -154,7 +154,7 @@ async fn framework_and_server_share_discovery_registration_pkce_exchange_and_aud
     .unwrap();
     let grant = state
         .db
-        .get_virtual_user_connection(identity, &provider)
+        .get_actor_connection(identity, &provider)
         .await
         .unwrap()
         .unwrap();
@@ -227,11 +227,11 @@ async fn browser_rejects_wrong_callback_issuer_before_exchange_and_consumes_setu
             .iter()
             .all(|r| !r.url.ends_with("/token"))
     );
-    let identity: VirtualUserId = pending.virtual_user_id.as_deref().unwrap().parse().unwrap();
+    let identity: ActorId = pending.actor_id.as_deref().unwrap().parse().unwrap();
     assert!(
         state
             .db
-            .get_virtual_user_connection(identity, &provider)
+            .get_actor_connection(identity, &provider)
             .await
             .unwrap()
             .is_none()

@@ -78,7 +78,7 @@ async fn fetch_openrouter_generation_from(
 
     let status = resp.status();
     if !status.is_success() {
-        let body = resp.text().await.unwrap_or_default();
+        let body = everruns_contracts::http_body::error_text(resp).await;
         bail!("OpenRouter generation API returned {status}: {body}");
     }
 

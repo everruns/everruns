@@ -53,7 +53,9 @@ pub mod leased_resource;
 pub mod llm_error_hook;
 pub mod localization;
 pub mod mcp_apps;
+pub mod mcp_conversation;
 pub mod mcp_deferred;
+pub mod mcp_discovery;
 pub mod mcp_extensions;
 pub mod mcp_proxy;
 pub mod mcp_resources;
@@ -63,6 +65,7 @@ pub mod message;
 pub mod message_filter;
 pub use crate::message_origin;
 pub use crate::message_reactions;
+pub mod mcp_saved_scripts;
 pub mod message_retriever;
 pub mod monitor_probe;
 pub mod mount_fs;
@@ -217,9 +220,9 @@ pub use self::llm_error_hook::{
 pub use self::mcp_deferred::{
     DEFERRED_MCP_REVEAL_KV_PREFIX, DeferredMcpServerTool, MCP_LAST_TOOLS_KV_PREFIX,
     MCP_SIGN_IN_REQUIRED_TOOL, deferred_mcp_server_definition, deferred_mcp_server_prefix,
-    deferred_mcp_server_tool_name, is_mcp_sign_in_required_tool, mcp_sign_in_required_tool,
-    normalize_deferred_mcp_server_definition, partition_deferred_mcp_servers,
-    reveal_deferred_mcp_server, revealed_mcp_servers,
+    deferred_mcp_server_tool_name, is_mcp_sign_in_required_tool, mcp_person_sign_in_required_tool,
+    mcp_sign_in_required_tool, normalize_deferred_mcp_server_definition,
+    partition_deferred_mcp_servers, reveal_deferred_mcp_server, revealed_mcp_servers,
 };
 pub use self::mcp_proxy::{
     McpCallIdentity, McpProxyTool, McpServerTools, McpToolInvoker, ScopedMcpToolInvoker,
@@ -335,3 +338,10 @@ pub mod evaluation;
 
 /// Shared trigger vocabulary.
 pub mod triggers;
+
+pub mod capability_catalog;
+
+pub mod mcp_runtime_queries;
+
+pub mod runtime_authority;
+pub mod runtime_policy;

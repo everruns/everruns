@@ -1,21 +1,17 @@
-//! A shard node for real-model agents. The node brings the OpenAI provider
-//! (credentials stay on the node) and a clock tool; the agents are
-//! definitions clients send when they create a session.
+//! agentd in your own binary: the OpenAI provider (credentials stay in the
+//! binary) and a clock tool, `utc_now`, served by every agentd command this
+//! binary runs. The agents are definitions pushed to it; see README.md.
 //!
 //! ```text
 //! export OPENAI_API_KEY=...
-//! cargo build --release -p everruns-agentd-example-assistant
-//! AGENTD_NODE_BIN=target/release/everruns-agentd-example-assistant python3 scripts/agentd/fleet.py up --shards 1
-//! curl -s localhost:7101/v1/platform/sessions -H 'content-type: application/json' \
-//!   -d "{\"agent\": $(cat examples/agentd-assistant/agents/assistant.json)}"
-//! curl -s localhost:7101/v1/platform/sessions/$ID/messages -d '{"text":"What time is it in Kyiv?"}' -H 'content-type: application/json'
-//! curl -sN localhost:7102/v1/platform/sessions/$ID/sse        # stream from any node
+//! cargo run -p everruns-agentd-example-assistant -- serve --dev
+//! curl -s -X PUT localhost:7700/v1/agents/assistant -H 'content-type: application/json' \
+//!   -d @examples/agentd-assistant/agents/assistant.json
 //! ```
 //!
 //! `agents/assistant.json` answers with the clock tool; `agents/reviewer.json`
-//! critiques text. Both run in the same shards, and so does any other
-//! definition that uses OpenAI models and this node's tools
-//! (`GET /v1/tools`).
+//! critiques text. Any other definition that uses OpenAI models and this
+//! binary's tools (`GET /v1/tools`) runs too.
 
 use everruns::OpenAI;
 use everruns::prelude::*;

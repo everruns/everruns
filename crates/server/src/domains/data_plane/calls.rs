@@ -62,6 +62,10 @@ pub const SESSION_SPEND: &str = "session_spend";
 pub const AGENT_SCRIPTS: &str = "agent_scripts";
 pub const AGENT_SCRIPT_SAVE: &str = "agent_script_save";
 pub const PLUGINS_CALL: &str = "plugins_call";
+pub const SUBAGENT_SANDBOX: &str = "subagent_sandbox";
+pub const PROVIDER_CREDENTIALS: &str = "provider_credentials";
+pub const SESSION_CREATION: &str = "session_creation";
+pub const ROLES: &str = everruns_contracts::runtime::capabilities::injected::ROLES;
 
 const fn call(name: &'static str, command: &'static str, person: bool) -> Call {
     Call {
@@ -98,6 +102,17 @@ pub const CALLS: &[Call] = &[
     call(AGENT_SCRIPTS, "list_agent_scripts", false),
     call(AGENT_SCRIPT_SAVE, "agent_script_save", true),
     call(PLUGINS_CALL, "worker_plugins_call", false),
+    // No v1 command: a v1 subagent's create pins its sandbox itself.
+    call(SUBAGENT_SANDBOX, "subagent_sandbox", false),
+    // No v1 command: a v1 worker asks the same resolver over its own rpc
+    // (`GetDefaultProviderCredentials` and the model lookups).
+    call(PROVIDER_CREDENTIALS, "provider_credentials", false),
+    // Acts as the turn's person: their invocation is the one the check
+    // reads, as a v1 worker's `AuthorizeSessionCreation` rpc reads it.
+    call(SESSION_CREATION, "authorize_session_creation", true),
+    // Acts as the turn's person: their recorded invocation is whose roles
+    // count (`roles::worker`).
+    call(ROLES, "worker_roles", true),
 ];
 
 /// The call named `name`.
@@ -120,13 +135,31 @@ pub async fn answer(
     call: &Call,
     params: serde_json::Value,
 ) -> anyhow::Result<Answer> {
-    if call.person
-        && let Err(error) = record_turn(cp, ctx, &params).await
+    // THREAT[TM-AGENT-017]: a call is for the session its token names
+    // (the hosted tools set `session_id` from the token, never from the
+    // data plane's request), and that session must be the token's org's
+    // own, whatever the command behind it checks. A token is scoped to what
+    // its session may do, decided here against this control plane's
+    // records (user, 2026-12-04).
+    if let Some(session) = params["session_id"]
+        .as_str()
+        .and_then(|id| SessionId::parse(id).ok())
+        && ctx.db.session_org_id(session).await? != Some(ctx.org_id())
     {
-        // The lookup then finds no invocation and answers nothing.
-        tracing::warn!(call = call.name, %error, "could not record the turn's invocation");
+        return Ok(Answer::Error {
+            kind: everruns_internal_protocol::proto::command_error::Kind::NotFound as i32,
+            message: "Session not found".to_owned(),
+        });
     }
-    let answer = run(cp, ctx, call, params).await;
+    let recorded = if call.person {
+        record_turn(cp, ctx, &params).await
+    } else {
+        Ok(())
+    };
+    let answer = match dispatch_after_recording(call, recorded, || run(cp, ctx, call, params)) {
+        Ok(dispatch) => dispatch.await,
+        Err(refused) => Ok(refused),
+    };
     let outcome = match &answer {
         Ok(Answer::Value(_)) => "ok",
         Ok(Answer::Error { .. }) => "refused",
@@ -139,6 +172,26 @@ pub async fn answer(
     )
     .increment(1);
     answer
+}
+
+/// A failed person record must not let a roles handler answer as the agent.
+/// Dispatch is lazy so no role query starts before this identity boundary.
+fn dispatch_after_recording<T>(
+    call: &Call,
+    recorded: anyhow::Result<()>,
+    dispatch: impl FnOnce() -> T,
+) -> std::result::Result<T, Answer> {
+    if let Err(error) = recorded {
+        tracing::warn!(call = call.name, %error, "could not record the turn's invocation");
+        if call.name == ROLES {
+            return Err(Answer::Error {
+                kind: everruns_internal_protocol::proto::command_error::Kind::Unavailable as i32,
+                message: "Role authority is unavailable until this turn's identity is recorded"
+                    .into(),
+            });
+        }
+    }
+    Ok(dispatch())
 }
 
 async fn run(
@@ -166,6 +219,9 @@ async fn run(
         USER_MCP_SERVERS => Ok(Answer::Value(super::user_mcp::servers(ctx, &params).await)),
         AGENT_SCRIPTS => super::agent_scripts::list(cp, ctx, &params).await,
         AGENT_SCRIPT_SAVE => super::agent_scripts::save(cp, ctx, &params).await,
+        SUBAGENT_SANDBOX => super::subagents::sandbox(cp, ctx, &params).await,
+        PROVIDER_CREDENTIALS => super::providers::credentials(ctx, &params).await,
+        SESSION_CREATION => super::subagents::authorize_creation(cp, ctx, &params).await,
         // The v1 command takes the turn's input message as a bare UUID; a
         // scoped credential is never used outside a turn.
         CREDENTIAL_SERVICE => {
@@ -189,7 +245,7 @@ async fn dispatch(call: &Call, params: serde_json::Value, ctx: &Ctx) -> anyhow::
         match crate::domains::common::dispatch(call.command, params, ctx).await {
             Ok(json) => Answer::Value(serde_json::from_str(&json)?),
             Err(error) => {
-                let error = crate::worker_link::grpc_service::command_error_to_proto(error);
+                let error = crate::worker_link::grpc::command_error_to_proto(error);
                 Answer::Error {
                     kind: error.kind,
                     message: error.message,
@@ -238,7 +294,7 @@ async fn record_turn(
         None => None,
         Some(user) => {
             let user = uuid::Uuid::parse_str(user)?;
-            Some((user, ctx.db.default_virtual_user(org_id, user).await?))
+            Some((user, ctx.db.default_actor(org_id, user).await?))
         }
     };
     ctx.db
@@ -258,7 +314,7 @@ async fn record_turn(
 }
 
 /// An input message id as a call names it: prefixed or a bare UUID.
-fn input_message(id: &str) -> Option<MessageId> {
+pub(super) fn input_message(id: &str) -> Option<MessageId> {
     MessageId::parse(id)
         .ok()
         .or_else(|| uuid::Uuid::parse_str(id).ok().map(MessageId::from_uuid))
@@ -296,5 +352,58 @@ async fn slack_action(ctx: &Ctx, params: &serde_json::Value) -> serde_json::Valu
     match outcome {
         Ok(outcome) => serde_json::json!({ "outcome": outcome }),
         Err(error) => serde_json::json!({ "error": error }),
+    }
+}
+
+#[cfg(test)]
+mod role_recording_tests {
+    use super::*;
+    use std::cell::Cell;
+
+    #[test]
+    fn a_failed_person_record_never_queries_roles_or_borrows_agent_authority() {
+        let Some(call) = by_name(ROLES) else {
+            panic!("roles call missing")
+        };
+        let queried = Cell::new(false);
+        let result = dispatch_after_recording(
+            call,
+            Err(anyhow::anyhow!("invocation storage unavailable")),
+            || {
+                queried.set(true);
+                Answer::Value(serde_json::json!({"kind": "authority", "roles": ["Owner"]}))
+            },
+        );
+        assert!(
+            !queried.get(),
+            "the roles handler must not run after failed recording"
+        );
+        assert!(matches!(result, Err(Answer::Error { kind, .. })
+            if kind == everruns_internal_protocol::proto::command_error::Kind::Unavailable as i32));
+    }
+
+    #[test]
+    fn successful_person_and_unattended_records_keep_their_role_answers() {
+        let Some(call) = by_name(ROLES) else {
+            panic!("roles call missing")
+        };
+        for actor in ["bound speaker", "agent itself"] {
+            let result = dispatch_after_recording(call, Ok(()), || {
+                Answer::Value(serde_json::json!({"actor": actor, "roles": ["Maintainer"]}))
+            });
+            assert!(matches!(result, Ok(Answer::Value(value)) if value["actor"] == actor));
+        }
+    }
+
+    #[test]
+    fn unrelated_lookup_recording_failure_keeps_its_existing_dispatch_behavior() {
+        let Some(call) = by_name(CONNECTION_TOKEN) else {
+            panic!("connection call missing")
+        };
+        let result =
+            dispatch_after_recording(call, Err(anyhow::anyhow!("recording failed")), || {
+                Answer::Value(serde_json::json!("existing connection answer"))
+            });
+        assert!(matches!(result, Ok(Answer::Value(_))));
     }
 }

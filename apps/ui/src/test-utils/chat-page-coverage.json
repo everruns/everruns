@@ -51,8 +51,8 @@
     "settings/user-profile/page.tsx",
     "skills/[skillId]/page.tsx",
     "skills/page.tsx",
-    "virtual-users/[identityId]/page.tsx",
-    "virtual-users/new/page.tsx",
+    "identities/[identityId]/page.tsx",
+    "identities/new/page.tsx",
     "web-search/(tabs)/defaults/page.tsx"
   ],
   "view": [
@@ -101,7 +101,8 @@
     "sessions/page.tsx",
     "settings/health/page.tsx",
     "system/health/page.tsx",
-    "virtual-users/page.tsx",
+    "identities/(tabs)/page.tsx",
+    "identities/(tabs)/roles/page.tsx",
     "web-search/(tabs)/page.tsx"
   ],
   "conversation": [
@@ -117,7 +118,8 @@
     "settings/ai-clients/page.tsx",
     "settings/connections/page.tsx",
     "settings/features/page.tsx",
-    "settings/slack/page.tsx"
+    "settings/slack/page.tsx",
+    "settings/user-profile/link/[requestId]/page.tsx"
   ],
   "redirect": [
     "agents/[agentId]/edit/page.tsx",
@@ -127,8 +129,6 @@
     "dashboard/page.tsx",
     "exposures/page.tsx",
     "harnesses/[harnessId]/edit/page.tsx",
-    "knowledge-indexes/[indexId]/page.tsx",
-    "knowledge-indexes/page.tsx",
     "plugins/page.tsx",
     "sessions/[sessionId]/chat/page.tsx",
     "sessions/[sessionId]/page.tsx",

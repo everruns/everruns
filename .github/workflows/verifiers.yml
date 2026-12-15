@@ -2,7 +2,7 @@ name: Verifiers
 
 # The verifier engine (verifiers/lib) on its own, with a toy verifier that
 # has nothing to do with agents; then each verifier (verifiers/agents-1m,
-# verifiers/agents-75k): its tests (scoring, adapters against harness
+# verifiers/agents-75k, verifiers/v2-parity): its tests (scoring, adapters against harness
 # outputs, the backtest on saved 75k runs, the cluster simulation, the coding
 # profile) and its entry point end to end at the free levels without the
 # cargo fleet tests. Seconds, no build.
@@ -51,7 +51,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        verifier: [agents-1m, agents-75k]
+        verifier: [agents-1m, agents-75k, v2-parity]
     defaults:
       run:
         working-directory: verifiers/${{ matrix.verifier }}
@@ -60,6 +60,7 @@ jobs:
         with:
           fetch-depth: 0  # freshness compares evidence commits with the tree
       - run: python3 -m unittest discover -s tests -t . -v
-      - run: workload/generate.py --check
+      - if: hashFiles(format('verifiers/{0}/workload/generate.py', matrix.verifier)) != ''
+        run: workload/generate.py --check
       - name: End to end (free levels, quick)
         run: ./verify --quick --out "$RUNNER_TEMP/${{ matrix.verifier }}" && ./verify --plan

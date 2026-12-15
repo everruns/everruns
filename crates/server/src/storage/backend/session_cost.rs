@@ -44,6 +44,7 @@ pub struct CostScheduleRow {
 /// A sandbox the session used.
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct CostSandboxRow {
+    pub runtime_unverified: bool,
     pub id: Uuid,
     pub provider: String,
     pub profile_name: Option<String>,
@@ -186,9 +187,22 @@ impl StorageBackend {
         session_id: Uuid,
     ) -> Result<Vec<CostSandboxRow>> {
         Ok(sqlx::query_as(
-            "SELECT id, provider, profile_name, created_at, \
-                    profile_snapshot->'target'->'options' AS options FROM sandboxes \
-             WHERE org_id = $1 AND session_id = $2 ORDER BY created_at",
+            r#"WITH transitions AS (
+                SELECT tr.sandbox_id, tr.org_id, tr.generation, tr.state,
+                       lead(tr.at) OVER (PARTITION BY tr.sandbox_id ORDER BY tr.at, tr.id) AS next_at
+                FROM sandbox_state_transitions tr
+                JOIN sandboxes s ON s.id = tr.sandbox_id AND s.org_id = tr.org_id
+                WHERE s.org_id = $1 AND s.session_id = $2
+            ), unverified AS (
+                SELECT DISTINCT sandbox_id FROM transitions
+                WHERE state = 'ready' AND next_at IS NOT NULL
+                  AND sandbox_runtime_unverified(org_id, sandbox_id, generation, next_at)
+            )
+            SELECT s.id, s.provider, s.profile_name, s.created_at,
+                   s.profile_snapshot->'target'->'options' AS options,
+                   u.sandbox_id IS NOT NULL AS runtime_unverified
+            FROM sandboxes s LEFT JOIN unverified u ON u.sandbox_id = s.id
+            WHERE s.org_id = $1 AND s.session_id = $2 ORDER BY s.created_at"#,
         )
         .bind(org_id)
         .bind(session_id)

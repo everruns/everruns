@@ -11,9 +11,9 @@
 //!   service only says which tools a session gets and with which
 //!   [`ToolContext`], so moving a capability to injection does not rewrite it.
 
-use crate::MCP_PROTOCOL_VERSION_2025_06;
 use crate::tool_context::ToolContext;
 use crate::tools::Tool;
+use crate::{MCP_PROTOCOL_VERSION_2025_03, MCP_PROTOCOL_VERSION_2025_06};
 use anyhow::Result;
 use async_trait::async_trait;
 use everruns_contracts::runtime::capabilities::Fact;
@@ -68,6 +68,18 @@ pub trait InjectedCapabilityService: Send + Sync {
 
     /// The context the tools run with: org, session and hosted services.
     async fn tool_context(&self, session: &VerifiedSession) -> Result<ToolContext>;
+
+    /// Saved scripts for this verified session's agent. The declaration is
+    /// controller-owned; a caller cannot select a different service or agent.
+    async fn saved_scripts(
+        &self,
+        _session: &VerifiedSession,
+        _request: everruns_contracts::runtime::mcp_saved_scripts::SavedScriptsRequest,
+    ) -> Result<everruns_contracts::runtime::mcp_saved_scripts::SavedScriptsResponse> {
+        Err(anyhow::anyhow!(
+            "this capability does not provide saved scripts"
+        ))
+    }
 
     /// Facts for the session's next turn. Listing any turns on the facts
     /// extension.
@@ -151,15 +163,37 @@ async fn extensions(service: &dyn InjectedCapabilityService, session: &VerifiedS
     if service.serves_files() {
         extensions.insert(FILES_EXTENSION.to_string(), json!({}));
     }
+    if service
+        .definition()
+        .capability
+        .runtime_services
+        .saved_scripts
+    {
+        extensions.insert(
+            everruns_contracts::runtime::mcp_saved_scripts::SAVED_SCRIPTS_EXTENSION.to_string(),
+            json!({}),
+        );
+    }
     Value::Object(extensions)
 }
 
 fn tool_listing(tool: &dyn Tool) -> Value {
-    json!({
-        "name": tool.name(),
-        "description": tool.description(),
+    let hints = tool.hints();
+    let mut listing = json!({
+        "name": tool.name(), "description": tool.description(),
         "inputSchema": tool.parameters_schema(),
-    })
+        "annotations": { "readOnlyHint": hints.readonly, "destructiveHint": hints.destructive,
+            "idempotentHint": hints.idempotent, "openWorldHint": hints.open_world },
+    });
+    if let Some(spelling) = tool.cli_spelling() {
+        listing["_meta"] = json!({ "io.everruns/cli": {
+            "root": spelling.root, "script_parameter": spelling.script_parameter,
+        }});
+    }
+    if tool.runtime_only() {
+        listing["_meta"]["io.everruns/runtime_only"] = json!(true);
+    }
+    listing
 }
 
 /// Answer one JSON-RPC message. `None` for notifications, which get no reply.
@@ -208,8 +242,15 @@ async fn dispatch(
                 .get("protocolVersion")
                 .and_then(Value::as_str)
                 .unwrap_or(MCP_PROTOCOL_VERSION_2025_06);
+            // This stateless injected server implements the 2025-03 and
+            // 2025-06 method sets. Do not echo a future request version and
+            // make a newer data plane assume unsupported methods exist.
+            let negotiated = match requested {
+                MCP_PROTOCOL_VERSION_2025_03 | MCP_PROTOCOL_VERSION_2025_06 => requested,
+                _ => MCP_PROTOCOL_VERSION_2025_06,
+            };
             let mut result = json!({
-                "protocolVersion": requested,
+                "protocolVersion": negotiated,
                 "capabilities": {
                     "tools": {},
                     "resources": {},
@@ -223,6 +264,39 @@ async fn dispatch(
             Ok(result)
         }
         "ping" => Ok(json!({})),
+        everruns_contracts::runtime::mcp_saved_scripts::SAVED_SCRIPTS_METHOD
+            if definition.capability.runtime_services.saved_scripts =>
+        {
+            use everruns_contracts::runtime::mcp_saved_scripts::{
+                SavedScriptsRequest, SavedScriptsResponse,
+            };
+            let mut params = params;
+            if let Some(fields) = params.as_object_mut() {
+                fields.remove("_meta");
+            }
+            let request: SavedScriptsRequest = serde_json::from_value(params)
+                .map_err(|_| (INVALID_PARAMS, "invalid saved-script request".to_string()))?;
+            // Saving requires an exact admitted turn even if a service's
+            // implementation accidentally forgets its own policy check.
+            if matches!(request, SavedScriptsRequest::Save { .. }) && session.claims.turn.is_none()
+            {
+                return Err((
+                    INVALID_PARAMS,
+                    "saving a script requires a management-authorized turn".into(),
+                ));
+            }
+            let expects_saved = matches!(request, SavedScriptsRequest::Save { .. });
+            let response = service
+                .saved_scripts(session, request)
+                .await
+                .map_err(|error| (INVALID_PARAMS, error.to_string()))?;
+            if expects_saved != matches!(response, SavedScriptsResponse::Saved { .. }) {
+                return Err(internal(anyhow::anyhow!(
+                    "invalid saved-script service response"
+                )));
+            }
+            serde_json::to_value(response).map_err(|error| internal(error.into()))
+        }
         "tools/list" => {
             let tools = service.tools(session).await.map_err(internal)?;
             Ok(
@@ -532,7 +606,9 @@ mod tests {
             sub: id.to_string(),
             cap: injected_capability_id("echo"),
             grp: Some("org_1".into()),
+            labels: Default::default(),
             act: None,
+            turn: None,
             iat: 0,
             exp: 0,
             jti: "j".into(),
@@ -571,6 +647,31 @@ mod tests {
             json!(["write_file"])
         );
         assert!(extensions.get(UI_EXTENSION).is_none());
+    }
+
+    #[tokio::test]
+    async fn initialize_does_not_claim_an_unsupported_future_protocol() {
+        let service = EchoService::new(false);
+        let future = call(
+            &service,
+            "initialize",
+            json!({"protocolVersion": "2026-07-28"}),
+        )
+        .await;
+        assert_eq!(
+            future["result"]["protocolVersion"],
+            MCP_PROTOCOL_VERSION_2025_06
+        );
+        let previous = call(
+            &service,
+            "initialize",
+            json!({"protocolVersion": MCP_PROTOCOL_VERSION_2025_03}),
+        )
+        .await;
+        assert_eq!(
+            previous["result"]["protocolVersion"],
+            MCP_PROTOCOL_VERSION_2025_03
+        );
     }
 
     #[tokio::test]

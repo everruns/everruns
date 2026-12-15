@@ -5,6 +5,7 @@ date: 2026-11-26
 kind: fix
 significance: notable
 products: [platform, cloud]
+release: "0.54.0"
 surfaces: [agent]
 links:
   docs: [/capabilities/threads/, /capabilities/slack/]

@@ -24,7 +24,7 @@ const messages = {
     interface_language: "Interface language",
     interface_language_system: "System (browser language)",
     interface_language_help:
-      "Changes the interface on this device. Agent response language is configured separately in session and virtual user settings.",
+      "Changes the interface on this device. Agent response language is configured separately in session and actor settings.",
 
     thinking: "thinking",
     iteration: "Iteration {value}",

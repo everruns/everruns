@@ -109,13 +109,20 @@ Sources: [presentation](../../apps/chat-ui/src/presentation/),
 
 The host supplies a random, non-credential recovery namespace after authenticating
 the browser session. It changes on login and remains stable across credential
-refresh. Tab-local drafts and unconfirmed message requests are bound to that
-namespace and conversation, including the original Agent API idempotency key.
+refresh. Drafts and unconfirmed message requests are bound to that namespace and
+conversation, including the original Agent API idempotency key. Standalone Work Chat
+uses tab-local storage; embedded Application Chats use durable device storage and
+an offline text reader, governed by [Applications](applications.md#offline-chat-and-mobile-behavior).
 Reload never resends them automatically. Retry preserves the original body and
 key; requests beyond the local retry window require review rather than silently
 exceeding the server's idempotency retention. Discard removes only the local copy.
 Logout clears all local recovery. Legacy sessions without a recovery namespace
 keep memory-only behavior and show the storage warning.
+
+The composer waits for the initial conversation choice before accepting a draft.
+A first send keeps its current text and attachments when it acquires a conversation
+id, including edits made while files are being prepared. Moving to another
+conversation still restores only that conversation's own recovery state.
 
 SSE framing handles split UTF-8 and CRLF delimiters, bounds partial frames and
 retained events, and advances its durable sequence before a React state update.
@@ -167,6 +174,18 @@ including paste and drag-and-drop. Workspace previews support Markdown, raster
 images, searchable CSV and text. HTML/SVG previews run without scripts in an
 opaque iframe whose content policy denies network access. Editing retains the
 existing revision check; downloading is available for text and binary files.
+
+## Sign-ins and secrets
+
+A published chat cannot pause on the console's Connect card, so it reads what
+the latest turn stopped on from the session (`sign_in_needed`): for the
+person's own account it shows Connect, which starts setup for the signed-in
+consumer (`POST /v1/virtual-users/me/connections/{provider}/authorize`) in a
+popup, plus "Try again"; for the agent's own login it tells the person to ask
+whoever runs the chat. Consumers never get console links. A secret question
+renders a password field posted to `…/secret-answer`
+([ask-user.md](../execution/ask-user.md)); the value never enters the
+transcript.
 
 ## Published conversations
 

@@ -18,7 +18,7 @@ async fn agent_with_model(
         owner_agent_id: None,
         completion_check: Default::default(),
         localizations: Default::default(),
-        service_virtual_user_id: None,
+        service_actor_id: None,
         id: None,
         name: "model-binding-agent".to_string(),
         display_name: None,
@@ -51,7 +51,7 @@ fn model_update(model_id: UpdateField<ModelId>) -> UpdateSessionRequest {
     UpdateSessionRequest {
         title: None,
         goal: None,
-        virtual_user_id: UpdateField::Unchanged,
+        actor_id: UpdateField::Unchanged,
         model_id,
         locale: None,
         tags: None,

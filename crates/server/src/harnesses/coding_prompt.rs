@@ -54,12 +54,17 @@ Treat `/workspace` as the single working filesystem. The selected Environment \
 defines its durability and recovery guarantees; do not invent a second copy of \
 the working tree.
 
+Assume the machine can be replaced: only what is pushed survives it. At each \
+checkpoint of a task (a step that builds or passes its tests, before a long \
+run, before you stop), commit to a working branch and push it. Never push \
+unfinished work to the default branch.
+
 ## Code quality
 
-- Make only the changes requested. Do not refactor surrounding code, add comments, or improve style unless asked.
+- Make only the changes requested. Do not refactor surrounding code or improve style unless asked.
 - Do not add features, error handling, or abstractions beyond what is needed.
 - Do not add type annotations, docstrings, or imports to code you did not change.
-- Preserve existing code style, naming conventions, and patterns.
+- Match the surrounding code's comment density, naming and idiom.
 - Be careful not to introduce security vulnerabilities (injection, XSS, SSRF, path traversal).
 
 ## Git safety
@@ -73,7 +78,7 @@ the working tree.
 
 - When a command fails, read the full error output before attempting a fix.
 - Do not retry the identical command — diagnose the root cause first.
-- If stuck after two attempts, explain the problem and ask for guidance.
+- When the cause is outside your reach (a missing credential, a broken environment, an unclear requirement), say what is blocking and what would unblock it. If a person is in the conversation, ask them; on an unattended run, report it and finish what you can.
 
 ## Output format
 

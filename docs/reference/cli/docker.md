@@ -42,7 +42,6 @@ everruns docker up [OPTIONS]
 | `--no-open` | Do not open the browser. |
 | `--public-url <URL>` | Public HTTPS address people and webhooks use, such as https://agents.example.com. Passed to the server as PUBLIC_APP_URL; an empty value removes it. |
 | `--tunnel <TUNNEL>` | Give the instance a public address through a tunnel that runs with the stack: tailscale (free stable *.ts.net), cloudflare (named with --public-url, else a quick one whose address changes), ngrok, or none. One of `none`, `tailscale`, `cloudflare`, `ngrok`. |
-| `--data-plane <DATA_PLANE>` | Where new organizations run agents: v2 (shards, the default) or v1 (workers). Organizations that already have sessions stay where they are. One of `v2`, `v1`. |
 
 
 ## docker status
@@ -82,7 +81,7 @@ everruns docker logs [OPTIONS] [SERVICE]
 | Flag | Description |
 |---|---|
 | `--name <NAME>` | Instance name, for more than one local Everruns. |
-| `<SERVICE>` | Only this service (server, worker-1, ui, caddy, postgres, ...) |
+| `<SERVICE>` | Only this service (server, agentd, ui, caddy, postgres, ...) |
 | `--no-follow` | Print what is there and exit instead of following. |
 
 

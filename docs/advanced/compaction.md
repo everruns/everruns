@@ -11,6 +11,18 @@ Internal summary calls use the model's default sampling settings, including on
 reasoning models that do not accept a temperature parameter. Summaries can vary
 between runs; verify consequential details against the original journal.
 
+Local summaries on the same model and configured provider retain explicit
+prompt-cache enablement, strategy and retention. OpenRouter summaries also
+retain data-collection/ZDR policy and upstream provider selection, including
+policy presets and BYOK restrictions. Gemini retains its explicit Interactions
+conversation-storage preference (`gemini_stateless` sets `store: false`); this
+does not control provider logging or training. A different `summarization.model` starts
+with independent request settings. Summary output limits still take precedence;
+tools, plugins, model fallbacks, arbitrary driver options, per-call headers and
+conversation/cache resource identifiers are never inherited. Provider-native
+compaction keeps its existing behavior. These controls describe the request;
+they do not independently verify a provider's retention practices.
+
 Everruns provides multiple compaction strategies that can be combined. The default `auto` strategy selects provider-native compaction when supported and portable continuity on local paths, with cheap masking and overflow recovery where appropriate.
 
 ![Context Window](../images/advanced/context-window.svg)
@@ -53,7 +65,7 @@ reserves output capacity and applies the provider's hard limit.
 On local `auto` or `summarization` paths with checkpoint storage, proactive
 compaction folds contiguous journal pages into an encrypted, durable portable
 summary and keeps a recent tail of complete tool exchanges. A successful summary
-replaces an exact prefix. Later turns and restarted workers restore that summary
+replaces an exact prefix. Later turns, and a turn resumed on another executor, restore that summary
 plus messages after its boundary. Compaction never treats an omitted loading
 window as summarized history.
 
@@ -192,6 +204,17 @@ You can configure:
 ### Aggressive Trim
 
 Legacy and request-local recovery paths can drop the oldest messages to fit a token budget while preserving system instructions and recent messages. This is lossy for the active prompt. It does not establish a portable continuity checkpoint or delete journal events. Managed portable recovery advances a validated summary boundary instead; if it cannot safely advance, the original overflow remains an error.
+
+Active worker IDs come from the session's task registry on every reason step,
+including interrupted-turn recovery. This bounded view carries up to 16 active
+workers and their linked child-session IDs. Use `list_tasks` for the complete
+current list. Task names, instructions and results are not promoted into runtime
+instructions. Terminal tasks and tasks owned by other sessions are excluded.
+Emergency trimming keeps system context and the latest user input even when no
+ordinary carryover remains; this fixed input still counts against the provider's
+hard window. Keeping IDs available helps coordinators continue existing work,
+but does not guarantee a model's next tool choice or grant approval to act.
+
 
 ## Worker Harness Defaults
 

@@ -1135,17 +1135,64 @@ fn exec_shell_loads_profiles_silently_and_keeps_cwd_literal_and_exit_local() {
         );
     }
 }
+
+#[test]
+fn exec_shell_requires_cwd_for_the_entire_command_and_contains_shell_syntax() {
+    let home = tempfile::tempdir().unwrap();
+    let absent = home.path().join("missing directory");
+    let command = "printf 'first\\n'\nprintf 'second\\n'";
+    let generated = format_exec_command(command, Some(absent.to_str().unwrap()));
+    let output = std::process::Command::new("/bin/sh")
+        .arg("-c")
+        .arg(format!(
+            "{generated}; status=$?; printf 'session-alive:%s\\n' \"$status\""
+        ))
+        .env("HOME", home.path())
+        .current_dir(home.path())
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(output.status.success());
+    assert!(stdout.starts_with("session-alive:"), "{stdout}");
+    assert!(!stdout.starts_with("session-alive:0"), "{stdout}");
+
+    let generated = format_exec_command("printf 'inside\\n' # trailing comment", None);
+    let output = std::process::Command::new("/bin/sh")
+        .arg("-c")
+        .arg(format!("{generated}; printf 'session-alive\\n'"))
+        .env("HOME", home.path())
+        .current_dir(home.path())
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "inside\nsession-alive\n"
+    );
+}
+
 #[tokio::test]
 async fn exec_preserves_status_output_and_command_options() {
     for (command, cwd, timeout, exit_code, output, suffix) in [
-        ("echo hello", None, None, 0, "hello\n", "( echo hello )"),
+        (
+            "echo hello",
+            None,
+            None,
+            0,
+            "hello\n",
+            "( eval 'echo hello' )",
+        ),
         (
             "ls",
             Some("/my project's files"),
             Some(5000),
             1,
             "failed\n",
-            "( cd '/my project'\"'\"'s files' && ls )",
+            "( cd '/my project'\"'\"'s files' && eval 'ls' )",
         ),
         (
             "nonexistent",
@@ -1153,7 +1200,7 @@ async fn exec_preserves_status_output_and_command_options() {
             Some(5000),
             127,
             "command not found",
-            "( nonexistent )",
+            "( eval 'nonexistent' )",
         ),
     ] {
         let server = MockServer::start().await;

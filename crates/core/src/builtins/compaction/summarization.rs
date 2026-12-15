@@ -145,6 +145,7 @@ pub fn build_summary_message(summary_text: &str) -> Message {
         )),
         tool_calls: None,
         tool_call_id: None,
+        tool_result_status: None,
         phase: None,
         reasoning: Vec::new(),
         configuration_update: None,

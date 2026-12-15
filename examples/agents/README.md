@@ -78,7 +78,7 @@ instructions and capability requirements.
 Six older definitions depend on `fake_*` capabilities now owned by
 [`everruns-test-support`](../../crates/test-support/src/capabilities/mod.rs).
 They are kept in [fixtures/](fixtures/) for custom test hosts that explicitly
-register those capabilities. Production Platform/worker registries deliberately
+register those capabilities. Production Platform registries deliberately
 exclude them, so they are not standard imports and `just upload-agents` skips
 this directory. They do not connect to real business services.
 

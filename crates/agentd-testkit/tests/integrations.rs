@@ -67,11 +67,14 @@ async fn a_channel_reaches_a_v2_session_and_its_events_reach_the_control_plane()
     // A Slack message: its thread and sender go with it, and the answer
     // says it did not steer a running turn, so the host owes a reply (the
     // turn starts when an executor takes it: `pending`).
+    let message_id = MessageId::new();
+    let metadata = json!({ "slack_thread_ts": "1700000000.0001" });
+    let actor = json!({ "actor_id": "U1", "actor_name": "Ann", "source": "slack" });
     let message = json!({
-        "id": MessageId::new(),
+        "id": message_id,
         "text": "ping",
-        "metadata": { "slack_thread_ts": "1700000000.0001" },
-        "external_actor": { "actor_id": "U1", "actor_name": "Ann", "source": "slack" },
+        "metadata": metadata,
+        "external_actor": actor,
     });
     let (status, admitted) = command(&fleet, &cp, ORG, &session, "messages", message).await;
     assert_eq!(status, StatusCode::OK, "{admitted}");
@@ -82,11 +85,36 @@ async fn a_channel_reaches_a_v2_session_and_its_events_reach_the_control_plane()
         .iter()
         .find(|e| e["type"] == "input.message")
         .unwrap();
-    let carried = input["data"]["message"].to_string();
+    // SSE is presentation history: it retains the sender but not private
+    // channel routing metadata. The CP's canonical read retains that body.
+    let public_message = &input["data"]["message"];
+    assert_eq!(public_message["id"], message_id.to_string());
+    assert_eq!(public_message["external_actor"], actor);
     assert!(
-        carried.contains("1700000000.0001") && carried.contains("\"U1\""),
-        "the thread and the sender: {carried}"
+        public_message["metadata"].get("slack_thread_ts").is_none(),
+        "private thread metadata in SSE: {public_message}"
     );
+    let (status, canonical) = cp
+        .call(
+            &fleet.base(),
+            reqwest::Method::GET,
+            &format!("/dp/v1/orgs/{ORG}/sessions/{session}/canonical-inputs?paged=1"),
+            &Value::Null,
+        )
+        .await
+        .unwrap();
+    assert_eq!(status, StatusCode::OK, "{canonical}");
+    let rows = canonical["events"].as_array().unwrap();
+    assert_eq!(rows.len(), 1, "{canonical}");
+    let canonical = &rows[0];
+    assert_eq!(canonical["event_type"], "input.message");
+    assert_eq!(canonical["id"], input["id"]);
+    assert_eq!(canonical["sequence"], input["sequence"]);
+    let carried = &canonical["data"]["message"];
+    assert_eq!(carried["id"], message_id.to_string());
+    assert_eq!(carried["content"], public_message["content"]);
+    assert_eq!(carried["metadata"], metadata);
+    assert_eq!(carried["external_actor"], actor);
     // Following again from the last sequence seen (a reconnect) starts
     // after it.
     let last = events.last().unwrap()["sequence"].as_i64().unwrap();
@@ -268,4 +296,116 @@ async fn bench_channel_replies_and_tapped_events() {
     );
     assert!(percentile(&replies, 99) < Duration::from_secs(5));
     assert!(feed_p99 < Duration::from_secs(120));
+}
+
+/// The model that answered a turn, from its `output.message.started`.
+fn answered_by(events: &[Value]) -> Vec<String> {
+    events
+        .iter()
+        .filter(|e| e["type"] == "output.message.started")
+        .filter_map(|e| e["data"]["model"].as_str())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// A model a person changes on a running session (the control plane's
+/// `model` command, from `PATCH /v1/sessions/{id}`) answers its next turn;
+/// a provider the session cannot reach is refused and changes nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_model_changed_on_a_running_session_answers_its_next_turn() {
+    let (fleet, cp) = org_fleet(&[]).await;
+    let session = session(&fleet, &cp).await;
+    fleet.say(&session, "hello").await;
+    let first = follow(&fleet, &session, 0, "turn.completed").await;
+    let own = answered_by(&first);
+    assert_eq!(own.len(), 1, "{first:?}");
+    assert_ne!(own[0], "slow-chat", "the agent's own model");
+    let last = first.last().unwrap()["sequence"].as_i64().unwrap();
+
+    let change =
+        |provider: &str, model: &str| json!({ "model": { "provider": provider, "model": model } });
+    let (status, refused) = command(
+        &fleet,
+        &cp,
+        ORG,
+        &session,
+        "model",
+        change("no-such-provider", "x"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{refused}");
+    let (status, changed) = command(
+        &fleet,
+        &cp,
+        ORG,
+        &session,
+        "model",
+        change("llmsim", "slow-chat"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{changed}");
+    assert_eq!(changed["model"], "slow-chat", "{changed}");
+
+    fleet.say(&session, "again").await;
+    let next = follow(&fleet, &session, last, "turn.completed").await;
+    assert_eq!(answered_by(&next), ["slow-chat"], "{next:?}");
+}
+
+/// An edited agent (the control plane's `definition` command) runs from
+/// the session's next turn, as a v1 turn read its agent afresh: the same
+/// declaration again changes nothing, and a declaration the data plane
+/// would not run is refused like a create of it.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_edited_agent_runs_from_the_sessions_next_turn() {
+    let (fleet, cp) = org_fleet(&[]).await;
+    let session = session(&fleet, &cp).await;
+    fleet.say(&session, "hello").await;
+    let first = follow(&fleet, &session, 0, "turn.completed").await;
+    let last = first.last().unwrap()["sequence"].as_i64().unwrap();
+
+    let mut edited = everruns_agentd_testkit::definition("echo").unwrap();
+    edited["name"] = json!("helper");
+    edited["model"] = json!({ "provider": "llmsim", "model": "slow-chat" });
+    let redefine = |definition: Value| json!({ "agent_ref": "helper", "definition": definition });
+    let (status, sent) = command(
+        &fleet,
+        &cp,
+        ORG,
+        &session,
+        "definition",
+        redefine(edited.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{sent}");
+    assert_eq!(sent["next_turn"], true, "{sent}");
+    let (status, refused) = command(
+        &fleet,
+        &cp,
+        ORG,
+        &session,
+        "definition",
+        redefine(json!({ "name": "helper", "model": 7 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+
+    fleet.say(&session, "again").await;
+    let next = follow(&fleet, &session, last, "turn.completed").await;
+    // The edited agent answered: its name, and its model's answer (the test
+    // host's `slow-chat` is a simulated model, which names itself
+    // `llmsim-model` in events).
+    let started = next
+        .iter()
+        .find(|event| event["type"] == "turn.started")
+        .unwrap_or_else(|| panic!("{next:?}"));
+    assert_eq!(started["data"]["agent_name"], "helper", "{next:?}");
+    let answer: Vec<_> = next
+        .iter()
+        .filter(|event| event["type"] == "output.message.completed")
+        .map(|event| event["data"]["message"]["content"][0]["text"].clone())
+        .collect();
+    assert_eq!(answer, [json!("Thought about it for a while.")], "{next:?}");
+    // Taken: the same declaration again is the one it runs.
+    let (_, again) = command(&fleet, &cp, ORG, &session, "definition", redefine(edited)).await;
+    assert_eq!(again["next_turn"], false, "{again}");
 }

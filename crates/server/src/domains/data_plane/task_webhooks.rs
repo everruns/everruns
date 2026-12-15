@@ -112,7 +112,8 @@ async fn open(
     Ok(String::from_utf8(plain)?)
 }
 
-/// Deliver `transition` of `task` to its webhooks, in the background.
+/// Deliver on the durable feed worker, outside the acknowledgment path.
+/// Await sends so the bounded worker pool also bounds outbound concurrency.
 pub async fn deliver(
     cp: &ControlPlane,
     org_id: i64,
@@ -136,7 +137,7 @@ pub async fn deliver(
     }
     let body = serde_json::to_vec(&json!({ "event": event, "task": task }))?;
     let task_id = task["id"].as_str().unwrap_or_default().to_owned();
-    tokio::spawn(send(egress, targets, body, task_id, event));
+    send(egress, targets, body, task_id, event).await;
     Ok(())
 }
 

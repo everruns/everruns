@@ -37,3 +37,9 @@ setup; leaving the conversation closes the stream.
 Worker recovery preserves the saved answer and work counters. New keyed
 message admissions commit with their replay response, so retries recover after server
 restarts.
+
+## Update 2026-12-03
+
+First sends retain drafts and attachments.
+
+![First-send recovery](./first-send@2x.png)

@@ -44,7 +44,11 @@ pub async fn ensure_profile(
     creds: Credentials<'_>,
     switch: SwitchPolicy,
 ) -> Result<SignedIn> {
-    let http = reqwest::Client::new();
+    let http = reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(10))
+        .read_timeout(std::time::Duration::from_secs(60))
+        .build()
+        .unwrap_or_default();
     let management_url = management_base_url(&http, api_url).await?;
     let api_url = management_url.as_str();
     let mut store = CredentialStore::load().unwrap_or_default();

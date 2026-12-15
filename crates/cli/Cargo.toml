@@ -19,7 +19,7 @@ path = "src/main.rs"
 
 [dependencies]
 everruns-core = { workspace = true, default-features = false, features = ["agent-package-fs"] }
-everruns-cli-contract.workspace = true
+everruns-cli-contract = { workspace = true, features = ["terminal-ui"] }
 # CLI
 clap.workspace = true
 
@@ -68,7 +68,7 @@ hostname = "0.4"
 
 # No-follow, dirfd-relative opens for workspace upload (EVE-1191)
 [target.'cfg(unix)'.dependencies]
-rustix = { version = "1", features = ["fs"] }
+rustix = { version = "1", features = ["fs", "process"] }
 
 [lints]
 workspace = true

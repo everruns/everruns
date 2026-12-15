@@ -81,3 +81,32 @@ pub(crate) fn runtime_tool_context_services<A: RuntimeHostAdapter>(
         reasoning_effort_handle: adapter.reasoning_effort_handle(session_id),
     }
 }
+
+/// What a turn's tools receive from `adapter` for a session with
+/// `capabilities`, by name ([`ToolContextServices::installed`]).
+///
+/// Diagnostics for the v2 parity verifier (`verifiers/v2-parity`, W1), which
+/// compares it with what agentd hands the same capability's tools. The tool
+/// registry is always there; the MCP invoker, which a turn gets only when it
+/// has MCP servers, is left out.
+#[doc(hidden)]
+pub fn runtime_tool_context_wiring<A: RuntimeHostAdapter>(
+    adapter: &A,
+    org_id: i64,
+    session_id: SessionId,
+    capabilities: Vec<CapabilityRef>,
+) -> Vec<String> {
+    runtime_tool_context_services(
+        adapter,
+        org_id,
+        session_id,
+        None,
+        Some(Arc::new(ToolRegistry::new())),
+        None,
+        RuntimeToolCapabilityContext {
+            subagent_nesting_policy: Default::default(),
+            resolved_capabilities: capabilities,
+        },
+    )
+    .installed()
+}

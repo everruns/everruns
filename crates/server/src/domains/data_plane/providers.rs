@@ -109,3 +109,113 @@ pub(super) async fn sealed_key(
     // A key sealed under an older data key reads as changed.
     Ok(everruns_contracts::dataplane_seal::unseal(&key, &super::org_public(org_id), &sealed).ok())
 }
+
+/// One lookup of `ctx`'s org model accounts for a tool on its data plane
+/// that calls a provider itself (`PROVIDER_CREDENTIALS`): the answer a v1
+/// worker's provider credential store gets over its link, from the same
+/// resolver.
+///
+/// Decisions:
+/// - The session comes from the session token, never from the data plane's
+///   params; a session of another org is not found, as on every call.
+/// - A key answered here goes back to the executor that asked and nowhere
+///   else, as a v1 worker's lookup does (THREAT[TM-LLM-037], [TM-LLM-047]:
+///   the binding is the org's trusted selection, and an org that opted into
+///   its own decision model without a usable one is an error, never the
+///   deployment's).
+/// - `system_decision_model` answers `{"source": "deployment"}` or
+///   `{"source": "organization", "binding": ...}`.
+pub async fn credentials(
+    ctx: &crate::domains::common::Ctx,
+    params: &serde_json::Value,
+) -> anyhow::Result<super::calls::Answer> {
+    use super::calls::Answer;
+    use everruns_core::connection_services::SystemDecisionModel;
+    use everruns_internal_protocol::proto::command_error::Kind;
+    use serde_json::json;
+
+    let refused = |kind: Kind, message: &str| Answer::Error {
+        kind: kind as i32,
+        message: message.to_owned(),
+    };
+    let org_id = ctx.org_id();
+    let Some(session) = params["session_id"]
+        .as_str()
+        .and_then(|id| everruns_contracts::typed_id::SessionId::parse(id).ok())
+    else {
+        return Ok(refused(
+            Kind::BadRequest,
+            "a provider lookup names its session",
+        ));
+    };
+    if ctx.db.get_session(org_id, session).await?.is_none() {
+        return Ok(refused(Kind::NotFound, "Session not found"));
+    }
+    let resolver = ctx
+        .provider_service
+        .as_ref()
+        .and_then(|service| service.resolver())
+        .unwrap_or_else(|| {
+            std::sync::Arc::new(
+                crate::services::provider_resolver::ProviderResolverService::new(
+                    ctx.db.clone(),
+                    ctx.encryption.clone(),
+                ),
+            )
+        });
+    let model_id = params["model_id"].as_str().filter(|id| !id.is_empty());
+    let unavailable = |what: &str, error: anyhow::Error| {
+        tracing::debug!(org_id, %error, "{what} lookup failed");
+        Answer::Error {
+            kind: Kind::Unavailable as i32,
+            message: format!("{what} is unavailable"),
+        }
+    };
+    Ok(match params["operation"].as_str().unwrap_or_default() {
+        "default_credentials" => {
+            let Some(provider_type) = params["provider_type"].as_str() else {
+                return Ok(refused(Kind::BadRequest, "provider_type is required"));
+            };
+            match resolver
+                .resolve_provider_credentials(org_id, provider_type)
+                .await
+            {
+                Ok(resolved) => Answer::Value(match resolved {
+                    Some(resolved) => {
+                        json!({ "api_key": resolved.api_key, "base_url": resolved.base_url })
+                    }
+                    None => serde_json::Value::Null,
+                }),
+                Err(error) => unavailable("Provider credentials", error),
+            }
+        }
+        "image_model" => match resolver
+            .resolve_image_model(org_id, model_id, session.uuid())
+            .await
+        {
+            Ok(binding) => Answer::Value(serde_json::to_value(binding)?),
+            Err(error) => unavailable("Image model", error),
+        },
+        "decision_model" => match resolver
+            .resolve_decision_model(org_id, model_id, session.uuid())
+            .await
+        {
+            Ok(binding) => Answer::Value(serde_json::to_value(binding)?),
+            Err(error) => unavailable("Decision model", error),
+        },
+        "system_decision_model" => match resolver
+            .resolve_system_decision_model(org_id, Some(session.uuid()))
+            .await
+        {
+            Ok(SystemDecisionModel::Deployment) => Answer::Value(json!({ "source": "deployment" })),
+            Ok(SystemDecisionModel::Organization(binding)) => {
+                Answer::Value(json!({ "source": "organization", "binding": binding }))
+            }
+            Err(error) => unavailable("Organization decision model", error),
+        },
+        other => refused(
+            Kind::BadRequest,
+            &format!("unknown provider lookup {other:?}"),
+        ),
+    })
+}

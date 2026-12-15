@@ -4,14 +4,13 @@
  * StreamingMessage - Displays streaming text while LLM is generating
  *
  * Shows the accumulated text from output.message.delta events with streaming
- * indicator and markdown rendering via Streamdown.
+ * indicator and markdown rendering.
  */
 
 import { useUiTranslations } from "@/providers/locale-provider";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { MessageContent } from "@/components/chat/message-content";
-import "./streaming-message.css";
 
 const FRAME_MS = 16;
 
@@ -117,9 +116,7 @@ export function StreamingMessage({ messageId, text, className }: StreamingMessag
         {ui("Generating")}
       </div>
 
-      <div className="streaming-cursor">
-        <MessageContent text={visibleText} isStreaming={true} />
-      </div>
+      <MessageContent text={visibleText} isStreaming={true} />
     </div>
   );
 }

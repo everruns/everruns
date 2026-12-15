@@ -10,6 +10,18 @@ use std::collections::BTreeMap;
 
 use crate::error::{AgentLoopError, Result};
 
+/// Runtime-owned message metadata, never interpreted as a user permission.
+pub const ASYNC_RESULT_STATUS: &str = "everruns.async_result_status";
+
+/// Status belongs to delivery of a result, not to a tool's output JSON.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ToolResultStatus {
+    Running,
+    Completed,
+    Failed,
+}
+
 /// A complete provider-native call, retaining its original identity and payload.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -115,6 +127,11 @@ pub struct Delivery {
 /// Serializable state for one conversation. Delivered IDs remain as tombstones.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct NativeAsyncCheckpoint {
+    /// Messages-style protocol state, separate from Responses receipts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_results: Option<Value>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub tool_results_pending: bool,
     pub latest_response_id: Option<String>,
     /// Expected canonical assistant message while the response transcript commits.
     #[serde(default)]
@@ -209,6 +226,11 @@ impl NativeAsyncCheckpoint {
 
     /// Recovery runs only after the previous execution owner has been fenced.
     pub fn recover(&mut self) -> Result<()> {
+        if self.tool_results.is_some() {
+            return Err(AgentLoopError::store(
+                "Messages protocol state requires its original-call coordinator",
+            ));
+        }
         if self.transcript_message_id.is_some() {
             return Err(AgentLoopError::store(
                 "native response transcript requires reconciliation",
@@ -339,7 +361,8 @@ impl NativeAsyncCheckpoint {
     }
 
     pub fn can_complete(&self) -> bool {
-        self.transcript_message_id.is_none()
+        !self.tool_results_pending
+            && self.transcript_message_id.is_none()
             && !self.response_in_flight
             && self.delivery.is_none()
             && self

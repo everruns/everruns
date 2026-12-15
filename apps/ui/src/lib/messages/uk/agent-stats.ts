@@ -1,5 +1,31 @@
 // uk product copy for the agent Stats tab.
 export const messages: Readonly<Record<string, string>> = {
+  "Recorded cost per day": "Зафіксовані витрати за день",
+  "Share of recorded cost": "Частка зафіксованих витрат",
+  "Known amounts only; unpriced costs are not zero.":
+    "Лише відомі суми; невідома вартість не означає нуль.",
+  "Model requests": "Запити до моделей",
+  "Sandbox runtime": "Час роботи sandbox",
+
+  "Other recorded sources": "Інші зафіксовані джерела",
+  "Model request cost": "Вартість запитів до моделей",
+  "Recorded cost": "Зафіксовані витрати",
+  "Recorded usage only · Not a complete bill": "Лише зафіксоване використання · Не повний рахунок",
+  "Cost breakdown": "Структура витрат",
+  "Shared organization charges and unreported costs are excluded.":
+    "Спільні витрати організації та незафіксовані витрати не включено.",
+  "No recorded costs in this period.": "За цей період немає зафіксованих витрат.",
+  "Model requests can include provider-hosted tools and containers. Images, paid search, web fetch, storage, indexing and other services appear when their costs are reported. Provider bills may include charges outside this view.":
+    "Запити до моделей можуть включати інструменти й контейнери провайдера. Зображення, платний пошук, вебзапити, зберігання, індексація та інші сервіси з’являються, коли їхню вартість зафіксовано. Рахунки провайдерів можуть включати інші витрати.",
+
+  "unpriced record": "запис без ціни",
+  "Session lifetime": "Час існування сесій",
+  "Includes idle time": "Включає час простою",
+  Unpriced: "Ціна невідома",
+  "unpriced records": "записів без ціни",
+  "Partial estimate": "Часткова оцінка",
+  "Review costs": "Переглянути витрати",
+
   "Agents in these runs": "Агенти в цих запусках",
   "All time": "Увесь час",
   Avg: "Сер.",

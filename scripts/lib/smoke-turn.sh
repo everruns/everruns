@@ -1,21 +1,18 @@
 # Shared steps of the self-hosted smokes (Docker Compose, everruns docker up,
-# Helm): pick the data plane the images support, run one agent turn on
-# LlmSim, and check which data plane ran it. Source it; the caller defines
+# Helm): check the tag ships data plane v2, run one agent turn on LlmSim, and
+# check the shard ran it. Source it; the caller defines
 # `fail` and `step`.
 
-# The data plane to smoke: DATA_PLANE when set, else v2 when the shard image
-# is published for $1 (it is from the release that made v2 the default), else
-# v1. Older tags have no shard image, so their smokes keep checking v1.
-smoke_data_plane() {
+# Installs run data plane v2 only, so a smoke needs the tag's shard image.
+# A tag published before it (every release up to the first one with
+# ghcr.io/everruns/agentd) has nothing to smoke: callers skip with a notice.
+smoke_has_data_plane() {
   local tag="$1"
-  if [ -n "${DATA_PLANE:-}" ]; then
-    echo "$DATA_PLANE"
-  elif docker manifest inspect "ghcr.io/everruns/agentd:$tag" >/dev/null 2>&1; then
-    echo v2
-  else
-    echo "::notice title=data plane::ghcr.io/everruns/agentd:$tag is not published; smoking v1" >&2
-    echo v1
+  if docker manifest inspect "ghcr.io/everruns/agentd:$tag" >/dev/null 2>&1; then
+    return 0
   fi
+  echo "::notice title=data plane::ghcr.io/everruns/agentd:$tag is not published; installs need it, skipping" >&2
+  return 1
 }
 
 # Published images may predate the Platform namespace. Probe only public
@@ -53,16 +50,13 @@ smoke_token() {
   echo "$token"
 }
 
-# Connect LlmSim, create an agent on it, start a session, send a message and
-# wait for the turn. $1 base URL, $2 token, $3 a name for the agent. Prints
-# the session id.
-smoke_turn() {
-  local base="$1" token="$2" name="$3" api
-  api="$(smoke_management_api_url "$base")" || fail "could not select the management API"
+# Select or provision the offline chat model on a disposable test install.
+smoke_llmsim_model() {
+  local api="$1" token="$2"
   local auth=(-H "Authorization: Bearer $token" -H "Content-Type: application/json")
   # LlmSim's default model name (crates/server/src/setup/seed/models.rs).
   local model_name="llmsim-default"
-  local provider_id model agent_id session_id events=""
+  local provider_id model
 
   provider_id="$(curl -fsS "$api/providers" "${auth[@]}" \
     | jq -r '[.data[] | select(.provider_type == "llmsim")][0].id // empty')" \
@@ -85,6 +79,18 @@ smoke_turn() {
   case "$model" in model_*) ;; *) fail "LlmSim model id is '$model'" ;; esac
   curl -fsS -X PATCH "$api/models/$model" "${auth[@]}" -d '{"enabled":true}' >/dev/null \
     || fail "could not enable the LlmSim model"
+  echo "$model"
+}
+
+# Connect LlmSim, create an agent on it, start a session, send a message and
+# wait for the turn. $1 base URL, $2 token, $3 a name for the agent. Prints
+# the session id.
+smoke_turn() {
+  local base="$1" token="$2" name="$3" api
+  api="$(smoke_management_api_url "$base")" || fail "could not select the management API"
+  local auth=(-H "Authorization: Bearer $token" -H "Content-Type: application/json")
+  local agent_id session_id model events=""
+  model="$(smoke_llmsim_model "$api" "$token")" || fail "could not configure LlmSim"
   agent_id="$(curl -fsS -X POST "$api/agents" "${auth[@]}" \
     -d "{\"name\":\"$name\",\"system_prompt\":\"You are helpful.\",\"default_model_id\":\"$model\"}" | jq -r .id)"
   case "$agent_id" in agent_*) ;; *) fail "agent create returned '$agent_id'" ;; esac
@@ -107,24 +113,19 @@ smoke_turn() {
   echo "$session_id"
 }
 
-# Check the data plane that ran the turns: $1 v1 or v2, then a command that
-# runs `psql` against the install's database and takes SQL as its last
-# argument. A v2 organization's sessions live in the shard, never in the
-# server's `sessions` table; a v1 install places no organization.
+# Check the data plane that ran the turns: $1 v2, then a command that runs
+# `psql` against the install's database and takes SQL as its last argument.
+# The control plane keeps session records for v2; execution events and actor
+# leases belong to the shard, not its PostgreSQL tables.
 smoke_check_plane() {
   local plane="$1"; shift
-  local placed sessions
+  local placed events actors
   placed="$("$@" "SELECT count(*) FROM dp_orgs" | tr -d '[:space:]')" || fail "could not read dp_orgs"
-  sessions="$("$@" "SELECT count(*) FROM sessions" | tr -d '[:space:]')" || fail "could not read sessions"
-  case "$plane" in
-    v2)
-      [ "${placed:-0}" -ge 1 ] || fail "v2: no organization was placed on the data plane"
-      [ "${sessions:-0}" = 0 ] || fail "v2: $sessions session(s) ran on the workers (v1), not on the shard"
-      ;;
-    v1)
-      [ "${placed:-0}" = 0 ] || fail "v1: $placed organization(s) were placed on a data plane"
-      [ "${sessions:-0}" -ge 1 ] || fail "v1: the session is not in the server's sessions table"
-      ;;
-  esac
-  echo "ok: the turn ran on $plane (placed orgs: $placed, server sessions: $sessions)"
+  events="$("$@" "SELECT count(*) FROM events" | tr -d '[:space:]')" || fail "could not read events"
+  actors="$("$@" "SELECT count(*) FROM session_actors" | tr -d '[:space:]')" || fail "could not read session_actors"
+  [ "$plane" = v2 ] || fail "only data plane v2 is installed, not $plane"
+  [ "${placed:-0}" -ge 1 ] || fail "v2: no organization was placed on the data plane"
+  [ "${events:-0}" = 0 ] || fail "v2: $events execution event(s) were written on the control plane"
+  [ "${actors:-0}" = 0 ] || fail "v2: $actors actor lease(s) ran on the control-plane workers"
+  echo "ok: the turn ran on $plane (placed orgs: $placed, control-plane events: $events, actors: $actors)"
 }

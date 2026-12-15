@@ -82,14 +82,89 @@ class Policy(unittest.TestCase):
                         self.assertTrue(evaluate(condition, {
                             'github.event_name': 'push', 'github.ref': 'refs/heads/main'}))
 
-    def test_focused_server_budget_covers_cold_compile_and_full_tests(self):
+    def test_focused_rust_budgets_cover_cold_compile_and_full_tests(self):
         timeout = self.jobs['focused-rust']['timeout-minutes']
-        server = expression_value(timeout, {'matrix.group': 'server'})
-        # The measured cold compile plus selected tests exceeds forty minutes.
-        self.assertGreaterEqual(server, 50)
-        self.assertLessEqual(server, 60)
-        for group in ['foundation', 'runtime', 'facade']:
+        # Both measured cold groups exceeded forty minutes without test failures.
+        for group in ['server', 'foundation']:
+            with self.subTest(group=group):
+                budget = expression_value(timeout, {'matrix.group': group})
+                self.assertGreaterEqual(budget, 50)
+                self.assertLessEqual(budget, 60)
+        for group in ['runtime', 'facade']:
             self.assertEqual(expression_value(timeout, {'matrix.group': group}), 40)
+
+    def test_broad_unit_budgets_cover_measured_serial_builds(self):
+        timeout = self.jobs['unit-test']['timeout-minutes']
+        for shard in ['llm-core', 'facade-cli']:
+            with self.subTest(shard=shard):
+                self.assertEqual(expression_value(timeout, {'matrix.shard': shard}), 60)
+        for shard in ['provider-engine', 'host-mcp']:
+            with self.subTest(shard=shard):
+                self.assertEqual(expression_value(timeout, {'matrix.shard': shard}), 40)
+
+    def test_postgres_budgets_preserve_all_persistence_suites(self):
+        timeout = self.jobs['integration-test']['timeout-minutes']
+        for shard, minutes in [('server', 90), ('domain', 60), ('durable', 40)]:
+            with self.subTest(shard=shard):
+                self.assertEqual(expression_value(timeout, {'matrix.shard': shard}), minutes)
+
+    def test_process_qualification_survives_a_failed_unit_sibling(self):
+        self.assertIs(self.jobs['unit-test']['strategy']['fail-fast'], False)
+        self.assertIn('unit-test', self.jobs['ci-success']['needs'])
+        self.assertNotIn('continue-on-error', self.jobs['unit-test'])
+        job = self.jobs['agentd-history-custody']
+        self.assertNotIn('continue-on-error', job)
+        condition = job['if']
+        self.assertIn('!cancelled()', condition)
+        for mode in ['full', 'batch', 'nightly', 'pr']:
+            for unit in ['success', 'failure', 'cancelled', 'skipped']:
+                for build in ['success', 'failure', 'cancelled', 'skipped']:
+                    for cancelled in [False, True]:
+                        values = {'needs.changes.result': 'success',
+                                  'needs.build-binaries.result': build,
+                                  'needs.unit-test.result': unit,
+                                  'needs.changes.outputs.mode': mode,
+                                  'needs.changes.outputs.run_ci': 'true',
+                                  'needs.changes.outputs.rust': 'true',
+                                  'needs.changes.outputs.skip_slow_rust': 'false'}
+                        with self.subTest(mode=mode, unit=unit, build=build, cancelled=cancelled):
+                            actual = evaluate(condition.replace('!cancelled()', str(not cancelled)), values)
+                            self.assertEqual(actual, not cancelled and mode != 'pr'
+                                             and build == 'success' and unit in ['success', 'failure'])
+        # Required same-run artifact download and exact-case execution remain
+        # enforced by the custody policy, including missing-artifact controls.
+        for key in ['needs.changes.outputs.run_ci', 'needs.changes.outputs.rust']:
+            values = {'needs.changes.result': 'success', 'needs.build-binaries.result': 'success',
+                      'needs.unit-test.result': 'failure', 'needs.changes.outputs.mode': 'full',
+                      'needs.changes.outputs.run_ci': 'true', 'needs.changes.outputs.rust': 'true',
+                      'needs.changes.outputs.skip_slow_rust': 'false', key: 'false'}
+            self.assertFalse(evaluate(condition.replace('!cancelled()', 'True'), values))
+
+    def test_compiled_process_artifact_survives_an_ordinary_producer_test_failure(self):
+        steps = self.jobs['unit-test']['steps']
+        inventory = next(step for step in steps if step.get('id') == 'custody_inventory')
+        upload = next(step for step in steps if step.get('name') == 'Upload existing agentd qualification executable')
+        self.assertIn('agentd_custody_artifact.py', inventory['run'])
+        self.assertNotRegex(inventory['run'], r'\bcargo\s+(build|test)\b')
+        for step in [inventory, upload]:
+            self.assertIn('!cancelled()', step['if'])
+            self.assertNotIn('continue-on-error', step)
+        for shard in ['llm-core', 'provider-engine', 'host-mcp', 'facade-cli']:
+            for rust in ['true', 'false']:
+                for cancelled in [False, True]:
+                    values = {'matrix.shard': shard, 'needs.changes.outputs.rust': rust}
+                    self.assertEqual(evaluate(inventory['if'].replace('!cancelled()', str(not cancelled)), values),
+                                     not cancelled and shard == 'llm-core' and rust == 'true')
+        for outcome in ['success', 'failure', 'skipped', 'cancelled']:
+            for cancelled in [False, True]:
+                self.assertEqual(evaluate(upload['if'].replace('!cancelled()', str(not cancelled)),
+                                          {'steps.custody_inventory.outcome': outcome}),
+                                 not cancelled and outcome == 'success')
+        # The ordinary unit step is still required. Inventory cannot turn its
+        # failure green, and a missing/invalid binary fails inventory itself.
+        unit = next(step for step in steps if step.get('name', '').startswith('Run pure unit tests'))
+        self.assertNotIn('continue-on-error', unit)
+        self.assertIn('unit-test', self.jobs['ci-success']['needs'])
 
     def test_cleanup_preserves_active_pr_and_all_branch_caches(self):
         cleanup = load('cache_cleanup')
@@ -317,10 +392,10 @@ class Policy(unittest.TestCase):
 
     def test_api_and_command_changes_run_the_production_router_scope_sweep(self):
         for path in ['crates/server/src/api/organizations/mod.rs',
-                     'crates/server/src/api/virtual_users.rs',
+                     'crates/server/src/api/actors.rs',
                      'crates/server/src/api/sandbox_templates.rs',
                      'crates/server/src/domains/models/service.rs',
-                     'crates/server/src/domains/virtual_users/self_profile.rs',
+                     'crates/server/src/domains/actors/self_profile.rs',
                      'crates/server/src/app_builder/mod.rs',
                     'crates/server-macros/src/lib.rs']:
             with self.subTest(path=path):
@@ -345,7 +420,7 @@ class Policy(unittest.TestCase):
         selection={'packages':['everruns-server'], 'risk_targets':['plugins_integration_test']}
         self.assertIn('plugins_integration_test', next(focused.commands(selection)))
 
-    def test_mcp_credential_changes_run_the_grpc_identity_contract(self):
+    def test_mcp_credential_changes_run_the_acts_as_identity_contract(self):
         for path in [
             'crates/core/src/mcp/oauth/protocol/mod.rs',
             'crates/core/src/mcp/oauth/protocol/tests.rs',
@@ -357,13 +432,15 @@ class Policy(unittest.TestCase):
             'crates/server/src/domains/credentials/service.rs',
             'crates/server/src/domains/resource_access/mod.rs',
             'crates/server/src/domains/mcp_servers/worker_lookup.rs',
-            'crates/server/src/worker_link/grpc_service/worker/credentials.rs',
             'crates/server/src/worker_link/direct_worker_adapters/mod.rs',
-            'crates/server/tests/domain/mcp_acts_as_grpc_test.rs',
+            'crates/server/tests/domain/service_mcp_oauth_lifecycle_test.rs',
+            'crates/server/tests/domain/mcp_endpoint_test/capability_mcp_acts_as.rs',
             '.github/scripts/ci/focused.py',
         ]:
             with self.subTest(path=path):
-                self.assertIn('mcp_acts_as_grpc_test::', focused.risk_filters([path]))
+                filters = focused.risk_filters([path])
+                self.assertIn('service_mcp_oauth_lifecycle_test::', filters)
+                self.assertIn('mcp_endpoint_test::capability_mcp_acts_as::', filters)
 
     def test_selected_server_artifacts_run_with_filters_and_cargo_context(self):
         server = dict(id='server', name='everruns-server',
@@ -574,26 +651,6 @@ fn case(name: &str) {
                              for s in self.jobs['workflow-test']['steps']))
         self.assertIn('workflow-test-build', self.jobs['ci-success']['needs'])
 
-    def test_archived_test_executable_receives_cargo_fixture_context(self):
-        workflow=yaml.safe_load((ROOT/'.github/workflows/ci-test-archive.yml').read_text())
-        step=next(s for s in workflow['jobs']['execute']['steps'] if s.get('name')=='Verify and run the shared executable')
-        with tempfile.TemporaryDirectory() as directory:
-            root=Path(directory);(root/'crates/server').mkdir(parents=True)
-            binary=root/'server-tests'
-            binary.write_text('#!/bin/sh\nset -eu\ntest "$PWD" = "$GITHUB_WORKSPACE/crates/server"\ntest "$CARGO_MANIFEST_DIR" = "$PWD"\n')
-            binary.chmod(0o755)
-            with tarfile.open(root/'server-tests.tar.gz','w:gz') as archive:archive.add(binary,arcname='server-tests')
-            (root/'server-tests.sha256').write_text(hashlib.sha256(binary.read_bytes()).hexdigest()+'  server-tests\n')
-            binary.unlink()
-            env=dict(os.environ,GITHUB_WORKSPACE=str(root));env.pop('CARGO_MANIFEST_DIR',None)
-            env.update({key:value.replace('${{ github.workspace }}',str(root)) for key,value in step.get('env',{}).items()})
-            if not shutil.which('sha256sum'):
-                shim=root/'bin';shim.mkdir()
-                (shim/'sha256sum').write_text('#!/bin/sh\nexec shasum -a 256 "$@"\n')
-                (shim/'sha256sum').chmod(0o755)
-                env['PATH']=str(shim)+os.pathsep+env['PATH']
-            subprocess.run(['bash','-euo','pipefail','-c',step['run']],cwd=root,env=env,check=True,capture_output=True)
-
     def values(self, tier='pr'):
         return {'needs.changes.outputs.mode':tier,'needs.changes.outputs.run_ci':'true',
                 'needs.changes.outputs.rust':'true','needs.changes.outputs.postgres_integration':'true',
@@ -604,7 +661,7 @@ fn case(name: &str) {
     def test_ordinary_pr_does_not_build_binaries_or_run_broad_matrix(self):
         values=self.values()
         self.assertTrue(evaluate(self.jobs['focused-rust']['if'],values))
-        for name in ['unit-test','integration-test','worker-test','workflow-test','workflow-test-build','build-binaries','sdk-compat-test','openapi-check','docker-build','msrv','wasm-portability']:
+        for name in ['unit-test','integration-test','workflow-test','workflow-test-build','build-binaries','sdk-compat-test','openapi-check','docker-build','msrv','wasm-portability']:
             self.assertFalse(evaluate(self.jobs[name]['if'],values),name)
 
     def test_focused_tests_restore_main_produced_caches(self):
@@ -620,32 +677,20 @@ fn case(name: &str) {
         execution=next(s for s in self.jobs['focused-rust']['steps'] if s.get('name')=='Test affected crates and persistence contracts')
         self.assertEqual(execution['env']['RUST_TEST_THREADS'],'4')
 
-    def test_api_pr_keeps_compatibility_without_worker_cli_builds(self):
+    def test_api_pr_keeps_compatibility_without_cli_builds(self):
         values=self.values(); values['needs.changes.outputs.sdk_compat']='true'
         for name in ['build-binaries','sdk-compat-test','openapi-check']:
             self.assertTrue(evaluate(self.jobs[name]['if'],values),name)
         self.assertNotIn('build-binaries',self.jobs['openapi-check']['needs'])
         build=next(s for s in self.jobs['build-binaries']['steps'] if s.get('name')=='Build CI binaries')
-        self.assertFalse(evaluate(build['env']['BUILD_WORKER'],values))
-
-    def test_chaos_uses_shared_binaries_and_only_relevant_prs(self):
-        values=self.values()
-        values['needs.build-binaries.result']='success'
-        self.assertFalse(evaluate(self.jobs['chaos-test']['if'],values))
-        values['needs.changes.outputs.chaos']='true'
-        self.assertTrue(evaluate(self.jobs['chaos-test']['if'],values))
-        self.assertTrue(evaluate(self.jobs['build-binaries']['if'],values))
-        build=next(s for s in self.jobs['build-binaries']['steps'] if s.get('name')=='Build CI binaries')
-        self.assertTrue(evaluate(build['env']['BUILD_WORKER'],values))
         self.assertFalse(evaluate(build['env']['BUILD_CLI'],values))
-        self.assertIn('chaos-test',self.jobs['ci-success']['needs'])
-        self.assertFalse(any('cargo build' in s.get('run','') for s in self.jobs['chaos-test']['steps']))
-        manual=yaml.safe_load((ROOT/'.github/workflows/chaos.yml').read_text())
-        self.assertNotIn('pull_request',manual.get('on',manual.get(True)))
+        # Data plane v1 is retired: no job builds or runs a worker binary.
+        self.assertNotIn('everruns-worker',build['run'])
+        self.assertNotIn('chaos-test',self.jobs)
 
     def test_main_keeps_offline_coverage(self):
         values=self.values('batch')
-        for name in ['unit-test','worker-test','integration-test','workflow-test','workflow-test-build','build-binaries']:
+        for name in ['unit-test','integration-test','workflow-test','workflow-test-build','build-binaries']:
             self.assertTrue(evaluate(self.jobs[name]['if'],values),name)
         self.assertFalse(evaluate(self.jobs['live-provider-matrix']['if'],values))
 
@@ -658,7 +703,14 @@ fn case(name: &str) {
 
     def test_full_manual_validation_includes_cli_workflows(self):
         values=self.values('full');values['github.event_name']='workflow_dispatch'
-        self.assertTrue(evaluate(self.jobs['cli-e2e-test']['if'],values))
+        job = self.jobs['cli-e2e-test']
+        self.assertTrue(evaluate(job['if'],values))
+        values['github.ref'] = 'refs/heads/candidate'
+        self.assertTrue(evaluate(job['if'],values))
+        self.assertFalse(evaluate(job['if'],self.values()))
+        test = next(step for step in job['steps'] if step.get('name') == 'Run CLI E2E tests')
+        self.assertEqual(test['env']['CLI_E2E_LLMSIM'], '1')
+        self.assertNotIn('secrets.',str(job))
 
     def test_unchanged_nightly_runs_provider_health_without_offline_matrix(self):
         outputs=self.jobs['changes']['outputs'];values={'steps.plan.outputs.force':'false','steps.plan.outputs.mode':'nightly'}
@@ -771,35 +823,6 @@ fn case(name: &str) {
                 if step.get('uses','').startswith('actions/checkout@'):
                     self.assertEqual(step['with']['ref'],'${{ needs.changes.outputs.revision }}',key)
 
-    def test_archive_experiment_isolates_cache_and_measures_compression(self):
-        workflow=yaml.safe_load((ROOT/'.github/workflows/ci-test-archive.yml').read_text())
-        compile=workflow['jobs']['compile']; execute=workflow['jobs']['execute']
-        self.assertEqual(compile['strategy']['matrix']['cache'],['dependencies','workspace'])
-        self.assertEqual(execute['strategy']['matrix']['cache'],['dependencies','workspace'])
-        cache=next(s for s in compile['steps'] if s.get('uses','').startswith('Swatinem/rust-cache@'))
-        self.assertIn('${{ matrix.cache }}',cache['with']['shared-key'])
-        self.assertIn('${{ github.sha }}',cache['with']['shared-key'])
-        self.assertEqual(cache['with']['cache-workspace-crates'],"${{ matrix.cache == 'workspace' }}")
-        upload=next(s for s in compile['steps'] if s.get('uses','').startswith('actions/upload-artifact@'))
-        self.assertEqual(upload['with']['compression-level'],0)
-        archive=next(s for s in compile['steps'] if s.get('name')=='Archive only the compiled test executable')
-        with tempfile.TemporaryDirectory() as directory:
-            root=Path(directory); binary=root/'binary'
-            binary.write_bytes(b'fixture payload\n'*1000);binary.chmod(0o755)
-            artifacts=root/'artifacts.jsonl'
-            artifacts.write_text(json.dumps(dict(reason='compiler-artifact',executable=str(binary),profile={'test':True}))+'\n')
-            command=archive['run'].replace('/tmp/test-artifacts.jsonl',str(artifacts))
-            subprocess.run(['bash','-euo','pipefail','-c',command],cwd=root,
-                           env=dict(os.environ,GITHUB_SHA='fixture-sha'),check=True,capture_output=True)
-            report=json.loads((root/'archive-measurements.json').read_text())
-            self.assertEqual(report['revision'],'fixture-sha')
-            self.assertEqual([r['level'] for r in report['gzip']],[1,9])
-            self.assertEqual(report['binary_bytes'],binary.stat().st_size)
-            with tarfile.open(root/'server-tests.tar.gz') as tar:
-                self.assertEqual(tar.extractfile('server-tests').read(),binary.read_bytes())
-            self.assertEqual((root/'server-tests.sha256').read_text().split()[0],hashlib.sha256(binary.read_bytes()).hexdigest())
-
-
     def test_existing_linker_avoids_package_manager_and_exposes_command(self):
         with tempfile.TemporaryDirectory(prefix='ci linker ') as directory:
             root = Path(directory)
@@ -871,6 +894,39 @@ fn case(name: &str) {
             unknown=subprocess.run(command,env=dict(env,FREE_KIB='unknown'),capture_output=True)
             self.assertNotEqual(unknown.returncode,0)
             self.assertFalse(log.exists())
+            # Actual runner: 87 GiB skipped the old preparation, then a restored
+            # cache plus the broad foundation graph exhausted disk at link time.
+            gib=1024*1024
+            result=subprocess.run(command,env=dict(env,FREE_KIB=str(87*gib)),capture_output=True,text=True)
+            self.assertEqual(result.returncode,0,result.stderr)
+            self.assertFalse(log.exists())
+            selected=[*command,'--min-free-gib','100']
+            result=subprocess.run(selected,env=dict(env,FREE_KIB=str(87*gib)),capture_output=True,text=True)
+            self.assertEqual(result.returncode,0,result.stderr)
+            cleanup=log.read_text()
+            for path in ['/usr/share/dotnet','/usr/local/lib/android','/opt/ghc']:self.assertIn('rm -rf '+path,cleanup)
+            self.assertNotIn('CodeQL',cleanup)
+            log.unlink()
+            for available in [100*gib,100*gib+1]:
+                result=subprocess.run(selected,env=dict(env,FREE_KIB=str(available)),capture_output=True,text=True)
+                self.assertEqual(result.returncode,0,result.stderr)
+                self.assertFalse(log.exists())
+            for options in [['--extended','--min-free-gib','100'],['--min-free-gib','100','--extended']]:
+                result=subprocess.run([*command,*options],env=dict(env,FREE_KIB=str(87*gib)),capture_output=True,text=True)
+                self.assertEqual(result.returncode,0,result.stderr)
+                self.assertIn('rm -rf /opt/hostedtoolcache/CodeQL',log.read_text())
+                self.assertIn('rm -rf /usr/local/lib/node_modules',log.read_text())
+                log.unlink()
+            for options in [['--min-free-gib'],['--min-free-gib','--extended']]+[
+                    ['--min-free-gib',value] for value in ['', '0','49','201','1000','-1','1.5','abc','0100','100;true']]:
+                with self.subTest(options=options):
+                    result=subprocess.run([*command,*options],env=dict(env,FREE_KIB='1024'),capture_output=True,text=True)
+                    self.assertNotEqual(result.returncode,0)
+                    self.assertFalse(log.exists())
+            preparation=next(step for step in self.jobs['focused-rust']['steps'] if step.get('name')=='Free space for selected Rust tests')
+            expression=re.search(r'\$\{\{(.*?)\}\}',preparation['run']).group()
+            for group in ['foundation','server','runtime','facade']:
+                self.assertEqual(expression_value(expression,{'matrix.group':group}),100 if group=='foundation' else 50)
 
 
     def test_ci_success_gates_all_non_advisory_jobs_and_repo_guards_runs_isolation_checks(self):

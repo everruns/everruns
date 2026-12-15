@@ -27,7 +27,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::convert::Infallible;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock, Weak};
 use std::time::Duration;
 
 use axum::extract::{Path, RawQuery, State};
@@ -43,7 +43,7 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::Digest;
-use tokio::sync::{broadcast, mpsc};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, broadcast, mpsc};
 use tokio_stream::wrappers::ReceiverStream;
 
 use crate::api::Lookup;
@@ -61,6 +61,9 @@ const WATCHER_DELTAS: usize = 1024;
 /// drops that owner's live deltas: a follower learns of a new epoch a
 /// replication round after the executor starts publishing under it.
 const EPOCH_LAG: Duration = Duration::from_millis(500);
+/// Bound the number of watcher tasks and their buffered SSE frames per process.
+const MAX_STREAMS: usize = 1024;
+static STREAMS: LazyLock<Arc<Semaphore>> = LazyLock::new(|| Arc::new(Semaphore::new(MAX_STREAMS)));
 
 /// A shard's committed membership, as the stream hash reads it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -136,7 +139,7 @@ pub struct Live {
 /// The deltas of the sessions this node streams.
 #[derive(Default)]
 pub struct LiveHub {
-    sessions: Mutex<HashMap<SessionId, Slot>>,
+    sessions: Arc<Mutex<HashMap<SessionId, Slot>>>,
 }
 
 struct Slot {
@@ -147,19 +150,65 @@ struct Slot {
     seq: Option<u64>,
 }
 
+/// A stream owns its subscription and releases its unused ring on exit, even
+/// when no future subscription or delta arrives to sweep the hub.
+pub struct LiveSubscription {
+    receiver: Option<broadcast::Receiver<Live>>,
+    channel: broadcast::Sender<Live>,
+    sessions: Weak<Mutex<HashMap<SessionId, Slot>>>,
+    session: SessionId,
+}
+
+impl LiveSubscription {
+    pub async fn recv(&mut self) -> Result<Live, broadcast::error::RecvError> {
+        match self.receiver.as_mut() {
+            Some(receiver) => receiver.recv().await,
+            None => Err(broadcast::error::RecvError::Closed),
+        }
+    }
+
+    pub fn try_recv(&mut self) -> Result<Live, broadcast::error::TryRecvError> {
+        match self.receiver.as_mut() {
+            Some(receiver) => receiver.try_recv(),
+            None => Err(broadcast::error::TryRecvError::Closed),
+        }
+    }
+}
+
+// THREAT[TM-DOS-063]: ended streams release channel backing without later traffic.
+impl Drop for LiveSubscription {
+    fn drop(&mut self) {
+        // Receiver::drop releases unread payloads. The hub's Sender would
+        // otherwise keep the fixed 1024-slot allocation after that cleanup.
+        drop(self.receiver.take());
+        let Some(sessions) = self.sessions.upgrade() else {
+            return;
+        };
+        let mut sessions = sessions.lock();
+        // Another stream may subscribe between the receiver drop and this
+        // lock, or replace an unused channel. Never remove its live generation.
+        if sessions.get(&self.session).is_some_and(|slot| {
+            slot.tx.same_channel(&self.channel) && slot.tx.receiver_count() == 0
+        }) {
+            sessions.remove(&self.session);
+        }
+    }
+}
+
 impl LiveHub {
-    pub fn subscribe(&self, session: SessionId) -> broadcast::Receiver<Live> {
+    pub fn subscribe(&self, session: SessionId) -> LiveSubscription {
         let mut sessions = self.sessions.lock();
-        sessions.retain(|_, slot| slot.tx.receiver_count() > 0);
-        sessions
-            .entry(session)
-            .or_insert_with(|| Slot {
-                tx: broadcast::channel(WATCHER_DELTAS).0,
-                fence: 0,
-                seq: None,
-            })
-            .tx
-            .subscribe()
+        let slot = sessions.entry(session).or_insert_with(|| Slot {
+            tx: broadcast::channel(WATCHER_DELTAS).0,
+            fence: 0,
+            seq: None,
+        });
+        LiveSubscription {
+            receiver: Some(slot.tx.subscribe()),
+            channel: slot.tx.clone(),
+            sessions: Arc::downgrade(&self.sessions),
+            session,
+        }
     }
 
     /// Hand `deltas` of epoch `fence` to the session's watchers; how many
@@ -233,7 +282,10 @@ fn ends_turn(event: &Event) -> bool {
     use everruns_core::events::EventData;
     matches!(
         event.data,
-        EventData::TurnCompleted(_) | EventData::TurnFailed(_) | EventData::TurnCancelled(_)
+        EventData::TurnCompleted(_)
+            | EventData::TurnFailed(_)
+            | EventData::TurnCancelled(_)
+            | EventData::TurnSealed(_)
     )
 }
 
@@ -454,14 +506,43 @@ async fn cursor_of(
 ) -> Result<i32, (StatusCode, String)> {
     let deadline = tokio::time::Instant::now() + CURSOR_WAIT;
     let mut changes = node.shared.watch(session);
+    let mut cursor = 0;
     loop {
-        if let Some(Ok(events)) = node.shared.read_events(session, 0).await
-            && let Some(seq) = events
+        loop {
+            let page = tokio::time::timeout_at(
+                deadline,
+                node.shared.read_events_page(
+                    session,
+                    cursor,
+                    i32::MAX,
+                    crate::event_pages::EVENT_PAGE_BYTES,
+                ),
+            )
+            .await
+            .map_err(|_| (StatusCode::NOT_FOUND, format!("unknown since_id {since}")))?;
+            let Some(page) = page else {
+                break;
+            };
+            let page =
+                page.map_err(|error| (StatusCode::SERVICE_UNAVAILABLE, error.to_string()))?;
+            if let Some(seq) = page
+                .events
                 .iter()
-                .find(|e| e.id.to_string() == since)
-                .and_then(|e| e.sequence)
-        {
-            return Ok(seq);
+                .find(|event| event.id.to_string() == since)
+                .and_then(|event| event.sequence)
+            {
+                return Ok(seq);
+            }
+            let next = page
+                .events
+                .last()
+                .and_then(|event| event.sequence)
+                .unwrap_or(cursor);
+            if next <= cursor || !page.more {
+                cursor = next;
+                break;
+            }
+            cursor = next;
         }
         if let Lookup::Moved { shard } = lookup_placement(node, session) {
             return Err((StatusCode::GONE, format!("moved to shard {shard}")));
@@ -526,6 +607,10 @@ pub async fn serve(
     if matches!(lookup_placement(&node, session), Lookup::Missing) {
         return Err((StatusCode::NOT_FOUND, format!("no session {session}")));
     }
+    let permit = STREAMS
+        .clone()
+        .try_acquire_owned()
+        .map_err(|_| (StatusCode::SERVICE_UNAVAILABLE, "too many streams".into()))?;
     let after = match (&query.since_id, query.after_sequence) {
         (Some(since), _) => cursor_of(&node, session, since).await?,
         (None, Some(after)) => after.max(0),
@@ -546,7 +631,11 @@ pub async fn serve(
     // committed or published for the session can miss its stream.
     let changes = node.shared.watch(session);
     let live = node.live.subscribe(session);
-    let feeds = Feeds { changes, live };
+    let feeds = Feeds {
+        changes,
+        live,
+        _permit: permit,
+    };
     tokio::spawn(follow(node, session, query, after, replay, feeds, tx));
     // `sequence` is where the stream starts: a relay resumes from it when
     // it reconnects before any event went out.
@@ -566,7 +655,80 @@ pub async fn serve(
 /// A stream's subscriptions: committed changes and live deltas.
 struct Feeds {
     changes: broadcast::Receiver<Change>,
-    live: broadcast::Receiver<Live>,
+    live: LiveSubscription,
+    _permit: OwnedSemaphorePermit,
+}
+
+/// Send committed events from one page, bounding each send by the stream's
+/// five-minute lifetime so a stalled watcher cannot keep the task alive.
+async fn send_committed(
+    node: &Node,
+    session: SessionId,
+    query: &StreamQuery,
+    sent: &mut Sent,
+    tx: &mpsc::Sender<SseEvent>,
+    deadline: tokio::time::Instant,
+    mut events: Vec<Event>,
+) -> bool {
+    if !matches!(
+        tokio::time::timeout_at(deadline, node.shared.resolved(session, &mut events)).await,
+        Ok(Ok(()))
+    ) {
+        return false;
+    }
+    for event in events {
+        if event.sequence.is_none_or(|seq| seq <= sent.last) {
+            continue;
+        }
+        sent.committed(&event);
+        if query.passes(&event.event_type)
+            && !matches!(
+                tokio::time::timeout_at(deadline, tx.send(frame(&event))).await,
+                Ok(Ok(()))
+            )
+        {
+            return false;
+        }
+    }
+    true
+}
+
+/// Replay one byte-bounded page at a time, including a gap after a lagged
+/// broadcast, without holding a session's entire event tail in memory.
+async fn read_after(
+    node: &Node,
+    session: SessionId,
+    query: &StreamQuery,
+    sent: &mut Sent,
+    tx: &mpsc::Sender<SseEvent>,
+    deadline: tokio::time::Instant,
+) -> bool {
+    loop {
+        let before = sent.last;
+        let page = match tokio::time::timeout_at(
+            deadline,
+            node.shared.read_events_page(
+                session,
+                before,
+                i32::MAX,
+                crate::event_pages::EVENT_PAGE_BYTES,
+            ),
+        )
+        .await
+        {
+            Ok(Some(Ok(page))) => page,
+            _ => return false,
+        };
+        if !send_committed(node, session, query, sent, tx, deadline, page.events).await {
+            return false;
+        }
+        if !page.more {
+            return true;
+        }
+        if sent.last <= before || tokio::time::Instant::now() >= deadline {
+            return false;
+        }
+    }
 }
 
 async fn follow(
@@ -582,40 +744,16 @@ async fn follow(
     let Feeds {
         mut changes,
         mut live,
+        _permit,
     } = feeds;
     let mut sent = Sent {
         last: after,
         ..Default::default()
     };
     let started = tokio::time::Instant::now();
-    let send_committed = async |sent: &mut Sent, mut events: Vec<Event>| -> bool {
-        // A payload that cannot be read ends the stream; the client
-        // reconnects from its cursor.
-        if node.shared.resolved(session, &mut events).await.is_err() {
-            return false;
-        }
-        for event in events {
-            if event.sequence.is_none_or(|seq| seq <= sent.last) {
-                continue;
-            }
-            sent.committed(&event);
-            if query.passes(&event.event_type) && tx.send(frame(&event)).await.is_err() {
-                return false;
-            }
-        }
-        true
-    };
-    let read_after = async |last: i32| -> Vec<Event> {
-        match node.shared.read_events(session, last).await {
-            Some(Ok(events)) => events,
-            _ => Vec::new(),
-        }
-    };
-    if replay_first {
-        let events = read_after(sent.last).await;
-        if !send_committed(&mut sent, events).await {
-            return;
-        }
+    let deadline = started + CYCLE;
+    if replay_first && !read_after(&node, session, &query, &mut sent, &tx, deadline).await {
+        return;
     }
     let mut tick = tokio::time::interval(Duration::from_secs(2));
     loop {
@@ -625,18 +763,18 @@ async fn follow(
                 Ok(Change::Event(_, event)) => {
                     let seq = event.sequence.unwrap_or(0);
                     if seq == sent.last + 1 {
-                        if !send_committed(&mut sent, vec![(*event).clone()]).await { return; }
-                    } else if seq > sent.last + 1 {
-                        let events = read_after(sent.last).await;
-                        if !send_committed(&mut sent, events).await { return; }
+                        if !send_committed(&node, session, &query, &mut sent, &tx, deadline, vec![(*event).clone()]).await { return; }
+                    } else if seq > sent.last + 1
+                        && !read_after(&node, session, &query, &mut sent, &tx, deadline).await
+                    {
+                        return;
                     }
                 }
                 Ok(Change::Session(_)) => {
-                    if moved(&node, session, &tx).await { return; }
+                    if moved(&node, session, &tx, deadline).await { return; }
                 }
                 Err(broadcast::error::RecvError::Lagged(_)) => {
-                    let events = read_after(sent.last).await;
-                    if !send_committed(&mut sent, events).await { return; }
+                    if !read_after(&node, session, &query, &mut sent, &tx, deadline).await { return; }
                 }
                 Err(broadcast::error::RecvError::Closed) => return,
             },
@@ -645,23 +783,21 @@ async fn follow(
                     if sent.closed.contains(&delta.stream) || !query.passes(&delta.event.event_type) {
                         continue;
                     }
-                    if tx.send(frame(&delta.event)).await.is_err() { return; }
+                    if !matches!(tokio::time::timeout_at(deadline, tx.send(frame(&delta.event))).await, Ok(Ok(()))) { return; }
                 }
                 Err(broadcast::error::RecvError::Lagged(_)) => {}
                 Err(broadcast::error::RecvError::Closed) => return,
             },
             _ = tick.tick() => {
-                if moved(&node, session, &tx).await { return; }
+                if moved(&node, session, &tx, deadline).await { return; }
             }
             _ = tokio::time::sleep(cycle) => {
-                let _ = tx
-                    .send(
-                        SseEvent::default()
-                            .event("disconnecting")
-                            .data(r#"{"reason":"connection_cycle","retry_ms":100}"#)
-                            .retry(Duration::from_millis(100)),
-                    )
-                    .await;
+                let _ = tx.try_send(
+                    SseEvent::default()
+                        .event("disconnecting")
+                        .data(r#"{"reason":"connection_cycle","retry_ms":100}"#)
+                        .retry(Duration::from_millis(100)),
+                );
                 return;
             }
             _ = tx.closed() => return,
@@ -670,10 +806,15 @@ async fn follow(
 }
 
 /// End the stream with `moved` if the session left this shard.
-async fn moved(node: &Node, session: SessionId, tx: &mpsc::Sender<SseEvent>) -> bool {
+async fn moved(
+    node: &Node,
+    session: SessionId,
+    tx: &mpsc::Sender<SseEvent>,
+    deadline: tokio::time::Instant,
+) -> bool {
     match lookup_placement(node, session) {
         Lookup::Moved { shard } => {
-            let _ = tx.send(moved_event(shard)).await;
+            let _ = tokio::time::timeout_at(deadline, tx.send(moved_event(shard))).await;
             true
         }
         Lookup::Missing => true,
@@ -704,6 +845,22 @@ impl Deliver {
     pub async fn view(
         &self,
         http: &reqwest::Client,
+        shard: ShardId,
+        seeds: &[String],
+        refresh: bool,
+    ) -> Option<View> {
+        self.view_shard(
+            &crate::shard_http::ShardHttp::new(http.clone(), None),
+            shard,
+            seeds,
+            refresh,
+        )
+        .await
+    }
+
+    pub(crate) async fn view_shard(
+        &self,
+        http: &crate::shard_http::ShardHttp,
         shard: ShardId,
         seeds: &[String],
         refresh: bool,
@@ -744,11 +901,27 @@ impl Deliver {
         http: &reqwest::Client,
         shard: ShardId,
         seeds: &[String],
+        batch: LiveBatch,
+    ) -> bool {
+        self.send_shard(
+            &crate::shard_http::ShardHttp::new(http.clone(), None),
+            shard,
+            seeds,
+            batch,
+        )
+        .await
+    }
+
+    pub(crate) async fn send_shard(
+        &self,
+        http: &crate::shard_http::ShardHttp,
+        shard: ShardId,
+        seeds: &[String],
         mut batch: LiveBatch,
     ) -> bool {
         for _ in 0..3 {
             // A redirect taught the cache the newer view.
-            let Some(view) = self.view(http, shard, seeds, false).await else {
+            let Some(view) = self.view_shard(http, shard, seeds, false).await else {
                 return false;
             };
             batch.view = view.generation;
@@ -802,6 +975,28 @@ impl Deliver {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sealed_turn_closes_its_live_deltas() {
+        use everruns_core::events::{EventContext, TurnSealedData};
+
+        let session = SessionId::new();
+        let event = Event::new(
+            session,
+            EventContext::default(),
+            TurnSealedData {
+                turn_id: everruns_contracts::typed_id::TurnId::new(),
+                reason: "no_progress".into(),
+                detail: None,
+                iterations: None,
+                usage: None,
+            },
+        );
+        let mut sent = Sent::default();
+        sent.closed.insert("delta".into());
+        sent.committed(&event);
+        assert!(sent.closed.is_empty());
+    }
 
     fn view(nodes: &[u64]) -> View {
         View {
@@ -866,6 +1061,78 @@ mod tests {
                     phase: None,
                 },
             ),
+        }
+    }
+
+    #[test]
+    fn the_last_subscription_releases_its_ring_without_future_traffic() {
+        let hub = LiveHub::default();
+        let session = SessionId::new();
+        let rx = hub.subscribe(session);
+        let event = Arc::new(delta(0, "m").event);
+        let payload = Arc::downgrade(&event);
+        hub.sessions.lock()[&session]
+            .tx
+            .send(Live {
+                stream: "m".into(),
+                event,
+            })
+            .unwrap();
+        assert!(payload.upgrade().is_some());
+        // Tokio already drops unread payloads with its last receiver. The hub
+        // must also stop owning the now-unused fixed-capacity channel array.
+        drop(rx);
+        assert!(payload.upgrade().is_none());
+        assert!(hub.sessions.lock().is_empty());
+        assert_eq!(hub.watched(), 0);
+    }
+
+    #[test]
+    fn dropping_one_subscription_preserves_other_receivers() {
+        let hub = LiveHub::default();
+        let session = SessionId::new();
+        let first = hub.subscribe(session);
+        let mut second = hub.subscribe(session);
+        drop(first);
+        assert_eq!(hub.watched(), 1);
+        assert_eq!(hub.publish(session, 1, vec![delta(0, "kept")]), 1);
+        assert_eq!(second.try_recv().unwrap().stream, "kept");
+        drop(second);
+        assert!(hub.sessions.lock().is_empty());
+    }
+
+    #[test]
+    fn a_stale_subscription_cannot_remove_a_replacement_channel() {
+        let hub = LiveHub::default();
+        let session = SessionId::new();
+        let mut first = hub.subscribe(session);
+        // Model the window after the old receiver drops and before its
+        // cleanup locks the map, with a replacement generation installed.
+        drop(first.receiver.take());
+        hub.sessions.lock().remove(&session);
+        let mut replacement = hub.subscribe(session);
+        drop(first);
+        assert_eq!(hub.watched(), 1);
+        assert_eq!(hub.publish(session, 1, vec![delta(0, "new")]), 1);
+        assert_eq!(replacement.try_recv().unwrap().stream, "new");
+        drop(replacement);
+        assert!(hub.sessions.lock().is_empty());
+    }
+
+    #[test]
+    fn concurrent_resubscription_survives_old_receiver_cleanup() {
+        for _ in 0..64 {
+            let hub = Arc::new(LiveHub::default());
+            let session = SessionId::new();
+            let previous = hub.subscribe(session);
+            let cleanup = std::thread::spawn(move || drop(previous));
+            let mut current = hub.subscribe(session);
+            cleanup.join().unwrap();
+            assert_eq!(hub.watched(), 1);
+            assert_eq!(hub.publish(session, 1, vec![delta(0, "current")]), 1);
+            assert_eq!(current.try_recv().unwrap().stream, "current");
+            drop(current);
+            assert!(hub.sessions.lock().is_empty());
         }
     }
 

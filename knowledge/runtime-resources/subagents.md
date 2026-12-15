@@ -309,6 +309,13 @@ org-validated origin root, which is passed as an internal-only session-creation
 override. Detached peers and detached chains spend from that root budget in
 addition to consuming the independent count cap (see `knowledge/security/budgeting.md`).
 
+On data plane v2 the shard asks the control plane's platform commands server
+for the same decision (`authorize_session_creation`, for the person in the
+call's session token), and the control plane records the peer from the shard's
+feed with no parent, lineage to its spawner and the spawner's root. The tree
+the caps walk spans shards, so a shard may read the task lists of the
+answered root and of the children its tasks link, and change none of them.
+
 ## Security Considerations
 
 | Concern | Mitigation |

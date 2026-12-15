@@ -68,7 +68,7 @@ can make it its default with `UTILITY_DECISION_DRIVER=gemini` and `UTILITY_GEMIN
 
 ## Deployment authority
 
-[System configuration](../../crates/worker/src/system_decisions.rs) composes server and worker guardrails
+[System configuration](../../crates/server/src/worker_runtime/system_decisions.rs) composes server and worker guardrails
 from utility credentials. Guardrail authors cannot select another account or model. With no configured
 default, the service is disabled. Guardrails keep their established fail-open behavior on unavailable
 or failing utility services. Tenant model defaults affect these calls only through the org setting

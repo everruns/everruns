@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Smoke for agentd on its own (infra/agentd/compose.yaml): start the install
-# with an API key, push a model key bound to a stand-in OpenAI-compatible
-# model and an agent, run a turn, read it back from the stream, then restart
-# the container and check the agent and the session are still there.
+# with an API key, push a model binding and an agent, run a turn with the
+# local LlmSim driver, read it back from the stream, then restart the container
+# and check the agent and the session are still there.
 #
 # Usage: AGENTD_TAG=latest scripts/smoke-agentd-standalone.sh
 # A tag published before `agentd serve` existed, or with no agentd image,
@@ -33,44 +33,9 @@ mkdir -p "$WORK/keys"
 printf 'smoke:%s\n' "$SECRET" > "$WORK/keys/api-keys"
 chmod 0644 "$WORK/keys/api-keys"
 
-# The stand-in model: answers every chat completion with "pong" and records
-# the authorization header it was sent.
-cat > "$WORK/model.py" <<'PY'
-import http.server, json
-SEEN = []
-class H(http.server.BaseHTTPRequestHandler):
-    def do_POST(self):
-        self.rfile.read(int(self.headers.get("content-length", 0)))
-        SEEN.append(self.headers.get("authorization", ""))
-        chunks = [
-            {"id": "1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "pong"}, "finish_reason": None}]},
-            {"id": "1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
-             "usage": {"prompt_tokens": 3, "completion_tokens": 1, "total_tokens": 4}},
-        ]
-        body = "".join(f"data: {json.dumps(c)}\n\n" for c in chunks) + "data: [DONE]\n\n"
-        self.send_response(200)
-        self.send_header("content-type", "text/event-stream")
-        self.send_header("connection", "close")
-        self.end_headers()
-        self.wfile.write(body.encode())
-    def do_GET(self):
-        self.send_response(200)
-        self.end_headers()
-        self.wfile.write(json.dumps(SEEN).encode())
-http.server.ThreadingHTTPServer(("0.0.0.0", 8080), H).serve_forever()
-PY
-cat > "$WORK/override.yaml" <<YAML
-services:
-  model:
-    image: python:3.13-alpine
-    command: ["python", "-u", "/model.py"]
-    volumes:
-      - $WORK/model.py:/model.py:ro
-YAML
-
 compose() {
   AGENTD_TAG="$TAG" AGENTD_PORT="$PORT" AGENTD_KEYS_DIR="$WORK/keys" AGENTD_GROUP_LABEL=org \
-    docker compose -f "$ROOT/infra/agentd/compose.yaml" -f "$WORK/override.yaml" "$@"
+    docker compose -f "$ROOT/infra/agentd/compose.yaml" "$@"
 }
 cleanup() {
   if [ "${KEEP:-}" != 1 ]; then
@@ -98,7 +63,7 @@ until_ok() { # method path body: retry while the shard elects
 }
 
 echo "==> up ($IMAGE)"
-compose up -d agentd model
+compose up -d agentd
 for _ in $(seq 1 60); do curl -fsS "$BASE/health" >/dev/null 2>&1 && break; sleep 1; done
 curl -fsS "$BASE/health" >/dev/null || fail "no /health"
 
@@ -106,20 +71,18 @@ echo "==> auth"
 [ "$(status /v1/agents)" = 401 ] || fail "anonymous call not refused"
 [ "$(status /v1/agents not-the-key-not-the-key-not-the-key)" = 401 ] || fail "wrong key not refused"
 
-echo "==> push a model key and an agent"
+echo "==> push a model binding and an agent"
 until_ok PUT /v1/secrets/model-key \
-  '{"value":"key-of-the-smoke","bind":{"model":"Standin","provider_type":"openai","base_url":"http://model:8080/v1","api":"chat_completions"}}' >/dev/null
+  '{"value":"unused","bind":{"model":"Sim","provider_type":"llmsim"}}' >/dev/null
 until_ok PUT /v1/agents/helper \
-  '{"name":"helper","instructions":"Answer.","model":{"provider":"Standin","model":"standin-large"}}' | grep -q '"revision":1' \
+  '{"name":"helper","instructions":"Answer.","model":{"provider":"Sim","model":"llmsim-default"}}' | grep -q '"revision":1' \
   || fail "agent not created at revision 1"
 
 echo "==> a session and a turn"
 session="$(until_ok POST /v1/sessions '{"agent_id":"helper","labels":{"org":"smoke"}}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')"
 reply="$(api POST "/v1/sessions/$session/messages?wait=true" '{"text":"ping"}')"
 grep -q '"status":"completed"' <<<"$reply" || fail "turn did not complete: $reply"
-grep -q pong <<<"$reply" || fail "no reply from the model: $reply"
-seen="$(compose exec -T model wget -qO- http://127.0.0.1:8080/)"
-grep -q 'Bearer key-of-the-smoke' <<<"$seen" || fail "the model was not sent the pushed key: $seen"
+grep -q 'simulated LLM response' <<<"$reply" || fail "no reply from LlmSim: $reply"
 
 echo "==> the stream"
 found=""

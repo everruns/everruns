@@ -27,5 +27,6 @@ mod manager_connect;
 mod provider;
 pub mod provisioning;
 pub(crate) mod scheduled;
+pub(crate) mod session_schedules;
 pub(crate) mod socket_mode;
 mod socket_transport;
