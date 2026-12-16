@@ -198,3 +198,104 @@ fn cache_is_bounded_and_keyed_by_schema_not_tool_name() {
     }
     assert_eq!(hook.validators.lock().unwrap().len(), VALIDATOR_CACHE_LIMIT);
 }
+
+#[cfg(feature = "engine")]
+#[tokio::test]
+async fn act_validates_deferred_schema_after_argument_rewrites() {
+    use crate::engine::{ActAtom, ActInput, ExecutionContext};
+    use everruns_contracts::typed_id::{AgentId, EventId, HarnessId, MessageId, TurnId};
+
+    #[derive(Clone)]
+    struct Emitter;
+    #[async_trait]
+    impl crate::event_emitter::EventEmitter for Emitter {
+        async fn emit(
+            &self,
+            request: crate::events::EventRequest,
+        ) -> everruns_contracts::error::Result<crate::events::Event> {
+            Ok(request.into_event(EventId::new(), 0))
+        }
+    }
+
+    struct Echo;
+    #[async_trait]
+    impl crate::Tool for Echo {
+        fn name(&self) -> &str {
+            "count_items"
+        }
+        fn description(&self) -> &str {
+            "Offline fixture"
+        }
+        fn parameters_schema(&self) -> Value {
+            schema()
+        }
+        async fn execute(&self, arguments: Value) -> crate::ToolExecutionResult {
+            crate::ToolExecutionResult::success(arguments)
+        }
+    }
+
+    struct Rewrite(bool);
+    #[async_trait]
+    impl PreToolUseHook for Rewrite {
+        async fn before_exec(
+            &self,
+            mut call: ToolCall,
+            _definition: &ToolDefinition,
+            _context: &ToolContext,
+        ) -> PreToolUseDecision {
+            call.arguments = if self.0 {
+                json!({"count": 2})
+            } else {
+                json!({"count": "wrong"})
+            };
+            PreToolUseDecision::Continue(call)
+        }
+    }
+
+    for valid in [true, false] {
+        let mut executor = crate::ToolRegistry::new();
+        executor.register(Echo);
+        let ToolDefinition::Builtin(mut deferred) = definition(json!({"type": "object"})) else {
+            unreachable!()
+        };
+        deferred.full_parameters = Some(schema());
+        let mut hooks = ToolArgumentValidationCapability.pre_tool_use_hooks();
+        // A transform declared after validation must still run before the gate.
+        hooks.push(Arc::new(Rewrite(valid)));
+        let atom = ActAtom::new(executor, Emitter).with_pre_tool_hooks(hooks);
+        let result = atom
+            .execute(ActInput {
+                org_id: Some(1),
+                context: ExecutionContext::new(SessionId::new(), TurnId::new(), MessageId::new()),
+                harness_id: HarnessId::from_seed(1),
+                agent_id: Some(AgentId::new()),
+                tool_calls: vec![ToolCall {
+                    id: "call_1".into(),
+                    name: "count_items".into(),
+                    arguments: if valid {
+                        json!({"count": "initially wrong"})
+                    } else {
+                        json!({"count": 1})
+                    },
+                }],
+                tool_definitions: vec![ToolDefinition::Builtin(deferred)],
+                locale: None,
+                blueprint_id: None,
+                network_access: None,
+                parallel_tool_calls: None,
+            })
+            .await
+            .unwrap();
+        assert_eq!(result.results[0].success, valid);
+        if valid {
+            assert_eq!(
+                result.results[0].result.result.as_ref().unwrap()["count"],
+                2
+            );
+        } else {
+            let error = result.results[0].result.error.as_ref().unwrap();
+            assert!(error.starts_with("blocked by pre_tool_use hook:"));
+            assert!(error.contains("invalid_tool_arguments"));
+        }
+    }
+}
