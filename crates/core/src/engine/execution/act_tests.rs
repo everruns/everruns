@@ -52,7 +52,11 @@ async fn tool_argument_validation_checks_deferred_schema_after_argument_rewrites
                 ToolCall {
                     id: "call_1".into(),
                     name: "argument_echo".into(),
-                    arguments: json!({"value": "initial"}),
+                    arguments: if valid {
+                        json!({"value": 42})
+                    } else {
+                        json!({"value": "initial"})
+                    },
                 },
                 vec![ToolDefinition::Builtin(definition)],
                 ExecutionContext::new(SessionId::new(), TurnId::new(), MessageId::new()),
@@ -66,14 +70,9 @@ async fn tool_argument_validation_checks_deferred_schema_after_argument_rewrites
                 "valid"
             );
         } else {
-            assert!(
-                result.results[0]
-                    .result
-                    .error
-                    .as_ref()
-                    .unwrap()
-                    .contains("invalid_tool_arguments")
-            );
+            let error = result.results[0].result.error.as_ref().unwrap();
+            assert!(error.starts_with("blocked by pre_tool_use hook:"));
+            assert!(error.contains("invalid_tool_arguments"));
         }
     }
 }
