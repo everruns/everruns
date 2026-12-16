@@ -599,7 +599,7 @@ impl Tool for CancelTaskTool {
     }
 
     fn description(&self) -> &str {
-        "Request cooperative cancellation of a task. The task winds down and may still end succeeded or failed. For a detached `session` task this also cancels the peer session (not just the tracking chip)."
+        "Request cooperative cancellation of a task. Returns terminal and cancellation_pending. Monitors confirm disarmed before success, stopping future schedule runs; already admitted probes or turns may continue. Other tasks wind down and may still end succeeded or failed. For a detached `session` task this also cancels the peer session (not just the tracking chip)."
     }
 
     fn parameters_schema(&self) -> Value {
@@ -661,8 +661,20 @@ async fn cancel_task_impl(
         Err(e) => return Err(ToolExecutionResult::internal_error(e)),
     };
 
-    // Best-effort executor wind-down; the intent is recorded regardless.
-    let executor_result = if task.state.is_terminal() {
+    // Monitor disarming is required, including on retries of terminal records.
+    // Keep its schedule evidence separate from the best-effort task wind-down.
+    let (task, disarmed_schedule) = if task.kind == everruns_core::session_task::TASK_KIND_MONITOR {
+        let (current, schedule) = super::monitors::cancel_monitor(&task, context)
+            .await
+            .map_err(ToolExecutionResult::internal_error)?;
+        (current, Some(schedule))
+    } else {
+        (task, None)
+    };
+    // Other executors are cooperative; accepting intent is not terminal success.
+    let executor_result = if disarmed_schedule.is_some() {
+        "monitor schedule disarmed".to_string()
+    } else if task.state.is_terminal() {
         "task already terminal".to_string()
     } else {
         match find_task_executor(&task.kind) {
@@ -681,8 +693,8 @@ async fn cancel_task_impl(
     // the post-cancel state (in-process executors finish synchronously), plus
     // the get_task shape (`task` + `messages` tail) so callers need no
     // follow-up get_task. Additive: `state` keeps its key but now reports the
-    // re-read state; a failed re-read falls back to the request_cancel
-    // snapshot because the cancel intent is already recorded.
+    // re-read state; a failed re-read falls back to the last confirmed
+    // snapshot (after monitor disarming, when applicable).
     let current = registry
         .get(context.session_id, &task_id)
         .await
@@ -691,14 +703,25 @@ async fn cancel_task_impl(
         .unwrap_or(task);
     let messages = recent_messages_json(context, &task_id).await?;
 
-    Ok(ToolExecutionResult::success(json!({
+    let mut result = json!({
         "task_id": task_id,
         "state": current.state,
+        "terminal": current.state.is_terminal(),
+        "cancellation_pending": !current.state.is_terminal() && current.cancel_requested_at.is_some(),
+        "cancel_requested_at": current.cancel_requested_at,
         "cancel_requested": true,
         "executor": executor_result,
         "task": full_task_json(&current),
         "messages": messages,
-    })))
+    });
+    if let Some(schedule) = disarmed_schedule {
+        result["disarmed"] = json!(true);
+        result["schedule_id"] = json!(schedule.id);
+        result["schedule_enabled"] = json!(schedule.enabled);
+        // This is proof about future runs, not quiescence of admitted work.
+        result["cancellation_scope"] = json!("future_schedule_runs");
+    }
+    Ok(ToolExecutionResult::success(result))
 }
 
 // =============================================================================

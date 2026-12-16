@@ -26,65 +26,97 @@ impl TaskExecutor for MonitorTaskExecutor {
         TASK_KIND_MONITOR
     }
 
-    /// Cancel the monitor: disable the linked schedule then mark the task Canceled.
-    ///
-    /// Both operations are best-effort. The task transitions to Canceled even if
-    /// the schedule store is unavailable or the cancel call fails — leaving a
-    /// dangling enabled schedule is less harmful than leaving the task stuck.
+    /// Disable future runs before settling the tracked monitor. Already admitted
+    /// work has its own lifecycle and is not retracted by schedule cancellation.
     async fn cancel(
         &self,
         task: &everruns_core::session_task::SessionTask,
         context: &everruns_core::tool_context::ToolContext,
     ) -> everruns_contracts::error::Result<()> {
-        // Attempt to cancel the linked schedule.
-        if let Some(schedule_id_str) = task.spec.get("schedule_id").and_then(|v| v.as_str()) {
-            match everruns_contracts::typed_id::ScheduleId::parse(schedule_id_str) {
-                Ok(schedule_id) => {
-                    if let Some(ref store) = context.schedule_store
-                        && let Err(e) = store.cancel_schedule(task.session_id, schedule_id).await
-                    {
-                        tracing::warn!(
-                            task_id = %task.id,
-                            schedule_id = %schedule_id_str,
-                            error = %e,
-                            "MonitorTaskExecutor: cancel_schedule failed (best-effort)"
-                        );
-                    }
-                }
-                Err(e) => {
-                    tracing::warn!(
-                        task_id = %task.id,
-                        raw = %schedule_id_str,
-                        error = %e,
-                        "MonitorTaskExecutor: could not parse schedule_id from spec"
-                    );
-                }
-            }
-        }
-
-        // Transition the task to Canceled regardless of schedule outcome.
-        if let Some(ref registry) = context.session_task_registry
-            && let Err(e) = registry
-                .update(
-                    task.session_id,
-                    &task.id,
-                    SessionTaskUpdate {
-                        state: Some(SessionTaskState::Canceled),
-                        summary: Some("Monitor canceled".into()),
-                        ..Default::default()
-                    },
-                )
-                .await
-        {
-            tracing::warn!(
-                task_id = %task.id,
-                error = %e,
-                "MonitorTaskExecutor: failed to update task to Canceled"
-            );
-        }
-
-        Ok(())
+        cancel_monitor(task, context).await.map(|_| ())
     }
+}
+
+/// Return evidence of disarming, never infer it from a terminal task snapshot.
+/// Shared with cancel_task so API/executor and tool callers use the same controls.
+/// Retrying a terminal task still repairs a schedule left armed by an older host.
+pub(super) async fn cancel_monitor(
+    task: &everruns_core::session_task::SessionTask,
+    context: &everruns_core::tool_context::ToolContext,
+) -> everruns_contracts::error::Result<(
+    everruns_core::session_task::SessionTask,
+    everruns_core::session_schedule::SessionSchedule,
+)> {
+    use everruns_contracts::{error::AgentLoopError, typed_id::ScheduleId};
+
+    let pending = |detail: &str| {
+        AgentLoopError::Refused(format!(
+            "Monitor {} {detail}; cancellation remains pending. Retry cancel_task after correcting the schedule controls.",
+            task.id
+        ))
+    };
+    if task.session_id != context.session_id {
+        return Err(AgentLoopError::Refused(
+            "Monitor task not found in this session".into(),
+        ));
+    }
+    let registry = context
+        .session_task_registry
+        .as_ref()
+        .ok_or_else(|| pending("requires a task registry"))?;
+    let store = context
+        .schedule_store
+        .as_ref()
+        .ok_or_else(|| pending("cannot be disarmed without a schedule store"))?;
+    let schedule_id = task
+        .spec
+        .get("schedule_id")
+        .and_then(|value| value.as_str())
+        .and_then(|raw| ScheduleId::parse(raw).ok())
+        .ok_or_else(|| pending("has no valid linked schedule_id"))?;
+
+    // THREAT[TM-TENANT-001]: a spec link is data, not authority. Some schedule
+    // stores scope cancel by org only, so establish session ownership first.
+    if !store
+        .list_schedules(context.session_id)
+        .await?
+        .iter()
+        .any(|schedule| schedule.id == schedule_id && schedule.session_id == context.session_id)
+    {
+        return Err(pending("has no linked schedule in this session"));
+    }
+    let schedule = store
+        .cancel_schedule(context.session_id, schedule_id)
+        .await
+        .map_err(|error| match error {
+            AgentLoopError::ToolExecution(_) | AgentLoopError::Refused(_) => {
+                pending("could not be disarmed")
+            }
+            error => error,
+        })?;
+    if schedule.id != schedule_id || schedule.session_id != context.session_id || schedule.enabled {
+        return Err(pending("did not confirm a disabled linked schedule"));
+    }
+    let current = if task.state.is_terminal() {
+        task.clone()
+    } else {
+        registry
+            .update(
+                context.session_id,
+                &task.id,
+                SessionTaskUpdate {
+                    state: Some(SessionTaskState::Canceled),
+                    summary: Some("Monitor canceled".into()),
+                    ..Default::default()
+                },
+            )
+            .await?
+            .ok_or_else(|| pending("was disarmed but its task disappeared"))?
+    };
+    if !current.state.is_terminal() {
+        return Err(pending("was disarmed but its task has not settled"));
+    }
+    Ok((current, schedule))
 }
 
 inventory::submit! {
@@ -112,6 +144,35 @@ mod tests {
     #[derive(Default)]
     struct StubScheduleStore {
         canceled: Mutex<Vec<ScheduleId>>,
+        schedule_id: Option<ScheduleId>,
+    }
+
+    fn stub_schedule(session_id: SessionId, schedule_id: ScheduleId) -> SessionSchedule {
+        SessionSchedule {
+            id: schedule_id,
+            session_id,
+            owner_principal_id: everruns_contracts::typed_id::PrincipalId::new(),
+            resolved_owner_user_id: None,
+            owner: None,
+            effective_owner: None,
+            description: String::new(),
+            cron_expression: None,
+            scheduled_at: None,
+            timezone: "UTC".into(),
+            enabled: false,
+            schedule_type: everruns_core::session_schedule::ScheduleType::OneShot,
+            next_trigger_at: None,
+            last_triggered_at: None,
+            trigger_count: 0,
+            created_at: chrono::Utc::now(),
+            updated_at: chrono::Utc::now(),
+            deleted_at: None,
+            ends_at: None,
+            max_runs: None,
+            stop_when: None,
+            stop_reason: None,
+            budget: None,
+        }
     }
 
     #[async_trait::async_trait]
@@ -140,32 +201,7 @@ mod tests {
             schedule_id: ScheduleId,
         ) -> everruns_contracts::error::Result<SessionSchedule> {
             self.canceled.lock().unwrap().push(schedule_id);
-            // Return a minimal schedule so the call succeeds.
-            Ok(SessionSchedule {
-                id: schedule_id,
-                session_id,
-                owner_principal_id: everruns_contracts::typed_id::PrincipalId::new(),
-                resolved_owner_user_id: None,
-                owner: None,
-                effective_owner: None,
-                description: String::new(),
-                cron_expression: None,
-                scheduled_at: None,
-                timezone: "UTC".into(),
-                enabled: false,
-                schedule_type: everruns_core::session_schedule::ScheduleType::OneShot,
-                next_trigger_at: None,
-                last_triggered_at: None,
-                trigger_count: 0,
-                created_at: chrono::Utc::now(),
-                updated_at: chrono::Utc::now(),
-                deleted_at: None,
-                ends_at: None,
-                max_runs: None,
-                stop_when: None,
-                stop_reason: None,
-                budget: None,
-            })
+            Ok(stub_schedule(session_id, schedule_id))
         }
 
         async fn count_active_schedules(
@@ -181,9 +217,13 @@ mod tests {
 
         async fn list_schedules(
             &self,
-            _session_id: SessionId,
+            session_id: SessionId,
         ) -> everruns_contracts::error::Result<Vec<SessionSchedule>> {
-            Ok(vec![])
+            Ok(self
+                .schedule_id
+                .map(|id| stub_schedule(session_id, id))
+                .into_iter()
+                .collect())
         }
     }
 
@@ -192,7 +232,10 @@ mod tests {
         let session_id = SessionId::new();
         let schedule_id = ScheduleId::new();
         let registry = Arc::new(InMemorySessionTaskRegistry::default());
-        let schedule_store = Arc::new(StubScheduleStore::default());
+        let schedule_store = Arc::new(StubScheduleStore {
+            schedule_id: Some(schedule_id),
+            ..Default::default()
+        });
 
         // Create a monitor task with a schedule_id in its spec.
         let task = registry
@@ -237,7 +280,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn cancel_succeeds_without_schedule_store() {
+    async fn cancel_refuses_to_settle_without_schedule_store() {
         let session_id = SessionId::new();
         let schedule_id = ScheduleId::new();
         let registry = Arc::new(InMemorySessionTaskRegistry::default());
@@ -256,16 +299,16 @@ mod tests {
             .await
             .unwrap();
 
-        // No schedule_store — cancel should still transition the task.
+        // Missing schedule control must not falsely settle the task.
         let context = ToolContext::new(session_id).with_session_task_registry(registry.clone());
 
-        MonitorTaskExecutor.cancel(&task, &context).await.unwrap();
+        assert!(MonitorTaskExecutor.cancel(&task, &context).await.is_err());
 
         let updated = registry
             .get(session_id, &task.id)
             .await
             .unwrap()
             .expect("task should exist");
-        assert_eq!(updated.state, SessionTaskState::Canceled);
+        assert_eq!(updated.state, SessionTaskState::Running);
     }
 }

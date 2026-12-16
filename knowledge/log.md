@@ -12,14 +12,18 @@
 
 - [Managed workload identity](execution/injected-capabilities.md#workload-identity-for-remote-mcp) adds self-service organization keys, approval management, rotation and activity history.
 
+- [Threads](runtime-resources/threads.md) adds opt-in host-provisioned isolated
+  workspace heads for local children, durable reopening and session-attributed
+  shell approvals.
+
 - [Injected capabilities](execution/injected-capabilities.md) serve approved remote MCP tools under the agent service identity.
 
 - [Runtime MCP](integrations/runtime-mcp.md) adds opt-in outbound workload
   authorization for trusted hosts, including policy and credential boundaries.
 
-- [Threads](runtime-resources/threads.md) adds opt-in host-provisioned isolated
-  workspace heads for local children, durable reopening and session-attributed
-  shell approvals.
+- [Session tasks](runtime-resources/session-tasks.md) requires confirmed,
+  same-session monitor disarming, retryable failures and explicit separation
+  between future schedule runs and already admitted work.
 
 ## 2026-12-12
 
@@ -757,6 +761,8 @@
 
 - [Compaction](runtime-resources/compaction.md#active-worker-continuity): rebuild active worker identity from the session task registry during recovery; preserve fixed context and the latest correction at zero ordinary carryover. Scripted recovery evidence does not establish model judgment.
 - [Compaction](runtime-resources/compaction.md): same-model local summaries preserve typed data-handling policy through the configured driver, with offline wire evidence and explicit model/provider isolation.
+- Bound org signing-key cache lifetime and add emergency revocation. See
+  [Control plane and data plane protocol](execution/data-plane-v2/cp-dp-protocol.md#org-tokens).
 
 ## 2026-12-01
 
