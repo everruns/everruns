@@ -38,10 +38,7 @@ export const marketplacesCrudApi = createCrudApi<
   UpdateMarketplaceRequest
 >(PLUGIN_MARKETPLACES_BASE);
 
-export const getMarketplaces = marketplacesCrudApi.list;
-export const getMarketplace = marketplacesCrudApi.get;
 export const createMarketplace = marketplacesCrudApi.create;
-export const updateMarketplace = marketplacesCrudApi.update;
 export const deleteMarketplace = marketplacesCrudApi.delete;
 
 // ============================================
@@ -79,8 +76,6 @@ export const installedPluginsCrudApi = createCrudApi<
 >(PLUGINS_BASE);
 
 export const getInstalledPlugins = installedPluginsCrudApi.list;
-export const getInstalledPlugin = installedPluginsCrudApi.get;
-export const deleteInstalledPlugin = installedPluginsCrudApi.delete;
 
 /** POST /v1/platform/plugins — install a plugin from a marketplace catalog entry */
 export async function installPlugin(request: InstallPluginRequest): Promise<InstalledPlugin> {

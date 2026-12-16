@@ -112,11 +112,6 @@ const TOOL_REGISTRY: Record<string, ToolRegistryEntry> = {
 // Helpers
 // ---------------------------------------------------------------------------
 
-/** Look up the registry entry for a tool name. */
-export function getToolEntry(toolName: string): ToolRegistryEntry | undefined {
-  return TOOL_REGISTRY[toolName];
-}
-
 /** Get the category for a tool, with dynamic suffix matching for MCP search tools. */
 export function getToolCategory(toolName: string): ToolCategory {
   const entry = TOOL_REGISTRY[toolName];
@@ -152,12 +147,4 @@ export function isWriteLikeTool(toolName: string): boolean {
 /** True when the tool name is the write_todos planner tool. */
 export function isWriteTodosTool(toolName: string): boolean {
   return toolName === "write_todos";
-}
-
-/**
- * Determine the segment mode for a tool. Standalone tools break out of the
- * grouped activity card and render their own dedicated card component.
- */
-export function getSegmentMode(toolName: string): "standalone" | "grouped" {
-  return TOOL_REGISTRY[toolName]?.segmentMode ?? "grouped";
 }

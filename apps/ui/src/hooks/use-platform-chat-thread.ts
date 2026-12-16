@@ -5,7 +5,6 @@ import { api } from "@/lib/api/client";
 import { useOrg } from "@/providers/org-provider";
 import type { Session } from "@/lib/api/types";
 
-export const PLATFORM_CHAT_THREAD_TITLE = "Chat";
 export interface UsePlatformChatThreadOptions {
   ensure?: boolean;
 }

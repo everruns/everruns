@@ -259,7 +259,14 @@ impl SqliteHosting {
         self.services.recovery.start_maintenance();
         let schedules = self.start_schedules(&engine)?;
         let mut running = tokio::task::JoinSet::new();
+        let mut thread_scan = std::time::Instant::now() - Duration::from_secs(2);
         loop {
+            if thread_scan.elapsed() >= Duration::from_secs(2) {
+                if let Err(error) = self.recover_threads(&engine).await {
+                    tracing::warn!(%error,"thread recovery failed");
+                }
+                thread_scan = std::time::Instant::now();
+            }
             let sessions: Vec<SessionId> = {
                 let db = self
                     .db

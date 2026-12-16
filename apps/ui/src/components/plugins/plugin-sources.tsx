@@ -19,7 +19,6 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Skeleton } from "@/components/ui/skeleton";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -27,7 +26,6 @@ import {
   DropdownMenuPositioner,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { QueryStateWrapper } from "@/components/query-state-wrapper";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { EntityStatus } from "@/components/ui/entity-status";
@@ -43,20 +41,16 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import {
-  useMarketplaces,
   useCreateMarketplace,
   useUpdateMarketplace,
   useSyncMarketplace,
   useDeleteMarketplace,
-  useMarketplaceCatalog,
-  useInstalledPlugins,
   useInstallPlugin,
   usePatchInstalledPlugin,
   useUpdateInstalledPlugin,
   useDeleteInstalledPlugin,
 } from "@/hooks/use-plugins";
 import {
-  Plus,
   Package,
   Store,
   RefreshCw,
@@ -67,7 +61,6 @@ import {
   ChevronRight,
   Ellipsis,
 } from "lucide-react";
-import { registryDomainIcons } from "@/lib/registry-navigation";
 
 import type {
   Marketplace,
@@ -79,8 +72,6 @@ import type {
 // ============================================
 // Helpers
 // ============================================
-
-const PluginsIcon = registryDomainIcons.plugins;
 
 function truncateSha(sha: string | null | undefined): string {
   if (!sha) return "";
@@ -209,27 +200,6 @@ export function MarketplaceCard({
             </DropdownMenu>
           }
         />
-      </CardContent>
-    </Card>
-  );
-}
-
-export function MarketplaceCardSkeleton() {
-  return (
-    <Card>
-      <CardHeader className="flex flex-row items-start justify-between space-y-0">
-        <div className="flex items-center gap-3">
-          <Skeleton className="h-9 w-9" />
-          <div className="space-y-2">
-            <Skeleton className="h-5 w-32" />
-            <Skeleton className="h-4 w-48" />
-          </div>
-        </div>
-        <Skeleton className="h-5 w-16" />
-      </CardHeader>
-      <CardContent>
-        <Skeleton className="h-4 w-48 mb-4" />
-        <Skeleton className="h-8 w-24 ml-auto" />
       </CardContent>
     </Card>
   );
@@ -491,86 +461,6 @@ export function CatalogEntryRow({
   );
 }
 
-export function MarketplaceCatalogDialog({
-  marketplace,
-  installedPlugins,
-  open,
-  onOpenChange,
-}: {
-  marketplace: Marketplace | null;
-  installedPlugins: InstalledPlugin[];
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-}) {
-  const ui = useUiTranslations();
-  const { data: entries, isLoading, error } = useMarketplaceCatalog(marketplace?.id ?? "");
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>
-            {marketplace?.name} {ui("catalog")}
-          </DialogTitle>
-          <DialogDescription>
-            {ui("Browse available plugins from this marketplace and install them.")}
-          </DialogDescription>
-        </DialogHeader>
-        <div className="max-h-[60vh] overflow-y-auto">
-          <QueryStateWrapper
-            isLoading={isLoading}
-            error={error}
-            data={entries}
-            errorMessagePrefix="Failed to load catalog"
-            loadingSkeleton={
-              <div className="space-y-4 py-2">
-                {[...Array(4)].map((_, i) => (
-                  <div key={i} className="flex items-start justify-between gap-4 py-3">
-                    <div className="flex-1 space-y-2">
-                      <Skeleton className="h-4 w-32" />
-                      <Skeleton className="h-3 w-full" />
-                    </div>
-                    <Skeleton className="h-8 w-20 shrink-0" />
-                  </div>
-                ))}
-              </div>
-            }
-            emptyState={
-              <div className="text-center py-8">
-                <Store className="mx-auto mb-3 h-10 w-10 text-muted-foreground" />
-                <p className="text-muted-foreground">
-                  {marketplace?.last_synced_at
-                    ? ui("No plugins in this catalog")
-                    : ui("Sync the marketplace to see available plugins")}
-                </p>
-              </div>
-            }
-          >
-            {(items) => (
-              <div>
-                {items.map((entry) => (
-                  <CatalogEntryRow
-                    key={entry.name}
-                    entry={entry}
-                    marketplaceId={marketplace?.id ?? ""}
-                    marketplaceName={marketplace?.name ?? ""}
-                    installedPlugins={installedPlugins}
-                  />
-                ))}
-              </div>
-            )}
-          </QueryStateWrapper>
-        </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
-            {ui("Close")}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
 // ============================================
 // Installed plugin card
 // ============================================
@@ -749,28 +639,6 @@ export function InstalledPluginCard({
             {ui("Uninstall")}
           </Button>
         </div>
-      </CardContent>
-    </Card>
-  );
-}
-
-export function InstalledPluginCardSkeleton() {
-  return (
-    <Card>
-      <CardHeader className="flex flex-row items-start justify-between space-y-0">
-        <div className="flex items-center gap-3">
-          <Skeleton className="h-9 w-9" />
-          <div className="space-y-2">
-            <Skeleton className="h-5 w-32" />
-            <Skeleton className="h-4 w-24" />
-          </div>
-        </div>
-        <Skeleton className="h-5 w-16" />
-      </CardHeader>
-      <CardContent>
-        <Skeleton className="h-4 w-full mb-2" />
-        <Skeleton className="h-4 w-48 mb-4" />
-        <Skeleton className="h-8 w-24 ml-auto" />
       </CardContent>
     </Card>
   );

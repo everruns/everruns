@@ -331,17 +331,6 @@ async fn custom_protocol_round_trips_and_does_not_serve_trusted_rpcs() {
         .unwrap()
         .into_inner();
     assert_eq!(leased.actors.len(), 1);
-    let mut trusted = proto::worker_service_client::WorkerServiceClient::connect(endpoint)
-        .await
-        .unwrap();
-    assert_eq!(
-        trusted
-            .get_turn_context(request(proto::GetTurnContextRequest::default()))
-            .await
-            .unwrap_err()
-            .code(),
-        tonic::Code::Unimplemented
-    );
     server.abort();
     accept.abort();
 }

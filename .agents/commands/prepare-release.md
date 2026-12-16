@@ -52,9 +52,9 @@ dependency its packaged manifest keeps (the v0.34.0 failure). CI runs both in th
 and Crate Release reruns the order check on its real plan before creating the first tag.
 
 Tagging and publishing stay automated: on merge to `main` the **Crate Release** workflow
-(`.github/workflows/crate-release.yml`) creates `crate/<pkg>/v<ver>` for every published crate whose
-version is not yet on crates.io and dispatches Publish Crate in dependency order. Under a single
-version that is the whole publish set, every release. You never push crate tags by hand.
+(`.github/workflows/crate-release.yml`) creates the platform tag `v<ver>` when the version is not
+yet on crates.io and dispatches Publish Crate for every published crate in dependency order, each
+from that one tag. The Release workflow reuses the same tag. You never push tags by hand.
 
 Before deleting an absorbed crate, publish one deprecated shim release that forwards its API to
 the canonical owner. Confirm that release exists on crates.io before removing the shim from the
@@ -214,7 +214,7 @@ git push -u origin <current-branch>
 ```
 
 Before the PR merges, run full CI on its head (`ci.yml` `workflow_dispatch` with `full=true`,
-`revision=<head sha>`) and merge only when it is green. Merging creates every crate tag before the
+`revision=<head sha>`) and merge only when it is green. Merging creates the release tag before the
 full-CI gate runs, so a failure found after merge burns the version.
 
 If the release fails after merge, stop. Creating, deleting or re-creating tags, or cutting another

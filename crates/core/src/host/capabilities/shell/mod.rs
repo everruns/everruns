@@ -49,7 +49,9 @@
 
 mod approval;
 mod config;
+mod processes;
 mod tool;
+pub use processes::{close_session_commands, reopen_session_commands, stop_session_commands};
 
 use crate::capabilities::{
     Capability, CapabilityLocalization, CapabilityStatus, RiskLevel, SystemPromptContext,

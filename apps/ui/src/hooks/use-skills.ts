@@ -26,7 +26,6 @@ const skillCrudHooks = createCrudHooks<
 export const useSkills = skillCrudHooks.useList;
 export const useSkill = skillCrudHooks.useDetail;
 export const useCreateSkill = skillCrudHooks.useCreate;
-export const useDeleteSkill = skillCrudHooks.useDelete;
 export const useDestroySkill = skillCrudHooks.useDestroy;
 
 export function useUpdateSkill(skillId: string) {

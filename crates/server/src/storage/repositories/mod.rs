@@ -62,7 +62,8 @@ mod advisory_locks;
 mod channel_host;
 pub mod pool_sizing;
 pub use channel_host::{
-    ChannelPendingDeliveryRow, MAX_RECOVERY_AGE, MAX_RECOVERY_ATTEMPTS, WorkChatShareEventRow,
+    ChannelInputTargetRow, ChannelPendingDeliveryRow, MAX_RECOVERY_AGE, MAX_RECOVERY_ATTEMPTS,
+    WorkChatShareEventRow,
 };
 mod agent_avatars;
 mod agent_trigger_mcp_subscriptions;
@@ -99,6 +100,7 @@ pub use events::rows::*;
 mod files;
 mod llm_request_parts;
 pub use files::rows::*;
+pub use llm_request_parts::PromptMoveBatch;
 mod github_apps;
 pub use github_apps::rows::*;
 mod harnesses;

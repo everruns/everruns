@@ -89,22 +89,6 @@ impl Ctx {
         self
     }
 
-    pub fn with_session_schedule_service(
-        mut self,
-        service: Arc<crate::domains::session_schedules::SessionScheduleService>,
-    ) -> Self {
-        self.session_schedule_service = Some(service);
-        self
-    }
-
-    pub fn with_notification_service(
-        mut self,
-        service: Arc<crate::domains::notifications::NotificationService>,
-    ) -> Self {
-        self.notification_service = Some(service);
-        self
-    }
-
     pub fn with_model_service(
         mut self,
         service: Arc<crate::domains::models::ModelService>,

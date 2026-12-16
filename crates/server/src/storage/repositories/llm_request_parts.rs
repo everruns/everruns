@@ -188,3 +188,184 @@ impl Database {
         Ok(out)
     }
 }
+
+/// What one [`Database::move_inline_prompts`] batch did.
+#[derive(Debug, Default, Clone)]
+pub struct PromptMoveBatch {
+    /// The last event looked at: the next batch starts after it. `None`
+    /// once no event is left.
+    pub cursor: Option<Uuid>,
+    /// Events whose prompt moved to the request store.
+    pub moved: usize,
+    /// Events left inline: they did not parse, or their prompt would not
+    /// read back exactly as stored.
+    pub kept: usize,
+    /// JSON bytes of the moved events before and after.
+    pub bytes_before: u64,
+    pub bytes_after: u64,
+}
+
+/// Session setting that lets the events table take a prompt move (migration
+/// `events_prompt_move`).
+const PROMPT_MOVE_SETTING: &str = "SELECT set_config('app.prompt_move', 'true', true)";
+
+impl Database {
+    /// Move the inline prompts of up to `limit` `llm.generation` events
+    /// after `cursor` (by event id) to the session's request store, as new
+    /// events are stored (knowledge/execution/llm-request-store.md, "Old
+    /// events").
+    ///
+    /// Decisions (2026-12-15, the owner asked to move them):
+    /// - Nothing is lost: an event is rewritten only after its parts are
+    ///   stored and only if reading it back from them gives the exact
+    ///   messages, tools and provider body it had; otherwise it stays
+    ///   inline and counts as kept.
+    /// - The events table stays append-only for everything else: the
+    ///   rewrite runs under `app.prompt_move`, and its trigger accepts only
+    ///   this change to an `llm.generation` row.
+    /// - Resumable and safe to run again: a moved event no longer matches.
+    pub async fn move_inline_prompts(
+        &self,
+        cursor: Option<Uuid>,
+        limit: i64,
+        dry_run: bool,
+    ) -> Result<PromptMoveBatch> {
+        let rows: Vec<(Uuid, Uuid, serde_json::Value)> = sqlx::query_as(
+            r#"
+            SELECT id, session_id, data FROM events
+            WHERE event_type = 'llm.generation'
+              AND ($1::uuid IS NULL OR id > $1)
+              AND (data->'request' IS NULL OR data->'request' = 'null'::jsonb)
+              AND ((jsonb_typeof(data->'messages') = 'array'
+                    AND jsonb_array_length(data->'messages') > 0)
+                   OR data ? 'tools' OR data ? 'request_body')
+            ORDER BY id
+            LIMIT $2
+            "#,
+        )
+        .bind(cursor)
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await?;
+        let mut batch = PromptMoveBatch {
+            cursor: rows.last().map(|(id, ..)| *id),
+            ..Default::default()
+        };
+        for (id, session_id, data) in rows {
+            let Some((slim, parts)) = slim_with_parts(&data) else {
+                batch.kept += 1;
+                continue;
+            };
+            batch.bytes_before += json_size(&data);
+            batch.bytes_after += json_size(&slim);
+            batch.moved += 1;
+            if dry_run {
+                continue;
+            }
+            self.store_llm_request_parts(session_id, parts).await?;
+            let mut tx = self.pool.begin().await?;
+            sqlx::query(PROMPT_MOVE_SETTING).execute(&mut *tx).await?;
+            sqlx::query("UPDATE events SET data = $2 WHERE id = $1")
+                .bind(id)
+                .bind(&slim)
+                .execute(&mut *tx)
+                .await?;
+            tx.commit().await?;
+        }
+        Ok(batch)
+    }
+}
+
+fn json_size(value: &serde_json::Value) -> u64 {
+    serde_json::to_vec(value).map_or(0, |bytes| bytes.len() as u64)
+}
+
+/// An inline `llm.generation` payload without its prompt, and the parts that
+/// hold it; `None` when it does not parse or would not read back exactly.
+fn slim_with_parts(data: &serde_json::Value) -> Option<(serde_json::Value, Vec<RequestPartBytes>)> {
+    let generation: everruns_core::events::LlmGenerationData =
+        serde_json::from_value(data.clone()).ok()?;
+    let (request, parts) = generation.split_request()?;
+    let mut slim = data.clone();
+    slim["request"] = serde_json::to_value(&request).ok()?;
+    everruns_core::events::slim_generation_value(&mut slim);
+    let stored = everruns_core::events::parse_parts(
+        parts.iter().map(|p| (p.digest.clone(), p.bytes.as_slice())),
+    );
+    let mut back = slim.clone();
+    if !everruns_core::events::hydrate_generation_value(&mut back, &stored) {
+        return None;
+    }
+    // A call that offered no tools reads back with an empty list.
+    let empty = serde_json::Value::Array(Vec::new());
+    let tools = |v: &serde_json::Value| {
+        v.get("tools")
+            .filter(|t| !t.is_null())
+            .unwrap_or(&empty)
+            .clone()
+    };
+    let same = |key: &str| back.get(key) == data.get(key);
+    (same("messages") && tools(&back) == tools(data) && same("request_body"))
+        .then_some((slim, parts))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use everruns_core::RuntimeMessage;
+    use everruns_core::events::LlmGenerationData;
+    use serde_json::json;
+
+    fn inline_generation() -> serde_json::Value {
+        let data = LlmGenerationData::success(
+            vec![
+                RuntimeMessage::system("be brief"),
+                RuntimeMessage::user("hi"),
+            ],
+            vec![],
+            Some("done".into()),
+            vec![],
+            "m".into(),
+            Some("openai".into()),
+            None,
+            Some(10),
+            None,
+        );
+        let mut value = serde_json::to_value(data).unwrap();
+        value["request_body"] =
+            json!({"model": "m", "messages": [{"role": "user", "content": "hi"}]});
+        value
+    }
+
+    #[test]
+    fn an_old_inline_prompt_moves_and_reads_back_exactly() {
+        let data = inline_generation();
+        let (slim, parts) = slim_with_parts(&data).expect("moves");
+        assert_eq!(slim["messages"], json!([]));
+        assert!(slim.get("request_body").is_none());
+        assert!(slim["request"].is_object());
+        // Everything but the prompt is as it was.
+        assert_eq!(slim["output"], data["output"]);
+        assert_eq!(slim["metadata"], data["metadata"]);
+        let stored = everruns_core::events::parse_parts(
+            parts.iter().map(|p| (p.digest.clone(), p.bytes.as_slice())),
+        );
+        let mut back = slim.clone();
+        assert!(everruns_core::events::hydrate_generation_value(
+            &mut back, &stored
+        ));
+        assert_eq!(back["messages"], data["messages"]);
+        assert_eq!(back["request_body"], data["request_body"]);
+    }
+
+    #[test]
+    fn a_prompt_that_would_not_read_back_stays_inline() {
+        let mut data = inline_generation();
+        // A field the typed event does not know is lost on the way through
+        // the store, so the event is kept as it is.
+        data["messages"][1]["legacy_field"] = json!("x");
+        assert!(slim_with_parts(&data).is_none());
+        // Not a generation payload at all.
+        assert!(slim_with_parts(&json!({"messages": "nope"})).is_none());
+    }
+}

@@ -319,3 +319,25 @@ async fn websocket_carries_runs_one_event_per_message() {
     let events = ws_run(&mut socket).await;
     assert_eq!(events.last().unwrap()["type"], "RUN_FINISHED");
 }
+
+#[tokio::test]
+async fn websocket_refuses_a_message_larger_than_an_invocation_body() {
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::tungstenite::Message;
+
+    let booted = boot().await;
+    let url = format!("{}/ws", booted.base.replace("http://", "ws://"));
+    let (mut socket, _) = tokio_tungstenite::connect_async(url).await.unwrap();
+
+    // Over the 2 MiB that `/invocations` accepts: the server closes the
+    // connection instead of buffering it.
+    let oversized = "x".repeat(serve_agentcore::MAX_INVOCATION_BYTES + 1);
+    let _ = socket.send(Message::text(oversized)).await;
+    let next = tokio::time::timeout(Duration::from_secs(10), socket.next())
+        .await
+        .expect("the server answers an oversized message");
+    assert!(
+        matches!(next, None | Some(Err(_)) | Some(Ok(Message::Close(_)))),
+        "{next:?}"
+    );
+}

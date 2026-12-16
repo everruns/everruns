@@ -63,20 +63,18 @@ impl DbSlackActionInvoker {
             .next()
             .transpose()
     }
-    pub(super) async fn canonical_latest(
-        &self,
-        from: i32,
-    ) -> Result<Option<EventRow>, SlackActionError> {
+    /// The session's newest input.
+    pub(super) async fn canonical_newest(&self) -> Result<Option<EventRow>, SlackActionError> {
         let Some(plane) = self.plane().await? else {
             return self
                 .db
-                .latest_input_message_event_since(self.session_id, from)
+                .latest_input_message_event_since(self.session_id, 0)
                 .await
                 .map_err(failed);
         };
         let page = tokio::time::timeout(
             std::time::Duration::from_secs(10),
-            plane.canonical_inputs_page(from, i32::MAX, &[], Some(1)),
+            plane.canonical_inputs_page(1, i32::MAX, &[], Some(1)),
         )
         .await
         .map_err(failed)?

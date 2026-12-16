@@ -1071,21 +1071,19 @@ impl ChannelHost {
             .get(CHANNEL_MESSAGE_KEY)
             .and_then(Value::as_str)
             .map(str::to_string);
+        let reply_to = message.reply_to.clone();
         let outcome = self
             .send_and_deliver(channel, driver, &session_id, input, message.reply_to)
             .await?;
-        if let (
-            Some(key),
-            SendOutcome::Started { input_message_id } | SendOutcome::Pending { input_message_id },
-        ) = (message_key, &outcome)
+        if let SendOutcome::Started { input_message_id }
+        | SendOutcome::Pending { input_message_id } = &outcome
         {
             let linked = LinkedMessage {
                 session_id: session_id.clone(),
                 message_id: input_message_id.clone(),
             };
-            if let Err(error) = self.inner.store.link_message(name, &key, &linked).await {
-                warn!(%session_id, %error, "channel: could not link an inbound message");
-            }
+            let store = self.inner.store.as_ref();
+            super::store::record_inbound(store, name, &linked, message_key, &reply_to).await;
         }
         let mut response = ChannelResponse::accepted(&session_id);
         response.body["created"] = json!(created);

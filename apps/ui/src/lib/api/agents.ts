@@ -32,7 +32,6 @@ export const agentsCrudApi = createCrudApi<Agent, CreateAgentRequest, UpdateAgen
 );
 
 export const createAgent = agentsCrudApi.create;
-export const listAgents = agentsCrudApi.list;
 export const getAgent = agentsCrudApi.get;
 export const updateAgent = agentsCrudApi.update;
 export const deleteAgent = agentsCrudApi.delete;
@@ -248,11 +247,6 @@ export async function getLatestHealthCheckRun(agentId: string): Promise<LatestHe
   const response = await api.get<LatestHealthCheckRun>(
     `/v1/platform/agents/${agentId}/health-checks/latest`,
   );
-  return response.data;
-}
-
-export async function listHealthCheckRuns(agentId: string): Promise<HealthCheckRun[]> {
-  const response = await api.get<HealthCheckRun[]>(`/v1/platform/agents/${agentId}/health-checks`);
   return response.data;
 }
 

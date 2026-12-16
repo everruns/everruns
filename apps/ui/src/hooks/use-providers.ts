@@ -11,11 +11,9 @@ import {
   getProvidersConfig,
   createProvider,
   updateProvider,
-  deleteProvider,
   syncProviderModels,
   reviewProviderModels,
   getModels,
-  getProviderModels,
   getModel,
   createModel,
   updateModel,
@@ -125,18 +123,6 @@ export function useUpdateProvider(providerId: string) {
   });
 }
 
-export function useDeleteProvider() {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: (providerId: string) => deleteProvider(providerId),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.providers.all });
-      queryClient.invalidateQueries({ queryKey: queryKeys.models.all });
-    },
-  });
-}
-
 export function useSyncProviderModels() {
   const queryClient = useQueryClient();
 
@@ -163,23 +149,6 @@ export function useModels(options: { enabled?: boolean } = {}) {
       (await getModels()).filter((model) => isPlatformProviderVisible(model.provider_type)),
     enabled: !!org && (options.enabled ?? true),
     staleTime: 30000,
-  });
-
-  // Include org loading state so pages show skeleton while org initializes
-  return {
-    ...query,
-    isLoading: orgLoading || query.isLoading,
-  };
-}
-
-export function useProviderModels(providerId: string) {
-  const { currentOrg, isLoading: orgLoading } = useOrg();
-  const org = currentOrg?.public_id;
-
-  const query = useQuery({
-    queryKey: [...queryKeys.providers.models(providerId), org],
-    queryFn: () => getProviderModels(providerId),
-    enabled: !!org && !!providerId,
   });
 
   // Include org loading state so pages show skeleton while org initializes

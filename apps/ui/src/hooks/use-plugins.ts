@@ -41,7 +41,6 @@ const marketplaceCrudHooks = createCrudHooks<
 });
 
 export const useMarketplaces = marketplaceCrudHooks.useList;
-export const useMarketplace = marketplaceCrudHooks.useDetail;
 export const useCreateMarketplace = marketplaceCrudHooks.useCreate;
 export const useDeleteMarketplace = marketplaceCrudHooks.useDelete;
 
@@ -98,7 +97,6 @@ const installedPluginCrudHooks = createCrudHooks<
 });
 
 export const useInstalledPlugins = installedPluginCrudHooks.useList;
-export const useInstalledPlugin = installedPluginCrudHooks.useDetail;
 export const useDeleteInstalledPlugin = installedPluginCrudHooks.useDelete;
 
 export function useInstallPlugin(marketplaceId: string, marketplaceName: string) {

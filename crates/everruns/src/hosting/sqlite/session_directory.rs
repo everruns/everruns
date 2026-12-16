@@ -470,6 +470,8 @@ fn migrate_shared(source: &Path, destination: &Path, session: SessionId) -> Resu
             ("framework_objects", "session=?1"),
             ("framework_commands", "session=?1"),
             ("local_tasks", "session_id=?1"),
+            ("framework_thread_inputs", "parent=?1"),
+            ("framework_thread_owners", "parent=?1"),
             (
                 "local_task_messages",
                 "task_id IN (SELECT id FROM local_tasks WHERE session_id=?1)",

@@ -33,7 +33,6 @@ const mcpServerCrudHooks = createCrudHooks<
 });
 
 export const useMcpServers = mcpServerCrudHooks.useList;
-export const useMcpServer = mcpServerCrudHooks.useDetail;
 export const useCreateMcpServer = mcpServerCrudHooks.useCreate;
 export const useDeleteMcpServer = mcpServerCrudHooks.useDelete;
 export const useDestroyMcpServer = mcpServerCrudHooks.useDestroy;

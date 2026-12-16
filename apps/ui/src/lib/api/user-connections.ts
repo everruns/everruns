@@ -1,12 +1,7 @@
 // Console connection shortcuts resolve the default actor in the selected org.
 
 import { api } from "./client";
-import type {
-  UserConnection,
-  UserMcpConnectionsResponse,
-  ConnectionProvider,
-  VerifyConnectionResponse,
-} from "./types";
+import type { UserConnection, UserMcpConnectionsResponse, ConnectionProvider } from "./types";
 
 export async function getUserConnections(): Promise<UserConnection[]> {
   const response = await api.get<UserConnection[]>("/v1/actors/me/connections");
@@ -41,11 +36,4 @@ export async function createApiKeyConnection(
 
 export async function deleteUserConnection(provider: string): Promise<void> {
   await api.delete(`/v1/actors/me/connections/${encodeURIComponent(provider)}`);
-}
-
-export async function verifyConnection(provider: string): Promise<VerifyConnectionResponse> {
-  const response = await api.post<VerifyConnectionResponse>(
-    `/v1/actors/me/connections/${provider}/verify`,
-  );
-  return response.data;
 }

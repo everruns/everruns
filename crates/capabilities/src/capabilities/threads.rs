@@ -635,23 +635,36 @@ fn assignment_view(task: &SessionTask) -> Value {
 const BRIEF_INSTRUCTIONS: &str = "Keep your checklist current with report_progress. When the work is done, call finish with a short summary and how you checked it. The brief is the person's request, so do not ask for approval to do what it asks; call ask_parent only for a real choice the brief leaves open. If this request belongs to someone else, call hand_back.";
 
 /// First message a thread receives for a new assignment.
-fn frame_brief(title: &str, brief: &str) -> String {
+pub fn frame_brief(title: &str, brief: &str) -> String {
     format!("New assignment from your parent: {title}\n\n{brief}\n\n{BRIEF_INSTRUCTIONS}")
 }
 
 /// A follow-up relayed into a thread with an open assignment.
-fn frame_relay(message: &str) -> String {
+pub fn frame_relay(message: &str) -> String {
     format!("Message from your parent:\n\n{message}")
 }
 
 /// Send to a thread off the tool's call path: embedded hosts run the thread's
 /// turn inside `send_message`, which would otherwise block the coordinator.
-fn send_to_thread(context: &ToolContext, thread: SessionId, text: String, task_id: String) {
+async fn send_to_thread(
+    context: &ToolContext,
+    thread: SessionId,
+    text: String,
+    task_id: String,
+    message_id: &str,
+) -> Result<(), ToolExecutionResult> {
+    let delegate = context.subagent_delegate.clone().ok_or_else(|| {
+        ToolExecutionResult::tool_error("Threads require the delegation service.")
+    })?;
+    if delegate
+        .queue_thread_message(thread, &task_id, message_id, &text, &Default::default())
+        .await
+        .map_err(ToolExecutionResult::internal_error)?
+    {
+        return Ok(());
+    }
     let context = context.clone();
     tokio::spawn(async move {
-        let Some(delegate) = context.subagent_delegate.clone() else {
-            return;
-        };
         if let Err(error) = delegate.send_message(thread, &text).await {
             tracing::warn!(%thread, %error, "coordination: message to thread failed");
             if let Some(registry) = context.session_task_registry.as_ref() {
@@ -662,7 +675,7 @@ fn send_to_thread(context: &ToolContext, thread: SessionId, text: String, task_i
                         SessionTaskUpdate {
                             state: Some(SessionTaskState::Failed),
                             error: Some(TaskError {
-                                kind: "delivery_failed".to_string(),
+                                kind: "delivery_failed".into(),
                                 message: error.to_string(),
                             }),
                             ..Default::default()
@@ -672,6 +685,7 @@ fn send_to_thread(context: &ToolContext, thread: SessionId, text: String, task_i
             }
         }
     });
+    Ok(())
 }
 
 /// Best-effort note to a thread. Spawned like `send_to_thread`: an embedded
@@ -915,7 +929,9 @@ async fn start_thread(
         thread.id,
         frame_brief(title, brief),
         task.id.clone(),
-    );
+        &format!("brief:{}", task.id),
+    )
+    .await?;
 
     Ok(ToolExecutionResult::success(json!({
         "thread_id": thread.id.to_string(),
@@ -996,7 +1012,7 @@ async fn message_thread(
             .input_request
             .as_ref()
             .map(|request| request.id.clone());
-        registry
+        let relay = registry
             .record_message(
                 context.session_id,
                 &latest.id,
@@ -1009,7 +1025,14 @@ async fn message_thread(
             )
             .await
             .map_err(ToolExecutionResult::internal_error)?;
-        send_to_thread(context, thread, frame_relay(message), latest.id.clone());
+        send_to_thread(
+            context,
+            thread,
+            frame_relay(message),
+            latest.id.clone(),
+            &relay.id,
+        )
+        .await?;
         return Ok(ToolExecutionResult::success(json!({
             "thread_id": thread.to_string(),
             "assignment_id": latest.id,
@@ -1020,9 +1043,9 @@ async fn message_thread(
     let title = title
         .map(str::to_string)
         .unwrap_or_else(|| follow_up_title(&latest.display_name));
-    if latest.state_detail.as_deref() == Some(THREAD_RESOLVED_DETAIL) {
-        reopen(context, thread, latest).await;
-    }
+    // A prior restore may have updated task metadata but failed at the host
+    // command boundary. Every new assignment confirms restore before admission.
+    reopen(context, thread, latest).await?;
     let worker = latest
         .spec
         .get("worker")
@@ -1043,7 +1066,9 @@ async fn message_thread(
         thread,
         frame_brief(&title, message),
         task.id.clone(),
-    );
+        &format!("brief:{}", task.id),
+    )
+    .await?;
     Ok(ToolExecutionResult::success(json!({
         "thread_id": thread.to_string(),
         "assignment_id": task.id,
@@ -1064,30 +1089,40 @@ fn follow_up_title(previous: &str) -> String {
     title
 }
 
-async fn reopen(context: &ToolContext, thread: SessionId, latest: &SessionTask) {
-    if let Some(registry) = context.session_task_registry.as_ref() {
-        let _ = registry
-            .update(
-                context.session_id,
-                &latest.id,
-                SessionTaskUpdate {
-                    state_detail: Some(THREAD_REOPENED_DETAIL.to_string()),
-                    ..Default::default()
-                },
+async fn reopen(
+    context: &ToolContext,
+    thread: SessionId,
+    latest: &SessionTask,
+) -> Result<(), ToolExecutionResult> {
+    require_registry(context)?
+        .update(
+            context.session_id,
+            &latest.id,
+            SessionTaskUpdate {
+                state_detail: Some(THREAD_REOPENED_DETAIL.to_string()),
+                ..Default::default()
+            },
+        )
+        .await
+        .map_err(ToolExecutionResult::internal_error)?
+        .ok_or_else(|| {
+            ToolExecutionResult::tool_error(
+                "The thread assignment changed before it could be reopened.",
             )
-            .await;
-    }
-    if let Some(delegate) = context.subagent_delegate.as_ref()
-        && let Err(error) = delegate
+        })?;
+    if let Some(delegate) = context.subagent_delegate.as_ref() {
+        delegate
             .set_session_archived(
                 thread,
                 false,
                 &crate::platform_store::tool_change_reason("threads", "reopen thread"),
             )
             .await
-    {
-        tracing::debug!(%thread, %error, "coordination: unarchive failed");
+            .map_err(|error| {
+                ToolExecutionResult::tool_error(format!("Could not reopen thread: {error}"))
+            })?;
     }
+    Ok(())
 }
 
 struct ListThreadsTool(Arc<ThreadsConfig>);
@@ -1318,7 +1353,7 @@ async fn close_thread(
         .ok_or_else(|| ToolExecutionResult::internal_error_msg("thread has no assignments"))?;
 
     if reopen_requested {
-        reopen(context, thread, latest).await;
+        reopen(context, thread, latest).await?;
         return Ok(ToolExecutionResult::success(json!({
             "thread_id": thread.to_string(),
             "status": "open",
@@ -1328,13 +1363,6 @@ async fn close_thread(
         return Err(ToolExecutionResult::tool_error(
             "This thread is still working. Wait for it, or pass cancel=true to stop it and close it.",
         ));
-    }
-    if !latest.state.is_terminal() {
-        notify_thread(
-            context,
-            thread,
-            "Your parent closed this thread. Stop work; do not start anything new.",
-        );
     }
     registry
         .update(
@@ -1348,6 +1376,13 @@ async fn close_thread(
         )
         .await
         .map_err(ToolExecutionResult::internal_error)?;
+    if !latest.state.is_terminal() {
+        notify_thread(
+            context,
+            thread,
+            "Your parent closed this thread. Stop work; do not start anything new.",
+        );
+    }
     let archived = match context.subagent_delegate.as_ref() {
         Some(delegate) => delegate
             .set_session_archived(
@@ -1372,7 +1407,7 @@ mod worker;
 use worker::{AskParentTool, HandBackTool};
 pub use worker::{
     ThreadAssignment, ThreadTurn, open_assignment_for_thread, parent_tool_definitions,
-    parent_tools, settle_thread_turn,
+    parent_tools, settle_thread_assignment, settle_thread_turn,
 };
 
 // =============================================================================
@@ -1403,9 +1438,14 @@ impl TaskExecutor for AssignmentTaskExecutor {
                 "assignment delivery requires a thread link and the delegation service",
             ));
         };
-        delegate
-            .send_message(thread, &frame_relay(&task_message_text(&message.content)))
-            .await
+        let content = frame_relay(&task_message_text(&message.content));
+        if delegate
+            .queue_thread_message(thread, &task.id, &message.id, &content, &Default::default())
+            .await?
+        {
+            return Ok(());
+        }
+        delegate.send_message(thread, &content).await
     }
 
     async fn cancel(

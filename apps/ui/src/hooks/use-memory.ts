@@ -4,7 +4,6 @@ import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-q
 import {
   archiveMemory,
   createMemory,
-  getMemory,
   listMemories,
   listMemoryEntries,
   listMemoryHistory,
@@ -19,7 +18,6 @@ import type {
 } from "@/lib/api/types";
 import { queryKeys } from "@/lib/query-keys";
 import { useOrgScopedQuery } from "./create-crud-hooks";
-import { useResourceOrgFallback } from "./use-resource-org-fallback";
 
 function syncMemoryCache(queryClient: QueryClient, memory: Memory) {
   queryClient.setQueriesData<Memory | undefined>(
@@ -52,23 +50,6 @@ export function useMemories(options: ListMemoriesParams & { enabled?: boolean } 
     queryFn: () => listMemories({ includeArchived, search }),
     enabled: options.enabled ?? true,
   });
-}
-
-export function useMemory(memoryId: string | undefined) {
-  const query = useOrgScopedQuery({
-    queryKey: queryKeys.memory.detail(memoryId ?? ""),
-    queryFn: () => getMemory(memoryId!),
-    enabled: !!memoryId,
-  });
-  const fallback = useResourceOrgFallback({
-    resourceId: memoryId,
-    error: query.error,
-    isLoading: query.isLoading,
-  });
-  return {
-    ...query,
-    isLoading: query.isLoading || fallback.isCheckingOtherOrgs,
-  };
 }
 
 export function useCreateMemory() {

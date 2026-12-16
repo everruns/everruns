@@ -510,27 +510,6 @@ impl BuiltInHarnessDefinition {
         self
     }
 
-    /// Set the Markdown intro shown on a fresh Platform Chat thread.
-    pub fn with_intro(mut self, intro_markdown: impl Into<String>) -> Self {
-        self.intro_markdown = Some(intro_markdown.into());
-        self
-    }
-
-    /// Set the one-line description in simplified Markdown.
-    pub fn with_short_description(mut self, short_description: impl Into<String>) -> Self {
-        self.short_description = Some(short_description.into());
-        self
-    }
-
-    /// Replace the conversation starters.
-    pub fn with_starters<I>(mut self, starters: I) -> Self
-    where
-        I: IntoIterator<Item = ConversationStarter>,
-    {
-        self.starters = starters.into_iter().collect();
-        self
-    }
-
     /// Check whether this harness has a specific role.
     pub fn has_role(&self, role: BuiltInHarnessRole) -> bool {
         self.roles.contains(&role)

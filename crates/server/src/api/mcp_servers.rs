@@ -81,16 +81,6 @@ pub struct McpServerUsageResponse {
     pub truncated: bool,
 }
 
-/// Response for a simple MCP server config (matches Claude Desktop format)
-#[derive(Debug, Clone, Serialize, ToSchema)]
-pub struct McpServerConfigResponse {
-    /// The URL of the MCP server
-    pub url: String,
-    /// The transport type ("http")
-    #[serde(rename = "type")]
-    pub transport_type: String,
-}
-
 /// Create MCP server routes
 pub fn routes(state: ApiState) -> Router {
     Router::new()

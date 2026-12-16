@@ -3,7 +3,7 @@
 import { useUiTranslations } from "@/providers/locale-provider";
 import { AttachmentList } from "@everruns/workspace-ui";
 import { useState } from "react";
-import { ImageIcon, Download } from "lucide-react";
+import { Download } from "lucide-react";
 import type { PendingImage } from "@/lib/api/images";
 import { isImageFilePart, type ContentPart } from "@/lib/api/types";
 import { getThumbnailUrl, getImageUrl } from "@/lib/api/images";
@@ -111,22 +111,6 @@ export function MessageImage({ imageId, filename }: MessageImageProps) {
         </DialogContent>
       </Dialog>
     </>
-  );
-}
-
-/**
- * Placeholder for image that failed to load
- */
-export function ImagePlaceholder({ filename }: { filename?: string }) {
-  return (
-    <div className="inline-flex h-20 w-20 flex-col items-center justify-center border border-border/70 bg-card shadow-[inset_0_1px_0_hsl(var(--background)/0.92)]">
-      <ImageIcon className="h-6 w-6 text-muted-foreground" />
-      {filename && (
-        <span className="mt-1 max-w-[70px] truncate text-[10px] text-muted-foreground">
-          {filename}
-        </span>
-      )}
-    </div>
   );
 }
 

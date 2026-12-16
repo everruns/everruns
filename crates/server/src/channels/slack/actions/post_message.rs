@@ -107,20 +107,14 @@ impl DbSlackActionInvoker {
         endpoint: &AgentChannel,
         config: crate::domains::agent_channels::record::slack_channel::SlackChannelConfig,
     ) -> Result<SlackActionContext, SlackActionError> {
-        let message_id = input_message_id.parse().map_err(|_| {
-            SlackActionError::InvalidArgument("Invalid input message reference".into())
-        })?;
-        let input = self
-            .canonical_input(message_id)
-            .await
-            .map_err(|e| SlackActionError::Transient(e.to_string()))?
-            .ok_or(SlackActionError::NoSlackSession)?;
+        let message_id: everruns_contracts::typed_id::MessageId =
+            input_message_id.parse().map_err(|_| {
+                SlackActionError::InvalidArgument("Invalid input message reference".into())
+            })?;
         let ingress_id = ingress_public_id.to_string();
         let endpoint_id = endpoint.public_id.to_string();
         if let Some(reply_to) = reply_to {
-            let (channel, thread_ts) = self
-                .reply_target(reply_to, &ingress_id, &endpoint_id)
-                .await?;
+            let (channel, thread_ts) = self.reply_target(reply_to, &ingress_id, endpoint).await?;
             if config.channel_id.as_deref().is_some_and(|id| id != channel) {
                 return Err(SlackActionError::ChannelUnavailable);
             }
@@ -134,24 +128,33 @@ impl DbSlackActionInvoker {
                 thread_ts,
             });
         }
-        let target = match self
-            .scheduled_target(&input, &ingress_id, &endpoint_id, config.session_strategy)
-            .await?
-        {
-            Some(target) => Some(target),
-            None => match slack_target(&input, &ingress_id, &endpoint_id) {
-                Ok(target) => target,
-                // Decision (2026-12-08): a turn the platform started (a
-                // thread result, a wake-up, a continuation) used to fail here
-                // as "not from Slack", so the agent's report stayed in the
-                // session while the tool said it was sent. It now speaks to
-                // the conversation the way a schedule does.
-                Err(SlackActionError::NoSlackSession) if is_automatic_input(&input) => Some(
-                    self.conversation_target(&ingress_id, &endpoint_id, config.session_strategy)
-                        .await?,
-                ),
-                Err(error) => return Err(error),
-            },
+        // Decision (2026-12-15): an input the platform delivered had its
+        // reply target recorded when it arrived (`channel_input_targets`,
+        // written only for platform inputs on this channel, so the record
+        // carries the signed-ingress check of THREAT[TM-SLACK-005]). A post
+        // reads that record instead of searching the session's history; only
+        // turns no platform message started (schedules, wake-ups) and inputs
+        // from before the record existed read the input from the log.
+        let recorded = self
+            .db
+            .channel_input_target(
+                self.session_id.uuid(),
+                endpoint.internal_id,
+                &message_id.to_string(),
+            )
+            .await
+            .map_err(|e| SlackActionError::Transient(e.to_string()))?;
+        let target = match recorded {
+            Some(row) => Some(recorded_target(&row)?),
+            None => {
+                let input = self
+                    .canonical_input(message_id)
+                    .await
+                    .map_err(|e| SlackActionError::Transient(e.to_string()))?
+                    .ok_or(SlackActionError::NoSlackSession)?;
+                self.input_target(&input, &ingress_id, endpoint, config.session_strategy)
+                    .await?
+            }
         };
         let (mut channel, mut thread_ts) = target.ok_or_else(|| {
             SlackActionError::InvalidArgument(
@@ -160,14 +163,14 @@ impl DbSlackActionInvoker {
             )
         })?;
         // A message that steered this turn mid-flight gets no delivery of its
-        // own, so the answer goes to the newest Slack input of the turn: the
-        // question it answers. Same signed-ingress checks; anything else keeps
-        // the turn's own input.
+        // own, so the answer goes to the newest Slack input of the session
+        // when it is newer than the turn's own: the question it answers. Same
+        // signed-ingress checks; anything else keeps the turn's own input.
         if let Some(latest) = self
-            .canonical_latest(input.sequence)
+            .canonical_newest()
             .await
             .map_err(|e| SlackActionError::Transient(e.to_string()))?
-            .filter(|latest| latest.sequence > input.sequence)
+            .filter(|latest| input_message_id_of(latest) != Some(message_id.to_string()))
             && let Ok(Some(target)) = slack_target(&latest, &ingress_id, &endpoint_id)
         {
             (channel, thread_ts) = target;
@@ -184,6 +187,40 @@ impl DbSlackActionInvoker {
             channel,
             thread_ts,
         })
+    }
+
+    /// Where a turn whose input has no recorded target speaks: a schedule's
+    /// or the platform's own turn speaks to the conversation, an input from
+    /// Slack to its own thread.
+    async fn input_target(
+        &self,
+        input: &crate::storage::EventRow,
+        ingress_id: &str,
+        endpoint: &AgentChannel,
+        binding: SessionBinding,
+    ) -> Result<Option<(String, String)>, SlackActionError> {
+        let endpoint_id = endpoint.public_id.to_string();
+        Ok(
+            match self
+                .scheduled_target(input, ingress_id, endpoint, binding)
+                .await?
+            {
+                Some(target) => Some(target),
+                None => match slack_target(input, ingress_id, &endpoint_id) {
+                    Ok(target) => target,
+                    // Decision (2026-12-08): a turn the platform started (a
+                    // thread result, a wake-up, a continuation) used to fail here
+                    // as "not from Slack", so the agent's report stayed in the
+                    // session while the tool said it was sent. It now speaks to
+                    // the conversation the way a schedule does.
+                    Err(SlackActionError::NoSlackSession) if is_automatic_input(input) => Some(
+                        self.conversation_target(ingress_id, endpoint, binding)
+                            .await?,
+                    ),
+                    Err(error) => return Err(error),
+                },
+            },
+        )
     }
 
     /// The Slack conversation a session-schedule turn speaks to, or `None`
@@ -205,7 +242,7 @@ impl DbSlackActionInvoker {
         &self,
         input: &crate::storage::EventRow,
         ingress_id: &str,
-        endpoint_id: &str,
+        endpoint: &AgentChannel,
         binding: SessionBinding,
     ) -> Result<Option<(String, String)>, SlackActionError> {
         let initiator = input
@@ -215,7 +252,7 @@ impl DbSlackActionInvoker {
         if initiator != Some("schedule") {
             return Ok(None);
         }
-        self.conversation_target(ingress_id, endpoint_id, binding)
+        self.conversation_target(ingress_id, endpoint, binding)
             .await
             .map(Some)
     }
@@ -227,17 +264,30 @@ impl DbSlackActionInvoker {
     async fn conversation_target(
         &self,
         ingress_id: &str,
-        endpoint_id: &str,
+        endpoint: &AgentChannel,
         binding: SessionBinding,
     ) -> Result<(String, String), SlackActionError> {
-        let candidates = self
-            .canonical_recent(endpoint_id)
+        let recorded = self
+            .db
+            .latest_channel_input_target(self.session_id.uuid(), endpoint.internal_id)
             .await
             .map_err(|e| SlackActionError::Transient(e.to_string()))?;
-        let (channel, thread_ts) = candidates
-            .iter()
-            .find_map(|row| slack_target(row, ingress_id, endpoint_id).ok().flatten())
-            .ok_or(SlackActionError::NoSlackSession)?;
+        let (channel, thread_ts) = match recorded {
+            Some(row) => recorded_target(&row)?,
+            // A session with no recorded input yet (its inputs arrived before
+            // the record existed) searches its newest inputs.
+            None => {
+                let endpoint_id = endpoint.public_id.to_string();
+                let candidates = self
+                    .canonical_recent(&endpoint_id)
+                    .await
+                    .map_err(|e| SlackActionError::Transient(e.to_string()))?;
+                candidates
+                    .iter()
+                    .find_map(|row| slack_target(row, ingress_id, &endpoint_id).ok().flatten())
+                    .ok_or(SlackActionError::NoSlackSession)?
+            }
+        };
         Ok(match binding {
             SessionBinding::Thread => (channel, thread_ts),
             _ => (channel, String::new()),
@@ -256,7 +306,7 @@ impl DbSlackActionInvoker {
         &self,
         reply_to: &str,
         ingress_id: &str,
-        endpoint_id: &str,
+        endpoint: &AgentChannel,
     ) -> Result<(String, String), SlackActionError> {
         let reply_to = reply_to.trim();
         let not_found = || {
@@ -267,10 +317,40 @@ impl DbSlackActionInvoker {
         if !valid_slack_ts(reply_to) {
             return Err(not_found());
         }
-        self.canonical_reply_target(reply_to, ingress_id, endpoint_id)
+        if let Some(row) = self
+            .db
+            .channel_input_target_for_reference(
+                self.session_id.uuid(),
+                endpoint.internal_id,
+                reply_to,
+            )
+            .await
+            .map_err(|e| SlackActionError::Transient(e.to_string()))?
+        {
+            return recorded_target(&row);
+        }
+        // Not recorded: an input from before the record existed, or one that
+        // steered a running turn (no record of its own).
+        self.canonical_reply_target(reply_to, ingress_id, &endpoint.public_id.to_string())
             .await?
             .ok_or_else(not_found)
     }
+}
+
+/// The `(channel, thread_ts)` a recorded reply target names.
+fn recorded_target(
+    row: &crate::storage::ChannelInputTargetRow,
+) -> Result<(String, String), SlackActionError> {
+    let channel = row.target["channel_id"]
+        .as_str()
+        .filter(|channel| !channel.is_empty())
+        .ok_or(SlackActionError::NoSlackSession)?;
+    Ok((channel.to_string(), row.thread_ref.clone()))
+}
+
+/// The message id an `input.message` event carries.
+fn input_message_id_of(input: &crate::storage::EventRow) -> Option<String> {
+    input.data["message"]["id"].as_str().map(str::to_string)
 }
 
 /// Whether the platform, not a person or a client, wrote this input: a

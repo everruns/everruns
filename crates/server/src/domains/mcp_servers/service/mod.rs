@@ -483,12 +483,6 @@ impl McpServerService {
         self.db.destroy_mcp_server(caller.org_id, id).await
     }
 
-    /// List active MCP servers (for capability listing)
-    pub async fn list_active(&self, caller: &Caller) -> Result<Vec<McpServer>> {
-        let rows = self.db.list_active_mcp_servers(caller.org_id).await?;
-        Ok(rows.iter().map(super::queries::row_to_mcp_server).collect())
-    }
-
     /// List active MCP servers with their cached tools
     pub async fn list_active_with_tools(&self, caller: &Caller) -> Result<Vec<McpServerWithTools>> {
         let rows = self.db.list_active_mcp_servers(caller.org_id).await?;

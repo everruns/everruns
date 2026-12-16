@@ -278,6 +278,29 @@ async fn a_shard_that_stops_committing_sheds_new_work_until_it_commits() {
     fleet.turns(&session, 2).await;
 }
 
+// Normal appends can hold one of the two bulk-admission slots. Retry only
+// busy admission so callers still validate the body and token policies.
+async fn snapshot_without_header_when_admitted(fleet: &Fleet, raft: &str) -> reqwest::Response {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let response = fleet
+                .http
+                .post(format!("http://{raft}/raft/snapshot"))
+                .body(vec![0u8; 3 << 20])
+                .send()
+                .await
+                .unwrap();
+            if response.status().as_u16() != 503 {
+                break response;
+            }
+            drop(response);
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .expect("Raft snapshot admission stayed unavailable")
+}
+
 /// Raft's own listener takes bodies past axum's default 2 MB: snapshot
 /// chunks are 16 MB, and a refused chunk left a follower that fell behind
 /// unable to catch up for good (EKS run 43803384547).
@@ -286,22 +309,7 @@ async fn raft_on_its_own_listener_takes_large_snapshot_chunks() {
     let fleet = Fleet::start_isolated().await;
     let (_, addr) = fleet.addrs(0).into_iter().next().unwrap();
     let raft = everruns_agentd::network::raft_addr(&addr, 1);
-    // Snapshot admission needs both bulk permits. An append heartbeat can
-    // temporarily hold one. Only retry that refusal, never a size rejection.
-    let deadline = Instant::now() + Duration::from_secs(5);
-    let response = loop {
-        let response = fleet
-            .http
-            .post(format!("http://{raft}/raft/snapshot"))
-            .body(vec![0u8; 3 << 20])
-            .send()
-            .await
-            .unwrap();
-        if response.status().as_u16() != 503 || Instant::now() >= deadline {
-            break response;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    };
+    let response = snapshot_without_header_when_admitted(&fleet, &raft).await;
     // Read in full and refused for its missing header, not for its size.
     assert_eq!(response.status().as_u16(), 400);
 }
@@ -353,13 +361,7 @@ async fn fleet_token_protects_shard_metrics_and_dedicated_raft_routes() {
             .as_u16(),
         200
     );
-    let response = fleet
-        .http
-        .post(format!("http://{raft}/raft/snapshot"))
-        .body(vec![0u8; 3 << 20])
-        .send()
-        .await
-        .unwrap();
+    let response = snapshot_without_header_when_admitted(&fleet, &raft).await;
     assert_eq!(
         response.status().as_u16(),
         400,

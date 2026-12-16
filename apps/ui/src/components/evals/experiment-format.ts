@@ -124,12 +124,6 @@ function casesWord(count: number, ui: Translate): string {
   return count === 1 ? ui("1 case") : ui("{count} cases", { count });
 }
 
-/** The verdict worth showing for an experiment in a list: its last variant's. */
-export function headlineVerdict(experiment: EvalExperiment): VariantVerdict | undefined {
-  const verdicts = experiment.comparison?.verdicts ?? [];
-  return verdicts[verdicts.length - 1];
-}
-
 /** Total spend across the experiment's finished variant runs. */
 export function experimentCost(experiment: EvalExperiment): number | null {
   const costs = experiment.variants

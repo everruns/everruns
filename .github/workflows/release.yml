@@ -91,16 +91,27 @@ jobs:
           echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
           echo "Extracted version: $VERSION"
 
-      - name: Check if tag already exists
+      # Crate Release creates v<version> at the release commit before it
+      # publishes (it anchors every crate's publish), so the tag existing at
+      # this commit is the normal case; anywhere else, this version was cut
+      # from another commit and must not be released from this one.
+      - name: Check the release tag
         id: check_tag
         env:
           VERSION: ${{ steps.version.outputs.version }}
+          SHA: ${{ github.sha }}
         run: |
-          if git rev-parse "v$VERSION" >/dev/null 2>&1; then
-            echo "::error::Tag v$VERSION already exists"
-            exit 1
+          set -euo pipefail
+          if git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null; then
+            TAG_SHA="$(git rev-list -n 1 "v$VERSION^{commit}")"
+            if [ "$TAG_SHA" != "$SHA" ]; then
+              echo "::error::Tag v$VERSION exists at $TAG_SHA, not at this release commit $SHA"
+              exit 1
+            fi
+            echo "Tag v$VERSION already names this commit (Crate Release), proceeding..."
+          else
+            echo "Tag does not exist, proceeding..."
           fi
-          echo "Tag does not exist, proceeding..."
 
       - name: Require full validation of the release revision
         env:
@@ -202,5 +213,5 @@ jobs:
           TAG: ${{ steps.version.outputs.tag }}
         run: |
           echo "Triggering CLI binary builds for tag $TAG..."
-          gh workflow run cli-binaries.yml --ref "$TAG" -f "tag=$TAG"
+          gh workflow run cli-binaries.yml --ref main -f "tag=$TAG"
           echo "CLI binary builds triggered for $TAG"

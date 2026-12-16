@@ -15,6 +15,11 @@
   retain caller restore/redo intent and selection plans for retries after reopen;
   the [threat model](security/threat-model.md) records operation binding and plan bounds.
 
+- [Coordination](runtime-resources/coordination.md) records durable Framework thread
+  delivery and host-restart recovery with original session/assignment identity,
+  settlement and Linux command ownership; the [threat model](security/threat-model.md)
+  records cleanup isolation under TM-BASH-035.
+
 - [Data plane file system](execution/data-plane-v2/fs.md) records mount generation
   checks, protected paths, atomic replacement, bounded caching and recovery,
   and how sandbox tools search local checkouts. The [threat model](security/threat-model.md)
@@ -24,6 +29,10 @@
   OpenRouter. The Gemini driver and [preset](foundations/model-presets.md) default to Decision 2.
 
 - [Managed workload identity](execution/injected-capabilities.md#workload-identity-for-remote-mcp) adds self-service organization keys, approval management, rotation and activity history.
+
+- [Threads](runtime-resources/threads.md) adds opt-in host-provisioned isolated
+  workspace heads for local children, durable reopening and session-attributed
+  shell approvals.
 
 - [Injected capabilities](execution/injected-capabilities.md) serve approved remote MCP tools under the agent service identity.
 

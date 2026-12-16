@@ -189,6 +189,21 @@ pub trait ChannelStore: Send + Sync {
         Ok(())
     }
 
+    /// Record where the answer to an input that arrived from the platform
+    /// goes, under the platform's key for it when it has one. Only inputs
+    /// the platform delivered are recorded (not a host's own sends), so a
+    /// record vouches that the input came through this channel. The default
+    /// keeps none.
+    async fn record_input_target(
+        &self,
+        _channel: &str,
+        _message: &LinkedMessage,
+        _message_key: Option<&str>,
+        _target: &DeliveryTarget,
+    ) -> Result<(), ChannelError> {
+        Ok(())
+    }
+
     /// The stored message a platform message key was linked to.
     async fn linked_message(
         &self,
@@ -205,6 +220,32 @@ pub trait ChannelStore: Send + Sync {
         _message: &LinkedMessage,
     ) -> Result<Option<String>, ChannelError> {
         Ok(None)
+    }
+}
+
+/// Record an input the platform delivered: where its answer goes (so the
+/// agent's posts find it without searching the session's history,
+/// 2026-12-15) and, when it has one, its platform key. Failures only log:
+/// the input is already admitted.
+pub(crate) async fn record_inbound(
+    store: &dyn ChannelStore,
+    channel: &str,
+    message: &LinkedMessage,
+    message_key: Option<String>,
+    target: &DeliveryTarget,
+) {
+    let session_id = &message.session_id;
+    let key = message_key.as_deref();
+    if let Err(error) = store
+        .record_input_target(channel, message, key, target)
+        .await
+    {
+        tracing::warn!(%session_id, %error, "channel: could not record an input's reply target");
+    }
+    if let Some(key) = key
+        && let Err(error) = store.link_message(channel, key, message).await
+    {
+        tracing::warn!(%session_id, %error, "channel: could not link an inbound message");
     }
 }
 

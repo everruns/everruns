@@ -105,6 +105,19 @@ pub trait SubagentSessionDelegate: Send + Sync {
         self.send_message(session_id, content).await
     }
 
+    /// Durably accept a thread input before the caller returns. `true` means
+    /// the host owns delivery and settlement; `false` keeps legacy delivery.
+    async fn queue_thread_message(
+        &self,
+        _session: SessionId,
+        _assignment: &str,
+        _message: &str,
+        _content: &str,
+        _causes: &crate::runtime::causal::CausalContext,
+    ) -> Result<bool> {
+        Ok(false)
+    }
+
     /// Get messages from a session (most recent first). Default limit is 10.
     async fn get_messages(
         &self,
@@ -128,12 +141,17 @@ pub trait SubagentSessionDelegate: Send + Sync {
     /// Archive (`true`) or restore (`false`) a session. Coordinators resolve
     /// and reopen threads through this. `reason` is recorded in the session's
     /// change history.
+    /// A host without archival has nothing to undo on restore, so its default
+    /// restore is a no-op. Hosts implementing a command fence must surface errors.
     async fn set_session_archived(
         &self,
         _session_id: SessionId,
-        _archived: bool,
+        archived: bool,
         _reason: &str,
     ) -> Result<()> {
+        if !archived {
+            return Ok(());
+        }
         Err(crate::error::AgentLoopError::config(
             "Archiving sessions is not available in this host",
         ))

@@ -55,19 +55,6 @@ export function getWorkerStatusBadgeVariant(status: WorkerStatus): BadgeVariant 
   }
 }
 
-export function getHealthBadgeVariant(status: string): BadgeVariant {
-  switch (status) {
-    case "healthy":
-      return "default";
-    case "degraded":
-      return "secondary";
-    case "unhealthy":
-      return "destructive";
-    default:
-      return "outline";
-  }
-}
-
 export function getScheduleExecutionBadgeVariant(status: ScheduleExecutionStatus): BadgeVariant {
   switch (status) {
     case "completed":

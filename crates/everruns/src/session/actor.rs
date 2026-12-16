@@ -1,5 +1,6 @@
 //! Explicit legacy local/custom-backend facade execution.
 use super::*;
+use everruns_core::event_emitter::EventEmitter;
 
 pub(super) struct SessionActor {
     execution: Arc<dyn SessionExecution>,
@@ -52,6 +53,59 @@ impl SessionActor {
                 } => {
                     if !self
                         .start_turn(input, cancel, response, &mut commands)
+                        .await
+                    {
+                        break;
+                    }
+                }
+                #[cfg(feature = "local")]
+                Command::ThreadInput {
+                    message_id,
+                    input,
+                    response,
+                } => {
+                    let turn_id = TurnId::new();
+                    let (completion_tx, completion_rx) = watch::channel(TurnCompletion::Pending);
+                    let _ = response.send(Ok(ActorSentMessage {
+                        message_id,
+                        turn_id,
+                        disposition: SendDisposition::Started,
+                        completion: completion_rx,
+                    }));
+                    match self.prepare_turn(*input, None).await {
+                        HookRun::Completed(Ok(())) => {}
+                        HookRun::Completed(Err(error)) => {
+                            let _ = completion_tx.send(TurnCompletion::Ready(Err(error)));
+                            continue;
+                        }
+                        HookRun::Cancelled => unreachable!("no cancellation token"),
+                    }
+                    if !self
+                        .drive_turn(
+                            TurnEntry::StoredThreadInput(message_id),
+                            turn_id,
+                            TurnSteering::new(),
+                            completion_tx,
+                            &mut commands,
+                        )
+                        .await
+                    {
+                        break;
+                    }
+                }
+                #[cfg(feature = "local")]
+                Command::ThreadRelay {
+                    message_id,
+                    input,
+                    response,
+                } => {
+                    if !self
+                        .start_turn(
+                            Box::new(AcceptedTurnInput::with_id(message_id, *input)),
+                            None,
+                            response,
+                            &mut commands,
+                        )
                         .await
                     {
                         break;
@@ -332,6 +386,8 @@ impl SessionActor {
         let (outcome, cancelled) = {
             let input = match entry {
                 TurnEntry::Input(input) => TurnInput::Message(input),
+                #[cfg(feature = "local")]
+                TurnEntry::StoredThreadInput(message_id) => TurnInput::StoredMessage { message_id },
                 TurnEntry::Interrupted => TurnInput::ResumeInterrupted,
                 #[cfg(feature = "ag-ui")]
                 TurnEntry::Resume(results) => TurnInput::ToolResults(results),
@@ -376,6 +432,17 @@ impl SessionActor {
                                 }
                             }
                         }
+                        #[cfg(feature="local")]
+                        Some(Command::ThreadRelay {message_id,input,response}) => {
+                            let accepted=AcceptedTurnInput::with_id(message_id,input.as_ref().clone().with_metadata(crate::threads::DELIVERY_TURN,serde_json::Value::String(turn_id.to_string())));
+                            match steering.try_push(accepted) {
+                                Ok(()) => { let _=response.send(Ok(ActorSentMessage {message_id,turn_id,disposition:SendDisposition::Steered,completion:completion.subscribe()})); },
+                                Err(TurnSteeringPushError::Closed(_))=>self.deferred.push_back(Command::ThreadRelay {message_id,input,response}),
+                                Err(TurnSteeringPushError::Full(_))=> { let _=response.send(Err(RunError::SteeringQueueFull)); },
+                            }
+                        }
+                        #[cfg(feature = "local")]
+                        Some(command @ Command::ThreadInput { .. }) => self.deferred.push_back(command),
                         Some(Command::Inspect { response }) => {
                             self.deferred.push_back(Command::Inspect { response });
                         }

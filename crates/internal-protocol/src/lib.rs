@@ -1,20 +1,17 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
-//! gRPC protocol for Everruns worker ↔ control-plane communication.
+//! gRPC protocol for custom-worker communication and internal command/Slack wire types.
 //!
 //! `everruns-internal-protocol` is part of the [Everruns](https://everruns.com)
-//! ecosystem. It is an internal building block that defines the gRPC service and
-//! message types Everruns workers use to talk to the control-plane server, and
-//! the conversions between protobuf and Everruns domain types. It is not a stable
+//! ecosystem. It is an internal building block that defines the
+//! `CustomWorkerService` gRPC stubs, command/Slack wire messages, and the
+//! conversions between protobuf and Everruns domain types. It is not a stable
 //! public API.
 
 // Decision: gRPC with tonic (industry standard, already in stack)
 // Decision: Use google.protobuf.Value/Struct for JSON values instead of strings
 // Decision: Proto is transport layer, Rust schemas remain source of truth
 
-pub mod blob_wire;
-mod capability_wire;
 pub mod commands;
-pub use capability_wire::encode_configs as encode_capability_configs;
 mod credential_fingerprint;
 mod json_wire;
 mod slack_action_wire;
@@ -34,26 +31,10 @@ pub use json_wire::{
     json_object_to_proto_struct, json_to_proto_list, json_to_proto_struct, json_to_proto_value,
     proto_list_to_json, proto_struct_to_json, proto_value_to_json,
 };
-pub use proto::worker_service_client::WorkerServiceClient;
-pub use proto::worker_service_server::{WorkerService, WorkerServiceServer};
 
-/// `FailedPrecondition` message the control plane answers checkpoint and
-/// journal RPCs with when it has no `SECRETS_ENCRYPTION_KEY`. Workers match on
-/// it to run without those stores, as the in-process worker does (EVE-1261).
-/// Largest gRPC message the server and workers exchange, both directions.
-///
-/// Images travel by presigned URL, not gRPC, but a turn still loads the whole
-/// message history in one `LoadMessages` reply, and tool results make long
-/// sessions large: production sessions reached 18-21 MiB and every turn failed
-/// at the old 16 MiB cap. Both ends must use the same value.
+/// Largest gRPC message exchanged on the custom worker service, both directions.
+/// Both ends must use the same value.
 pub const MAX_GRPC_MESSAGE_SIZE: usize = 64 * 1024 * 1024;
-
-/// The worker/control-plane contract version, sent at registration. Bump it
-/// when a change needs workers and servers upgraded together; the system
-/// doctor flags workers that speak an older one.
-pub const WORKER_PROTOCOL_VERSION: u32 = 1;
-
-pub const CHECKPOINT_ENCRYPTION_NOT_CONFIGURED: &str = "checkpoint encryption is not configured";
 // ============================================================================
 // Error types
 // ============================================================================
@@ -109,13 +90,6 @@ pub fn uuid_to_proto_uuid(value: uuid::Uuid) -> proto::Uuid {
     proto::Uuid {
         value: value.to_string(),
     }
-}
-
-/// Build a typed-id string (`<prefix>_<hex>`) from a proto Uuid, stripping the
-/// dashes the typed-id layer does not use. Centralizes the prefixed-id
-/// construction the proto↔schema conversions repeat (EVE-652).
-pub fn prefixed_id(prefix: &str, value: &proto::Uuid) -> String {
-    format!("{prefix}_{}", value.value.replace('-', ""))
 }
 
 /// Convert from proto Timestamp to chrono `DateTime<Utc>`
@@ -259,143 +233,6 @@ fn serialize_event_data(data: &everruns_core::EventData) -> serde_json::Value {
 // ============================================================================
 // Conversion to/from schemas types
 // ============================================================================
-
-/// Convert proto Message to schemas Message
-pub fn proto_message_to_schema(
-    value: proto::Message,
-) -> Result<everruns_core::RuntimeMessage, ConversionError> {
-    let id = value
-        .id
-        .as_ref()
-        .ok_or(ConversionError::MissingField("id"))?;
-    let id = proto_uuid_to_uuid(id)?;
-    let created_at = value
-        .created_at
-        .as_ref()
-        .map(proto_timestamp_to_datetime)
-        .ok_or(ConversionError::MissingField("created_at"))?;
-
-    // JSON fields arrive as `*_json` bytes or, from an older sender, as Structs.
-    let content: Vec<everruns_core::ContentPart> = if !value.content_json.is_empty() {
-        serde_json::from_slice(&value.content_json)?
-    } else {
-        let content_json = value
-            .content
-            .as_ref()
-            .map(proto_list_to_json)
-            .unwrap_or_else(|| serde_json::Value::Array(vec![]));
-        serde_json::from_value(content_json)?
-    };
-    let controls: Option<everruns_core::Controls> =
-        decode_optional_json(value.controls_json.as_deref(), value.controls.as_ref())?;
-    let metadata: Option<std::collections::HashMap<String, serde_json::Value>> =
-        decode_optional_json(value.metadata_json.as_deref(), value.metadata.as_ref())?;
-    let external_actor: Option<everruns_core::ExternalActor> = decode_optional_json(
-        value.external_actor_json.as_deref(),
-        value.external_actor.as_ref(),
-    )?;
-
-    let role = parse_message_role(&value.role);
-
-    Ok(everruns_core::RuntimeMessage {
-        id: id.into(),
-        role,
-        content,
-        // Phase crosses the worker boundary: dropping it here silently
-        // downgraded every message to "unclassified" before it reached the API.
-        phase: value
-            .phase
-            .as_deref()
-            .and_then(everruns_contracts::ExecutionPhase::from_provider_str),
-        phase_source: value
-            .phase_source
-            .as_deref()
-            .and_then(everruns_contracts::PhaseSource::from_str_opt),
-        controls,
-        metadata,
-        external_actor,
-        created_at,
-    })
-}
-
-/// Convert schemas Message to proto Message
-pub fn schema_message_to_proto(value: &everruns_core::RuntimeMessage) -> proto::Message {
-    message_to_proto_with(value, SEND_JSON_BYTES)
-}
-
-fn message_to_proto_with(
-    value: &everruns_core::RuntimeMessage,
-    json_bytes: bool,
-) -> proto::Message {
-    let mut message = proto::Message {
-        id: Some(uuid_to_proto_uuid(value.id.uuid())),
-        role: value.role.to_string(),
-        created_at: Some(datetime_to_proto_timestamp(value.created_at)),
-        phase: value.phase.map(|phase| phase.as_provider_str().to_string()),
-        phase_source: value.phase_source.map(|source| source.as_str().to_string()),
-        ..Default::default()
-    };
-    if json_bytes {
-        message.content_json = encode_json_bytes("content", &value.content);
-        message.controls_json = value
-            .controls
-            .as_ref()
-            .map(|c| encode_json_bytes("controls", c));
-        message.metadata_json = value
-            .metadata
-            .as_ref()
-            .map(|m| encode_json_bytes("metadata", m));
-        message.external_actor_json = value
-            .external_actor
-            .as_ref()
-            .map(|ea| encode_json_bytes("external_actor", ea));
-        return message;
-    }
-
-    // EVE-652: serializing a message field previously fell back to an empty
-    // value silently — for `content` that means dropping the entire message
-    // payload (text/images/tool calls). Keep the empty fallback (infallible
-    // path) but log the loss with the message id and field name.
-    let serialize_field =
-        |field: &'static str, result: Result<serde_json::Value, serde_json::Error>| {
-            result.unwrap_or_else(|e| {
-            tracing::error!(
-                message_id = %value.id,
-                field,
-                error = %e,
-                "internal-protocol: failed to serialize message field; sending empty (data lost)"
-            );
-            serde_json::Value::Null
-        })
-        };
-
-    // Convert content to ListValue
-    let content_json = serialize_field("content", serde_json::to_value(&value.content));
-    let content = Some(json_to_proto_list(&content_json));
-
-    // Convert controls to Struct
-    let controls = value
-        .controls
-        .as_ref()
-        .map(|c| json_to_proto_struct(&serialize_field("controls", serde_json::to_value(c))));
-
-    // Convert metadata to Struct
-    let metadata = value
-        .metadata
-        .as_ref()
-        .map(|m| json_to_proto_struct(&serialize_field("metadata", serde_json::to_value(m))));
-
-    // Convert external_actor to Struct
-    let external_actor = value.external_actor.as_ref().map(|ea| {
-        json_to_proto_struct(&serialize_field("external_actor", serde_json::to_value(ea)))
-    });
-
-    message.content = content;
-    message.controls = controls;
-    message.metadata = metadata;
-    message.external_actor = external_actor;
-    message
-}
 
 /// Event `data`/`metadata` in whichever wire form the sender chose.
 struct EventPayload {
@@ -657,193 +494,6 @@ pub fn schema_event_request_to_proto(value: &everruns_core::EventRequest) -> pro
         data_json: payload.data_json,
         metadata_json: payload.metadata_json,
         tags: value.tags.clone().unwrap_or_default(),
-    }
-}
-
-/// Convert proto SessionFile to schemas SessionFile
-pub fn proto_session_file_to_schema(
-    value: proto::SessionFile,
-) -> Result<everruns_core::SessionFile, ConversionError> {
-    let id = value
-        .id
-        .as_ref()
-        .ok_or(ConversionError::MissingField("id"))?;
-    let id = proto_uuid_to_uuid(id)?;
-    let session_id = value
-        .session_id
-        .as_ref()
-        .ok_or(ConversionError::MissingField("session_id"))?;
-    let session_id = proto_uuid_to_uuid(session_id)?;
-    let created_at = value
-        .created_at
-        .as_ref()
-        .map(proto_timestamp_to_datetime)
-        .ok_or(ConversionError::MissingField("created_at"))?;
-    let updated_at = value
-        .updated_at
-        .as_ref()
-        .map(proto_timestamp_to_datetime)
-        .ok_or(ConversionError::MissingField("updated_at"))?;
-
-    Ok(everruns_core::SessionFile {
-        id,
-        session_id,
-        path: value.path,
-        name: value.name,
-        content: value.content,
-        encoding: value.encoding,
-        is_directory: value.is_directory,
-        is_readonly: value.is_readonly,
-        size_bytes: value.size_bytes,
-        created_at,
-        updated_at,
-    })
-}
-
-/// Convert schemas SessionFile to proto SessionFile
-pub fn schema_session_file_to_proto(value: &everruns_core::SessionFile) -> proto::SessionFile {
-    proto::SessionFile {
-        id: Some(uuid_to_proto_uuid(value.id)),
-        session_id: Some(uuid_to_proto_uuid(value.session_id)),
-        path: value.path.clone(),
-        name: value.name.clone(),
-        content: value.content.clone(),
-        encoding: value.encoding.clone(),
-        is_directory: value.is_directory,
-        is_readonly: value.is_readonly,
-        size_bytes: value.size_bytes,
-        created_at: Some(datetime_to_proto_timestamp(value.created_at)),
-        updated_at: Some(datetime_to_proto_timestamp(value.updated_at)),
-    }
-}
-
-/// Convert proto FileInfo to schemas FileInfo
-pub fn proto_file_info_to_schema(
-    value: proto::FileInfo,
-) -> Result<everruns_core::FileInfo, ConversionError> {
-    let id = value
-        .id
-        .as_ref()
-        .ok_or(ConversionError::MissingField("id"))?;
-    let id = proto_uuid_to_uuid(id)?;
-    let session_id = value
-        .session_id
-        .as_ref()
-        .ok_or(ConversionError::MissingField("session_id"))?;
-    let session_id = proto_uuid_to_uuid(session_id)?;
-    let created_at = value
-        .created_at
-        .as_ref()
-        .map(proto_timestamp_to_datetime)
-        .ok_or(ConversionError::MissingField("created_at"))?;
-    let updated_at = value
-        .updated_at
-        .as_ref()
-        .map(proto_timestamp_to_datetime)
-        .ok_or(ConversionError::MissingField("updated_at"))?;
-
-    Ok(everruns_core::FileInfo {
-        id,
-        session_id,
-        path: value.path,
-        name: value.name,
-        is_directory: value.is_directory,
-        is_readonly: value.is_readonly,
-        size_bytes: value.size_bytes,
-        created_at,
-        updated_at,
-    })
-}
-
-/// Convert schemas FileInfo to proto FileInfo
-pub fn schema_file_info_to_proto(value: &everruns_core::FileInfo) -> proto::FileInfo {
-    proto::FileInfo {
-        id: Some(uuid_to_proto_uuid(value.id)),
-        session_id: Some(uuid_to_proto_uuid(value.session_id)),
-        path: value.path.clone(),
-        name: value.name.clone(),
-        is_directory: value.is_directory,
-        is_readonly: value.is_readonly,
-        size_bytes: value.size_bytes,
-        created_at: Some(datetime_to_proto_timestamp(value.created_at)),
-        updated_at: Some(datetime_to_proto_timestamp(value.updated_at)),
-    }
-}
-
-/// Convert proto FileStat to schemas FileStat
-pub fn proto_file_stat_to_schema(
-    value: proto::FileStat,
-) -> Result<everruns_core::FileStat, ConversionError> {
-    let created_at = value
-        .created_at
-        .as_ref()
-        .map(proto_timestamp_to_datetime)
-        .ok_or(ConversionError::MissingField("created_at"))?;
-    let updated_at = value
-        .updated_at
-        .as_ref()
-        .map(proto_timestamp_to_datetime)
-        .ok_or(ConversionError::MissingField("updated_at"))?;
-
-    Ok(everruns_core::FileStat {
-        path: value.path,
-        name: value.name,
-        is_directory: value.is_directory,
-        is_readonly: value.is_readonly,
-        size_bytes: value.size_bytes,
-        created_at,
-        updated_at,
-    })
-}
-
-/// Convert schemas FileStat to proto FileStat
-pub fn schema_file_stat_to_proto(value: &everruns_core::FileStat) -> proto::FileStat {
-    proto::FileStat {
-        path: value.path.clone(),
-        name: value.name.clone(),
-        is_directory: value.is_directory,
-        is_readonly: value.is_readonly,
-        size_bytes: value.size_bytes,
-        created_at: Some(datetime_to_proto_timestamp(value.created_at)),
-        updated_at: Some(datetime_to_proto_timestamp(value.updated_at)),
-    }
-}
-
-/// Convert proto GrepMatch to schemas GrepMatch
-pub fn proto_grep_match_to_schema(value: proto::GrepMatch) -> everruns_core::GrepMatch {
-    everruns_core::GrepMatch {
-        path: value.path,
-        line_number: value.line_number as usize,
-        line: value.line,
-    }
-}
-
-/// Convert schemas GrepMatch to proto GrepMatch
-pub fn schema_grep_match_to_proto(value: &everruns_core::GrepMatch) -> proto::GrepMatch {
-    proto::GrepMatch {
-        path: value.path.clone(),
-        line_number: value.line_number as u64,
-        line: value.line.clone(),
-    }
-}
-
-// ============================================================================
-// Helper functions
-// ============================================================================
-
-fn parse_message_role(s: &str) -> everruns_core::RuntimeMessageRole {
-    match s.to_lowercase().as_str() {
-        "system" => everruns_core::RuntimeMessageRole::System,
-        "user" => everruns_core::RuntimeMessageRole::User,
-        "assistant" | "agent" => everruns_core::RuntimeMessageRole::Agent,
-        "tool_result" => everruns_core::RuntimeMessageRole::ToolResult,
-        _ => {
-            // EVE-652: an unrecognized role used to be silently coerced to `User`,
-            // which can mislabel provenance (e.g. an assistant message rendered as
-            // a user turn). Keep the safe default but surface the coercion.
-            tracing::warn!(role = %s, "internal-protocol: unknown message role; defaulting to User");
-            everruns_core::RuntimeMessageRole::User
-        }
     }
 }
 

@@ -203,11 +203,6 @@ impl DirectWorkerAdapters {
         self
     }
 
-    pub fn with_dev_mode_in_memory_compaction_checkpoints(mut self) -> Self {
-        self.in_memory_compaction_checkpoint_store = Some(Arc::default());
-        self
-    }
-
     /// Set the user connection resolver for lazy token lookup
     pub fn with_connection_resolver(
         mut self,

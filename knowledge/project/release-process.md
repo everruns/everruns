@@ -236,8 +236,9 @@ private workspace package. CI runs it in the **Lockfile** job and again in
 
 **Publishing.** On merge to `main` the **Crate Release** workflow
 (`.github/workflows/crate-release.yml`) compares each published crate's version
-against crates.io, creates `crate/<package>/v<version>` for any version not yet
-published, and dispatches **Publish Crate** for it in dependency order, so a
+against crates.io, creates the one platform tag `v<version>` at the release
+commit when that version is not yet published, and dispatches **Publish Crate**
+for each crate in dependency order, so a
 dependant never publishes before the dependency it pins. Dependency order
 includes dev-dependencies that carry a version requirement (explicit or
 inherited with `workspace = true`): `cargo package` keeps them in the packaged
@@ -276,12 +277,13 @@ release PR, run full CI on its head (`ci.yml` `workflow_dispatch` with
 `full=true`) and merge only when it is green, so the gate that runs after the
 tags exist has nothing new to find.
 
-**Every crate tag is created up front, in one atomic push.** GitHub refuses a
+**The release tag is created up front, before anything publishes.** GitHub refuses a
 `GITHUB_TOKEN` push of a ref whose tree has different workflow files from the
 default branch, so a tag pushed an hour into a cascade fails as soon as any PR
-touching `.github/workflows/` merges. Pushing all tags right after the release
-commit lands means a re-run only reuses them, and a refused push fails before
-anything publishes.
+touching `.github/workflows/` merges. Pushing the tag right after the release
+commit lands means a re-run only reuses it, and a refused push fails before
+anything publishes. The cloud agent proxy refuses tag deletes, so repairing a
+failed release with a re-tag needs the user to delete the tag (0.55.0).
 
 **Release preflight checks the number before it is spent.** 0.34.0 and 0.34.1
 were each burnt by a cascade that failed part-way, and a version any crate
@@ -409,13 +411,17 @@ The workflow will extract release notes from CHANGELOG.md and create the GitHub 
    `everruns-{server,worker}-<target>.tar.gz` release assets (both from Docker Publish, triggered
    via `workflow_dispatch` from Release workflow)
 6. Pre-built CLI binaries attached as release assets (triggered via `workflow_dispatch` from Release workflow)
-7. crates.io packages ship at the same version; each is published from its own
-   trusted `crate/<package>/v<version>` tag by the **Publish Crate** workflow
+7. crates.io packages ship at the same version; each is published by the **Publish Crate**
+   workflow from the same trusted `vX.Y.Z` tag. One platform version needs one tag: the
+   per-crate `crate/<package>/v<version>` tags of 0.55.0 and earlier came from independent
+   crate versions, and 20 of them had to be deleted by hand to re-cut 0.55.0. Crate Release
+   creates `vX.Y.Z` before it publishes, and the Release workflow reuses it when it already
+   names the release commit (it fails when it names another commit).
 
 > **Note:** Tags created by `GITHUB_TOKEN` don't trigger other workflows (GitHub anti-recursion).
 > The Release workflow explicitly dispatches Docker Publish and CLI Binaries
-> after creating the product release. Crate publishing validates a
-> `crate/<package>/v<semver>` tag, the selected manifest version, the expected
+> after creating the product release. Crate publishing validates the
+> `v<semver>` tag, the selected package's resolved version, the expected
 > commit SHA, and reachability from `origin/main` before the crates.io token is
 > used.
 

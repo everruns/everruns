@@ -164,13 +164,6 @@ pub struct UpdateOrgTaskWebhook {
     pub enabled: Option<bool>,
 }
 
-/// Input for creating an organization member
-#[derive(Debug, Clone)]
-pub struct CreateOrganizationMemberRow {
-    pub org_id: i64,
-    pub user_id: Uuid,
-}
-
 /// Organization invitation row from database (EVE-602).
 ///
 /// The raw invite token is never stored; only `token_hash` (SHA-256) is kept.

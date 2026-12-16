@@ -89,6 +89,19 @@ pub trait LocalSessionRunner: Send + Sync {
         self.send_message(session_id, content).await
     }
 
+    /// Durably accept a thread input before the caller returns. `true` means
+    /// the host owns delivery and settlement; `false` keeps legacy delivery.
+    async fn queue_thread_message(
+        &self,
+        _session: SessionId,
+        _assignment: &str,
+        _message: &str,
+        _content: &str,
+        _causes: &everruns_contracts::runtime::causal::CausalContext,
+    ) -> Result<bool> {
+        Ok(false)
+    }
+
     /// Deliver one schedule occurrence under its stable admission identity.
     ///
     /// The schedule runner retries an occurrence until it acknowledges the
@@ -110,6 +123,19 @@ pub trait LocalSessionRunner: Send + Sync {
         _origin: &everruns_contracts::message_origin::MessageOrigin,
     ) -> Result<()> {
         self.send_message(session_id, content).await
+    }
+
+    /// Close or reopen this host's child-session command boundary.
+    async fn set_session_archived(
+        &self,
+        _session: SessionId,
+        archived: bool,
+        _reason: &str,
+    ) -> Result<()> {
+        if !archived {
+            return Ok(());
+        }
+        Err(unsupported("set_session_archived"))
     }
 
     /// List sessions known to the runner. Optionally filtered by agent.
@@ -210,6 +236,19 @@ impl PlatformStore for LocalPlatformStore {
             .await
     }
 
+    async fn queue_thread_message(
+        &self,
+        session: SessionId,
+        assignment: &str,
+        message: &str,
+        content: &str,
+        causes: &crate::CausalContext,
+    ) -> Result<bool> {
+        self.runner
+            .queue_thread_message(session, assignment, message, content, causes)
+            .await
+    }
+
     async fn get_messages(
         &self,
         session_id: SessionId,
@@ -242,6 +281,17 @@ impl PlatformStore for LocalPlatformStore {
     }
 
     // ---- Platform-management-only: explicit unsupported ---------------------
+
+    async fn set_session_archived(
+        &self,
+        session: SessionId,
+        archived: bool,
+        reason: &str,
+    ) -> Result<()> {
+        self.runner
+            .set_session_archived(session, archived, reason)
+            .await
+    }
 
     async fn get_harness(&self, _id: HarnessId) -> Result<Option<HarnessDefinition>> {
         Err(unsupported("get_harness"))

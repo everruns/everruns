@@ -22,13 +22,13 @@ let wire = uuid_to_proto_uuid(id);
 assert_eq!(proto_uuid_to_uuid(&wire).unwrap(), id);
 ```
 
-The `WorkerServiceClient` / `WorkerServiceServer` tonic stubs build on these
-conversions for worker ↔ control-plane calls.
+The `CustomWorkerServiceClient` / `CustomWorkerServiceServer` tonic stubs build
+on these conversions for custom-worker ↔ control-plane calls.
 
 ## What It Provides
 
-- The `WorkerService` gRPC client and server stubs
-- Protobuf message types for worker ↔ control-plane calls
+- The `CustomWorkerService` gRPC client and server stubs
+- Protobuf message types for custom-worker and internal command/Slack wire calls
 - Conversions between protobuf and Everruns domain types
 
 ## Documentation
