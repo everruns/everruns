@@ -61,7 +61,7 @@ struct BlockWhenDeltaContains {
     needle: &'static str,
 }
 
-impl crate::engine::output_guardrail::OutputGuardrailRun for BlockWhenDeltaContains {
+impl crate::engine::output_guardrail::StreamGuardrailRun for BlockWhenDeltaContains {
     fn check(
         &mut self,
         _accumulated: &str,

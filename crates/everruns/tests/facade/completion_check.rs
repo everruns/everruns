@@ -281,8 +281,8 @@ async fn completion_requirements_validate_a_tool_free_final_and_preserve_questio
 #[tokio::test]
 async fn capability_finisher_can_continue_a_tool_free_answer_within_budget() {
     use everruns::hosting::services::{
-        Capability, FinishAction, HostServices, TurnEndContext, TurnEndListener, TurnFinisher,
-        TurnFinishingContext, async_trait,
+        Capability, FinishAction, HostServices, TurnCompletionGate, TurnEndContext,
+        TurnEndListener, TurnFinishingContext, async_trait,
     };
     use std::sync::{
         Arc,
@@ -316,11 +316,11 @@ async fn capability_finisher_can_continue_a_tool_free_answer_within_budget() {
         fn turn_end_listener(&self) -> Option<&dyn TurnEndListener> {
             Some(self)
         }
-        fn turn_finisher(&self) -> Option<&dyn TurnFinisher> {
+        fn turn_completion_gate(&self) -> Option<&dyn TurnCompletionGate> {
             Some(self)
         }
     }
-    impl TurnFinisher for RequireEvidence {
+    impl TurnCompletionGate for RequireEvidence {
         fn on_turn_finishing(&self, context: TurnFinishingContext<'_>, _: &Value) -> FinishAction {
             assert_eq!(
                 context.messages.first().unwrap().id,

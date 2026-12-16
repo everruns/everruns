@@ -552,17 +552,17 @@ impl Capability for InnerMvpCap {
     fn description(&self) -> &str {
         "inner"
     }
-    fn model_view_provider(
+    fn model_input_transform(
         &self,
-    ) -> Option<std::sync::Arc<dyn crate::runtime::capabilities::ModelViewProvider>> {
+    ) -> Option<std::sync::Arc<dyn crate::runtime::capabilities::ModelInputTransform>> {
         // Retain the input and expose the forwarded config and context.
         struct AppendingMvp;
-        impl crate::runtime::capabilities::ModelViewProvider for AppendingMvp {
-            fn apply_model_view(
+        impl crate::runtime::capabilities::ModelInputTransform for AppendingMvp {
+            fn transform_model_input(
                 &self,
                 mut messages: Vec<RuntimeMessage>,
                 config: &serde_json::Value,
-                context: &ModelViewContext<'_>,
+                context: &ModelInputContext<'_>,
             ) -> Vec<RuntimeMessage> {
                 messages.push(RuntimeMessage::user(format!(
                     "{}:{}",
@@ -585,9 +585,9 @@ impl Capability for DelegatingMvpCap {
     fn description(&self) -> &str {
         "delegating"
     }
-    fn model_view_provider(
+    fn model_input_transform(
         &self,
-    ) -> Option<std::sync::Arc<dyn crate::runtime::capabilities::ModelViewProvider>> {
+    ) -> Option<std::sync::Arc<dyn crate::runtime::capabilities::ModelInputTransform>> {
         None // outer provides nothing
     }
     fn resolve_for_model(&self, model: Option<&str>) -> Option<&dyn Capability> {

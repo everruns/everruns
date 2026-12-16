@@ -2,7 +2,7 @@
 // edits or validation; enforcement is independent of the prompt.
 
 use crate::builtins::capabilities::{Capability, CapabilityStatus};
-use crate::builtins::tool_hooks::{PostToolExecHook, PostToolExecHookPriority};
+use crate::builtins::tool_hooks::{AfterToolHook, AfterToolHookPriority};
 use crate::builtins::tool_types::{ToolCall, ToolDefinition, ToolResult};
 use crate::tool_context::ToolContext;
 use async_trait::async_trait;
@@ -90,7 +90,7 @@ impl Capability for ProgressGuardCapability {
         )
     }
 
-    fn post_tool_exec_hooks(&self) -> Vec<Arc<dyn PostToolExecHook>> {
+    fn after_tool_hooks(&self) -> Vec<Arc<dyn AfterToolHook>> {
         vec![Arc::new(ProgressGuardHook {
             state: self.state.clone(),
         })]
@@ -470,9 +470,9 @@ struct ProgressGuardHook {
 }
 
 #[async_trait]
-impl PostToolExecHook for ProgressGuardHook {
-    fn priority(&self) -> PostToolExecHookPriority {
-        PostToolExecHookPriority::Normal
+impl AfterToolHook for ProgressGuardHook {
+    fn priority(&self) -> AfterToolHookPriority {
+        AfterToolHookPriority::Normal
     }
 
     async fn after_exec(

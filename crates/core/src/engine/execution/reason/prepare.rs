@@ -301,12 +301,12 @@ impl ReasonAtom {
 
         // 9b. Let enabled capabilities build a prompt-facing model view from
         // lossless stored messages. Storage remains unchanged.
-        let model_view_providers = crate::engine::capabilities::collect_model_view_providers(
+        let model_input_transforms = crate::engine::capabilities::collect_model_input_transforms(
             resolved_capability_configs,
             &self.capability_registry,
             Some(model_with_provider.model.as_str()),
         );
-        let model_view_context = crate::engine::capabilities::ModelViewContext {
+        let model_view_context = crate::engine::capabilities::ModelInputContext {
             session_id,
             prior_usage: prior_usage.as_ref(),
             provider_managed_reduction: provider_managed
@@ -318,7 +318,7 @@ impl ReasonAtom {
                 }),
         };
         let mut context_messages =
-            model_view_providers.apply_model_view(patched_messages, &model_view_context);
+            model_input_transforms.transform_model_input(patched_messages, &model_view_context);
         context_messages =
             crate::engine::tool_call_integrity::retain_complete_message_tool_exchanges(
                 &context_messages,

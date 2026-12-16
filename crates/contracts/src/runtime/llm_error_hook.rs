@@ -5,7 +5,7 @@
 // capability encapsulate error-recovery behavior — augmenting the user-facing
 // error copy and/or performing a side effect — without the reason atom hard-
 // coding any capability-specific logic. It belongs to the same in-process hook
-// family as `ToolCallHook`, `MessageFilterProvider`, and `output_guardrails`
+// family as `ToolNarrationHook`, `MessageFilterProvider`, and `stream_guardrails`
 // (typed traits returned from a `Capability::*` seam and invoked in-process with
 // host services) — as opposed to the user-hook system (`user_hook_types`), which
 // runs user-authored shell commands. The reason atom collects the hooks from the

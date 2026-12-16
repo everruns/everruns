@@ -111,9 +111,9 @@ impl Capability for ReactionsCapability {
         )
     }
 
-    fn model_view_provider(
+    fn model_input_transform(
         &self,
-    ) -> Option<std::sync::Arc<dyn everruns_core::capabilities::ModelViewProvider>> {
+    ) -> Option<std::sync::Arc<dyn everruns_core::capabilities::ModelInputTransform>> {
         Some(std::sync::Arc::new(ViaSlackModelView))
     }
 
@@ -157,12 +157,12 @@ impl Capability for ReactionsCapability {
 /// prompt. Only a fixed marker enters the text, never message metadata.
 struct ViaSlackModelView;
 
-impl everruns_core::capabilities::ModelViewProvider for ViaSlackModelView {
-    fn apply_model_view(
+impl everruns_core::capabilities::ModelInputTransform for ViaSlackModelView {
+    fn transform_model_input(
         &self,
         mut messages: Vec<RuntimeMessage>,
         _config: &Value,
-        _context: &everruns_core::capabilities::ModelViewContext<'_>,
+        _context: &everruns_core::capabilities::ModelInputContext<'_>,
     ) -> Vec<RuntimeMessage> {
         for message in &mut messages {
             let from_slack = message.role == RuntimeMessageRole::User
@@ -347,12 +347,12 @@ mod tests {
 
     fn view(messages: Vec<RuntimeMessage>) -> Vec<RuntimeMessage> {
         ReactionsCapability
-            .model_view_provider()
+            .model_input_transform()
             .expect("Slack messages need a marker")
-            .apply_model_view(
+            .transform_model_input(
                 messages,
                 &json!({}),
-                &everruns_core::capabilities::ModelViewContext {
+                &everruns_core::capabilities::ModelInputContext {
                     session_id: everruns_contracts::typed_id::SessionId::new(),
                     prior_usage: None,
                     provider_managed_reduction: false,

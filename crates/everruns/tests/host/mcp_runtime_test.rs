@@ -153,22 +153,22 @@ impl Tool for LiveTool {
 struct CountingPreHook(Arc<HookCounts>);
 
 #[async_trait]
-impl everruns_core::tool_hooks::PreToolUseHook for CountingPreHook {
+impl everruns_core::tool_hooks::BeforeToolHook for CountingPreHook {
     async fn before_exec(
         &self,
         tool_call: ToolCall,
         _tool_def: &everruns_contracts::tool_types::ToolDefinition,
         _context: &ToolContext,
-    ) -> everruns_core::tool_hooks::PreToolUseDecision {
+    ) -> everruns_core::tool_hooks::BeforeToolDecision {
         self.0.pre.fetch_add(1, Ordering::SeqCst);
-        everruns_core::tool_hooks::PreToolUseDecision::Continue(tool_call)
+        everruns_core::tool_hooks::BeforeToolDecision::Continue(tool_call)
     }
 }
 
 struct CountingPostHook(Arc<HookCounts>);
 
 #[async_trait]
-impl everruns_core::tool_hooks::PostToolExecHook for CountingPostHook {
+impl everruns_core::tool_hooks::AfterToolHook for CountingPostHook {
     async fn after_exec(
         &self,
         _tool_call: &ToolCall,
@@ -209,11 +209,11 @@ impl Capability for LiveCapability {
         vec![Box::new(LiveTool)]
     }
 
-    fn pre_tool_use_hooks(&self) -> Vec<Arc<dyn everruns_core::tool_hooks::PreToolUseHook>> {
+    fn before_tool_hooks(&self) -> Vec<Arc<dyn everruns_core::tool_hooks::BeforeToolHook>> {
         vec![Arc::new(CountingPreHook(self.hooks.clone()))]
     }
 
-    fn post_tool_exec_hooks(&self) -> Vec<Arc<dyn everruns_core::tool_hooks::PostToolExecHook>> {
+    fn after_tool_hooks(&self) -> Vec<Arc<dyn everruns_core::tool_hooks::AfterToolHook>> {
         vec![Arc::new(CountingPostHook(self.hooks.clone()))]
     }
 

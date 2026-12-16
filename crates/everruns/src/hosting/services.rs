@@ -13,7 +13,7 @@
 //! What the services may contribute:
 //!
 //! - capability implementations written against the Core [`Capability`]
-//!   contract, including [`PreToolUseHook`] guards, [`ModelViewProvider`]
+//!   contract, including [`BeforeToolHook`] guards, [`ModelInputTransform`]
 //!   model views, slash-command contributions and capability instructions;
 //! - provider resolution through a host [`ProviderStore`] and
 //!   [`DriverRegistry`] ([`HostProviders`]);
@@ -44,7 +44,7 @@
 //! ```
 //! use std::sync::Arc;
 //! use everruns::hosting::services::{
-//!     Capability, HostServices, PolicyGate, PreToolUseDecision, PreToolUseHook, ToolCall,
+//!     Capability, HostServices, PolicyGate, BeforeToolDecision, BeforeToolHook, ToolCall,
 //!     ToolContext, ToolDefinition, async_trait,
 //! };
 //! use everruns::{Agent, Model};
@@ -52,21 +52,21 @@
 //! struct NoDeletes;
 //!
 //! #[async_trait]
-//! impl PreToolUseHook for NoDeletes {
+//! impl BeforeToolHook for NoDeletes {
 //!     async fn before_exec(
 //!         &self,
 //!         tool_call: ToolCall,
 //!         _definition: &ToolDefinition,
 //!         _context: &ToolContext,
-//!     ) -> PreToolUseDecision {
+//!     ) -> BeforeToolDecision {
 //!         if tool_call.name == "delete_file" {
-//!             return PreToolUseDecision::Block {
+//!             return BeforeToolDecision::Block {
 //!                 tool_call,
 //!                 reason: "deletes are disabled by host policy".into(),
 //!                 user_message: None,
 //!             };
 //!         }
-//!         PreToolUseDecision::Continue(tool_call)
+//!         BeforeToolDecision::Continue(tool_call)
 //!     }
 //! }
 //!
@@ -79,7 +79,7 @@
 //!     fn system_prompt_addition(&self) -> Option<&str> {
 //!         Some("Never delete files.")
 //!     }
-//!     fn pre_tool_use_hooks(&self) -> Vec<Arc<dyn PreToolUseHook>> {
+//!     fn before_tool_hooks(&self) -> Vec<Arc<dyn BeforeToolHook>> {
 //!         vec![Arc::new(PolicyGate(NoDeletes))]
 //!     }
 //! }
@@ -118,9 +118,9 @@ pub use everruns_contracts::runtime_provider::ProviderKey as HostProviderKey;
 pub use everruns_contracts::tool_types::{ToolCall, ToolDefinition, ToolResult};
 pub use everruns_contracts::typed_id::ModelId as HostModelId;
 pub use everruns_core::capabilities::{
-    Capability, CapabilityStatus, FinishAction, ModelViewContext, ModelViewProvider, RiskLevel,
-    SystemPromptContext, ToolCallHook, ToolDefinitionHook, TurnEndContext, TurnEndListener,
-    TurnFinisher, TurnFinishingContext,
+    Capability, CapabilityStatus, FinishAction, ModelInputContext, ModelInputTransform, RiskLevel,
+    SystemPromptContext, ToolDefinitionHook, ToolNarrationHook, TurnCompletionGate, TurnEndContext,
+    TurnEndListener, TurnFinishingContext,
 };
 pub use everruns_core::command::{
     CommandArg, CommandDescriptor, CommandExecutionContext, CommandResult, CommandSource,
@@ -130,15 +130,16 @@ pub use everruns_core::events::Event as HostEvent;
 #[cfg(feature = "mcp")]
 pub use everruns_core::mcp::{McpAuthProvider, McpAuthRequest, McpCredential};
 pub use everruns_core::output_guardrail::{
-    GuardrailDecision, OutputGuardrail, OutputGuardrailContext, OutputGuardrailRun,
-    PostGenerationOutputContext, PostGenerationOutputGuardrail,
+    GuardrailDecision, OutputGuardrail, OutputGuardrailContext, StreamGuardrail,
+    StreamGuardrailContext, StreamGuardrailRun,
 };
 pub use everruns_core::provider_resolution::ProviderStore;
 pub use everruns_core::tool_context::ToolContext;
 pub use everruns_core::tool_hooks::{
-    GateDecision, PolicyGate, PostToolExecHook, PostToolExecHookPriority, PreToolUseDecision,
-    PreToolUseHook, ToolPolicyGate,
+    AfterToolHook, AfterToolHookPriority, BeforeToolDecision, BeforeToolHook, GateDecision,
+    PolicyGate, ToolPolicyGate,
 };
+pub use everruns_core::tool_narration::{ToolNarrationContext, ToolNarrationPhase};
 pub use everruns_core::tools::{Tool, ToolExecutionResult};
 pub use everruns_core::{EventListener as HostEventListener, RuntimeMessage, RuntimeMessageRole};
 pub use everruns_core::{SessionFile, SessionFileSystem};

@@ -10,9 +10,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use everruns::hosting::services::{
-    Capability, CommandDescriptor, CommandExecutionContext, CommandResult, CommandSource,
-    ExecuteCommandRequest, HostServices, ModelViewContext, ModelViewProvider, PolicyGate,
-    PreToolUseDecision, PreToolUseHook, RequestMetadata, Result, RuntimeMessage, Tool, ToolCall,
+    BeforeToolDecision, BeforeToolHook, Capability, CommandDescriptor, CommandExecutionContext,
+    CommandResult, CommandSource, ExecuteCommandRequest, HostServices, ModelInputContext,
+    ModelInputTransform, PolicyGate, RequestMetadata, Result, RuntimeMessage, Tool, ToolCall,
     ToolContext, ToolDefinition, ToolExecutionResult, async_trait,
 };
 use serde_json::{Value, json};
@@ -59,33 +59,33 @@ impl Tool for Deploy {
 pub struct NoProduction;
 
 #[async_trait]
-impl PreToolUseHook for NoProduction {
+impl BeforeToolHook for NoProduction {
     async fn before_exec(
         &self,
         tool_call: ToolCall,
         _definition: &ToolDefinition,
         _context: &ToolContext,
-    ) -> PreToolUseDecision {
+    ) -> BeforeToolDecision {
         if tool_call.name == "deploy" && tool_call.arguments["environment"] == "production" {
-            return PreToolUseDecision::Block {
+            return BeforeToolDecision::Block {
                 tool_call,
                 reason: BLOCK_REASON.into(),
                 user_message: None,
             };
         }
-        PreToolUseDecision::Continue(tool_call)
+        BeforeToolDecision::Continue(tool_call)
     }
 }
 
 /// Appends the host's view marker and counts how often it ran.
 pub struct MarkerView(pub Arc<AtomicUsize>);
 
-impl ModelViewProvider for MarkerView {
-    fn apply_model_view(
+impl ModelInputTransform for MarkerView {
+    fn transform_model_input(
         &self,
         mut messages: Vec<RuntimeMessage>,
         _config: &Value,
-        _context: &ModelViewContext<'_>,
+        _context: &ModelInputContext<'_>,
     ) -> Vec<RuntimeMessage> {
         self.0.fetch_add(1, Ordering::SeqCst);
         messages.push(RuntimeMessage::user(VIEW_MARKER));
@@ -124,11 +124,11 @@ impl Capability for DeployPolicy {
         })]
     }
 
-    fn pre_tool_use_hooks(&self) -> Vec<Arc<dyn PreToolUseHook>> {
+    fn before_tool_hooks(&self) -> Vec<Arc<dyn BeforeToolHook>> {
         vec![Arc::new(PolicyGate(NoProduction))]
     }
 
-    fn model_view_provider(&self) -> Option<Arc<dyn ModelViewProvider>> {
+    fn model_input_transform(&self) -> Option<Arc<dyn ModelInputTransform>> {
         Some(Arc::new(MarkerView(self.views.clone())))
     }
 }
@@ -197,6 +197,67 @@ pub fn yolop_metadata() -> RequestMetadata {
 mod tests {
     use super::*;
     use everruns::{Agent, Engine, LlmSimConfig, Model};
+
+    #[test]
+    fn narration_and_completion_need_only_the_hosting_facade() {
+        use everruns::hosting::services::{
+            FinishAction, ToolNarrationContext, ToolNarrationHook, ToolNarrationPhase,
+            TurnCompletionGate, TurnFinishingContext,
+        };
+
+        struct Release;
+        impl ToolNarrationHook for Release {
+            fn narration(
+                &self,
+                _: Option<&ToolDefinition>,
+                call: &ToolCall,
+                _: ToolNarrationPhase,
+                _: Option<&str>,
+                _: ToolNarrationContext<'_>,
+            ) -> Option<String> {
+                Some(format!(
+                    "Deploying to {}",
+                    call.arguments.get("environment")?.as_str()?
+                ))
+            }
+        }
+
+        impl TurnCompletionGate for Release {
+            fn on_turn_finishing(&self, ctx: TurnFinishingContext<'_>, _: &Value) -> FinishAction {
+                if ctx.answer.contains("staging") {
+                    FinishAction::Complete
+                } else {
+                    FinishAction::Continue("Identify the deployment environment.".into())
+                }
+            }
+        }
+
+        let call = ToolCall {
+            id: "deploy".into(),
+            name: "deploy".into(),
+            arguments: json!({"environment":"staging"}),
+        };
+        let text = Release
+            .narration(
+                None,
+                &call,
+                ToolNarrationPhase::Started,
+                None,
+                Default::default(),
+            )
+            .unwrap();
+        assert_eq!(text, "Deploying to staging");
+        let input = RuntimeMessage::user("Deploy");
+        let ctx = TurnFinishingContext {
+            answer: &text,
+            input_message_id: input.id,
+            messages: &[input],
+        };
+        assert!(matches!(
+            Release.on_turn_finishing(ctx, &Value::Null),
+            FinishAction::Complete
+        ));
+    }
 
     #[tokio::test]
     async fn guard_and_model_view_run_through_an_engine_session() {

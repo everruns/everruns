@@ -92,7 +92,7 @@ coexist because they all emit into the annotation envelope, tagged by `origin`.
 
 | Capability | Feed | Emission mechanism |
 | --- | --- | --- |
-| `citation_retrieval` | knowledge-index / knowledge-base tool results | reads citations off `search_index` / `search_knowledge` results (`post_tool_exec_hooks`), then attaches spans via the post-generation annotation hook (below) by matching claims to retrieved snippets |
+| `citation_retrieval` | knowledge-index / knowledge-base tool results | reads citations off `search_index` / `search_knowledge` results (`after_tool_hooks`), then attaches spans via the post-generation annotation hook (below) by matching claims to retrieved snippets |
 | `citation_native` | Anthropic Citations API (`search_result` / `document` blocks) | the Anthropic driver emits `citations.enabled` source blocks and parses `citations_delta` / text-block `citations[]` back into annotations directly, token-free, pointer-guaranteed |
 | `citation_web` | `web_search` function results and native (provider-run) web search | the post-generation hook resolves result URLs / `w…` ids the model cited against the turn's `web_search` results (exact match), and maps provider citations that drivers report on the completion (`LlmCompletionMetadata::web_citations`, char spans plus the covered text, re-checked against the final text) |
 
@@ -105,13 +105,13 @@ surface only appears when some citation capability is active.
 The reason atom already runs end-of-message guardrails on the fully-assembled
 assistant text before the `Message` is built
 (`evaluate_post_generation_guardrails` in `crates/core/src/engine/execution/reason.rs`,
-trait `PostGenerationOutputGuardrail` in `crates/contracts/src/runtime/output_guardrail.rs`).
+trait `OutputGuardrail` in `crates/contracts/src/runtime/output_guardrail.rs`).
 Those are **block/allow only**. Citations need a **mutating sibling in the same
 family**: a `PostGenerationAnnotationHook` that receives the assembled text (and
 an LLM-capable context) and returns `Vec<TextAnnotation>` to attach to the
 `TextContentPart` before the `output.message.completed` event is emitted. It
 runs alongside the existing guardrail boundary and is assembled per-capability via a
-new trait method (mirroring `post_output_guardrails_with_config`). This is the
+new trait method (mirroring `output_guardrails_with_config`). This is the
 one net-new platform boundary; everything else reuses existing hooks.
 
 `citation_native` does not use this boundary, its annotations arrive inline from the

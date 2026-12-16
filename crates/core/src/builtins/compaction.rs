@@ -11,7 +11,7 @@
 //! - Proactive compaction at a configurable budget threshold, not just on error
 
 use super::{
-    Capability, CapabilityLocalization, CapabilityStatus, ModelViewContext, ModelViewProvider,
+    Capability, CapabilityLocalization, CapabilityStatus, ModelInputContext, ModelInputTransform,
 };
 use crate::builtins::events::TokenUsage;
 use crate::builtins::message::{ContentPart, RuntimeMessage, RuntimeMessageRole};
@@ -344,8 +344,8 @@ Choose between native provider compaction (e.g., OpenAI /responses/compact), obs
         Some(Arc::new(CompactionFilterProvider))
     }
 
-    fn model_view_provider(&self) -> Option<Arc<dyn ModelViewProvider>> {
-        Some(Arc::new(CompactionModelViewProvider))
+    fn model_input_transform(&self) -> Option<Arc<dyn ModelInputTransform>> {
+        Some(Arc::new(CompactionModelInputTransform))
     }
 
     /// Only the top-level knobs users meaningfully tune are exposed:
@@ -468,14 +468,14 @@ Choose between native provider compaction (e.g., OpenAI /responses/compact), obs
     }
 }
 
-struct CompactionModelViewProvider;
+struct CompactionModelInputTransform;
 
-impl ModelViewProvider for CompactionModelViewProvider {
-    fn apply_model_view(
+impl ModelInputTransform for CompactionModelInputTransform {
+    fn transform_model_input(
         &self,
         messages: Vec<RuntimeMessage>,
         config: &serde_json::Value,
-        context: &ModelViewContext<'_>,
+        context: &ModelInputContext<'_>,
     ) -> Vec<RuntimeMessage> {
         if context.provider_managed_reduction {
             return messages;

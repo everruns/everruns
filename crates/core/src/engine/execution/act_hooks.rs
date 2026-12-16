@@ -7,7 +7,7 @@
 // Decision: Hooks set `waiting_for_tool_results` on ActResult so workers
 // see a single generic flag — they never need to know WHY the act paused.
 //
-// PostToolExecHook (EVE-222): async hooks that run after each individual tool
+// AfterToolHook (EVE-222): async hooks that run after each individual tool
 // execution. Unlike PostActHook (runs once after all tools), these run per-tool
 // and can mutate the result (e.g. persist output to VFS, inject metadata).
 
@@ -18,7 +18,7 @@ use crate::engine::tool_types::{
     ToolDefinition, ToolResult, UrlElicitationRequired,
 };
 use crate::engine::{event_emitter::EventEmitter, tool_context::ToolContext};
-pub(crate) use crate::tool_hooks::{PostToolExecHook, PreToolUseDecision, PreToolUseHook};
+pub(crate) use crate::tool_hooks::{AfterToolHook, BeforeToolDecision, BeforeToolHook};
 use async_trait::async_trait;
 use serde_json::json;
 use std::sync::Arc;
@@ -31,21 +31,21 @@ use super::act::ActResult;
 /// Synthetic calls from form elicitation and approval must precede client dispatch.
 #[derive(Clone, Default)]
 pub(super) struct ToolPipeline {
-    pub calls: Vec<Arc<dyn crate::engine::capabilities::ToolCallHook>>,
-    pub before: Vec<Arc<dyn PreToolUseHook>>,
-    pub after: Vec<Arc<dyn PostToolExecHook>>,
-    pub infrastructure: Vec<Arc<dyn PostToolExecHook>>,
+    pub narration: Vec<Arc<dyn crate::engine::capabilities::ToolNarrationHook>>,
+    pub before: Vec<Arc<dyn BeforeToolHook>>,
+    pub after: Vec<Arc<dyn AfterToolHook>>,
+    pub infrastructure: Vec<Arc<dyn AfterToolHook>>,
     pub batch: Vec<Arc<dyn PostActHook>>,
 }
 
 /// THREAT[TM-HOOK-007]: run transforms in declaration order, then authorize
 /// the final call exactly once. A gate has no way to replace its arguments.
-pub(super) async fn run_pre_tool_use_hooks(
-    hooks: &[Arc<dyn PreToolUseHook>],
+pub(super) async fn run_before_tool_hooks(
+    hooks: &[Arc<dyn BeforeToolHook>],
     mut tool_call: ToolCall,
     tool_def: &ToolDefinition,
     context: &ToolContext,
-) -> PreToolUseDecision {
+) -> BeforeToolDecision {
     use crate::tool_hooks::GateDecision;
     let mut gates = Vec::new();
     for hook in hooks {
@@ -53,7 +53,7 @@ pub(super) async fn run_pre_tool_use_hooks(
             gates.push(gate);
         } else {
             tool_call = match hook.before_exec(tool_call, tool_def, context).await {
-                PreToolUseDecision::Continue(updated) => updated,
+                BeforeToolDecision::Continue(updated) => updated,
                 stop => return stop,
             };
         }
@@ -64,16 +64,10 @@ pub(super) async fn run_pre_tool_use_hooks(
             stop => return stop.apply(tool_call),
         }
     }
-    PreToolUseDecision::Continue(tool_call)
+    BeforeToolDecision::Continue(tool_call)
 }
 
 impl ToolPipeline {
-    pub(super) fn transform(&self, call: ToolCall) -> ToolCall {
-        self.calls
-            .iter()
-            .fold(call, |call, hook| hook.transform_for_execution(call))
-    }
-
     /// Run the pre-tool-use chain and turn its decision into what ActAtom needs:
     /// the (possibly transformed) call, plus the result to record instead of
     /// running it when a hook blocked or deferred the call.
@@ -90,9 +84,9 @@ impl ToolPipeline {
         if self.before.is_empty() {
             return (tool_call, None);
         }
-        match run_pre_tool_use_hooks(&self.before, tool_call, tool_def, context).await {
-            PreToolUseDecision::Continue(updated) => (updated, None),
-            PreToolUseDecision::Block {
+        match run_before_tool_hooks(&self.before, tool_call, tool_def, context).await {
+            BeforeToolDecision::Continue(updated) => (updated, None),
+            BeforeToolDecision::Block {
                 tool_call, reason, ..
             } => {
                 tracing::warn!(
@@ -113,7 +107,7 @@ impl ToolPipeline {
                 };
                 (tool_call, Some(result))
             }
-            PreToolUseDecision::Defer {
+            BeforeToolDecision::Defer {
                 tool_call,
                 mut result,
             } => {
@@ -234,7 +228,7 @@ fn truncation_marker(omitted_bytes: usize) -> String {
 const TRUNCATION_MARKER_MAX: usize = TRUNCATION_SUFFIX.len() + 64;
 
 #[async_trait]
-impl PostToolExecHook for OutputHardLimitHook {
+impl AfterToolHook for OutputHardLimitHook {
     async fn after_exec(
         &self,
         tool_call: &ToolCall,
@@ -967,7 +961,7 @@ mod tests {
     }
 
     #[async_trait]
-    impl PostToolExecHook for MarkerHook {
+    impl AfterToolHook for MarkerHook {
         async fn after_exec(
             &self,
             _tool_call: &ToolCall,
@@ -988,11 +982,11 @@ mod tests {
     #[tokio::test]
     async fn capability_hooks_run_before_runtime_final_hooks() {
         let calls = Arc::new(Mutex::new(Vec::new()));
-        let capability_hooks: Vec<Arc<dyn PostToolExecHook>> = vec![Arc::new(MarkerHook {
+        let capability_hooks: Vec<Arc<dyn AfterToolHook>> = vec![Arc::new(MarkerHook {
             name: "capability",
             calls: Arc::clone(&calls),
         })];
-        let final_hooks: Vec<Arc<dyn PostToolExecHook>> = vec![Arc::new(MarkerHook {
+        let final_hooks: Vec<Arc<dyn AfterToolHook>> = vec![Arc::new(MarkerHook {
             name: "final",
             calls: Arc::clone(&calls),
         })];

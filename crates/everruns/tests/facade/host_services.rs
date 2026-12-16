@@ -7,12 +7,12 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use everruns::hosting::services::{
-    AgentLoopError, Capability, CommandDescriptor, CommandSource, DriverRegistry, HostEvent,
-    HostEventListener, HostModelId, HostModelSpec, HostProviderKey, HostProviders, HostServices,
-    LlmRetryConfig, ModelViewContext, ModelViewProvider, PolicyGate, PreToolUseDecision,
-    PreToolUseHook, ProviderConfig, ProviderMetadata, ProviderStore, RuntimeMessage,
-    SessionFileSystem, Tool, ToolCall, ToolContext, ToolDefinition, ToolExecutionResult,
-    async_trait,
+    AgentLoopError, BeforeToolDecision, BeforeToolHook, Capability, CommandDescriptor,
+    CommandSource, DriverRegistry, HostEvent, HostEventListener, HostModelId, HostModelSpec,
+    HostProviderKey, HostProviders, HostServices, LlmRetryConfig, ModelInputContext,
+    ModelInputTransform, PolicyGate, ProviderConfig, ProviderMetadata, ProviderStore,
+    RuntimeMessage, SessionFileSystem, Tool, ToolCall, ToolContext, ToolDefinition,
+    ToolExecutionResult, async_trait,
 };
 use everruns::llm::Message;
 use everruns::{
@@ -97,33 +97,33 @@ impl Tool for RecordWrite {
 struct WorkOnly;
 
 #[async_trait]
-impl PreToolUseHook for WorkOnly {
+impl BeforeToolHook for WorkOnly {
     async fn before_exec(
         &self,
         tool_call: ToolCall,
         _definition: &ToolDefinition,
         _context: &ToolContext,
-    ) -> PreToolUseDecision {
+    ) -> BeforeToolDecision {
         let path = tool_call.arguments["path"].as_str().unwrap_or_default();
         if tool_call.name == "record_write" && !path.starts_with("notes/") {
-            return PreToolUseDecision::Block {
+            return BeforeToolDecision::Block {
                 tool_call,
                 reason: GUARD_REASON.into(),
                 user_message: None,
             };
         }
-        PreToolUseDecision::Continue(tool_call)
+        BeforeToolDecision::Continue(tool_call)
     }
 }
 
 struct MarkerView;
 
-impl ModelViewProvider for MarkerView {
-    fn apply_model_view(
+impl ModelInputTransform for MarkerView {
+    fn transform_model_input(
         &self,
         mut messages: Vec<RuntimeMessage>,
         _config: &Value,
-        _context: &ModelViewContext<'_>,
+        _context: &ModelInputContext<'_>,
     ) -> Vec<RuntimeMessage> {
         messages.push(RuntimeMessage::user(VIEW_MARKER));
         messages
@@ -157,11 +157,11 @@ impl Capability for HostPolicy {
         })]
     }
 
-    fn pre_tool_use_hooks(&self) -> Vec<Arc<dyn PreToolUseHook>> {
+    fn before_tool_hooks(&self) -> Vec<Arc<dyn BeforeToolHook>> {
         vec![Arc::new(PolicyGate(WorkOnly))]
     }
 
-    fn model_view_provider(&self) -> Option<Arc<dyn ModelViewProvider>> {
+    fn model_input_transform(&self) -> Option<Arc<dyn ModelInputTransform>> {
         Some(Arc::new(MarkerView))
     }
 

@@ -42,14 +42,14 @@ impl ToolExecutor for Executor {
 }
 struct Block;
 #[async_trait]
-impl act_hooks::PreToolUseHook for Block {
+impl act_hooks::BeforeToolHook for Block {
     async fn before_exec(
         &self,
         call: ToolCall,
         _: &ToolDefinition,
         _: &ToolContext,
-    ) -> act_hooks::PreToolUseDecision {
-        act_hooks::PreToolUseDecision::Block {
+    ) -> act_hooks::BeforeToolDecision {
+        act_hooks::BeforeToolDecision::Block {
             tool_call: call,
             reason: "fixture block".into(),
             user_message: None,
@@ -64,7 +64,7 @@ async fn completed(cpu_bound: bool, outcome: u8, observe: bool, block: bool) -> 
         atom = atom.with_thread_cpu_clock(Some(Arc::new(Clock(AtomicU64::new(100)))));
     }
     if block {
-        atom = atom.with_pre_tool_hooks(vec![Arc::new(Block)]);
+        atom = atom.with_before_tool_hooks(vec![Arc::new(Block)]);
     }
     atom.execute(ActInput {
         org_id: Some(1),

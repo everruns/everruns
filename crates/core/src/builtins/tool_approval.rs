@@ -1,7 +1,7 @@
 // Interactive tool-approval gate.
 //
 // Guardrails decide policy in code; this capability suspends the turn and asks
-// a human. It contributes a `PreToolUseHook` that classifies each call by the
+// a human. It contributes a `BeforeToolHook` that classifies each call by the
 // risk the tool *declares* (`ToolHints`) rather than by guessing from its name,
 // and for calls the configured `ApprovalMode` deems risky, calls out to a
 // host-supplied `ToolApprover` and turns the answer into Continue/Block.
@@ -35,7 +35,7 @@ use chrono::Utc;
 use serde::{Deserialize, Serialize};
 
 use crate::builtins::capabilities::{Capability, CapabilityStatus};
-use crate::builtins::tool_hooks::{PolicyGate, PreToolUseDecision, PreToolUseHook};
+use crate::builtins::tool_hooks::{BeforeToolDecision, BeforeToolHook, PolicyGate};
 use crate::builtins::tool_types::{
     TOOL_APPROVAL_REQUIRED_CODE, ToolApprovalRequired, ToolCall, ToolDefinition, ToolPolicy,
     ToolResult, preview_tool_arguments,
@@ -340,14 +340,14 @@ impl ToolApprovalCapability {
         self
     }
 
-    pub(crate) fn hook(&self, mode: ApprovalMode) -> Arc<dyn PreToolUseHook> {
+    pub(crate) fn hook(&self, mode: ApprovalMode) -> Arc<dyn BeforeToolHook> {
         self.hook_with(GateConfig {
             mode,
             ..GateConfig::default()
         })
     }
 
-    fn hook_with(&self, config: GateConfig) -> Arc<dyn PreToolUseHook> {
+    fn hook_with(&self, config: GateConfig) -> Arc<dyn BeforeToolHook> {
         // A policy gate, so it decides on the call after every argument
         // rewrite: what a person approves is what runs (EVE-1184).
         Arc::new(PolicyGate(ToolApprovalHook {
@@ -548,14 +548,14 @@ impl Capability for ToolApprovalCapability {
         Ok(())
     }
 
-    fn pre_tool_use_hooks(&self) -> Vec<Arc<dyn PreToolUseHook>> {
+    fn before_tool_hooks(&self) -> Vec<Arc<dyn BeforeToolHook>> {
         vec![self.hook(ApprovalMode::default())]
     }
 
-    fn pre_tool_use_hooks_with_config(
+    fn before_tool_hooks_with_config(
         &self,
         config: &serde_json::Value,
-    ) -> Vec<Arc<dyn PreToolUseHook>> {
+    ) -> Vec<Arc<dyn BeforeToolHook>> {
         vec![self.hook_with(GateConfig::from_config(config))]
     }
 }
@@ -705,8 +705,8 @@ impl ToolApprovalHook {
             .insert(key, allowed);
     }
 
-    fn block(tool_call: ToolCall, reason: &str) -> PreToolUseDecision {
-        PreToolUseDecision::Block {
+    fn block(tool_call: ToolCall, reason: &str) -> BeforeToolDecision {
+        BeforeToolDecision::Block {
             reason: reason.to_string(),
             user_message: Some(format!("Denied `{}` — {reason}.", tool_call.name)),
             tool_call,
@@ -772,7 +772,7 @@ impl ToolApprovalHook {
         tool_def: &ToolDefinition,
         mode: ApprovalMode,
         review_note: Option<String>,
-    ) -> PreToolUseDecision {
+    ) -> BeforeToolDecision {
         let risk = if self.policy.is_some() {
             "policy".to_string()
         } else {
@@ -796,7 +796,7 @@ impl ToolApprovalHook {
         context: &ToolContext,
         mode: ApprovalMode,
         review_note: Option<String>,
-    ) -> PreToolUseDecision {
+    ) -> BeforeToolDecision {
         let key = (context.session_id, tool_call.name.clone());
         let decision = self
             .approver
@@ -812,10 +812,10 @@ impl ToolApprovalHook {
             save_streak(context, AutoReviewStreak::default()).await;
         }
         match decision {
-            ApprovalDecision::Allow => PreToolUseDecision::Continue(tool_call),
+            ApprovalDecision::Allow => BeforeToolDecision::Continue(tool_call),
             ApprovalDecision::AllowAlways => {
                 self.remember(key, true);
-                PreToolUseDecision::Continue(tool_call)
+                BeforeToolDecision::Continue(tool_call)
             }
             ApprovalDecision::Reject => Self::block(tool_call, "rejected by user"),
             ApprovalDecision::RejectAlways => {
@@ -876,7 +876,7 @@ impl ToolApprovalHook {
         tool_def: &ToolDefinition,
         context: &ToolContext,
         policy: Option<&SessionToolApprovalPolicy>,
-    ) -> PreToolUseDecision {
+    ) -> BeforeToolDecision {
         let mode = ApprovalMode::Auto;
         // A person already answered this call or tool: their answer stands.
         if self
@@ -911,7 +911,7 @@ impl ToolApprovalHook {
                 }
                 self.emit_review(context, &tool_call, "allowed", stage, None, &reason)
                     .await;
-                PreToolUseDecision::Continue(tool_call)
+                BeforeToolDecision::Continue(tool_call)
             }
             ReviewVerdict::Block {
                 stage,
@@ -931,7 +931,7 @@ impl ToolApprovalHook {
                      and why; if they agree, call it again.",
                     name = tool_call.name,
                 );
-                PreToolUseDecision::Block {
+                BeforeToolDecision::Block {
                     user_message: Some(format!(
                         "Auto review blocked `{}`{label}: {reason}",
                         tool_call.name
@@ -971,13 +971,13 @@ impl ToolApprovalHook {
 }
 
 #[async_trait]
-impl PreToolUseHook for ToolApprovalHook {
+impl BeforeToolHook for ToolApprovalHook {
     async fn before_exec(
         &self,
         tool_call: ToolCall,
         tool_def: &ToolDefinition,
         context: &ToolContext,
-    ) -> PreToolUseDecision {
+    ) -> BeforeToolDecision {
         let policy = session_policy(context).await;
         let policy = policy.as_deref();
         // Read-only tools with no rule never wait, in any mode: skip the
@@ -988,7 +988,7 @@ impl PreToolUseHook for ToolApprovalHook {
             self.mode(context, policy).await
         };
         let person_only = match self.route(&tool_call, tool_def, mode, policy) {
-            Route::Run => return PreToolUseDecision::Continue(tool_call),
+            Route::Run => return BeforeToolDecision::Continue(tool_call),
             Route::Block(reason) => return Self::block(tool_call, reason),
             Route::Ask { person_only } => person_only,
         };
@@ -1001,7 +1001,7 @@ impl PreToolUseHook for ToolApprovalHook {
             .get(&key)
         {
             return if allowed {
-                PreToolUseDecision::Continue(tool_call)
+                BeforeToolDecision::Continue(tool_call)
             } else {
                 Self::block(tool_call, "rejected earlier this session")
             };
@@ -1056,7 +1056,7 @@ impl PreToolUseHook for ToolApprovalHook {
             decision,
             self.defer(tool_call.clone(), tool_def, mode, None),
         ) {
-            (Some(ApprovalDecision::Deferred), PreToolUseDecision::Defer { result, .. }) => {
+            (Some(ApprovalDecision::Deferred), BeforeToolDecision::Defer { result, .. }) => {
                 Some(result)
             }
             _ => None,
@@ -1074,7 +1074,7 @@ pub(crate) fn approval_deferral(
     mode: ApprovalMode,
     risk: String,
     review_note: Option<String>,
-) -> PreToolUseDecision {
+) -> BeforeToolDecision {
     let asked_at = Utc::now();
     let window = i64::try_from(timeout_seconds)
         .unwrap_or(MAX_APPROVAL_TIMEOUT_SECONDS as i64)
@@ -1116,7 +1116,7 @@ pub(crate) fn approval_deferral(
         connection_required: None,
         raw_output: None,
     };
-    PreToolUseDecision::Defer { tool_call, result }
+    BeforeToolDecision::Defer { tool_call, result }
 }
 
 #[cfg(test)]
@@ -1309,7 +1309,7 @@ mod tests {
         approver: Arc<ScriptedApprover>,
         mode: ApprovalMode,
         runs: usize,
-    ) -> Vec<PreToolUseDecision> {
+    ) -> Vec<BeforeToolDecision> {
         let capability = ToolApprovalCapability::new(approver);
         let hook = capability.hook(mode);
         let context = ToolContext::new(SessionId::new_random());
@@ -1331,7 +1331,7 @@ mod tests {
             1,
         )
         .await;
-        assert!(matches!(decisions[0], PreToolUseDecision::Block { .. }));
+        assert!(matches!(decisions[0], BeforeToolDecision::Block { .. }));
     }
 
     #[tokio::test]
@@ -1350,7 +1350,7 @@ mod tests {
             .before_exec(call(), &tool, &context)
             .await;
 
-        assert!(matches!(decision, PreToolUseDecision::Block { .. }));
+        assert!(matches!(decision, BeforeToolDecision::Block { .. }));
         assert_eq!(approver.asked.load(Ordering::SeqCst), 1);
     }
 
@@ -1362,7 +1362,7 @@ mod tests {
             1,
         )
         .await;
-        assert!(matches!(decisions[0], PreToolUseDecision::Block { .. }));
+        assert!(matches!(decisions[0], BeforeToolDecision::Block { .. }));
     }
 
     #[tokio::test]
@@ -1372,7 +1372,7 @@ mod tests {
         assert!(
             decisions
                 .iter()
-                .all(|decision| matches!(decision, PreToolUseDecision::Continue(_)))
+                .all(|decision| matches!(decision, BeforeToolDecision::Continue(_)))
         );
         assert_eq!(
             approver.asked.load(Ordering::SeqCst),
@@ -1385,7 +1385,7 @@ mod tests {
         assert!(
             decisions
                 .iter()
-                .all(|decision| matches!(decision, PreToolUseDecision::Block { .. }))
+                .all(|decision| matches!(decision, BeforeToolDecision::Block { .. }))
         );
         assert_eq!(approver.asked.load(Ordering::SeqCst), 1);
     }
@@ -1401,7 +1401,7 @@ mod tests {
     async fn off_never_asks() {
         let approver = ScriptedApprover::new(ApprovalDecision::Reject);
         let decisions = decide(approver.clone(), ApprovalMode::Off, 1).await;
-        assert!(matches!(decisions[0], PreToolUseDecision::Continue(_)));
+        assert!(matches!(decisions[0], BeforeToolDecision::Continue(_)));
         assert_eq!(approver.asked.load(Ordering::SeqCst), 0);
     }
 
@@ -1414,7 +1414,7 @@ mod tests {
         )
         .await;
         match &decisions[0] {
-            PreToolUseDecision::Block { reason, .. } => assert_eq!(reason, "turn cancelled"),
+            BeforeToolDecision::Block { reason, .. } => assert_eq!(reason, "turn cancelled"),
             other => panic!("expected a block, got {other:?}"),
         }
     }
@@ -1441,11 +1441,11 @@ mod tests {
         safe.arguments = json!({ "sql": "select 1" });
 
         let decision = hook.before_exec(safe, &readonly, &context).await;
-        assert!(matches!(decision, PreToolUseDecision::Continue(_)));
+        assert!(matches!(decision, BeforeToolDecision::Continue(_)));
         assert_eq!(approver.asked.load(Ordering::SeqCst), 0);
 
         match hook.before_exec(risky, &readonly, &context).await {
-            PreToolUseDecision::Block { reason, .. } => assert_eq!(reason, "rejected by user"),
+            BeforeToolDecision::Block { reason, .. } => assert_eq!(reason, "rejected by user"),
             other => panic!("expected a block, got {other:?}"),
         }
         assert_eq!(approver.asked.load(Ordering::SeqCst), 1);
@@ -1461,7 +1461,7 @@ mod tests {
             .hook(ApprovalMode::Protective)
             .before_exec(call(), &destructive_tool(), &context)
             .await;
-        assert!(matches!(decision, PreToolUseDecision::Continue(_)));
+        assert!(matches!(decision, BeforeToolDecision::Continue(_)));
         assert_eq!(approver.asked.load(Ordering::SeqCst), 0);
     }
 }

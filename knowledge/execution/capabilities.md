@@ -429,8 +429,8 @@ See `crates/contracts/src/runtime/capabilities/mod.rs` for the `Capability` trai
 
 `llm_error_hook() -> Option<Arc<dyn LlmErrorHook>>` (default `None`) is the
 platform boundary for **capability-owned error recovery**. It is an *in-process
-capability hook*, the same family as `tool_call_hooks()`,
-`message_filter_provider()`, and `output_guardrails()` (typed traits invoked
+capability hook*, the same family as `tool_narration_hooks()`,
+`message_filter_provider()`, and `stream_guardrails()` (typed traits invoked
 in-process with host services), as distinct from the user-hook system
 (`knowledge/runtime-resources/user-hooks.md`), which runs user-authored shell commands at lifecycle
 events. When a turn fails with a *terminal* LLM error (one that will not be
@@ -1038,7 +1038,7 @@ Following the agentskills.io specification:
 - **ID**: `tool_approval`
 - **Purpose**: Suspends the turn and asks a human before a risky tool runs
 - **Status**: Not in the portable registry, it needs a host that can service an interactive prompt. Hosts construct `ToolApprovalCapability::new(approver)` and register it through their `HostComposition`. The hosted product registers it with `DurableToolApprover`, so any hosted agent can opt in; see [Tool Approval](tool-approval.md) for how a hosted turn parks on it and resumes.
-- **Tools**: None (contributes a `PreToolUseHook`)
+- **Tools**: None (contributes a `BeforeToolHook`)
 - **Config**: `mode` (`off` / `auto` / `normal` / `protective`, default `normal`), `rules` (tool pattern → `allow` / `ask` / `never`), `auto.notes` (trust notes for the reviewer) and, for hosted sessions, `timeout_seconds`; schema in source. `auto` lets a reviewer model answer first: see [auto mode](tool-approval.md#auto-mode)
 - **Source**: `crates/core/src/builtins/tool_approval.rs`
 - **Behavior**: Classifies each call by the risk the tool *declares* through `ToolHints`. `destructive`/`open_world` (or a definition whose policy requires approval) decide first, so a tool cannot escape the gate by also declaring itself `readonly`; only a tool that declares `readonly` and neither risky hint counts as read-only; an un-annotated tool fails safe as mutating. `normal` asks before destructive/outward calls; `protective` asks before anything that is not read-only; `off` never asks. "Always" answers are remembered per (session, tool). A host that cannot be reached answers `Unavailable`, which blocks the call: the gate is only registered by hosts that can service a prompt, so an unreachable approver is a transport failure, and a gate that fails open is not a gate. Ported from yolop, where the ACP server backs the approver with the client's `session/request_permission`.
@@ -1058,7 +1058,7 @@ Following the agentskills.io specification:
 - **ID**: `progress_guard`
 - **Purpose**: Interrupts investigation that is not producing progress, many exploration tools without an edit or a validation run, repeated identical searches, zero-evidence searches, re-reading unchanged files, re-running a validation against an unchanged workspace, and poll-loops waiting on external events
 - **Status**: Registered, opt-in per agent. Behavior-only.
-- **Tools**: None (contributes a `PostToolExecHook`)
+- **Tools**: None (contributes a `AfterToolHook`)
 - **Config**: None
 - **Source**: `crates/core/src/builtins/progress_guard.rs`
 - **Behavior**: Observes tool traffic per session and appends a warning to the *next* tool result when a threshold trips, naming the situation and the required next action. Runtime-enforced rather than prompt-only, and contributes no system prompt text: a warning that usually never fires should not be paid for on every turn. Complements `loop_detection`, which catches literal repeats of the same call; this catches activity that varies but goes nowhere. Ported from yolop.
@@ -1097,7 +1097,7 @@ because most drivers drop a cut-off call before it has an id to answer.
 
 - **ID**: `message_metadata`
 - **Purpose**: Annotates user and agent messages with metadata (message timestamp, UTC) in the prompt-facing model view so the model can reason about timing and gaps between messages
-- **Tools**: None (uses `ModelViewProvider` only; priority 100, after compaction masking)
+- **Tools**: None (uses `ModelInputTransform` only; priority 100, after compaction masking)
 - **Config**: `{"fields": ["timestamp"]}`, which metadata fields to render, in order (default `["timestamp"]`; `[]` disables annotations). User and agent messages are always annotated; system and tool-result messages never are.
 - **Source**: `crates/core/src/builtins/message_metadata.rs`
 - **Behavior**: Prefixes the first text part of each user/agent message with one bracketed segment per configured field (e.g. `[time <RFC3339 UTC>]` from `Message::created_at`); tool-call-only agent messages get the annotation as a leading text part. Fields are an extensible enum (`MessageMetadataField`); future fields (e.g. the LLM model behind an agent message, once stored messages record it) render their own segment and may skip messages that lack the data. Stored messages are unchanged, and `created_at` is immutable, so annotations are deterministic across turns and do not invalidate provider prompt caches. A small system prompt addition explains the annotation and forbids the model from emitting it. `filter_response_text` strips echoed leading `[time <RFC3339>]` prefixes, echoed `<facts>` blocks, and whole-message degenerate `time <junk>` echoes from assistant text and (via ReasonAtom) from `reason.item` summaries so the work log does not show annotation junk.
@@ -1106,7 +1106,7 @@ because most drivers drop a cut-off call before it has an id to answer.
 
 - **ID**: `prompt_canary_guardrail`
 - **Purpose**: Streaming output guardrail that withholds the assistant message when the model echoes the first sentence of its system prompt
-- **Tools**: None (uses `output_guardrails()` only)
+- **Tools**: None (uses `stream_guardrails()` only)
 - **Config**: `{"replacement": "..."}`, optional replacement text shown in place of the leak (default: a generic "withheld" message)
 - **Risk**: `Low`, read-only inspection of model output
 - **Source**: `crates/core/src/builtins/prompt_canary_guardrail.rs`
@@ -1501,9 +1501,9 @@ Capabilities can contribute streaming output guardrails that inspect the model's
 
 #### How Output Guardrails Work
 
-1. **Contribution**: Capabilities implement `output_guardrails()` returning a list of `Arc<dyn OutputGuardrail>` providers
-2. **Arming**: At the start of each assistant message stream, `ReasonAtom` calls `OutputGuardrail::arm(ctx)` per provider. `ctx` carries the fully assembled system prompt and the contributing capability's per-agent config. Providers may return `None` to skip arming for this stream (e.g. nothing useful to derive from the prompt)
-3. **Streaming check**: After each text delta is appended to the accumulated assistant text, every armed `OutputGuardrailRun::check(accumulated, delta)` runs synchronously in the streaming hot path. The contract is that `check` is cheap, substring matches, regex, hash lookups; not network calls or LLM inference
+1. **Contribution**: Capabilities implement `stream_guardrails()` returning a list of `Arc<dyn StreamGuardrail>` providers
+2. **Arming**: At the start of each assistant message stream, `ReasonAtom` calls `StreamGuardrail::arm(ctx)` per provider. `ctx` carries the fully assembled system prompt and the contributing capability's per-agent config. Providers may return `None` to skip arming for this stream (e.g. nothing useful to derive from the prompt)
+3. **Streaming check**: After each text delta is appended to the accumulated assistant text, every armed `StreamGuardrailRun::check(accumulated, delta)` runs synchronously in the streaming hot path. The contract is that `check` is cheap, substring matches, regex, hash lookups; not network calls or LLM inference
 4. **Block decision**: A guardrail returns `GuardrailDecision::Block { reason_code, replacement }` to abort the stream. The pending (unsuppressed) delta is dropped, the LLM stream is dropped, and `output.message.replaced` is emitted. The replacement text becomes the assistant message body in `output.message.completed`; the original tokens are never persisted or replayed on subsequent turns
 5. **Pass decision**: `GuardrailDecision::Pass` lets streaming continue. The next delta runs the check again
 
@@ -1525,7 +1525,7 @@ output.message.completed  ← persisted message body = replacement
 
 #### Trait + Helpers
 
-See `crates/contracts/src/runtime/output_guardrail.rs` for `OutputGuardrail`, `OutputGuardrailRun`, `OutputGuardrailContext`, `GuardrailDecision`, `GuardrailBlock`, `ArmedGuardrail`, and the `evaluate_guardrails` helper used by `ReasonAtom`.
+See `crates/contracts/src/runtime/output_guardrail.rs` for `StreamGuardrail`, `StreamGuardrailRun`, `StreamGuardrailContext`, `GuardrailDecision`, `GuardrailBlock`, `ArmedGuardrail`, and the `evaluate_guardrails` helper used by `ReasonAtom`.
 
 #### Design Decisions
 
@@ -1536,7 +1536,7 @@ See `crates/contracts/src/runtime/output_guardrail.rs` for `OutputGuardrail`, `O
 | What surface is checked? | Assistant text only (`output.message.delta`). `tool.output.delta` and `reason.thinking.delta` are out of scope for v1, easy to extend later by adding a surface enum |
 | Original tokens persisted? | No. After replacement, every downstream event (`llm.generation`, `output.message.completed`) carries the replacement text. The model itself never sees the leak on subsequent turns |
 | What if multiple guardrails trip? | The first to return `Block` (in capability registration order) wins. Subsequent guardrails are not consulted on a blocked stream |
-| Per-stream state? | Yes. `arm()` returns a fresh `Box<dyn OutputGuardrailRun>` per stream so guardrails can hold cursors, dedup tables, etc. without sharing across sessions |
+| Per-stream state? | Yes. `arm()` returns a fresh `Box<dyn StreamGuardrailRun>` per stream so guardrails can hold cursors, dedup tables, etc. without sharing across sessions |
 
 ### Extension Points (Future)
 
@@ -1545,4 +1545,4 @@ See `crates/contracts/src/runtime/output_guardrail.rs` for `OutputGuardrail`, `O
 3. **Capability Versioning**: Track capability API versions for compatibility
 4. **Dynamic Mount Sources**: External file sources (URLs, S3, etc.)
 5. **OR Filter Semantics**: Support for OR combinations of filters
-6. **Guardrail Surfaces**: Extend output guardrails to `tool.output.delta` and `reason.thinking.delta` via a surface enum on `OutputGuardrail`
+6. **Guardrail Surfaces**: Extend output guardrails to `tool.output.delta` and `reason.thinking.delta` via a surface enum on `StreamGuardrail`

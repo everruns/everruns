@@ -9,6 +9,37 @@ upgrades across a release that moved or renamed public Rust APIs. Releases
 that need no code changes are not listed. For every release, see the
 [changelog](https://github.com/everruns/everruns/blob/main/CHANGELOG.md).
 
+## Unreleased
+
+### Framework extension names
+
+Update custom implementations and their registration methods on
+[`Capability`](/framework/host-services/). The name `OutputGuardrail` now
+refers to the **completed message**. For checks that run on every delta,
+use `StreamGuardrail`.
+
+| Previous trait | New trait | Registration method |
+|---|---|---|
+| `ModelViewProvider` | `ModelInputTransform` | `model_input_transform()` |
+| `OutputGuardrail` | `StreamGuardrail` | `stream_guardrails()` |
+| `PostGenerationOutputGuardrail` | `OutputGuardrail` | `output_guardrails_with_config()` |
+| `PreToolUseHook` | `BeforeToolHook` | `before_tool_hooks()` |
+| `PostToolExecHook` | `AfterToolHook` | `after_tool_hooks()` |
+| `ToolCallHook` | `ToolNarrationHook` | `tool_narration_hooks()` |
+| `TurnFinisher` | `TurnCompletionGate` | `turn_completion_gate()` |
+
+Implement `transform_model_input` with `ModelInputContext`. Streaming checks
+use `StreamGuardrailContext` and `StreamGuardrailRun`. Buffered checks use
+`OutputGuardrailContext`. Tool hooks now use `BeforeToolDecision` and
+`AfterToolHookPriority`. Move any `transform_for_execution` logic to
+`BeforeToolHook::before_exec`. Narration only reads the call.
+
+Low-level hosts pass one `ToolContextServices` value to
+`ActAtom::with_context_services`. When constructing `TurnPolicies`, inherit
+the default session gate with `..Default::default()` to retain email restrictions.
+Hosts supporting dreaming register `everruns_core::host::dreaming::turn_end_listener(self)`
+on `BackgroundServices`.
+
 ## 0.54
 
 ### Spawn agents and Threads replace coordination and members

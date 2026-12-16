@@ -27,8 +27,7 @@ use crate::engine::tool_types::{SideEffectClass, ToolCall, ToolDefinition, ToolR
 use crate::engine::typed_id::{AgentId, HarnessId};
 use crate::engine::{
     durability::DurableToolResultStore, durability::ToolCallClaimResult,
-    event_emitter::EventEmitter, execution_loading::AgentStore, execution_loading::SessionStore,
-    session_files::SessionFileSystem, tool_execution::ToolExecutor,
+    event_emitter::EventEmitter, tool_execution::ToolExecutor,
 };
 use uuid::Uuid;
 
@@ -184,17 +183,6 @@ where
         }
     }
 
-    /// Create a new ActAtom with a file store for context-aware tools
-    pub fn with_file_store(
-        tool_executor: T,
-        event_emitter: E,
-        file_store: Arc<dyn SessionFileSystem>,
-    ) -> Self {
-        let mut atom = Self::new(tool_executor, event_emitter);
-        atom.context_services.file_store = Some(file_store);
-        atom
-    }
-
     /// Permit this act alone to hand slow calls to its leased host.
     pub fn with_tool_detacher(
         mut self,
@@ -213,196 +201,35 @@ where
     /// Add a runtime-owned final post-tool hook. Hosts use this for portable
     /// policies that must run after capability hooks but before the hard output
     /// limit.
-    pub fn with_final_post_tool_hook(mut self, hook: Arc<dyn act_hooks::PostToolExecHook>) -> Self {
+    pub fn with_final_after_tool_hook(mut self, hook: Arc<dyn act_hooks::AfterToolHook>) -> Self {
         Arc::make_mut(&mut self.pipeline).infrastructure.push(hook);
-        self
-    }
-
-    /// Set the session storage store on this atom
-    pub fn with_storage_store(
-        mut self,
-        store: Arc<dyn crate::engine::session_services::SessionStorageStore>,
-    ) -> Self {
-        self.context_services.storage_store = Some(store);
-        self
-    }
-
-    /// Set the image artifact store on this atom
-    pub fn with_image_store(
-        mut self,
-        store: Arc<dyn crate::engine::image_services::ImageArtifactStore>,
-    ) -> Self {
-        self.context_services.image_store = Some(store);
-        self
-    }
-
-    /// Set the provider credential store on this atom
-    pub fn with_provider_credential_store(
-        mut self,
-        store: Arc<dyn crate::engine::connection_services::ProviderCredentialStore>,
-    ) -> Self {
-        self.context_services.provider_credential_store = Some(store);
-        self
-    }
-
-    /// Set the utility LLM service on this atom.
-    pub fn with_utility_llm_service(
-        mut self,
-        service: Arc<dyn crate::engine::UtilityLlmService>,
-    ) -> Self {
-        self.context_services.utility_llm_service = Some(service);
-        self
-    }
-
-    /// Set the scoped-MCP tool invoker on this atom (guardrails `mcp` check).
-    pub fn with_mcp_invoker(mut self, invoker: Arc<dyn crate::engine::McpToolInvoker>) -> Self {
-        self.context_services.mcp_invoker = Some(invoker);
-        self
-    }
-
-    /// Set the outbound egress service on this atom.
-    pub fn with_egress_service(mut self, service: Arc<dyn crate::engine::EgressService>) -> Self {
-        self.context_services.egress_service = Some(service);
-        self
-    }
-
-    /// Set the user connection resolver on this atom
-    pub fn with_connection_resolver(
-        mut self,
-        resolver: Arc<dyn crate::engine::connection_services::UserConnectionResolver>,
-    ) -> Self {
-        self.context_services.connection_resolver = Some(resolver);
-        self
-    }
-
-    /// Set session store for context-aware tools.
-    pub fn with_session_store(mut self, store: Arc<dyn SessionStore>) -> Self {
-        self.context_services.session_store = Some(store);
-        self
-    }
-
-    /// Set agent store for context-aware tools.
-    pub fn with_agent_store(mut self, store: Arc<dyn AgentStore>) -> Self {
-        self.context_services.agent_store = Some(store);
-        self
-    }
-
-    /// Set session schedule store for scheduling tools.
-    pub fn with_schedule_store(
-        mut self,
-        store: Arc<dyn crate::engine::session_services::SessionScheduleStore>,
-    ) -> Self {
-        self.context_services.schedule_store = Some(store);
-        self
-    }
-
-    /// Set platform store for org-level management tools.
-    pub fn with_subagent_delegate(
-        mut self,
-        store: Arc<dyn crate::engine::subagent_delegation::SubagentSessionDelegate>,
-    ) -> Self {
-        self.context_services.subagent_delegate = Some(store);
-        self
-    }
-
-    /// Set leased resource store for lifecycle-managed provider resources.
-    pub fn with_leased_resource_store(
-        mut self,
-        store: Arc<dyn crate::engine::session_services::LeasedResourceStore>,
-    ) -> Self {
-        self.context_services.leased_resource_store = Some(store);
-        self
-    }
-
-    /// Set session resource registry.
-    pub fn with_session_resource_registry(
-        mut self,
-        registry: Arc<dyn crate::engine::session_services::SessionResourceRegistry>,
-    ) -> Self {
-        self.context_services.session_resource_registry = Some(registry);
-        self
-    }
-
-    /// Add a session task registry passed to tool contexts.
-    pub fn with_session_task_registry(
-        mut self,
-        registry: Arc<dyn crate::engine::session_task::SessionTaskRegistry>,
-    ) -> Self {
-        self.context_services.session_task_registry = Some(registry);
-        self
-    }
-
-    pub fn with_capability_registry(
-        mut self,
-        registry: crate::engine::capabilities::CapabilityRegistry,
-    ) -> Self {
-        self.context_services.capability_registry = Some(registry);
-        self
-    }
-
-    /// Set the active built-in tool registry for meta-tools like `spawn_background`.
-    pub fn with_tool_registry(mut self, registry: Arc<crate::engine::tools::ToolRegistry>) -> Self {
-        self.context_services.tool_registry = Some(registry);
         self
     }
 
     /// Add capability-contributed post-tool-exec hooks.
     /// Callers should pass hooks from the *active* capabilities for this session,
     /// not from the full platform registry.
-    pub fn with_post_tool_hooks(
-        mut self,
-        hooks: Vec<Arc<dyn act_hooks::PostToolExecHook>>,
-    ) -> Self {
+    pub fn with_after_tool_hooks(mut self, hooks: Vec<Arc<dyn act_hooks::AfterToolHook>>) -> Self {
         Arc::make_mut(&mut self.pipeline).after.extend(hooks);
         self
     }
 
     /// Add capability-contributed pre-tool-use hooks. Pre-hooks fire before
     /// each tool call and can mutate or block it; see
-    /// `act_hooks::PreToolUseHook`.
-    pub fn with_pre_tool_hooks(mut self, hooks: Vec<Arc<dyn act_hooks::PreToolUseHook>>) -> Self {
+    /// `act_hooks::BeforeToolHook`.
+    pub fn with_before_tool_hooks(
+        mut self,
+        hooks: Vec<Arc<dyn act_hooks::BeforeToolHook>>,
+    ) -> Self {
         Arc::make_mut(&mut self.pipeline).before.extend(hooks);
         self
     }
 
-    pub fn with_tool_call_hooks(
+    pub fn with_tool_narration_hooks(
         mut self,
-        hooks: Vec<Arc<dyn crate::engine::capabilities::ToolCallHook>>,
+        hooks: Vec<Arc<dyn crate::engine::capabilities::ToolNarrationHook>>,
     ) -> Self {
-        Arc::make_mut(&mut self.pipeline).calls.extend(hooks);
-        self
-    }
-
-    /// Set org ID for org-scoped operations.
-    pub fn with_org_id(mut self, org_id: crate::engine::typed_id::OrgId) -> Self {
-        self.context_services.org_id = Some(org_id);
-        self
-    }
-
-    /// Set the merged network access list for URL filtering in tools.
-    pub fn with_network_access(
-        mut self,
-        network_access: Option<crate::engine::network_access::NetworkAccessList>,
-    ) -> Self {
-        self.context_services.network_access = network_access;
-        self
-    }
-
-    /// Set the budget checker for the check_budget tool.
-    pub fn with_budget_checker(
-        mut self,
-        checker: Arc<dyn crate::engine::tool_execution::BudgetChecker>,
-    ) -> Self {
-        self.context_services.budget_checker = Some(checker);
-        self
-    }
-
-    /// Set the authority used to authorize detached peer-session creation.
-    pub fn with_session_creation_authority(
-        mut self,
-        authority: Arc<dyn crate::engine::delegation_services::SessionCreationAuthority>,
-    ) -> Self {
-        self.context_services.session_creation_authority = Some(authority);
+        Arc::make_mut(&mut self.pipeline).narration.extend(hooks);
         self
     }
 
@@ -421,35 +248,6 @@ where
         store: Arc<dyn DurableToolResultStore>,
     ) -> Self {
         self.durable_tool_result_store = Some(store);
-        self
-    }
-
-    /// Set the durable subagent spawn handle store (EVE-535).
-    pub fn with_subagent_spawn_store(
-        mut self,
-        store: Arc<dyn crate::engine::delegation_services::SubagentSpawnStore>,
-    ) -> Self {
-        self.context_services.subagent_spawn_store = Some(store);
-        self
-    }
-
-    /// Set the resolved subagent nesting policy for tool contexts.
-    pub fn with_subagent_nesting_policy(
-        mut self,
-        policy: crate::engine::delegation_services::SubagentNestingPolicy,
-    ) -> Self {
-        self.context_services.subagent_nesting_policy = policy;
-        self
-    }
-
-    /// Set the live reasoning-effort handle (EVE-595). When set, each tool's
-    /// `ToolContext` receives a clone so a tool can change the reasoning effort
-    /// mid-turn for subsequent LLM steps in the same turn.
-    pub fn with_reasoning_effort_handle(
-        mut self,
-        handle: crate::engine::tool_context::ReasoningEffortHandle,
-    ) -> Self {
-        self.context_services.reasoning_effort_handle = Some(handle);
         self
     }
 }
@@ -481,11 +279,6 @@ where
         let (server_tool_calls, client_tool_calls): (Vec<_>, Vec<_>) = tool_calls
             .into_iter()
             .partition(|tc| act_hooks::runs_on_server(tc, &tool_definitions));
-
-        let client_tool_calls: Vec<_> = client_tool_calls
-            .into_iter()
-            .map(|tool_call| self.pipeline.transform(tool_call))
-            .collect();
 
         // THREAT[TM-CLIENT-005]: gate client calls before any execution request.
         let (client_tool_calls, client_tool_definitions, client_policy_results) =
@@ -1349,21 +1142,23 @@ where
             network_access,
             &visible_tool_names,
         );
-        let authored_tool_call = self.pipeline.transform(tool_call.clone());
 
         // Run pre-tool-use hooks (capability-contributed). They can mutate the
         // call, block it, or defer it; a blocked or deferred call is not
         // invoked and its result flows through the ordinary completion path.
         let (execution_tool_call, pre_hook_result) = self
             .pipeline
-            .before_tool(authored_tool_call.clone(), tool_def, &tool_context)
+            .before_tool(tool_call.clone(), tool_def, &tool_context)
             .await;
         // EVE-1209: tool.completed records hook-rewritten arguments of a call
         // that ran. A blocked or deferred call ran nothing, so it records none.
-        let authored_arguments = match pre_hook_result {
-            None => authored_tool_call.arguments,
-            Some(_) => execution_tool_call.arguments.clone(),
-        };
+        let authored_arguments =
+            if pre_hook_result.is_none() && tool_call.arguments != execution_tool_call.arguments {
+                // Removing display metadata alone is not an execution rewrite.
+                tool_call.execution_arguments()
+            } else {
+                execution_tool_call.arguments.clone()
+            };
 
         // A call that may outlive its act writes through a switch, so its
         // events can follow it to its host once it detaches (`tool_detach`).

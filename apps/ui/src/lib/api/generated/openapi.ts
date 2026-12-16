@@ -36427,7 +36427,7 @@ export interface components {
        *     routing keys — without adding a field to core for each one. Core reads
        *     nothing here and no driver sends it to a provider; it travels with the
        *     definition so a consumer sees it at the point of decision (e.g. a
-       *     `PreToolUseHook` gating on what the tool declared).
+       *     `BeforeToolHook` gating on what the tool declared).
        *
        *     The schema belongs to whoever writes it. Never put credentials or other
        *     sensitive payload here: like the rest of the definition, it is persisted

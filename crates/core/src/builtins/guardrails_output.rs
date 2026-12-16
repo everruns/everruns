@@ -154,14 +154,14 @@ impl MessageOutputGuardrail {
 }
 
 #[async_trait]
-impl PostGenerationOutputGuardrail for MessageOutputGuardrail {
+impl OutputGuardrail for MessageOutputGuardrail {
     fn id(&self) -> &str {
         // Same id as the streaming seam: both run this capability's declarative
         // checks; the reason code names the check type that tripped.
         "guardrail_checks"
     }
 
-    async fn check_message(&self, ctx: &PostGenerationOutputContext<'_>) -> GuardrailDecision {
+    async fn check_message(&self, ctx: &OutputGuardrailContext<'_>) -> GuardrailDecision {
         const STAGE: GuardrailStage = GuardrailStage::Output;
         let text = ctx.message_text;
         // Jev-engine moderation and judge checks resolve in one request,

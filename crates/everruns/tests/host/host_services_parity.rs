@@ -12,7 +12,7 @@ use everruns_contracts::tool_types::{ToolCall, ToolDefinition};
 use everruns_core::command::{CommandDescriptor, CommandSource};
 use everruns_core::host::InProcessRuntimeBuilder;
 use everruns_core::tool_context::ToolContext;
-use everruns_core::tool_hooks::{PolicyGate, PreToolUseDecision, PreToolUseHook};
+use everruns_core::tool_hooks::{BeforeToolDecision, BeforeToolHook, PolicyGate};
 use everruns_core::{Capability, Tool, ToolExecutionResult};
 use everruns_llmsim::{LlmSimConfig, LlmSimRuntimeExt};
 use serde_json::{Value, json};
@@ -48,21 +48,21 @@ impl Tool for Probe {
 struct SafeOnly;
 
 #[async_trait]
-impl PreToolUseHook for SafeOnly {
+impl BeforeToolHook for SafeOnly {
     async fn before_exec(
         &self,
         tool_call: ToolCall,
         _definition: &ToolDefinition,
         _context: &ToolContext,
-    ) -> PreToolUseDecision {
+    ) -> BeforeToolDecision {
         if tool_call.arguments["target"] == "unsafe" {
-            return PreToolUseDecision::Block {
+            return BeforeToolDecision::Block {
                 tool_call,
                 reason: "unsafe probes are blocked".into(),
                 user_message: None,
             };
         }
-        PreToolUseDecision::Continue(tool_call)
+        BeforeToolDecision::Continue(tool_call)
     }
 }
 
@@ -89,7 +89,7 @@ impl Capability for ProbeCapability {
         vec![Box::new(Probe(self.0.clone()))]
     }
 
-    fn pre_tool_use_hooks(&self) -> Vec<Arc<dyn PreToolUseHook>> {
+    fn before_tool_hooks(&self) -> Vec<Arc<dyn BeforeToolHook>> {
         vec![Arc::new(PolicyGate(SafeOnly))]
     }
 

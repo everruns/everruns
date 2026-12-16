@@ -384,7 +384,7 @@ mod tests {
         let capability = registry
             .get(everruns_core::builtins::TOOL_APPROVAL_CAPABILITY_ID)
             .expect("hosted registry registers tool_approval");
-        assert!(!capability.pre_tool_use_hooks().is_empty());
+        assert!(!capability.before_tool_hooks().is_empty());
     }
 
     // The `a2a` and `ag-ui` Cargo features are the only things that put outbound

@@ -184,6 +184,7 @@ impl RuntimeHostAdapter for InProcessRuntime {
 
     fn background_services(&self) -> crate::host::BackgroundServices {
         crate::host::BackgroundServices {
+            turn_end_listener: crate::host::dreaming::turn_end_listener(self),
             dreaming: Some(self.dreaming_store.clone()),
             events: self.event_emitter(),
         }
@@ -243,6 +244,7 @@ impl RuntimeHostAdapter for InProcessRuntime {
                 None => self.budget_checker.clone(),
             },
             outbound: self.extensions.authorities.outbound_rate_limiter.clone(),
+            ..Default::default()
         }
     }
 

@@ -310,7 +310,7 @@ impl Capability for ContextParityCapability {
 struct OverlayHook;
 
 #[async_trait]
-impl everruns_core::tool_hooks::PostToolExecHook for OverlayHook {
+impl everruns_core::tool_hooks::AfterToolHook for OverlayHook {
     async fn after_exec(
         &self,
         _tool_call: &ToolCall,
@@ -329,7 +329,7 @@ impl everruns_core::tool_hooks::PostToolExecHook for OverlayHook {
 }
 
 /// Test capability that contributes a pre-tool hook blocking `overlay_echo`.
-/// Exercises the `Capability::pre_tool_use_hooks` seam used for approval gating.
+/// Exercises the `Capability::before_tool_hooks` seam used for approval gating.
 struct GateCapability;
 
 impl Capability for GateCapability {
@@ -349,7 +349,7 @@ impl Capability for GateCapability {
         CapabilityStatus::Available
     }
 
-    fn pre_tool_use_hooks(&self) -> Vec<Arc<dyn everruns_core::tool_hooks::PreToolUseHook>> {
+    fn before_tool_hooks(&self) -> Vec<Arc<dyn everruns_core::tool_hooks::BeforeToolHook>> {
         vec![Arc::new(BlockEchoHook)]
     }
 }
@@ -376,7 +376,7 @@ impl Capability for ComingSoonGateCapability {
         CapabilityStatus::ComingSoon
     }
 
-    fn pre_tool_use_hooks(&self) -> Vec<Arc<dyn everruns_core::tool_hooks::PreToolUseHook>> {
+    fn before_tool_hooks(&self) -> Vec<Arc<dyn everruns_core::tool_hooks::BeforeToolHook>> {
         vec![Arc::new(BlockEchoHook)]
     }
 }
@@ -384,21 +384,21 @@ impl Capability for ComingSoonGateCapability {
 struct BlockEchoHook;
 
 #[async_trait]
-impl everruns_core::tool_hooks::PreToolUseHook for BlockEchoHook {
+impl everruns_core::tool_hooks::BeforeToolHook for BlockEchoHook {
     async fn before_exec(
         &self,
         tool_call: ToolCall,
         _tool_def: &everruns_contracts::tool_types::ToolDefinition,
         _context: &ToolContext,
-    ) -> everruns_core::tool_hooks::PreToolUseDecision {
+    ) -> everruns_core::tool_hooks::BeforeToolDecision {
         if tool_call.name == "overlay_echo" {
-            everruns_core::tool_hooks::PreToolUseDecision::Block {
+            everruns_core::tool_hooks::BeforeToolDecision::Block {
                 tool_call,
                 reason: "denied by test policy".into(),
                 user_message: None,
             }
         } else {
-            everruns_core::tool_hooks::PreToolUseDecision::Continue(tool_call)
+            everruns_core::tool_hooks::BeforeToolDecision::Continue(tool_call)
         }
     }
 }
@@ -426,7 +426,7 @@ impl Capability for OverlayEchoCapability {
         vec![Box::new(OverlayEchoTool)]
     }
 
-    fn post_tool_exec_hooks(&self) -> Vec<Arc<dyn everruns_core::tool_hooks::PostToolExecHook>> {
+    fn after_tool_hooks(&self) -> Vec<Arc<dyn everruns_core::tool_hooks::AfterToolHook>> {
         vec![Arc::new(OverlayHook)]
     }
 }
@@ -535,12 +535,12 @@ impl Capability for NarratingCapability {
     }
 }
 
-/// Explicit `ToolCallHook` whose narration must win over the default capability
+/// Explicit `ToolNarrationHook` whose narration must win over the default capability
 /// `Tool::narrate()` when both are present (AC #7: model-authored narration such
 /// as `human_intent` keeps precedence).
 struct ExplicitNarrationHook;
 
-impl everruns_core::capabilities::ToolCallHook for ExplicitNarrationHook {
+impl everruns_core::capabilities::ToolNarrationHook for ExplicitNarrationHook {
     fn narration(
         &self,
         _tool_def: Option<&everruns_contracts::tool_types::ToolDefinition>,
@@ -558,7 +558,7 @@ impl everruns_core::capabilities::ToolCallHook for ExplicitNarrationHook {
 }
 
 /// Capability contributing both `NarratingTool` (which owns `Tool::narrate()`)
-/// and an explicit `tool_call_hooks()` entry. Collection orders the explicit
+/// and an explicit `tool_narration_hooks()` entry. Collection orders the explicit
 /// hook before the generated `CapabilityNarrationHook`, so the explicit hook
 /// must take precedence on the act path.
 struct ExplicitNarrationCapability;
@@ -584,7 +584,7 @@ impl Capability for ExplicitNarrationCapability {
         vec![Box::new(NarratingTool)]
     }
 
-    fn tool_call_hooks(&self) -> Vec<Arc<dyn everruns_core::capabilities::ToolCallHook>> {
+    fn tool_narration_hooks(&self) -> Vec<Arc<dyn everruns_core::capabilities::ToolNarrationHook>> {
         vec![Arc::new(ExplicitNarrationHook)]
     }
 }
@@ -1042,7 +1042,7 @@ async fn act_activity_uses_capability_tool_narration_on_act_path() {
     );
 }
 
-/// AC #7: an explicit `Capability::tool_call_hooks()` narration must win over the
+/// AC #7: an explicit `Capability::tool_narration_hooks()` narration must win over the
 /// default capability `Tool::narrate()` when both are present, because collection
 /// orders explicit hooks before the generated `CapabilityNarrationHook`.
 #[tokio::test]

@@ -4,7 +4,10 @@ use super::native_async::SharedNativeAsyncJournal;
 use super::{RuntimeHostAdapter, TurnInbox};
 use crate::{
     AssembledTurnContext, RuntimeMessage, RuntimeMessageRole,
-    engine::{ActInput, ReasonInput, ReasonResult, native_async::NativeAsyncJournal},
+    engine::{
+        ActInput, ReasonInput, ReasonResult,
+        native_async::{NativeAsyncJournal, OwnedJob},
+    },
     events::{EventContext, EventRequest, OutputMessageCompletedData, ToolCompletedData},
 };
 use async_trait::async_trait;
@@ -102,18 +105,11 @@ struct Protocol {
     waits: Vec<ToolCall>,
 }
 
-struct OwnedJob(tokio::task::JoinHandle<Result<ToolResult>>);
-impl Drop for OwnedJob {
-    fn drop(&mut self) {
-        self.0.abort();
-    }
-}
-
 pub(crate) struct AsyncTurn {
     anchor: everruns_contracts::typed_id::TurnId,
     journal: SharedNativeAsyncJournal,
     state: Mutex<(NativeAsyncCheckpoint, Protocol)>,
-    jobs: Mutex<HashMap<String, OwnedJob>>,
+    jobs: Mutex<HashMap<String, OwnedJob<ToolResult>>>,
     pub(super) scheduler: Arc<crate::engine::ToolScheduler>,
     closing: Arc<AtomicBool>,
     pending: AtomicBool,
@@ -124,9 +120,7 @@ pub(crate) struct AsyncTurn {
 impl Drop for AsyncTurn {
     fn drop(&mut self) {
         self.closing.store(true, Ordering::SeqCst);
-        for job in self.jobs.get_mut().values() {
-            job.0.abort();
-        }
+        self.jobs.get_mut().clear();
     }
 }
 
@@ -447,16 +441,16 @@ impl AsyncTurn {
         let mut jobs = self.jobs.lock().await;
         let ready: Vec<_> = jobs
             .iter()
-            .filter(|(id, job)| job.0.is_finished() || sync.contains(*id))
+            .filter(|(id, job)| job.is_finished() || sync.contains(*id))
             .map(|(id, _)| id.clone())
             .collect();
         let mut changed = false;
         for id in ready {
-            let Some(mut job) = jobs.remove(&id) else {
+            let Some(job) = jobs.remove(&id) else {
                 continue;
             };
-            let result = (&mut job.0)
-                .await
+            let (_, joined) = job.await;
+            let result = joined
                 .map_err(|_| {
                     AgentLoopError::tool("Tool stopped before finishing; its outcome is unknown")
                 })
@@ -592,7 +586,7 @@ impl AsyncTurn {
         });
         let adapter = adapter.clone();
         let closing = self.closing.clone();
-        let job = tokio::spawn(async move {
+        let job = OwnedJob::spawn(call.id.clone(), async move {
             let execute = async move {
                 let _permit = admission.await;
                 if closing.load(Ordering::SeqCst) {
@@ -628,7 +622,7 @@ impl AsyncTurn {
                     )
                 })?
         });
-        self.jobs.lock().await.insert(call.id, OwnedJob(job));
+        self.jobs.lock().await.insert(call.id, job);
         Ok(())
     }
 
@@ -884,15 +878,19 @@ impl AsyncTurn {
         Ok(std::ops::ControlFlow::Continue(()))
     }
 
-    /// Handoff abandons owned futures while retaining their replay decisions.
-    pub(crate) async fn suspend(&self) -> Result<()> {
+    async fn stop_jobs(&self) -> impl Iterator<Item = OwnedJob<ToolResult>> + use<> {
         self.closing.store(true, Ordering::SeqCst);
         let jobs = std::mem::take(&mut *self.jobs.lock().await);
         for job in jobs.values() {
-            job.0.abort();
+            job.abort();
         }
-        for (_, mut job) in jobs {
-            let _ = (&mut job.0).await;
+        jobs.into_values()
+    }
+
+    /// Handoff abandons owned futures while retaining their replay decisions.
+    pub(crate) async fn suspend(&self) -> Result<()> {
+        for job in self.stop_jobs().await {
+            let _ = job.await;
         }
         self.journal.release().await
     }
@@ -902,13 +900,9 @@ impl AsyncTurn {
         adapter: &A,
         input: &ReasonInput,
     ) -> Result<()> {
-        self.closing.store(true, Ordering::SeqCst);
-        let jobs = std::mem::take(&mut *self.jobs.lock().await);
-        for job in jobs.values() {
-            job.0.abort();
-        }
-        for (id, mut job) in jobs {
-            let result = (&mut job.0).await.ok().unwrap_or_else(|| {
+        for job in self.stop_jobs().await {
+            let (id, joined) = job.await;
+            let result = joined.unwrap_or_else(|_| {
                 Err(AgentLoopError::tool(
                     "This tool call was stopped before it finished. Its outcome is unknown.",
                 ))
@@ -1022,10 +1016,10 @@ pub(super) async fn reason<A: RuntimeHostAdapter>(
     for config in &assembled.resolved_capability_configs {
         if config.id() == "tool_approval"
             || registry.get(config.id()).is_some_and(|capability| {
-                capability.model_view_provider().is_some()
-                    || !capability.output_guardrails().is_empty()
+                capability.model_input_transform().is_some()
+                    || !capability.stream_guardrails().is_empty()
                     || !capability
-                        .post_output_guardrails_with_config(config.config_value())
+                        .output_guardrails_with_config(config.config_value())
                         .is_empty()
                     || capability
                         .finalized_tool_calls_hook(config.config_value())

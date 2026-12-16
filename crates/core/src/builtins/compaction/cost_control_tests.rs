@@ -154,13 +154,13 @@ fn test_compaction_capability_contributes_model_view_provider() {
     }
 
     let capability = CompactionCapability;
-    let provider = capability.model_view_provider().unwrap();
-    let context = ModelViewContext {
+    let provider = capability.model_input_transform().unwrap();
+    let context = ModelInputContext {
         session_id: crate::builtins::typed_id::SessionId::new(),
         prior_usage: None,
         provider_managed_reduction: false,
     };
-    let result = provider.apply_model_view(messages, &json!({}), &context);
+    let result = provider.transform_model_input(messages, &json!({}), &context);
 
     let first_tool = result[2].tool_result_content().unwrap();
     assert_eq!(first_tool.result.as_ref().unwrap()["masked"], true);

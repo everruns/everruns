@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use crate::builtins::capabilities::{
-    Capability, CapabilityLocalization, ToolCallHook, ToolDefinitionHook,
+    Capability, CapabilityLocalization, ToolDefinitionHook, ToolNarrationHook,
 };
 use crate::builtins::tool_narration::ToolNarrationPhase;
 use crate::builtins::tool_types::{
@@ -41,8 +41,12 @@ impl Capability for HumanIntentCapability {
         vec![Arc::new(HumanIntentToolDefinitionHook)]
     }
 
-    fn tool_call_hooks(&self) -> Vec<Arc<dyn ToolCallHook>> {
-        vec![Arc::new(HumanIntentToolCallHook)]
+    fn before_tool_hooks(&self) -> Vec<Arc<dyn crate::tool_hooks::BeforeToolHook>> {
+        vec![Arc::new(StripHumanIntent)]
+    }
+
+    fn tool_narration_hooks(&self) -> Vec<Arc<dyn ToolNarrationHook>> {
+        vec![Arc::new(HumanIntentNarration)]
     }
 }
 
@@ -54,9 +58,9 @@ impl ToolDefinitionHook for HumanIntentToolDefinitionHook {
     }
 }
 
-struct HumanIntentToolCallHook;
+struct HumanIntentNarration;
 
-impl ToolCallHook for HumanIntentToolCallHook {
+impl ToolNarrationHook for HumanIntentNarration {
     fn narration(
         &self,
         _tool_def: Option<&ToolDefinition>,
@@ -67,10 +71,20 @@ impl ToolCallHook for HumanIntentToolCallHook {
     ) -> Option<String> {
         human_intent(&tool_call.arguments).map(truncate_intent)
     }
+}
 
-    fn transform_for_execution(&self, mut tool_call: ToolCall) -> ToolCall {
-        tool_call.arguments = tool_call.execution_arguments();
-        tool_call
+struct StripHumanIntent;
+
+#[async_trait::async_trait]
+impl crate::tool_hooks::BeforeToolHook for StripHumanIntent {
+    async fn before_exec(
+        &self,
+        mut call: ToolCall,
+        _: &ToolDefinition,
+        _: &crate::tool_context::ToolContext,
+    ) -> crate::tool_hooks::BeforeToolDecision {
+        call.arguments = call.execution_arguments();
+        crate::tool_hooks::BeforeToolDecision::Continue(call)
     }
 }
 
@@ -141,9 +155,12 @@ mod tests {
         assert_eq!(params["additionalProperties"], false);
     }
 
-    #[test]
-    fn narration_trims_unicode_boundaries_and_execution_preserves_original_call() {
-        let hook = HumanIntentCapability.tool_call_hooks().pop().unwrap();
+    #[tokio::test]
+    async fn narration_trims_unicode_boundaries_and_execution_preserves_original_call() {
+        let normalize = HumanIntentCapability.before_tool_hooks().pop().unwrap();
+        let context = crate::ToolContext::new(crate::typed_id::SessionId::new());
+        let definition = ToolDefinition::function("plain", "Plain", json!({}));
+        let hook = HumanIntentCapability.tool_narration_hooks().pop().unwrap();
         for (intent, expected) in [
             (json!(null), None),
             (json!(17), None),
@@ -175,7 +192,11 @@ mod tests {
                     expected
                 );
             }
-            let execution = hook.transform_for_execution(call);
+            let crate::tool_hooks::BeforeToolDecision::Continue(execution) =
+                normalize.before_exec(call, &definition, &context).await
+            else {
+                panic!("normalization blocked execution")
+            };
             assert_eq!(
                 serde_json::to_value(execution).unwrap(),
                 json!({"id":"call-original","name":"manage_harnesses","arguments":{"operation":"list","nested":{"keep":true}}})
@@ -196,9 +217,12 @@ mod tests {
             ),
             None
         );
-        assert_eq!(
-            serde_json::to_value(hook.transform_for_execution(call.clone())).unwrap(),
-            serde_json::to_value(call).unwrap()
-        );
+        let crate::tool_hooks::BeforeToolDecision::Continue(execution) = normalize
+            .before_exec(call.clone(), &definition, &context)
+            .await
+        else {
+            panic!("normalization blocked execution")
+        };
+        assert_eq!(execution, call);
     }
 }

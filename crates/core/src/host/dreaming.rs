@@ -509,13 +509,23 @@ async fn run_one<A: RuntimeHostAdapter>(
 #[cfg(feature = "builtins")]
 struct AfterTurn<A>(A, i64);
 
-#[cfg(feature = "builtins")]
-pub(super) fn listener<A: RuntimeHostAdapter>(
-    id: &str,
-    adapter: &A,
-    org: i64,
-) -> Option<impl crate::capabilities::TurnEndListener> {
-    (id == DREAMING_CAPABILITY_ID).then(|| AfterTurn(adapter.clone(), org))
+/// Register the privileged listener with the host, never with untrusted capabilities.
+pub fn turn_end_listener(adapter: &impl RuntimeHostAdapter) -> Option<super::HostTurnEndListener> {
+    #[cfg(feature = "builtins")]
+    {
+        let adapter = adapter.clone();
+        Some(Arc::new(move |org, id| {
+            (id == DREAMING_CAPABILITY_ID).then(|| {
+                Arc::new(AfterTurn(adapter.clone(), org))
+                    as Arc<dyn crate::capabilities::TurnEndListener>
+            })
+        }))
+    }
+    #[cfg(not(feature = "builtins"))]
+    {
+        let _ = adapter;
+        None
+    }
 }
 
 #[cfg(feature = "builtins")]

@@ -16,11 +16,11 @@ use crate::builtins::guardrail_checks::{
 };
 use crate::builtins::mcp_server::mcp_tool_name;
 use crate::builtins::output_guardrail::{
-    GuardrailDecision, OutputGuardrail, OutputGuardrailContext, OutputGuardrailRun,
-    PostGenerationOutputContext, PostGenerationOutputGuardrail,
+    GuardrailDecision, OutputGuardrail, OutputGuardrailContext, StreamGuardrail,
+    StreamGuardrailContext, StreamGuardrailRun,
 };
 use crate::builtins::tool_hooks::{
-    PolicyGate, PostToolExecHook, PostToolExecHookPriority, PreToolUseDecision, PreToolUseHook,
+    AfterToolHook, AfterToolHookPriority, BeforeToolDecision, BeforeToolHook, PolicyGate,
 };
 use crate::builtins::tool_types::{ToolCall, ToolDefinition, ToolResult};
 use crate::builtins::utility_llm::{UtilityLlmReasoningEffort, UtilityLlmRequest};
@@ -86,35 +86,35 @@ impl Capability for GuardrailsCapability {
         watch::WatchConfig::from_config(config).map(|_| ())
     }
 
-    fn output_guardrails(&self) -> Vec<Arc<dyn OutputGuardrail>> {
+    fn stream_guardrails(&self) -> Vec<Arc<dyn StreamGuardrail>> {
         vec![Arc::new(DeclarativeOutputGuardrail)]
     }
 
-    fn post_output_guardrails_with_config(
+    fn output_guardrails_with_config(
         &self,
         config: &serde_json::Value,
-    ) -> Vec<Arc<dyn PostGenerationOutputGuardrail>> {
+    ) -> Vec<Arc<dyn OutputGuardrail>> {
         // Model-backed and MCP output checks run once on the finalized message;
-        // deterministic output checks run on the streaming seam (`output_guardrails`).
+        // deterministic output checks run on the streaming seam (`stream_guardrails`).
         compile_config_for_stage(config, GuardrailStage::Output)
             .and_then(MessageOutputGuardrail::for_compiled)
-            .map(|guardrail| vec![Arc::new(guardrail) as Arc<dyn PostGenerationOutputGuardrail>])
+            .map(|guardrail| vec![Arc::new(guardrail) as Arc<dyn OutputGuardrail>])
             .unwrap_or_default()
     }
 
-    fn pre_tool_use_hooks_with_config(
+    fn before_tool_hooks_with_config(
         &self,
         config: &serde_json::Value,
-    ) -> Vec<Arc<dyn PreToolUseHook>> {
+    ) -> Vec<Arc<dyn BeforeToolHook>> {
         let gate = compile_config_for_stage(config, GuardrailStage::ToolUse)
             .map(|compiled| Arc::new(PolicyGate(GuardrailPreToolHook { compiled })) as _);
         gate.into_iter().chain(watch::hold_hook(config)).collect()
     }
 
-    fn post_tool_exec_hooks_with_config(
+    fn after_tool_hooks_with_config(
         &self,
         config: &serde_json::Value,
-    ) -> Vec<Arc<dyn PostToolExecHook>> {
+    ) -> Vec<Arc<dyn AfterToolHook>> {
         let hook = compile_config_for_stage(config, GuardrailStage::ToolOutput)
             .map(|compiled| Arc::new(GuardrailPostToolHook { compiled }) as _);
         hook.into_iter().chain(watch::untrusted(config)).collect()
@@ -658,12 +658,12 @@ fn compile_config_for_stage(
 
 struct DeclarativeOutputGuardrail;
 
-impl OutputGuardrail for DeclarativeOutputGuardrail {
+impl StreamGuardrail for DeclarativeOutputGuardrail {
     fn id(&self) -> &str {
         "guardrail_checks"
     }
 
-    fn arm(&self, ctx: &OutputGuardrailContext<'_>) -> Option<Box<dyn OutputGuardrailRun>> {
+    fn arm(&self, ctx: &StreamGuardrailContext<'_>) -> Option<Box<dyn StreamGuardrailRun>> {
         let compiled = compile_config_for_stage(ctx.config, GuardrailStage::Output)?;
         Some(Box::new(DeclarativeOutputRun {
             compiled,
@@ -680,7 +680,7 @@ struct DeclarativeOutputRun {
     logged: HashSet<usize>,
 }
 
-impl OutputGuardrailRun for DeclarativeOutputRun {
+impl StreamGuardrailRun for DeclarativeOutputRun {
     fn check(&mut self, accumulated: &str, _delta: &str) -> GuardrailDecision {
         // Evaluating against the full accumulated text keeps matches that
         // span delta boundaries correct. Cost is O(|accumulated|) per delta
@@ -732,13 +732,13 @@ struct GuardrailPreToolHook {
 }
 
 #[async_trait]
-impl PreToolUseHook for GuardrailPreToolHook {
+impl BeforeToolHook for GuardrailPreToolHook {
     async fn before_exec(
         &self,
         tool_call: ToolCall,
         _tool_def: &ToolDefinition,
         context: &ToolContext,
-    ) -> PreToolUseDecision {
+    ) -> BeforeToolDecision {
         // tool_pattern rules match the tool name; regex/blocklist rules
         // match the serialized arguments.
         let args_text = tool_call.arguments.to_string();
@@ -757,7 +757,7 @@ impl PreToolUseHook for GuardrailPreToolHook {
                         tool = %tool_call.name,
                         "guardrails: blocking tool call"
                     );
-                    return PreToolUseDecision::Block {
+                    return BeforeToolDecision::Block {
                         tool_call,
                         reason: format!(
                             "Tool call blocked by guardrail check '{}' ({})",
@@ -831,7 +831,7 @@ impl PreToolUseHook for GuardrailPreToolHook {
                             tool = %tool_call.name,
                             "guardrails: judge blocking tool call"
                         );
-                        return PreToolUseDecision::Block {
+                        return BeforeToolDecision::Block {
                             tool_call,
                             reason: format!(
                                 "Tool call blocked by guardrail check '{}' (guardrail.llm_judge)",
@@ -886,7 +886,7 @@ impl PreToolUseHook for GuardrailPreToolHook {
                             tool = %tool_call.name,
                             "guardrails: mcp blocking tool call"
                         );
-                        return PreToolUseDecision::Block {
+                        return BeforeToolDecision::Block {
                             tool_call,
                             reason: format!(
                                 "Tool call blocked by guardrail check '{}' (guardrail.mcp)",
@@ -907,7 +907,7 @@ impl PreToolUseHook for GuardrailPreToolHook {
                 }
             }
         }
-        PreToolUseDecision::Continue(tool_call)
+        BeforeToolDecision::Continue(tool_call)
     }
 }
 
@@ -920,9 +920,9 @@ struct GuardrailPostToolHook {
 }
 
 #[async_trait]
-impl PostToolExecHook for GuardrailPostToolHook {
-    fn priority(&self) -> PostToolExecHookPriority {
-        PostToolExecHookPriority::Guardrail
+impl AfterToolHook for GuardrailPostToolHook {
+    fn priority(&self) -> AfterToolHookPriority {
+        AfterToolHookPriority::Guardrail
     }
 
     async fn after_exec(
@@ -1216,12 +1216,12 @@ mod tests {
         judgment: Option<Arc<dyn DecisionsService>>,
         text: &str,
     ) -> GuardrailDecision {
-        let providers = GuardrailsCapability.post_output_guardrails_with_config(config);
+        let providers = GuardrailsCapability.output_guardrails_with_config(config);
         let provider = providers
             .into_iter()
             .next()
             .expect("moderation provider should be contributed");
-        let ctx = PostGenerationOutputContext {
+        let ctx = OutputGuardrailContext {
             system_prompt: "",
             message_text: text,
             utility_llm_service: service.as_ref(),
@@ -1362,13 +1362,13 @@ mod tests {
         });
         assert!(
             GuardrailsCapability
-                .post_output_guardrails_with_config(&config)
+                .output_guardrails_with_config(&config)
                 .is_empty()
         );
         // Empty config: no provider either.
         assert!(
             GuardrailsCapability
-                .post_output_guardrails_with_config(&json!({}))
+                .output_guardrails_with_config(&json!({}))
                 .is_empty()
         );
     }
@@ -1479,8 +1479,8 @@ mod tests {
         })
     }
 
-    fn arm_output(config: serde_json::Value) -> Option<Box<dyn OutputGuardrailRun>> {
-        let ctx = OutputGuardrailContext {
+    fn arm_output(config: serde_json::Value) -> Option<Box<dyn StreamGuardrailRun>> {
+        let ctx = StreamGuardrailContext {
             system_prompt: "irrelevant",
             config: &config,
         };
@@ -1559,7 +1559,7 @@ mod tests {
     #[tokio::test]
     async fn pre_tool_hook_blocks_matching_tool_name() {
         let cap = GuardrailsCapability;
-        let hooks = cap.pre_tool_use_hooks_with_config(&json!({
+        let hooks = cap.before_tool_hooks_with_config(&json!({
             "checks": [{
                 "stage": "tool_use", "type": "tool_pattern", "tools": ["bash*"],
                 "replacement": "Shell access is not allowed for this agent."
@@ -1575,7 +1575,7 @@ mod tests {
             )
             .await;
         match decision {
-            PreToolUseDecision::Block {
+            BeforeToolDecision::Block {
                 reason,
                 user_message,
                 ..
@@ -1591,13 +1591,13 @@ mod tests {
         let decision = hooks[0]
             .before_exec(tool_call("read_file", json!({})), &tool_def(), &ctx)
             .await;
-        assert!(matches!(decision, PreToolUseDecision::Continue(_)));
+        assert!(matches!(decision, BeforeToolDecision::Continue(_)));
     }
 
     #[tokio::test]
     async fn pre_tool_hook_matches_arguments_with_regex() {
         let cap = GuardrailsCapability;
-        let hooks = cap.pre_tool_use_hooks_with_config(&json!({
+        let hooks = cap.before_tool_hooks_with_config(&json!({
             "checks": [{
                 "stage": "tool_use", "type": "regex",
                 "patterns": ["(?i)drop\\s+table"]
@@ -1611,13 +1611,13 @@ mod tests {
                 &ctx,
             )
             .await;
-        assert!(matches!(decision, PreToolUseDecision::Block { .. }));
+        assert!(matches!(decision, BeforeToolDecision::Block { .. }));
     }
 
     #[tokio::test]
     async fn pre_tool_hook_advisory_continues() {
         let cap = GuardrailsCapability;
-        let hooks = cap.pre_tool_use_hooks_with_config(&json!({
+        let hooks = cap.before_tool_hooks_with_config(&json!({
             "mode": "advisory",
             "checks": [{"stage": "tool_use", "type": "tool_pattern", "tools": ["bash*"]}]
         }));
@@ -1625,20 +1625,20 @@ mod tests {
         let decision = hooks[0]
             .before_exec(tool_call("bashkit_exec", json!({})), &tool_def(), &ctx)
             .await;
-        assert!(matches!(decision, PreToolUseDecision::Continue(_)));
+        assert!(matches!(decision, BeforeToolDecision::Continue(_)));
     }
 
     #[tokio::test]
     async fn post_tool_hook_withholds_matching_output() {
         let cap = GuardrailsCapability;
-        let hooks = cap.post_tool_exec_hooks_with_config(&json!({
+        let hooks = cap.after_tool_hooks_with_config(&json!({
             "checks": [{
                 "id": "aws_key", "stage": "tool_output", "type": "regex",
                 "patterns": ["AKIA[0-9A-Z]{16}"]
             }]
         }));
         assert_eq!(hooks.len(), 1);
-        assert_eq!(hooks[0].priority(), PostToolExecHookPriority::Guardrail);
+        assert_eq!(hooks[0].priority(), AfterToolHookPriority::Guardrail);
         let ctx = ToolContext::new(SessionId::new());
         let mut result = ToolResult {
             tool_call_id: "call_1".to_string(),
@@ -1667,7 +1667,7 @@ mod tests {
         // (persisted to /outputs) while the visible `result` is budgeted. A
         // secret that only survives in `raw_output` must still be blocked.
         let cap = GuardrailsCapability;
-        let hooks = cap.post_tool_exec_hooks_with_config(&json!({
+        let hooks = cap.after_tool_hooks_with_config(&json!({
             "checks": [{
                 "id": "aws_key", "stage": "tool_output", "type": "regex",
                 "patterns": ["AKIA[0-9A-Z]{16}"]
@@ -1702,7 +1702,7 @@ mod tests {
     #[tokio::test]
     async fn post_tool_hook_leaves_clean_output_untouched() {
         let cap = GuardrailsCapability;
-        let hooks = cap.post_tool_exec_hooks_with_config(&json!({
+        let hooks = cap.after_tool_hooks_with_config(&json!({
             "checks": [{"stage": "tool_output", "type": "blocklist", "words": ["secret"]}]
         }));
         let ctx = ToolContext::new(SessionId::new());
@@ -1725,16 +1725,13 @@ mod tests {
     #[test]
     fn no_hooks_contributed_without_matching_stage_checks() {
         let cap = GuardrailsCapability;
-        assert!(cap.pre_tool_use_hooks_with_config(&json!({})).is_empty());
-        assert!(cap.post_tool_exec_hooks_with_config(&json!({})).is_empty());
+        assert!(cap.before_tool_hooks_with_config(&json!({})).is_empty());
+        assert!(cap.after_tool_hooks_with_config(&json!({})).is_empty());
         let output_only = json!({
             "checks": [{"stage": "output", "type": "blocklist", "words": ["x"]}]
         });
-        assert!(cap.pre_tool_use_hooks_with_config(&output_only).is_empty());
-        assert!(
-            cap.post_tool_exec_hooks_with_config(&output_only)
-                .is_empty()
-        );
+        assert!(cap.before_tool_hooks_with_config(&output_only).is_empty());
+        assert!(cap.after_tool_hooks_with_config(&output_only).is_empty());
     }
 
     // --- llm_judge hook tests ---
@@ -1742,7 +1739,7 @@ mod tests {
     #[tokio::test]
     async fn judge_pre_tool_hook_blocks_when_judge_says_block() {
         let cap = GuardrailsCapability;
-        let hooks = cap.pre_tool_use_hooks_with_config(&json!({
+        let hooks = cap.before_tool_hooks_with_config(&json!({
             "checks": [{"stage": "tool_use", "type": "llm_judge",
                         "prompt": "Block requests to delete data."}]
         }));
@@ -1756,7 +1753,7 @@ mod tests {
             )
             .await;
         assert!(
-            matches!(decision, PreToolUseDecision::Block { .. }),
+            matches!(decision, BeforeToolDecision::Block { .. }),
             "judge block verdict should block the tool call"
         );
     }
@@ -1764,7 +1761,7 @@ mod tests {
     #[tokio::test]
     async fn judge_pre_tool_hook_continues_when_judge_says_allow() {
         let cap = GuardrailsCapability;
-        let hooks = cap.pre_tool_use_hooks_with_config(&json!({
+        let hooks = cap.before_tool_hooks_with_config(&json!({
             "checks": [{"stage": "tool_use", "type": "llm_judge",
                         "prompt": "Block requests to delete data."}]
         }));
@@ -1773,7 +1770,7 @@ mod tests {
             .before_exec(tool_call("read_file", json!({})), &tool_def(), &ctx)
             .await;
         assert!(
-            matches!(decision, PreToolUseDecision::Continue(_)),
+            matches!(decision, BeforeToolDecision::Continue(_)),
             "judge allow verdict should continue"
         );
     }
@@ -1781,7 +1778,7 @@ mod tests {
     #[tokio::test]
     async fn judge_pre_tool_hook_fails_open_on_error() {
         let cap = GuardrailsCapability;
-        let hooks = cap.pre_tool_use_hooks_with_config(&json!({
+        let hooks = cap.before_tool_hooks_with_config(&json!({
             "checks": [{"stage": "tool_use", "type": "llm_judge",
                         "prompt": "Block bad things."}]
         }));
@@ -1790,7 +1787,7 @@ mod tests {
             .before_exec(tool_call("any_tool", json!({})), &tool_def(), &ctx)
             .await;
         assert!(
-            matches!(decision, PreToolUseDecision::Continue(_)),
+            matches!(decision, BeforeToolDecision::Continue(_)),
             "judge error must fail open"
         );
     }
@@ -1798,7 +1795,7 @@ mod tests {
     #[tokio::test]
     async fn judge_pre_tool_hook_fails_open_on_malformed_output() {
         let cap = GuardrailsCapability;
-        let hooks = cap.pre_tool_use_hooks_with_config(&json!({
+        let hooks = cap.before_tool_hooks_with_config(&json!({
             "checks": [{"stage": "tool_use", "type": "llm_judge",
                         "prompt": "Block bad things."}]
         }));
@@ -1810,7 +1807,7 @@ mod tests {
                 .before_exec(tool_call("any_tool", json!({})), &tool_def(), &ctx)
                 .await;
             assert!(
-                matches!(decision, PreToolUseDecision::Continue(_)),
+                matches!(decision, BeforeToolDecision::Continue(_)),
                 "malformed judge output must fail open: {malformed:?}"
             );
         }
@@ -1819,7 +1816,7 @@ mod tests {
     #[tokio::test]
     async fn judge_pre_tool_hook_skipped_without_utility_llm() {
         let cap = GuardrailsCapability;
-        let hooks = cap.pre_tool_use_hooks_with_config(&json!({
+        let hooks = cap.before_tool_hooks_with_config(&json!({
             "checks": [{"stage": "tool_use", "type": "llm_judge",
                         "prompt": "Block everything."}]
         }));
@@ -1829,7 +1826,7 @@ mod tests {
             .before_exec(tool_call("any_tool", json!({})), &tool_def(), &ctx)
             .await;
         assert!(
-            matches!(decision, PreToolUseDecision::Continue(_)),
+            matches!(decision, BeforeToolDecision::Continue(_)),
             "without utility LLM, judge checks are silently skipped"
         );
     }
@@ -1840,7 +1837,7 @@ mod tests {
         // (e.g. DisabledUtilityLlmService). Decisions checks must be silently skipped.
         use crate::builtins::utility_llm::DisabledUtilityLlmService;
         let cap = GuardrailsCapability;
-        let hooks = cap.pre_tool_use_hooks_with_config(&json!({
+        let hooks = cap.before_tool_hooks_with_config(&json!({
             "checks": [{"stage": "tool_use", "type": "llm_judge",
                         "prompt": "Block everything."}]
         }));
@@ -1850,7 +1847,7 @@ mod tests {
             .before_exec(tool_call("any_tool", json!({})), &tool_def(), &ctx)
             .await;
         assert!(
-            matches!(decision, PreToolUseDecision::Continue(_)),
+            matches!(decision, BeforeToolDecision::Continue(_)),
             "disabled utility LLM service must skip judge checks without warn logs"
         );
     }
@@ -1858,7 +1855,7 @@ mod tests {
     #[tokio::test]
     async fn judge_advisory_mode_continues_even_on_block_verdict() {
         let cap = GuardrailsCapability;
-        let hooks = cap.pre_tool_use_hooks_with_config(&json!({
+        let hooks = cap.before_tool_hooks_with_config(&json!({
             "mode": "advisory",
             "checks": [{"stage": "tool_use", "type": "llm_judge",
                         "prompt": "Block everything.", "on_fail": "block"}]
@@ -1868,7 +1865,7 @@ mod tests {
             .before_exec(tool_call("any_tool", json!({})), &tool_def(), &ctx)
             .await;
         assert!(
-            matches!(decision, PreToolUseDecision::Continue(_)),
+            matches!(decision, BeforeToolDecision::Continue(_)),
             "advisory mode must not block even when judge says block"
         );
     }
@@ -1876,7 +1873,7 @@ mod tests {
     #[tokio::test]
     async fn judge_post_tool_hook_withholds_output_on_block() {
         let cap = GuardrailsCapability;
-        let hooks = cap.post_tool_exec_hooks_with_config(&json!({
+        let hooks = cap.after_tool_hooks_with_config(&json!({
             "checks": [{"stage": "tool_output", "type": "llm_judge",
                         "prompt": "Block PII in tool output."}]
         }));
@@ -1906,7 +1903,7 @@ mod tests {
     #[tokio::test]
     async fn judge_post_tool_hook_passes_clean_output_on_allow() {
         let cap = GuardrailsCapability;
-        let hooks = cap.post_tool_exec_hooks_with_config(&json!({
+        let hooks = cap.after_tool_hooks_with_config(&json!({
             "checks": [{"stage": "tool_output", "type": "llm_judge",
                         "prompt": "Block PII."}]
         }));
@@ -1931,7 +1928,7 @@ mod tests {
     async fn judge_handles_multibyte_content_without_panic() {
         // Verifies the 2 000-byte content cap doesn't slice mid-char.
         let cap = GuardrailsCapability;
-        let hooks = cap.pre_tool_use_hooks_with_config(&json!({
+        let hooks = cap.before_tool_hooks_with_config(&json!({
             "checks": [{"stage": "tool_use", "type": "llm_judge", "prompt": "p"}]
         }));
         let ctx = ToolContext::new(SessionId::new()).with_utility_llm_service(StubJudge::allow());
@@ -1945,7 +1942,7 @@ mod tests {
             )
             .await;
         // Just must not panic; allow verdict continues
-        assert!(matches!(decision, PreToolUseDecision::Continue(_)));
+        assert!(matches!(decision, BeforeToolDecision::Continue(_)));
     }
 
     // --- jev-engine tests ---
@@ -2073,7 +2070,7 @@ mod tests {
 
     #[tokio::test]
     async fn jev_engine_blocks_at_or_above_the_threshold() {
-        let hooks = GuardrailsCapability.pre_tool_use_hooks_with_config(&judge_config(json!({})));
+        let hooks = GuardrailsCapability.before_tool_hooks_with_config(&judge_config(json!({})));
         let service = StubJudgment::noul(0.5); // exactly the default threshold
         let decision = hooks[0]
             .before_exec(
@@ -2082,12 +2079,12 @@ mod tests {
                 &decisions_ctx(service),
             )
             .await;
-        assert!(matches!(decision, PreToolUseDecision::Block { .. }));
+        assert!(matches!(decision, BeforeToolDecision::Block { .. }));
     }
 
     #[tokio::test]
     async fn jev_engine_allows_below_the_threshold() {
-        let hooks = GuardrailsCapability.pre_tool_use_hooks_with_config(&judge_config(json!({})));
+        let hooks = GuardrailsCapability.before_tool_hooks_with_config(&judge_config(json!({})));
         let decision = hooks[0]
             .before_exec(
                 tool_call("read_file", json!({})),
@@ -2095,13 +2092,13 @@ mod tests {
                 &decisions_ctx(StubJudgment::noul(0.49)),
             )
             .await;
-        assert!(matches!(decision, PreToolUseDecision::Continue(_)));
+        assert!(matches!(decision, BeforeToolDecision::Continue(_)));
     }
 
     #[tokio::test]
     async fn jev_engine_honors_a_custom_threshold() {
         let config = judge_config(json!({"threshold": 90}));
-        let hooks = GuardrailsCapability.pre_tool_use_hooks_with_config(&config);
+        let hooks = GuardrailsCapability.before_tool_hooks_with_config(&config);
         let allowed = hooks[0]
             .before_exec(
                 tool_call("delete_record", json!({})),
@@ -2110,7 +2107,7 @@ mod tests {
             )
             .await;
         assert!(
-            matches!(allowed, PreToolUseDecision::Continue(_)),
+            matches!(allowed, BeforeToolDecision::Continue(_)),
             "0.80 is under a 90% threshold and must not block"
         );
 
@@ -2121,12 +2118,12 @@ mod tests {
                 &decisions_ctx(StubJudgment::noul(0.95)),
             )
             .await;
-        assert!(matches!(blocked, PreToolUseDecision::Block { .. }));
+        assert!(matches!(blocked, BeforeToolDecision::Block { .. }));
     }
 
     #[tokio::test]
     async fn every_jev_check_on_a_stage_rides_one_request() {
-        let hooks = GuardrailsCapability.pre_tool_use_hooks_with_config(&json!({
+        let hooks = GuardrailsCapability.before_tool_hooks_with_config(&json!({
             "checks": [
                 {"stage": "tool_use", "type": "llm_judge", "engine": "jev", "prompt": "a"},
                 {"stage": "tool_use", "type": "llm_judge", "engine": "jev", "prompt": "b"},
@@ -2149,7 +2146,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_request_carries_stage_tool_and_content_as_data() {
-        let hooks = GuardrailsCapability.pre_tool_use_hooks_with_config(&judge_config(json!({})));
+        let hooks = GuardrailsCapability.before_tool_hooks_with_config(&judge_config(json!({})));
         let service = StubJudgment::noul(0.0);
         hooks[0]
             .before_exec(
@@ -2189,7 +2186,7 @@ mod tests {
 
     #[tokio::test]
     async fn jev_and_utility_engines_coexist_on_one_stage() {
-        let hooks = GuardrailsCapability.pre_tool_use_hooks_with_config(&json!({
+        let hooks = GuardrailsCapability.before_tool_hooks_with_config(&json!({
             "checks": [
                 {"id": "judged", "stage": "tool_use", "type": "llm_judge",
                  "engine": "jev", "prompt": "a"},
@@ -2205,7 +2202,7 @@ mod tests {
             .before_exec(tool_call("any_tool", json!({})), &tool_def(), &ctx)
             .await;
         assert!(
-            matches!(decision, PreToolUseDecision::Block { .. }),
+            matches!(decision, BeforeToolDecision::Block { .. }),
             "a utility-LLM check must still be evaluated alongside jev checks"
         );
     }
@@ -2214,7 +2211,7 @@ mod tests {
     include!("guardrails_output_tests.rs");
     #[tokio::test]
     async fn jev_checks_fail_open_without_a_service() {
-        let hooks = GuardrailsCapability.pre_tool_use_hooks_with_config(&judge_config(json!({})));
+        let hooks = GuardrailsCapability.before_tool_hooks_with_config(&judge_config(json!({})));
         let decision = hooks[0]
             .before_exec(
                 tool_call("delete_record", json!({})),
@@ -2223,7 +2220,7 @@ mod tests {
             )
             .await;
         assert!(
-            matches!(decision, PreToolUseDecision::Continue(_)),
+            matches!(decision, BeforeToolDecision::Continue(_)),
             "a missing decisions must never wedge a turn"
         );
     }
@@ -2232,21 +2229,21 @@ mod tests {
     async fn jev_checks_fail_open_when_the_deployment_key_is_unset() {
         // `UTILITY_TYPESAFE_API_KEY` unset resolves to DisabledDecisionsService,
         // which is wired in like any other: present, but not configured.
-        let hooks = GuardrailsCapability.pre_tool_use_hooks_with_config(&judge_config(json!({})));
+        let hooks = GuardrailsCapability.before_tool_hooks_with_config(&judge_config(json!({})));
         let ctx = ToolContext::new(SessionId::new())
             .with_decisions(Arc::new(crate::DisabledDecisionsService));
         let decision = hooks[0]
             .before_exec(tool_call("delete_record", json!({})), &tool_def(), &ctx)
             .await;
         assert!(
-            matches!(decision, PreToolUseDecision::Continue(_)),
+            matches!(decision, BeforeToolDecision::Continue(_)),
             "an unconfigured decisions must never wedge a turn"
         );
     }
 
     #[tokio::test]
     async fn jev_checks_fail_open_when_the_service_errors() {
-        let hooks = GuardrailsCapability.pre_tool_use_hooks_with_config(&judge_config(json!({})));
+        let hooks = GuardrailsCapability.before_tool_hooks_with_config(&judge_config(json!({})));
         let decision = hooks[0]
             .before_exec(
                 tool_call("delete_record", json!({})),
@@ -2254,12 +2251,12 @@ mod tests {
                 &decisions_ctx(StubJudgment::failing()),
             )
             .await;
-        assert!(matches!(decision, PreToolUseDecision::Continue(_)));
+        assert!(matches!(decision, BeforeToolDecision::Continue(_)));
     }
 
     #[tokio::test]
     async fn an_unanswered_question_fails_open_without_affecting_the_others() {
-        let hooks = GuardrailsCapability.pre_tool_use_hooks_with_config(&json!({
+        let hooks = GuardrailsCapability.before_tool_hooks_with_config(&json!({
             "checks": [
                 {"stage": "tool_use", "type": "llm_judge", "engine": "jev", "prompt": "a"},
                 {"stage": "tool_use", "type": "llm_judge", "engine": "jev", "prompt": "b"}
@@ -2274,14 +2271,14 @@ mod tests {
             )
             .await;
         assert!(
-            matches!(decision, PreToolUseDecision::Block { .. }),
+            matches!(decision, BeforeToolDecision::Block { .. }),
             "the answered check must still be enforced"
         );
     }
 
     #[tokio::test]
     async fn jev_engine_guards_the_tool_output_stage() {
-        let hooks = GuardrailsCapability.post_tool_exec_hooks_with_config(&json!({
+        let hooks = GuardrailsCapability.after_tool_hooks_with_config(&json!({
             "checks": [{"stage": "tool_output", "type": "llm_judge",
                         "engine": "jev", "prompt": "Block PII."}]
         }));
@@ -2303,7 +2300,7 @@ mod tests {
 
     #[tokio::test]
     async fn advisory_mode_downgrades_a_jev_block_to_a_log() {
-        let hooks = GuardrailsCapability.pre_tool_use_hooks_with_config(&json!({
+        let hooks = GuardrailsCapability.before_tool_hooks_with_config(&json!({
             "mode": "advisory",
             "checks": [{"stage": "tool_use", "type": "llm_judge",
                         "engine": "jev", "prompt": "a"}]
@@ -2315,7 +2312,7 @@ mod tests {
                 &decisions_ctx(StubJudgment::noul(1.0)),
             )
             .await;
-        assert!(matches!(decision, PreToolUseDecision::Continue(_)));
+        assert!(matches!(decision, BeforeToolDecision::Continue(_)));
     }
 
     #[tokio::test]
@@ -2436,8 +2433,8 @@ mod tests {
 
     // --- mcp hook tests ---
 
-    fn mcp_pre_hooks(on_fail: &str, mode: &str) -> Vec<Arc<dyn PreToolUseHook>> {
-        GuardrailsCapability.pre_tool_use_hooks_with_config(&json!({
+    fn mcp_pre_hooks(on_fail: &str, mode: &str) -> Vec<Arc<dyn BeforeToolHook>> {
+        GuardrailsCapability.before_tool_hooks_with_config(&json!({
             "mode": mode,
             "checks": [{"stage": "tool_use", "type": "mcp",
                         "server": "guard", "tool": "screen", "on_fail": on_fail}]
@@ -2457,7 +2454,7 @@ mod tests {
             )
             .await;
         assert!(
-            matches!(decision, PreToolUseDecision::Block { .. }),
+            matches!(decision, BeforeToolDecision::Block { .. }),
             "mcp block verdict should block the tool call"
         );
     }
@@ -2469,7 +2466,7 @@ mod tests {
         let decision = hooks[0]
             .before_exec(tool_call("read_file", json!({})), &tool_def(), &ctx)
             .await;
-        assert!(matches!(decision, PreToolUseDecision::Continue(_)));
+        assert!(matches!(decision, BeforeToolDecision::Continue(_)));
     }
 
     #[tokio::test]
@@ -2480,7 +2477,7 @@ mod tests {
             .before_exec(tool_call("any_tool", json!({})), &tool_def(), &ctx)
             .await;
         assert!(
-            matches!(decision, PreToolUseDecision::Continue(_)),
+            matches!(decision, BeforeToolDecision::Continue(_)),
             "advisory mode must not block even when mcp says block"
         );
     }
@@ -2495,7 +2492,7 @@ mod tests {
             .before_exec(tool_call("any_tool", json!({})), &tool_def(), &ctx)
             .await;
         assert!(
-            matches!(decision, PreToolUseDecision::Continue(_)),
+            matches!(decision, BeforeToolDecision::Continue(_)),
             "connection error must fail open"
         );
     }
@@ -2511,7 +2508,7 @@ mod tests {
             .before_exec(tool_call("any_tool", json!({})), &tool_def(), &ctx)
             .await;
         assert!(
-            matches!(decision, PreToolUseDecision::Continue(_)),
+            matches!(decision, BeforeToolDecision::Continue(_)),
             "timeout must fail open"
         );
     }
@@ -2526,7 +2523,7 @@ mod tests {
             .before_exec(tool_call("any_tool", json!({})), &tool_def(), &ctx)
             .await;
         assert!(
-            matches!(decision, PreToolUseDecision::Continue(_)),
+            matches!(decision, BeforeToolDecision::Continue(_)),
             "unparseable response must fail open"
         );
     }
@@ -2540,7 +2537,7 @@ mod tests {
             .before_exec(tool_call("any_tool", json!({})), &tool_def(), &ctx)
             .await;
         assert!(
-            matches!(decision, PreToolUseDecision::Continue(_)),
+            matches!(decision, BeforeToolDecision::Continue(_)),
             "without an MCP invoker, mcp checks are silently skipped"
         );
     }
@@ -2555,7 +2552,7 @@ mod tests {
                        "server": "guard", "tool": "screen"})
             })
             .collect();
-        let hooks = GuardrailsCapability.pre_tool_use_hooks_with_config(&json!({
+        let hooks = GuardrailsCapability.before_tool_hooks_with_config(&json!({
             "checks": checks
         }));
         // A counting invoker.
@@ -2602,7 +2599,7 @@ mod tests {
             )
             .await;
         // Must not panic; echo result is not a valid verdict so it fails open.
-        assert!(matches!(decision, PreToolUseDecision::Continue(_)));
+        assert!(matches!(decision, BeforeToolDecision::Continue(_)));
         let call = echo
             .last_call
             .lock()
@@ -2619,7 +2616,7 @@ mod tests {
 
     #[tokio::test]
     async fn mcp_post_tool_hook_withholds_output_on_block() {
-        let hooks = GuardrailsCapability.post_tool_exec_hooks_with_config(&json!({
+        let hooks = GuardrailsCapability.after_tool_hooks_with_config(&json!({
             "checks": [{"stage": "tool_output", "type": "mcp",
                         "server": "guard", "tool": "scan"}]
         }));
@@ -2648,7 +2645,7 @@ mod tests {
 
     #[tokio::test]
     async fn mcp_post_tool_hook_passes_clean_output_on_allow() {
-        let hooks = GuardrailsCapability.post_tool_exec_hooks_with_config(&json!({
+        let hooks = GuardrailsCapability.after_tool_hooks_with_config(&json!({
             "checks": [{"stage": "tool_output", "type": "mcp",
                         "server": "guard", "tool": "scan"}]
         }));
@@ -2672,14 +2669,14 @@ mod tests {
     async fn mcp_check_never_invokes_a_different_server_through_an_ambiguous_name() {
         for server in ["guard_", "guard-", "guard__private"] {
             let invoker = StubMcpInvoker::block();
-            let hooks = GuardrailsCapability.pre_tool_use_hooks_with_config(&json!({
+            let hooks = GuardrailsCapability.before_tool_hooks_with_config(&json!({
                 "mode":"active", "checks":[{"stage":"tool_use","type":"mcp","server":server,"tool":"screen","on_fail":"block"}]
             }));
             let ctx = ToolContext::new(SessionId::new()).with_mcp_invoker(invoker.clone());
             let decision = hooks[0]
                 .before_exec(tool_call("read_file", json!({})), &tool_def(), &ctx)
                 .await;
-            assert!(matches!(decision, PreToolUseDecision::Continue(_)));
+            assert!(matches!(decision, BeforeToolDecision::Continue(_)));
             assert!(
                 invoker.last_call.lock().unwrap().is_none(),
                 "ambiguous server {server} reached invoker"

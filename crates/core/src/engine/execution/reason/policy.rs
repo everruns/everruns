@@ -22,7 +22,7 @@ impl ModelPolicy {
             || snapshot.capabilities.iter().any(|config| {
                 registry
                     .get(config.capability_id())
-                    .is_some_and(|cap| cap.turn_finisher().is_some())
+                    .is_some_and(|cap| cap.turn_completion_gate().is_some())
             });
         Self {
             truncation: truncation_gate::Gate::new(configs, messages),

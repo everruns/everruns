@@ -4,9 +4,9 @@ use crate::runtime::tool_context::ToolContext;
 use crate::tool_types::{ToolCall, ToolDefinition, ToolResult};
 use async_trait::async_trait;
 
-/// Decision returned by a [`PreToolUseHook`] before a tool is dispatched.
+/// Decision returned by a [`BeforeToolHook`] before a tool is dispatched.
 #[derive(Debug, Clone)]
-pub enum PreToolUseDecision {
+pub enum BeforeToolDecision {
     /// Continue with the possibly transformed call.
     Continue(ToolCall),
     /// Block this call without affecting sibling calls in the batch.
@@ -34,14 +34,14 @@ pub enum PreToolUseDecision {
 
 /// Capability hook invoked before each individual tool execution.
 #[async_trait]
-pub trait PreToolUseHook: Send + Sync {
+pub trait BeforeToolHook: Send + Sync {
     /// Transform or block a tool call before dispatch.
     async fn before_exec(
         &self,
         tool_call: ToolCall,
         tool_def: &ToolDefinition,
         context: &ToolContext,
-    ) -> PreToolUseDecision;
+    ) -> BeforeToolDecision;
 
     /// Whether this hook's decision authorizes the exact call it saw (tool
     /// approval, guardrails), rather than transforming or observing it.
@@ -79,18 +79,18 @@ pub enum GateDecision {
 }
 
 impl GateDecision {
-    pub fn apply(self, tool_call: ToolCall) -> PreToolUseDecision {
+    pub fn apply(self, tool_call: ToolCall) -> BeforeToolDecision {
         match self {
-            Self::Allow => PreToolUseDecision::Continue(tool_call),
+            Self::Allow => BeforeToolDecision::Continue(tool_call),
             Self::Block {
                 reason,
                 user_message,
-            } => PreToolUseDecision::Block {
+            } => BeforeToolDecision::Block {
                 tool_call,
                 reason,
                 user_message,
             },
-            Self::Defer(result) => PreToolUseDecision::Defer { tool_call, result },
+            Self::Defer(result) => BeforeToolDecision::Defer { tool_call, result },
         }
     }
 }
@@ -105,7 +105,7 @@ pub trait ToolPolicyGate: Send + Sync {
     ) -> GateDecision;
 }
 
-/// Marks a [`PreToolUseHook`] as a policy gate: its `Continue` is an
+/// Marks a [`BeforeToolHook`] as a policy gate: its `Continue` is an
 /// authorization for that exact call, so it must see the final arguments.
 ///
 /// THREAT[TM-HOOK-007]: a transforming hook that ran after a gate could
@@ -113,13 +113,13 @@ pub trait ToolPolicyGate: Send + Sync {
 pub struct PolicyGate<H>(pub H);
 
 #[async_trait]
-impl<H: PreToolUseHook> PreToolUseHook for PolicyGate<H> {
+impl<H: BeforeToolHook> BeforeToolHook for PolicyGate<H> {
     async fn before_exec(
         &self,
         tool_call: ToolCall,
         tool_def: &ToolDefinition,
         context: &ToolContext,
-    ) -> PreToolUseDecision {
+    ) -> BeforeToolDecision {
         self.authorize(&tool_call, tool_def, context)
             .await
             .apply(tool_call)
@@ -140,7 +140,7 @@ impl<H: PreToolUseHook> PreToolUseHook for PolicyGate<H> {
 }
 
 #[async_trait]
-impl<H: PreToolUseHook> ToolPolicyGate for PolicyGate<H> {
+impl<H: BeforeToolHook> ToolPolicyGate for PolicyGate<H> {
     async fn authorize(
         &self,
         call: &ToolCall,
@@ -150,8 +150,8 @@ impl<H: PreToolUseHook> ToolPolicyGate for PolicyGate<H> {
         // A capability can contribute the same hook to different hosts. At the
         // authorization boundary even a misregistered transform fails closed.
         match self.0.before_exec(call.clone(), def, context).await {
-            PreToolUseDecision::Continue(actual) if actual == *call => GateDecision::Allow,
-            PreToolUseDecision::Block {
+            BeforeToolDecision::Continue(actual) if actual == *call => GateDecision::Allow,
+            BeforeToolDecision::Block {
                 reason,
                 user_message,
                 ..
@@ -159,7 +159,7 @@ impl<H: PreToolUseHook> ToolPolicyGate for PolicyGate<H> {
                 reason,
                 user_message,
             },
-            PreToolUseDecision::Defer { tool_call, result } if tool_call == *call => {
+            BeforeToolDecision::Defer { tool_call, result } if tool_call == *call => {
                 GateDecision::Defer(result)
             }
             _ => GateDecision::Block {
@@ -172,7 +172,7 @@ impl<H: PreToolUseHook> ToolPolicyGate for PolicyGate<H> {
 
 /// Ordering for capability-contributed post-tool hooks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum PostToolExecHookPriority {
+pub enum AfterToolHookPriority {
     /// Inspect or block output before normal mutating hooks.
     Guardrail = 0,
     /// Default ordering for transformation and observability hooks.
@@ -181,10 +181,10 @@ pub enum PostToolExecHookPriority {
 
 /// Capability hook invoked after each individual tool execution.
 #[async_trait]
-pub trait PostToolExecHook: Send + Sync {
+pub trait AfterToolHook: Send + Sync {
     /// Ordering within the capability-contributed hook phase.
-    fn priority(&self) -> PostToolExecHookPriority {
-        PostToolExecHookPriority::Normal
+    fn priority(&self) -> AfterToolHookPriority {
+        AfterToolHookPriority::Normal
     }
 
     /// Inspect or transform one tool result before engine event emission.
@@ -229,7 +229,7 @@ pub trait NestedToolPolicy: Send + Sync {
     );
 
     /// The outcome the pre-tool chain would hold `tool_call` with, judged
-    /// without running anything (see [`PreToolUseHook::preview`]). `None`
+    /// without running anything (see [`BeforeToolHook::preview`]). `None`
     /// when nothing would hold it or nobody can tell.
     async fn preview(
         &self,

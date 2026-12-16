@@ -23,7 +23,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 
 use crate::builtins::capabilities::{Capability, CapabilityStatus};
-use crate::builtins::tool_hooks::{PolicyGate, PreToolUseDecision, PreToolUseHook};
+use crate::builtins::tool_hooks::{BeforeToolDecision, BeforeToolHook, PolicyGate};
 use crate::builtins::tool_types::{ToolCall, ToolDefinition, ToolPolicy, ToolResult};
 use crate::tool_context::ToolContext;
 
@@ -77,7 +77,7 @@ impl Capability for DryRunCapability {
         )
     }
 
-    fn pre_tool_use_hooks(&self) -> Vec<Arc<dyn PreToolUseHook>> {
+    fn before_tool_hooks(&self) -> Vec<Arc<dyn BeforeToolHook>> {
         vec![Arc::new(PolicyGate(DryRunHook))]
     }
 }
@@ -93,15 +93,15 @@ pub fn runs_in_dry_run(tool_def: &ToolDefinition) -> bool {
 struct DryRunHook;
 
 #[async_trait]
-impl PreToolUseHook for DryRunHook {
+impl BeforeToolHook for DryRunHook {
     async fn before_exec(
         &self,
         tool_call: ToolCall,
         tool_def: &ToolDefinition,
         _context: &ToolContext,
-    ) -> PreToolUseDecision {
+    ) -> BeforeToolDecision {
         if runs_in_dry_run(tool_def) {
-            return PreToolUseDecision::Continue(tool_call);
+            return BeforeToolDecision::Continue(tool_call);
         }
         let result = ToolResult {
             tool_call_id: tool_call.id.clone(),
@@ -122,7 +122,7 @@ impl PreToolUseHook for DryRunHook {
             raw_output: None,
             details: None,
         };
-        PreToolUseDecision::Defer { tool_call, result }
+        BeforeToolDecision::Defer { tool_call, result }
     }
 }
 
@@ -155,8 +155,8 @@ mod tests {
         }
     }
 
-    async fn decide(tool: &ToolDefinition) -> PreToolUseDecision {
-        DryRunCapability.pre_tool_use_hooks()[0]
+    async fn decide(tool: &ToolDefinition) -> BeforeToolDecision {
+        DryRunCapability.before_tool_hooks()[0]
             .before_exec(call(), tool, &ToolContext::new(SessionId::new_random()))
             .await
     }
@@ -170,7 +170,7 @@ mod tests {
         });
         assert!(matches!(
             decide(&tool).await,
-            PreToolUseDecision::Continue(_)
+            BeforeToolDecision::Continue(_)
         ));
     }
 
@@ -188,7 +188,7 @@ mod tests {
                 ..Default::default()
             },
         ] {
-            let PreToolUseDecision::Defer { result, .. } = decide(&tool_with(hints)).await else {
+            let BeforeToolDecision::Defer { result, .. } = decide(&tool_with(hints)).await else {
                 panic!("expected a simulated result");
             };
             assert!(result.error.is_none());

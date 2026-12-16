@@ -20,7 +20,7 @@ use crate::hook_executor::{
     BashHookDispatcher, BashHookExecutor, ExecutorOpts, HookExecutor, HookPayload,
 };
 use crate::tool_context::ToolContext;
-use crate::tool_hooks::{PostToolExecHook, PreToolUseDecision, PreToolUseHook};
+use crate::tool_hooks::{AfterToolHook, BeforeToolDecision, BeforeToolHook};
 use crate::tool_types::{ToolCall, ToolDefinition, ToolResult};
 use crate::user_hook_types::{
     ExecutorSpec, HookEvent, HookOutcome, HookSource, OnError, UserHookSpec,
@@ -30,7 +30,7 @@ use crate::user_hook_types::{
 // PostToolUseHookAdapter
 // ============================================================================
 
-/// Adapter that implements `PostToolExecHook` for a single `UserHookSpec`
+/// Adapter that implements `AfterToolHook` for a single `UserHookSpec`
 /// whose event is `post_tool_use`.
 ///
 /// Lifecycle per `after_exec` call:
@@ -104,7 +104,7 @@ impl PostToolUseHookAdapter {
 }
 
 #[async_trait]
-impl PostToolExecHook for PostToolUseHookAdapter {
+impl AfterToolHook for PostToolUseHookAdapter {
     async fn after_exec(
         &self,
         tool_call: &ToolCall,
@@ -194,7 +194,7 @@ fn apply_post_tool_use_patch(result: &mut ToolResult, patch: &serde_json::Value)
 // Factory
 // ============================================================================
 
-/// Build `PostToolExecHook` adapters from every `UserHookSpec` in `specs`
+/// Build `AfterToolHook` adapters from every `UserHookSpec` in `specs`
 /// whose event is `PostToolUse`. `dispatcher` is the bash backend used for
 /// every spec whose executor is `Bash`; other backends will land alongside
 /// their own dispatchers.
@@ -204,8 +204,8 @@ fn apply_post_tool_use_patch(result: &mut ToolResult, patch: &serde_json::Value)
 pub fn build_post_tool_use_hooks(
     specs: &[UserHookSpec],
     dispatcher: Arc<dyn BashHookDispatcher>,
-) -> Vec<Arc<dyn PostToolExecHook>> {
-    let mut out: Vec<Arc<dyn PostToolExecHook>> = Vec::new();
+) -> Vec<Arc<dyn AfterToolHook>> {
+    let mut out: Vec<Arc<dyn AfterToolHook>> = Vec::new();
     for (index, spec) in specs.iter().enumerate() {
         if spec.event != HookEvent::PostToolUse {
             continue;
@@ -299,7 +299,7 @@ pub fn hook_id_namespace(spec: &UserHookSpec) -> &'static str {
 // PreToolUseHookAdapter
 // ============================================================================
 
-/// Adapter that implements `PreToolUseHook` for a single `UserHookSpec`
+/// Adapter that implements `BeforeToolHook` for a single `UserHookSpec`
 /// whose event is `pre_tool_use`.
 ///
 /// Lifecycle per `before_exec` call:
@@ -362,19 +362,19 @@ impl PreToolUseHookAdapter {
 }
 
 #[async_trait]
-impl PreToolUseHook for PreToolUseHookAdapter {
+impl BeforeToolHook for PreToolUseHookAdapter {
     async fn before_exec(
         &self,
         tool_call: ToolCall,
         _tool_def: &ToolDefinition,
         context: &ToolContext,
-    ) -> PreToolUseDecision {
+    ) -> BeforeToolDecision {
         if !self
             .spec
             .matcher
             .matches(&tool_call.name, &tool_call.arguments)
         {
-            return PreToolUseDecision::Continue(tool_call);
+            return BeforeToolDecision::Continue(tool_call);
         }
 
         let payload = self.build_payload(&tool_call, context);
@@ -382,21 +382,21 @@ impl PreToolUseHook for PreToolUseHookAdapter {
         let hook_id = &self.hook_id;
 
         match outcome {
-            HookOutcome::Allow => PreToolUseDecision::Continue(tool_call),
+            HookOutcome::Allow => BeforeToolDecision::Continue(tool_call),
             HookOutcome::Mutate { patch, .. } => {
                 let mutated = apply_pre_tool_use_patch(tool_call, &patch);
-                PreToolUseDecision::Continue(mutated)
+                BeforeToolDecision::Continue(mutated)
             }
             HookOutcome::Block {
                 reason,
                 user_message,
-            } => PreToolUseDecision::Block {
+            } => BeforeToolDecision::Block {
                 tool_call,
                 reason,
                 user_message,
             },
             HookOutcome::Error { message } => match self.spec.on_error {
-                OnError::Block => PreToolUseDecision::Block {
+                OnError::Block => BeforeToolDecision::Block {
                     tool_call,
                     reason: format!("hook {} errored: {}", hook_id.as_str(), message),
                     user_message: None,
@@ -408,9 +408,9 @@ impl PreToolUseHook for PreToolUseHookAdapter {
                         message = %message,
                         "pre_tool_use hook errored"
                     );
-                    PreToolUseDecision::Continue(tool_call)
+                    BeforeToolDecision::Continue(tool_call)
                 }
-                OnError::Allow => PreToolUseDecision::Continue(tool_call),
+                OnError::Allow => BeforeToolDecision::Continue(tool_call),
             },
         }
     }
@@ -438,14 +438,14 @@ fn apply_pre_tool_use_patch(mut tool_call: ToolCall, patch: &serde_json::Value) 
     tool_call
 }
 
-/// Build `PreToolUseHook` adapters from every `UserHookSpec` in `specs`
+/// Build `BeforeToolHook` adapters from every `UserHookSpec` in `specs`
 /// whose event is `PreToolUse`. Specs that fail `validate()` are dropped
 /// with a warning log so one bad spec doesn't take down the chain.
 pub fn build_pre_tool_use_hooks(
     specs: &[UserHookSpec],
     dispatcher: Arc<dyn BashHookDispatcher>,
-) -> Vec<Arc<dyn PreToolUseHook>> {
-    let mut out: Vec<Arc<dyn PreToolUseHook>> = Vec::new();
+) -> Vec<Arc<dyn BeforeToolHook>> {
+    let mut out: Vec<Arc<dyn BeforeToolHook>> = Vec::new();
     for (index, spec) in specs.iter().enumerate() {
         if spec.event != HookEvent::PreToolUse {
             continue;
@@ -567,7 +567,7 @@ mod pre_tool_use_tests {
             .before_exec(call.clone(), &make_tool_def(), &ctx)
             .await
         {
-            PreToolUseDecision::Continue(actual) => assert_call(&actual, &call),
+            BeforeToolDecision::Continue(actual) => assert_call(&actual, &call),
             other => panic!("unexpected {other:?}"),
         }
         assert!(exec.calls.lock().unwrap().is_empty());
@@ -605,9 +605,9 @@ mod pre_tool_use_tests {
                         .await,
                     expected_block,
                 ) {
-                    (PreToolUseDecision::Continue(actual), None) => assert_call(&actual, &call),
+                    (BeforeToolDecision::Continue(actual), None) => assert_call(&actual, &call),
                     (
-                        PreToolUseDecision::Block {
+                        BeforeToolDecision::Block {
                             tool_call,
                             reason,
                             user_message,
@@ -667,7 +667,7 @@ mod pre_tool_use_tests {
             let mut expected_call = call.clone();
             expected_call.arguments = expected;
             match adapter.before_exec(call, &make_tool_def(), &ctx).await {
-                PreToolUseDecision::Continue(actual) => assert_call(&actual, &expected_call),
+                BeforeToolDecision::Continue(actual) => assert_call(&actual, &expected_call),
                 other => panic!("unexpected {other:?} for {patch}"),
             }
             assert_eq!(exec.calls.lock().unwrap().len(), 1);
@@ -721,7 +721,7 @@ mod pre_tool_use_tests {
             .before_exec(call.clone(), &make_tool_def(), &ctx)
             .await
         {
-            PreToolUseDecision::Block {
+            BeforeToolDecision::Block {
                 tool_call,
                 reason,
                 user_message,
@@ -739,7 +739,7 @@ mod pre_tool_use_tests {
             hooks[0]
                 .before_exec(unrelated, &make_tool_def(), &ctx)
                 .await,
-            PreToolUseDecision::Continue(_)
+            BeforeToolDecision::Continue(_)
         ));
         let payloads = dispatcher.0.lock().unwrap();
         assert_eq!(payloads.len(), 1);

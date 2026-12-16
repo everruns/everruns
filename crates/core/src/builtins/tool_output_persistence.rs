@@ -6,7 +6,7 @@
 // `full_output` path and `output_files` array pointing to the missing content.
 //
 // Design decisions:
-// - Implemented as PostToolExecHook, not baked into each tool — VFS
+// - Implemented as AfterToolHook, not baked into each tool — VFS
 //   persistence is a cross-cutting concern the tool shouldn't know about
 // - Reads `persist_output` hint from ToolDefinition to decide what to persist
 // - Writes stdout to /outputs/{safe_id}.stdout, stderr to
@@ -27,7 +27,7 @@ use async_trait::async_trait;
 use serde_json::json;
 
 use super::{Capability, CapabilityLocalization, CapabilityStatus};
-use crate::builtins::tool_hooks::PostToolExecHook;
+use crate::builtins::tool_hooks::AfterToolHook;
 use crate::builtins::tool_output_sanitizer::{
     AUTO_SUCCESS_BUDGET, output_verbosity_budget, output_verbosity_budget_with_auto_success,
     priority_aware_truncate, resolve_auto_mode, truncate_exec_stream,
@@ -380,7 +380,7 @@ impl Capability for ToolOutputPersistenceCapability {
         vec!["session_file_system"]
     }
 
-    fn post_tool_exec_hooks(&self) -> Vec<Arc<dyn PostToolExecHook>> {
+    fn after_tool_hooks(&self) -> Vec<Arc<dyn AfterToolHook>> {
         vec![Arc::new(PersistOutputHook::default())]
     }
 
@@ -404,10 +404,10 @@ impl Capability for ToolOutputPersistenceCapability {
         }
     }
 
-    fn post_tool_exec_hooks_with_config(
+    fn after_tool_hooks_with_config(
         &self,
         config: &serde_json::Value,
-    ) -> Vec<Arc<dyn PostToolExecHook>> {
+    ) -> Vec<Arc<dyn AfterToolHook>> {
         let parsed = ToolOutputPersistenceConfig::from_value(config);
         vec![Arc::new(PersistOutputHook {
             auto_success_budget: parsed.auto_success_budget,
@@ -429,7 +429,7 @@ impl Default for PersistOutputHook {
 }
 
 #[async_trait]
-impl PostToolExecHook for PersistOutputHook {
+impl AfterToolHook for PersistOutputHook {
     async fn after_exec(
         &self,
         tool_call: &ToolCall,

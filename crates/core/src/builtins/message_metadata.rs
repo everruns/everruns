@@ -1,7 +1,7 @@
 //! MessageMetadata Capability — annotates user/agent messages with metadata
 //! (currently the message timestamp) in the prompt-facing model view.
 //!
-//! Annotations are applied via [`ModelViewProvider`] at LLM message
+//! Annotations are applied via [`ModelInputTransform`] at LLM message
 //! construction time; stored messages are never modified. Timestamps come from
 //! `RuntimeMessage::created_at`, which is immutable, so annotations are stable across
 //! turns and do not invalidate provider prompt caches.
@@ -11,7 +11,7 @@ use std::sync::Arc;
 use chrono::SecondsFormat;
 use serde::{Deserialize, Serialize};
 
-use super::{Capability, CapabilityLocalization, ModelViewContext, ModelViewProvider};
+use super::{Capability, CapabilityLocalization, ModelInputContext, ModelInputTransform};
 use crate::builtins::message::{ContentPart, RuntimeMessage, RuntimeMessageRole};
 
 pub const MESSAGE_METADATA_CAPABILITY_ID: &str = "message_metadata";
@@ -165,8 +165,8 @@ impl Capability for MessageMetadataCapability {
             .map_err(|e| format!("invalid message_metadata config: {e}"))
     }
 
-    fn model_view_provider(&self) -> Option<Arc<dyn ModelViewProvider>> {
-        Some(Arc::new(MessageMetadataModelViewProvider))
+    fn model_input_transform(&self) -> Option<Arc<dyn ModelInputTransform>> {
+        Some(Arc::new(MessageMetadataModelInputTransform))
     }
 
     fn localizations(&self) -> Vec<CapabilityLocalization> {
@@ -211,14 +211,14 @@ impl Capability for MessageMetadataCapability {
     }
 }
 
-struct MessageMetadataModelViewProvider;
+struct MessageMetadataModelInputTransform;
 
-impl ModelViewProvider for MessageMetadataModelViewProvider {
-    fn apply_model_view(
+impl ModelInputTransform for MessageMetadataModelInputTransform {
+    fn transform_model_input(
         &self,
         mut messages: Vec<RuntimeMessage>,
         config: &serde_json::Value,
-        _context: &ModelViewContext<'_>,
+        _context: &ModelInputContext<'_>,
     ) -> Vec<RuntimeMessage> {
         let config = MessageMetadataConfig::from_json(config);
         for msg in &mut messages {
@@ -392,8 +392,8 @@ mod tests {
     use crate::builtins::message::ToolCallContentPart;
     use crate::builtins::typed_id::SessionId;
 
-    fn ctx() -> ModelViewContext<'static> {
-        ModelViewContext {
+    fn ctx() -> ModelInputContext<'static> {
+        ModelInputContext {
             session_id: SessionId::new(),
             prior_usage: None,
             provider_managed_reduction: false,
@@ -401,7 +401,7 @@ mod tests {
     }
 
     fn apply(messages: Vec<RuntimeMessage>, config: serde_json::Value) -> Vec<RuntimeMessage> {
-        MessageMetadataModelViewProvider.apply_model_view(messages, &config, &ctx())
+        MessageMetadataModelInputTransform.transform_model_input(messages, &config, &ctx())
     }
 
     fn time_annotation(msg: &RuntimeMessage) -> String {

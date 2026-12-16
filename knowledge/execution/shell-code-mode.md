@@ -288,7 +288,7 @@ or `eval` is not visible to it, and step 2 catches those. As built, a call is
 previewed only when its command and every argument are literal, it runs in the
 script itself (not a function body or a substitution), and it does not read
 stdin; the preview asks the pre-tool chain without prompting or using up an
-answer (`PreToolUseHook::preview`), so the request binds to the exact call and
+answer (`BeforeToolHook::preview`), so the request binds to the exact call and
 the unchanged script can run again after the answer. A call in an untaken
 branch can still hold the script; the cost is one question asked early.
 
