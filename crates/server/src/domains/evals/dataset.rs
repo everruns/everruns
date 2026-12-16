@@ -67,51 +67,8 @@ pub struct ExportEvalRunDatasetRequest {
     pub redaction: RedactionOptions,
 }
 
-/// Keys whose string values carry raw model content (as opposed to structural
-/// fields like `role`, `id`, `name`, `type`). Used for full-content redaction.
-/// Includes image payload keys (`url`, `base64`) so `redact_content` also blanks
-/// inline image data, not just text/tool content.
-const CONTENT_KEYS: [&str; 7] = [
-    "text",
-    "arguments",
-    "result",
-    "error",
-    "thinking",
-    "url",
-    "base64",
-];
-
-// Value patterns and credential key names live in contracts so the engine
-// scrubs `tool.completed` executed arguments with the same lists (EVE-1216).
-use everruns_contracts::secret_scrub::is_credential_key;
+pub(crate) use everruns_contracts::secret_scrub::sanitize_export_value as sanitize_value;
 pub use everruns_contracts::secret_scrub::{REDACTED, scrub_secrets};
-
-/// Recursively scrub secrets in every string leaf of `value`. When
-/// `redact_content` is set, content-bearing fields are first replaced wholesale
-/// with a placeholder (structure is preserved). Shared with the ATIF exporter
-/// (`crate::atif`) so every export path applies the same scrubbing policy.
-pub(crate) fn sanitize_value(value: &mut Value, redact_content: bool) {
-    match value {
-        Value::String(s) => *s = scrub_secrets(s),
-        Value::Array(items) => {
-            for item in items {
-                sanitize_value(item, redact_content);
-            }
-        }
-        Value::Object(map) => {
-            for (key, val) in map.iter_mut() {
-                if is_credential_key(key)
-                    || (redact_content && CONTENT_KEYS.contains(&key.as_str()))
-                {
-                    *val = Value::String(REDACTED.to_string());
-                } else {
-                    sanitize_value(val, redact_content);
-                }
-            }
-        }
-        _ => {}
-    }
-}
 
 /// Mean scorer value for a case, or 0.0 when no numeric scores are present.
 pub fn mean_score(result: &EvalCaseResult) -> f64 {

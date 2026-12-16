@@ -394,6 +394,22 @@ The event log records what ran as well as what the model asked for (EVE-1209). `
 
 Because this runs uniformly for all tools, it is the right place to gate tools the host does not implement itself (e.g. MCP tools executed by the runtime). See `Capability::pre_tool_use_hooks` and `crates/core/src/host/host.rs` (`load_execution_capabilities`).
 
+Hosts may explicitly register and activate the `tool_argument_validation` builtin
+to reject schema-invalid arguments before invocation. This execution policy stays
+outside default capability bundles and their hosted catalogs. It validates the
+authoritative full schema, including deferred definitions, after argument
+transforms. Registration alone does not enable it. Reserved narration and registered tools' existing
+argument upgrades keep their execution semantics without rewriting the call
+seen by approval. Existing registry validation remains in place. This capability
+neither repairs JSON nor grants approval;
+`tool_call_repair` and authorization gates keep their existing roles. Diagnostics
+contain fixed guidance and a bounded schema path, never argument values or
+input property names. Schemas must be self-contained: local references resolve,
+external retrieval is disabled, and unusable schemas block the call as a host
+configuration fault. The compiled-schema cache has a fixed entry limit. See
+[`tool_argument_validation.rs`](../../crates/core/src/builtins/tool_argument_validation.rs)
+and the [public session tests](../../crates/everruns/tests/facade/tool_argument_validation.rs).
+
 The shell command's exit outcome is distinct from the tool invocation status. A
 shell invocation that captures a nonzero exit still returns its output, and the
 completion and Trace API report the exit separately. When a worker resumes a

@@ -230,7 +230,7 @@ pub use events::{
 #[cfg(feature = "builtins")]
 pub use everruns_core::builtins::{
     AgentInstructionsConfig, CompactionConfig, CompactionStrategy, Skills, StatelessTodoList,
-    ToolSearch,
+    ToolArgumentValidationCapability as ToolArgumentValidation, ToolSearch,
 };
 mod compaction_observation;
 pub use compaction_observation::observe_compaction;
@@ -638,3 +638,7 @@ mod channel_controls;
 /// Python as an optional, durable code execution interface (Monty subprocesses).
 #[cfg(feature = "monty")]
 pub use everruns_integrations::monty::PythonCodeMode;
+
+/// ATIF trajectory conversion from Framework session events.
+/// Stability: alpha — may change without a major bump; see [`stability`].
+pub mod atif;
