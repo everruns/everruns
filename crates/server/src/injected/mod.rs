@@ -73,7 +73,7 @@ pub struct InjectedCapabilities {
     verifier: Option<SessionTokenVerifier>,
     data_plane_trust: Option<crate::domains::data_plane::ControlPlane>,
     registered_data_planes: bool,
-    workload_keys: std::collections::HashMap<everruns_contracts::typed_id::OrgId, Value>,
+    workloads: workload::Registry,
     services: BTreeMap<String, Arc<dyn InjectedCapabilityService>>,
     /// The handler hosted services run their tools' calls with
     /// (`data_plane::calls`).
@@ -88,7 +88,7 @@ impl InjectedCapabilities {
             verifier: verifier.filter(|v| !v.is_empty()),
             data_plane_trust: None,
             registered_data_planes: false,
-            workload_keys: Default::default(),
+            workloads: Default::default(),
             services: BTreeMap::new(),
             calls: hosted::Calls::default(),
         }

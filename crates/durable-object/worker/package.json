@@ -10,8 +10,7 @@
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "test:isolate": "node test/run-isolate.mjs",
-    "test:hibernation": "node test/hibernation.mjs",
-    "test:celld": "node test/qualify-celld.mjs"
+    "test:hibernation": "node test/hibernation.mjs"
   },
   "devDependencies": {
     "esbuild": "0.28.2",

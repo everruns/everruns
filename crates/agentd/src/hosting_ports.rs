@@ -190,10 +190,13 @@ impl SessionStorageStore for Ports {
     }
     async fn set_secret(&self, session: SessionId, name: &str, value: &str) -> Result<()> {
         self.scope(session)?;
-        let value = self.seal_secret(name, value).await?;
+        let mut stored = self.seal_secret(name, value).await?;
+        if name == everruns_contracts::session_sandbox::SESSION_SANDBOX_SECRET_NAME {
+            stored = crate::sandbox_mount::bind_secret(value, stored).map_err(store_err)?;
+        }
         self.write(WriteOp::SetSecret {
             key: name.to_owned(),
-            value,
+            value: stored,
         })
         .await
         .map(|_| ())

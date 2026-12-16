@@ -10,6 +10,7 @@
 //! Run with: `cargo test -p everruns --features local --test local`
 //! Run one module: `cargo test -p everruns --features local --test local <module>::`
 
+mod local_cancel_task_test;
 mod local_composability_and_seam_test;
 mod local_platform_store_test;
 mod local_schedule_runner_test;

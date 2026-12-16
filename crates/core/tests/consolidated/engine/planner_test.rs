@@ -952,3 +952,72 @@ fn replayed_native_receipt_preserves_the_last_request_for_delivery() {
     assert_eq!(next.llm_call_count, 3);
     assert!(effects.is_empty());
 }
+
+#[test]
+fn hard_approval_holds_a_mixed_batch_before_question_defaults() {
+    let outcome = ActOutcome {
+        waiting_for_tool_results: true,
+        waiting_for_ask_user: true,
+        waiting_for_tool_approval: true,
+        soft_approval_requested: true,
+        ..ActOutcome::default()
+    };
+    let (plan, effects) = plan_after_act(
+        &turn_state(),
+        fixed_now(),
+        outcome,
+        false,
+        false,
+        false,
+        vec![("question".into(), json!({}))],
+    );
+    assert!(matches!(plan, TurnPlan::WaitForToolResults { .. }));
+    assert!(matches!(
+        effects.as_slice(),
+        [TurnLifecycleEffect::WaitingForToolResults]
+    ));
+}
+
+#[test]
+fn terminal_checkpoint_counts_native_calls_once_and_matches_completion() {
+    use everruns_core::engine::{
+        ActivityOutcome, Execution, HostFacts, NativeExecutionCounts, TurnExecution,
+    };
+    let mut execution = TurnExecution::new(TurnState {
+        iteration: 2,
+        llm_call_count: 1,
+        ..turn_state()
+    });
+    let reason = ReasonResult {
+        native_counts: Some(NativeExecutionCounts {
+            llm_calls: 3,
+            tool_calls: 2,
+        }),
+        max_iterations: 4,
+        truncation_retry: true,
+        ..reason_result()
+    };
+    let transition = execution.advance(
+        ActivityOutcome::Reason(Box::new(reason)),
+        1,
+        fixed_now(),
+        HostFacts::default(),
+    );
+    assert!(matches!(
+        transition.plan,
+        TurnPlan::Complete {
+            stop_reason: TurnStopReason::MaxTurnRequests,
+            ..
+        }
+    ));
+    let TurnLifecycleEffect::TurnCompleted { data, .. } = &transition.effects[0] else {
+        panic!("expected turn completion");
+    };
+    let checkpoint = execution.into_state();
+    assert_eq!(checkpoint.iteration, 4);
+    assert_eq!(checkpoint.llm_call_count, 4);
+    assert_eq!(checkpoint.tool_call_count, 2);
+    assert_eq!(data.iterations, checkpoint.iteration);
+    assert_eq!(data.llm_call_count, Some(checkpoint.llm_call_count));
+    assert_eq!(data.tool_call_count, Some(checkpoint.tool_call_count));
+}

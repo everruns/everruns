@@ -148,27 +148,12 @@ completed turn. It also checks immutable build binding, admission deduplication,
 stale-write refusal and interrupted at-most-once tool recovery.
 
 Backend qualification is specific to the platform and failure tested. Local
-workerd evidence is not evidence of Cloudflare production service behavior, and a
-local replicated celld fleet is not evidence of a particular cloud bucket's
-consistency, network topology or operations. Keep those limits with the published
-validation results. The Engine migration replaces the older snapshot/replay example; its canonical
-snapshots are not a supported authority format.
+workerd evidence is not evidence of Cloudflare production service behavior.
+Keep those limits with the published validation results.
 
 The Cloudflare service qualification passed isolate abort after the committed
 counter effect, no client requests during recovery, one interrupted result and
 stale epoch refusal. Temporary Worker and namespace cleanup was verified through
-the account API. The three-node celld qualification passed owner process SIGKILL
-with the same assertions against its replicated fleet and a local serialized S3
-filesystem emulator. Its orphan-alarm scan is configured for the test's recovery
-budget; production scan cadence affects recovery latency. These proofs do not
-establish cloud bucket or network-partition guarantees beyond the tested setup.
-
-Native serve qualification also runs the Engine executor in an actual Docker
-container. One test kills that container; another keeps it alive while killing
-the authority owner in a three-node celld fleet. Both observe through ordinary
-`/v1` only after a period with no application requests, verify one admission and
-canonical dispatch, and create another session while the first is busy. The
-[test harness](../../examples/serve/celld/worker/test/e2e.mjs) uses a pinned runtime
-image and synthetic provider; it qualifies recovery, not an untrusted OS-tool
-sandbox. Native OS tooling requires an explicit sandbox adapter isolating agent
-commands from Engine service credentials and other sessions.
+the account API. (The experimental `everruns-serve-celld` adapter and celld
+fleet examples were removed; Cloudflare / workerd remain the maintained DO
+reference.)

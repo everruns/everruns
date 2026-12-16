@@ -227,6 +227,11 @@ impl TaskExecutor for TestTaskExecutor {
         _context: &ToolContext,
     ) -> everruns_contracts::error::Result<()> {
         TEST_CANCELED.lock().unwrap().push(task.id.clone());
+        if task.spec["fail_cancel"] == true {
+            return Err(everruns_contracts::error::AgentLoopError::tool(
+                "injected executor failure",
+            ));
+        }
         Ok(())
     }
 }
@@ -778,6 +783,8 @@ async fn cancel_task_records_intent_and_calls_executor() {
     };
     assert_eq!(value["cancel_requested"], true);
     assert_eq!(value["executor"], "cancellation requested");
+    assert_eq!(value["terminal"], false);
+    assert_eq!(value["cancellation_pending"], true);
     assert_eq!(executor_invocations(&TEST_CANCELED, &task.id), 1);
 
     let current = registry
@@ -821,6 +828,8 @@ async fn cancel_task_returns_post_cancel_state_and_message_tail() {
     assert_eq!(value["cancel_requested"], true);
     assert_eq!(value["executor"], "cancellation requested");
     assert_eq!(value["state"], "canceled");
+    assert_eq!(value["terminal"], true);
+    assert_eq!(value["cancellation_pending"], false);
     // Additive get_task-shaped fields: full snapshot plus live tail.
     assert_eq!(value["task"]["id"], task.id);
     assert_eq!(value["task"]["state"], "canceled");
@@ -845,6 +854,46 @@ async fn cancel_task_returns_post_cancel_state_and_message_tail() {
 }
 
 #[tokio::test]
+async fn failed_executor_cancellation_stays_pending_on_retry() {
+    let registry = Arc::new(InMemorySessionTaskRegistry::default());
+    let context = test_context(registry.clone());
+    let task = create_task(
+        &registry,
+        &context,
+        TEST_EXECUTOR_KIND,
+        SessionTaskState::Running,
+    )
+    .await;
+    registry
+        .tasks
+        .lock()
+        .unwrap()
+        .get_mut(&task.id)
+        .unwrap()
+        .spec["fail_cancel"] = json!(true);
+    let mut first_request = Value::Null;
+    for attempt in 1..=2 {
+        let ToolExecutionResult::Success(value) = CancelTaskTool
+            .execute_with_context(json!({"task_id": task.id}), &context)
+            .await
+        else {
+            panic!("the cancel intent should be recorded");
+        };
+        assert!(value["executor"].as_str().unwrap().starts_with("failed:"));
+        assert_eq!(value["state"], "running");
+        assert_eq!(value["terminal"], false);
+        assert_eq!(value["cancellation_pending"], true);
+        assert!(value.get("disarmed").is_none());
+        assert_eq!(executor_invocations(&TEST_CANCELED, &task.id), attempt);
+        if attempt == 1 {
+            first_request = value["cancel_requested_at"].clone();
+        } else {
+            assert_eq!(value["cancel_requested_at"], first_request);
+        }
+    }
+}
+
+#[tokio::test]
 async fn cancel_task_on_terminal_task_skips_executor() {
     let registry = Arc::new(InMemorySessionTaskRegistry::default());
     let context = test_context(registry.clone());
@@ -863,6 +912,7 @@ async fn cancel_task_on_terminal_task_skips_executor() {
         panic!("expected success: {result:?}");
     };
     assert_eq!(value["executor"], "task already terminal");
+    assert_eq!(value["cancellation_pending"], false);
     assert_eq!(executor_invocations(&TEST_CANCELED, &task.id), 0);
 }
 

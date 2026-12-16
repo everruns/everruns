@@ -68,7 +68,63 @@ lifetime of at most 300 seconds. The server rejects a different set of
 returned scopes. Keep personal connections on user OAuth when access should
 follow the person making the request.
 
-### Configure the control plane
+### Manage access in Organization settings
+
+Use a deployment with signed data-plane session tokens, interactive JWT
+login and a stable `SECRETS_ENCRYPTION_KEY`. Choose managed or file-based
+configuration for the deployment. For managed access, leave
+`EVERRUNS_WORKLOAD_ISSUERS` unset. Configure every control-plane replica
+with the same public API base. This makes the option available to every
+organization. Each organization decides whether to use it. No organization
+list or advance registration with the operator is needed.
+
+```bash
+export EVERRUNS_WORKLOAD_PUBLIC_BASE=https://app.example.org/api/v1
+```
+
+1. Set the public API address for your deployment and restart the control plane once.
+2. Sign in as an organization admin. Under **Settings → Organization → MCP workload identity**, choose **Create signing key** and confirm. Register the displayed issuer and JWKS URL with the partner. Keep the issuer URL stable.
+3. Select **Approve agent access**. Choose an agent with a service identity and enter the revision you reviewed in its history. Check who can start sessions. Every eligible caller can exercise the approved rights.
+4. Enter the exact resource, authorization server and token endpoint. Separate scopes and tool names with spaces. Choose API or scheduled sessions. For a trigger-owned schedule enter its trigger UUID.
+5. Approve and test a read-only tool in a new session. Search **Workload activity** for the agent ID or session UUID. A signed grant records issuance, and a separate event records the MCP outcome.
+
+The same controls appear under **Settings → MCP catalog** for administrators
+with catalog access. After creating a key, you can also review, grant or revoke
+access for one agent in its service account settings.
+
+To change a binding, revoke the old approval and review its replacement.
+Revocation takes effect on the next operation. Already issued bearer tokens
+can remain valid until expiry. An organization that never creates a key
+gets no workload approvals, workload activity records or public keys. Removing
+the deployment setting suspends managed access for every organization and
+retains existing approvals. Revoke approvals before disabling the setting if
+they should remain inactive when the feature returns.
+
+The server stores the private P-256 key encrypted. The first signing-key
+request after 90 days rotates it automatically. Admins may rotate after
+five minutes. Old public keys remain discoverable for ten minutes. Configure
+the partner to refresh JWKS when it sees an unknown key ID. Rotation alone
+does not invalidate cached keys or previously issued tokens.
+
+Activity includes user or session IDs, event names, agent revisions and tool
+names when available. It excludes credentials, arguments and tool results.
+Records remain in the organization database until explicitly removed or the
+organization is deleted. Plan retention before enabling a high-volume workload.
+
+#### Management API
+
+The organization admin's login session authorizes these routes under
+`/v1/platform/orgs/{org}/workload`. Personal access tokens and MCP tokens
+are excluded.
+
+| Request | Result |
+| --- | --- |
+| `GET` | Feature availability, public keys, approvals and the last 50 activity records. Filter activity with `?search=` and an agent, session, user, tool or event. |
+| `POST /rotate` | Create or rotate the signing key. |
+| `POST` | Create an approval. Send a single object from the binding example below. Existing approvals cannot be overwritten. |
+| `DELETE /{agent}` | Revoke the agent's approval. |
+
+### Configure the control plane with files
 
 Use an installation with signed data-plane session tokens and a distinct
 P-256 key and issuer for each organization and environment. Mount a private

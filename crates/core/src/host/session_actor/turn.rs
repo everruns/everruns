@@ -101,9 +101,10 @@ use crate::events::{
     Event, EventContext, EventData, EventRequest, InputMessageData, OutputMessageCompletedData,
     ToolCompletedData, TurnCancelledData,
 };
+use crate::host::turn_loop::{DriveOutcome, drive_outcome};
 use crate::host::{
     InProcessExecution, OpenTurn, RuntimeHostAdapter, RuntimeSessionLifecycle, TurnDrive,
-    TurnLogFold, drive_turn, resume_entry_plan, resume_open_turn, turn_entry_plan,
+    TurnLogFold, resume_entry_plan, resume_open_turn, turn_entry_plan,
 };
 
 /// Seal reason recorded on `turn.sealed` by the poison guard.
@@ -637,7 +638,6 @@ impl<H: ActorHosts> SessionActorDriver<H> {
             hosts: &*self.hosts,
             host,
             drive: &drive,
-            parked: Default::default(),
             hand_off: &self.hand_off,
         };
         let (mut lost, mut cancel) = (lease.lost(), lease.cancel());
@@ -645,13 +645,13 @@ impl<H: ActorHosts> SessionActorDriver<H> {
             Lost,
             Cancel,
             Deleted,
-            Done(Result<crate::host::TurnResult>),
+            Done(Result<DriveOutcome>),
         }
         let mut stopped = tokio::select! {
             biased;
             _ = lost.wait_for(|lost| *lost) => Stopped::Lost,
             _ = cancel.wait_for(|cancel| *cancel) => Stopped::Cancel,
-            result = drive_turn(host, &inbox, drive.clone(), execution, plan) => Stopped::Done(result),
+            result = drive_outcome(host, &inbox, drive.clone(), execution, plan) => Stopped::Done(result),
         };
         // A refused append (the control plane found another holder's fence)
         // flips the lease lost from inside the drive, which then returns its
@@ -702,24 +702,18 @@ impl<H: ActorHosts> SessionActorDriver<H> {
                 self.record_cancel(lease, host, &drive).await?;
                 Finish::Release
             }
-            (Stopped::Done(Ok(_)), Ok(())) => {
+            (Stopped::Done(Ok(outcome)), Ok(())) => {
                 lease.turn_stored();
-                // Only a closed turn consumed its resolution. One that parked
-                // must leave a concurrent resolution for the next lease.
-                if !inbox.parked() {
-                    lease.skip_to_next_input().await?;
+                match outcome {
+                    DriveOutcome::Completed(_) => {
+                        lease.skip_to_next_input().await?;
+                        Finish::Release
+                    }
+                    // A resolution arriving during flush belongs to the next lease.
+                    DriveOutcome::Suspended(_) => Finish::Release,
+                    DriveOutcome::RetryLater => Finish::Park,
+                    DriveOutcome::HandedOff => Finish::HandOff,
                 }
-                Finish::Release
-            }
-            (Stopped::Done(Err(error)), Ok(()))
-                if everruns_contracts::durable_retry::is_parked(&error) =>
-            {
-                lease.turn_stored();
-                Finish::Park
-            }
-            (Stopped::Done(Err(error)), Ok(())) if crate::host::is_handed_off(&error) => {
-                lease.turn_stored();
-                Finish::HandOff
             }
             (Stopped::Done(Err(error)), Ok(())) if error.is_non_retryable() => {
                 lease.turn_stored();

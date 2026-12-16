@@ -183,12 +183,12 @@ impl Database {
         .await?)
     }
 
-    /// Orgs v1 still holds, by id: on no data plane (never placed, or sent
+    /// Orgs v1 still holds, starting after the last attempted id and wrapping once: on no data plane (never placed, or sent
     /// back by the retired `to-v1`), or with a session that is neither
     /// deleted nor archived and still on v1. Archived ones stay readable
     /// where they are; one unarchived later counts again. The v1 retirement
     /// job moves these (`domains::data_plane::retire_v1`).
-    pub async fn dp_orgs_on_v1(&self, limit: i64) -> Result<Vec<i64>> {
+    pub async fn dp_orgs_on_v1(&self, after: i64, limit: i64) -> Result<Vec<i64>> {
         Ok(sqlx::query_scalar(concat!(
             "SELECT o.org_id FROM organizations o
               WHERE NOT EXISTS (
@@ -201,10 +201,11 @@ impl Database {
                            AND s.archived_at IS NULL AND ",
             v1_session!(),
             "   )
-              ORDER BY o.org_id
+              ORDER BY (o.org_id <= $2), o.org_id
               LIMIT $1"
         ))
         .bind(limit)
+        .bind(after)
         .fetch_all(&self.pool)
         .await?)
     }

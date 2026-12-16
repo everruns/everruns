@@ -19,10 +19,12 @@ asked for the removal on 2026-12-10.
 
 - **Scale.** The 75 000-agent run passed the load gate on the live fleet (SaaS repository,
   `knowledge/operations/load-testing.md`).
-- **Parity.** Every capability in the capability matrix runs on a shard, natively or through an
-  injected server ([native vs injected](platform-on-engine.md)), and the nightly v2 check passes.
+- **Parity.** Capabilities run natively or through an [injected server](platform-on-engine.md).
+  Check [nightly workflows](e2e-workflows.md) and the parity verifier separately. Placement
+  alone does not establish that every workflow passes.
 - **Every hosted organization moved.** `everruns-dataplane move-orgs <plane> all-v1` left no
-  organization on v1, and the hosted service's schedules run from v2 (one schedule store per
+  organization without a placement row. That count does not check remaining sessions or returned
+  placements. The hosted service's schedules run from v2 (one schedule store per
   session, on its shard).
 - **Background jobs left the workers.** Agent triggers, scheduled channel runs and the
   leased-resource sweep run on the server's cluster job pool (`background/worker_jobs.rs`).
@@ -37,6 +39,9 @@ id, record and history, and is resumable, so an upgrade needs no operator step.
   any server with a default data plane. It puts each organization still on v1 on that plane and
   moves each session that is not archived, the same move as `move-orgs`
   (`domains/data_plane/moves.rs`).
+- A return to the same plane reuses the key its shard retained. The job rotates through
+  organizations and resumes interrupted session scans. These cursors are per replica and
+  may be lost on restart. Durable placement and move state determine which work remains.
 - A turn a worker still holds is waited for. A turn nothing will finish (no live lease, untouched
   for two minutes) is ended first with the same events a person's cancel records, then the session
   moves. A turn waiting on tool results is left to the tool result timeout.

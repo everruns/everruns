@@ -14,22 +14,25 @@ The turn loop was historically implemented twice: a mutable in-memory machine
 and a serializable planner driven by the durable worker. They encoded the same
 phases and transitions in different shapes, so semantics could drift.
 
-Both real hosts now advance the engine-owned `TurnExecution` through
-`drive_turn`: a platform worker under a session lease, resuming from a fold of
-the session log, and the in-process runtime through `InProcessExecution`. (The
-retired per-step durable path restored it from a checkpoint after every step.) The former core/test-support state machines and the
-stateless host compatibility planner have been removed.
+The in-process runtime and the session actor now use the same turn driver and
+serializable checkpoint. A worker that acquires a session lease can rebuild
+the checkpoint by folding the session log. Both hosts inject the services
+that perform I/O.
 
-This spec converges them on one **sans-IO** representation: a
-serializable `TurnState` whose transitions are pure functions, with all I/O,
-loading messages, calling the model, running tools, emitting events, persisting
-, performed by portable engine phases through contracts injected by the host.
-The intended end state is that a durable host is an in-process host that
-persists between steps, rather than a second implementation of the same loop.
+## When a turn can finish
 
-Status: the value, planner, stateful execution contract, immediate and durable
-drivers, and shared Input/Reason/Act kernel have landed. Planning remains pure;
-phase effects cross neutral `everruns-core`/`everruns-provider` contracts.
+The engine decides what to do with each model response before the host
+reviews completion or closes steering. A retry after a truncated call keeps
+the inbox open, even when the response contains no runnable calls. A provider
+waiting on an external tool stays parked even at the request limit. Only a
+candidate for completion can receive a completion review. When the review
+allows completion, the host atomically takes pending input or closes steering.
+This keeps a message sent during the review in the same turn.
+
+Tool batches share [one interaction policy](../../crates/core/src/engine/interaction.rs).
+A hard approval takes precedence over unattended question defaults. A lease
+holder distinguishes suspension, retry and handoff from completion so it only
+advances past concurrent resolutions after the turn has actually ended.
 
 ## Motivation
 
@@ -118,9 +121,8 @@ the default kernel contains no atom implementation or compatibility module.
 ### Stage 1d, one execution machine, two drivers (landed)
 
 `everruns_core::engine::TurnExecution` owns state advancement as well as planning.
-`everruns_core::host::InProcessExecution` retains it for the turn lifetime;
-the retired per-step durable driver restored a `TurnExecution` from a
-checkpoint between activities. A cross-driver conformance test
+The host exports the same type as `InProcessExecution` for existing embedders.
+The retired per-step durable driver restored the checkpoint between activities. A cross-driver conformance test
 (`crates/server/tests/worker_runtime/execution_conformance.rs`) still restores the machine
 from a serialized checkpoint between every phase and compares it with the
 continuous driver, which keeps `TurnExecution` serializable.
@@ -162,9 +164,10 @@ order while restoring the durable driver after every phase.
 
 ### Stage 5, the durable host becomes a persisting in-process host (landed)
 
-The durable path restores a `TurnExecution`, applies one engine transition,
-checkpoints its `TurnState`, and schedules the returned plan. The immediate
-path retains `InProcessExecution` and applies the same transition directly.
+The [turn driver](../../crates/core/src/host/turn_loop.rs) runs the same
+steps for both hosts. The actor commits progress to the log and the embedded
+runtime keeps a parked checkpoint in memory. The checkpoint includes the
+provider response ID needed for the next step.
 
 ## Success bars
 
@@ -199,7 +202,6 @@ converge later.
 
 ## References
 
-- `crates/core/src/engine/turn.rs`, the shared provider-neutral stop reason only
 - `crates/core/src/engine/machine.rs`, the shared `Execution` contract and serializable
   `TurnExecution` state machine
 - `crates/core/src/engine/turn.rs`, the pure, sans-IO turn planner (`TurnState`, `TurnPlan`,

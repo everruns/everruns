@@ -210,7 +210,7 @@ pub async fn list_users(
         .list_users_by_org(org.org_id, query.search.as_deref())
         .await
         .map_err(|e| {
-            tracing::error!("Failed to list users: {}", e);
+            tracing::error!(error = %e, "Failed to list users");
             StatusCode::INTERNAL_SERVER_ERROR
         })?;
 
@@ -310,7 +310,7 @@ pub async fn switch_org(
 ) -> Result<(CookieJar, Json<SwitchOrgResponse>), StatusCode> {
     // Validate org ID format
     if !validate_org_public_id(&req.org_id) {
-        tracing::warn!("Invalid org ID format: {}", req.org_id);
+        tracing::warn!(org_id = %req.org_id, "Invalid org ID format");
         return Err(StatusCode::BAD_REQUEST);
     }
 
@@ -322,7 +322,7 @@ pub async fn switch_org(
         .list_user_organizations(auth.id)
         .await
         .map_err(|e| {
-            tracing::error!("Failed to list user organizations: {}", e);
+            tracing::error!(error = %e, "Failed to list user organizations");
             StatusCode::INTERNAL_SERVER_ERROR
         })?;
 
@@ -384,7 +384,7 @@ pub async fn delete_account(
     auth: AuthUser,
 ) -> Result<Json<DeleteAccountResponse>, StatusCode> {
     let deleted = state.db.delete_user_account(auth.id).await.map_err(|e| {
-        tracing::error!("Failed to delete user account: {}", e);
+        tracing::error!(error = %e, "Failed to delete user account");
         StatusCode::INTERNAL_SERVER_ERROR
     })?;
 
@@ -420,13 +420,13 @@ pub async fn export_user_data(
         .export_user_data(auth.id)
         .await
         .map_err(|e| {
-            tracing::error!("Failed to export user data: {}", e);
+            tracing::error!(error = %e, "Failed to export user data");
             StatusCode::INTERNAL_SERVER_ERROR
         })?
         .ok_or(StatusCode::NOT_FOUND)?;
 
     let export: ExportUserDataResponse = serde_json::from_value(export_value).map_err(|e| {
-        tracing::error!("Failed to deserialize export data: {}", e);
+        tracing::error!(error = %e, "Failed to deserialize export data");
         StatusCode::INTERNAL_SERVER_ERROR
     })?;
 

@@ -63,6 +63,7 @@ pub struct DpSigningKeyRow {
     pub private_key_encrypted: Vec<u8>,
     pub public_jwk: Value,
     pub retired_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub revoked_at: Option<chrono::DateTime<chrono::Utc>>,
 }
 
 /// One settlement as the ledger applies it.
@@ -310,9 +311,9 @@ impl Database {
         Ok(found.into_iter().collect())
     }
 
-    /// Put `org_id` on `data_plane_id` with its new data key. An org already
-    /// on a data plane keeps its key; one that went back to v1 (the retired `to-v1`)
-    /// comes back with the new plane and key, delivered from scratch.
+    /// The retired `to-v1` only changed placement. The same plane still
+    /// holds the key and sealed secrets, so replay Enable with that key.
+    /// A different plane gets a fresh key, as on first placement.
     pub async fn dp_insert_org(
         &self,
         org_id: i64,
@@ -325,9 +326,12 @@ impl Database {
              VALUES ($1, $2, $3, $4)
              ON CONFLICT (org_id) DO UPDATE SET
                 data_plane_id = EXCLUDED.data_plane_id,
-                data_key_id = EXCLUDED.data_key_id,
-                data_key_encrypted = EXCLUDED.data_key_encrypted,
+                data_key_id = CASE WHEN dp_orgs.data_plane_id = EXCLUDED.data_plane_id
+                                   THEN dp_orgs.data_key_id ELSE EXCLUDED.data_key_id END,
+                data_key_encrypted = CASE WHEN dp_orgs.data_plane_id = EXCLUDED.data_plane_id
+                                          THEN dp_orgs.data_key_encrypted ELSE EXCLUDED.data_key_encrypted END,
                 enabled = false, delivered_epoch = 0, delivered_version = 0,
+                next_attempt_at = now(), attempts = 0, last_error = NULL,
                 returned_at = NULL, updated_at = now()
              WHERE dp_orgs.returned_at IS NOT NULL",
         )
@@ -970,25 +974,47 @@ impl Database {
 
     pub async fn dp_signing_keys(&self) -> Result<Vec<DpSigningKeyRow>> {
         Ok(sqlx::query_as(
-            "SELECT kid, private_key_encrypted, public_jwk, retired_at FROM dp_signing_keys
+            "SELECT kid, private_key_encrypted, public_jwk, retired_at, revoked_at FROM dp_signing_keys
               ORDER BY created_at DESC",
         )
         .fetch_all(&self.pool)
         .await?)
     }
 
-    /// Store a new signing key; a concurrent first key wins and is returned.
+    /// Store a signing key only if none is active.
     pub async fn dp_insert_signing_key(&self, row: &DpSigningKeyRow) -> Result<()> {
+        let mut tx = self.pool.begin().await?;
+        // Concurrent first use after an emergency revocation must choose one key.
+        sqlx::query("LOCK TABLE dp_signing_keys IN SHARE ROW EXCLUSIVE MODE")
+            .execute(&mut *tx)
+            .await?;
         sqlx::query(
             "INSERT INTO dp_signing_keys (kid, private_key_encrypted, public_jwk)
              SELECT $1, $2, $3
-              WHERE NOT EXISTS (SELECT 1 FROM dp_signing_keys WHERE retired_at IS NULL)",
+              WHERE NOT EXISTS (
+                SELECT 1 FROM dp_signing_keys WHERE retired_at IS NULL AND revoked_at IS NULL
+              )",
         )
         .bind(&row.kid)
         .bind(&row.private_key_encrypted)
         .bind(&row.public_jwk)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Retain the record for audit while removing the key from issuance and JWKS.
+    /// Returns false only if the key id does not exist.
+    pub async fn dp_revoke_signing_key(&self, kid: &str) -> Result<bool> {
+        let result = sqlx::query(
+            "UPDATE dp_signing_keys
+                SET retired_at = COALESCE(retired_at, now()), revoked_at = COALESCE(revoked_at, now())
+              WHERE kid = $1",
+        )
+        .bind(kid)
         .execute(&self.pool)
         .await?;
-        Ok(())
+        Ok(result.rows_affected() > 0)
     }
 }

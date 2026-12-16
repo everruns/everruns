@@ -88,16 +88,11 @@ and resumes it, but does not supply an independent distributed activation servic
 
 The original investigation compared an app-level canonical snapshot/request
 journal with a separate Rust Reason/Act step machine. Both were superseded by
-[Engine-owned sessions](engine-durable-sessions.md). Their implementation and
-examples are removed as the common Engine path is qualified.
-
-[celld-engine](../../examples/celld-engine/README.md) imports the same Framework
-Agent and Engine module as Cloudflare. [serve/celld](../../examples/serve/celld/README.md)
-uses per-session DO authority with replaceable native Engine execution. Local
-catalogs are projections; workspace persistence is explicit and independent.
-The original weak busy-creation and request-replay paths are not retained as
-alternate durability mechanisms. See the owning design for remaining acceptance
-gates and platform-specific qualification limits.
+[Engine-owned sessions](engine-durable-sessions.md). The celld adapter
+(`everruns-serve-celld`) and celld examples were later removed; Cloudflare
+Durable Objects (`crates/durable-object` and
+[durable-object-agent](../../examples/durable-object-agent/README.md)) remain
+the source-only DO reference.
 
 ## Architecture and ownership
 

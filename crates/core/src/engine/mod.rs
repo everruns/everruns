@@ -15,10 +15,9 @@
 //! injected core/provider contracts such as [`crate::MessageRetriever`],
 //! [`crate::EventEmitter`], and [`crate::ToolExecutor`]. The
 //! module does not select stores, transports, processes, or deployment services.
-//! [`Execution`](crate::engine::Execution) is the driver boundary. Core’s optional host module implements
-//! it with process-local state; the worker’s durable driver checkpoints the
-//! same state between activities scheduled by `everruns-durable`. Both share
-//! phase behavior and turn transitions without an engine-to-host dependency.
+//! Both the embedded runtime and the session actor drive [`TurnExecution`].
+//! The actor resumes by folding the session log. Custom schedulers can
+//! implement [`Execution`] to use a different checkpoint store.
 //!
 //! # Example
 //!
@@ -36,6 +35,8 @@ pub mod dreaming;
 mod execution;
 pub use execution::{configured_max_tool_calls_per_act, configured_max_tool_concurrency};
 pub(crate) mod async_results;
+mod interaction;
+pub use interaction::act_pauses_turn;
 mod machine;
 pub mod native_async;
 mod phase_effects;
@@ -84,9 +85,10 @@ pub use execution::{
 };
 pub use machine::{Execution, ExecutionTransition, TurnExecution};
 pub use phase_effects::{PhaseEffect, PhaseEffectSink};
+#[cfg(any(feature = "host", feature = "execution-host"))]
+pub(crate) use turn::ReasonDecision;
 pub use turn::{
     ActOutcome, ActPlan, ActSchedulingFacts, ActivityOutcome, HostFacts, MAX_TURN_DURATION,
-    TurnLifecycleEffect, TurnPlan, TurnState, act_pauses_turn, plan_after_act,
-    plan_after_process_input, plan_after_reason, plan_next_turn, reason_schedules_act,
-    state_turn_limits,
+    TurnLifecycleEffect, TurnPlan, TurnState, plan_after_act, plan_after_process_input,
+    plan_after_reason, plan_next_turn, reason_schedules_act, state_turn_limits,
 };
