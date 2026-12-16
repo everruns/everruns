@@ -729,7 +729,8 @@ mod tests {
         // Run the real shell branches with a fake mount table and provider
         // commands. No mount privileges or network are needed.
         let script = mount_script("https://fsd.example.com", "/work")
-            .replace("/usr/local/lib/everruns-fsd-v2/fsdmount", "/bin/true");
+            // macOS has no /bin/true, which would enter the real download path.
+            .replace("/usr/local/lib/everruns-fsd-v2/fsdmount", "/usr/bin/true");
         let run = |error: &str| {
             let mocks = r#"
                 awk() { return 0; }
