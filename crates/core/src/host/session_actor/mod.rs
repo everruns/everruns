@@ -192,6 +192,7 @@ pub struct SessionActorDriver<H: ActorHosts> {
     hand_off: Arc<std::sync::atomic::AtomicBool>,
     /// See [`SessionActorDriver::with_pushed_inbox`].
     pushed_inbox: bool,
+    detacher: Option<Arc<dyn crate::engine::tool_detach::ToolDetacher>>,
 }
 
 impl<H: ActorHosts> SessionActorDriver<H> {
@@ -208,7 +209,17 @@ impl<H: ActorHosts> SessionActorDriver<H> {
             renew_epoch: everruns_contracts::rt::Instant::now(),
             hand_off: Default::default(),
             pushed_inbox: false,
+            detacher: None,
         }
+    }
+
+    /// Allow this leased activation to take over long-running server calls.
+    pub fn with_tool_detacher(
+        mut self,
+        detacher: Option<Arc<dyn crate::engine::tool_detach::ToolDetacher>>,
+    ) -> Self {
+        self.detacher = detacher;
+        self
     }
 
     /// The store pokes the renew poke ([`Self::with_renew_poke`]) on every

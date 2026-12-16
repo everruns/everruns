@@ -1,5 +1,7 @@
 //! Explicit completion evidence shared by framework and server agents.
-use super::{Capability, SystemPromptContext};
+use crate::capabilities::{
+    Capability, FinishAction, SystemPromptContext, TurnFinisher, TurnFinishingContext,
+};
 use crate::completion_requirements::{CAPABILITY_ID, CompletionRequirements};
 use async_trait::async_trait;
 use serde_json::Value;
@@ -8,6 +10,9 @@ pub struct CompletionRequirementsCapability;
 
 #[async_trait]
 impl Capability for CompletionRequirementsCapability {
+    fn turn_finisher(&self) -> Option<&dyn TurnFinisher> {
+        Some(self)
+    }
     fn id(&self) -> &str {
         CAPABILITY_ID
     }
@@ -31,5 +36,18 @@ impl Capability for CompletionRequirementsCapability {
         Some(format!(
             "Completion requirements for each turn: {config}\nBefore finishing, satisfy each requirement using actual tool results from this turn or a final JSON answer. A tool_result check uses the latest matching call and its successful result. Do not claim completion without this evidence. Ask for required human input when blocked."
         ))
+    }
+}
+
+impl TurnFinisher for CompletionRequirementsCapability {
+    fn on_turn_finishing(&self, context: TurnFinishingContext<'_>, config: &Value) -> FinishAction {
+        match CompletionRequirements::parse(config) {
+            Ok(checks) => checks
+                .unmet(context.messages, context.input_message_id, context.answer)
+                .map_or(FinishAction::Complete, FinishAction::Continue),
+            Err(error) => {
+                FinishAction::Continue(format!("Invalid completion requirements: {error}"))
+            }
+        }
     }
 }

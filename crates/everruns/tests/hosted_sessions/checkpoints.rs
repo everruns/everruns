@@ -616,6 +616,15 @@ async fn concurrent_retries_share_the_first_selection_plan() {
     let checkpoints = engine.checkpoints(id);
     let empty = checkpoints.create().await.unwrap();
     turn(&session, "alpha").await;
+    // The receipt can settle on the other thread before the actor releases
+    // its lease. Race the restores with each other only after that release.
+    tokio::time::timeout(WAIT, async {
+        while profile.status(id).await.unwrap().phase() != "idle" {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the completed turn released its lease");
     let command = uuid::Uuid::new_v4();
     let checkpoint = empty.id;
     let barrier = Arc::new(tokio::sync::Barrier::new(2));

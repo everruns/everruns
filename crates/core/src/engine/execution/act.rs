@@ -118,7 +118,7 @@ pub struct ActResult {
     pub blocked: bool,
     /// Client-side tool calls that were NOT executed by ActAtom but need to be
     /// sent to the client. Populated by ActAtom's partitioning logic, consumed
-    /// by ClientSideToolHook.
+    /// by the batch classifier.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub client_tool_calls: Vec<ToolCall>,
     /// Tool definitions for the client-side tool calls (for narration/display).
@@ -130,19 +130,8 @@ pub struct ActResult {
 // ActAtom
 // ============================================================================
 
-/// Atom that schedules and executes a batch of tool calls.
-///
-/// This atom:
-/// 1. Emits act.started event
-/// 2. Schedules all tool calls (emitting tool.started/completed for each):
-///    concurrent by default, serialized within a concurrency class, capped, and
-///    with `cpu_bound` tools offloaded to their own task
-/// 3. Handles errors, timeouts, and cancellations gracefully
-/// 4. Emits act.completed event
-/// 5. Returns comprehensive results for all tools
-///
-/// Tool results are emitted as events and returned in ActResult.
-/// Messages are derived from events by the message store.
+/// Schedule a batch, emit its lifecycle events and return results in call
+/// order. Event storage owns the corresponding transcript messages.
 pub struct ActAtom<T, E>
 where
     T: ToolExecutor,
@@ -168,6 +157,8 @@ where
     /// `AtMostOnce` tools.
     durable_tool_result_store: Option<Arc<dyn DurableToolResultStore>>,
     tool_batch_steering: Option<Arc<dyn super::tool_steering::ToolBatchSteering>>,
+    pub(crate) scheduler: Option<Arc<tool_scheduler::ToolScheduler>>,
+    detacher: Option<Arc<dyn tool_detach::ToolDetacher>>,
     pipeline: Arc<act_hooks::ToolPipeline>,
 }
 
@@ -187,6 +178,8 @@ where
             outbound_tool_rate_limiter: None,
             durable_tool_result_store: None,
             tool_batch_steering: None,
+            scheduler: None,
+            detacher: None,
             pipeline: Arc::default(),
         }
     }
@@ -200,6 +193,15 @@ where
         let mut atom = Self::new(tool_executor, event_emitter);
         atom.context_services.file_store = Some(file_store);
         atom
+    }
+
+    /// Permit this act alone to hand slow calls to its leased host.
+    pub fn with_tool_detacher(
+        mut self,
+        detacher: Option<Arc<dyn tool_detach::ToolDetacher>>,
+    ) -> Self {
+        self.detacher = detacher;
+        self
     }
 
     /// Add a custom post-act hook.
@@ -475,14 +477,14 @@ where
         } = input;
 
         // Partition tool calls: server-side tools get executed, client-side tools
-        // are stored on ActResult for the ClientSideToolHook to emit.
+        // are stored on ActResult for the batch classifier to emit.
         let (server_tool_calls, client_tool_calls): (Vec<_>, Vec<_>) = tool_calls
             .into_iter()
             .partition(|tc| act_hooks::runs_on_server(tc, &tool_definitions));
 
         let client_tool_calls: Vec<_> = client_tool_calls
             .into_iter()
-            .map(|tool_call| self.transform_tool_call_for_execution(tool_call))
+            .map(|tool_call| self.pipeline.transform(tool_call))
             .collect();
 
         // THREAT[TM-CLIENT-005]: gate client calls before any execution request.
@@ -638,12 +640,7 @@ where
             );
         }
 
-        // Decide the execution schedule from per-tool metadata. Calls that
-        // share a concurrency class (mutations to the same shared resource) run
-        // sequentially in arrival order; everything else runs concurrently,
-        // bounded by a global cap. `parallel_tool_calls == Some(false)` forces a
-        // fully sequential schedule. Each tool event references the act span as
-        // its parent regardless of scheduling.
+        // Class reservations follow the original call order.
         let classes: Vec<Option<String>> = tool_calls
             .iter()
             .map(|tool_call| {
@@ -653,35 +650,33 @@ where
                     .map(|class| class.to_string())
             })
             .collect();
-        let schedule_config = tool_scheduler::ScheduleConfig {
-            serialize_all: parallel_tool_calls == Some(false),
-            ..tool_scheduler::ScheduleConfig::default()
+        let run = |index: usize| {
+            let tool_call = &tool_calls[index];
+            let tool_def = tool_map.get(tool_call.name.as_str()).cloned();
+            // Boxed: a tool that runs a child turn (handoff, subagent)
+            // re-enters this act inline, and an inline per-call future made
+            // each nesting level's debug-build stack frame overflow 2 MiB.
+            Box::pin(self.execute_single_tool(
+                &context,
+                tool_call.clone(),
+                tool_def,
+                &trace_id,
+                &act_span_id,
+                locale.as_deref(),
+                network_access.as_ref(),
+                visible_tool_names.clone(),
+                client_tool_calls.is_empty() && client_policy_results.is_empty(),
+            ))
         };
-        let schedule =
-            tool_scheduler::schedule(tool_calls.len(), &classes, schedule_config, |index| {
-                let tool_call = &tool_calls[index];
-                let tool_def = tool_map.get(tool_call.name.as_str()).cloned();
-                // Boxed: a tool that runs a child turn (handoff, subagent)
-                // re-enters this act inline, and an inline per-call future made
-                // each nesting level's debug-build stack frame overflow 2 MiB.
-                Box::pin(self.execute_single_tool(
-                    &context,
-                    tool_call.clone(),
-                    tool_def,
-                    &trace_id,
-                    &act_span_id,
-                    locale.as_deref(),
-                    network_access.as_ref(),
-                    visible_tool_names.clone(),
-                    client_tool_calls.is_empty() && client_policy_results.is_empty(),
-                ))
-            });
-        // A call detaches only when nothing in its act waits on the client.
-        // Boxed, like each call: a child turn re-enters this act inline.
-        let results = if client_tool_calls.is_empty() && client_policy_results.is_empty() {
-            Box::pin(schedule).await
-        } else {
-            Box::pin(tool_detach::without(schedule)).await
+        // Native jobs enter as single calls already holding admission. Never
+        // acquire a second permit (a scheduler with capacity one would stall).
+        let results = match (&self.scheduler, tool_calls.len()) {
+            (None, 1) => vec![run(0).await],
+            (scheduler, n) => {
+                let scheduler = scheduler.clone().unwrap_or_default();
+                Box::pin(scheduler.schedule(n, &classes, parallel_tool_calls == Some(false), run))
+                    .await
+            }
         };
         // All scheduled futures settle before propagating an admission/store
         // failure. Do not cancel an already-running sibling.
@@ -811,15 +806,6 @@ where
     T: ToolExecutor + Send + Sync + 'static,
     E: EventEmitter + Send + Sync + 'static,
 {
-    fn transform_tool_call_for_execution(&self, tool_call: ToolCall) -> ToolCall {
-        self.pipeline
-            .calls
-            .iter()
-            .fold(tool_call, |tool_call, hook| {
-                hook.transform_for_execution(tool_call)
-            })
-    }
-
     /// Execute a single tool call
     ///
     /// Note: OTel instrumentation is handled via event listeners.
@@ -836,7 +822,7 @@ where
         locale: Option<&str>,
         network_access: Option<&crate::engine::network_access::NetworkAccessList>,
         visible_tool_names: Arc<HashSet<String>>,
-        allow_redirect: bool,
+        server_only_batch: bool,
     ) -> Result<ToolCallResult> {
         tracing::debug!(
             session_id = %context.session_id,
@@ -906,7 +892,7 @@ where
 
         // Per-tool-call idempotency (EVE-530): claim before dispatch, replay if
         // already settled, refuse AtMostOnce re-execution on stale running claims.
-        let redirected = if allow_redirect {
+        let redirected = if server_only_batch {
             match &self.tool_batch_steering {
                 Some(steering) => steering.redirected(context.turn_id).await?,
                 None => false,
@@ -1363,7 +1349,7 @@ where
             network_access,
             &visible_tool_names,
         );
-        let authored_tool_call = self.transform_tool_call_for_execution(tool_call.clone());
+        let authored_tool_call = self.pipeline.transform(tool_call.clone());
 
         // Run pre-tool-use hooks (capability-contributed). They can mutate the
         // call, block it, or defer it; a blocked or deferred call is not
@@ -1381,8 +1367,13 @@ where
 
         // A call that may outlive its act writes through a switch, so its
         // events can follow it to its host once it detaches (`tool_detach`).
-        let detacher = tool_detach::active()
-            .filter(|_| pre_hook_result.is_none() && tool_detach::may_detach(tool_def));
+        let detacher = self
+            .detacher
+            .as_ref()
+            .filter(|_| {
+                server_only_batch && pre_hook_result.is_none() && tool_detach::may_detach(tool_def)
+            })
+            .cloned();
         let act_emitter: Arc<dyn EventEmitter> = Arc::new(self.event_emitter.clone());
         let switches = detacher.as_ref().map(|_| {
             let tool_emitter = tool_context
@@ -1437,13 +1428,11 @@ where
                 .await
             }
             None => {
-                // A tool that runs a child turn inline must not detach its
-                // calls into this turn's park; a host may cancel it alone.
-                let invoke = tool_detach::without(self.invoke_observed(
+                let invoke = self.invoke_observed(
                     &tail.execution_tool_call,
                     &tail.tool_def,
                     &tail.tool_context,
-                ));
+                );
                 let (result, cpu_ns, cancelled) =
                     tool_cancel::race(&tail.tool_context, context.session_id, invoke).await;
                 Box::pin(tail.finish_as(result, cpu_ns, cancelled)).await

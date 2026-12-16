@@ -2,6 +2,17 @@
 
 ## 2026-12-16
 
+- Lifted the publication holds for Dreaming and [Engine-owned durable
+  execution](framework/engine-durable-sessions.md), including Cloudflare
+  Durable Objects and celld. Both now follow the regular
+  [changelog policy](docs/changelog.md).
+
+- [Turn state](foundations/sans-io-turn-state.md) documents model policy,
+  finishers and end listeners. [Tool execution](execution/tool-execution.md)
+  covers shared admission, [detachment](execution/detached-tool-calls.md)
+  follows the actor, and [TM-DOS-015](security/threat-model.md) covers
+  concurrency across native jobs and tool batches.
+
 - [Turn state](foundations/sans-io-turn-state.md) describes typed transitions,
   shared replay accounting and turn-owned async jobs. [Tool execution](execution/tool-execution.md)
   explains why a policy gate cannot change the authorized call.

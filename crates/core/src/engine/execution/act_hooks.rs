@@ -29,31 +29,13 @@ use super::act::ActResult;
 
 /// One immutable pipeline shared by the batch, detached tails and nested calls.
 /// Synthetic calls from form elicitation and approval must precede client dispatch.
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub(super) struct ToolPipeline {
     pub calls: Vec<Arc<dyn crate::engine::capabilities::ToolCallHook>>,
     pub before: Vec<Arc<dyn PreToolUseHook>>,
     pub after: Vec<Arc<dyn PostToolExecHook>>,
     pub infrastructure: Vec<Arc<dyn PostToolExecHook>>,
     pub batch: Vec<Arc<dyn PostActHook>>,
-}
-
-impl Default for ToolPipeline {
-    fn default() -> Self {
-        Self {
-            calls: Vec::new(),
-            before: Vec::new(),
-            after: Vec::new(),
-            infrastructure: Vec::new(),
-            batch: vec![
-                Arc::new(ConnectionSetupHook),
-                Arc::new(UrlElicitationHook),
-                Arc::new(FormElicitationHook),
-                Arc::new(ToolApprovalPauseHook),
-                Arc::new(ClientSideToolHook),
-            ],
-        }
-    }
 }
 
 /// THREAT[TM-HOOK-007]: run transforms in declaration order, then authorize
@@ -86,6 +68,12 @@ pub(super) async fn run_pre_tool_use_hooks(
 }
 
 impl ToolPipeline {
+    pub(super) fn transform(&self, call: ToolCall) -> ToolCall {
+        self.calls
+            .iter()
+            .fold(call, |call, hook| hook.transform_for_execution(call))
+    }
+
     /// Run the pre-tool-use chain and turn its decision into what ActAtom needs:
     /// the (possibly transformed) call, plus the result to record instead of
     /// running it when a hook blocked or deferred the call.
@@ -399,127 +387,85 @@ pub trait PostActHook: Send + Sync {
     ) -> Vec<PostActAction>;
 }
 
-// ============================================================================
-// ConnectionSetupHook
-// ============================================================================
-
-/// Hook that detects tools requiring user connection setup and emits
-/// synthetic `setup_connection` tool calls so the client can prompt the user.
-///
-/// When any tool returns `connection_required`, this hook:
-/// 1. Sets `waiting_for_tool_results = true` on ActResult
-/// 2. Returns a `PostActAction::EmitToolCallRequested` with synthetic tool calls
-pub struct ConnectionSetupHook;
-
-impl PostActHook for ConnectionSetupHook {
-    fn on_completed(
-        &self,
-        result: &mut ActResult,
-        _tool_definitions: &[ToolDefinition],
-    ) -> Vec<PostActAction> {
-        let connections: Vec<crate::engine::tool_types::ConnectionRequired> = result
-            .results
-            .iter()
-            .filter_map(|r| r.connection_required.clone())
-            .collect();
-        if connections.is_empty() {
-            return vec![];
-        }
-
-        result.waiting_for_tool_results = true;
-
-        let tool_calls: Vec<ToolCall> = connections
-            .iter()
-            .map(|required| {
-                let mut arguments = json!({ "provider": required.provider });
-                if let Some(subject) = required.subject {
-                    arguments["subject"] = json!(subject);
-                }
-                if let Some(setup_url) = required.setup_url.as_deref() {
-                    arguments["setup_url"] = json!(setup_url);
-                }
-                ToolCall {
-                    id: format!("setup_conn_{}", Uuid::now_v7()),
-                    name: "setup_connection".to_string(),
-                    arguments,
-                }
-            })
-            .collect();
-
-        vec![PostActAction::EmitToolCallRequested {
-            tool_calls,
-            tool_definitions: vec![],
-        }]
+/// Connections and URL consent each request a separate card.
+fn connections(result: &mut ActResult) -> Vec<PostActAction> {
+    let connections: Vec<crate::engine::tool_types::ConnectionRequired> = result
+        .results
+        .iter()
+        .filter_map(|r| r.connection_required.clone())
+        .collect();
+    if connections.is_empty() {
+        return vec![];
     }
+
+    result.waiting_for_tool_results = true;
+
+    let tool_calls: Vec<ToolCall> = connections
+        .iter()
+        .map(|required| {
+            let mut arguments = json!({ "provider": required.provider });
+            if let Some(subject) = required.subject {
+                arguments["subject"] = json!(subject);
+            }
+            if let Some(setup_url) = required.setup_url.as_deref() {
+                arguments["setup_url"] = json!(setup_url);
+            }
+            ToolCall {
+                id: format!("setup_conn_{}", Uuid::now_v7()),
+                name: "setup_connection".to_string(),
+                arguments,
+            }
+        })
+        .collect();
+
+    vec![PostActAction::EmitToolCallRequested {
+        tool_calls,
+        tool_definitions: vec![],
+    }]
 }
 
-// ============================================================================
-// UrlElicitationHook
-// ============================================================================
+/// Declining a URL is terminal. Never prompt again for a refusal.
+fn url_consent(result: &mut ActResult) -> Vec<PostActAction> {
+    let pending: Vec<UrlElicitationRequired> = result
+        .results
+        .iter()
+        .filter_map(|r| UrlElicitationRequired::from_tool_result(&r.result))
+        // A refusal is a finished decision. Asking again in a card would
+        // nag the user for something they just said no to.
+        .filter(|elicitation| !elicitation.declined)
+        .collect();
 
-/// Hook that pauses the turn when an MCP tool stopped on a URL mode
-/// elicitation, and emits a synthetic `confirm_url_elicitation` call so the
-/// client can ask a human whether to open the URL.
-///
-/// The MCP client cannot answer such an elicitation on its own: the value the
-/// server wants is typed into someone's browser, not passed back through the
-/// client, and consent to open a link is a decision only a person can make.
-/// Pausing here is what turns "the model was handed a URL and mentions it in
-/// prose" into "the user is shown the domain and clicks".
-///
-/// The pause itself is still gated by the session's `setup_connection` hint
-/// (see `plan_after_act`): a client that cannot render the card keeps the old
-/// behaviour, where the elicitation is relayed to the user as an ordinary tool
-/// result and they re-run the tool themselves.
-pub struct UrlElicitationHook;
-
-impl PostActHook for UrlElicitationHook {
-    fn on_completed(
-        &self,
-        result: &mut ActResult,
-        _tool_definitions: &[ToolDefinition],
-    ) -> Vec<PostActAction> {
-        let pending: Vec<UrlElicitationRequired> = result
-            .results
-            .iter()
-            .filter_map(|r| UrlElicitationRequired::from_tool_result(&r.result))
-            // A refusal is a finished decision. Asking again in a card would
-            // nag the user for something they just said no to.
-            .filter(|elicitation| !elicitation.declined)
-            .collect();
-
-        if pending.is_empty() {
-            return vec![];
-        }
-
-        result.waiting_for_tool_results = true;
-        result.waiting_for_url_elicitation = true;
-
-        let tool_calls: Vec<ToolCall> = pending
-            .iter()
-            .map(|elicitation| ToolCall {
-                id: format!("url_elicitation_{}", Uuid::now_v7()),
-                name: CONFIRM_URL_ELICITATION_TOOL.to_string(),
-                // The whole elicitation travels in the arguments so the card can
-                // show the server, its reason, and the full URL with the domain
-                // highlighted, without re-reading the tool result.
-                arguments: json!({
-                    "server": elicitation.server,
-                    "tool": elicitation.tool,
-                    "retry_tool": elicitation.retry_tool,
-                    "message": elicitation.message,
-                    "url": elicitation.url,
-                    "url_host": elicitation.url_host,
-                    "url_is_punycode": elicitation.url_is_punycode,
-                }),
-            })
-            .collect();
-
-        vec![PostActAction::EmitToolCallRequested {
-            tool_calls,
-            tool_definitions: vec![],
-        }]
+    if pending.is_empty() {
+        return vec![];
     }
+
+    result.waiting_for_tool_results = true;
+    result.waiting_for_url_elicitation = true;
+
+    let tool_calls: Vec<ToolCall> = pending
+        .iter()
+        .map(|elicitation| ToolCall {
+            id: format!("url_elicitation_{}", Uuid::now_v7()),
+            name: CONFIRM_URL_ELICITATION_TOOL.to_string(),
+            // The whole elicitation travels in the arguments so the card can
+            // show the server, its reason, and the full URL with the domain
+            // highlighted, without re-reading the tool result.
+            arguments: json!({
+                "server": elicitation.server,
+                "tool": elicitation.tool,
+                "retry_tool": elicitation.retry_tool,
+                "message": elicitation.message,
+                "url": elicitation.url,
+                "url_host": elicitation.url_host,
+                "url_is_punycode": elicitation.url_is_punycode,
+            }),
+        })
+        .collect();
+
+    vec![PostActAction::EmitToolCallRequested {
+        tool_calls,
+        tool_definitions: vec![],
+    }]
 }
 
 /// Whether ActAtom executes `call` itself. Client-side tools wait for the
@@ -533,113 +479,59 @@ pub(super) fn runs_on_server(call: &ToolCall, tool_definitions: &[ToolDefinition
     }
 }
 
-// ============================================================================
-// FormElicitationHook
-// ============================================================================
-
-/// Seconds a person gets to answer an MCP server's form questions before the
-/// sweep declines on their behalf. Matches the `ask_user` default.
 const FORM_ELICITATION_TIMEOUT_SECONDS: i64 = 300;
-/// How long before the deadline the card starts warning. Matches `ask_user`.
 const FORM_ELICITATION_NUDGE_LEAD_SECONDS: i64 = 60;
 
-/// Hook that turns an MCP server's form mode elicitation into an `ask_user`
-/// question set the person answers in the usual card.
-///
-/// Decision: the call is appended to `client_tool_calls` instead of being
-/// emitted here, so it rides the `ask_user` pause exactly: `ClientSideToolHook`
-/// emits it, the planner gates the pause on the `ask_user` hint, and a client
-/// that cannot draw a question gets the unattended resolution, which declines
-/// an elicitation rather than applying defaults (D5). Must run before
-/// `ClientSideToolHook`.
-///
-/// The call id carries [`FORM_ELICITATION_CALL_ID_PREFIX`] and the arguments
-/// carry [`MCP_ELICITATION_ARGUMENT`], which is how the answer path knows the
-/// questions are a server's and not the model's.
-pub struct FormElicitationHook;
+/// Form prompts join the ordinary ask_user batch.
+fn add_forms(result: &mut ActResult) {
+    let pending: Vec<FormElicitationRequired> = result
+        .results
+        .iter()
+        .filter_map(|r| FormElicitationRequired::from_tool_result(&r.result))
+        .collect();
+    if pending.is_empty() {
+        return;
+    }
 
-impl PostActHook for FormElicitationHook {
-    fn on_completed(
-        &self,
-        result: &mut ActResult,
-        _tool_definitions: &[ToolDefinition],
-    ) -> Vec<PostActAction> {
-        let pending: Vec<FormElicitationRequired> = result
-            .results
-            .iter()
-            .filter_map(|r| FormElicitationRequired::from_tool_result(&r.result))
-            .collect();
-        if pending.is_empty() {
-            return vec![];
-        }
+    let asked_at = chrono::Utc::now();
+    let expires_at = asked_at + chrono::Duration::seconds(FORM_ELICITATION_TIMEOUT_SECONDS);
+    let nudge_at = expires_at - chrono::Duration::seconds(FORM_ELICITATION_NUDGE_LEAD_SECONDS);
 
-        let asked_at = chrono::Utc::now();
-        let expires_at = asked_at + chrono::Duration::seconds(FORM_ELICITATION_TIMEOUT_SECONDS);
-        let nudge_at = expires_at - chrono::Duration::seconds(FORM_ELICITATION_NUDGE_LEAD_SECONDS);
-
-        for elicitation in pending {
-            result.client_tool_calls.push(ToolCall {
-                id: format!("{FORM_ELICITATION_CALL_ID_PREFIX}{}", Uuid::now_v7()),
-                name: ASK_USER_TOOL_NAME.to_string(),
-                arguments: json!({
-                    "questions": elicitation.questions,
-                    "timeout_seconds": FORM_ELICITATION_TIMEOUT_SECONDS,
-                    "asked_at": asked_at.to_rfc3339(),
-                    "nudge_at": nudge_at.to_rfc3339(),
-                    "expires_at": expires_at.to_rfc3339(),
-                    MCP_ELICITATION_ARGUMENT: {
-                        "server": elicitation.server,
-                        "tool": elicitation.tool,
-                        "retry_tool": elicitation.retry_tool,
-                        "message": elicitation.message,
-                        "fingerprint": elicitation.fingerprint,
-                    },
-                }),
-            });
-        }
-        vec![]
+    for elicitation in pending {
+        result.client_tool_calls.push(ToolCall {
+            id: format!("{FORM_ELICITATION_CALL_ID_PREFIX}{}", Uuid::now_v7()),
+            name: ASK_USER_TOOL_NAME.to_string(),
+            arguments: json!({
+                "questions": elicitation.questions,
+                "timeout_seconds": FORM_ELICITATION_TIMEOUT_SECONDS,
+                "asked_at": asked_at.to_rfc3339(),
+                "nudge_at": nudge_at.to_rfc3339(),
+                "expires_at": expires_at.to_rfc3339(),
+                MCP_ELICITATION_ARGUMENT: {
+                    "server": elicitation.server,
+                    "tool": elicitation.tool,
+                    "retry_tool": elicitation.retry_tool,
+                    "message": elicitation.message,
+                    "fingerprint": elicitation.fingerprint,
+                },
+            }),
+        });
     }
 }
 
-// ============================================================================
-// ToolApprovalPauseHook
-// ============================================================================
-
-/// Hook that parks the turn when a hard approval gate deferred a call.
-///
-/// The `tool_approval` capability answers a gated call it has no decision for
-/// with a structured `tool_approval_required` result instead of running it.
-/// This hook turns each one into a synthetic `approve_tool_call` call a person
-/// answers through `POST /v1/sessions/{id}/tool-approvals`.
-///
-/// Decision: like `FormElicitationHook`, the call is appended to
-/// `client_tool_calls` rather than emitted here, so every pause in one act
-/// lands in a single `tool.call_requested` event and the answer surfaces read
-/// one batch. Must run before `ClientSideToolHook`. The planner holds the pause
-/// unconditionally (see `plan_after_act`): the gated call already failed
-/// closed, so a client with no card only delays the answer, it never lets the
-/// call through.
-pub struct ToolApprovalPauseHook;
-
-impl PostActHook for ToolApprovalPauseHook {
-    fn on_completed(
-        &self,
-        result: &mut ActResult,
-        _tool_definitions: &[ToolDefinition],
-    ) -> Vec<PostActAction> {
-        let pending: Vec<ToolCall> = result
-            .results
-            .iter()
-            .filter_map(|r| ToolApprovalRequired::from_tool_result(&r.result))
-            .map(|request| request.request_call())
-            .collect();
-        for call in pending {
-            // A replayed act re-derives the same id; never queue it twice.
-            if !result.client_tool_calls.iter().any(|c| c.id == call.id) {
-                result.client_tool_calls.push(call);
-            }
+/// A hard approval always pauses, even with no client available.
+fn add_approvals(result: &mut ActResult) {
+    let pending: Vec<ToolCall> = result
+        .results
+        .iter()
+        .filter_map(|r| ToolApprovalRequired::from_tool_result(&r.result))
+        .map(|request| request.request_call())
+        .collect();
+    for call in pending {
+        // A replayed act re-derives the same id; never queue it twice.
+        if !result.client_tool_calls.iter().any(|c| c.id == call.id) {
+            result.client_tool_calls.push(call);
         }
-        vec![]
     }
 }
 
@@ -650,49 +542,31 @@ pub fn has_pending_tool_approval(client_tool_calls: &[ToolCall]) -> bool {
         .any(|call| call.name == crate::engine::tool_types::APPROVE_TOOL_CALL_TOOL)
 }
 
-// ============================================================================
-// ClientSideToolHook
-// ============================================================================
-
-/// Hook that handles client-side tool calls from the ReasonResult.
-///
-/// When ActAtom receives tool calls that include client-side tools,
-/// those tools are NOT executed (they're filtered out before execution).
-/// The pre-tool chain runs first; this hook emits `tool.call_requested`
-/// only for the calls that chain allowed, so the client can execute them.
-///
-/// This hook reads client-side tool calls stored on ActResult by ActAtom's
-/// partitioning logic, then emits the appropriate event.
-pub struct ClientSideToolHook;
-
-impl PostActHook for ClientSideToolHook {
-    fn on_completed(
-        &self,
-        result: &mut ActResult,
-        _tool_definitions: &[ToolDefinition],
-    ) -> Vec<PostActAction> {
-        if result.client_tool_calls.is_empty() {
-            return vec![];
-        }
-
-        result.waiting_for_tool_results = true;
-
-        vec![PostActAction::EmitToolCallRequested {
-            tool_calls: result.client_tool_calls.clone(),
-            tool_definitions: result.client_tool_definitions.clone(),
-        }]
+/// Emit the authorized client calls and synthetic requests together.
+fn client_requests(result: &mut ActResult) -> Vec<PostActAction> {
+    if result.client_tool_calls.is_empty() {
+        return vec![];
     }
+
+    result.waiting_for_tool_results = true;
+
+    vec![PostActAction::EmitToolCallRequested {
+        tool_calls: result.client_tool_calls.clone(),
+        tool_definitions: result.client_tool_definitions.clone(),
+    }]
 }
 
-// ============================================================================
-// Hook execution helper
-// ============================================================================
+/// Classify once, before any custom post-act hooks. Synthetic form and approval
+/// calls must be present when the client batch is rendered.
+fn classify_interactions(result: &mut ActResult) -> Vec<PostActAction> {
+    let mut actions = connections(result);
+    actions.extend(url_consent(result));
+    add_forms(result);
+    add_approvals(result);
+    actions.extend(client_requests(result));
+    actions
+}
 
-/// Execute all post-act hooks and apply their actions.
-///
-/// This is called by ActAtom after tool execution completes. It:
-/// 1. Runs each hook to collect actions
-/// 2. Emits events for each action
 pub(super) async fn run_post_act_hooks<E: EventEmitter>(
     hooks: &[Arc<dyn PostActHook>],
     context: &ExecutionContext,
@@ -701,8 +575,12 @@ pub(super) async fn run_post_act_hooks<E: EventEmitter>(
     event_emitter: &E,
     render_request: impl Fn(&[ToolCall], &[ToolDefinition]) -> ToolCallRequestedData,
 ) {
-    for hook in hooks {
-        let actions = hook.on_completed(result, tool_definitions);
+    let builtins = classify_interactions(result);
+    for actions in std::iter::once(builtins).chain(
+        hooks
+            .iter()
+            .map(|hook| hook.on_completed(result, tool_definitions)),
+    ) {
         for action in actions {
             match action {
                 PostActAction::EmitToolCallRequested {
@@ -775,7 +653,6 @@ mod tests {
 
     #[test]
     fn test_connection_setup_hook_no_connections() {
-        let hook = ConnectionSetupHook;
         let mut result = ActResult {
             results: vec![make_tool_call_result(None)],
             completed: true,
@@ -788,14 +665,13 @@ mod tests {
             client_tool_definitions: vec![],
         };
 
-        let actions = hook.on_completed(&mut result, &[]);
+        let actions = classify_interactions(&mut result);
         assert!(actions.is_empty());
         assert!(!result.waiting_for_tool_results);
     }
 
     #[test]
     fn test_connection_setup_hook_with_connection() {
-        let hook = ConnectionSetupHook;
         let mut result = ActResult {
             results: vec![make_tool_call_result(Some("github"))],
             completed: true,
@@ -808,7 +684,7 @@ mod tests {
             client_tool_definitions: vec![],
         };
 
-        let actions = hook.on_completed(&mut result, &[]);
+        let actions = classify_interactions(&mut result);
         assert_eq!(actions.len(), 1);
         assert!(result.waiting_for_tool_results);
 
@@ -843,7 +719,7 @@ mod tests {
             client_tool_definitions: vec![],
         };
 
-        let actions = ConnectionSetupHook.on_completed(&mut result, &[]);
+        let actions = classify_interactions(&mut result);
 
         match &actions[0] {
             PostActAction::EmitToolCallRequested { tool_calls, .. } => {
@@ -912,7 +788,7 @@ mod tests {
     fn url_elicitation_hook_pauses_and_asks_for_consent() {
         let mut result = act_result(vec![make_elicitation_result(false)]);
 
-        let actions = UrlElicitationHook.on_completed(&mut result, &[]);
+        let actions = classify_interactions(&mut result);
 
         assert!(
             result.waiting_for_tool_results,
@@ -940,7 +816,7 @@ mod tests {
     fn url_elicitation_hook_does_not_re_ask_after_a_refusal() {
         let mut result = act_result(vec![make_elicitation_result(true)]);
 
-        let actions = UrlElicitationHook.on_completed(&mut result, &[]);
+        let actions = classify_interactions(&mut result);
 
         assert!(actions.is_empty());
         assert!(
@@ -953,7 +829,7 @@ mod tests {
     fn url_elicitation_hook_ignores_ordinary_results() {
         let mut result = act_result(vec![make_tool_call_result(None)]);
 
-        let actions = UrlElicitationHook.on_completed(&mut result, &[]);
+        let actions = classify_interactions(&mut result);
 
         assert!(actions.is_empty());
         assert!(!result.waiting_for_tool_results);
@@ -979,8 +855,7 @@ mod tests {
     fn form_elicitation_hook_asks_through_the_ask_user_pause() {
         let mut result = act_result(vec![make_form_elicitation_result()]);
 
-        let actions = FormElicitationHook.on_completed(&mut result, &[]);
-        assert!(actions.is_empty(), "ClientSideToolHook emits the call");
+        let actions = classify_interactions(&mut result);
         assert_eq!(result.client_tool_calls.len(), 1);
         let call = &result.client_tool_calls[0];
         assert_eq!(call.name, ASK_USER_TOOL_NAME);
@@ -993,8 +868,6 @@ mod tests {
         assert_eq!(call.arguments["questions"][0]["id"], "environment");
         assert!(call.arguments["expires_at"].is_string());
 
-        // The follow-on hook is what pauses the turn and emits the card.
-        let actions = ClientSideToolHook.on_completed(&mut result, &[]);
         assert_eq!(actions.len(), 1);
         assert!(result.waiting_for_tool_results);
     }
@@ -1003,14 +876,13 @@ mod tests {
     fn form_elicitation_hook_ignores_ordinary_results() {
         let mut result = act_result(vec![make_tool_call_result(None)]);
 
-        FormElicitationHook.on_completed(&mut result, &[]);
+        assert!(classify_interactions(&mut result).is_empty());
 
         assert!(result.client_tool_calls.is_empty());
     }
 
     #[test]
     fn test_client_side_tool_hook_no_client_tools() {
-        let hook = ClientSideToolHook;
         let mut result = ActResult {
             results: vec![],
             completed: true,
@@ -1023,14 +895,13 @@ mod tests {
             client_tool_definitions: vec![],
         };
 
-        let actions = hook.on_completed(&mut result, &[]);
+        let actions = classify_interactions(&mut result);
         assert!(actions.is_empty());
         assert!(!result.waiting_for_tool_results);
     }
 
     #[test]
     fn test_client_side_tool_hook_with_client_tools() {
-        let hook = ClientSideToolHook;
         let client_call = ToolCall {
             id: "call_client".to_string(),
             name: "browser_click".to_string(),
@@ -1049,7 +920,7 @@ mod tests {
             client_tool_definitions: vec![],
         };
 
-        let actions = hook.on_completed(&mut result, &[]);
+        let actions = classify_interactions(&mut result);
         assert_eq!(actions.len(), 1);
         assert!(result.waiting_for_tool_results);
 

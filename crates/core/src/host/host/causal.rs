@@ -6,31 +6,26 @@ impl<A: RuntimeHostAdapter> RuntimeSessionLifecycle<A> {
         &self,
         turn_id: TurnId,
         input_message_id: MessageId,
+        agent_id: Option<AgentId>,
     ) -> everruns_contracts::error::Result<()> {
-        // The input read is independent of the status write; run them
-        // together, since each is a store round trip on the turn's path to its
-        // first model call. The agent identity reads the session, so it
-        // follows the write rather than racing it.
+        // Identity labels come from the driven agent, even if the session changes.
         let input_message = async {
             self.adapter
                 .message_store()
                 .get(self.session_id, input_message_id)
                 .await
-                .ok()
-                .flatten()
         };
         let activated = async {
             self.set_session_status(SessionExecutionState::Active, "turn_started")
                 .await?;
-            Ok::<_, everruns_contracts::error::AgentLoopError>(self.agent_identity().await)
+            Ok::<_, everruns_contracts::error::AgentLoopError>(self.agent_identity(agent_id).await)
         };
-        let (input_message, agent) = futures::join!(input_message, activated);
+        let (input, agent) = futures::join!(input_message, activated);
+        let input_message = input.as_ref().ok().and_then(Option::as_ref);
         let causes = crate::causal::CausalContext::from_metadata(
-            input_message
-                .as_ref()
-                .and_then(|message| message.metadata.as_ref()),
+            input_message.and_then(|message| message.metadata.as_ref()),
         );
-        let origin = input_message.as_ref().and_then(RuntimeMessage::origin);
+        let origin = input_message.and_then(RuntimeMessage::origin);
         let input_content = input_message.map(|message| message.content_to_llm_string());
         let agent = agent?;
 
@@ -61,7 +56,12 @@ impl<A: RuntimeHostAdapter> RuntimeSessionLifecycle<A> {
             .with_causal_context(&causes),
         )
         .await?;
-        Ok(())
+        // Preserve lifecycle order on missing input and read failures.
+        input?.map(|_| ()).ok_or_else(|| {
+            everruns_contracts::error::AgentLoopError::store(format!(
+                "User message not found: {input_message_id}"
+            ))
+        })
     }
 }
 

@@ -150,7 +150,7 @@ async fn embedder_bus_and_fs_factory_are_used() {
 
     // Seam: the adapter returns the injected stores (not None).
     assert!(
-        runtime.session_task_registry(local.org_id()).is_some(),
+        runtime.session_services(local.org_id()).tasks.is_some(),
         "injected task registry must be visible via the adapter"
     );
     assert!(
@@ -210,7 +210,8 @@ async fn seam_task_lifecycle_round_trips_through_injected_registry() {
         .unwrap();
 
     let registry = runtime
-        .session_task_registry(local.org_id())
+        .session_services(local.org_id())
+        .tasks
         .expect("registry injected");
 
     let task = registry

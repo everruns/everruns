@@ -652,7 +652,7 @@ impl<H: ActorHosts> SessionActorDriver<H> {
             biased;
             _ = lost.wait_for(|lost| *lost) => Stopped::Lost,
             _ = cancel.wait_for(|cancel| *cancel) => Stopped::Cancel,
-            result = drive_outcome(host, &inbox, drive.clone(), execution, plan) => Stopped::Done(result),
+            result = drive_outcome(host, &inbox, drive.clone(), execution, plan, self.detacher.clone()) => Stopped::Done(result),
         };
         // A refused append (the control plane found another holder's fence)
         // flips the lease lost from inside the drive, which then returns its
@@ -734,7 +734,9 @@ impl<H: ActorHosts> SessionActorDriver<H> {
         };
         // Calls the act detached outlive the turn only when it parked with its
         // own events stored; see `tool_detach`.
-        crate::engine::tool_detach::turn_ended(matches!(finish, Finish::Park));
+        if let Some(detacher) = &self.detacher {
+            detacher.turn_ended(matches!(finish, Finish::Park));
+        }
         self.hosts.turn_ended(&drive).await;
         Ok(finish)
     }

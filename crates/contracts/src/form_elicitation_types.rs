@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 /// `result.code` marking a tool result that stopped on a form mode elicitation:
 /// an attached MCP server asked structured questions a person has to answer.
 ///
-/// The MCP executor produces it; the engine's `FormElicitationHook` consumes it
+/// The MCP executor produces it; the engine's `add_forms` consumes it
 /// and parks the turn on an `ask_user` card.
 pub const FORM_ELICITATION_REQUIRED_CODE: &str = "form_elicitation_required";
 
