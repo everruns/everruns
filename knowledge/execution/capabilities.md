@@ -1059,9 +1059,9 @@ Following the agentskills.io specification:
 - **Purpose**: Interrupts investigation that is not producing progress, many exploration tools without an edit or a validation run, repeated identical searches, zero-evidence searches, re-reading unchanged files, re-running a validation against an unchanged workspace, and poll-loops waiting on external events
 - **Status**: Registered, opt-in per agent. Behavior-only.
 - **Tools**: None (contributes a `PostToolExecHook`)
-- **Config**: None
+- **Config**: Optional validation evidence tracking, disabled by default; schema in source.
 - **Source**: `crates/core/src/builtins/progress_guard.rs`
-- **Behavior**: Observes tool traffic per session and appends a warning to the *next* tool result when a threshold trips, naming the situation and the required next action. Runtime-enforced rather than prompt-only, and contributes no system prompt text: a warning that usually never fires should not be paid for on every turn. Complements `loop_detection`, which catches literal repeats of the same call; this catches activity that varies but goes nowhere. Ported from yolop.
+- **Behavior**: Observes tool traffic per session and appends a warning to the *next* tool result when a threshold trips, naming the situation and the required next action. Runtime-enforced rather than prompt-only, and contributes no system prompt text: a warning that usually never fires should not be paid for on every turn. Complements `loop_detection`, which catches literal repeats of the same call; this catches activity that varies but goes nowhere. Ported from yolop. Opt-in validation evidence reports the latest recognized validation command's exit status and whether observed workspace mutations made it stale. Missing or erroneous execution results never imply success. Evidence is advisory and session-local, survives subsequent read results, and is invalidated conservatively by possible shell writes (including partial failures); it does not add tool gates. Command recognition remains heuristic, and process-local evidence is not a durable proof across runtime restarts.
 
 #### ToolCallRepair
 

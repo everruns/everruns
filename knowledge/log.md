@@ -17,6 +17,8 @@
   arguments against full tool schemas, with value-free diagnostics and offline
   schema resolution.
 
+- [Progress guard](execution/capabilities.md#progressguard) can opt in to session-local validation exit status and staleness after observed workspace writes, without changing tool gates.
+
 - [Turn state](foundations/sans-io-turn-state.md) describes typed transitions,
   shared replay accounting and turn-owned async jobs. [Tool execution](execution/tool-execution.md)
   explains why a policy gate cannot change the authorized call.
