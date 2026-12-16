@@ -1,95 +1,10 @@
 use crate::event_emitter::EventEmitter;
 use crate::events::{Event, EventRequest};
-use crate::message::RuntimeMessage;
-use crate::message_filter::MessageQuery;
-use crate::message_retriever::{InputMessage, MessageHistory, MessageRetriever};
 use async_trait::async_trait;
-use chrono::Utc;
 use everruns_contracts::error::Result;
-use everruns_contracts::typed_id::{EventId, MessageId, SessionId};
-use std::collections::HashMap;
+use everruns_contracts::typed_id::EventId;
 use std::sync::Arc;
 use tokio::sync::RwLock;
-
-#[derive(Debug, Default, Clone)]
-pub(crate) struct TestMessageRetriever {
-    messages: Arc<RwLock<HashMap<SessionId, Vec<RuntimeMessage>>>>,
-}
-
-impl TestMessageRetriever {
-    pub(crate) fn new() -> Self {
-        Self::default()
-    }
-
-    pub(crate) async fn add(
-        &self,
-        session_id: SessionId,
-        input: InputMessage,
-    ) -> Result<RuntimeMessage> {
-        let message = RuntimeMessage {
-            id: MessageId::new(),
-            role: input.role,
-            content: input.content,
-            phase: None,
-            phase_source: None,
-            controls: input.controls,
-            metadata: input.metadata,
-            external_actor: None,
-            created_at: Utc::now(),
-        };
-        self.messages
-            .write()
-            .await
-            .entry(session_id)
-            .or_default()
-            .push(message.clone());
-        Ok(message)
-    }
-}
-
-#[async_trait]
-impl MessageRetriever for TestMessageRetriever {
-    async fn get(
-        &self,
-        session_id: SessionId,
-        message_id: MessageId,
-    ) -> Result<Option<RuntimeMessage>> {
-        Ok(self
-            .messages
-            .read()
-            .await
-            .get(&session_id)
-            .and_then(|messages| {
-                messages
-                    .iter()
-                    .find(|message| message.id == message_id)
-                    .cloned()
-            }))
-    }
-
-    async fn load(&self, session_id: SessionId) -> Result<Vec<RuntimeMessage>> {
-        Ok(self
-            .messages
-            .read()
-            .await
-            .get(&session_id)
-            .cloned()
-            .unwrap_or_default())
-    }
-
-    async fn load_filtered(&self, query: MessageQuery) -> Result<Vec<RuntimeMessage>> {
-        Ok(self.load(query.session_id).await?)
-    }
-
-    async fn load_filtered_history(&self, query: MessageQuery) -> Result<MessageHistory> {
-        let messages = self.load(query.session_id).await?;
-        Ok(MessageHistory {
-            sequences: Default::default(),
-            source_sequence: Some(messages.len() as i64),
-            messages,
-        })
-    }
-}
 
 #[derive(Debug, Default, Clone)]
 pub(crate) struct TestEventEmitter {

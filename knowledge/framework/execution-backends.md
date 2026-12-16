@@ -51,7 +51,7 @@ The framework and the platform already run the same turn. The facade's
 `InProcessRuntime` implements `RuntimeHostAdapter`, and the worker drives the
 same input, reason and act activities over that adapter
 ([`host.rs`](../../crates/core/src/host/host.rs)), both planned by the sans-IO
-`Execution` state machine. What differs is only where the steps run and what
+`TurnExecution` state machine. What differs is only where the steps run and what
 survives a crash: in process the turn lives and dies with the caller's task; on
 the platform each step was then a task on `everruns-durable`'s queue,
 checkpointed in PostgreSQL.
@@ -73,7 +73,7 @@ still used by platform hosts and the explicit legacy facade lane.
 [`TurnBackend`](../../crates/core/src/host/turn_backend.rs) in core's host is
 the one place a host hands a turn to whatever runs it, for the explicit legacy facade session
 actor and the platform server: start a turn, cancel it, and ask whether a
-session runs one and how many run. `Execution` stays the inner turn interface;
+session runs one and how many run. `TurnExecution` owns the inner turn;
 a backend never plans, it decides where planned steps run and how durably.
 
 - **Completion is the ticket.** Starting a turn returns a `TurnTicket`, a

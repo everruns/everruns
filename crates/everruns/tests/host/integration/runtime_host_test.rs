@@ -11,14 +11,13 @@ use everruns_core::MessageRetriever;
 use everruns_core::capabilities::{
     Capability, CapabilityStatus, SystemPromptContext, collect_capabilities_with_configs,
 };
-use everruns_core::engine::{ActInput, InputAtomInput, ReasonResult};
+use everruns_core::engine::{ActInput, ReasonResult, TurnExecution};
 use everruns_core::engine::{TurnPlan, TurnState};
 use everruns_core::host::SessionMutator;
 use everruns_core::host::{
     InMemoryAgentStore, InMemoryHarnessStore, InMemoryProviderStore, InMemorySessionFileStore,
-    InProcessExecution, ResolvedTurnInputs, RuntimeHostAdapter, RuntimeSessionLifecycle,
-    TurnStopReason, advance_host_execution, execute_act_activity, execute_input_activity,
-    inspect_turn_context,
+    ResolvedTurnInputs, RuntimeHostAdapter, TurnDrive, TurnStopReason, advance_after_act,
+    apply_transition, execute_act_activity, inspect_turn_context, turn_entry_plan,
 };
 use everruns_core::session_task::{
     CreateSessionTask, NewTaskMessage, SessionTask, SessionTaskFilter, SessionTaskRegistry,
@@ -617,22 +616,35 @@ fn agent(
     }
 }
 
-pub(super) async fn advance_from_state(
+async fn advance_reason(
     adapter: &MockHostAdapter,
-    completed_activity: &str,
     state: &TurnState,
-    output: &serde_json::Value,
-    pending_user_message_count: usize,
+    output: ReasonResult,
+    pending: usize,
 ) -> everruns_contracts::error::Result<TurnPlan> {
-    let mut execution = InProcessExecution::new(state.clone());
-    advance_host_execution(
-        adapter,
-        &mut execution,
-        completed_activity,
-        output,
-        pending_user_message_count,
-    )
-    .await
+    let mut execution = TurnExecution::new(state.clone());
+    let transition = execution.after_reason(output, pending, chrono::Utc::now());
+    apply_transition(adapter, &execution, transition).await
+}
+
+pub(super) async fn waiting_act(
+    adapter: &MockHostAdapter,
+    state: &TurnState,
+    calls: Vec<ToolCall>,
+) -> everruns_contracts::error::Result<TurnPlan> {
+    let mut execution = TurnExecution::new(state.clone());
+    let result = everruns_core::engine::ActResult {
+        waiting_for_tool_results: true,
+        client_tool_calls: calls,
+        results: vec![],
+        completed: true,
+        success_count: 0,
+        error_count: 0,
+        blocked: false,
+        waiting_for_url_elicitation: false,
+        client_tool_definitions: vec![],
+    };
+    advance_after_act(adapter, &mut execution, &result).await
 }
 
 pub(super) fn mock_host() -> MockHostAdapter {
@@ -689,7 +701,7 @@ pub(super) async fn reason_tool_definitions(
 }
 
 #[tokio::test]
-async fn input_activity_emits_lifecycle_events_and_marks_session_active() {
+async fn turn_entry_emits_lifecycle_events_and_marks_session_active() {
     let adapter = mock_host();
     let harness_id = HarnessId::from_uuid(Uuid::now_v7());
     let session_id = SessionId::from_uuid(Uuid::now_v7());
@@ -709,15 +721,20 @@ async fn input_activity_emits_lifecycle_events_and_marks_session_active() {
         .unwrap();
     let turn_id = TurnId::from_uuid(Uuid::now_v7());
 
-    execute_input_activity(
-        &adapter,
+    let drive = TurnDrive::new(
+        session_id,
         1,
-        InputAtomInput {
-            context: ExecutionContext::new(session_id, turn_id, input_message.id),
-        },
-    )
-    .await
-    .unwrap();
+        turn_id,
+        input_message.id,
+        harness_id,
+        None,
+        session(session_id, harness_id).workspace_id,
+    );
+    let (execution, plan) = turn_entry_plan(&adapter, &drive).await.unwrap();
+    assert_eq!(execution.state().turn_id, Some(turn_id));
+    assert!(
+        matches!(plan,TurnPlan::ScheduleReason(state) if state.iteration==1 && state.started_at.is_some() && state.previous_response_id.is_none())
+    );
 
     let session = adapter
         .session_store
@@ -1422,58 +1439,15 @@ async fn execution_propagates_required_lifecycle_write_failures() {
         .fail_status_writes
         .store(true, Ordering::SeqCst);
 
-    let error = advance_from_state(
-        &adapter,
-        "act",
-        &turn_state(session_id, harness_id),
-        &serde_json::json!({
-            "blocked": false,
-            "waiting_for_tool_results": true
-        }),
-        0,
-    )
-    .await
-    .expect_err("required status writes must fail the durable/immediate transition");
+    let error = waiting_act(&adapter, &turn_state(session_id, harness_id), vec![])
+        .await
+        .expect_err("required status writes must fail the durable/immediate transition");
 
     assert!(
         error
             .to_string()
             .contains("injected session status failure")
     );
-}
-
-#[tokio::test]
-async fn execution_schedules_reason_after_process_input() {
-    let adapter = mock_host();
-    let harness_id = HarnessId::from_uuid(Uuid::now_v7());
-    let session_id = SessionId::from_uuid(Uuid::now_v7());
-    adapter
-        .harness_store
-        .add_harness(harness_id, harness())
-        .await;
-    adapter
-        .session_store
-        .insert(session(session_id, harness_id))
-        .await;
-
-    let input = turn_state(session_id, harness_id);
-    let turn_id = TurnId::from_uuid(Uuid::now_v7());
-    let output = serde_json::json!({ "turn_id": turn_id.to_string() });
-
-    let plan = advance_from_state(&adapter, "process_input", &input, &output, 0)
-        .await
-        .unwrap();
-
-    match plan {
-        TurnPlan::ScheduleReason(next) => {
-            assert_eq!(next.session_id, session_id);
-            assert_eq!(next.harness_id, harness_id);
-            assert_eq!(next.turn_id, Some(turn_id));
-            assert_eq!(next.iteration, 1);
-            assert_eq!(next.previous_response_id, None);
-        }
-        other => panic!("expected ScheduleReason, got {other:?}"),
-    }
 }
 
 #[tokio::test]
@@ -1491,7 +1465,7 @@ async fn execution_schedules_act_after_reason_tool_calls() {
         .await;
 
     let input = turn_state(session_id, harness_id);
-    let output = serde_json::to_value(ReasonResult {
+    let output = ReasonResult {
         native_counts: None,
         success: true,
         text: "Calling a tool".into(),
@@ -1514,12 +1488,9 @@ async fn execution_schedules_act_after_reason_tool_calls() {
         locale: Some("en-US".into()),
         parallel_tool_calls: None,
         ..ReasonResult::default()
-    })
-    .unwrap();
+    };
 
-    let plan = advance_from_state(&adapter, "reason", &input, &output, 0)
-        .await
-        .unwrap();
+    let plan = advance_reason(&adapter, &input, output, 0).await.unwrap();
 
     match plan {
         TurnPlan::ScheduleAct(plan) => {
@@ -1551,7 +1522,7 @@ async fn execution_surfaces_max_turn_requests_before_another_act() {
         .await;
 
     let input = turn_state(session_id, harness_id);
-    let output = serde_json::to_value(ReasonResult {
+    let output = ReasonResult {
         native_counts: None,
         success: true,
         text: "Calling another tool".into(),
@@ -1574,12 +1545,9 @@ async fn execution_surfaces_max_turn_requests_before_another_act() {
         locale: None,
         parallel_tool_calls: None,
         ..ReasonResult::default()
-    })
-    .unwrap();
+    };
 
-    let plan = advance_from_state(&adapter, "reason", &input, &output, 0)
-        .await
-        .unwrap();
+    let plan = advance_reason(&adapter, &input, output, 0).await.unwrap();
 
     assert!(matches!(
         plan,
@@ -1608,7 +1576,7 @@ async fn execution_threads_parallel_tool_calls_into_act() {
             .await;
 
         let input = turn_state(session_id, harness_id);
-        let output = serde_json::to_value(ReasonResult {
+        let output = ReasonResult {
             native_counts: None,
             success: true,
             text: "Calling a tool".into(),
@@ -1631,12 +1599,9 @@ async fn execution_threads_parallel_tool_calls_into_act() {
             locale: None,
             parallel_tool_calls: preference,
             ..ReasonResult::default()
-        })
-        .unwrap();
+        };
 
-        let plan = advance_from_state(&adapter, "reason", &input, &output, 0)
-            .await
-            .unwrap();
+        let plan = advance_reason(&adapter, &input, output, 0).await.unwrap();
 
         match plan {
             TurnPlan::ScheduleAct(plan) => {
@@ -1662,13 +1627,14 @@ async fn execution_schedules_act_with_session_blueprint_id() {
     adapter
         .session_store
         .insert(ExecutionSession {
-            blueprint_id: Some("blueprint.private".into()),
+            blueprint_id: Some("newer.blueprint".into()),
             ..session(session_id, harness_id)
         })
         .await;
 
     let input = turn_state(session_id, harness_id);
-    let output = serde_json::to_value(ReasonResult {
+    let output = ReasonResult {
+        blueprint_id: Some("blueprint.private".into()),
         native_counts: None,
         success: true,
         text: "Calling a tool".into(),
@@ -1691,12 +1657,9 @@ async fn execution_schedules_act_with_session_blueprint_id() {
         locale: Some("en-US".into()),
         parallel_tool_calls: None,
         ..ReasonResult::default()
-    })
-    .unwrap();
+    };
 
-    let plan = advance_from_state(&adapter, "reason", &input, &output, 0)
-        .await
-        .unwrap();
+    let plan = advance_reason(&adapter, &input, output, 0).await.unwrap();
 
     match plan {
         TurnPlan::ScheduleAct(plan) => {
@@ -1724,7 +1687,7 @@ async fn execution_continues_reason_when_steering_messages_are_pending() {
         .await;
 
     let input = turn_state(session_id, harness_id);
-    let output = serde_json::to_value(ReasonResult {
+    let output = ReasonResult {
         native_counts: None,
         success: true,
         text: "Continuing".into(),
@@ -1743,12 +1706,9 @@ async fn execution_continues_reason_when_steering_messages_are_pending() {
         locale: None,
         parallel_tool_calls: None,
         ..ReasonResult::default()
-    })
-    .unwrap();
+    };
 
-    let plan = advance_from_state(&adapter, "reason", &input, &output, 2)
-        .await
-        .unwrap();
+    let plan = advance_reason(&adapter, &input, output, 2).await.unwrap();
 
     match plan {
         TurnPlan::ScheduleReason(next) => {
@@ -1777,12 +1737,12 @@ async fn execution_emits_turn_completed_summary_fields() {
 
     let mut input = turn_state(session_id, harness_id);
     input.started_at = Some(Utc::now());
-    input.cumulative_usage = Some(TokenUsage::new(10, 4));
-    input.tool_call_count = 2;
-    input.llm_call_count = 1;
+    input.projection.cumulative_usage = Some(TokenUsage::new(10, 4));
+    input.projection.tool_call_count = 2;
+    input.projection.llm_call_count = 1;
     input.time_to_first_token_ms = Some(35);
 
-    let output = serde_json::to_value(ReasonResult {
+    let output = ReasonResult {
         native_counts: None,
         success: true,
         text: "Final answer for export".into(),
@@ -1801,12 +1761,9 @@ async fn execution_emits_turn_completed_summary_fields() {
         locale: None,
         parallel_tool_calls: None,
         ..ReasonResult::default()
-    })
-    .unwrap();
+    };
 
-    let plan = advance_from_state(&adapter, "reason", &input, &output, 0)
-        .await
-        .unwrap();
+    let plan = advance_reason(&adapter, &input, output, 0).await.unwrap();
     assert!(matches!(
         plan,
         TurnPlan::Complete {
@@ -1854,7 +1811,7 @@ async fn execution_preserves_reason_failure_message() {
         .await;
 
     let input = turn_state(session_id, harness_id);
-    let output = serde_json::to_value(ReasonResult {
+    let output = ReasonResult {
         native_counts: None,
         success: false,
         text: "Usage limit reached. 100.00 tokens spent reached the 100.00 tokens limit. A usage policy stopped this work; raise its limit to continue."
@@ -1874,12 +1831,9 @@ async fn execution_preserves_reason_failure_message() {
         locale: None,
         parallel_tool_calls: None,
         ..ReasonResult::default()
-    })
-    .unwrap();
+    };
 
-    let plan = advance_from_state(&adapter, "reason", &input, &output, 0)
-        .await
-        .unwrap();
+    let plan = advance_reason(&adapter, &input, output, 0).await.unwrap();
 
     assert!(matches!(plan, TurnPlan::Complete { .. }));
 
@@ -1921,7 +1875,7 @@ async fn execution_classifies_missing_api_key_as_provider_misconfigured() {
         .await;
 
     let input = turn_state(session_id, harness_id);
-    let output = serde_json::to_value(ReasonResult {
+    let output = ReasonResult {
         native_counts: None,
         success: false,
         text: "I encountered an error while processing your request. Please try again later."
@@ -1943,12 +1897,9 @@ async fn execution_classifies_missing_api_key_as_provider_misconfigured() {
         locale: None,
         parallel_tool_calls: None,
         ..ReasonResult::default()
-    })
-    .unwrap();
+    };
 
-    let plan = advance_from_state(&adapter, "reason", &input, &output, 0)
-        .await
-        .unwrap();
+    let plan = advance_reason(&adapter, &input, output, 0).await.unwrap();
 
     assert!(matches!(plan, TurnPlan::Complete { .. }));
 
@@ -1986,7 +1937,7 @@ async fn execution_prefers_disclosed_user_facing_error_from_reason() {
         .await;
 
     let input = turn_state(session_id, harness_id);
-    let output = serde_json::to_value(ReasonResult {
+    let output = ReasonResult {
         native_counts: None,
         success: false,
         text: "I encountered an error while processing your request. Please try again later."
@@ -2008,12 +1959,9 @@ async fn execution_prefers_disclosed_user_facing_error_from_reason() {
         locale: None,
         parallel_tool_calls: None,
         ..ReasonResult::default()
-    })
-    .unwrap();
+    };
 
-    let plan = advance_from_state(&adapter, "reason", &input, &output, 0)
-        .await
-        .unwrap();
+    let plan = advance_reason(&adapter, &input, output, 0).await.unwrap();
 
     assert!(matches!(plan, TurnPlan::Complete { .. }));
 
@@ -2052,14 +2000,7 @@ async fn execution_waits_for_tool_results_when_session_hint_requests_it() {
     adapter.session_store.insert(host_session).await;
 
     let input = turn_state(session_id, harness_id);
-    let output = serde_json::json!({
-        "waiting_for_tool_results": true,
-        "blocked": false
-    });
-
-    let plan = advance_from_state(&adapter, "act", &input, &output, 0)
-        .await
-        .unwrap();
+    let plan = waiting_act(&adapter, &input, vec![]).await.unwrap();
 
     match plan {
         TurnPlan::WaitForToolResults { resume } => {

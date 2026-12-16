@@ -1,5 +1,5 @@
 graph LR
-    Input[InputAtom] --> Reason1[ReasonAtom]
+    Input[Turn entry] --> Reason1[ReasonAtom]
     Reason1 --> Act[ActAtom]
     Act --> Reason2[ReasonAtom]
     Reason2 -->|more tool calls| Act

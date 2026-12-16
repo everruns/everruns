@@ -7,6 +7,7 @@
 //! steering) continues the same turn to completion, delivers input at reason
 //! boundaries, and closes the inbox when the turn finishes.
 
+use everruns_core::engine::TurnExecution;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
@@ -20,8 +21,8 @@ use everruns_contracts::typed_id::{AgentId, HarnessId, MessageId, SessionId, Tur
 use everruns_core::engine::{TurnPlan, TurnState};
 use everruns_core::events::ToolCompletedData;
 use everruns_core::host::{
-    AcceptedTurnInput, AgentBuilder, HarnessBuilder, HostComposition, InProcessExecution,
-    InProcessRuntime, PendingInput, SessionBuilder, TurnDrive, TurnInbox, TurnLogFold, drive_turn,
+    AcceptedTurnInput, AgentBuilder, HarnessBuilder, HostComposition, InProcessRuntime,
+    PendingInput, SessionBuilder, TurnDrive, TurnInbox, TurnLogFold, drive_turn,
     in_process_internal_org_id, resume_entry_plan, resume_plan_from_log,
 };
 use everruns_core::{CapabilityRegistry, ContentPart, InputMessage, RuntimeMessageRole};
@@ -225,7 +226,7 @@ async fn resume_from_log(
     let plan = resume_entry_plan(&state, act);
     assert!(matches!(plan, TurnPlan::ScheduleAct(_)), "{plan:?}");
     let drive = TurnDrive::for_state(&state, snapshot.workspace_id);
-    drive_turn(runtime, inbox, drive, InProcessExecution::new(state), plan)
+    drive_turn(runtime, inbox, drive, TurnExecution::new(state), plan)
         .await
         .expect("turn resumes")
 }

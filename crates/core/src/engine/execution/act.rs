@@ -168,24 +168,7 @@ where
     /// `AtMostOnce` tools.
     durable_tool_result_store: Option<Arc<dyn DurableToolResultStore>>,
     tool_batch_steering: Option<Arc<dyn super::tool_steering::ToolBatchSteering>>,
-    /// Post-act hooks that run after tool execution completes.
-    /// Hooks inspect the result and may emit events (e.g. tool.call_requested).
-    hooks: Vec<Box<dyn PostActHook>>,
-    /// Post-tool-exec hooks (capability-contributed): run after each individual
-    /// tool execution. Capabilities register these via `post_tool_exec_hooks()`.
-    post_tool_hooks: Vec<Arc<dyn act_hooks::PostToolExecHook>>,
-    /// Pre-tool-use hooks (capability-contributed): run before each server tool
-    /// execution and before a client-side call is emitted. Capabilities wire
-    /// these in via the user-hooks adapter chain (see `crate::engine::hook_adapter`).
-    /// Hooks can mutate the `ToolCall` (returning `Continue`) or refuse it
-    /// (returning `Block` or `Defer`).
-    pre_tool_hooks: Vec<Arc<dyn act_hooks::PreToolUseHook>>,
-    /// Tool-call hooks (capability-contributed): inspect model-authored tool
-    /// calls for UI narration and transform calls before actual execution.
-    tool_call_hooks: Vec<Arc<dyn crate::engine::capabilities::ToolCallHook>>,
-    /// Final post-tool-exec hooks (infrastructure): run after capability hooks.
-    /// Always registered, cannot be removed by capabilities (EVE-225).
-    final_post_tool_hooks: Vec<Arc<dyn act_hooks::PostToolExecHook>>,
+    pipeline: Arc<act_hooks::ToolPipeline>,
 }
 
 impl<T, E> ActAtom<T, E>
@@ -204,11 +187,7 @@ where
             outbound_tool_rate_limiter: None,
             durable_tool_result_store: None,
             tool_batch_steering: None,
-            hooks: Self::default_hooks(),
-            post_tool_hooks: Vec::new(),
-            pre_tool_hooks: Vec::new(),
-            tool_call_hooks: Vec::new(),
-            final_post_tool_hooks: Self::default_final_hooks(),
+            pipeline: Arc::default(),
         }
     }
 
@@ -218,29 +197,14 @@ where
         event_emitter: E,
         file_store: Arc<dyn SessionFileSystem>,
     ) -> Self {
-        Self {
-            tool_executor: Arc::new(tool_executor),
-            thread_cpu_clock: None,
-            event_emitter: PhaseEffectEmitter::new(Arc::new(event_emitter)),
-            context_services: crate::engine::tool_context::ToolContextServices {
-                file_store: Some(file_store),
-                ..Default::default()
-            },
-            tool_surface_plan: Default::default(),
-            outbound_tool_rate_limiter: None,
-            durable_tool_result_store: None,
-            tool_batch_steering: None,
-            hooks: Self::default_hooks(),
-            post_tool_hooks: Vec::new(),
-            pre_tool_hooks: Vec::new(),
-            tool_call_hooks: Vec::new(),
-            final_post_tool_hooks: Self::default_final_hooks(),
-        }
+        let mut atom = Self::new(tool_executor, event_emitter);
+        atom.context_services.file_store = Some(file_store);
+        atom
     }
 
     /// Add a custom post-act hook.
     pub fn with_hook(mut self, hook: Box<dyn PostActHook>) -> Self {
-        self.hooks.push(hook);
+        Arc::make_mut(&mut self.pipeline).batch.push(hook.into());
         self
     }
 
@@ -248,27 +212,8 @@ where
     /// policies that must run after capability hooks but before the hard output
     /// limit.
     pub fn with_final_post_tool_hook(mut self, hook: Arc<dyn act_hooks::PostToolExecHook>) -> Self {
-        let hard_limit_index = self.final_post_tool_hooks.len().saturating_sub(1);
-        self.final_post_tool_hooks.insert(hard_limit_index, hook);
+        Arc::make_mut(&mut self.pipeline).infrastructure.push(hook);
         self
-    }
-
-    /// Default hooks, in order. FormElicitation and ToolApprovalPause append synthetic calls, so
-    /// they must precede ClientSideTool, which emits `tool.call_requested` for client-side calls.
-    fn default_hooks() -> Vec<Box<dyn PostActHook>> {
-        vec![
-            Box::new(act_hooks::ConnectionSetupHook),
-            Box::new(act_hooks::UrlElicitationHook),
-            Box::new(act_hooks::FormElicitationHook),
-            Box::new(act_hooks::ToolApprovalPauseHook),
-            Box::new(act_hooks::ClientSideToolHook),
-        ]
-    }
-
-    /// Default final post-tool-exec hooks (infrastructure, always-on).
-    /// These run after all capability-contributed hooks and cannot be removed.
-    fn default_final_hooks() -> Vec<Arc<dyn act_hooks::PostToolExecHook>> {
-        vec![Arc::new(act_hooks::OutputHardLimitHook)]
     }
 
     /// Set the session storage store on this atom
@@ -406,7 +351,7 @@ where
         mut self,
         hooks: Vec<Arc<dyn act_hooks::PostToolExecHook>>,
     ) -> Self {
-        self.post_tool_hooks.extend(hooks);
+        Arc::make_mut(&mut self.pipeline).after.extend(hooks);
         self
     }
 
@@ -414,7 +359,7 @@ where
     /// each tool call and can mutate or block it; see
     /// `act_hooks::PreToolUseHook`.
     pub fn with_pre_tool_hooks(mut self, hooks: Vec<Arc<dyn act_hooks::PreToolUseHook>>) -> Self {
-        self.pre_tool_hooks.extend(hooks);
+        Arc::make_mut(&mut self.pipeline).before.extend(hooks);
         self
     }
 
@@ -422,7 +367,7 @@ where
         mut self,
         hooks: Vec<Arc<dyn crate::engine::capabilities::ToolCallHook>>,
     ) -> Self {
-        self.tool_call_hooks.extend(hooks);
+        Arc::make_mut(&mut self.pipeline).calls.extend(hooks);
         self
     }
 
@@ -589,7 +534,7 @@ where
                 client_tool_definitions,
             };
             act_hooks::run_post_act_hooks(
-                &self.hooks,
+                &self.pipeline.batch,
                 &context,
                 &mut result,
                 &tool_definitions,
@@ -846,7 +791,7 @@ where
 
         // Run post-act hooks (connection setup, client-side tool emission, etc.)
         act_hooks::run_post_act_hooks(
-            &self.hooks,
+            &self.pipeline.batch,
             &context,
             &mut act_result,
             &tool_definitions,
@@ -867,7 +812,8 @@ where
     E: EventEmitter + Send + Sync + 'static,
 {
     fn transform_tool_call_for_execution(&self, tool_call: ToolCall) -> ToolCall {
-        self.tool_call_hooks
+        self.pipeline
+            .calls
             .iter()
             .fold(tool_call, |tool_call, hook| {
                 hook.transform_for_execution(tool_call)
@@ -1422,13 +1368,10 @@ where
         // Run pre-tool-use hooks (capability-contributed). They can mutate the
         // call, block it, or defer it; a blocked or deferred call is not
         // invoked and its result flows through the ordinary completion path.
-        let (execution_tool_call, pre_hook_result) = act_hooks::pre_tool_use_outcome(
-            &self.pre_tool_hooks,
-            authored_tool_call.clone(),
-            tool_def,
-            &tool_context,
-        )
-        .await;
+        let (execution_tool_call, pre_hook_result) = self
+            .pipeline
+            .before_tool(authored_tool_call.clone(), tool_def, &tool_context)
+            .await;
         // EVE-1209: tool.completed records hook-rewritten arguments of a call
         // that ran. A blocked or deferred call ran nothing, so it records none.
         let authored_arguments = match pre_hook_result {
@@ -1458,8 +1401,7 @@ where
                 Some([tail, _]) => tail.clone(),
                 None => act_emitter,
             },
-            post_tool_hooks: self.post_tool_hooks.clone(),
-            final_post_tool_hooks: self.final_post_tool_hooks.clone(),
+            pipeline: self.pipeline.clone(),
             narrator: self.narrator(context),
             claim: self.durable_tool_result_store.clone().zip(claim_token),
             context: context.clone(),

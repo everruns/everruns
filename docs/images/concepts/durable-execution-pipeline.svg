@@ -15,9 +15,9 @@
   <!-- Section header -->
   <text x="400" y="25" text-anchor="middle" class="header-text">DURABLE EXECUTION PIPELINE</text>
 
-  <!-- Box 1: InputAtom -->
+  <!-- Box 1: Turn entry -->
   <rect x="20" y="50" width="120" height="55" fill="#F5F5F5" stroke="#0A0A0A" stroke-width="1"/>
-  <text x="80" y="73" text-anchor="middle" class="label">InputAtom</text>
+  <text x="80" y="73" text-anchor="middle" class="label">Turn entry</text>
   <text x="80" y="90" text-anchor="middle" class="sublabel">Start turn</text>
 
   <!-- Arrow 1: Input → Reason -->

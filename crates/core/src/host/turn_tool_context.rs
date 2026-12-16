@@ -41,7 +41,8 @@ pub(crate) fn runtime_tool_context_services<A: RuntimeHostAdapter>(
         .expect("internal org id converts to valid public org id");
     // Every tenant request leaving through this turn's tools carries its org
     // and session, so the egress boundary can audit and police it per org.
-    let egress_service = adapter.egress_service().map(|inner| {
+    let services = adapter.tool_services(org_id, session_id);
+    let egress_service = services.egress_service.map(|inner| {
         Arc::new(crate::ScopedEgressService::new(
             inner,
             crate::EgressScope {
@@ -53,21 +54,21 @@ pub(crate) fn runtime_tool_context_services<A: RuntimeHostAdapter>(
     ToolContextServices {
         file_store: Some(adapter.file_store(org_id)),
         storage_store: adapter.storage_store(org_id),
-        image_store: adapter.image_artifact_store(org_id),
-        provider_credential_store: adapter.provider_credential_store(org_id),
-        utility_llm_service: adapter.utility_llm_service(),
-        decisions: adapter.decisions(),
+        image_store: services.image_artifact_store,
+        provider_credential_store: services.provider_credential_store,
+        utility_llm_service: services.utility_llm_service,
+        decisions: services.decisions,
         mcp_invoker,
         egress_service,
         message_retriever: Some(adapter.message_store()),
         session_store: Some(adapter.session_store(org_id)),
         agent_store: Some(adapter.agent_store(org_id)),
         connection_resolver: adapter.connection_resolver(org_id),
-        schedule_store: adapter.schedule_store(org_id),
-        subagent_delegate: adapter.subagent_delegate(org_id, session_id),
+        schedule_store: services.schedule_store,
+        subagent_delegate: services.subagent_delegate,
         extensions,
-        leased_resource_store: adapter.leased_resource_store(org_id),
-        session_resource_registry: adapter.session_resource_registry(org_id),
+        leased_resource_store: services.leased_resource_store,
+        session_resource_registry: services.session_resource_registry,
         session_task_registry: adapter.session_task_registry(org_id),
         event_emitter: Some(adapter.event_emitter()),
         capability_registry: Some(adapter.capability_registry()),
@@ -75,8 +76,8 @@ pub(crate) fn runtime_tool_context_services<A: RuntimeHostAdapter>(
         org_id: Some(public_org_id),
         network_access: None,
         budget_checker: adapter.budget_checker(org_id, agent_id),
-        session_creation_authority: adapter.session_creation_authority(org_id, session_id),
-        subagent_spawn_store: adapter.subagent_spawn_store(),
+        session_creation_authority: services.session_creation_authority,
+        subagent_spawn_store: services.subagent_spawn_store,
         subagent_nesting_policy: capability_context.subagent_nesting_policy,
         reasoning_effort_handle: adapter.reasoning_effort_handle(session_id),
     }

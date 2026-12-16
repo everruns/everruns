@@ -118,7 +118,7 @@ pub(crate) async fn check_finishing_turn<A: RuntimeHostAdapter>(
             reason_result.finish_reason.as_deref(),
         ),
         response: candidate,
-        tool_calls_count: state.tool_call_count as usize,
+        tool_calls_count: state.projection.tool_call_count as usize,
         // Read below, and only when the gate would evaluate: it only turns an
         // `Evaluate` into a conclusive wait.
         has_active_background: false,
@@ -128,8 +128,7 @@ pub(crate) async fn check_finishing_turn<A: RuntimeHostAdapter>(
     // agent set to `always`: there an announcement made without the call
     // ("Running the tests now") is reviewed too. The reason carries that
     // setting, so no other agent loads the session for a tool-free answer.
-    let tool_free_answer = (reason_result.review_tool_free_answers
-        || reason_result.has_completion_requirements)
+    let tool_free_answer = reason_result.continuation == crate::engine::StepContinuation::Review
         && summary.tool_calls_count == 0
         && gate == GateDecision::Conclusive(CompletionState::Achieved);
     // A turn the gate already calls unfinished needs no review: it continues
@@ -146,7 +145,15 @@ pub(crate) async fn check_finishing_turn<A: RuntimeHostAdapter>(
         .iter()
         .find(|c| c.capability_id() == crate::completion_requirements::CAPABILITY_ID);
     let semantic_review = snapshot.completion_check.applies(snapshot.unattended);
-    if !semantic_review && requirements.is_none() {
+    let registry = adapter.capability_registry();
+    if !semantic_review
+        && requirements.is_none()
+        && !snapshot.capabilities.iter().any(|config| {
+            registry
+                .get(config.capability_id())
+                .is_some_and(|c| c.turn_finisher().is_some())
+        })
+    {
         return Ok(None);
     }
     if has_pending_background(adapter, org_id, session_id).await {
@@ -160,7 +167,7 @@ pub(crate) async fn check_finishing_turn<A: RuntimeHostAdapter>(
     // A continuation that ran tools restarts the time window (see
     // `ContinuationBudget::restart_window`): the turn's tool count has grown
     // since the last continuation was added.
-    let tool_calls = u64::from(state.tool_call_count);
+    let tool_calls = u64::from(state.projection.tool_call_count);
     let window_started_at = if spent
         .tool_calls_at_last
         .is_some_and(|before| tool_calls > before)
@@ -183,6 +190,18 @@ pub(crate) async fn check_finishing_turn<A: RuntimeHostAdapter>(
             Ok(checks) => checks.unmet(messages, input_message_id, candidate),
             Err(error) => Some(format!("Invalid completion requirements: {error}")),
         }
+    });
+    // A custom continuation uses the same evidence record and budget as
+    // built-in requirements. It cannot override a failing required check.
+    let unmet = unmet.or_else(|| {
+        snapshot.capabilities.iter().find_map(|config| {
+            let hook = registry.get(config.capability_id())?.turn_finisher()?;
+            use crate::capabilities::FinishAction;
+            match hook.on_turn_finishing(candidate, config.config_value()) {
+                FinishAction::Complete => None,
+                FinishAction::Continue(reason) => Some(bounded(&reason, 2000)),
+            }
+        })
     });
     let review = match (unmet, stopped) {
         (Some(reason), _) => Ok((CompletionVerdict::InProgress, reason)),
@@ -368,10 +387,11 @@ fn command_host<A: RuntimeHostAdapter>(
         adapter.driver_registry(),
     )
     .with_file_store(adapter.file_store(org_id));
-    if let Some(resolver) = adapter.image_resolver(org_id) {
+    let services = adapter.model_services(org_id);
+    if let Some(resolver) = services.image_resolver {
         host = host.with_image_resolver(resolver);
     }
-    if let Some(resolver) = adapter.file_resolver(org_id) {
+    if let Some(resolver) = services.file_resolver {
         host = host.with_file_resolver(resolver);
     }
     host
@@ -409,6 +429,7 @@ async fn review(
 /// Turn tokens the engine has counted, this reason included.
 fn turn_tokens(state: &TurnState, reason_result: &ReasonResult) -> u64 {
     let before = state
+        .projection
         .cumulative_usage
         .as_ref()
         .map_or(0, |usage| u64::from(usage.total_tokens()));

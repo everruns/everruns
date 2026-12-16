@@ -9,7 +9,6 @@ use uuid::Uuid;
 use web_time::Instant;
 
 use super::ExecutionContext;
-use crate::engine::annotation_hook::{collect_annotations, verify_annotations};
 use crate::engine::capabilities::CapabilityRegistry;
 use crate::engine::driver_registry::{LlmStreamEvent, Message, MessageRole};
 use crate::engine::error::{AgentLoopError, Result};
@@ -25,10 +24,7 @@ use crate::engine::llm_retry::{
 };
 use crate::engine::message::{ContentPart, RuntimeMessage, RuntimeMessageRole};
 use crate::engine::message_retriever::MessageRetriever;
-use crate::engine::output_guardrail::{
-    ArmedGuardrail, OutputGuardrailContext, PostGenerationOutputContext, evaluate_guardrails,
-    evaluate_post_generation_guardrails,
-};
+use crate::engine::output_guardrail::evaluate_guardrails;
 use crate::engine::phase_effects::{PhaseEffectEmitter, PhaseEffectSink};
 use crate::engine::runtime_context::{
     AssembledTurnContext, TurnContextRequest, TurnContextResolver,
@@ -61,6 +57,8 @@ mod observability;
 mod output_hooks;
 mod partial_recovery;
 mod phase;
+mod policy;
+use policy::ModelPolicy;
 mod provider_managed_compaction;
 mod reasoning_updates;
 mod request_config;
@@ -75,7 +73,7 @@ mod transcript;
 mod truncation_gate;
 mod types;
 use types::default_max_iterations;
-pub use types::{NativeExecutionCounts, ReasonInput, ReasonResult};
+pub use types::{NativeExecutionCounts, ReasonInput, ReasonResult, StepContinuation};
 
 use compaction::{
     ProactiveCompactionContext, ReactiveCompactionContext, apply_proactive_compaction,
@@ -87,7 +85,7 @@ use error_policy::{filter_response_text, is_error_placeholder_message};
 use observability::capability_usage_snapshot_records;
 pub use observability::capability_usage_snapshot_records as capability_usage_records;
 use observability::emit_capability_usage_snapshot;
-use output_hooks::{client_visible_guardrail_text, collect_output_hooks};
+use output_hooks::{Candidate, collect_output_hooks};
 use request_controls::controls_for_model;
 use stream_state::{
     StreamReplayState, StreamTermination, advances_stall_deadline, append_guarded_thinking_delta,
@@ -197,8 +195,12 @@ impl ReasonAtom {
         let resolved_locale = assembled.resolved_locale;
         let compaction_policy = assembled.compaction_policy;
         let resolved_capability_configs = assembled.resolved_capability_configs;
-        let truncation_gate = truncation_gate::Gate::new(&resolved_capability_configs, &messages);
-        let reminder = send_reminder::Gate::new(&messages);
+        let policy = ModelPolicy::before_model(
+            &self.capability_registry,
+            &assembled.snapshot,
+            &resolved_capability_configs,
+            &messages,
+        );
         let mut reduction_telemetry = assembled.reduction_telemetry;
         let mut turn_agent = assembled.turn_agent;
         if let Some(registry) = self.session_task_registry.as_deref() {
@@ -222,11 +224,6 @@ impl ReasonAtom {
 
         let output_hooks =
             collect_output_hooks(&self.capability_registry, &resolved_capability_configs);
-        let guardrail_providers = output_hooks.streaming;
-        let post_output_providers = output_hooks.post_generation;
-        let annotation_providers = output_hooks.annotations;
-        let citation_verifiers = output_hooks.citation_verifiers;
-
         let chat_driver = Arc::clone(&model_with_provider.driver);
         let mut stateful_response_continuation =
             previous_response_id.is_some() && chat_driver.supports_stateful_responses();
@@ -470,8 +467,7 @@ impl ReasonAtom {
                         )
                     }),
             );
-        context_messages =
-            send_reminder::insert_notes(truncation_gate::insert_notes(context_messages));
+        context_messages = ModelPolicy::context(context_messages);
 
         // 9c. Dynamic facts after each answered input, then the turn-limit notice (see `facts`).
         let render_facts = |at| {
@@ -616,32 +612,10 @@ impl ReasonAtom {
         let notes_phase =
             explicit_communication.then_some(everruns_contracts::ExecutionPhase::Commentary);
 
-        // Arm output guardrails for this stream. Each guardrail sees the
-        // assembled system prompt and its own per-capability config (already
-        // borrowed in `guardrail_providers` above, so no second scan over
-        // `resolved_capability_configs`). Guardrails that decline to arm —
-        // e.g. the canary couldn't extract a long-enough sentence — are
-        // skipped, leaving the streaming hot path entirely free of work.
-        let mut armed_guardrails: Vec<ArmedGuardrail> = Vec::new();
-        for (cap_id, cfg, provider) in &guardrail_providers {
-            let ctx = OutputGuardrailContext {
-                system_prompt: &turn_agent.system_prompt,
-                config: cfg,
-            };
-            let guardrail_id = provider.id().to_string();
-            if let Some(run) = provider.arm(&ctx) {
-                armed_guardrails.push(ArmedGuardrail {
-                    capability_id: cap_id.clone(),
-                    guardrail_id,
-                    run,
-                });
-            }
-        }
-        // Blocking post-generation guardrails need the full assistant message
-        // before they can decide. When active, withhold text deltas until the
-        // seam allows the finalized output so blocked tokens are never emitted
-        // or persisted as output.message.delta events.
-        let buffer_output_deltas = !post_output_providers.is_empty();
+        let mut armed_guardrails = output_hooks.arm(&turn_agent.system_prompt);
+        // A blocking post-generation check must see the whole answer before
+        // any delta can be persisted or sent to the client.
+        let buffer_output_deltas = output_hooks.buffers_output();
         // Keep inspecting provider tokens for armed streaming guardrails and
         // native async tools; suppressing delivery must not change execution.
         llm_config.prefer_non_streaming = !output_streaming
@@ -1600,95 +1574,21 @@ impl ReasonAtom {
             (text, thinking, reasoning, tool_calls);
         reduction_telemetry.compaction_observed = compaction_started_at.is_some();
 
-        // End-of-message citation annotation seam (see knowledge/runtime-resources/citations.md).
-        // Runs once on the finalized final-answer text to attach claim-level citations, with any
-        // web citations the provider returned, before guardrails inspect the complete client-
-        // visible payload. Skipped when a guardrail already tripped, when there are no citation
-        // providers, when there is no text, or while the message still carries tool calls
-        // (citations attach to answer prose, not intermediate tool-calling turns). The built-in
-        // feeds do not rewrite text, so streamed deltas stay valid and no buffering is needed; a
-        // future feed that rewrites (e.g. to strip inline markers) must also opt into delta
-        // buffering.
-        let mut citation_annotations: Vec<crate::engine::message::TextAnnotation> = Vec::new();
-        if tripped.is_none()
-            && !annotation_providers.is_empty()
-            && !text.is_empty()
-            && tool_calls.is_empty()
-        {
-            // Apply deterministic capability-owned response filters before
-            // annotation offsets are computed against the finalized text.
-            text = filter_response_text(
-                &self.capability_registry,
-                &resolved_capability_configs,
-                text,
-            );
-            let collected = collect_annotations(
-                &annotation_providers,
-                &turn_agent.system_prompt,
-                &text,
-                &messages,
-                output_hooks::web_citations(&completion_metadata),
-                self.utility_llm_service.as_ref(),
-            )
-            .await;
-            text = collected.text;
-            citation_annotations = collected.annotations;
-
-            // Post-generation guardrails must inspect citation metadata as well
-            // as prose because annotations are persisted and rendered to clients.
-            if !citation_annotations.is_empty() && !post_output_providers.is_empty() {
-                let guarded_output = client_visible_guardrail_text(
-                    &text,
-                    &thinking,
-                    &reasoning,
-                    &citation_annotations,
-                );
-                let ctx = PostGenerationOutputContext {
-                    system_prompt: &turn_agent.system_prompt,
-                    message_text: &guarded_output,
-                    utility_llm_service: self.utility_llm_service.as_ref(),
-                    decisions: self.decisions.as_ref(),
-                    mcp_invoker: self.mcp_invoker.as_ref(),
-                };
-                tripped = evaluate_post_generation_guardrails(&post_output_providers, &ctx).await;
-            }
-
-            // Verification pass: stamp faithfulness verdicts on the collected
-            // citations (no-op when no citation_verification capability is on).
-            if tripped.is_none()
-                && !citation_annotations.is_empty()
-                && !citation_verifiers.is_empty()
-            {
-                citation_annotations = verify_annotations(
-                    &citation_verifiers,
-                    &text,
-                    self.utility_llm_service.as_ref(),
-                    citation_annotations,
-                )
-                .await;
-            }
-        }
-
-        // Messages without citation annotations still cross the same
-        // post-generation output seam once.
-        if tripped.is_none()
-            && citation_annotations.is_empty()
-            && !post_output_providers.is_empty()
-            && (!text.is_empty() || !thinking.is_empty() || !reasoning.is_empty())
-        {
-            let guarded_output = client_visible_guardrail_text(&text, &thinking, &reasoning, &[]);
-            let ctx = PostGenerationOutputContext {
+        let mut citation_annotations = Vec::new();
+        if tripped.is_none() {
+            let candidate = Candidate {
                 system_prompt: &turn_agent.system_prompt,
-                message_text: &guarded_output,
-                utility_llm_service: self.utility_llm_service.as_ref(),
-                decisions: self.decisions.as_ref(),
-                mcp_invoker: self.mcp_invoker.as_ref(),
+                configs: &resolved_capability_configs,
+                messages: &messages,
+                thinking: &thinking,
+                reasoning: &reasoning,
+                web_citations: output_hooks::web_citations(&completion_metadata),
+                has_tools: !tool_calls.is_empty(),
             };
-            tripped = evaluate_post_generation_guardrails(&post_output_providers, &ctx).await;
-        }
-
-        if tripped.is_some() {
-            citation_annotations.clear();
+            match output_hooks.after_model(self, candidate, &mut text).await {
+                Ok(annotations) => citation_annotations = annotations,
+                Err(block) => tripped = Some(block),
+            }
         }
 
         // Completed reasoning metadata is withheld until every output
@@ -1847,7 +1747,7 @@ impl ReasonAtom {
             meta,
             !finalized_tool_calls.is_empty(),
         );
-        let truncation = truncation_gate.decide(&outcome);
+        let truncation = policy.truncation.decide(&outcome);
         let mut generation_data = outcome
             .apply(LlmGenerationData::success_with_retry(
                 messages_for_event.clone(),
@@ -1912,9 +1812,12 @@ impl ReasonAtom {
             reasoning_effort,
             response_id.as_deref(),
         );
-        truncation.stamp(&mut metadata);
-        let send_reminder =
-            reminder.due(explicit_communication, &finalized_tool_calls, &mut metadata);
+        let continuation = policy.after_model(
+            &truncation,
+            explicit_communication,
+            &finalized_tool_calls,
+            &mut metadata,
+        );
         if had_tool_baseline && llm_config.tool_baseline.is_none() {
             tool_changes.restart_epoch(&llm_config.tools, &turn_agent.system_prompt);
         }
@@ -2018,14 +1921,20 @@ impl ReasonAtom {
             output_message_id: Some(output_message_id),
             time_to_first_token_ms,
             // A retry must not chain onto a cut-off response or skip the reminder note.
-            response_id: response_id.filter(|_| !truncation.retries() && !send_reminder),
+            response_id: response_id.filter(|_| {
+                !matches!(
+                    continuation,
+                    StepContinuation::Retry | StepContinuation::FollowUp
+                )
+            }),
             finish_reason,
-            truncation_retry: truncation.retries(),
-            send_reminder,
+            continuation,
+            workspace_id: Some(assembled.snapshot.workspace_id),
+            blueprint_id: assembled.snapshot.blueprint_id.clone(),
             locale: resolved_locale,
             network_access: turn_agent.network_access.clone(),
             parallel_tool_calls: turn_agent.parallel_tool_calls,
-            ..ReasonResult::for_snapshot(&assembled.snapshot)
+            ..ReasonResult::default()
         };
         if let Some(coordinator) = &self.native_async {
             coordinator

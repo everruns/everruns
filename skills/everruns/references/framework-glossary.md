@@ -44,7 +44,7 @@ runtime, so they transfer to the rest of Everruns.
   convenience.
 
 - **Engine phases**: the shared execution units the immediate and durable drivers both run:
-  `InputAtom` (records the input message, emits `input.message`), `ReasonAtom`
+  `ReasonAtom`
   (assembles context, calls the LLM), `ActAtom` (executes tool calls). Atom
   algorithms live in `everruns_core::engine`; host composition injects their effect
   contracts so improvements flow to both embedded and durable hosts.
@@ -101,12 +101,8 @@ runtime, so they transfer to the rest of Everruns.
 phase orchestration instead of duplicating atom wiring:
 
 - **RuntimeHostAdapter** / **RuntimeSessionLifecycle**: host boundaries.
-- **execute_input_activity / execute_reason_activity / execute_act_activity**,
-  phase-local orchestration entrypoints.
-- **advance_host_execution(...)** with an engine **Execution** driver,
-  durable-agnostic turn-strategy advancement. The engine decides the next
-  semantic step; the host owns queueing, retries, scheduling, persistence, and
-  resumption. There is no stateless compatibility planner.
-
-`InProcessRuntime` itself implements `RuntimeHostAdapter` and drives its own turn
-loop by calling these canonical host activity functions directly.
+- **turn_entry_plan** verifies the input and schedules the first model request.
+- **drive_turn** runs the reason and act loop for both in-process and leased
+  hosts. **TurnExecution** holds serializable state. Its typed transitions
+  return the next plan and ordered effects. The host owns retries, scheduling,
+  persistence, and resumption.

@@ -45,9 +45,63 @@ pub struct NativeExecutionCounts {
     pub tool_calls: u32,
 }
 
+/// A retry consumes the remaining request budget. An optional follow-up
+/// leaves the provider's original stop reason intact when the budget expires.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "ContinuationRecord", into = "ContinuationRecord")]
+pub enum StepContinuation {
+    #[default]
+    Finish,
+    Review,
+    Retry,
+    FollowUp,
+}
+
+// Native journals persist the result, including old pending receipts. Keep
+// the flags at the wire boundary only. The engine sees one disposition.
+#[derive(Default, Serialize, Deserialize)]
+struct ContinuationRecord {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    truncation_retry: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    send_reminder: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    review_tool_free_answers: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    has_completion_requirements: bool,
+}
+impl From<ContinuationRecord> for StepContinuation {
+    fn from(record: ContinuationRecord) -> Self {
+        if record.truncation_retry {
+            Self::Retry
+        } else if record.send_reminder {
+            Self::FollowUp
+        } else if record.review_tool_free_answers || record.has_completion_requirements {
+            Self::Review
+        } else {
+            Self::Finish
+        }
+    }
+}
+impl From<StepContinuation> for ContinuationRecord {
+    fn from(step: StepContinuation) -> Self {
+        Self {
+            truncation_retry: step == StepContinuation::Retry,
+            send_reminder: step == StepContinuation::FollowUp,
+            review_tool_free_answers: step == StepContinuation::Review,
+            has_completion_requirements: false,
+        }
+    }
+}
+
 /// Result of the ReasonAtom
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ReasonResult {
+    /// Execution scope pinned by the same snapshot that exposed the tools.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace_id: Option<everruns_contracts::typed_id::WorkspaceId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blueprint_id: Option<String>,
     /// Original-call work remains live after this provider response.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub async_tools_pending: bool,
@@ -112,24 +166,8 @@ pub struct ReasonResult {
     /// The reason step paused on a tool call; the turn parks.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub waiting_for_tool_results: bool,
-    /// The generation lost tool calls to truncation and the output-truncation
-    /// gate retries: the turn runs another reason step even without calls.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub truncation_retry: bool,
-    /// An explicit agent ended a person's turn without `send_message` or
-    /// `no_reply`; the turn runs one more reason step with a reminder
-    /// (`reason::send_reminder`).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub send_reminder: bool,
-    /// The agent's completion check is `always`, so the check also reviews a
-    /// final answer that ran no tools (`crate::host::turn_completion_check`).
-    /// Carried here so a tool-free answer of any other agent finishes without
-    /// loading the session to read the setting.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub review_tool_free_answers: bool,
-    /// Configured deterministic evidence checks also inspect tool-free finals.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub has_completion_requirements: bool,
+    #[serde(flatten)]
+    pub continuation: StepContinuation,
 }
 
 impl ReasonResult {
@@ -138,19 +176,6 @@ impl ReasonResult {
         self.native_counts
             .as_ref()
             .map_or(1, |counts| counts.llm_calls)
-    }
-
-    /// An empty result carrying what the turn's snapshot decides about it
-    /// after the reason step (today: whether tool-free answers are reviewed).
-    pub(crate) fn for_snapshot(snapshot: &crate::ResolvedExecutionSnapshot) -> Self {
-        Self {
-            review_tool_free_answers: snapshot.completion_check.reviews_tool_free_answers(),
-            has_completion_requirements: snapshot
-                .capabilities
-                .iter()
-                .any(|c| c.capability_id() == "completion_requirements"),
-            ..Self::default()
-        }
     }
 
     /// The text this step said to the conversation: empty when it is an

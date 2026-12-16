@@ -4,7 +4,6 @@
 use std::sync::Arc;
 
 use super::{ActAtom, EventEmitter, ToolExecutor};
-use crate::engine::capabilities::ToolCallHook;
 use crate::engine::execution::ExecutionContext;
 use crate::engine::session_files::SessionFileSystem;
 use crate::engine::tool_narration::{
@@ -117,7 +116,7 @@ where
     /// (a detached call, see `tool_detach`) can still narrate its completion.
     pub(super) fn narrator(&self, execution_context: &ExecutionContext) -> Narrator {
         Narrator {
-            tool_call_hooks: self.tool_call_hooks.clone(),
+            pipeline: self.pipeline.clone(),
             tool_registry: self.context_services.tool_registry.clone(),
             file_store: self.wrap_file_store_for_narration(execution_context),
         }
@@ -128,7 +127,7 @@ where
 /// generic phrasing.
 #[derive(Clone)]
 pub(super) struct Narrator {
-    tool_call_hooks: Vec<Arc<dyn ToolCallHook>>,
+    pipeline: Arc<super::act_hooks::ToolPipeline>,
     tool_registry: Option<Arc<ToolRegistry>>,
     file_store: Option<Arc<dyn SessionFileSystem>>,
 }
@@ -145,7 +144,7 @@ impl Narrator {
         let ctx = ToolNarrationContext::new(self.file_store.as_deref())
             .with_result(outcome.and_then(|outcome| outcome.result.as_ref()))
             .with_details(outcome.and_then(|outcome| outcome.details.as_ref()));
-        for hook in &self.tool_call_hooks {
+        for hook in &self.pipeline.calls {
             if let Some(narration) = hook.narration(tool_def, tool_call, phase, locale, ctx) {
                 return narration;
             }

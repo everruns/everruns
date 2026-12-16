@@ -80,11 +80,27 @@ point:
 
 - Changing turn semantics. Every stage is behavior-preserving; a stage that
   changes what a turn does is a different change.
-- Renaming the durable activity protocol. Input, Reason, and Act remain the
-  serialized units of work, but they are concrete engine phases rather than a
-  generic public `Atom` polymorphism.
-- Replacing the durable engine. Task scheduling, retries, and the DLQ are
-  unaffected, the durable host keeps owning those.
+- Changing the private storage guarantees. Tool claims and async ownership
+  require fencing even when the conversation log supports conditional appends.
+
+## Whole-turn execution
+
+Entry resets live reasoning effort, records the start and verifies the stored
+input. The host drives the first reason directly. Each later model result carries
+the workspace and blueprint that exposed its tools. Execution still checks
+current host authority before dispatch. Completion conditions use the same
+continuation budget and input events as the built-in review.
+
+The live checkpoint and the log reader both use the same projection for model
+calls, tool calls, usage and issues. The log reader owns deduplication and
+deciding which committed event proves a step ran. Replaying a cached provider
+receipt adds no model work. A partial final answer with no recorded usage
+cannot establish a complete usage total.
+
+The driver owns async jobs across steps. It passes the current request count
+and steering handle into each step. Opening a native journal enables concurrent
+lease renewal, including during a stalled request. Handoff suspends jobs and
+preserves the journal for the next owner.
 
 ## Staged migration
 
@@ -111,7 +127,7 @@ evidence and the restart-between-steps property.
 
 ### Stage 1c, one execution kernel, two hosts (landed)
 
-The concrete Input, Reason, and Act algorithms, phase I/O values, post-act
+The concrete Reason and Act algorithms, phase I/O values, post-act
 helpers, scheduler, and infrastructure hooks live beside the planner in
 `everruns-core` (`engine` feature). `everruns-core` retains the neutral `ExecutionContext`,
 per-tool hook contracts, and injected service traits. Both in-process and
@@ -121,7 +137,8 @@ the default kernel contains no atom implementation or compatibility module.
 ### Stage 1d, one execution machine, two drivers (landed)
 
 `everruns_core::engine::TurnExecution` owns state advancement as well as planning.
-The host exports the same type as `InProcessExecution` for existing embedders.
+Drivers use typed reason and act transitions. Only the checkpoint and private
+receipts cross a serialization boundary.
 The retired per-step durable driver restored the checkpoint between activities. A cross-driver conformance test
 (`crates/server/tests/worker_runtime/execution_conformance.rs`) still restores the machine
 from a serialized checkpoint between every phase and compares it with the
@@ -202,18 +219,13 @@ converge later.
 
 ## References
 
-- `crates/core/src/engine/machine.rs`, the shared `Execution` contract and serializable
-  `TurnExecution` state machine
-- `crates/core/src/engine/turn.rs`, the pure, sans-IO turn planner (`TurnState`, `TurnPlan`,
-  `plan_next_turn`, `TurnLifecycleEffect`), extracted from the runtime in EVE-840
-- `crates/core/src/engine/execution/`, the shared Input/Reason/Act algorithms and
-  engine-owned phase I/O values
+- `crates/core/src/engine/machine.rs`, the serializable turn execution
+- `crates/core/src/engine/turn.rs`, planning and work accounting
+- `crates/core/src/engine/execution/`, the model and tool executors
 - `crates/core/src/engine/phase_effects.rs`, live host-applied phase effects
 - `crates/contracts/src/runtime/execution_context.rs` and `crates/contracts/src/runtime/tool_hooks.rs`,
   neutral contracts used by the engine and capability authors
-- `crates/core/src/host/turn_strategy.rs`, `advance_host_execution`, the runtime
-  host's thin I/O wrapper over an explicit engine driver, plus host-fact
-  resolvers and the lifecycle-effect applier both drivers share
+- `crates/core/src/host/turn_strategy.rs`, client policy and ordered lifecycle effects
 - `crates/core/src/host/runtime/mod.rs`, `InProcessRuntime::run_turn`, the engine-planned
   in-process loop (EVE-842)
 - `knowledge/operations/durable-execution-engine.md`, the durable host this converges with

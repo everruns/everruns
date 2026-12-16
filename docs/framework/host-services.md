@@ -118,13 +118,27 @@ assert!(context.instructions.contains("Never rewrite published history."));
 ```
 
 `PolicyGate` marks the hook as a policy decision, so it runs after any hook that
-rewrites arguments and decides on the call that will execute. A blocked call
+rewrites arguments and decides on the call that will execute. A gate that attempts to rewrite the call is blocked immediately. A blocked call
 never reaches its tool; the model receives the reason as the call's result.
 Commands a capability contributes appear in `SessionContext::commands`.
 
 `HostServices::capability` registers and activates. `HostServices::register`
 only registers, and the Agent activates it with an ordinary
 `.capability("repo_policy")` reference or through its Harness.
+
+## Check a candidate answer
+
+A capability can provide a `TurnFinisher` to check the answer before the turn
+closes. Return `FinishAction::Continue` with guidance to request another step.
+The runtime records the continuation and enforces the agent’s continuation
+limits. Return `FinishAction::Complete` to accept the candidate subject to any
+other configured checks. Keep checks local and free of side effects because a
+worker can resume the turn.
+
+Use a `ModelViewProvider` to transform the model’s input. A streaming
+`OutputGuardrail` can stop a generation as tokens arrive. A blocking
+`PostGenerationOutputGuardrail` withholds deltas until the final answer,
+including citations, passes inspection.
 
 ## Resolve providers through the host
 

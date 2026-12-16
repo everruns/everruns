@@ -108,7 +108,7 @@ errors visible), because the developer owns both ends.
   `resume_steerable_turn`), in memory, so a process exit leaves the calls
   unanswered. A plain client-side call pauses only when the session's
   `setup_connection` hint says the client answers pauses
-  (`everruns_core::engine::act_pauses_turn`), so the facade sets that hint while the
+  (`everruns_core::engine::InteractionPolicy::pauses`), so the facade sets that hint while the
   session has frontend tools. A run that sees the calls requested ends only
   once the turn has recorded the park, so the next run always finds it.
   Lifecycle turn-start handlers do not run again for the resumed half;

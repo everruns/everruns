@@ -20,7 +20,7 @@ to that same path rather than independent architecture narratives.
 
 The public architecture guide names the concrete `everruns::Engine` as the
 application session owner and separately explains the lower-level
-`everruns_core::engine::Execution` host contract. It shows both immediate and durable
+`everruns_core::engine::TurnExecution` state machine. It shows both immediate and durable
 execution converging on one turn kernel and distinguishes volatile, local
 crash-durable, and distributed Platform persistence.
 

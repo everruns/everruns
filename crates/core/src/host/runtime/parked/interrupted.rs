@@ -98,7 +98,7 @@ impl InProcessRuntime {
         let plan = turn_resume::resume_entry_plan(&state, act);
         let snapshot = self.resolved_execution_snapshot(session_id).await?;
         let drive = TurnDrive::for_state(&state, snapshot.workspace_id);
-        self.drive_turn_plan(drive, InProcessExecution::new(state), plan, steering)
+        self.drive_turn_plan(drive, TurnExecution::new(state), plan, steering)
             .await
     }
 

@@ -19,12 +19,11 @@ use crate::engine::tool_execution::ToolExecutor;
 use crate::engine::tool_types::{ToolCall, ToolDefinition, ToolResult};
 use crate::tool_hooks::NestedToolPolicy;
 
-use crate::engine::execution::act_hooks::{self, PostToolExecHook, PreToolUseHook};
+use crate::engine::execution::act_hooks::ToolPipeline;
 
 struct ActNestedToolPolicy {
     outbound_limiter: Option<Arc<dyn crate::tool_execution::OutboundToolRateLimiter>>,
-    pre_tool_hooks: Vec<Arc<dyn PreToolUseHook>>,
-    post_tool_hooks: Vec<Arc<dyn PostToolExecHook>>,
+    pipeline: Arc<ToolPipeline>,
 }
 
 /// Snapshot of `atom`'s chains for one dispatched call.
@@ -35,8 +34,7 @@ where
 {
     Arc::new(ActNestedToolPolicy {
         outbound_limiter: atom.outbound_tool_rate_limiter.clone(),
-        pre_tool_hooks: atom.pre_tool_hooks.clone(),
-        post_tool_hooks: atom.post_tool_hooks.clone(),
+        pipeline: atom.pipeline.clone(),
     })
 }
 
@@ -57,7 +55,9 @@ impl NestedToolPolicy for ActNestedToolPolicy {
                 "Outbound tool rate limit exceeded for this organization; back off and retry later.",
             ).into_tool_result(&tool_call.id, &tool_call.name));
         }
-        match act_hooks::pre_tool_use_outcome(&self.pre_tool_hooks, tool_call, tool_def, context)
+        match self
+            .pipeline
+            .before_tool(tool_call, tool_def, context)
             .await
         {
             (authorized, None) => Ok(authorized),
@@ -72,15 +72,9 @@ impl NestedToolPolicy for ActNestedToolPolicy {
         result: &mut ToolResult,
         context: &ToolContext,
     ) {
-        act_hooks::run_post_tool_exec_hooks(
-            &self.post_tool_hooks,
-            &[],
-            tool_call,
-            tool_def,
-            result,
-            context,
-        )
-        .await;
+        self.pipeline
+            .after_nested_tool(tool_call, tool_def, result, context)
+            .await;
     }
 
     async fn preview(
@@ -89,7 +83,7 @@ impl NestedToolPolicy for ActNestedToolPolicy {
         tool_def: &ToolDefinition,
         context: &ToolContext,
     ) -> Option<ToolResult> {
-        for hook in &self.pre_tool_hooks {
+        for hook in &self.pipeline.before {
             if let Some(held) = hook.preview(tool_call, tool_def, context).await {
                 return Some(held);
             }
@@ -112,8 +106,7 @@ mod tests {
     async fn nested_calls_share_the_host_outbound_rate_limit() {
         let policy = ActNestedToolPolicy {
             outbound_limiter: Some(Arc::new(Deny)),
-            pre_tool_hooks: vec![],
-            post_tool_hooks: vec![],
+            pipeline: Arc::default(),
         };
         let mut context = ToolContext::new(crate::typed_id::SessionId::new());
         context.org_id = Some(crate::typed_id::OrgId::new());

@@ -44,8 +44,10 @@ not an extension trait. Applications do not implement it.
 
 `everruns_core::engine` is the shared execution kernel, enabled by the `engine`
 feature. Advanced hosts
-compose its `Execution` contract and serializable `TurnExecution` state machine,
-`InputAtom`/`ReasonAtom`/`ActAtom`, and phase values. The implementation lives
+use the serializable `TurnExecution` state machine. Call `turn_entry_plan`
+with a stored input, then run `drive_turn`. Hosts that previously implemented
+`Execution` or dispatched JSON activity results now pass typed reason and act
+results to the state machine. The implementation lives
 in `everruns_core::host`, and the Platform's workers drive the same turn loop
 under a session lease. Both use narrow contracts from `everruns-core`. The
 engine feature has no dependency on host effects, platform, server, worker,

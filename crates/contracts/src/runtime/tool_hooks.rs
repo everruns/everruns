@@ -49,8 +49,8 @@ pub trait PreToolUseHook: Send + Sync {
     /// The engine runs every policy gate after all other hooks, so a gate
     /// always decides on the arguments that will execute (EVE-1184). Wrap a
     /// hook in [`PolicyGate`] to mark it.
-    fn is_policy_gate(&self) -> bool {
-        false
+    fn policy_gate(&self) -> Option<&dyn ToolPolicyGate> {
+        None
     }
 
     /// Whether this hook would hold the call, judged without running it and
@@ -68,6 +68,43 @@ pub trait PreToolUseHook: Send + Sync {
     }
 }
 
+/// Only transforms return a new call. A gate cannot replace the call being authorized.
+pub enum GateDecision {
+    Allow,
+    Block {
+        reason: String,
+        user_message: Option<String>,
+    },
+    Defer(ToolResult),
+}
+
+impl GateDecision {
+    pub fn apply(self, tool_call: ToolCall) -> PreToolUseDecision {
+        match self {
+            Self::Allow => PreToolUseDecision::Continue(tool_call),
+            Self::Block {
+                reason,
+                user_message,
+            } => PreToolUseDecision::Block {
+                tool_call,
+                reason,
+                user_message,
+            },
+            Self::Defer(result) => PreToolUseDecision::Defer { tool_call, result },
+        }
+    }
+}
+
+#[async_trait]
+pub trait ToolPolicyGate: Send + Sync {
+    async fn authorize(
+        &self,
+        call: &ToolCall,
+        def: &ToolDefinition,
+        context: &ToolContext,
+    ) -> GateDecision;
+}
+
 /// Marks a [`PreToolUseHook`] as a policy gate: its `Continue` is an
 /// authorization for that exact call, so it must see the final arguments.
 ///
@@ -83,11 +120,13 @@ impl<H: PreToolUseHook> PreToolUseHook for PolicyGate<H> {
         tool_def: &ToolDefinition,
         context: &ToolContext,
     ) -> PreToolUseDecision {
-        self.0.before_exec(tool_call, tool_def, context).await
+        self.authorize(&tool_call, tool_def, context)
+            .await
+            .apply(tool_call)
     }
 
-    fn is_policy_gate(&self) -> bool {
-        true
+    fn policy_gate(&self) -> Option<&dyn ToolPolicyGate> {
+        Some(self)
     }
 
     async fn preview(
@@ -97,6 +136,37 @@ impl<H: PreToolUseHook> PreToolUseHook for PolicyGate<H> {
         context: &ToolContext,
     ) -> Option<ToolResult> {
         self.0.preview(tool_call, tool_def, context).await
+    }
+}
+
+#[async_trait]
+impl<H: PreToolUseHook> ToolPolicyGate for PolicyGate<H> {
+    async fn authorize(
+        &self,
+        call: &ToolCall,
+        def: &ToolDefinition,
+        context: &ToolContext,
+    ) -> GateDecision {
+        // A capability can contribute the same hook to different hosts. At the
+        // authorization boundary even a misregistered transform fails closed.
+        match self.0.before_exec(call.clone(), def, context).await {
+            PreToolUseDecision::Continue(actual) if actual == *call => GateDecision::Allow,
+            PreToolUseDecision::Block {
+                reason,
+                user_message,
+                ..
+            } => GateDecision::Block {
+                reason,
+                user_message,
+            },
+            PreToolUseDecision::Defer { tool_call, result } if tool_call == *call => {
+                GateDecision::Defer(result)
+            }
+            _ => GateDecision::Block {
+                reason: "policy gate attempted to rewrite a tool call".into(),
+                user_message: None,
+            },
+        }
     }
 }
 

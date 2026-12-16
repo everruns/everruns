@@ -28,8 +28,7 @@ use crate::engine::tool_types::{ToolCall, ToolDefinition, ToolResult};
 
 pub(super) struct CallTail {
     pub(super) emitter: Arc<dyn EventEmitter>,
-    pub(super) post_tool_hooks: Vec<Arc<dyn act_hooks::PostToolExecHook>>,
-    pub(super) final_post_tool_hooks: Vec<Arc<dyn act_hooks::PostToolExecHook>>,
+    pub(super) pipeline: Arc<act_hooks::ToolPipeline>,
     pub(super) narrator: Narrator,
     /// The durable claim (EVE-530) to settle, with its token.
     pub(super) claim: Option<(Arc<dyn DurableToolResultStore>, Uuid)>,
@@ -124,15 +123,14 @@ impl CallTail {
         match result {
             Ok(mut tool_result) => {
                 // Run post-tool-exec hooks (capability then final/infrastructure)
-                act_hooks::run_post_tool_exec_hooks(
-                    &self.post_tool_hooks,
-                    &self.final_post_tool_hooks,
-                    execution_tool_call,
-                    &self.tool_def,
-                    &mut tool_result,
-                    &self.tool_context,
-                )
-                .await;
+                self.pipeline
+                    .after_tool(
+                        execution_tool_call,
+                        &self.tool_def,
+                        &mut tool_result,
+                        &self.tool_context,
+                    )
+                    .await;
 
                 let tool_duration_ms = self.tool_start.elapsed().as_millis() as u64;
                 let success = tool_result.error.is_none();

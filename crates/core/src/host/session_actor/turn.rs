@@ -84,6 +84,7 @@
 //!   it, a message that landed while the turn was still running and then
 //!   parked would leave the actor runnable on a turn that can only park again.
 
+use crate::engine::TurnExecution;
 use std::sync::Arc;
 
 use everruns_contracts::error::{AgentLoopError, Result};
@@ -103,8 +104,8 @@ use crate::events::{
 };
 use crate::host::turn_loop::{DriveOutcome, drive_outcome};
 use crate::host::{
-    InProcessExecution, OpenTurn, RuntimeHostAdapter, RuntimeSessionLifecycle, TurnDrive,
-    TurnLogFold, resume_entry_plan, resume_open_turn, turn_entry_plan,
+    OpenTurn, RuntimeHostAdapter, RuntimeSessionLifecycle, TurnDrive, TurnLogFold,
+    resume_entry_plan, resume_open_turn, turn_entry_plan,
 };
 
 /// Seal reason recorded on `turn.sealed` by the poison guard.
@@ -585,7 +586,7 @@ impl<H: ActorHosts> SessionActorDriver<H> {
             return Ok(Finish::Release);
         };
         let plan = resume_entry_plan(&state, act);
-        self.drive(lease, &host, drive, InProcessExecution::new(state), plan)
+        self.drive(lease, &host, drive, TurnExecution::new(state), plan)
             .await
     }
 
@@ -624,7 +625,7 @@ impl<H: ActorHosts> SessionActorDriver<H> {
         lease: &Lease,
         host: &H::Host,
         drive: TurnDrive,
-        execution: InProcessExecution,
+        execution: TurnExecution,
         plan: crate::engine::TurnPlan,
     ) -> Result<Finish> {
         if !lease.disarm_watchdog() {

@@ -9,6 +9,7 @@ use crate::capabilities::{
 };
 use crate::config_layer::AgentConfigOverlay;
 use crate::engine::ReasonInput;
+use crate::engine::TurnExecution;
 use crate::engine::{TurnPlan, TurnState};
 use crate::events::{
     Event, EventContext, EventRequest, InputMessageData, SessionStartedData, ToolCompletedData,
@@ -25,9 +26,7 @@ use crate::host::in_memory::{InMemorySessionFileStore, InMemorySessionFileSystem
 use crate::host::runtime_host::{
     ResolvedTurnInputs, RuntimeHostAdapter, run_user_prompt_submit_for_message,
 };
-use crate::host::{
-    HostComposition, InProcessExecution, SessionFileSystemFactoryContext, SessionMutator,
-};
+use crate::host::{HostComposition, SessionFileSystemFactoryContext, SessionMutator};
 use crate::lifecycle_hooks::UserPromptDecision;
 use crate::message::{ContentPart, RuntimeMessage};
 use crate::plugins::{PluginFileSet, compile_plugin};
@@ -1066,7 +1065,7 @@ impl InProcessRuntime {
     async fn drive_turn_plan(
         &self,
         drive: TurnDrive,
-        execution: InProcessExecution,
+        execution: TurnExecution,
         plan: TurnPlan,
         steering: TurnSteering,
     ) -> Result<TurnResult> {

@@ -4,15 +4,12 @@
 
 use crate::worker_runtime::core::tool_context::ToolContextExtensions;
 use crate::worker_runtime::core::{
-    CapabilityRegistry, EgressService, ResolvedExecutionSnapshot, SessionExecutionState,
-    UtilityLlmService,
+    CapabilityRegistry, ResolvedExecutionSnapshot, SessionExecutionState,
 };
 use crate::worker_runtime::core::{
-    connection_services::ProviderCredentialStore, delegation_services::SessionCreationAuthority,
     event_emitter::EventEmitter, execution_loading::AgentStore, execution_loading::HarnessStore,
-    execution_loading::SessionStore, file_services::FileResolver,
-    image_services::ImageArtifactStore, image_services::ImageResolver,
-    provider_resolution::ProviderStore, session_files::SessionFileSystem,
+    execution_loading::SessionStore, provider_resolution::ProviderStore,
+    session_files::SessionFileSystem,
 };
 use crate::worker_runtime::host::{ResolvedTurnInputs, RuntimeHostAdapter, ToolContextRequest};
 use crate::worker_runtime::mcp::{
@@ -577,26 +574,53 @@ impl<A: WorkerAdapters> RuntimeHostAdapter for WorkerRuntimeHost<A> {
         Arc::new(OrgAdapter::new(self.adapters.clone(), org_id).with_reads(self.reads.clone()))
     }
 
+    fn recovery(&self) -> everruns_core::host::RecoveryStores {
+        everruns_core::host::RecoveryStores {
+            native_async_store: self.adapters.native_async_store(),
+            compaction_checkpoint_store: self.adapters.compaction_checkpoint_store(),
+            durable_tool_result_store: self.adapters.durable_tool_result_store(),
+            partial_stream_store: self.adapters.partial_stream_store(),
+        }
+    }
+    fn model_services(&self, org_id: i64) -> everruns_core::host::ModelServices {
+        everruns_core::host::ModelServices {
+            image_resolver: Some(Arc::new(OrgAdapter::new(self.adapters.clone(), org_id))),
+            file_resolver: Some(Arc::new(OrgAdapter::new(self.adapters.clone(), org_id))),
+            provider_stall_timeout: self.adapters.provider_stall_timeout(),
+            provider_retry_config: None,
+        }
+    }
+    fn tool_services(
+        &self,
+        org_id: i64,
+        session_id: SessionId,
+    ) -> everruns_core::host::ToolServices {
+        everruns_core::host::ToolServices {
+            image_artifact_store: Some(self.adapters.image_artifact_store(org_id)),
+            provider_credential_store: Some(self.adapters.provider_credential_store(org_id)),
+            utility_llm_service: self.adapters.utility_llm_service(),
+            decisions: self.adapters.decisions(),
+            egress_service: self.adapters.egress_service(),
+            subagent_delegate: Some(Arc::new(PlatformStoreSubagentDelegate(
+                self.adapters.platform_store(org_id, session_id),
+            ))),
+            leased_resource_store: Some(self.adapters.leased_resource_store(org_id)),
+            session_resource_registry: self.adapters.session_resource_registry(org_id),
+            schedule_store: Some(self.adapters.schedule_store(org_id)),
+            session_creation_authority: self
+                .adapters
+                .session_creation_authority(org_id, session_id),
+            subagent_spawn_store: self.adapters.subagent_spawn_store(),
+        }
+    }
     fn message_store(&self) -> Arc<dyn crate::worker_runtime::core::MessageRetriever> {
         Arc::new(SessionAdapter::new(self.adapters.clone()))
-    }
-
-    fn native_async_store(
-        &self,
-    ) -> Option<Arc<dyn crate::worker_runtime::core::native_async_store::NativeAsyncStore>> {
-        self.adapters.native_async_store()
     }
 
     fn dreaming_store(
         &self,
     ) -> Option<Arc<dyn crate::worker_runtime::core::dreaming::DreamingStore>> {
         self.adapters.dreaming_store()
-    }
-
-    fn compaction_checkpoint_store(
-        &self,
-    ) -> Option<Arc<dyn crate::worker_runtime::core::CompactionCheckpointStore>> {
-        self.adapters.compaction_checkpoint_store()
     }
 
     fn dreaming_event_emitter(&self) -> Arc<dyn EventEmitter> {
@@ -633,34 +657,6 @@ impl<A: WorkerAdapters> RuntimeHostAdapter for WorkerRuntimeHost<A> {
         // reaches the server through the org's command transport, so it needs
         // the org the turn is running for.
         Arc::new(SessionAdapter::new(self.adapters.clone()).for_org(org_id))
-    }
-
-    fn image_resolver(&self, org_id: i64) -> Option<Arc<dyn ImageResolver>> {
-        Some(Arc::new(OrgAdapter::new(self.adapters.clone(), org_id)))
-    }
-
-    fn file_resolver(&self, org_id: i64) -> Option<Arc<dyn FileResolver>> {
-        Some(Arc::new(OrgAdapter::new(self.adapters.clone(), org_id)))
-    }
-
-    fn image_artifact_store(&self, org_id: i64) -> Option<Arc<dyn ImageArtifactStore>> {
-        Some(self.adapters.image_artifact_store(org_id))
-    }
-
-    fn provider_credential_store(&self, org_id: i64) -> Option<Arc<dyn ProviderCredentialStore>> {
-        Some(self.adapters.provider_credential_store(org_id))
-    }
-
-    fn utility_llm_service(&self) -> Option<Arc<dyn UtilityLlmService>> {
-        self.adapters.utility_llm_service()
-    }
-
-    fn decisions(&self) -> Option<Arc<dyn crate::worker_runtime::core::DecisionsService>> {
-        self.adapters.decisions()
-    }
-
-    fn egress_service(&self) -> Option<Arc<dyn EgressService>> {
-        self.adapters.egress_service()
     }
 
     fn storage_store(
@@ -841,34 +837,8 @@ impl<A: WorkerAdapters> RuntimeHostAdapter for WorkerRuntimeHost<A> {
         extensions
     }
 
-    fn subagent_delegate(
-        &self,
-        org_id: i64,
-        session_id: SessionId,
-    ) -> Option<Arc<dyn crate::worker_runtime::core::subagent_delegation::SubagentSessionDelegate>>
-    {
-        Some(Arc::new(PlatformStoreSubagentDelegate(
-            self.adapters.platform_store(org_id, session_id),
-        )))
-    }
-
     fn tool_augmentor(&self) -> Option<Arc<dyn crate::worker_runtime::host::HostToolAugmentor>> {
         Some(Arc::new(PlatformToolAugmentor))
-    }
-
-    fn leased_resource_store(
-        &self,
-        org_id: i64,
-    ) -> Option<Arc<dyn crate::worker_runtime::core::session_services::LeasedResourceStore>> {
-        Some(self.adapters.leased_resource_store(org_id))
-    }
-
-    fn session_resource_registry(
-        &self,
-        org_id: i64,
-    ) -> Option<Arc<dyn crate::worker_runtime::core::session_services::SessionResourceRegistry>>
-    {
-        self.adapters.session_resource_registry(org_id)
     }
 
     fn session_task_registry(
@@ -876,13 +846,6 @@ impl<A: WorkerAdapters> RuntimeHostAdapter for WorkerRuntimeHost<A> {
         org_id: i64,
     ) -> Option<Arc<dyn crate::worker_runtime::core::session_task::SessionTaskRegistry>> {
         self.adapters.session_task_registry(org_id)
-    }
-
-    fn schedule_store(
-        &self,
-        org_id: i64,
-    ) -> Option<Arc<dyn crate::worker_runtime::core::session_services::SessionScheduleStore>> {
-        Some(self.adapters.schedule_store(org_id))
     }
 
     fn budget_checker(
@@ -893,41 +856,11 @@ impl<A: WorkerAdapters> RuntimeHostAdapter for WorkerRuntimeHost<A> {
         self.adapters.budget_checker(org_id, agent_id)
     }
 
-    fn session_creation_authority(
-        &self,
-        org_id: i64,
-        session_id: SessionId,
-    ) -> Option<Arc<dyn SessionCreationAuthority>> {
-        self.adapters.session_creation_authority(org_id, session_id)
-    }
-
     fn outbound_tool_rate_limiter(
         &self,
         org_id: i64,
     ) -> Option<Arc<dyn crate::worker_runtime::core::tool_execution::OutboundToolRateLimiter>> {
         self.adapters.outbound_tool_rate_limiter(org_id)
-    }
-
-    fn durable_tool_result_store(
-        &self,
-    ) -> Option<Arc<dyn crate::worker_runtime::core::durability::DurableToolResultStore>> {
-        self.adapters.durable_tool_result_store()
-    }
-
-    fn subagent_spawn_store(
-        &self,
-    ) -> Option<Arc<dyn crate::worker_runtime::core::delegation_services::SubagentSpawnStore>> {
-        self.adapters.subagent_spawn_store()
-    }
-
-    fn partial_stream_store(
-        &self,
-    ) -> Option<Arc<dyn crate::worker_runtime::core::durability::PartialStreamStore>> {
-        self.adapters.partial_stream_store()
-    }
-
-    fn provider_stall_timeout(&self) -> Option<std::time::Duration> {
-        self.adapters.provider_stall_timeout()
     }
 
     /// Execute `mcp_*` tool calls by resolving server connections over gRPC and

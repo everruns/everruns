@@ -12,8 +12,8 @@ use everruns_contracts::tool_types::ToolCall;
 use everruns_contracts::turn::TurnStopReason;
 use everruns_contracts::typed_id::{HarnessId, MessageId, SessionId, TurnId, WorkspaceId};
 use everruns_core::engine::{
-    ActOutcome, ActSchedulingFacts, ReasonResult, TurnLifecycleEffect, TurnPlan, TurnState,
-    plan_after_act, plan_after_reason, reason_schedules_act,
+    ActOutcome, InteractionPolicy, ReasonResult, TurnLifecycleEffect, TurnPlan, TurnState,
+    plan_after_act, plan_after_reason,
 };
 use everruns_core::events::TokenUsage;
 use serde_json::json;
@@ -35,10 +35,7 @@ fn turn_state() -> TurnState {
         iteration: 1,
         request_id: None,
         started_at: None,
-        cumulative_usage: None,
-        tool_call_count: 0,
-        llm_call_count: 0,
-        issue_count: 0,
+        projection: Default::default(),
         time_to_first_token_ms: None,
         final_message_id: None,
         final_answer_preview: None,
@@ -47,6 +44,8 @@ fn turn_state() -> TurnState {
 
 fn reason_result() -> ReasonResult {
     ReasonResult {
+        workspace_id: None,
+        blueprint_id: None,
         native_counts: None,
         async_tools_pending: false,
         success: true,
@@ -68,10 +67,7 @@ fn reason_result() -> ReasonResult {
         network_access: None,
         parallel_tool_calls: None,
         waiting_for_tool_results: false,
-        truncation_retry: false,
-        send_reminder: false,
-        review_tool_free_answers: false,
-        has_completion_requirements: false,
+        continuation: Default::default(),
     }
 }
 
@@ -92,6 +88,8 @@ fn reason_with_tool_call_schedules_act() {
     let workspace_id = WorkspaceId::from_uuid(Uuid::now_v7());
     let result = ReasonResult {
         text: "calling an unknown tool".into(),
+        blueprint_id: Some("blueprint.private".into()),
+        workspace_id: Some(workspace_id),
         tool_calls: vec![tool_call("call_1", "mystery_tool")],
         has_tool_calls: true,
         response_id: Some("resp_1".into()),
@@ -100,18 +98,7 @@ fn reason_with_tool_call_schedules_act() {
         ..reason_result()
     };
 
-    assert!(reason_schedules_act(&state, &result));
-
-    let (plan, effects) = plan_after_reason(
-        &state,
-        result,
-        0,
-        fixed_now(),
-        Some(ActSchedulingFacts {
-            blueprint_id: Some("blueprint.private".into()),
-            workspace_id: Some(workspace_id),
-        }),
-    );
+    let (plan, effects) = plan_after_reason(&state, result, 0, fixed_now());
     assert!(effects.is_empty());
     match plan {
         TurnPlan::ScheduleAct(act) => {
@@ -143,7 +130,7 @@ fn reason_with_parallel_tool_batch_schedules_single_act() {
         ..reason_result()
     };
 
-    let (plan, effects) = plan_after_reason(&state, result, 0, fixed_now(), None);
+    let (plan, effects) = plan_after_reason(&state, result, 0, fixed_now());
     assert!(effects.is_empty());
     match plan {
         TurnPlan::ScheduleAct(act) => {
@@ -172,7 +159,7 @@ fn reason_success_completes_turn_with_effects() {
         ..reason_result()
     };
 
-    let (plan, effects) = plan_after_reason(&state, result, 0, fixed_now(), None);
+    let (plan, effects) = plan_after_reason(&state, result, 0, fixed_now());
     assert!(matches!(
         plan,
         TurnPlan::Complete {
@@ -225,7 +212,7 @@ fn reason_failure_completes_with_failure_effect() {
         ..reason_result()
     };
 
-    let (plan, effects) = plan_after_reason(&state, result, 0, fixed_now(), None);
+    let (plan, effects) = plan_after_reason(&state, result, 0, fixed_now());
     match plan {
         TurnPlan::Complete { stop_reason, error } => {
             assert_eq!(stop_reason, TurnStopReason::Error);
@@ -259,16 +246,13 @@ fn recovered_tool_failure_completes_the_turn_with_an_issue_count() {
             issue_count: 1,
             ..ActOutcome::default()
         },
-        false,
-        false,
-        false,
-        Vec::new(),
+        InteractionPolicy::default(),
     );
     let next = match plan {
         TurnPlan::ScheduleReason(next) => next,
         other => panic!("a recovered tool failure must not stop the turn, got {other:?}"),
     };
-    assert_eq!(next.issue_count, 1);
+    assert_eq!(next.projection.issue_count, 1);
 
     // Issues survive a durable round trip of the turn state.
     let next: TurnState =
@@ -277,7 +261,7 @@ fn recovered_tool_failure_completes_the_turn_with_an_issue_count() {
         text: "done despite the failed lookup".into(),
         ..reason_result()
     };
-    let (plan, effects) = plan_after_reason(&next, result, 0, fixed_now(), None);
+    let (plan, effects) = plan_after_reason(&next, result, 0, fixed_now());
     assert!(matches!(
         plan,
         TurnPlan::Complete {
@@ -305,14 +289,14 @@ fn recovered_tool_failure_completes_the_turn_with_an_issue_count() {
 #[test]
 fn fatal_turn_failure_after_issues_is_an_error() {
     let mut state = turn_state();
-    state.issue_count = 2;
+    state.projection.issue_count = 2;
     let result = ReasonResult {
         success: false,
         text: "provider unavailable".into(),
         error: Some("Provider unavailable".into()),
         ..reason_result()
     };
-    let (plan, effects) = plan_after_reason(&state, result, 0, fixed_now(), None);
+    let (plan, effects) = plan_after_reason(&state, result, 0, fixed_now());
     assert!(matches!(
         plan,
         TurnPlan::Complete {
@@ -348,10 +332,7 @@ fn act_blocked_completes_end_turn() {
             waiting_for_ask_user: false,
             waiting_for_tool_approval: false,
         },
-        false,
-        false,
-        false,
-        Vec::new(),
+        InteractionPolicy::default(),
     );
     assert!(effects.is_empty());
     assert!(matches!(
@@ -373,10 +354,7 @@ fn soft_approval_request_ends_the_turn_before_the_model_can_ask_again() {
             soft_approval_requested: true,
             ..ActOutcome::default()
         },
-        false,
-        false,
-        false,
-        Vec::new(),
+        InteractionPolicy::default(),
     );
     assert!(matches!(plan, TurnPlan::Complete { .. }));
     assert!(matches!(
@@ -403,8 +381,7 @@ fn reason_at_max_iterations_surfaces_max_turn_requests() {
         ..reason_result()
     };
 
-    assert!(!reason_schedules_act(&state, &result));
-    let (plan, effects) = plan_after_reason(&state, result, 0, fixed_now(), None);
+    let (plan, effects) = plan_after_reason(&state, result, 0, fixed_now());
     assert!(matches!(
         plan,
         TurnPlan::Complete {
@@ -427,8 +404,7 @@ fn reason_waiting_for_tool_results_parks_the_turn() {
         max_iterations: 1,
         ..reason_result()
     };
-    assert!(!reason_schedules_act(&state, &result));
-    let (plan, effects) = plan_after_reason(&state, result, 1, fixed_now(), None);
+    let (plan, effects) = plan_after_reason(&state, result, 1, fixed_now());
     match plan {
         TurnPlan::WaitForToolResults { resume } => {
             assert_eq!(resume.iteration, state.iteration + 1);
@@ -447,7 +423,7 @@ fn reason_waiting_for_tool_results_parks_the_turn() {
         error: Some("boom".into()),
         ..reason_result()
     };
-    let (plan, _) = plan_after_reason(&state, failed, 0, fixed_now(), None);
+    let (plan, _) = plan_after_reason(&state, failed, 0, fixed_now());
     assert!(matches!(plan, TurnPlan::Complete { .. }));
 }
 
@@ -468,10 +444,10 @@ fn act_waiting_pauses_when_hint_enabled() {
             waiting_for_ask_user: false,
             waiting_for_tool_approval: false,
         },
-        true,
-        false,
-        false,
-        Vec::new(),
+        InteractionPolicy {
+            setup_connection_hint_enabled: true,
+            ..Default::default()
+        },
     );
     match plan {
         TurnPlan::WaitForToolResults { resume } => {
@@ -503,10 +479,7 @@ fn act_waiting_continues_when_hint_absent() {
             waiting_for_ask_user: false,
             waiting_for_tool_approval: false,
         },
-        false,
-        false,
-        false,
-        Vec::new(),
+        InteractionPolicy::default(),
     );
     assert!(effects.is_empty());
     match plan {
@@ -531,22 +504,22 @@ fn act_waiting_on_a_url_elicitation_pauses_only_on_its_own_hint() {
         waiting_for_tool_approval: false,
     };
 
-    let (plan, effects) =
-        plan_after_act(&state, fixed_now(), outcome, false, true, false, Vec::new());
+    let (plan, effects) = plan_after_act(
+        &state,
+        fixed_now(),
+        outcome,
+        InteractionPolicy {
+            url_elicitation_hint_enabled: true,
+            ..Default::default()
+        },
+    );
     assert!(matches!(plan, TurnPlan::WaitForToolResults { .. }));
     assert_eq!(effects.len(), 1);
 
     // No hint for it: the elicitation reaches the user as an ordinary tool
     // result instead of stalling the turn on a card nobody draws.
-    let (plan, effects) = plan_after_act(
-        &state,
-        fixed_now(),
-        outcome,
-        false,
-        false,
-        false,
-        Vec::new(),
-    );
+    let (plan, effects) =
+        plan_after_act(&state, fixed_now(), outcome, InteractionPolicy::default());
     assert!(matches!(plan, TurnPlan::ScheduleReason(_)));
     assert!(effects.is_empty());
 }
@@ -583,7 +556,17 @@ fn an_ask_user_pause_without_the_hint_continues_the_turn() {
     // setup_connection is on, which is enough for any other client-side tool.
     // It must not be enough for a question: a client can finish a connection
     // setup and still have no way to render one.
-    let (plan, effects) = plan_after_act(&state, fixed_now(), outcome, true, true, false, calls);
+    let (plan, effects) = plan_after_act(
+        &state,
+        fixed_now(),
+        outcome,
+        InteractionPolicy {
+            setup_connection_hint_enabled: true,
+            url_elicitation_hint_enabled: true,
+            ask_user_calls: calls,
+            ..Default::default()
+        },
+    );
     match plan {
         TurnPlan::ScheduleReason(_) => {}
         other => panic!("expected the turn to continue, got {other:?}"),
@@ -615,7 +598,16 @@ fn an_ask_user_pause_with_the_hint_parks_as_usual() {
     )];
 
     // The hint is the only thing on, so it is the hint doing the work.
-    let (plan, effects) = plan_after_act(&state, fixed_now(), outcome, false, false, true, calls);
+    let (plan, effects) = plan_after_act(
+        &state,
+        fixed_now(),
+        outcome,
+        InteractionPolicy {
+            ask_user_hint_enabled: true,
+            ask_user_calls: calls,
+            ..Default::default()
+        },
+    );
     match plan {
         TurnPlan::WaitForToolResults { .. } => {}
         other => panic!("expected the turn to park, got {other:?}"),
@@ -643,8 +635,15 @@ fn the_ask_user_hint_does_not_speak_for_a_url_elicitation() {
         waiting_for_ask_user: false,
         waiting_for_tool_approval: false,
     };
-    let (plan, effects) =
-        plan_after_act(&state, fixed_now(), outcome, false, false, true, Vec::new());
+    let (plan, effects) = plan_after_act(
+        &state,
+        fixed_now(),
+        outcome,
+        InteractionPolicy {
+            ask_user_hint_enabled: true,
+            ..Default::default()
+        },
+    );
     match plan {
         TurnPlan::ScheduleReason(_) => {}
         other => panic!("expected the turn to continue, got {other:?}"),
@@ -670,15 +669,8 @@ fn a_tool_approval_pause_holds_without_any_hint() {
         waiting_for_ask_user: false,
         waiting_for_tool_approval: true,
     };
-    let (plan, effects) = plan_after_act(
-        &state,
-        fixed_now(),
-        outcome,
-        false,
-        false,
-        false,
-        Vec::new(),
-    );
+    let (plan, effects) =
+        plan_after_act(&state, fixed_now(), outcome, InteractionPolicy::default());
     assert!(matches!(plan, TurnPlan::WaitForToolResults { .. }));
     assert!(matches!(
         effects.as_slice(),
@@ -695,7 +687,15 @@ fn a_tool_approval_pause_holds_without_any_hint() {
         "toolu_ask_1".to_string(),
         serde_json::json!({"questions": []}),
     )];
-    let (plan, _) = plan_after_act(&state, fixed_now(), outcome, false, false, false, calls);
+    let (plan, _) = plan_after_act(
+        &state,
+        fixed_now(),
+        outcome,
+        InteractionPolicy {
+            ask_user_calls: calls,
+            ..Default::default()
+        },
+    );
     assert!(matches!(plan, TurnPlan::WaitForToolResults { .. }));
 }
 
@@ -713,7 +713,7 @@ fn turn_completed_carries_the_final_generation_stop_reason() {
             finish_reason: finish.map(str::to_string),
             ..reason_result()
         };
-        let (_, effects) = plan_after_reason(&turn_state(), result, 0, fixed_now(), None);
+        let (_, effects) = plan_after_reason(&turn_state(), result, 0, fixed_now());
         let data = effects
             .iter()
             .find_map(|effect| match effect {
@@ -738,11 +738,10 @@ fn truncation_retry_without_calls_schedules_another_reason() {
     let result = ReasonResult {
         text: "partial".into(),
         finish_reason: Some("length".into()),
-        truncation_retry: true,
+        continuation: everruns_core::engine::StepContinuation::Retry,
         ..reason_result()
     };
-    assert!(!reason_schedules_act(&state, &result));
-    let (plan, effects) = plan_after_reason(&state, result, 0, fixed_now(), None);
+    let (plan, effects) = plan_after_reason(&state, result, 0, fixed_now());
     let TurnPlan::ScheduleReason(next) = plan else {
         panic!("expected another reason step, got {plan:?}");
     };
@@ -759,11 +758,10 @@ fn send_reminder_schedules_another_reason() {
     let result = ReasonResult {
         text: "notes the person never saw".into(),
         commentary: true,
-        send_reminder: true,
+        continuation: everruns_core::engine::StepContinuation::FollowUp,
         ..reason_result()
     };
-    assert!(!reason_schedules_act(&state, &result));
-    let (plan, effects) = plan_after_reason(&state, result, 0, fixed_now(), None);
+    let (plan, effects) = plan_after_reason(&state, result, 0, fixed_now());
     let TurnPlan::ScheduleReason(next) = plan else {
         panic!("expected another reason step, got {plan:?}");
     };
@@ -778,10 +776,10 @@ fn send_reminder_at_max_iterations_completes_the_turn() {
     let result = ReasonResult {
         max_iterations: 1,
         commentary: true,
-        send_reminder: true,
+        continuation: everruns_core::engine::StepContinuation::FollowUp,
         ..reason_result()
     };
-    let (plan, _) = plan_after_reason(&turn_state(), result, 0, fixed_now(), None);
+    let (plan, _) = plan_after_reason(&turn_state(), result, 0, fixed_now());
     assert!(matches!(
         plan,
         TurnPlan::Complete {
@@ -799,10 +797,10 @@ fn truncation_retry_with_surviving_calls_schedules_act() {
         tool_calls: vec![tool_call("call_ok", "read_file")],
         has_tool_calls: true,
         finish_reason: Some("length".into()),
-        truncation_retry: true,
+        continuation: everruns_core::engine::StepContinuation::Retry,
         ..reason_result()
     };
-    let (plan, _) = plan_after_reason(&state, result, 0, fixed_now(), None);
+    let (plan, _) = plan_after_reason(&state, result, 0, fixed_now());
     let TurnPlan::ScheduleAct(act) = plan else {
         panic!("expected act, got {plan:?}");
     };
@@ -817,10 +815,10 @@ fn truncation_retry_at_max_iterations_surfaces_max_turn_requests() {
     let result = ReasonResult {
         max_iterations: 1,
         finish_reason: Some("length".into()),
-        truncation_retry: true,
+        continuation: everruns_core::engine::StepContinuation::Retry,
         ..reason_result()
     };
-    let (plan, _) = plan_after_reason(&state, result, 0, fixed_now(), None);
+    let (plan, _) = plan_after_reason(&state, result, 0, fixed_now());
     assert!(matches!(
         plan,
         TurnPlan::Complete {
@@ -838,7 +836,7 @@ fn truncated_answer_without_retry_completes_the_turn() {
         finish_reason: Some("length".into()),
         ..reason_result()
     };
-    let (plan, _) = plan_after_reason(&turn_state(), result, 0, fixed_now(), None);
+    let (plan, _) = plan_after_reason(&turn_state(), result, 0, fixed_now());
     assert!(matches!(
         plan,
         TurnPlan::Complete {
@@ -863,14 +861,14 @@ fn reason_past_the_turn_time_limit_surfaces_max_turn_requests() {
         started_at: Some(now - chrono::TimeDelta::minutes(5)),
         ..turn_state()
     };
-    let (plan, _) = plan_after_reason(&fresh, result.clone(), 0, now, None);
+    let (plan, _) = plan_after_reason(&fresh, result.clone(), 0, now);
     assert!(matches!(plan, TurnPlan::ScheduleAct(_)));
 
     let stale = TurnState {
         started_at: Some(now - everruns_core::engine::MAX_TURN_DURATION),
         ..turn_state()
     };
-    let (plan, effects) = plan_after_reason(&stale, result, 0, now, None);
+    let (plan, effects) = plan_after_reason(&stale, result, 0, now);
     assert!(matches!(
         plan,
         TurnPlan::Complete {
@@ -887,7 +885,10 @@ fn reason_past_the_turn_time_limit_surfaces_max_turn_requests() {
 fn model_calls_count_against_max_iterations() {
     let state = TurnState {
         iteration: 2,
-        llm_call_count: 6,
+        projection: everruns_core::engine::TurnProjection {
+            llm_call_count: 6,
+            ..Default::default()
+        },
         ..turn_state()
     };
     let result = ReasonResult {
@@ -900,8 +901,7 @@ fn model_calls_count_against_max_iterations() {
         }),
         ..reason_result() // max_iterations: 8
     };
-    assert!(!reason_schedules_act(&state, &result));
-    let (plan, _) = plan_after_reason(&state, result, 0, fixed_now(), None);
+    let (plan, _) = plan_after_reason(&state, result, 0, fixed_now());
     assert!(matches!(
         plan,
         TurnPlan::Complete {
@@ -919,8 +919,7 @@ fn intermediate_reply_with_pending_async_delivery_keeps_reasoning() {
         async_tools_pending: true,
         ..reason_result()
     };
-    assert!(!reason_schedules_act(&state, &result));
-    let (plan, effects) = plan_after_reason(&state, result, 0, fixed_now(), None);
+    let (plan, effects) = plan_after_reason(&state, result, 0, fixed_now());
     assert!(matches!(plan, TurnPlan::ScheduleReason(_)));
     assert!(
         effects.is_empty(),
@@ -932,7 +931,10 @@ fn intermediate_reply_with_pending_async_delivery_keeps_reasoning() {
 fn replayed_native_receipt_preserves_the_last_request_for_delivery() {
     let state = TurnState {
         iteration: 4,
-        llm_call_count: 3,
+        projection: everruns_core::engine::TurnProjection {
+            llm_call_count: 3,
+            ..Default::default()
+        },
         ..turn_state()
     };
     let result = ReasonResult {
@@ -944,12 +946,12 @@ fn replayed_native_receipt_preserves_the_last_request_for_delivery() {
         async_tools_pending: true,
         ..reason_result()
     };
-    let (plan, effects) = plan_after_reason(&state, result, 0, fixed_now(), None);
+    let (plan, effects) = plan_after_reason(&state, result, 0, fixed_now());
     let TurnPlan::ScheduleReason(next) = plan else {
         panic!("receipt replay spent the final request: {plan:?}");
     };
     assert_eq!(next.iteration, 4);
-    assert_eq!(next.llm_call_count, 3);
+    assert_eq!(next.projection.llm_call_count, 3);
     assert!(effects.is_empty());
 }
 
@@ -966,10 +968,10 @@ fn hard_approval_holds_a_mixed_batch_before_question_defaults() {
         &turn_state(),
         fixed_now(),
         outcome,
-        false,
-        false,
-        false,
-        vec![("question".into(), json!({}))],
+        InteractionPolicy {
+            ask_user_calls: vec![("question".into(), json!({}))],
+            ..Default::default()
+        },
     );
     assert!(matches!(plan, TurnPlan::WaitForToolResults { .. }));
     assert!(matches!(
@@ -980,12 +982,13 @@ fn hard_approval_holds_a_mixed_batch_before_question_defaults() {
 
 #[test]
 fn terminal_checkpoint_counts_native_calls_once_and_matches_completion() {
-    use everruns_core::engine::{
-        ActivityOutcome, Execution, HostFacts, NativeExecutionCounts, TurnExecution,
-    };
+    use everruns_core::engine::{NativeExecutionCounts, TurnExecution};
     let mut execution = TurnExecution::new(TurnState {
         iteration: 2,
-        llm_call_count: 1,
+        projection: everruns_core::engine::TurnProjection {
+            llm_call_count: 1,
+            ..Default::default()
+        },
         ..turn_state()
     });
     let reason = ReasonResult {
@@ -994,15 +997,10 @@ fn terminal_checkpoint_counts_native_calls_once_and_matches_completion() {
             tool_calls: 2,
         }),
         max_iterations: 4,
-        truncation_retry: true,
+        continuation: everruns_core::engine::StepContinuation::Retry,
         ..reason_result()
     };
-    let transition = execution.advance(
-        ActivityOutcome::Reason(Box::new(reason)),
-        1,
-        fixed_now(),
-        HostFacts::default(),
-    );
+    let transition = execution.after_reason(reason, 1, fixed_now());
     assert!(matches!(
         transition.plan,
         TurnPlan::Complete {
@@ -1015,9 +1013,44 @@ fn terminal_checkpoint_counts_native_calls_once_and_matches_completion() {
     };
     let checkpoint = execution.into_state();
     assert_eq!(checkpoint.iteration, 4);
-    assert_eq!(checkpoint.llm_call_count, 4);
-    assert_eq!(checkpoint.tool_call_count, 2);
+    assert_eq!(checkpoint.projection.llm_call_count, 4);
+    assert_eq!(checkpoint.projection.tool_call_count, 2);
     assert_eq!(data.iterations, checkpoint.iteration);
-    assert_eq!(data.llm_call_count, Some(checkpoint.llm_call_count));
-    assert_eq!(data.tool_call_count, Some(checkpoint.tool_call_count));
+    assert_eq!(
+        data.llm_call_count,
+        Some(checkpoint.projection.llm_call_count)
+    );
+    assert_eq!(
+        data.tool_call_count,
+        Some(checkpoint.projection.tool_call_count)
+    );
+}
+
+#[test]
+fn persisted_receipts_and_turn_checkpoints_keep_their_flat_wire_format() {
+    use everruns_core::engine::StepContinuation;
+    let mut receipt = serde_json::to_value(reason_result()).unwrap();
+    receipt["has_completion_requirements"] = true.into();
+    receipt["review_tool_free_answers"] = true.into();
+    let reviewed: ReasonResult = serde_json::from_value(receipt.clone()).unwrap();
+    assert_eq!(reviewed.continuation, StepContinuation::Review);
+    receipt["truncation_retry"] = true.into();
+    let retry: ReasonResult = serde_json::from_value(receipt).unwrap();
+    assert_eq!(retry.continuation, StepContinuation::Retry);
+    assert_eq!(
+        serde_json::to_value(retry).unwrap()["truncation_retry"],
+        true
+    );
+    let mut state = turn_state();
+    state.projection.llm_call_count = 7;
+    let saved = serde_json::to_value(state).unwrap();
+    assert_eq!(saved["llm_call_count"], 7);
+    assert!(saved.get("projection").is_none());
+    assert_eq!(
+        serde_json::from_value::<TurnState>(saved)
+            .unwrap()
+            .projection
+            .llm_call_count,
+        7
+    );
 }

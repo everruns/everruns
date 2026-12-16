@@ -11,10 +11,10 @@ use chrono::{TimeZone, Utc};
 use everruns_contracts::tool_types::ToolCall;
 use everruns_contracts::typed_id::{HarnessId, MessageId, SessionId, TurnId};
 use everruns_server::worker_runtime::engine::{
-    ActOutcome, ActivityOutcome, Execution, HostFacts, ReasonResult, TurnExecution,
+    ActOutcome, ExecutionTransition, InteractionPolicy, ReasonResult, TurnExecution,
     TurnLifecycleEffect, TurnPlan, TurnState,
 };
-use everruns_server::worker_runtime::host::InProcessExecution;
+
 use serde_json::json;
 
 fn initial_state() -> TurnState {
@@ -29,10 +29,7 @@ fn initial_state() -> TurnState {
         iteration: 1,
         request_id: Some("request-1".to_string()),
         started_at: Some(Utc.with_ymd_and_hms(2026, 8, 14, 12, 0, 0).unwrap()),
-        cumulative_usage: None,
-        tool_call_count: 0,
-        llm_call_count: 0,
-        issue_count: 0,
+        projection: Default::default(),
         time_to_first_token_ms: None,
         final_message_id: None,
         final_answer_preview: None,
@@ -92,16 +89,13 @@ fn plan_kind(plan: &TurnPlan) -> &'static str {
 }
 
 fn advance_both(
-    immediate: &mut InProcessExecution,
+    immediate: &mut TurnExecution,
     durable: &mut TurnExecution,
-    immediate_outcome: ActivityOutcome,
-    durable_outcome: ActivityOutcome,
-    pending: usize,
-    facts: HostFacts,
+    advance: impl Fn(&mut TurnExecution, chrono::DateTime<Utc>) -> ExecutionTransition,
 ) -> (String, Vec<&'static str>) {
     let now = Utc.with_ymd_and_hms(2026, 8, 14, 12, 0, 0).unwrap();
-    let immediate_transition = immediate.advance(immediate_outcome, pending, now, facts.clone());
-    let durable_transition = durable.advance(durable_outcome, pending, now, facts);
+    let immediate_transition = advance(immediate, now);
+    let durable_transition = advance(durable, now);
 
     assert_eq!(
         normalized_debug(&immediate_transition.plan),
@@ -144,42 +138,20 @@ fn normalized_debug(value: &impl std::fmt::Debug) -> String {
     rendered
 }
 
-fn drivers() -> (InProcessExecution, TurnExecution) {
+fn drivers() -> (TurnExecution, TurnExecution) {
     let state = initial_state();
-    (
-        InProcessExecution::new(state.clone()),
-        TurnExecution::new(state),
-    )
+    (TurnExecution::new(state.clone()), TurnExecution::new(state))
 }
 
 #[test]
 fn plain_completion_has_identical_behavior_and_event_order() {
     let (mut immediate, mut durable) = drivers();
-    let turn_id = TurnId::new();
     assert_eq!(
-        advance_both(
-            &mut immediate,
-            &mut durable,
-            ActivityOutcome::ProcessInput {
-                turn_id: Some(turn_id)
-            },
-            ActivityOutcome::ProcessInput {
-                turn_id: Some(turn_id)
-            },
+        advance_both(&mut immediate, &mut durable, |e, now| e.after_reason(
+            reason("done"),
             0,
-            HostFacts::default(),
-        ),
-        ("reason".into(), vec![])
-    );
-    assert_eq!(
-        advance_both(
-            &mut immediate,
-            &mut durable,
-            ActivityOutcome::Reason(Box::new(reason("done"))),
-            ActivityOutcome::Reason(Box::new(reason("done"))),
-            0,
-            HostFacts::default(),
-        ),
+            now
+        ),),
         (
             "complete".into(),
             vec!["turn.completed", "session.idled", "hook.turn_end"]
@@ -190,55 +162,33 @@ fn plain_completion_has_identical_behavior_and_event_order() {
 #[test]
 fn tool_round_trip_has_identical_behavior_and_state() {
     let (mut immediate, mut durable) = drivers();
-    let turn_id = TurnId::new();
-    advance_both(
-        &mut immediate,
-        &mut durable,
-        ActivityOutcome::ProcessInput {
-            turn_id: Some(turn_id),
-        },
-        ActivityOutcome::ProcessInput {
-            turn_id: Some(turn_id),
-        },
-        0,
-        HostFacts::default(),
-    );
     assert_eq!(
-        advance_both(
-            &mut immediate,
-            &mut durable,
-            ActivityOutcome::Reason(Box::new(tool_reason(10))),
-            ActivityOutcome::Reason(Box::new(tool_reason(10))),
+        advance_both(&mut immediate, &mut durable, |e, now| e.after_reason(
+            tool_reason(10),
             0,
-            HostFacts::default(),
-        ),
+            now
+        ),),
         ("act".into(), vec![])
     );
     assert_eq!(
-        advance_both(
-            &mut immediate,
-            &mut durable,
-            ActivityOutcome::Act(ActOutcome::default()),
-            ActivityOutcome::Act(ActOutcome::default()),
-            0,
-            HostFacts::default(),
-        ),
+        advance_both(&mut immediate, &mut durable, |e, now| e.after_act(
+            ActOutcome::default(),
+            now,
+            InteractionPolicy::default()
+        ),),
         ("reason".into(), vec![])
     );
     assert_eq!(
-        advance_both(
-            &mut immediate,
-            &mut durable,
-            ActivityOutcome::Reason(Box::new(reason("tool result used"))),
-            ActivityOutcome::Reason(Box::new(reason("tool result used"))),
+        advance_both(&mut immediate, &mut durable, |e, now| e.after_reason(
+            reason("tool result used"),
             0,
-            HostFacts::default(),
-        )
+            now
+        ),)
         .1,
         vec!["turn.completed", "session.idled", "hook.turn_end"]
     );
-    assert_eq!(immediate.state().tool_call_count, 1);
-    assert_eq!(immediate.state().llm_call_count, 2);
+    assert_eq!(immediate.state().projection.tool_call_count, 1);
+    assert_eq!(immediate.state().projection.llm_call_count, 2);
 }
 
 #[test]
@@ -246,14 +196,11 @@ fn steering_failure_limit_block_and_wait_branches_are_equivalent() {
     // Steering keeps the same turn in Reason.
     let (mut immediate, mut durable) = drivers();
     assert_eq!(
-        advance_both(
-            &mut immediate,
-            &mut durable,
-            ActivityOutcome::Reason(Box::new(reason("not final"))),
-            ActivityOutcome::Reason(Box::new(reason("not final"))),
+        advance_both(&mut immediate, &mut durable, |e, now| e.after_reason(
+            reason("not final"),
             2,
-            HostFacts::default(),
-        )
+            now
+        ),)
         .0,
         "reason"
     );
@@ -270,14 +217,11 @@ fn steering_failure_limit_block_and_wait_branches_are_equivalent() {
         ..ReasonResult::default()
     };
     assert_eq!(
-        advance_both(
-            &mut immediate,
-            &mut durable,
-            ActivityOutcome::Reason(Box::new(failed())),
-            ActivityOutcome::Reason(Box::new(failed())),
+        advance_both(&mut immediate, &mut durable, |e, now| e.after_reason(
+            failed(),
             0,
-            HostFacts::default(),
-        )
+            now
+        ),)
         .1,
         vec!["turn.failed", "hook.turn_end"]
     );
@@ -287,17 +231,14 @@ fn steering_failure_limit_block_and_wait_branches_are_equivalent() {
         iteration: 2,
         ..initial_state()
     };
-    let mut immediate = InProcessExecution::new(state.clone());
+    let mut immediate = TurnExecution::new(state.clone());
     let mut durable = TurnExecution::new(state);
     assert_eq!(
-        advance_both(
-            &mut immediate,
-            &mut durable,
-            ActivityOutcome::Reason(Box::new(tool_reason(2))),
-            ActivityOutcome::Reason(Box::new(tool_reason(2))),
+        advance_both(&mut immediate, &mut durable, |e, now| e.after_reason(
+            tool_reason(2),
             0,
-            HostFacts::default(),
-        )
+            now
+        ),)
         .0,
         "complete"
     );
@@ -306,10 +247,8 @@ fn steering_failure_limit_block_and_wait_branches_are_equivalent() {
     // retain a resumable checkpoint only when the host enables the hint.
     let (mut immediate, mut durable) = drivers();
     assert_eq!(
-        advance_both(
-            &mut immediate,
-            &mut durable,
-            ActivityOutcome::Act(ActOutcome {
+        advance_both(&mut immediate, &mut durable, |e, now| e.after_act(
+            ActOutcome {
                 issue_count: 0,
                 blocked: true,
                 soft_approval_requested: false,
@@ -317,52 +256,27 @@ fn steering_failure_limit_block_and_wait_branches_are_equivalent() {
                 waiting_for_url_elicitation: false,
                 waiting_for_ask_user: false,
                 waiting_for_tool_approval: false,
-            }),
-            ActivityOutcome::Act(ActOutcome {
-                issue_count: 0,
-                blocked: true,
-                soft_approval_requested: false,
-                waiting_for_tool_results: false,
-                waiting_for_url_elicitation: false,
-                waiting_for_ask_user: false,
-                waiting_for_tool_approval: false,
-            }),
-            0,
-            HostFacts::default(),
-        )
+            },
+            now,
+            InteractionPolicy::default()
+        ),)
         .0,
         "complete"
     );
 
     let (mut immediate, mut durable) = drivers();
     assert_eq!(
-        advance_both(
-            &mut immediate,
-            &mut durable,
-            ActivityOutcome::Act(ActOutcome {
-                issue_count: 0,
-                blocked: false,
-                soft_approval_requested: false,
+        advance_both(&mut immediate, &mut durable, |e, now| e.after_act(
+            ActOutcome {
                 waiting_for_tool_results: true,
-                waiting_for_url_elicitation: false,
-                waiting_for_ask_user: false,
-                waiting_for_tool_approval: false,
-            }),
-            ActivityOutcome::Act(ActOutcome {
-                issue_count: 0,
-                blocked: false,
-                soft_approval_requested: false,
-                waiting_for_tool_results: true,
-                waiting_for_url_elicitation: false,
-                waiting_for_ask_user: false,
-                waiting_for_tool_approval: false,
-            }),
-            0,
-            HostFacts {
-                setup_connection_hint_enabled: true,
-                ..HostFacts::default()
+                ..Default::default()
             },
-        ),
+            now,
+            InteractionPolicy {
+                setup_connection_hint_enabled: true,
+                ..InteractionPolicy::default()
+            }
+        ),),
         ("wait".into(), vec!["session.waiting_for_tool_results"])
     );
 }

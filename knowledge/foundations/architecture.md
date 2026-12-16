@@ -374,8 +374,8 @@ The core crate provides DB-agnostic agent abstractions with pluggable backends:
 
 ### Shared Execution Kernel (`everruns-core`, `engine` feature)
 
-`everruns-core` (`engine` feature) owns the `Execution` contract, serializable `TurnExecution`
-state machine, concrete `InputAtom`, `ReasonAtom`, and `ActAtom` algorithms,
+`everruns-core` (`engine` feature) owns the serializable `TurnExecution`
+state machine, concrete `ReasonAtom` and `ActAtom` algorithms,
 their phase values, post-act helpers, tool scheduler, infrastructure hooks, and
 pure turn planner. There is no generic public `Atom` trait. `everruns-core` (`host` feature)
 retains state in `TurnExecution`. An agentd executor drives the same

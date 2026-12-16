@@ -123,24 +123,67 @@ impl RuntimeHostAdapter for InProcessRuntime {
         self.provider_store.clone()
     }
 
+    fn recovery(&self) -> crate::host::RecoveryStores {
+        crate::host::RecoveryStores {
+            native_async_store: self.native_async_store.clone(),
+            compaction_checkpoint_store: Some(self.compaction_checkpoint_store.clone()),
+            durable_tool_result_store: self.extensions.stores.durable_tool_results.clone(),
+            partial_stream_store: Some(super::super::partial_stream::over(&self.event_log)),
+        }
+    }
+    fn model_services(&self, _org_id: i64) -> crate::host::ModelServices {
+        crate::host::ModelServices {
+            image_resolver: self.extensions.stores.images.clone(),
+            file_resolver: self.extensions.stores.files.clone(),
+            provider_stall_timeout: self.provider_stall_timeout,
+            provider_retry_config: self.provider_retry_config.clone(),
+        }
+    }
+    fn tool_services(&self, org_id: i64, session_id: SessionId) -> crate::host::ToolServices {
+        crate::host::ToolServices {
+            image_artifact_store: self.extensions.stores.image_artifacts.clone(),
+            provider_credential_store: self.extensions.stores.provider_credentials.clone(),
+            utility_llm_service: Some(
+                self.extensions
+                    .composition
+                    .utility_llm
+                    .clone()
+                    .unwrap_or_else(|| self.host_composition.utility_llm_service()),
+            ),
+            decisions: Some(
+                self.extensions
+                    .composition
+                    .decisions
+                    .clone()
+                    .unwrap_or_else(|| self.host_composition.decisions()),
+            ),
+            egress_service: Some(
+                self.extensions
+                    .composition
+                    .egress
+                    .clone()
+                    .unwrap_or_else(|| self.host_composition.egress_service()),
+            ),
+            subagent_delegate: self
+                .subagent_delegate_factory
+                .as_ref()
+                .map(|factory| factory(org_id, session_id)),
+            leased_resource_store: self.extensions.stores.leased_resources.clone(),
+            session_resource_registry: self.extensions.stores.session_resources.clone(),
+            schedule_store: self
+                .schedule_store_factory
+                .as_ref()
+                .map(|factory| factory(org_id)),
+            session_creation_authority: self.extensions.authorities.session_creation.clone(),
+            subagent_spawn_store: self.extensions.stores.subagent_spawns.clone(),
+        }
+    }
     fn message_store(&self) -> Arc<dyn MessageRetriever> {
         self.event_history.clone()
     }
 
-    fn native_async_store(&self) -> Option<Arc<dyn crate::native_async_store::NativeAsyncStore>> {
-        self.native_async_store.clone()
-    }
-
     fn dreaming_store(&self) -> Option<Arc<dyn crate::dreaming::DreamingStore>> {
         Some(self.dreaming_store.clone())
-    }
-
-    fn compaction_checkpoint_store(&self) -> Option<Arc<dyn crate::CompactionCheckpointStore>> {
-        Some(self.compaction_checkpoint_store.clone())
-    }
-
-    fn partial_stream_store(&self) -> Option<Arc<dyn crate::durability::PartialStreamStore>> {
-        Some(super::super::partial_stream::over(&self.event_log))
     }
 
     fn event_emitter(&self) -> Arc<dyn EventEmitter> {
@@ -174,15 +217,6 @@ impl RuntimeHostAdapter for InProcessRuntime {
         self.session_task_registry.clone()
     }
 
-    fn schedule_store(
-        &self,
-        org_id: i64,
-    ) -> Option<Arc<dyn crate::session_services::SessionScheduleStore>> {
-        self.schedule_store_factory
-            .as_ref()
-            .map(|factory| factory(org_id))
-    }
-
     fn tool_context_extensions(
         &self,
         request: crate::host::runtime_host::ToolContextRequest<'_>,
@@ -193,56 +227,8 @@ impl RuntimeHostAdapter for InProcessRuntime {
             .unwrap_or_default()
     }
 
-    fn subagent_delegate(
-        &self,
-        org_id: i64,
-        session_id: SessionId,
-    ) -> Option<Arc<dyn crate::subagent_delegation::SubagentSessionDelegate>> {
-        self.subagent_delegate_factory
-            .as_ref()
-            .map(|factory| factory(org_id, session_id))
-    }
-
     fn tool_augmentor(&self) -> Option<Arc<dyn crate::host::HostToolAugmentor>> {
         self.tool_augmentor.clone()
-    }
-
-    fn decisions(&self) -> Option<Arc<dyn crate::DecisionsService>> {
-        Some(
-            self.extensions
-                .composition
-                .decisions
-                .clone()
-                .unwrap_or_else(|| self.host_composition.decisions()),
-        )
-    }
-
-    fn utility_llm_service(&self) -> Option<Arc<dyn crate::UtilityLlmService>> {
-        Some(
-            self.extensions
-                .composition
-                .utility_llm
-                .clone()
-                .unwrap_or_else(|| self.host_composition.utility_llm_service()),
-        )
-    }
-
-    fn egress_service(&self) -> Option<Arc<dyn crate::EgressService>> {
-        Some(
-            self.extensions
-                .composition
-                .egress
-                .clone()
-                .unwrap_or_else(|| self.host_composition.egress_service()),
-        )
-    }
-
-    fn provider_retry_config(&self) -> Option<everruns_contracts::llm_retry::LlmRetryConfig> {
-        self.provider_retry_config.clone()
-    }
-
-    fn provider_stall_timeout(&self) -> Option<std::time::Duration> {
-        self.provider_stall_timeout
     }
 
     fn reasoning_effort_handle(
@@ -268,67 +254,11 @@ impl RuntimeHostAdapter for InProcessRuntime {
         }
     }
 
-    fn session_creation_authority(
-        &self,
-        _: i64,
-        _: SessionId,
-    ) -> Option<Arc<dyn crate::delegation_services::SessionCreationAuthority>> {
-        self.extensions.authorities.session_creation.clone()
-    }
-
     fn outbound_tool_rate_limiter(
         &self,
         _: i64,
     ) -> Option<Arc<dyn crate::tool_execution::OutboundToolRateLimiter>> {
         self.extensions.authorities.outbound_rate_limiter.clone()
-    }
-
-    fn provider_credential_store(
-        &self,
-        _: i64,
-    ) -> Option<Arc<dyn crate::connection_services::ProviderCredentialStore>> {
-        self.extensions.stores.provider_credentials.clone()
-    }
-
-    fn leased_resource_store(
-        &self,
-        _: i64,
-    ) -> Option<Arc<dyn crate::session_services::LeasedResourceStore>> {
-        self.extensions.stores.leased_resources.clone()
-    }
-
-    fn durable_tool_result_store(
-        &self,
-    ) -> Option<Arc<dyn crate::durability::DurableToolResultStore>> {
-        self.extensions.stores.durable_tool_results.clone()
-    }
-
-    fn session_resource_registry(
-        &self,
-        _: i64,
-    ) -> Option<Arc<dyn crate::session_services::SessionResourceRegistry>> {
-        self.extensions.stores.session_resources.clone()
-    }
-
-    fn subagent_spawn_store(
-        &self,
-    ) -> Option<Arc<dyn crate::delegation_services::SubagentSpawnStore>> {
-        self.extensions.stores.subagent_spawns.clone()
-    }
-
-    fn image_resolver(&self, _: i64) -> Option<Arc<dyn crate::image_services::ImageResolver>> {
-        self.extensions.stores.images.clone()
-    }
-
-    fn file_resolver(&self, _: i64) -> Option<Arc<dyn crate::file_services::FileResolver>> {
-        self.extensions.stores.files.clone()
-    }
-
-    fn image_artifact_store(
-        &self,
-        _: i64,
-    ) -> Option<Arc<dyn crate::image_services::ImageArtifactStore>> {
-        self.extensions.stores.image_artifacts.clone()
     }
 
     fn hosted_mcp_resolver(

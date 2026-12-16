@@ -1,3 +1,9 @@
+use super::{ReasonAtom, RuntimeMessage, filter_response_text};
+use crate::engine::annotation_hook::{collect_annotations, verify_annotations};
+use crate::engine::output_guardrail::{
+    ArmedGuardrail, OutputGuardrailContext, PostGenerationOutputContext, TrippedGuardrail,
+    evaluate_post_generation_guardrails,
+};
 use std::sync::Arc;
 
 use crate::engine::annotation_hook::{AnnotationProvider, VerifierProvider};
@@ -49,6 +55,103 @@ pub(super) struct OutputHooks {
     pub(super) post_generation: Vec<PostGenerationProvider>,
     pub(super) annotations: Vec<AnnotationProvider>,
     pub(super) citation_verifiers: Vec<VerifierProvider>,
+}
+
+pub(super) struct Candidate<'a> {
+    pub system_prompt: &'a str,
+    pub configs: &'a [crate::engine::CapabilityRef],
+    pub messages: &'a [RuntimeMessage],
+    pub thinking: &'a str,
+    pub reasoning: &'a [ReasoningContentPart],
+    pub web_citations: &'a [everruns_contracts::web_citation::WebCitation],
+    pub has_tools: bool,
+}
+
+impl OutputHooks {
+    pub fn arm(&self, system_prompt: &str) -> Vec<ArmedGuardrail> {
+        self.streaming
+            .iter()
+            .filter_map(|(capability_id, config, provider)| {
+                let run = provider.arm(&OutputGuardrailContext {
+                    system_prompt,
+                    config,
+                })?;
+                Some(ArmedGuardrail {
+                    capability_id: capability_id.clone(),
+                    guardrail_id: provider.id().to_string(),
+                    run,
+                })
+            })
+            .collect()
+    }
+
+    pub fn buffers_output(&self) -> bool {
+        !self.post_generation.is_empty()
+    }
+
+    /// Filter before computing citation offsets. Check the entire visible
+    /// payload once, including annotations, before any verification or release.
+    pub async fn after_model(
+        &self,
+        atom: &ReasonAtom,
+        candidate: Candidate<'_>,
+        text: &mut String,
+    ) -> Result<Vec<crate::engine::message::TextAnnotation>, TrippedGuardrail> {
+        let mut annotations = Vec::new();
+        if !self.annotations.is_empty() && !text.is_empty() && !candidate.has_tools {
+            *text = filter_response_text(
+                &atom.capability_registry,
+                candidate.configs,
+                std::mem::take(text),
+            );
+            let collected = collect_annotations(
+                &self.annotations,
+                candidate.system_prompt,
+                text,
+                candidate.messages,
+                candidate.web_citations,
+                atom.utility_llm_service.as_ref(),
+            )
+            .await;
+            *text = collected.text;
+            annotations = collected.annotations;
+        }
+        if self.buffers_output()
+            && (!text.is_empty()
+                || !candidate.thinking.is_empty()
+                || !candidate.reasoning.is_empty()
+                || !annotations.is_empty())
+        {
+            let guarded_output = client_visible_guardrail_text(
+                text,
+                candidate.thinking,
+                candidate.reasoning,
+                &annotations,
+            );
+            let ctx = PostGenerationOutputContext {
+                system_prompt: candidate.system_prompt,
+                message_text: &guarded_output,
+                utility_llm_service: atom.utility_llm_service.as_ref(),
+                decisions: atom.decisions.as_ref(),
+                mcp_invoker: atom.mcp_invoker.as_ref(),
+            };
+            if let Some(block) =
+                evaluate_post_generation_guardrails(&self.post_generation, &ctx).await
+            {
+                return Err(block);
+            }
+        }
+        if !annotations.is_empty() && !self.citation_verifiers.is_empty() {
+            annotations = verify_annotations(
+                &self.citation_verifiers,
+                text,
+                atom.utility_llm_service.as_ref(),
+                annotations,
+            )
+            .await;
+        }
+        Ok(annotations)
+    }
 }
 
 pub(super) fn collect_output_hooks(
