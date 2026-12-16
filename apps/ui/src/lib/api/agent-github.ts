@@ -47,12 +47,8 @@ export interface GitHubRepository {
   html_url: string;
 }
 
-export async function getAgentGitHub(
-  agentId: string,
-): Promise<AgentGitHubStatus> {
-  return (
-    await api.get<AgentGitHubStatus>(`/v1/platform/agents/${agentId}/github`)
-  ).data;
+export async function getAgentGitHub(agentId: string): Promise<AgentGitHubStatus> {
+  return (await api.get<AgentGitHubStatus>(`/v1/platform/agents/${agentId}/github`)).data;
 }
 
 export async function connectAgentGitHub(
@@ -73,12 +69,9 @@ export async function chooseAgentEverrunsApp(
   connectionId: string,
 ): Promise<AgentGitHubStatus> {
   return (
-    await api.post<AgentGitHubStatus>(
-      `/v1/platform/agents/${agentId}/github/everruns-app`,
-      {
-        connection_id: connectionId,
-      },
-    )
+    await api.post<AgentGitHubStatus>(`/v1/platform/agents/${agentId}/github/everruns-app`, {
+      connection_id: connectionId,
+    })
   ).data;
 }
 
@@ -88,12 +81,9 @@ export async function setAgentGitHubAsHelper(
   asHelper: AgentGitHubAsHelper,
 ): Promise<AgentGitHubStatus> {
   return (
-    await api.put<AgentGitHubStatus>(
-      `/v1/platform/agents/${agentId}/github/as-helper`,
-      {
-        as_helper: asHelper,
-      },
-    )
+    await api.put<AgentGitHubStatus>(`/v1/platform/agents/${agentId}/github/as-helper`, {
+      as_helper: asHelper,
+    })
   ).data;
 }
 
@@ -101,9 +91,7 @@ export async function disconnectAgentGitHub(identityId: string): Promise<void> {
   await api.delete(`/v1/platform/actors/${identityId}/connections/github/app`);
 }
 
-export async function listGitHubRepositories(
-  identityId: string,
-): Promise<GitHubRepository[]> {
+export async function listGitHubRepositories(identityId: string): Promise<GitHubRepository[]> {
   return (
     await api.get<GitHubRepository[]>(
       `/v1/platform/actors/${identityId}/connections/github/repositories`,

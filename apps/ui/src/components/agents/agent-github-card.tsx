@@ -19,10 +19,7 @@
 // shows a "Set the avatar" step: download the agent's avatar, open the App's
 // settings page. Whether a logo is already set is not detected.
 
-import {
-  useLocale as useFormattingLocale,
-  useUiTranslations,
-} from "@/providers/locale-provider";
+import { useLocale as useFormattingLocale, useUiTranslations } from "@/providers/locale-provider";
 
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
@@ -63,10 +60,7 @@ import {
 } from "@/components/ui/dialog";
 import { agentAvatarUrl } from "@/lib/api/agents";
 import type { AgentAvatar } from "@/lib/api/agent-types";
-import type {
-  AgentGitHubAsHelper,
-  AgentGitHubStatus,
-} from "@/lib/api/agent-github";
+import type { AgentGitHubAsHelper, AgentGitHubStatus } from "@/lib/api/agent-github";
 import { pluralize } from "@/lib/formatting";
 
 const KIND_LABELS: Record<NonNullable<AgentGitHubStatus["kind"]>, string> = {
@@ -143,11 +137,7 @@ function AsHelperChoice({
     try {
       await save.mutateAsync(next);
     } catch (caught) {
-      onError(
-        caught instanceof Error
-          ? caught.message
-          : "Unable to save the setting.",
-      );
+      onError(caught instanceof Error ? caught.message : "Unable to save the setting.");
     }
   };
   return (
@@ -158,9 +148,7 @@ function AsHelperChoice({
           {ui("When another agent starts it")}
         </h5>
         <p className="text-sm text-muted-foreground">
-          {ui(
-            "Helper sessions that another agent opens, for example as a thread or subagent.",
-          )}
+          {ui("Helper sessions that another agent opens, for example as a thread or subagent.")}
         </p>
       </div>
       {AS_HELPER_OPTIONS.map((option) => {
@@ -183,13 +171,9 @@ function AsHelperChoice({
             <span className="space-y-1">
               <span className="flex flex-wrap items-center gap-2 font-medium">
                 {ui(option.label)}
-                {option.isDefault && (
-                  <Badge variant="outline">{ui("Default")}</Badge>
-                )}
+                {option.isDefault && <Badge variant="outline">{ui("Default")}</Badge>}
               </span>
-              <span className="block text-muted-foreground">
-                {ui(option.hint)}
-              </span>
+              <span className="block text-muted-foreground">{ui(option.hint)}</span>
             </span>
           </label>
         );
@@ -214,16 +198,10 @@ export function AgentGitHubSection({
       <div>
         <h3 className="text-lg font-semibold tracking-tight">{ui("GitHub")}</h3>
         <p className="text-sm text-muted-foreground">
-          {ui(
-            "The name this agent uses when it reads code and comments on pull requests",
-          )}
+          {ui("The name this agent uses when it reads code and comments on pull requests")}
         </p>
       </div>
-      <AgentGitHubCard
-        agentId={agentId}
-        avatar={avatar}
-        githubTriggerCount={githubTriggerCount}
-      />
+      <AgentGitHubCard agentId={agentId} avatar={avatar} githubTriggerCount={githubTriggerCount} />
     </section>
   );
 }
@@ -245,12 +223,8 @@ function AvatarStep({
           "GitHub shows this agent with a default logo until one is uploaded to its App, and GitHub offers no way to set it for you.",
         )}{" "}
         {avatar
-          ? ui(
-              "Download the agent's avatar, then upload it as the logo in the App's settings.",
-            )
-          : ui(
-              "Upload a logo in the App's settings, or give the agent an avatar first.",
-            )}
+          ? ui("Download the agent's avatar, then upload it as the logo in the App's settings.")
+          : ui("Upload a logo in the App's settings, or give the agent an avatar first.")}
       </p>
       <div className="flex flex-wrap items-center gap-2">
         {avatar && largest !== null && (
@@ -302,11 +276,7 @@ export function AgentGitHubCard({
       await disconnect.mutateAsync(status.identity_id);
       setConfirmOpen(false);
     } catch (caught) {
-      setError(
-        caught instanceof Error
-          ? caught.message
-          : "Unable to disconnect GitHub.",
-      );
+      setError(caught instanceof Error ? caught.message : "Unable to disconnect GitHub.");
     }
   };
 
@@ -315,19 +285,14 @@ export function AgentGitHubCard({
     try {
       await choose.mutateAsync(connectionId);
     } catch (caught) {
-      setError(
-        caught instanceof Error
-          ? caught.message
-          : "Unable to use the Everruns app.",
-      );
+      setError(caught instanceof Error ? caught.message : "Unable to use the Everruns app.");
     }
   };
 
   const kindLabel = status?.kind ? KIND_LABELS[status.kind] : null;
   const shared = status?.kind === "everruns_app";
   // The choice is offered only before the agent has an App of its own.
-  const choices =
-    status && !status.app_created ? status.everruns_app_installations : [];
+  const choices = status && !status.app_created ? status.everruns_app_installations : [];
 
   return (
     <Card>
@@ -338,16 +303,10 @@ export function AgentGitHubCard({
               <GitPullRequest className="size-4" aria-hidden="true" />
             </span>
             <div className="min-w-0 space-y-1">
-              <h4 className="break-words font-medium">
-                {status?.bot_login ?? ui("GitHub")}
-              </h4>
-              {kindLabel && (
-                <p className="text-sm text-muted-foreground">{kindLabel}</p>
-              )}
+              <h4 className="break-words font-medium">{status?.bot_login ?? ui("GitHub")}</h4>
+              {kindLabel && <p className="text-sm text-muted-foreground">{kindLabel}</p>}
               {isLoading || !status ? (
-                <p className="text-sm text-muted-foreground">
-                  {ui("Loading GitHub status…")}
-                </p>
+                <p className="text-sm text-muted-foreground">{ui("Loading GitHub status…")}</p>
               ) : status.connected ? (
                 <>
                   <p className="break-words text-sm">
@@ -367,9 +326,7 @@ export function AgentGitHubCard({
                 </p>
               ) : (
                 <p className="text-sm text-muted-foreground">
-                  {ui(
-                    "Not connected. Choose how this agent appears on GitHub.",
-                  )}
+                  {ui("Not connected. Choose how this agent appears on GitHub.")}
                 </p>
               )}
             </div>
@@ -386,11 +343,7 @@ export function AgentGitHubCard({
                   {ui("Manage on GitHub")} <ExternalLink className="size-4" />
                 </a>
               )}
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setConfirmOpen(true)}
-              >
+              <Button variant="outline" size="sm" onClick={() => setConfirmOpen(true)}>
                 {ui("Disconnect")}
               </Button>
             </div>
@@ -408,10 +361,7 @@ export function AgentGitHubCard({
                 </DropdownMenuTrigger>
                 <DropdownMenuPositioner>
                   <DropdownMenuContent>
-                    <DropdownMenuItem
-                      onClick={onDisconnect}
-                      disabled={disconnect.isPending}
-                    >
+                    <DropdownMenuItem onClick={onDisconnect} disabled={disconnect.isPending}>
                       {ui("Start over")}
                     </DropdownMenuItem>
                   </DropdownMenuContent>
@@ -436,11 +386,7 @@ export function AgentGitHubCard({
               title={ui("Give it its own GitHub App")}
               recommended={choices.length > 0}
               action={
-                <ConnectGitHubButton
-                  agentId={agentId}
-                  status={status}
-                  label={CREATE_OWN_LABEL}
-                />
+                <ConnectGitHubButton agentId={agentId} status={status} label={CREATE_OWN_LABEL} />
               }
             >
               {ui(
@@ -459,8 +405,7 @@ export function AgentGitHubCard({
                       })}
                       disabled={choose.isPending}
                     >
-                      {USE_SHARED_LABEL}{" "}
-                      <ChevronDown className="size-4" aria-hidden="true" />
+                      {USE_SHARED_LABEL} <ChevronDown className="size-4" aria-hidden="true" />
                     </DropdownMenuTrigger>
                     <DropdownMenuPositioner align="end">
                       <DropdownMenuContent className="w-60">
@@ -490,9 +435,7 @@ export function AgentGitHubCard({
         )}
         {status?.connected && status.missing_permissions.length > 0 && (
           <p className="border bg-muted/50 p-3 text-sm" role="status">
-            {ui(
-              "This agent's GitHub App was created before CI triggers and lacks",
-            )}{" "}
+            {ui("This agent's GitHub App was created before CI triggers and lacks")}{" "}
             {status.missing_permissions.join(", ")}
             {ui(
               ". Open the App settings on GitHub, grant those permissions, subscribe to the Workflow run and Check suite events, then accept the change on the installation.",
@@ -500,10 +443,7 @@ export function AgentGitHubCard({
           </p>
         )}
         {status?.connected && status.kind === "agent_app" && (
-          <AvatarStep
-            avatar={avatar}
-            settingsUrl={status.app_settings_url ?? status.app_url}
-          />
+          <AvatarStep avatar={avatar} settingsUrl={status.app_settings_url ?? status.app_url} />
         )}
         {status?.connected && (
           <div className="flex flex-wrap items-center gap-2 border-t pt-3">
@@ -521,12 +461,7 @@ export function AgentGitHubCard({
                 ? ui("GitHub triggers")
                 : ui("{value0} GitHub {value1}", {
                     value0: githubTriggerCount,
-                    value1: pluralize(
-                      githubTriggerCount,
-                      "trigger",
-                      undefined,
-                      displayLocale,
-                    ),
+                    value1: pluralize(githubTriggerCount, "trigger", undefined, displayLocale),
                   })}
             </Link>
           </div>
@@ -543,20 +478,14 @@ export function AgentGitHubCard({
                 ? ui(
                     "The agent stops acting as the Everruns App. The installation stays linked to the organization. GitHub triggers will stop firing.",
                   )
-                : ui(
-                    "This uninstalls the agent's GitHub App. GitHub triggers will stop firing.",
-                  )}
+                : ui("This uninstalls the agent's GitHub App. GitHub triggers will stop firing.")}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="outline" onClick={() => setConfirmOpen(false)}>
               {ui("Cancel")}
             </Button>
-            <Button
-              variant="destructive"
-              onClick={onDisconnect}
-              disabled={disconnect.isPending}
-            >
+            <Button variant="destructive" onClick={onDisconnect} disabled={disconnect.isPending}>
               {ui("Disconnect")}
             </Button>
           </DialogFooter>

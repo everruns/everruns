@@ -22,10 +22,7 @@ export function useAgentGitHub(agentId: string, enabled = true) {
   });
 }
 
-export function useGitHubRepositories(
-  identityId: string | null | undefined,
-  enabled = true,
-) {
+export function useGitHubRepositories(identityId: string | null | undefined, enabled = true) {
   return useQuery({
     queryKey: queryKeys.agentGithub.repositories(identityId ?? ""),
     queryFn: () => listGitHubRepositories(identityId as string),
@@ -81,19 +78,15 @@ export function useDisconnectAgentGitHub(agentId: string) {
 export function useSetAgentGitHubAsHelper(agentId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (asHelper: AgentGitHubAsHelper) =>
-      setAgentGitHubAsHelper(agentId, asHelper),
-    onSuccess: (status) =>
-      queryClient.setQueryData(queryKeys.agentGithub.status(agentId), status),
+    mutationFn: (asHelper: AgentGitHubAsHelper) => setAgentGitHubAsHelper(agentId, asHelper),
+    onSuccess: (status) => queryClient.setQueryData(queryKeys.agentGithub.status(agentId), status),
   });
 }
 
 export function useChooseAgentEverrunsApp(agentId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (connectionId: string) =>
-      chooseAgentEverrunsApp(agentId, connectionId),
-    onSuccess: (status) =>
-      queryClient.setQueryData(queryKeys.agentGithub.status(agentId), status),
+    mutationFn: (connectionId: string) => chooseAgentEverrunsApp(agentId, connectionId),
+    onSuccess: (status) => queryClient.setQueryData(queryKeys.agentGithub.status(agentId), status),
   });
 }
