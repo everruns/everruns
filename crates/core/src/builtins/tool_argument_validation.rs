@@ -14,7 +14,7 @@ use sha2::{Digest, Sha256};
 use crate::Capability;
 use crate::builtins::capabilities::CapabilityStatus;
 use crate::tool_context::ToolContext;
-use crate::tool_hooks::{PolicyGate, PreToolUseDecision, PreToolUseHook};
+use crate::tool_hooks::{BeforeToolDecision, BeforeToolHook, PolicyGate};
 use crate::tool_types::{ToolCall, ToolDefinition};
 
 pub const TOOL_ARGUMENT_VALIDATION_CAPABILITY_ID: &str = "tool_argument_validation";
@@ -52,7 +52,7 @@ impl Capability for ToolArgumentValidationCapability {
         true
     }
 
-    fn pre_tool_use_hooks(&self) -> Vec<Arc<dyn PreToolUseHook>> {
+    fn before_tool_hooks(&self) -> Vec<Arc<dyn BeforeToolHook>> {
         // Like approval, validation must see the arguments after all rewrites.
         vec![Arc::new(PolicyGate(ToolArgumentValidationHook::default()))]
     }
@@ -81,20 +81,20 @@ impl ToolArgumentValidationHook {
 }
 
 #[async_trait]
-impl PreToolUseHook for ToolArgumentValidationHook {
+impl BeforeToolHook for ToolArgumentValidationHook {
     async fn before_exec(
         &self,
         tool_call: ToolCall,
         tool_def: &ToolDefinition,
         context: &ToolContext,
-    ) -> PreToolUseDecision {
+    ) -> BeforeToolDecision {
         let validator = (tool_call.name == tool_def.name())
             .then(|| self.validator(tool_def.full_parameters()))
             .flatten();
         let Some(validator) = validator else {
             // A schema configuration fault must not silently disable the gate.
             // Compiler errors may contain schema data: never render them here.
-            return PreToolUseDecision::Block {
+            return BeforeToolDecision::Block {
                 tool_call,
                 reason: json!({
                     "error": "invalid_tool_schema",
@@ -118,7 +118,7 @@ impl PreToolUseHook for ToolArgumentValidationHook {
             None => arguments,
         };
         let Some(error) = validator.iter_errors(&arguments).next() else {
-            return PreToolUseDecision::Continue(tool_call);
+            return BeforeToolDecision::Continue(tool_call);
         };
         // THREAT[TM-TOOL-070]: validator Display, instance paths and unknown
         // property names can contain argument values. Emit only a fixed message
@@ -137,7 +137,7 @@ impl PreToolUseHook for ToolArgumentValidationHook {
             "retryable": true,
             "correction": "Correct the arguments using the full tool schema and call the tool again."
         }).to_string();
-        PreToolUseDecision::Block {
+        BeforeToolDecision::Block {
             tool_call,
             reason,
             user_message: None,

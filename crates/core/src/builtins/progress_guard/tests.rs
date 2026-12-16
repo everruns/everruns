@@ -1026,11 +1026,7 @@ async fn validation_evidence_is_opt_in_and_session_scoped() {
             .get("progress_guard_validation")
             .is_none()
     );
-    assert!(
-        capability
-            .pre_tool_use_hooks_with_config(&config)
-            .is_empty()
-    );
+    assert!(capability.before_tool_hooks_with_config(&config).is_empty());
 }
 
 #[tokio::test]

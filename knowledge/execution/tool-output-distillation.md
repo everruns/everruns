@@ -31,7 +31,7 @@ Per-tool output flows through these stages (see `knowledge/execution/tool-execut
 ```
 tool returns result
   → tool-side verbosity budget (exec tools only; tool_output_sanitizer)
-  → capability PostToolExecHooks   ← DistillOutputHook runs HERE
+  → capability AfterToolHooks   ← DistillOutputHook runs HERE
   → final hooks: PersistOutputHook → OutputHardLimitHook (64 KiB ceiling)
 ```
 
