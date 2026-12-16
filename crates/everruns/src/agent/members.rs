@@ -382,6 +382,7 @@ impl Agent {
         #[cfg(feature = "local")]
         {
             member.local = self.local.clone();
+            member.thread_workspaces = self.thread_workspaces.clone();
         }
         if self.backends.is_some() {
             member.backends = self.backends.clone();

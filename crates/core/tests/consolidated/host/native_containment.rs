@@ -265,3 +265,142 @@ async fn dev_null_stays_writable() {
     let (code, output) = run(command).await;
     assert_eq!(code, 0, "unexpected output: {output}");
 }
+
+#[cfg(feature = "host-shell")]
+#[tokio::test]
+async fn sibling_shell_contexts_bind_containment_and_approvals_to_their_session() {
+    use everruns_contracts::typed_id::SessionId;
+    use everruns_core::host::RealDiskFileStore;
+    use everruns_core::host::capabilities::shell::{
+        ApprovalPolicy, BashTool, HostShellApproval, HostShellConfig, ShellApprovalGate,
+        ShellApprovalRequest,
+    };
+    use everruns_core::tool_context::ToolContext;
+    use everruns_core::tools::Tool;
+    use serde_json::json;
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    struct Gate {
+        requests: Mutex<Vec<ShellApprovalRequest>>,
+        allow: AtomicBool,
+    }
+    #[async_trait::async_trait]
+    impl ShellApprovalGate for Gate {
+        async fn approve(&self, request: ShellApprovalRequest) -> bool {
+            self.requests.lock().unwrap().push(request);
+            self.allow.load(Ordering::SeqCst)
+        }
+    }
+    let parent = scratch();
+    let left = scratch();
+    let right = scratch();
+    let gate = Arc::new(Gate {
+        requests: Mutex::new(Vec::new()),
+        allow: AtomicBool::new(false),
+    });
+    let context = |root: &std::path::Path| {
+        let mut context = ToolContext::with_file_store(
+            SessionId::new(),
+            Arc::new(RealDiskFileStore::new(root).unwrap()),
+        );
+        context
+            .extensions
+            .insert(Arc::new(HostShellApproval::new(gate.clone())));
+        context
+    };
+    let left_context = context(left.path());
+    let right_context = context(right.path());
+    let tool = BashTool::new(HostShellConfig {
+        approval: ApprovalPolicy::Untrusted,
+        launcher: SandboxLauncher::Helper(helper()),
+        ..HostShellConfig::default()
+    });
+    // Approval attribution must be proved even on kernels that cannot enforce
+    // native containment. Refusal must never reach a shell process.
+    let (l, r) = tokio::join!(
+        tool.execute_with_context(json!({"command":"printf left > result.txt"}), &left_context),
+        tool.execute_with_context(
+            json!({"command":"printf right > result.txt"}),
+            &right_context
+        )
+    );
+    for output in [l, r] {
+        assert!(
+            output
+                .into_tool_result("denied", "bash")
+                .error
+                .unwrap()
+                .contains("not approved")
+        );
+    }
+    assert!(!left.path().join("result.txt").exists());
+    assert!(!right.path().join("result.txt").exists());
+    let requests = gate.requests.lock().unwrap().clone();
+    assert_eq!(requests.len(), 2);
+    assert!(
+        requests
+            .iter()
+            .any(|r| r.session_id == left_context.session_id && r.command.contains("left"))
+    );
+    assert!(
+        requests
+            .iter()
+            .any(|r| r.session_id == right_context.session_id && r.command.contains("right"))
+    );
+    if !kernel_enforces_landlock(left.path()).await {
+        // A successful Linux CI receipt must prove the native path below;
+        // development kernels still exercise the fail-closed helper contract.
+        assert!(
+            std::env::var_os("GITHUB_ACTIONS").is_none(),
+            "Linux CI must enforce Landlock to qualify sibling workspace containment"
+        );
+        return;
+    }
+    gate.requests.lock().unwrap().clear();
+    gate.allow.store(true, Ordering::SeqCst);
+    let (l, r) = tokio::join!(
+        tool.execute_with_context(json!({"command":"printf left > result.txt"}), &left_context),
+        tool.execute_with_context(
+            json!({"command":"printf right > result.txt"}),
+            &right_context
+        )
+    );
+    for output in [l, r] {
+        let result = output.into_tool_result("call", "bash");
+        assert!(result.error.is_none(), "{result:?}");
+        assert_eq!(result.result.unwrap()["exit_code"], 0);
+    }
+    assert_eq!(
+        std::fs::read_to_string(left.path().join("result.txt")).unwrap(),
+        "left"
+    );
+    assert_eq!(
+        std::fs::read_to_string(right.path().join("result.txt")).unwrap(),
+        "right"
+    );
+    let requests = gate.requests.lock().unwrap().clone();
+    assert_eq!(requests.len(), 2);
+    assert!(
+        requests
+            .iter()
+            .any(|r| r.session_id == left_context.session_id && r.command.contains("left"))
+    );
+    assert!(
+        requests
+            .iter()
+            .any(|r| r.session_id == right_context.session_id && r.command.contains("right"))
+    );
+    for outside in [parent.path(), right.path()] {
+        let output = tool
+            .execute_with_context(
+                json!({"command":format!("printf escape > '{}/escaped.txt'", outside.display())}),
+                &left_context,
+            )
+            .await
+            .into_tool_result("escape", "bash");
+        assert!(output.error.is_none(), "{output:?}");
+        assert_ne!(output.result.unwrap()["exit_code"], 0);
+        assert!(!outside.join("escaped.txt").exists());
+    }
+}

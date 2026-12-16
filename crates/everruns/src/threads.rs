@@ -87,6 +87,41 @@ use crate::engine::{Engine, WeakEngine};
 use crate::local::LocalSessionRunner;
 use crate::{CapabilityRef, CapabilitySpec, IntoCapability, Session};
 
+/// Input supplied to trusted host code provisioning a child session workspace.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct ThreadWorkspaceRequest {
+    /// Stable identity allocated before provisioning; use it for a durable root.
+    pub session_id: SessionId,
+    /// The session handing off work.
+    pub parent_session_id: SessionId,
+    /// The model-supplied title, for display only; never use it as a path.
+    pub title: String,
+}
+
+/// Provisions an exclusive workspace for each new local child session.
+///
+/// The host may create a Git worktree or another backend-owned root. The head's
+/// filesystem supplies both file tools and host-shell containment. Provisioning
+/// is called only on creation: resume reopens the persisted binding through
+/// [`Self::backend`], and must never silently provision a replacement.
+/// The backend must reject invalid or unavailable bindings on reopen, never
+/// create replacement storage. Bindings must be durable and credential-free.
+/// Roots must be disjoint from the parent and siblings; additional writable
+/// roots remain host policy.
+#[async_trait]
+pub trait ThreadWorkspaceProvider: Send + Sync {
+    /// Backend registered for reopening these heads after process restart.
+    /// Return the same instance used by the created heads (clone its `Arc`).
+    fn backend(&self) -> Arc<dyn crate::WorkspaceBackend>;
+
+    /// Provision a new, exclusive head for this session.
+    async fn create(
+        &self,
+        request: ThreadWorkspaceRequest,
+    ) -> std::result::Result<crate::WorkspaceHead, crate::WorkspaceError>;
+}
+
 /// Capability id of [`Threads`].
 pub const CAPABILITY_ID: &str = everruns_contracts::capability::delegation::THREADS_CAPABILITY_ID;
 /// Capability id of [`Coordinator`].
@@ -371,6 +406,39 @@ impl TaskTransitionObserver for CoordinatorWaker {
     }
 }
 
+// A live handle preserves its runtime and extensions, but a new resume must
+// still validate an opted-in isolated workspace. This does not revoke handles
+// or turns the host already opened before a backend archives a head.
+pub(crate) async fn validate_resumed_workspace(
+    engine: &Engine,
+    session: &Session,
+) -> std::result::Result<(), crate::ResumeError> {
+    let Some(agent) = engine.agent(session.session_id()) else {
+        return Ok(());
+    };
+    if agent.thread_workspaces.is_none() {
+        return Ok(());
+    }
+    let Some(head) = session.workspace_head() else {
+        return Ok(());
+    };
+    if head.access() != crate::WorkspaceHeadAccess::Isolated {
+        return Ok(());
+    }
+    let backends = engine
+        .backends_for(&agent)
+        .await
+        .map_err(|error| error.resume_error())?;
+    let reopened = agent
+        .reopen_session_environment(backends.binding_store.as_ref(), session.session_id())
+        .await?
+        .ok_or(crate::ResumeError::WorkspaceBindingCorrupt)?;
+    if reopened.workspace_head().binding() != head.binding() {
+        return Err(crate::ResumeError::WorkspaceMismatch);
+    }
+    Ok(())
+}
+
 /// Runs threads as sessions of the engine that owns their parent.
 pub(crate) struct EngineSessionRunner {
     hub: Arc<EngineHub>,
@@ -489,7 +557,38 @@ impl LocalSessionRunner for EngineSessionRunner {
         session.agent_id = agent_id;
         session.locale = locale.map(str::to_string);
         session.parent_session_id = Some(parent);
-        // Catalog first: the thread's runtime keeps these fields when it builds.
+        if let Some(provider) = &agent.thread_workspaces {
+            let head = provider
+                .create(ThreadWorkspaceRequest {
+                    session_id: session.id,
+                    parent_session_id: parent,
+                    title: session.title.clone().unwrap_or_else(|| "Thread".into()),
+                })
+                .await
+                .map_err(|error| AgentLoopError::tool(error.to_string()))?;
+            // THREAT[TM-FS-017]: bind before publishing/running the child. Reuse
+            // the exclusive-head claim and fail closed on provider mismatches.
+            if head.binding().provider_id != provider.backend().id()
+                || head.binding().access != crate::WorkspaceHeadAccess::Isolated
+            {
+                return Err(AgentLoopError::tool(
+                    "thread workspace provider must return its own exclusive head",
+                ));
+            }
+            let environment = crate::Environment::builder()
+                .workspace(head)
+                .build()
+                .map_err(|error| AgentLoopError::tool(error.to_string()))?;
+            let backends = engine
+                .backends_for(&agent)
+                .await
+                .map_err(crate::agent::BackendInitError::into_agent_loop)?;
+            agent
+                .bind_session_environment(backends.binding_store.as_ref(), session.id, &environment)
+                .await
+                .map_err(|error| AgentLoopError::tool(error.to_string()))?;
+        }
+        // Preserve the child metadata before the runtime builds its session.
         self.sessions.add_session(session.clone()).await?;
         engine.attach_child(session.id, agent);
         Ok(session)
@@ -683,3 +782,6 @@ pub(crate) async fn platform_messages(
     }
     Ok(messages)
 }
+
+#[cfg(test)]
+mod workspace_tests;

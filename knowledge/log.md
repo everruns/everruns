@@ -25,6 +25,10 @@
 
 - [Managed workload identity](execution/injected-capabilities.md#workload-identity-for-remote-mcp) adds self-service organization keys, approval management, rotation and activity history.
 
+- [Threads](runtime-resources/threads.md) adds opt-in host-provisioned isolated
+  workspace heads for local children, durable reopening and session-attributed
+  shell approvals.
+
 - [Injected capabilities](execution/injected-capabilities.md) serve approved remote MCP tools under the agent service identity.
 
 - [Session filesystem](runtime-resources/file-store.md) separates incremental

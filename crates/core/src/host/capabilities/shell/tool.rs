@@ -119,12 +119,14 @@ impl BashTool {
 
     async fn request_approval(
         gate: &Arc<dyn ShellApprovalGate>,
+        session_id: everruns_contracts::typed_id::SessionId,
         command: &str,
         reason: &str,
         full_access: bool,
     ) -> Result<(), ToolExecutionResult> {
         let approved = gate
             .approve(ShellApprovalRequest {
+                session_id,
                 command: command.to_string(),
                 reason: reason.to_string(),
                 full_access,
@@ -272,6 +274,7 @@ impl BashTool {
         {
             Self::request_approval(
                 &gate,
+                context.session_id,
                 command,
                 "command is outside the trusted read-only set",
                 false,
@@ -295,7 +298,7 @@ impl BashTool {
                             "require_escalated needs a non-empty justification",
                         )
                     })?;
-                Self::request_approval(&gate, command, reason, true).await?;
+                Self::request_approval(&gate, context.session_id, command, reason, true).await?;
                 self.run(command, workspace, cwd, &full_access(), sink)
                     .await
             }
@@ -306,6 +309,7 @@ impl BashTool {
                 }
                 Self::request_approval(
                     &gate,
+                    context.session_id,
                     command,
                     "the command failed in a way the containment would explain; retry uncontained",
                     true,
@@ -782,11 +786,9 @@ mod tests {
             allow: false,
             requests: Mutex::new(Vec::new()),
         });
+        let denying_context = context(denied_dir.path(), Some(denying.clone()));
         let denied = tool()
-            .execute_with_context(
-                json!({"command": command}),
-                &context(denied_dir.path(), Some(denying.clone())),
-            )
+            .execute_with_context(json!({"command": command}), &denying_context)
             .await;
         let denied = denied.into_tool_result("call", "bash");
         let message = denied.error.expect("preprocessor must be refused");
@@ -798,6 +800,7 @@ mod tests {
         {
             let requests = denying.requests.lock().expect("approval log");
             assert_eq!(requests.len(), 1);
+            assert_eq!(requests[0].session_id, denying_context.session_id);
             assert_eq!(requests[0].command, command);
             assert!(!requests[0].full_access);
         }

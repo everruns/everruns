@@ -2,6 +2,37 @@
 use super::*;
 
 impl AgentBuilder {
+    /// Give each new local thread an exclusive workspace supplied by the host.
+    ///
+    /// Without this opt-in, threads keep the agent's default workspace. Existing
+    /// sessions retain their recorded bindings. Reinstall the same backend when
+    /// rebuilding the agent after restart; a missing or invalid head fails resume.
+    /// This also applies to child sessions started by Spawn agents. The provider's
+    /// backend is registered automatically; do not register it a second time.
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    /// use everruns::threads::ThreadWorkspaceProvider;
+    /// use everruns::{Agent, BuildError, LocalConfig, Model};
+    ///
+    /// fn agent(provider: Arc<dyn ThreadWorkspaceProvider>) -> Result<Agent, BuildError> {
+    ///     Agent::builder()
+    ///         .instructions("Work in the assigned workspace.")
+    ///         .model(Model::simulated("Ready."))
+    ///         .local(LocalConfig::new("./.everruns"))
+    ///         .thread_workspaces(provider)
+    ///         .build()
+    /// }
+    /// ```
+    #[cfg(feature = "local")]
+    pub fn thread_workspaces(
+        mut self,
+        provider: Arc<dyn crate::threads::ThreadWorkspaceProvider>,
+    ) -> Self {
+        self.thread_workspaces = Some(provider);
+        self
+    }
+
     /// Bind application-owned authentication to configured MCP endpoints.
     #[cfg(feature = "mcp-auth")]
     pub fn mcp_auth(mut self, auth: crate::mcp::auth::McpAuth) -> Self {
@@ -532,6 +563,15 @@ impl AgentBuilder {
     ///   was set.
     pub fn build(mut self) -> Result<Agent, BuildError> {
         #[cfg(feature = "local")]
+        if let Some(provider) = &self.thread_workspaces {
+            if self.local.is_none() {
+                return Err(BuildError::UnsupportedHostFeature(
+                    "thread workspaces require a local profile",
+                ));
+            }
+            self.workspace_backends.push(provider.backend());
+        }
+        #[cfg(feature = "local")]
         if self.local.is_some() && self.backends.is_some() {
             return Err(BuildError::ConflictingBackends);
         }
@@ -932,6 +972,8 @@ impl AgentBuilder {
             continuation_limits: self.continuation_limits,
             memory_directories: self.memory_directories,
             workspace_root: self.workspace_root,
+            #[cfg(feature = "local")]
+            thread_workspaces: self.thread_workspaces,
             default_workspace,
             workspace_policy: self.workspace_policy,
             #[cfg(feature = "native-services")]

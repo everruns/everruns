@@ -369,6 +369,33 @@ Coordinator, on either data plane (`hidden_reason_capabilities`).
 - serve: `#[agent]` `.member("name")` becomes `.spawns("name")` or
   `.threads_with("name")`.
 
+Local Framework hosts may opt in to an isolated workspace per child through the
+[typed workspace provider](../../crates/everruns/src/threads.rs). The host
+provisions a backend-owned head under the new session's stable identity; its
+credential-free binding is persisted before the child is exposed. File tools
+and host-shell working directories and containment use that head's filesystem.
+Roots must be disjoint from parent and siblings; explicit host writable-root
+policy remains in force. Resume only reopens the recorded head, with missing,
+corrupt or unavailable bindings failing closed rather than provisioning a new
+head. Retained local isolation ownership makes a missing binding record corrupt
+even if the host restarts without the opt-in; unclaimed legacy sessions keep
+their default. A new resume also validates an isolated head when a live handle
+is cached; this does not revoke handles or turns that were already open. The host
+reinstalls the backend and preserves its state across restarts. Registered
+workers restore the inherited provider backend when reopening its saved binding;
+a different backend instance already registered under that identity is refused.
+Existing sessions retain their bindings and profiles without the opt-in retain
+the shared default. Hosted profiles keep their Environment factory contract.
+Workspace selection belongs to the session Environment, rather than a mutated
+Agent or local profile: children share host task/session state while their
+filesystem authority stays separate. Shell approvals carry the requesting
+session id for a shared prompt surface.
+See the [acceptance tests](../../crates/everruns/src/threads/workspace_tests.rs)
+and [builder API reference](../../crates/everruns/src/agent/builder.rs).
+Public setup documentation and the changelog entry are held pending owner
+approval; their drafts are preserved in [PR #6051](https://github.com/everruns/everruns/pull/6051)
+for later publication.
+
 ## UI (mockups before building)
 
 - Agent page: the Agents tab becomes the settings of whichever of Spawn
