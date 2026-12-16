@@ -49,6 +49,19 @@ fn reserve() -> TcpSocket {
     socket
 }
 
+/// A reusable bind on Linux can silently overlap another node's API
+/// reservation until one starts listening. Claim the port exclusively
+/// first, then allow the real listener to bind beside this guard.
+pub(super) fn reserve_raft(addr: SocketAddr) -> std::io::Result<TcpSocket> {
+    let socket = TcpSocket::new_v4()?;
+    socket.bind(addr)?;
+    // macOS drops this guard at startup because the production listener
+    // does not enable SO_REUSEPORT.
+    #[cfg(not(target_os = "macos"))]
+    socket.set_reuseaddr(true)?;
+    Ok(socket)
+}
+
 /// A node's port and, with a Raft port offset, its Raft port as well.
 fn reserve_with(offset: u16) -> (TcpSocket, Option<TcpSocket>) {
     loop {
@@ -61,14 +74,7 @@ fn reserve_with(offset: u16) -> (TcpSocket, Option<TcpSocket>) {
             continue;
         };
         raft.set_port(raft_port);
-        // The macOS startup path releases this reservation before bind.
-        // SO_REUSEPORT here would let it overlap another fleet's API
-        // reservation when parallel tests draw consecutive ports.
-        #[cfg(target_os = "macos")]
-        let socket = TcpSocket::new_v4().unwrap();
-        #[cfg(not(target_os = "macos"))]
-        let socket = shareable();
-        if socket.bind(raft).is_ok() {
+        if let Ok(socket) = reserve_raft(raft) {
             return (port, Some(socket));
         }
     }
