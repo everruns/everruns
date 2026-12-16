@@ -298,7 +298,10 @@ async fn missing_binding_refuses_restart_without_reprovisioning() {
     let parent = engine.create(configured.clone());
     parent.start().await.unwrap();
     let bound_runner = runner(&engine, &configured).await;
-    let id = child(&bound_runner, &parent, "lost binding").await.unwrap().id;
+    let id = child(&bound_runner, &parent, "lost binding")
+        .await
+        .unwrap()
+        .id;
     drop((bound_runner, parent, engine));
 
     let connection = crate::sqlite::open(root.path().join("runtime/local.db")).unwrap();
