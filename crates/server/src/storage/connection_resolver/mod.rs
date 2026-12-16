@@ -26,7 +26,7 @@ use uuid::Uuid;
 use super::backend::StorageBackend;
 use super::encryption::EncryptionService;
 use super::{
-    ActorConnectionRow, McpOAuthSessionCredentialsRow, UpdateOAuthConnectionTokens,
+    ActorConnectionRow, McpOAuthSessionCredentialsRow, SessionRow, UpdateOAuthConnectionTokens,
     UpsertMcpOAuthSessionCredentials,
 };
 use crate::auth::oauth::GitHubAppService;
@@ -218,6 +218,17 @@ impl DbConnectionResolver {
         session: SessionId,
         provider: &str,
     ) -> Result<Option<ActorConnectionRow>> {
+        let Some((_, id)) = self.service_actor(session).await? else {
+            return Ok(None);
+        };
+        self.db
+            .get_actor_connection(id, provider)
+            .await
+            .map_err(|e| AgentLoopError::store(e.to_string()))
+    }
+    /// The active service account of the agent answering this input, with
+    /// the session it answers in.
+    async fn service_actor(&self, session: SessionId) -> Result<Option<(SessionRow, ActorId)>> {
         if let Some(message) = self.input_message_id
             && !self
                 .db
@@ -247,9 +258,20 @@ impl DbConnectionResolver {
         let Some(agent_id) = responder else {
             return Ok(None);
         };
+        let Some(id) = self.agent_service_actor(s.org_id, agent_id).await? else {
+            return Ok(None);
+        };
+        Ok(Some((s, id)))
+    }
+    /// An agent's own service account, when both are active.
+    async fn agent_service_actor(
+        &self,
+        org_id: i64,
+        agent_id: everruns_contracts::typed_id::AgentId,
+    ) -> Result<Option<ActorId>> {
         let Some(agent) = self
             .db
-            .get_agent_config(s.org_id, agent_id)
+            .get_agent_config(org_id, agent_id)
             .await
             .map_err(|e| AgentLoopError::store(e.to_string()))?
         else {
@@ -263,7 +285,7 @@ impl DbConnectionResolver {
         };
         let Some(v) = self
             .db
-            .get_actor(s.org_id, id)
+            .get_actor(org_id, id)
             .await
             .map_err(|e| AgentLoopError::store(e.to_string()))?
         else {
@@ -272,10 +294,7 @@ impl DbConnectionResolver {
         if v.status != "active" || v.usage != "service" {
             return Ok(None);
         };
-        self.db
-            .get_actor_connection(id, provider)
-            .await
-            .map_err(|e| AgentLoopError::store(e.to_string()))
+        Ok(Some(id))
     }
     async fn selected_connection(
         &self,
