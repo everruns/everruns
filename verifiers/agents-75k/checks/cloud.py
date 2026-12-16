@@ -116,6 +116,8 @@ def import_run(run, run_id, level, goal_agents, stream_p99_ms=1000, streaming_sh
     kinds = restart_kinds(restarts) if isinstance(restarts, dict) else None
     ooms = None if not kinds or kinds["unknown"] else kinds["oom"] + kinds["crash"]
     note = f"{s.get('errors')} errors over {s.get('turns_completed')} turns, {s.get('reports')}/{s.get('drivers')} drivers"
+    if (run.get("driver_totals") or {}).get("verified_outcomes") is not True:
+        note += ". Missing per-driver successful outcome evidence"
     out.add("A1", level, complete, note=note if complete else f"incomplete or failed: {note}", evidence=ev,
             reconciled=True, simultaneous=simultaneous, completed_turns=s.get("turns_completed"),
             delivery_p99_ms=(run.get("driver_totals") or {}).get("p99_ms"),
@@ -177,8 +179,7 @@ def import_run(run, run_id, level, goal_agents, stream_p99_ms=1000, streaming_sh
             out.add("C6", level, round(usd, 7), note=f"${s['compute_usd_estimate']} compute + ${puts * PUT_USD:.2f} store writes over {agent_hours:,.0f} agent-hours", evidence=ev)
             out.metrics["usd_per_agent_hour"] = round(usd, 7)
     out.notes.append("D7 not measured: the workflow runs drivers without a CPU limit")
-    out.notes.append("F1 not measured: in the 75k load every session stops after a fixed turn count, so memory "
-                     "falls after the first half hour and there is no steady hour to measure creep on")
+    out.notes.append("F1 is measured only by the local steady-window soak.")
     out.metrics["run_summary"] = {k: s.get(k) for k in ("sessions", "turns_completed", "errors", "shed", "turns_per_sec",
                                                          "peak_sessions", "peak_running_turns", "peak_node_rss_mb")}
     return out

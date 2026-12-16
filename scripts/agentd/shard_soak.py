@@ -343,6 +343,7 @@ def main():
         # session that started finished every turn.
         "sessions_started": report.get("sessions"),
         "turns": report.get("turns_completed"),
+        "successful_turns": report.get("successful_turns"),
         "turns_missing": missing,
         "stalled": report.get("stalled"),
         "errors": report.get("errors"),
@@ -390,6 +391,11 @@ def main():
               f"{a.max_unaccounted}", flush=True)
     if not report.get("sessions") or type(report.get("errors")) is not int or not all(peak.values()):
         sys.exit("incomplete drive report or missing node memory readings")
+    if a.steady_interval is not None and (report.get("sessions") != cfg["sessions"]
+            or report.get("steady_offered") != 10 * cfg["sessions"]
+            or report.get("peak_offered") != 5 * cfg["sessions"]
+            or report.get("successful_turns") != 16 * cfg["sessions"]):
+        sys.exit("timed drive missed its session, steady, peak or successful turn target")
     if oom or crashes or over or report["errors"] or missing or drive.returncode:
         sys.exit(f"failed: {len(oom)} out-of-memory kills, {len(crashes)} crashes, "
                  f"{report.get('errors')} errors, "

@@ -112,6 +112,8 @@ def import_run(run, run_id, level, goal_agents):
     kinds = restart_kinds(restarts) if isinstance(restarts, dict) else None
     ooms = None if not kinds or kinds["unknown"] else kinds["oom"] + kinds["crash"]
     note = f"{s.get('errors')} errors over {s.get('turns_completed')} turns, {s.get('reports')}/{s.get('drivers')} drivers"
+    if (run.get("driver_totals") or {}).get("verified_outcomes") is not True:
+        note += ". Missing per-driver successful outcome evidence"
     out.add("A1", level, complete, note=note if complete else f"incomplete or failed: {note}", evidence=ev,
             reconciled=True, simultaneous=simultaneous, completed_turns=s.get("turns_completed"),
             streams_clean=evidence.streams_clean(s))

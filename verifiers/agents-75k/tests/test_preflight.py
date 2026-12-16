@@ -1,5 +1,6 @@
 """Regressions from the December fleet runs. No subprocess may launch paid work."""
 import copy
+import json
 import os
 import subprocess
 import tempfile
@@ -159,6 +160,26 @@ esac
                 self.assertFalse(reliability.verdict(result)[0])
         self.assertFalse(points(reliability.leader_failover({"ok": True, "expected_model_calls": 2,
                          "model_calls_started": 3, "restarted_leader_caught_up": True}))["R1"])
+
+    def test_successful_outcomes_cannot_be_replaced_by_completion_counters(self):
+        d = dict(sessions=10, turns_completed=160, successful_turns=160, turns_per_session=16,
+                 errors=0, stream_errors=0, streamed_events=1000, streaming_sessions=2)
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "drive-0-test.log"
+            run = dict(summary=dict(d, drivers=1, reports=1, turn=[dict(count=160)]), finished=1)
+            for successes in (None, False, 159, 160):
+                log.write_text(json.dumps(dict(d, successful_turns=successes), indent=2))
+                run["driver_totals"] = local.evidence.driver_totals(tmp)
+                self.assertEqual(local.evidence.complete(run), successes == 160)
+
+    def test_missed_offers_invalidate_timed_soak(self):
+        s = soak("tip_be9521d3")
+        n = s["sessions_started"]
+        s["config"].update(turns=16, sessions=n, steady_interval=360)
+        s.update(turns=n * 16, successful_turns=n * 16, steady_offered=n * 10, peak_offered=n * 5)
+        self.assertEqual(local.evidence.soak_kills(s), 0)
+        for field in ("steady_offered", "peak_offered", "successful_turns"):
+            self.assertIsNone(local.evidence.soak_kills(dict(s, **{field: s[field] - 1})))
 
     def test_incomplete_or_inconsistent_soak_cannot_prove_zero_kills(self):
         s = soak("tip_be9521d3")

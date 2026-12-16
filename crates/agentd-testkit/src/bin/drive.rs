@@ -1224,6 +1224,7 @@ async fn load(
             .map(|(id, turn, secs)| json!({ "session": id, "turn": turn, "waiting_secs": secs }))
             .collect::<Vec<_>>(),
         "turns_completed": latencies.len(),
+        "successful_turns": progress.turns.load(Ordering::Relaxed),
         "shed": client.shed.load(Ordering::Relaxed),
         "slow_waits": progress.slow_waits.load(Ordering::Relaxed),
         "slow_wait_max_ms": progress.slow_wait_max_ms.load(Ordering::Relaxed),

@@ -116,7 +116,7 @@ class CloudImport(unittest.TestCase):
         run["summary"]["turns_per_session"] = 10
         out = cloud.import_run(run, "45197793040", "L3", 1_000_000)
         v = vals(out)
-        self.assertTrue(v["A1"])
+        self.assertFalse(v["A1"])  # old wait counters include failed outcomes
         self.assertEqual(v["A4"], 0)
         self.assertFalse(v["E1"])  # one of three groups faulted
         self.assertEqual(set(v), {"A1", "A4", "E1"})

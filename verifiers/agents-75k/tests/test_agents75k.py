@@ -328,7 +328,7 @@ class CloudEvidence(unittest.TestCase):
         self.data["summary"]["turns_completed"] = self.data["summary"]["sessions"] * 16
         for histogram in self.data["summary"]["turn"]:
             histogram["count"] = histogram["count"] * 16 // 10
-        self.data["driver_totals"] = dict(self.data["summary"], p99_ms=500)
+        self.data["driver_totals"] = dict(self.data["summary"], p99_ms=500, verified_outcomes=True)
         out = cloud.import_run(self.data, "full", "L4", 75000)
         self.assertTrue(points(out)["B5"])
         current = {"at": "2026-12-02", "agents": out.agents, "imported": "2",
@@ -391,9 +391,9 @@ class Backtest(unittest.TestCase):
         # The historical fault log names only one of three groups.
         self.assertEqual(streaks, [0] * len(ORDER))
         sts = S.states(CFG, runs, fresh())
-        self.assertFalse(any(st.gate_failed for st in sts.values()))  # newest gate result wins
+        self.assertTrue(sts["A1"].gate_failed)  # old waits also counted failed turns
         self.assertEqual(sts["A1"].cells["L4"].c, 1.0)  # 72.5k of 75k counts as full
-        self.assertEqual(CFG.hooks.proven_agents(CFG, runs), 72_537)
+        self.assertEqual(CFG.hooks.proven_agents(CFG, runs), 0)
 
 
 if __name__ == "__main__":

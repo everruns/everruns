@@ -77,7 +77,11 @@ def driver_totals(path):
                           or re.fullmatch(r"(?:http_)?[1-5]\d{2}", k)):
                 kinds[k] += v
     lags = [timed_delivery(d) for d in reports.values()]
-    return {"drivers": len(reports), **totals, "kinds": dict(kinds),
+    # A legacy /wait response counted failed and cancelled turns as ended.
+    # Require the per-turn success counter independently of latency samples.
+    verified = all(positive(d.get("successful_turns")) and d["successful_turns"] == d["turns_completed"]
+                   for d in reports.values())
+    return {"drivers": len(reports), **totals, "kinds": dict(kinds), "verified_outcomes": verified,
             "p99_ms": max(lags) if None not in lags else None}
 
 
@@ -95,11 +99,10 @@ def complete(run):
     if sum(h["count"] for h in hist) != s["turns_completed"]:
         return False
     totals = run.get("driver_totals")
-    if totals is not None:
-        fields = ("sessions", "turns_completed", "errors", "stream_errors", "streamed_events", "streaming_sessions", "drivers")
-        return all(type(s.get(k)) is int and type(totals.get(k)) is int and totals[k] == s[k] for k in fields)
-    # Compact summaries need an independent workload declaration.
-    return positive(s.get("turns_per_session")) and s["sessions"] * s["turns_per_session"] == s["turns_completed"]
+    if not isinstance(totals, dict) or totals.get("verified_outcomes") is not True:
+        return False
+    fields = ("sessions", "turns_completed", "errors", "stream_errors", "streamed_events", "streaming_sessions", "drivers")
+    return all(type(s.get(k)) is int and type(totals.get(k)) is int and totals[k] == s[k] for k in fields)
 
 
 def drivers_at_fault(run):
@@ -183,6 +186,12 @@ def soak_kills(summary):
     if turns is not None and (not positive(turns) or not positive(summary.get("sessions_started"))
                               or summary.get("turns") != summary["sessions_started"] * turns):
         return None
+    if summary["config"].get("steady_interval") is not None:
+        sessions = summary["config"].get("sessions")
+        if (not positive(sessions) or summary.get("sessions_started") != sessions or turns != 16
+                or summary.get("steady_offered") != 10 * sessions or summary.get("peak_offered") != 5 * sessions
+                or summary.get("successful_turns") != sessions * turns):
+            return None
     if (summary["oom_kills"] == [] and summary.get("crashes") == []
             and isinstance(summary.get("restarts"), list) and positive(summary.get("sessions_started"))
             and positive(summary.get("turns")) and zero(summary.get("turns_missing"))
