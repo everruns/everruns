@@ -172,9 +172,13 @@ async fn deltas_reach_200_streaming_clients_within_100ms_p99() {
         percentile(&deltas, 1.0),
     );
     let first_p99 = percentile(&firsts, 0.99);
-    let least_spread = percentile(&spreads, 0.0);
+    // The 5th percentile, not the minimum: a stream that batches does so
+    // for every client, while one client starved for a moment on a busy
+    // runner catches up in a burst (CI flake 2026-12-15: one of 200
+    // streams arrived over 359 ms).
+    let least_spread = percentile(&spreads, 0.05);
     eprintln!(
-        "streaming: {} sessions, {} deltas in {:?}; delta latency p50 {p50:.1} ms, p99 {p99:.1} ms, max {max:.1} ms; first delta p50 {:.1} ms, p99 {first_p99:.1} ms; least stream spread {least_spread:.1} ms",
+        "streaming: {} sessions, {} deltas in {:?}; delta latency p50 {p50:.1} ms, p99 {p99:.1} ms, max {max:.1} ms; first delta p50 {:.1} ms, p99 {first_p99:.1} ms; p5 stream spread {least_spread:.1} ms",
         SESSIONS,
         deltas.len(),
         sent.elapsed(),
@@ -186,7 +190,7 @@ async fn deltas_reach_200_streaming_clients_within_100ms_p99() {
         "few deltas: {}",
         deltas.len()
     );
-    // A stream that batches delivers its deltas together: every stream's
+    // A stream that batches delivers its deltas together: nearly every stream's
     // deltas must arrive spread over at least half the time the model took
     // to make them. Independent of the build, so it holds in debug too.
     let made_over = STAMP_EVERY.as_secs_f64() * 1000.0 * (STAMPS - 1) as f64;

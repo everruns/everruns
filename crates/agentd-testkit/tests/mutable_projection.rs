@@ -165,10 +165,14 @@ async fn old_cp_keeps_pre4_wire_while_bootstrap_proof_gates_only_mirrors_after_r
         fleet.restart_with(0, *node, |_| {});
     }
     fleet.leader(0).await;
-    assert_eq!(
-        fleet.propose(0, mutation(id, "modern")).await["result"],
-        "value"
-    );
+    // A new leader proves the current fleet shortly after it is elected;
+    // until then the mutation is rejected and changes nothing, so it is
+    // tried again (CI flake 2026-12-15: proposed before the proof).
+    fleet
+        .until("mirrored mutation admitted after proof", || async {
+            fleet.propose(0, mutation(id, "modern")).await["result"] == "value"
+        })
+        .await;
     fleet
         .until("proven baseline and projection delivered", || async {
             let records = cp.mutable_records().unwrap();
