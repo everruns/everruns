@@ -32,7 +32,7 @@ use everruns_core::host::HostComposition;
 mod health;
 
 use anyhow::{Context, Result};
-use axum::{Json, Router, routing::get};
+use axum::{Router, routing::get};
 use everruns_core::{ErrorReporter, EventListener, SharedErrorReporter};
 use everruns_durable::{PostgresWorkflowEventStore, WorkflowEventStore};
 use sqlx::PgPool;
