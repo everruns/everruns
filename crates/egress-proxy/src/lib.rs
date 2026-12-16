@@ -25,8 +25,24 @@
 //! gets the static `EGRESS_PROXY_ORG_*` caps (off unless set) and usage goes
 //! to the log.
 //!
-//! Decision: a module and binary in this crate, not a crate of its own. It
-//! ships in the server image and keeps the workspace small.
+//! Part of the [Everruns](https://everruns.com) ecosystem; pairs with
+//! `everruns-core` for token verification and deploys alongside
+//! `everruns-server` and `everruns-worker`.
+//!
+//! # Example
+//!
+//! ```no_run
+//! # async fn run_proxy() -> anyhow::Result<()> {
+//! let config = everruns_egress_proxy::ProxyConfig::from_env()?;
+//! everruns_egress_proxy::run(config).await
+//! # }
+//! ```
+//!
+//! # Design notes
+//!
+//! Lives in its own workspace crate as a standalone process boundary so
+//! building and linking `everruns-egress-proxy` does not depend on
+//! `everruns-server`.
 //!
 //! Environment (all optional except the secret):
 //!
@@ -48,6 +64,8 @@
 //!
 //! With a control endpoint the `EGRESS_PROXY_ORG_*` caps are the fallback for
 //! when it cannot be asked.
+
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 pub mod address;
 pub mod limiter;

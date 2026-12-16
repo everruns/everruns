@@ -187,7 +187,7 @@ jobs:
             sha256sum "out/$ARCH/agentd" > "out/$ARCH/agentd.sha256"
           fi
           case "$GROUP" in
-            server) bins=(everruns-server everruns-egress-proxy reencrypt-secrets everruns-migrate everruns-dataplane); pkg=everruns-server ;;
+            server) bins=(everruns-server reencrypt-secrets everruns-migrate everruns-dataplane); pkg=everruns-server ;;
             shard) bins=(agentd-hosted everruns-edge); pkg=everruns-agentd-hosted ;;
             *) echo "unknown binary group: $GROUP" >&2; exit 1 ;;
           esac
@@ -216,6 +216,10 @@ jobs:
           for bin in "${bins[@]}"; do cp "target/release/$bin" "out/$ARCH/"; done
           [ "$GROUP" != shard ] || sha256sum --check "out/$ARCH/agentd.sha256"
           if [ "$GROUP" = server ]; then
+            # The tenant egress proxy is its own crate (crates/egress-proxy), so
+            # it no longer links a second copy of everruns-server.
+            cargo build --locked --release -p everruns-egress-proxy --bin everruns-egress-proxy
+            cp target/release/everruns-egress-proxy "out/$ARCH/"
             cargo install sqlx-cli --no-default-features --features postgres,rustls --locked --root /tmp/sqlx-cli
             cp /tmp/sqlx-cli/bin/sqlx "out/$ARCH/"
           fi

@@ -314,7 +314,7 @@ A proxy URL with a missing or short secret fails closed: tenant requests error
 instead of leaving directly. `crates/core/src/host/egress_proxy.rs` owns the
 token on both sides (mint and verify), so the format cannot drift between them.
 
-The proxy is `everruns-egress-proxy` (`crates/server/src/egress_proxy/`), in
+The proxy is `everruns-egress-proxy` (`crates/egress-proxy/`), in
 the server image. It is OSS because nothing in forwarding, token checks, the
 SSRF floor, per-org caps or usage counting depends on who pays: a self-hosted
 operator needs the same separate address and caps. What a host builds on top
@@ -327,7 +327,7 @@ repository: trust tiers tied to payment, the operator kill switch, and booking
 usage into the org ledger.
 
 The proxy also reports **abuse signals** per org and minute with the usage
-batch (`crates/server/src/egress_proxy/signals.rs`): blocked-port (SMTP)
+batch (`crates/egress-proxy/src/signals.rs`): blocked-port (SMTP)
 attempts, private-address refusals, cap refusals, and distinct hosts reached.
 It counts and never acts on them: deciding that a pattern is abuse needs
 history and account state the proxy does not hold, and the response (warn,

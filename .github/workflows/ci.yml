@@ -2164,7 +2164,7 @@ jobs:
         run: |
           args=(-p everruns-server --bin everruns-server --features everruns-server/all-in-one)
           if [ "$BUILD_EGRESS_PROXY" = true ]; then
-            args+=(--bin everruns-egress-proxy)
+            args+=(-p everruns-egress-proxy --bin everruns-egress-proxy)
           fi
           if [ "$BUILD_CLI" = true ]; then
             args+=(-p everruns-cli --bin everruns)
