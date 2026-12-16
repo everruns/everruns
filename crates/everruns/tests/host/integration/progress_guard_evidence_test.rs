@@ -1,5 +1,6 @@
 //! Exercises configured evidence through the host's Act entry point, with a
 //! deterministic validation tool and the real session filesystem. No provider calls.
+#![cfg(all(feature = "filesystem", feature = "builtins"))]
 use super::runtime_host_test::{
     harness, mock_host, reason_tool_definitions, session, set_default_model_spec,
 };
