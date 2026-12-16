@@ -380,9 +380,10 @@ corrupt or unavailable bindings failing closed rather than provisioning a new
 head. Retained local isolation ownership makes a missing binding record corrupt
 even if the host restarts without the opt-in; unclaimed legacy sessions keep
 their default. A new resume also validates an isolated head when a live handle
-is cached;
-this does not revoke handles or turns that were already open. The host
-reinstalls the backend and preserves its state across restarts.
+is cached; this does not revoke handles or turns that were already open. The host
+reinstalls the backend and preserves its state across restarts. Registered
+workers restore the inherited provider backend when reopening its saved binding;
+a different backend instance already registered under that identity is refused.
 Existing sessions retain their bindings and profiles without the opt-in retain
 the shared default. Hosted profiles keep their Environment factory contract.
 Workspace selection belongs to the session Environment, rather than a mutated
