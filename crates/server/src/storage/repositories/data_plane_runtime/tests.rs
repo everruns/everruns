@@ -101,6 +101,41 @@ async fn refresh_receipts_are_bounded_leased_and_bound_to_the_original_placement
         db.dp_claim_runtime_refresh(16).await.unwrap().is_empty(),
         "failures back off"
     );
+    // The backoff doubles per consecutive failure; success resets it.
+    let wait = |db: StorageBackend, id: String| async move {
+        sqlx::query_as::<_, (i32, f64)>("SELECT failures, extract(epoch from retry_after-now())::float8 FROM dp_runtime_refresh WHERE session_id=$1")
+            .bind(id)
+            .fetch_one(db.pool())
+            .await
+            .unwrap()
+    };
+    let id = retry[0].session_id.clone();
+    let (failures, secs) = wait(db.clone(), id.clone()).await;
+    assert_eq!(failures, 1);
+    assert!((55.0..=60.0).contains(&secs), "{secs}");
+    sqlx::query("UPDATE dp_runtime_refresh SET retry_after=now() WHERE session_id=$1")
+        .bind(&id)
+        .execute(db.pool())
+        .await
+        .unwrap();
+    let again = db.dp_claim_runtime_refresh(16).await.unwrap();
+    assert_eq!(again.len(), 1);
+    assert!(
+        db.dp_finish_runtime_refresh(&again[0], Some("still awaiting"))
+            .await
+            .unwrap()
+    );
+    let (failures, secs) = wait(db.clone(), id.clone()).await;
+    assert_eq!(failures, 2);
+    assert!((115.0..=120.0).contains(&secs), "{secs}");
+    sqlx::query("UPDATE dp_runtime_refresh SET retry_after=now() WHERE session_id=$1")
+        .bind(&id)
+        .execute(db.pool())
+        .await
+        .unwrap();
+    let last = db.dp_claim_runtime_refresh(16).await.unwrap();
+    assert!(db.dp_finish_runtime_refresh(&last[0], None).await.unwrap());
+    assert_eq!(wait(db.clone(), id).await.0, 0);
 }
 
 #[tokio::test]

@@ -64,6 +64,10 @@ impl Database {
         tx.commit().await?;
         Ok(jobs)
     }
+    /// Release a claimed refresh. A failed one backs off exponentially on
+    /// its failure count (1 minute doubling to 6 hours): a flat minute kept
+    /// every session that could not be redefined in a loop, each attempt
+    /// rebuilding its declaration.
     pub async fn dp_finish_runtime_refresh(
         &self,
         job: &RuntimeRefresh,
@@ -71,7 +75,9 @@ impl Database {
     ) -> Result<bool> {
         Ok(sqlx::query(r#"
             UPDATE dp_runtime_refresh r SET done=($5::text IS NULL),claim_token=NULL,lease_until=NULL,
-                retry_after=now()+interval '60 seconds',last_error=left($5,4000),updated_at=now()
+                failures=CASE WHEN $5::text IS NULL THEN 0 ELSE r.failures+1 END,
+                retry_after=now()+LEAST(interval '60 seconds'*power(2,LEAST(r.failures,9)),interval '6 hours'),
+                last_error=left($5,4000),updated_at=now()
             WHERE r.session_id=$1 AND r.data_plane_id=$2 AND r.org_id=$3 AND r.claim_token=$4
               AND r.lease_until>now()
               AND EXISTS(SELECT 1 FROM dp_session_summaries s JOIN dp_orgs o ON o.org_id=s.org_id

@@ -308,15 +308,60 @@ async fn put_runtime_policy(
 
 /// Install policy before a new runtime declaration becomes claimable. This also
 /// covers already-synced tenants on the first protocol-5 rollout.
+///
+/// Every Engine agent publish (each edit, and the ten-minute sweep of every
+/// key) comes through here. A full [`settle`] rebuilds the org's settings
+/// (the models list, helper catalog, egress, approvals) and a delivery
+/// pushes config over HTTP, so doing both per key re-read the same rows
+/// about twice a second in prod. Skip each one when it would change
+/// nothing: the typed policy is published, no setting changed since the
+/// last sync (`settings_rev`; the dispatcher syncs every change), and the
+/// data plane already applied the org's current config version.
 pub async fn ensure_runtime_policy(cp: &ControlPlane, org: i64) -> anyhow::Result<()> {
-    anyhow::ensure!(
-        settle(cp, org).await?,
-        "runtime policy awaits finalized fleet support"
-    );
+    if !runtime_policy_current(cp, org).await? {
+        anyhow::ensure!(
+            settle(cp, org).await?,
+            "runtime policy awaits finalized fleet support"
+        );
+    }
     let row = cp
         .db
         .dp_org(org)
         .await?
         .ok_or_else(|| anyhow::anyhow!("runtime tenant has no placement"))?;
-    super::outbox::deliver(cp, &row, cp.db.dp_epoch().await?).await
+    let epoch = cp.db.dp_epoch().await?;
+    if row.enabled && row.delivered_epoch == epoch && row.delivered_version >= row.version {
+        return Ok(());
+    }
+    super::outbox::deliver(cp, &row, epoch).await
+}
+
+/// The org's typed runtime policy is published on a plane that finalized
+/// support, and no setting changed since it was last synced.
+async fn runtime_policy_current(cp: &ControlPlane, org: i64) -> anyhow::Result<bool> {
+    if !cp.db.dp_org_settings_in_sync(org).await? {
+        return Ok(false);
+    }
+    let Some(placement) = cp.db.dp_org(org).await? else {
+        return Ok(false);
+    };
+    if cp
+        .db
+        .dp_runtime_protocol_floor(&placement.data_plane_id)
+        .await?
+        < 5
+    {
+        return Ok(false);
+    }
+    Ok(cp
+        .db
+        .dp_item(org, "policy", "runtime")
+        .await?
+        .and_then(|item| item.body)
+        .is_some_and(|body| {
+            matches!(
+                dp::ConfigChange::parse(&body),
+                Some(dp::ConfigChange::RuntimePolicy(_))
+            )
+        }))
 }

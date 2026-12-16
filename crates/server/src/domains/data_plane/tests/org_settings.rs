@@ -254,6 +254,35 @@ async fn typed_runtime_policy_waits_for_negotiation_and_bootstraps_before_defini
         panic!("typed runtime policy")
     };
     assert!(!policy.egress.open);
+
+    // Nothing changed since: an agent publish neither re-syncs the settings
+    // nor pushes config again (the publish sweep runs this for every key).
+    let pushes = seen.lock().updates.len();
+    let revision = item.revision;
+    for _ in 0..3 {
+        org_settings::ensure_runtime_policy(&cp, ORG).await.unwrap();
+    }
+    assert_eq!(seen.lock().updates.len(), pushes);
+    assert_eq!(
+        cp.db
+            .dp_item(ORG, "policy", "runtime")
+            .await
+            .unwrap()
+            .unwrap()
+            .revision,
+        revision
+    );
+    // A settings change still reaches the policy on the next publish.
+    cp.db
+        .set_org_egress_grants(ORG, None, Some(true))
+        .await
+        .unwrap();
+    org_settings::ensure_runtime_policy(&cp, ORG).await.unwrap();
+    let dp::ConfigChange::RuntimePolicy(policy) = runtime_policy(&cp).await else {
+        panic!("typed policy")
+    };
+    assert!(policy.egress.open);
+    assert!(seen.lock().updates.len() > pushes);
 }
 
 async fn runtime_policy(cp: &ControlPlane) -> dp::ConfigChange {
