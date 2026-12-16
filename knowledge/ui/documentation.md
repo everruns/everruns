@@ -312,10 +312,16 @@ API reference documentation is auto-generated from the OpenAPI specification usi
 #### Architecture
 
 1. **Source of Truth**: OpenAPI spec generated from Rust code via `utoipa` derive macros
-2. **Export Binary**: `export-openapi` binary generates spec without running full server
-3. **Build-time Generation**: `starlight-openapi` plugin generates static HTML at build time
-4. **Static Output**: No runtime dependencies - works on any static hosting
-5. **Topic Navigation**: OpenAPI pages are excluded from `starlight-sidebar-topics` sidebar ownership, while the custom header still marks the Reference tab active for `/api/**`
+2. **Export Binary**: `export-openapi` binary generates spec without running full server. It and
+   the document's tests (`crates/server/tests/openapi/`) need the server's `openapi` feature; no
+   other server build compiles the `#[utoipa::path]` operations or `ApiDoc`
+3. **Served from the committed file**: the server's `/api-doc/openapi.json` and its legacy-route
+   table read the committed `docs/api/openapi.json` (`crates/server/src/openapi/mod.rs`), so CI's
+   OpenAPI freshness check runs on any server source change. Schema derives (`ToSchema`) stay in
+   every build: command parameter and output schemas are built from them at runtime
+4. **Build-time Generation**: `starlight-openapi` plugin generates static HTML at build time
+5. **Static Output**: No runtime dependencies - works on any static hosting
+6. **Topic Navigation**: OpenAPI pages are excluded from `starlight-sidebar-topics` sidebar ownership, while the custom header still marks the Reference tab active for `/api/**`
 
 #### Workflow
 
@@ -334,7 +340,9 @@ cd apps/docs && pnpm run build
 | `docs/api/openapi.json` | Generated OpenAPI spec (committed to repo) |
 | `scripts/export-openapi.sh` | Script to regenerate spec |
 | `crates/server/src/bin/export_openapi.rs` | Binary for spec generation |
-| `crates/server/src/openapi/mod.rs` | Shared OpenAPI definition |
+| `crates/server/src/openapi/spec.rs` | OpenAPI definition (`ApiDoc`, feature `openapi`) |
+| `crates/server/src/openapi/mod.rs` | The committed document as the server serves it |
+| `crates/openapi-switch/` | `utoipa` for the server: no-op document macros without `openapi` |
 
 #### Starlight Integration
 

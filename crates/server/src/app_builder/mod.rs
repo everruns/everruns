@@ -23,7 +23,6 @@ use crate::api::sse::{SseConnectionLimits, SseConnectionTracker};
 use crate::auth::{self, AuthBackend};
 use crate::background::supervised_task::TaskSupervisor;
 use crate::live_updates::pg_listener_config::resolve_pg_listener_database_url;
-use crate::openapi::ApiDoc;
 use crate::server::{ServerConfig, build_router_with_prefix};
 use crate::setup::{org_init, seed};
 use crate::storage::{EncryptionService, StorageBackend};
@@ -40,7 +39,6 @@ use sqlx::PgPool;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
-use utoipa::OpenApi;
 
 // =========================================================================
 // Types
@@ -1267,7 +1265,12 @@ impl ServerAppBuilder {
             .merge(health::routes(health_state))
             .route(
                 "/api-doc/openapi.json",
-                get(|| async { Json(ApiDoc::openapi()) }),
+                get(|| async {
+                    (
+                        [(axum::http::header::CONTENT_TYPE, "application/json")],
+                        crate::openapi::DOCUMENT,
+                    )
+                }),
             )
             .merge(api::agent_discovery::routes(agent_discovery_state))
             .merge(api::http_signing_keys::routes(http_signing_keys_state))

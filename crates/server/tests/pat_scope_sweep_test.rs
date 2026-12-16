@@ -37,12 +37,10 @@ use everruns_server::auth::pat_scope::{
 };
 use everruns_server::auth::personal_access_token::generate_personal_access_token;
 use everruns_server::domains::common::CommandDescriptor;
-use everruns_server::openapi::ApiDoc;
 use everruns_server::server::ServerConfig;
 use everruns_server::storage::{
     AuditLogQuery, CreatePersonalAccessTokenRow, CreateUserRow, StorageBackend,
 };
-use utoipa::OpenApi;
 
 fn configure_server_environment(database_url: &str) {
     // SAFETY: this integration binary contains one synchronous test. It sets
@@ -251,17 +249,13 @@ fn not_denied_by_the_extractor(method: &str, path: &str) -> Option<&'static str>
 
 /// `(method, path)` of every route the sweep covers.
 fn universe() -> BTreeSet<(String, String)> {
-    let doc = ApiDoc::openapi();
+    let paths = everruns_server::openapi::document()["paths"]
+        .as_object()
+        .expect("paths");
     let mut out = BTreeSet::new();
-    for (path, item) in &doc.paths.paths {
-        for (name, op) in [
-            ("GET", item.get.is_some()),
-            ("POST", item.post.is_some()),
-            ("PUT", item.put.is_some()),
-            ("PATCH", item.patch.is_some()),
-            ("DELETE", item.delete.is_some()),
-        ] {
-            if op {
+    for (path, item) in paths {
+        for name in ["GET", "POST", "PUT", "PATCH", "DELETE"] {
+            if item.get(name.to_lowercase()).is_some() {
                 out.insert((name.to_string(), path.clone()));
             }
         }

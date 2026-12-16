@@ -213,7 +213,7 @@ dispatcher. A handler must not reimplement command validation or
 authorization.
 
 Every command with a `/v1/` path must appear in the OpenAPI document.
-`openapi_coverage_test` enforces it with a shrink-only list of commands that
+`tests/openapi/coverage_test.rs` (feature `openapi`) enforces it with a shrink-only list of commands that
 predate the macro.
 
 Exact request and response bodies belong to handler types and the generated

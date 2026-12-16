@@ -298,7 +298,7 @@ Each test fails if the property it names breaks:
    only the three allowed request shapes (from step 4; until then only `*`).
 2. **Route coverage** (`crates/server/tests/domain/pat_scope_coverage_test.rs`):
    the universe is the OpenAPI document (`ApiDoc` plus `add_command_paths`),
-   which `openapi_coverage_test.rs` already keeps equal to the annotated
+   which `tests/openapi/coverage_test.rs` already keeps equal to the annotated
    handlers. Every `(method, path)` must resolve to a class, from the command
    inventory or the table. Every table entry must name a route in that
    universe, so there are no stale rows. Every non-GET `Read` entry must be in

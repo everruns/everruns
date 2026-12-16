@@ -1,0 +1,30 @@
+# `utoipa` for everruns-server, switched by the `openapi` feature.
+#
+# Decision (2026-12-16): the server depends on this crate under the name
+# `utoipa`. With `openapi` on it re-exports utoipa itself; with it off it
+# exports no-op macros (from everruns-server-macros) and blanket traits, so
+# the server's schema derives and path operations expand to nothing. Only the
+# OpenAPI exporter and the tests that read the document turn it on; the
+# running server serves the committed docs/api/openapi.json. Not published.
+
+[package]
+name = "everruns-openapi-switch"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+homepage.workspace = true
+repository.workspace = true
+publish = false
+description = "utoipa for everruns-server, or no-op stand-ins when the openapi feature is off"
+
+[features]
+openapi = []
+
+[dependencies]
+utoipa.workspace = true
+everruns-server-macros = { path = "../server-macros" }
+
+[lints]
+workspace = true

@@ -295,10 +295,13 @@ jobs:
               - 'crates/server/Cargo.toml'
               - 'crates/server/src/bin/export_openapi.rs'
               - 'docs/api/openapi.json'
-              - 'crates/server/src/api/**'
-              - 'crates/server/src/domains/**'
-              - 'crates/server/src/records/**'
-              - 'crates/server/src/openapi/**'
+              # The running server serves the committed spec
+              # (crates/server/src/openapi/mod.rs), so any server source
+              # change re-checks it.
+              - 'crates/server/src/**'
+              - 'crates/server/tests/openapi/**'
+              - 'crates/server-macros/**'
+              - 'crates/openapi-switch/**'
               - 'crates/contracts/src/**'
               - '!crates/**/*.md'
               - '!crates/**/*.mdx'
@@ -2742,8 +2745,10 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
           shared-key: openapi-v1
 
+      # `openapi` builds the document (`#[utoipa::path]` operations, `ApiDoc`);
+      # every other server build skips it and serves the committed spec.
       - name: Build OpenAPI exporter
-        run: cargo build --locked -p everruns-server --bin export-openapi
+        run: cargo build --locked -p everruns-server --features openapi --bin export-openapi
 
       - name: Generate fresh OpenAPI spec
         run: |
@@ -2764,6 +2769,9 @@ jobs:
             exit 1
           fi
           echo "✅ OpenAPI spec is up to date"
+
+      - name: Test the generated document
+        run: cargo test --locked -p everruns-server --features openapi --test openapi
 
   ui-build:
     name: UI Build, Lint & Test

@@ -4695,6 +4695,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "everruns-openapi-switch"
+version = "0.55.0"
+dependencies = [
+ "everruns-server-macros",
+ "utoipa",
+]
+
+[[package]]
 name = "everruns-poppy-personal-agent"
 version = "0.1.0"
 dependencies = [
@@ -4851,6 +4859,7 @@ dependencies = [
  "everruns-integrations",
  "everruns-internal-protocol",
  "everruns-llmsim",
+ "everruns-openapi-switch",
  "everruns-sdk",
  "everruns-server-macros",
  "everruns-test-support",
@@ -4908,7 +4917,6 @@ dependencies = [
  "tracing-subscriber",
  "url",
  "urlencoding",
- "utoipa",
  "uuid",
  "wiremock",
  "zip",
