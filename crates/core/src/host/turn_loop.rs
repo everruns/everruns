@@ -305,20 +305,21 @@ pub(super) async fn drive_outcome<A: RuntimeHostAdapter>(
     // Messages jobs are native-only. Portable hosts must not create a Tokio
     // timer merely to run an ordinary turn under their injected runtime.
     #[cfg(target_arch = "wasm32")]
-    let result = drive_turn_inner(adapter, inbox, drive, execution, plan).await;
+    let result = Box::pin(drive_turn_inner(adapter, inbox, drive, execution, plan)).await;
     #[cfg(not(target_arch = "wasm32"))]
     let result = {
         let jobs = super::async_results::Jobs::default();
-        let result = jobs
-            .maintain(drive_turn_inner(
-                adapter,
-                inbox,
-                drive.clone(),
-                execution,
-                plan,
-                &jobs,
-            ))
-            .await;
+        // Box before crossing the async boundary. A foreground child turn
+        // is polled inside its parent's tool call on the same worker stack.
+        let work = Box::pin(drive_turn_inner(
+            adapter,
+            inbox,
+            drive.clone(),
+            execution,
+            plan,
+            &jobs,
+        ));
+        let result = jobs.maintain(work).await;
         if let Some(turn) = jobs.current() {
             let cleanup = if matches!(result, Ok(DriveOutcome::HandedOff)) {
                 turn.suspend().await

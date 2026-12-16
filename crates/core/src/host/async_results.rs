@@ -48,7 +48,10 @@ impl Jobs {
     }
 
     /// Renewal must progress while a provider or a tool is stalled.
-    pub(super) async fn maintain<T>(&self, work: impl Future<Output = Result<T>>) -> Result<T> {
+    pub(super) async fn maintain<T>(
+        &self,
+        work: std::pin::Pin<Box<impl Future<Output = Result<T>>>>,
+    ) -> Result<T> {
         let renew = async {
             self.opened.notified().await;
             loop {
@@ -60,7 +63,7 @@ impl Jobs {
                 }
             }
         };
-        tokio::select! { result = Box::pin(work) => result, error = renew => Err(error) }
+        tokio::select! { result = work => result, error = renew => Err(error) }
     }
 }
 
