@@ -29,6 +29,7 @@ export const repositoriesGitHubStatus: AgentGitHubStatus = {
   missing_permissions: [],
   suggested_owners: [],
   everruns_app_installations: [],
+  as_helper: "inherit",
 };
 
 export const repositoriesReachable: GitHubRepository[] = [

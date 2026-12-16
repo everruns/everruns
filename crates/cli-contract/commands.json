@@ -1515,7 +1515,7 @@
         "long": "auth",
         "kind": "string",
         "required": false,
-        "help": "`bearer` (default) sends `Authorization: Bearer <value>`; `header` sends the value in `header..."
+        "help": "`bearer` (default) sends `Authorization: ***; `header` sends the value in `header..."
       },
       {
         "field": "description",
@@ -1933,6 +1933,44 @@
       {
         "intent": "Show one agent's full configuration",
         "command": "everruns agents get agent_01h9"
+      }
+    ],
+    "output": "one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field."
+  },
+  {
+    "wire_name": "set_agent_github_as_helper",
+    "path": [
+      "agents",
+      "github"
+    ],
+    "verb": "as-helper",
+    "description": "Choose how an agent acts on GitHub when another agent starts it as a helper (a subagent or thread). `inherit`, the default, acts through the starting agent's own GitHub App, narrowed to what this agent may do; `own` always uses this agent's own GitHub connection.",
+    "method": "PUT",
+    "http_path": "/v1/platform/agents/{agent_id}/github/as-helper",
+    "args": [
+      {
+        "field": "agent_id",
+        "long": "agent-id",
+        "kind": "string",
+        "required": true,
+        "help": "Agent's prefixed public identifier."
+      },
+      {
+        "field": "as_helper",
+        "long": "as-helper",
+        "kind": "string",
+        "required": true,
+        "help": "`inherit`: act through the starting agent's own GitHub App (the default)."
+      }
+    ],
+    "examples": [
+      {
+        "intent": "Keep a reviewer's own GitHub App when another agent starts it",
+        "command": "everruns agents github as-helper --agent-id agent_01h9 --as-helper own --reason 'Reviews should show as the reviewer bot'"
+      },
+      {
+        "intent": "Let a helper act through the GitHub App of the agent that starts it",
+        "command": "everruns agents github as-helper --agent-id agent_01h9 --as-helper inherit --reason 'Developer works for Housekeeping'"
       }
     ],
     "output": "one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field."

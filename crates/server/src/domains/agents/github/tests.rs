@@ -209,6 +209,7 @@ async fn get_reports_only_the_identity_until_connect() {
         AgentGitHubStatus {
             view_url: Some(format!("agents/{agent_id}/github")),
             identity_id: Some(identity.to_string()),
+            as_helper: "inherit".to_string(),
             ..AgentGitHubStatus::default()
         }
     );

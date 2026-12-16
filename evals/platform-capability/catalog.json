@@ -1512,7 +1512,7 @@
           "description": "How a bound secret is put on an outbound request.\n\nOnly the declared header or named, structured form field may carry a value.",
           "oneOf": [
             {
-              "description": "`Authorization: Bearer <value>`.",
+              "description": "`Authorization: ***",
               "properties": {
                 "type": {
                   "enum": [
@@ -3871,7 +3871,7 @@
           "type": "string"
         },
         "auth": {
-          "description": "`bearer` (default) sends `Authorization: Bearer <value>`; `header`\nsends the value in `header_name` (HTTP API).",
+          "description": "`bearer` (default) sends `Authorization: ***; `header`\nsends the value in `header_name` (HTTP API).",
           "example": "bearer",
           "type": [
             "string",
@@ -9732,7 +9732,7 @@
           "description": "How a bound secret is put on an outbound request.\n\nOnly the declared header or named, structured form field may carry a value.",
           "oneOf": [
             {
-              "description": "`Authorization: Bearer <value>`.",
+              "description": "`Authorization: ***",
               "properties": {
                 "type": {
                   "enum": [
@@ -24053,6 +24053,53 @@
     "output_shape": "object",
     "path": "/v1/platform/agents/{agent_id}/avatar/set",
     "positional_arg": "agent_id",
+    "read_only": false
+  },
+  {
+    "category": "agents",
+    "cli": "agents github as-helper",
+    "description": "Choose how an agent acts on GitHub when another agent starts it as a helper (a subagent or thread). `inherit`, the default, acts through the starting agent's own GitHub App, narrowed to what this agent may do; `own` always uses this agent's own GitHub connection.",
+    "input_schema": {
+      "$defs": {
+        "AsHelperRequest": {
+          "description": "How the agent acts on GitHub when another agent starts it.",
+          "properties": {
+            "as_helper": {
+              "description": "`inherit`: act through the starting agent's own GitHub App (the\ndefault). `own`: act through this agent's own GitHub connection.",
+              "example": "own",
+              "type": "string"
+            }
+          },
+          "required": [
+            "as_helper"
+          ],
+          "type": "object"
+        }
+      },
+      "allOf": [
+        {
+          "$ref": "#/$defs/AsHelperRequest"
+        },
+        {
+          "properties": {
+            "agent_id": {
+              "description": "Agent's prefixed public identifier.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "agent_id"
+          ],
+          "type": "object"
+        }
+      ],
+      "description": "Choose how an agent acts on GitHub when another agent starts it."
+    },
+    "method": "PUT",
+    "name": "set_agent_github_as_helper",
+    "output_shape": "object",
+    "path": "/v1/platform/agents/{agent_id}/github/as-helper",
+    "positional_arg": null,
     "read_only": false
   },
   {

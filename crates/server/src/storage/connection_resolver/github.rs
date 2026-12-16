@@ -20,6 +20,15 @@ const PROVIDER: &str = "github";
 /// How far up a chain of helpers an App is looked for.
 const MAX_LENDING_HOPS: usize = 4;
 
+/// An agent App and the session it belongs to, found walking up helpers.
+type LentApp<'a> = std::pin::Pin<
+    Box<
+        dyn std::future::Future<Output = Result<Option<(SessionId, ActorConnectionRow)>>>
+            + Send
+            + 'a,
+    >,
+>;
+
 /// An agent's GitHub behaviour when another agent starts it (D9).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AsHelper {
@@ -258,18 +267,7 @@ impl DbConnectionResolver {
 
     /// The agent App `session`'s own agent acts through: an ancestor's when
     /// it inherits and one exists, else its own agent App.
-    fn effective_agent_app(
-        &self,
-        session: SessionId,
-        org_id: i64,
-        hops: usize,
-    ) -> std::pin::Pin<
-        Box<
-            dyn std::future::Future<Output = Result<Option<(SessionId, ActorConnectionRow)>>>
-                + Send
-                + '_,
-        >,
-    > {
+    fn effective_agent_app(&self, session: SessionId, org_id: i64, hops: usize) -> LentApp<'_> {
         Box::pin(async move {
             let Some(s) = self
                 .db

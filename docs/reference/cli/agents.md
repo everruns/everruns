@@ -59,6 +59,7 @@ Agent definitions and their configuration.
 | [`agents github connect`](#agents-github-connect) | Start connecting an agent to GitHub through its own GitHub App. |
 | [`agents github disconnect`](#agents-github-disconnect) | Disconnect an agent from GitHub: uninstall its GitHub App and remove the connection, keeping the App for a later reconnect. |
 | [`agents github get`](#agents-github-get) | Show an agent's own GitHub App: whether it exists, whether it is installed, on which account, and which permissions it lacks. |
+| [`agents github as-helper`](#agents-github-as-helper) | Choose how an agent acts on GitHub when another agent starts it as a helper (a subagent or thread). |
 | [`agents github use-everruns-app`](#agents-github-use-everruns-app) | Make an agent act on GitHub as the shared Everruns App, through one installation an org admin linked in Settings > Organization. |
 | [`agents health-checks get`](#agents-health-checks-get) | Get a single agent health check run with its results. |
 | [`agents health-checks list`](#agents-health-checks-list) | List recent health check runs for an agent. |
@@ -953,7 +954,7 @@ everruns agents credentials create [OPTIONS] --label <label>
 | Flag | Description |
 |---|---|
 | `--agent-id <AGENT_ID>` | Agent ID, populated from the request path by the HTTP API. |
-| `--auth <AUTH>` | `bearer` (default) sends `Authorization: Bearer <value>`; `header` sends the value in `header... |
+| `--auth <AUTH>` | `bearer` (default) sends `Authorization: ***; `header` sends the value in `header... |
 | `--description <DESCRIPTION>` | Optional explanation of how the credential will be used. |
 | `--env-name <ENV_NAME>` | Env var name the agent's shell uses as a placeholder (HTTP API). |
 | `--header-name <HEADER_NAME>` | Header that carries the value when `auth` is `header` (HTTP API). |
@@ -1144,6 +1145,31 @@ Example:
 ```bash
 # Check whether an agent's GitHub App is installed and on which account
 everruns agents github get --agent-id agent_01h9
+```
+
+## agents github as-helper
+
+Choose how an agent acts on GitHub when another agent starts it as a helper (a subagent or thread). `inherit`, the default, acts through the starting agent's own GitHub App, narrowed to what this agent may do; `own` always uses this agent's own GitHub connection.
+
+```bash
+everruns agents github as-helper [OPTIONS] --agent-id <agent_id> --as-helper <as_helper>
+```
+
+| Flag | Description |
+|---|---|
+| `--agent-id <AGENT_ID>` | Required. Agent's prefixed public identifier. |
+| `--as-helper <AS_HELPER>` | Required. `inherit`: act through the starting agent's own GitHub App (the default). |
+
+Output: one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field.
+
+Example:
+
+```bash
+# Keep a reviewer's own GitHub App when another agent starts it
+everruns agents github as-helper --agent-id agent_01h9 --as-helper own --reason 'Reviews should show as the reviewer bot'
+
+# Let a helper act through the GitHub App of the agent that starts it
+everruns agents github as-helper --agent-id agent_01h9 --as-helper inherit --reason 'Developer works for Housekeeping'
 ```
 
 ## agents github use-everruns-app

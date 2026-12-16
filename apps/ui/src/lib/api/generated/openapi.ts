@@ -2719,6 +2719,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/platform/agents/{agent_id}/github/as-helper": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Choose an agent's GitHub when another agent starts it
+     * @description Choose how an agent acts on GitHub when another agent starts it as a helper (a subagent or thread). `inherit`, the default, acts through the starting agent's own GitHub App, narrowed to what this agent may do; `own` always uses this agent's own GitHub connection.
+     */
+    put: operations["set_agent_github_as_helper"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/platform/agents/{agent_id}/github/connect": {
     parameters: {
       query?: never;
@@ -12256,6 +12276,14 @@ export interface components {
       app_slug?: string | null;
       app_url?: string | null;
       /**
+       * @description How the agent acts on GitHub when another agent starts it as a helper
+       *     (a subagent or thread): `inherit` (the default) acts through the
+       *     starting agent's own GitHub App, `own` through this agent's own
+       *     connection. See D9 in knowledge/integrations/github-model.md.
+       * @example inherit
+       */
+      as_helper: string;
+      /**
        * @description The login GitHub shows for the agent, e.g. `pr-summarizer[bot]`, or the
        *     shared App's (`everruns[bot]`) when the agent chose it and the
        *     deployment names its slug; `None` otherwise.
@@ -13380,6 +13408,15 @@ export interface components {
        * @example /workspace/fix.patch
        */
       path: string;
+    };
+    /** @description How the agent acts on GitHub when another agent starts it. */
+    AsHelperRequest: {
+      /**
+       * @description `inherit`: act through the starting agent's own GitHub App (the
+       *     default). `own`: act through this agent's own GitHub connection.
+       * @example own
+       */
+      as_helper: string;
     };
     /**
      * @description Result of an ATIF trajectory import: eval cases
@@ -48979,6 +49016,47 @@ export interface operations {
         };
       };
       /** @description Agent or GitHub connection not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  set_agent_github_as_helper: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Prefixed public identifier */
+        agent_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AsHelperRequest"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AgentGitHubStatus"];
+        };
+      };
+      /** @description as_helper is not inherit or own */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Agent not found */
       404: {
         headers: {
           [name: string]: unknown;

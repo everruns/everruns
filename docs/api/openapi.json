@@ -10950,6 +10950,61 @@
         }
       }
     },
+    "/v1/platform/agents/{agent_id}/github/as-helper": {
+      "put": {
+        "tags": [
+          "agents"
+        ],
+        "summary": "Choose an agent's GitHub when another agent starts it",
+        "description": "Choose how an agent acts on GitHub when another agent starts it as a helper (a subagent or thread). `inherit`, the default, acts through the starting agent's own GitHub App, narrowed to what this agent may do; `own` always uses this agent's own GitHub connection.",
+        "operationId": "set_agent_github_as_helper",
+        "parameters": [
+          {
+            "name": "agent_id",
+            "in": "path",
+            "description": "Prefixed public identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AsHelperRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentGitHubStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "as_helper is not inherit or own"
+          },
+          "404": {
+            "description": "Agent not found"
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "agents-authoring",
+          "support": "preview"
+        }
+      }
+    },
     "/v1/platform/agents/{agent_id}/github/connect": {
       "post": {
         "tags": [
@@ -43541,7 +43596,8 @@
           "app_created",
           "missing_permissions",
           "suggested_owners",
-          "everruns_app_installations"
+          "everruns_app_installations",
+          "as_helper"
         ],
         "properties": {
           "account": {
@@ -43573,6 +43629,11 @@
               "string",
               "null"
             ]
+          },
+          "as_helper": {
+            "type": "string",
+            "description": "How the agent acts on GitHub when another agent starts it as a helper\n(a subagent or thread): `inherit` (the default) acts through the\nstarting agent's own GitHub App, `own` through this agent's own\nconnection. See D9 in knowledge/integrations/github-model.md.",
+            "example": "inherit"
           },
           "bot_login": {
             "type": [
@@ -45650,6 +45711,20 @@
             "type": "string",
             "description": "Absolute path in the session filesystem.",
             "example": "/workspace/fix.patch"
+          }
+        }
+      },
+      "AsHelperRequest": {
+        "type": "object",
+        "description": "How the agent acts on GitHub when another agent starts it.",
+        "required": [
+          "as_helper"
+        ],
+        "properties": {
+          "as_helper": {
+            "type": "string",
+            "description": "`inherit`: act through the starting agent's own GitHub App (the\ndefault). `own`: act through this agent's own GitHub connection.",
+            "example": "own"
           }
         }
       },
