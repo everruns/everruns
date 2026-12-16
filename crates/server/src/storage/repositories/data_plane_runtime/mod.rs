@@ -11,8 +11,21 @@ pub struct RuntimeRefresh {
 impl Database {
     /// A negotiated protocol is monotonic even while a leader/executor pool
     /// temporarily lacks a fresh capacity receipt. Never republish legacy data.
+    /// Writes only when the floor rises: every agent publish records it, and
+    /// an unconditional UPDATE was ~1.3 row writes/s in prod (2026-12-16).
+    /// Returns whether the placement exists.
     pub async fn dp_record_runtime_protocol(&self, plane: &str, version: i16) -> Result<bool> {
-        Ok(sqlx::query("UPDATE data_planes SET runtime_protocol_floor=GREATEST(runtime_protocol_floor,$2) WHERE data_plane_id=$1").bind(plane).bind(version).execute(&self.pool).await?.rows_affected()==1)
+        let floor: Option<i16> = sqlx::query_scalar(
+            "SELECT runtime_protocol_floor FROM data_planes WHERE data_plane_id=$1",
+        )
+        .bind(plane)
+        .fetch_optional(&self.pool)
+        .await?;
+        match floor {
+            None => Ok(false),
+            Some(floor) if floor >= version => Ok(true),
+            Some(_) => Ok(sqlx::query("UPDATE data_planes SET runtime_protocol_floor=GREATEST(runtime_protocol_floor,$2) WHERE data_plane_id=$1").bind(plane).bind(version).execute(&self.pool).await?.rows_affected()==1),
+        }
     }
     pub async fn dp_runtime_protocol_floor(&self, plane: &str) -> Result<i16> {
         Ok(sqlx::query_scalar(

@@ -343,3 +343,43 @@ async fn an_agents_mcp_credentials_travel_sealed_and_its_grant_stays_with_the_co
         .unwrap();
     assert_eq!(decrypt(&row.access_token_encrypted), "access-1");
 }
+
+/// The publish sweep republishes every agent of every org every ten minutes
+/// (prod 2026-12-16: ~1.5 publishes/s). A pass over an agent that did not
+/// change must not write, push config, re-sync org settings, or read the
+/// model catalog or the org's whole config: each did, on every pass, and
+/// together they were most of prod's database egress.
+#[tokio::test]
+async fn republishing_an_unchanged_agent_stays_within_its_database_budget() {
+    let (cp, seen, _) = control_plane().await;
+    let mut capabilities = dp::LinkCapabilities::data_plane();
+    capabilities
+        .features
+        .insert(dp::INJECTED_RUNTIME_SERVICES.into());
+    seen.lock().capabilities = Some(capabilities);
+    super::model(&cp.db, ORG, "budget-model").await;
+    let encryption = test_encryption();
+    let agent = agent(&cp, &encryption).await;
+    publish(&cp, &agent.key).await;
+    assert!(
+        cp.db
+            .dp_item(ORG, "policy", "runtime")
+            .await
+            .unwrap()
+            .is_some(),
+        "the first publish settles the runtime policy"
+    );
+    let pushes = seen.lock().updates.len();
+
+    let (_, spent) = crate::storage::query_budget::measure(publish(&cp, &agent.key)).await;
+    spent.assert_within(
+        40,
+        60,
+        &[
+            "FROM models",
+            "body IS NOT NULL ORDER BY version",
+            "settings_synced_rev",
+        ],
+    );
+    assert_eq!(seen.lock().updates.len(), pushes, "no config push\n{spent}");
+}
