@@ -1,11 +1,12 @@
 name: Crate Release
 
-# Independent library-crate releases, automated the same way as the product
-# release (release.yml): tags are created by CI on merge to main, never pushed
-# by hand. On every push to main this workflow compares each published crate's
-# manifest version against what is already on crates.io; for any crate whose
-# version is not yet published it creates the crate/<package>/v<version> tag and
-# dispatches Publish Crate. Crates are released in dependency order so a
+# Library-crate releases, automated the same way as the product release
+# (release.yml): the tag is created by CI on merge to main, never pushed by
+# hand. On every push to main this workflow compares each published crate's
+# manifest version against what is already on crates.io; when the platform
+# version is not yet published it creates the one platform tag v<version>
+# (which release.yml then reuses for the GitHub Release) and dispatches Publish
+# Crate for each crate. Crates are released in dependency order so a
 # dependant never publishes before the dependency it pins is on crates.io.
 #
 # Detection is by crates.io presence, not by diffing the push, so a version bump
@@ -46,7 +47,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
-      contents: write # create crate/<package>/v<version> tags
+      contents: write # create the platform tag v<version>
       actions: write # dispatch the Publish Crate workflow
     steps:
       - name: Checkout
@@ -106,9 +107,9 @@ jobs:
           # build compiles against the older siblings, which broke
           # everruns-integrations-typesafe 0.28.0); now everything is.
           #
-          # "Another commit" is decided by release tags, not by "is any sibling
-          # already at this version". Every publish is anchored by a
-          # crate/<name>/v<version> tag, so a sibling whose tag names this commit
+          # "Another commit" is decided by the release tag, not by "is any sibling
+          # already at this version". Every publish is anchored by the platform
+          # tag v<version>, so a sibling published while that tag names this commit
           # is an earlier attempt of this very cascade, which a re-run here must
           # finish -- new crates included (v0.30.0 deferred openrouter on a re-run
           # and broke everruns-platform when this was asked the weaker way).
@@ -116,11 +117,11 @@ jobs:
           # the commit its tags name, or to cut the next version.
           head = os.environ.get("GITHUB_SHA", "")
 
-          def release_tag_commit(name: str, version: str) -> str:
-              """Commit that crate/<name>/v<version> anchors, or "" if untagged."""
+          def release_tag_commit(version: str) -> str:
+              """Commit that the platform tag v<version> anchors, or "" if untagged."""
               try:
                   return subprocess.check_output(
-                      ["git", "rev-list", "-n", "1", f"crate/{name}/v{version}^{{commit}}"],
+                      ["git", "rev-list", "-n", "1", f"v{version}^{{commit}}"],
                       text=True,
                       stderr=subprocess.DEVNULL,
                   ).strip()
@@ -131,7 +132,7 @@ jobs:
           # and the conservative reading -- cut elsewhere -- is the one that holds.
           cut_elsewhere = any(
               pkg["version"] in existing[name]
-              and not (head and release_tag_commit(name, pkg["version"]) == head)
+              and not (head and release_tag_commit(pkg["version"]) == head)
               for name, pkg in published.items()
           )
 
@@ -177,8 +178,16 @@ jobs:
               ordered.extend(ready)
               done.update(ready)
 
+          # One platform version, one tag: every published crate inherits
+          # workspace.package.version, so the plan holds a single version and
+          # v<version> anchors every publish in it (per-crate crate/<name>/v<ver>
+          # tags date from independent crate versions and were dropped after 0.55.0).
+          versions = set(to_release.values())
+          if len(versions) > 1:
+              print(f"::error::published crates disagree on the platform version: {sorted(versions)}", file=sys.stderr)
+              sys.exit(1)
           print(json.dumps([
-              {"package": n, "version": to_release[n], "tag": f"crate/{n}/v{to_release[n]}"}
+              {"package": n, "version": to_release[n], "tag": f"v{to_release[n]}"}
               for n in ordered
           ]))
           PY
@@ -213,32 +222,30 @@ jobs:
 
           count=$(jq 'length' release-plan.json)
 
-          # Create every tag in the plan up front, in one atomic push, before
-          # anything publishes. GitHub refuses a GITHUB_TOKEN push of a ref whose
+          # Create the platform tag up front, before anything publishes. GitHub refuses a GITHUB_TOKEN push of a ref whose
           # tree has different workflow files from the default branch ("refusing
           # to allow a GitHub App to create or update workflow ... without
           # `workflows` permission"). Tagging one crate per step, an hour into a
           # cascade, failed as soon as any PR touching .github/workflows merged
           # to main -- twice during v0.34.1. Pushed straight after the release
-          # commit lands, the tags all exist before main can move, a re-run here
-          # only reuses them, and if the push is refused nothing has published.
+          # commit lands, the tag exists before main can move, a re-run here
+          # only reuses it, and if the push is refused nothing has published.
           #
           # Tags are created on GitHub's infrastructure (the Actions token can
           # push tags; a hand push cannot). A tag that already exists is reused
-          # and never moved: it is the trusted provenance anchor for this
-          # package's publish, which Publish Crate checks out from and validates
+          # and never moved: it is the trusted provenance anchor for every
+          # crate's publish (and the Release workflow's GitHub Release), which Publish Crate checks out from and validates
           # against the expected SHA before the crates.io token is used. Moving
           # it would let a published artifact stop matching the tag that names it.
           #
           # The plan only contains versions absent from crates.io, so a tag that
           # points somewhere else is the residue of an attempt that tagged and
-          # then failed to publish. It pins this package to that older commit
+          # then failed to publish. It pins the version to that older commit
           # permanently, and no re-run can clear it. Fail here, where the remedy
           # is one command, rather than dispatching a run whose requested source
           # disagrees with the immutable tag.
           NEW_TAGS=()
-          for i in $(seq 0 $((count - 1))); do
-            TAG=$(jq -r ".[$i].tag" release-plan.json)
+          for TAG in $(jq -r '[.[].tag] | unique | .[]' release-plan.json); do
             EXISTING=""
             if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
               EXISTING="$(git rev-list -n 1 "$TAG^{commit}")"

@@ -32,8 +32,10 @@ mistakes around them that nothing checked:
     - Every crate in the publish set has the workspace version on crates.io.
       Reports the crates a halted or held-back cascade left behind, which
       otherwise nothing on main surfaces.
-    - Every crate has its crate/<name>/v<version> release tag, and all of them
-      point at one commit. 0.34.1 was on crates.io for most crates but had been
+    - The version has its release tag. Since 0.56 one platform tag v<version>
+      anchors every crate's publish, so one commit is structural. Versions up to
+      0.55.0 carry per-crate crate/<name>/v<version> tags, which must all point
+      at one commit: 0.34.1 was on crates.io for most crates but had been
       published from three commits; a version check alone called that complete.
 
 Registry reads use the public sparse index and API; no token is needed, so the
@@ -268,17 +270,30 @@ def pending_first_release(
 
     Crate Release holds a new crate back once siblings are on crates.io from
     another commit, so it first ships with the next version. Without a
-    crate/<name>/v<version> tag no cascade ever tried it at this version; that
-    is the expected wait, not a halted cascade. A tagged one did fail to publish
-    and stays in the audit. A name holding only the bootstrap placeholder has
+    release tag no cascade ever tried it at this version; that is the expected
+    wait, not a halted cascade. A tagged one did fail to publish and stays in
+    the audit. With the single platform tag (since 0.56) a tagged version counts
+    as tried for every crate in the set. A name holding only the bootstrap placeholder has
     never had a real release, so it waits the same way.
     """
+    legacy = legacy_crate_tags(version, tags)
+
+    def tried(name: str) -> bool:
+        if legacy:
+            return f"crate/{name}/v{version}" in tags
+        return f"v{version}" in tags
+
     return sorted(
         name
         for name in crates
         if not [v for v in registry.versions(name) if v != BOOTSTRAP_VERSION]
-        and f"crate/{name}/v{version}" not in tags
+        and not tried(name)
     )
+
+
+def legacy_crate_tags(version: str, tags: dict[str, str]) -> bool:
+    """Whether `version` was released with per-crate tags (0.55.0 and earlier)."""
+    return any(t.startswith("crate/") and t.endswith(f"/v{version}") for t in tags)
 
 
 def audit(version: str, crates: dict[str, str], registry: Registry) -> list[str]:
@@ -292,12 +307,16 @@ def audit(version: str, crates: dict[str, str], registry: Registry) -> list[str]
 
 
 def release_tags(version: str) -> dict[str, str]:
-    """crate/<name>/v<version> tag -> the commit it names, from the remote."""
+    """Release tag -> the commit it names, from the remote: the platform tag
+    v<version> and any per-crate crate/<name>/v<version> tags."""
     fixture = os.environ.get("RELEASE_PREFLIGHT_TAGS_FIXTURE")
     if fixture:
         return json.loads(Path(fixture).read_text())["tags"]
     out = subprocess.check_output(
-        ["git", "ls-remote", "--tags", "origin", f"refs/tags/crate/*/v{version}*"],
+        [
+            "git", "ls-remote", "--tags", "origin",
+            f"refs/tags/crate/*/v{version}*", f"refs/tags/v{version}*",
+        ],
         cwd=REPO,
         text=True,
     )
@@ -316,6 +335,9 @@ def release_tags(version: str) -> dict[str, str]:
 
 def audit_provenance(version: str, crates: dict[str, str], tags: dict[str, str]) -> list[str]:
     """A version is one release only if every crate was tagged at the same commit."""
+    if not legacy_crate_tags(version, tags):
+        # One platform tag anchors every crate's publish: one commit by construction.
+        return [] if f"v{version}" in tags else [f"{version} has no v{version} release tag"]
     problems = []
     by_commit: dict[str, list[str]] = {}
     for name in sorted(crates):

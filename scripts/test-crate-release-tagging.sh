@@ -47,7 +47,7 @@ trap 'rm -rf "$WORK"' EXIT
   OLD="$(git rev-parse HEAD)"
   git commit -q --allow-empty -m two
   NEW="$(git rev-parse HEAD)"
-  git tag "crate/pkg/v1.0.0" "$OLD"
+  git tag "v1.0.0" "$OLD"
   printf '%s\n%s\n' "$OLD" "$NEW" > shas
 ) || failures+=("fixture repo setup failed")
 
@@ -58,7 +58,7 @@ run_snippet() { # $1 = SHA this release is publishing from
   (
     cd "$WORK"
     set +e
-    PKG=pkg TAG="crate/pkg/v1.0.0" SHA="$1" GITHUB_REPOSITORY=o/r \
+    PKG=pkg TAG="v1.0.0" SHA="$1" GITHUB_REPOSITORY=o/r \
       bash -c "set -euo pipefail; NEW_TAGS=(); $SNIPPET" 2>&1
     echo "EXIT=$?"
   )
@@ -67,9 +67,9 @@ run_snippet() { # $1 = SHA this release is publishing from
 mismatch="$(run_snippet "$NEW")"
 grep -q "EXIT=1" <<<"$mismatch" \
   || failures+=("a tag pointing at another commit must fail the run")
-grep -q "::error::Tag crate/pkg/v1.0.0 exists at $OLD" <<<"$mismatch" \
+grep -q "::error::Tag v1.0.0 exists at $OLD" <<<"$mismatch" \
   || failures+=("the stale-tag error must name the tag and the commit it resolves to")
-grep -q "DELETE repos/o/r/git/refs/tags/crate/pkg/v1.0.0" <<<"$mismatch" \
+grep -q "DELETE repos/o/r/git/refs/tags/v1.0.0" <<<"$mismatch" \
   || failures+=("the stale-tag error must name the exact deletion command")
 
 match="$(run_snippet "$OLD")"
@@ -79,7 +79,7 @@ grep -q "reusing" <<<"$match" \
   || failures+=("reusing an existing correct tag must say so")
 
 # The tag must still point where it did: the snippet may not move it.
-AFTER="$(cd "$WORK" && git rev-list -n 1 'crate/pkg/v1.0.0^{commit}')"
+AFTER="$(cd "$WORK" && git rev-list -n 1 'v1.0.0^{commit}')"
 [ "$AFTER" = "$OLD" ] || failures+=("the tag was moved; release tags are immutable anchors")
 
 if [ "${#failures[@]}" -gt 0 ]; then
