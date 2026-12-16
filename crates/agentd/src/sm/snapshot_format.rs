@@ -260,7 +260,10 @@ pub(super) fn read_snapshot_stream(dir: &Path) -> io::Result<Option<(Meta, fs::F
     let Some(file) = open_current(dir)? else {
         return Ok(None);
     };
-    let mut input = io::BufReader::new(file);
+    // OpenRaft serializes this request with apply. Match the snapshot
+    // decoder's buffer so copying a dense shard to the outgoing file
+    // does not issue tens of thousands of small reads and writes.
+    let mut input = io::BufReader::with_capacity(1 << 20, file);
     let (meta, seal) = read_header(&mut input)?;
     let mut output = tempfile::tempfile_in(dir)?;
     let mut writer = HashingWriter {

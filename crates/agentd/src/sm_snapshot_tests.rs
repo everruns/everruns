@@ -167,7 +167,10 @@ async fn snapshot_stream_round_trips_and_rejects_corrupt_stored_body() {
     let source_dir = tempfile::tempdir().unwrap();
     let target_dir = tempfile::tempdir().unwrap();
     let state = ShardState::default();
-    let body = serde_json::to_vec(&state).unwrap();
+    let mut body = serde_json::to_vec(&state).unwrap();
+    // Exercise header read-ahead, full copy buffers and a partial tail.
+    // Whitespace keeps the JSON valid even after corrupting the final byte.
+    body.resize((2 << 20) + 317, b' ');
     let meta = Meta {
         last_log_id: None,
         last_membership: Default::default(),
@@ -200,9 +203,61 @@ async fn snapshot_stream_round_trips_and_rejects_corrupt_stored_body() {
 
     let path = source_dir.path().join("current.snap");
     let mut bytes = std::fs::read(&path).unwrap();
-    *bytes.last_mut().unwrap() ^= 1;
+    *bytes.last_mut().unwrap() = b'\n';
     std::fs::write(&path, bytes).unwrap();
     assert!(source.get_current_snapshot().await.is_err());
+}
+
+#[tokio::test]
+async fn a_build_and_an_install_publish_in_order() {
+    use super::{Meta, Shared, StateMachine};
+    use crate::state::ShardState;
+    use crate::store::Store;
+    use openraft::{RaftSnapshotBuilder, storage::RaftStateMachine};
+    use std::time::Duration;
+    use tokio::io::AsyncWriteExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let shared = Shared::new(Store::open("memory://").unwrap(), 0);
+    let mut machine = StateMachine::open(dir.path(), shared.clone()).unwrap();
+    let mut builder = machine.get_snapshot_builder().await;
+    let meta = Meta {
+        last_log_id: None,
+        last_membership: Default::default(),
+        snapshot_id: "incoming".into(),
+    };
+    let replacement = ShardState {
+        clock_ms: 42,
+        ..Default::default()
+    };
+    let mut file = machine.begin_receiving_snapshot().await.unwrap();
+    file.write_all(&serde_json::to_vec(&replacement).unwrap())
+        .await
+        .unwrap();
+    file.flush().await.unwrap();
+
+    // Poll the builder only once. Its blocking write can finish, but it
+    // cannot yet publish the stamp. An install must not overtake it.
+    let mut build = std::pin::pin!(builder.build_snapshot());
+    assert!(futures::poll!(&mut build).is_pending());
+    let mut install = std::pin::pin!(machine.install_snapshot(&meta, file));
+    assert!(
+        tokio::time::timeout(Duration::from_millis(200), &mut install)
+            .await
+            .is_err()
+    );
+    build.await.unwrap();
+    install.await.unwrap();
+    assert_eq!(shared.state.read().clock_ms, 42);
+    assert_eq!(
+        shared.snapshot_stamp.lock().as_ref().unwrap().id,
+        "incoming"
+    );
+    let (restored, state) = super::snapshot_format::decode_snapshot_file(dir.path())
+        .unwrap()
+        .unwrap();
+    assert_eq!(restored, meta);
+    assert_eq!(state.clock_ms, 42);
 }
 
 #[tokio::test]
