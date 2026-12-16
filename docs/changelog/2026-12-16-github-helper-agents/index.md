@@ -10,6 +10,10 @@ links:
   docs: [/capabilities/github/#authentication]
 ---
 
-A coding helper that a coordinator starts as a subagent or thread no longer needs a GitHub App of its own. By default it acts through the starting agent's App, so its pull requests and comments show under that agent's bot. Each token is still narrowed to what the helper itself may do, such as push or merge.
+A coding helper that a coordinator starts as a subagent or thread no longer needs a GitHub App of its own. By default it [acts through the starting agent's App](/capabilities/github/#authentication), so its pull requests and comments show under that agent's bot. Each token is still narrowed to what the helper itself may do, such as push or merge.
 
-An agent that should always appear as itself, for example a reviewer with its own App, picks **Use this agent's own GitHub** under **When another agent starts it** on its GitHub card. The same setting is available as `everruns agents github as-helper --as-helper own`.
+An agent that should always appear as itself, for example a reviewer with its own App, picks **Use this agent's own GitHub** under **When another agent starts it** on its GitHub card, or from the CLI:
+
+```sh
+everruns agents github as-helper --agent-id agent_01h9 --as-helper own
+```
