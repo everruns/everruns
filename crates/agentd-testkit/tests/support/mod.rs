@@ -61,6 +61,12 @@ fn reserve_with(offset: u16) -> (TcpSocket, Option<TcpSocket>) {
             continue;
         };
         raft.set_port(raft_port);
+        // The macOS startup path releases this reservation before bind.
+        // SO_REUSEPORT here would let it overlap another fleet's API
+        // reservation when parallel tests draw consecutive ports.
+        #[cfg(target_os = "macos")]
+        let socket = TcpSocket::new_v4().unwrap();
+        #[cfg(not(target_os = "macos"))]
         let socket = shareable();
         if socket.bind(raft).is_ok() {
             return (port, Some(socket));
