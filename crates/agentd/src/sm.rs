@@ -775,6 +775,11 @@ pub struct StateMachine {
     shared: Arc<Shared>,
     dir: PathBuf,
     snapshot_seq: Arc<std::sync::atomic::AtomicU64>,
+    // OpenRaft spawns a cloned builder alongside the install worker. Both
+    // write current.snap.tmp and publish current.snap and its stamp. Order
+    // them from capture through publication so an older build cannot
+    // replace a newer install, even if their temporary files were distinct.
+    snapshot_writer: Arc<tokio::sync::Mutex<()>>,
 }
 
 /// Heap bytes a parsed event takes per byte of its JSON.
@@ -885,6 +890,7 @@ impl StateMachine {
             shared,
             dir,
             snapshot_seq: Default::default(),
+            snapshot_writer: Default::default(),
         };
         if let Some((meta, mut state)) = snapshot_format::decode_snapshot_file(&machine.dir)? {
             crate::protocol::ensure_supported(state.active_protocol_version())?;
@@ -993,10 +999,15 @@ impl RaftSnapshotBuilder<TypeConfig> for StateMachine {
         // the writer. Keep that work off the two Raft runtime threads so
         // replication and heartbeats can still run during the copy.
         let machine = self.clone();
-        let (meta, stamp) = tokio::task::spawn_blocking(move || machine.write_snapshot())
-            .await
-            .map_err(sm_err)?
-            .map_err(sm_err)?;
+        // A cancelled task can leave its blocking writer running. Move
+        // ownership into the write and keep it through stamp publication.
+        let writer = self.snapshot_writer.clone().lock_owned().await;
+        let ((meta, stamp), _writer) = tokio::task::spawn_blocking(move || {
+            machine.write_snapshot().map(|snapshot| (snapshot, writer))
+        })
+        .await
+        .map_err(sm_err)?
+        .map_err(sm_err)?;
         // Only the leader copies its snapshot to the object store, streamed
         // from the file it just wrote.
         if self.shared.leading.load(Ordering::Relaxed) {
@@ -1130,8 +1141,9 @@ impl RaftStateMachine<TypeConfig> for StateMachine {
         // node out of its 12 GiB five times in a row. Shedding is what the
         // memory budget does under pressure, so readers page events back as
         // usual. The old state is dropped after the swap, outside the lock.
-        let freed = self.shared.shed_stored();
         let mut file = snapshot.into_std().await;
+        let writer = self.snapshot_writer.clone().lock_owned().await;
+        let freed = self.shared.shed_stored();
         let (dir, meta) = (self.dir.clone(), meta.clone());
         let state = tokio::task::spawn_blocking(move || -> io::Result<_> {
             file.rewind()?;
@@ -1140,12 +1152,12 @@ impl RaftStateMachine<TypeConfig> for StateMachine {
             let stamp = SnapshotStamp::of(&meta.snapshot_id, &state);
             state.resolve_definitions();
             let bytes = snapshot_format::write_snapshot_stream(&dir, &meta, &mut file)?;
-            Ok((state, bytes, stamp))
+            Ok((state, bytes, stamp, writer))
         })
         .await
         .map_err(sm_err)?
         .map_err(sm_err)?;
-        let (state, bytes, stamp) = state;
+        let (state, bytes, stamp, _writer) = state;
         let applied = state.last_applied.map(|id| id.index).unwrap_or(0);
         let sessions: Vec<_> = state.sessions.keys().copied().collect();
         tracing::info!(
