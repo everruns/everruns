@@ -1,6 +1,8 @@
 """The artifact contract shared by both SaaS dataplane-load importers."""
 
+import datetime as dt
 import json
+import math
 import re
 from collections import Counter
 from pathlib import Path
@@ -8,6 +10,25 @@ from pathlib import Path
 
 def positive(n):
     return type(n) is int and n > 0
+
+
+def timed_delivery(d):
+    """Worst-driver p99 only counts with every timed offer and durable completion."""
+    delivery = d.get("stream_delivery")
+    sessions = d.get("sessions")
+    streams = d.get("streaming_sessions")
+    if (not positive(sessions) or not positive(streams) or not isinstance(delivery, dict)
+            or d.get("agent") != "mix" or d.get("ramp_secs") != 1800
+            or type(d.get("wall_secs")) not in (float, int) or not 5999 <= d["wall_secs"] <= 9000
+            or d.get("steady_interval") != 360 or d.get("turns_per_session") != 16
+            or d.get("steady_offered") != 10 * sessions or d.get("peak_offered") != 5 * sessions
+            or delivery.get("finished_sessions") != streams
+            or not zero(delivery.get("duplicates")) or not zero(delivery.get("missing"))
+            or not positive(delivery.get("events")) or not positive(d.get("streamed_events"))
+            or not streams * 16 <= delivery["events"] <= d["streamed_events"]):
+        return None
+    lag = delivery.get("p99_ms")
+    return lag if type(lag) is int and lag >= 0 else None
 
 
 def driver_totals(path):
@@ -46,12 +67,18 @@ def driver_totals(path):
         if d["turns_completed"] != d["sessions"] * d["turns_per_session"]:
             return {}
         by_kind = d.get("stream_error_kinds") or {}
-        if not isinstance(by_kind, dict):
+        if (not isinstance(by_kind, dict)
+                or any(type(n) is not int or n < 0 for n in by_kind.values())
+                or (by_kind and sum(by_kind.values()) != d["stream_errors"])):
             return {}
         for k, v in by_kind.items():
-            if type(v) is int and v > 0 and k in ("connect", "request", "timeout", "token"):
+            if v > 0 and (k in ("connect", "request", "timeout", "token", "body", "eof",
+                                "clock", "timestamp", "drain", "task", "event_id", "invalid_event")
+                          or re.fullmatch(r"(?:http_)?[1-5]\d{2}", k)):
                 kinds[k] += v
-    return {"drivers": len(reports), **totals, "kinds": dict(kinds)}
+    lags = [timed_delivery(d) for d in reports.values()]
+    return {"drivers": len(reports), **totals, "kinds": dict(kinds),
+            "p99_ms": max(lags) if None not in lags else None}
 
 
 def complete(run):
@@ -69,9 +96,36 @@ def complete(run):
         return False
     totals = run.get("driver_totals")
     if totals is not None:
-        return bool(totals) and all(type(s.get(k)) is int and v == s[k] for k, v in totals.items() if k != "kinds")
+        fields = ("sessions", "turns_completed", "errors", "stream_errors", "streamed_events", "streaming_sessions", "drivers")
+        return all(type(s.get(k)) is int and type(totals.get(k)) is int and totals[k] == s[k] for k in fields)
     # Compact summaries need an independent workload declaration.
     return positive(s.get("turns_per_session")) and s["sessions"] * s["turns_per_session"] == s["turns_completed"]
+
+
+def drivers_at_fault(run):
+    """Count distinct indexed drivers running throughout the recorded faults."""
+    offsets = [int(t) for t in re.findall(r"^t=(\d+): killing ", run["chaos"], re.M)]
+    started = run.get("started")
+    if (not offsets or not positive(started) or not run.get("pods")
+            or not positive(run["summary"].get("drivers"))):
+        return None
+    first, last = started + min(offsets), started + max(offsets)
+    active = set()
+    for pod in run["pods"]["items"]:
+        idx = pod["metadata"].get("labels", {}).get("batch.kubernetes.io/job-completion-index")
+        if not isinstance(idx, str) or not idx.isdecimal() or int(idx) >= run["summary"]["drivers"]:
+            continue
+        for c in pod.get("status", {}).get("containerStatuses", []):
+            if c["name"] != "drive":
+                continue
+            state = c.get("state", {})
+            life = state.get("terminated") or state.get("running")
+            if not life or dt.datetime.fromisoformat(life["startedAt"]).timestamp() >= first:
+                continue
+            if "terminated" in state and dt.datetime.fromisoformat(life["finishedAt"]).timestamp() <= last:
+                continue
+            active.add(int(idx))
+    return len(active)
 
 
 def fault_covered(run, rows):
@@ -103,3 +157,49 @@ def fault_covered(run, rows):
 def streams_clean(s):
     return (positive(s.get("streaming_sessions")) and positive(s.get("streamed_events"))
             and type(s.get("stream_errors")) is int and s["stream_errors"] == 0)
+
+
+def zero(n):
+    return type(n) is int and n == 0
+
+
+def scale_row(row):
+    """Both scale runners request two turns on every session."""
+    rate = row.get("turns_per_sec")
+    return (positive(row.get("sessions")) and positive(row.get("turns"))
+            and row["turns"] == row["sessions"] * 2 and zero(row.get("errors"))
+            and type(rate) in (int, float) and math.isfinite(rate) and rate > 0)
+
+
+def soak_kills(summary):
+    """Preserve observed failures even when the drive never finished."""
+    failures = len(summary["oom_kills"]) + len(summary.get("crashes") or [])
+    if failures:
+        return failures
+    rss = summary.get("peak_rss_mb")
+    if not isinstance(rss, dict) or len(rss) != 3 or not all(positive(v) for v in rss.values()):
+        return None
+    turns = summary["config"].get("turns")
+    if turns is not None and (not positive(turns) or not positive(summary.get("sessions_started"))
+                              or summary.get("turns") != summary["sessions_started"] * turns):
+        return None
+    if (summary["oom_kills"] == [] and summary.get("crashes") == []
+            and isinstance(summary.get("restarts"), list) and positive(summary.get("sessions_started"))
+            and positive(summary.get("turns")) and zero(summary.get("turns_missing"))
+            and zero(summary.get("errors")) and summary.get("stalled") == []):
+        return 0
+    return None
+
+
+def rejoined(r):
+    # Same bounds as prove_rejoin_under_load.py. A kill log alone proves no recovery.
+    delivery = r.get("stream_delivery")
+    return (r.get("ok") is True and positive(r.get("sessions")) and positive(r.get("turns_per_session"))
+            and r.get("turns_completed") == r["sessions"] * r["turns_per_session"]
+            and positive(r.get("streaming_sessions")) and isinstance(delivery, dict)
+            and zero(delivery.get("duplicates")) and zero(delivery.get("missing"))
+            and delivery.get("finished_sessions") == r["streaming_sessions"]
+            and positive(r.get("term_at_restart")) and r.get("leader_terms_after_restart") == [r["term_at_restart"]]
+            and zero(r.get("errors")) and zero(r.get("stream_errors"))
+            and type(r.get("caught_up_secs")) in (int, float) and r["caught_up_secs"] >= 0
+            and type(r.get("follower_gap_at_end")) is int and abs(r["follower_gap_at_end"]) <= 256)

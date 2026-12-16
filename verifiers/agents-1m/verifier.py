@@ -80,6 +80,10 @@ class AgentsVerifier(Hooks):
         run["coding_load"] = coding
 
     def exclusion(self, cfg, run, point, entry, size):
+        if point.id == "D8" and entry["level"] == "L1" and not (run.get("metrics") or {}).get("reconciled_inputs"):
+            return "legacy fit, rerun the cluster simulation"
+        if point.id in ("B5", "E5") and entry["level"] == "L1" and entry.get("value") is True and not entry.get("timed"):
+            return "functional test only, required timing unmeasured"
         if run.get("imported") and not any(e.get("reconciled") for e in run.get("entries", [])):
             return "legacy cloud import: re-import with driver reconciliation"
         lvl = int(entry["level"][1:])
@@ -134,11 +138,18 @@ class AgentsVerifier(Hooks):
         return best
 
     def summary(self, cfg, runs, fresh):
+        # Older projections used unverified driver reports. Only show a fit
+        # computed after the inputs were reconciled.
+        fits = [r for r in runs if (r.get("metrics") or {}).get("reconciled_inputs")]
+        resources = latest_metric(fits, "resources")[0]
+        models = [r for r in runs if any(e["point"] == "D1" and e["level"] == "L0"
+                                        for e in r.get("entries", []))]
+        model = max(models, key=lambda r: r["at"], default={})
         return {
             "proven_agents": self.proven_agents(cfg, runs),
-            "projected_agents": latest_metric(runs, "projected_agents")[0],
-            "next_limit": latest_metric(runs, "next_limit")[0],
-            "resources": latest_metric(runs, "resources")[0],
+            "projected_agents": (model.get("metrics") or {}).get("projected_agents") if resources else None,
+            "next_limit": latest_metric(fits, "next_limit")[0],
+            "resources": resources,
             "model_inputs": latest_metric(runs, "model_inputs")[0],
             "assumptions": latest_metric(runs, "model_assumptions")[0],
             "coding_profile": latest_metric(runs, "coding_profile")[0],
@@ -151,10 +162,10 @@ class AgentsVerifier(Hooks):
         return [("Proven", "proven_agents"), ("Projected", "projected_agents")]
 
     def headline(self, cfg, rep):
-        s = f"Proven agents {fmt(rep['proven_agents'])}"
+        s = f"Proven agents {fmt(rep['proven_agents'])} for completion and restart checks only"
         if cfg.has("D1"):
             proj = rep["projected_agents"]
-            s += f"; projected agents {fmt(proj) if proj else 'unknown until D1 (scale.py) runs'}"
+            s += f". Throughput projection {fmt(proj) if proj else 'unknown until scale and resource inputs are measured'}"
         return s + "."
 
     def sections(self, cfg, rep):

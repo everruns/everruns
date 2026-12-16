@@ -1,7 +1,7 @@
 # The fleet layout the 1M goal is projected onto. Unlike goal.toml this is a
 # lever: a climbing agent may change it (bigger machines, smaller pods, a
 # lower idle limit) when the cluster simulation and cost points agree.
-# Defaults are the 75k gate's (saas dataplane-load.yml, run 45197793040).
+# Proposed production layout. CPU and slot budgets differ from the SaaS load job.
 
 zones = 3
 machine = "m6a.12xlarge"
@@ -9,6 +9,7 @@ machine = "m6a.12xlarge"
 node_memory_limit_mb = 14336     # shard node pod (the 75k gate ran 14 GiB cells)
 node_cpu_cores = 4               # CPU per shard node pod (request); the 75k cells peaked at 1.9 cores each
 nodes_per_shard = 3
+streams_per_node = 1024          # agentd/src/stream.rs MAX_STREAMS
 
 executor_memory_limit_mb = 6144  # dataplane-load.yml default
 executor_cpu_cores = 4
@@ -19,6 +20,10 @@ idle_unload_s = 600              # idle sessions leave memory after 10 minutes (
 [machines."m6a.12xlarge"]
 vcpus = 48
 memory_mb = 196608
+# EKS node capacity after reservations in load run 46783004249. Additional
+# daemon and system pods consume some of this allocation too.
+allocatable_mib = 187512
+allocatable_millicpu = 47660
 usd_per_hour = 2.0736
 [machines."m6a.4xlarge"]
 vcpus = 16

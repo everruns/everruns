@@ -8,8 +8,9 @@ gate passes run after run. Target: agentd (data plane v2) only; the Everruns ser
 scope.
 
 ```bash
+verifiers/agents-75k/verify --preflight  # offline dispatch checks, nonzero if blocked
 verifiers/agents-75k/verify --plan     # what to do next (seconds, runs nothing)
-verifiers/agents-75k/verify --quick    # model + simulation levels (seconds)
+verifiers/agents-75k/verify --quick    # arithmetic and workload realism only
 verifiers/agents-75k/verify            # plus fleet tests and protocol models (~30 min)
 verifiers/agents-75k/verify --level local --points R4   # one fault proof
 ```
@@ -17,6 +18,43 @@ verifiers/agents-75k/verify --level local --points R4   # one fault proof
 Python 3.11+ standard library only. The report lands in
 `target/verifiers/agents-75k/<time>/report.md` (and `report.json`) and is
 printed. `just verify agents-75k <args>` is the same.
+
+## Before spending on a fleet
+
+1. Run `--preflight`. It checks the **single-node** plan against a recorded
+   allocatable budget and the configured fault targets. Refresh `layout.toml`
+   against rendered SaaS fleet and driver manifests, the load shell script and
+   the intended node pool before a run. Include room for system pods. The
+   current limit of 1,024 streams per process is a hard upper bound. A
+   25k shard needs 5,000 streams while two surviving replicas can hold
+   only 2,048. Both the slice and full dispatch must stay blocked until
+   this is addressed and validated with the target image.
+2. Run `python3 -m unittest discover -s tests -t .` from this directory.
+   Replay a saved run with `--import-run <dir> --commit <image revision>`
+   without `--record`. Keep `started`, `pods.json`, the driver logs, fault
+   log, samples, summary and finish marker. Pod lifetimes must show every
+   driver running during the faults. A completed turn count alone cannot
+   establish simultaneous load.
+3. Use L1 for protocol, snapshot, stream replay, moves and recovery. For
+   the agentd testkit, run the message metadata and schedule quota recovery
+   integration tests too. Test a real create, send and streamed reply through
+   the edge during a restart. The server health endpoint can stay green
+   while every session create fails. Use the separate v2 parity verifier
+   for platform, MCP and Slack wiring.
+4. On an isolated Linux fleet run `--level local --size 0.125 --points A4`
+   and check the actual log share before using the scaled result. Repeat at
+   goal density, including rejoin, peak and recovery proofs. The soak uses
+   the dispatch's ramp and timed turns. A shortened soak cannot measure
+   an hour of memory growth.
+5. For a full attempt pin the image digest and validate the rendered plan
+   again. Start all drivers before injecting faults. Confirm each replacement
+   catches up while load continues. Measure sustained throughput and the
+   peak separately. A passing preflight only rules out known impossible plans.
+
+Functional stream and control-plane tests can expose failures. They leave
+latency and the ten-minute outage unmeasured. Stream error counts include
+unexpected EOF and malformed bodies. Check delivery against durable event IDs
+and measure lag before making an end-to-end streaming claim.
 
 ## Reading this verifier
 
@@ -77,7 +115,7 @@ model's inputs. Plus:
 | U durability, recoverability | U1 protocol models (TLC), U2 protocol simulation, U3 snapshot memory bound | `scripts/check-tla-models.sh`, `crates/agentd/tests` (L1) |
 | | U4 two zones lost, U5 point-in-time restore, U6 one-org restore | `crates/agentd-testkit/tests/recovery.rs` by test name (L1) |
 | | U7 shard rebuild time, U8 leader back after losing a shard, U9 ship-first p99, U10 loss-window share | `scripts/agentd/drill.py` (L2) |
-| | U11 object store outage, U12 disk full, U13 controlled restart at 98% memory | not built yet: the climb list offers them |
+| | U11 object store outage, U12 disk full, U13 controlled restart at 98% memory | `prove_store_outage.py`, `prove_disk_full.py`, `prove_memory_restart.py` (L2) |
 
 ## Levels
 
@@ -108,8 +146,17 @@ counts distinct full runs in a row. A high peak marks an attempt, but cannot
 substitute for complete driver reports. An attempt breaks the streak if
 turns do not reconcile, restarts are unexplained, any shard group lacks
 a timed fault with observed node loss and catch-up, or stream requests failed.
-It also requires the dispatch's driver count, shard group count and streaming
-share, allowing per-driver rounding. The stream check is a necessary condition and cannot establish event delivery by itself.
+It also requires concurrent drivers and the full timed mix on each driver.
+After a 30-minute arrival ramp, each session offers ten turns at six-minute
+intervals and five at two-minute intervals. The driver requires a successful
+terminal outcome on each wait. A failed or cancelled turn advances the wait
+counter too. On streamed sessions the driver follows durable sequences and
+event IDs through the final completion. Any missing or duplicate sequence,
+incomplete delivery or worst-driver p99 over the goal breaks the streak.
+Use `--require-gate` with `--import-run` for a failing exit status when an
+attempt cannot extend the streak. This checks one attempt, not the entire
+qualification. It cannot validate transient deltas or detect clock skew
+between machines. Check clock synchronization before measuring latency.
 Older imports must be re-imported to earn credit. It takes finished runs newer than every recorded one, passes over
 cancelled runs and runs below 90% of the goal's agents, and finds each
 run's everruns commit from the revision label of the agentd image it

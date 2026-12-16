@@ -174,16 +174,16 @@ class Adapters(unittest.TestCase):
         self.assertEqual(v, {"U4": False, "U5": True, "U6": False})  # U6 did not run: fails, never skipped
 
     def test_drill_durability_numbers(self):
-        res = {"sessions": 75000, "shards": 2, "inflight": 3000, "rebuilt": {"ok": True}, "rebuild_s": 3.7,
+        res = {"sessions": 75000, "shards": 2, "inflight": 3000, "load": {"turns_completed": 75000, "errors": 0}, "rebuilt": {"ok": True}, "rebuild_s": 3.7,
                "kill_to_leader_s": 7.4, "second_messages_lost": 18, "ship_lag_s": {"p99": 1.5},
-               "ship_first_s": {"p50": 0.01, "p99": 0.1}, "check": {"first": {"ok": True}, "second": {"ok": True}}}
+               "ship_first_s": {"p50": 0.01, "p99": 0.1}, "check": {"first": {"ok": True, "failed_sessions": 0}, "second": {"ok": True, "failed_sessions": 0}}}
         v = {e["point"]: e["value"] for e in local.drill(res).entries}
         self.assertEqual((v["U7"], v["U8"], v["U9"], v["U10"]), (3.7, 7.4, 0.1, 0.006))
 
     def test_drill_resends_pass_e2_only_when_every_session_finishes(self):
-        res = {"sessions": 75000, "shards": 2, "inflight": 3000, "rebuilt": {"ok": True}, "rebuild_s": 3.7,
+        res = {"sessions": 75000, "shards": 2, "inflight": 3000, "load": {"turns_completed": 75000, "errors": 0}, "rebuilt": {"ok": True}, "rebuild_s": 3.7,
                "kill_to_leader_s": 7.4, "second_messages_lost": 177,
-               "check": {"first": {"ok": True}, "second": {"ok": True}}}
+               "check": {"first": {"ok": True, "failed_sessions": 0}, "second": {"ok": True, "failed_sessions": 0}}}
         v = {e["point"]: e["value"] for e in local.drill(res).entries}
         self.assertTrue(v["E2"])  # resends allowed: losses are U10's to judge
         self.assertEqual(v["U10"], 0.059)
@@ -196,6 +196,8 @@ class Adapters(unittest.TestCase):
         rows = [{"shards": 1, "turns_per_sec": 400.0, "errors": 0},
                 {"shards": 2, "turns_per_sec": 790.0, "errors": 0},
                 {"shards": 3, "turns_per_sec": 1140.0, "errors": 0}]
+        for row in rows:
+            row.update(sessions=20000, turns=40000)
         out = local.scale(rows)
         self.assertEqual([e["value"] for e in out.entries], [0.95])
         self.assertEqual(out.metrics["scale_curve"][-1], [3, 1140.0])
@@ -281,7 +283,9 @@ class Adapters(unittest.TestCase):
 
     def test_tla_output(self):
         good = "ok   Moves (pass)\nok   MovesUnfenced (fail)\n"
-        self.assertTrue(formal.parse(good, 0).entries[0]["value"])
+        self.assertFalse(formal.parse(good, 0).entries[0]["value"])  # truncated before the final count
+        self.assertFalse(formal.parse(good + "verified 3 configurations\n", 0).entries[0]["value"])
+        self.assertTrue(formal.parse(good + "verified 2 configurations\n", 0).entries[0]["value"])
         bad = good + "FAIL GrantsExpiryReleases: expected fail, got pass\n"
         e = formal.parse(bad, 1).entries[0]
         self.assertFalse(e["value"])
@@ -315,16 +319,38 @@ class CloudEvidence(unittest.TestCase):
         self.data["samples"] = [sample(600, [1, 2, 3]), sample(630, [1, 2, 3]), sample(640, [1, 2, 3])]
         self.assertFalse(points(cloud.import_run(self.data, "no loss", "L4", 75000))["E1"])
         self.data["samples"][1] = sample(630, [2, 3])
+        self.data["started"] = 1
+        self.data["pods"] = {"items": [
+            {"metadata": {"labels": {"batch.kubernetes.io/job-completion-index": str(i)}},
+             "status": {"containerStatuses": [{"name": "drive", "state": {
+                 "running": {"startedAt": "1970-01-01T00:00:02Z"}}}]}} for i in range(3)]}
+        self.data["summary"]["turns_per_session"] = 16
+        self.data["summary"]["turns_completed"] = self.data["summary"]["sessions"] * 16
+        for histogram in self.data["summary"]["turn"]:
+            histogram["count"] = histogram["count"] * 16 // 10
+        self.data["driver_totals"] = dict(self.data["summary"], p99_ms=500)
         out = cloud.import_run(self.data, "full", "L4", 75000)
+        self.assertTrue(points(out)["B5"])
         current = {"at": "2026-12-02", "agents": out.agents, "imported": "2",
                    "fingerprint": CFG.fingerprint, "entries": out.entries}
         prior = dict(current, at="2026-12-01", imported="1")
         self.assertEqual(gate_streak(CFG, [prior, current], current), 2)
         self.assertEqual(gate_streak(CFG, [dict(prior, agents=24890)], current), 1)
         self.assertEqual(gate_streak(CFG, [prior], dict(current, entries=out.entries[:1])), 0)
-        for scenario in ("single stream", "missing shard group", "only one driver"):
+        for lag in (None, 1001):
+            bad = copy.deepcopy(current)
+            next(e for e in bad["entries"] if e["point"] == "A1")["delivery_p99_ms"] = lag
+            self.assertEqual(gate_streak(CFG, [prior], bad), 0)
+        short = copy.deepcopy(current)
+        next(e for e in short["entries"] if e["point"] == "A1")["completed_turns"] = 600000
+        self.assertEqual(gate_streak(CFG, [prior], short), 0)
+        for scenario in ("late driver", "missing pods", "single stream", "missing shard group", "only one driver"):
             data = copy.deepcopy(self.data)
-            if scenario == "single stream":
+            if scenario == "late driver":
+                data["pods"]["items"][1]["status"]["containerStatuses"][0]["state"]["running"]["startedAt"] = "1970-01-01T00:10:30Z"
+            elif scenario == "missing pods":
+                del data["pods"]
+            elif scenario == "single stream":
                 data["summary"]["streaming_sessions"] = 1
             elif scenario == "missing shard group":
                 for row in data["samples"]:
@@ -377,19 +403,14 @@ if __name__ == "__main__":
 class Dispatch(unittest.TestCase):
     IMAGE = "ghcr.io/everruns/agentd@sha256:" + "d" * 64
 
-    def test_turns_fit_the_workflow_window(self):
-        # The goal's 30-minute ramp leaves room for 8 turns; a short ramp keeps 10.
-        self.assertEqual(cloud.fitting_turns(1800), 8)
-        self.assertEqual(cloud.fitting_turns(600), 10)
-        self.assertEqual(cloud.fitting_turns(9000), 1)
-
     def test_full_dispatch_pins_the_image_and_fits(self):
         cfg = copy.deepcopy(CFG)
         cfg.goal.setdefault("approval", {})["full_run"] = "test"
         cmd = cloud.dispatch(cfg, "L4", "test", self.IMAGE, dry_run=True)
         self.assertIn(f"inputs[image]={self.IMAGE}", cmd)
         self.assertIn("inputs[sessions]=75000", cmd)
-        self.assertIn("inputs[turns]=8", cmd)
+        self.assertIn("inputs[turns]=16", cmd)
+        self.assertIn("inputs[steady_interval]=360", cmd)
 
     def test_a_slice_is_one_cell(self):
         cmd = cloud.dispatch(CFG, "L3", "test", self.IMAGE, dry_run=True)

@@ -17,6 +17,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use clap::{Args, Parser, Subcommand};
+use eventsource_stream::Eventsource;
 use everruns_agentd_testkit::org_token::OrgToken;
 use futures::stream::{self, StreamExt};
 use serde_json::{Value, json};
@@ -70,6 +71,10 @@ enum Mode {
         /// soon as the turn ends.
         #[arg(long, default_value = "0")]
         think: f64,
+        /// Qualification clock in seconds per steady turn. One turn on arrival,
+        /// ten at this interval after the ramp, then five at triple rate.
+        #[arg(long)]
+        steady_interval: Option<f64>,
         /// Share of sessions (0 to 1) that also hold the session's SSE
         /// stream open for their whole run, as a browser does: heavy
         /// streaming next to the turns. Turns still finish through `wait`.
@@ -137,7 +142,7 @@ impl Join {
 
 struct Client {
     http: reqwest::Client,
-    gateways: Vec<String>,
+    gateways: Arc<[String]>,
     next: AtomicUsize,
     persistent: bool,
     /// Requests a shard refused for being short of memory (429).
@@ -335,6 +340,7 @@ async fn main() -> anyhow::Result<()> {
             rate,
             duration,
             think,
+            steady_interval,
             stream,
             bursts,
             message_bytes,
@@ -347,6 +353,7 @@ async fn main() -> anyhow::Result<()> {
                 rate,
                 duration,
                 think,
+                steady_interval,
                 stream,
                 bursts: burst_list(&bursts)?,
                 message_bytes,
@@ -534,6 +541,7 @@ struct Shape {
     rate: f64,
     duration: f64,
     think: f64,
+    steady_interval: Option<f64>,
     stream: f64,
     bursts: Vec<(f64, usize)>,
     message_bytes: usize,
@@ -562,14 +570,78 @@ fn streams(i: usize, share: f64) -> bool {
     share > 0.0 && ((i + 1) as f64 * share).floor() > (i as f64 * share).floor()
 }
 
-/// Hold `id`'s SSE stream open, counting events, until aborted.
-fn follow(client: &Client, id: &str, progress: Arc<Progress>) -> tokio::task::JoinHandle<()> {
-    let url = format!("{}/v1/sessions/{id}/sse", client.base());
+#[derive(Default)]
+struct Delivery {
+    last: u64,
+    completed: u64,
+}
+
+impl Delivery {
+    fn record(&mut self, sequence: u64, lag_ms: i64, progress: &Progress) {
+        if sequence <= self.last {
+            progress.duplicates.fetch_add(1, Ordering::Relaxed);
+            return;
+        }
+        progress
+            .missing
+            .fetch_add((sequence - self.last - 1) as usize, Ordering::Relaxed);
+        self.last = sequence;
+        // A bounded histogram per driver, independent of event volume.
+        *progress
+            .lags
+            .lock()
+            .entry(lag_ms.clamp(0, 60_001) as u32)
+            .or_default() += 1;
+        if lag_ms < -1000 {
+            progress.stream_error("clock");
+        }
+    }
+}
+
+impl Progress {
+    fn delivery_report(&self) -> Value {
+        let lags = self.lags.lock();
+        let count: usize = lags.values().sum();
+        let mut seen = 0;
+        let p99 = lags.iter().find_map(|(ms, n)| {
+            seen += n;
+            (seen >= (count * 99).div_ceil(100)).then_some(*ms)
+        });
+        json!({
+            "events": count,
+            "p99_ms": p99,
+            "duplicates": self.duplicates.load(Ordering::Relaxed),
+            "missing": self.missing.load(Ordering::Relaxed),
+            "finished_sessions": self.delivered.load(Ordering::Relaxed),
+        })
+    }
+}
+
+/// Follow through the last durable completion, including reconnects.
+fn follow(
+    client: &Client,
+    id: &str,
+    turns: u64,
+    progress: Arc<Progress>,
+) -> tokio::task::JoinHandle<()> {
+    // Start on a distributed gateway, then rotate locally. Sharing the global
+    // round robin between retries can repeatedly select the dead gateway.
+    let gateways = client.gateways.clone();
+    let mut index = client.next.fetch_add(1, Ordering::Relaxed) % gateways.len();
+    let path = format!("/v1/sessions/{id}/sse");
     let http = client.http.clone();
     let token = client.token.clone();
     tokio::spawn(async move {
+        let mut cursor = None;
+        let mut delivery = Delivery::default();
         loop {
-            let mut request = http.get(&url);
+            let mut request = http.get(format!("{}{path}", gateways[index]));
+            index = (index + 1) % gateways.len();
+            if let Some(ref event_id) = cursor {
+                request = request.query(&[("since_id", event_id)]);
+            } else {
+                request = request.query(&[("after_sequence", 0)]);
+            }
             if let Some(source) = &token {
                 match source.get().await {
                     Ok(token) => {
@@ -583,11 +655,67 @@ fn follow(client: &Client, id: &str, progress: Arc<Progress>) -> tokio::task::Jo
                 }
             }
             match request.send().await {
-                Ok(mut response) if response.status().is_success() => {
-                    while let Ok(Some(chunk)) = response.chunk().await {
-                        let events = chunk.windows(6).filter(|w| w == b"event:").count();
-                        progress.streamed.fetch_add(events, Ordering::Relaxed);
+                Ok(response) if response.status().is_success() => {
+                    // An HTTP chunk may split an event or contain several.
+                    // Only durable events advance the gateway replay cursor.
+                    let mut frames = response.bytes_stream().eventsource();
+                    loop {
+                        match frames.next().await {
+                            Some(Ok(frame)) => match frame.event.as_str() {
+                                "connected" => continue,
+                                "disconnecting" => break,
+                                _ => {
+                                    // SSE inherits the last ID on transient frames.
+                                    // Only a durable event has its own sequence.
+                                    let Ok(event) = serde_json::from_str::<Value>(&frame.data)
+                                    else {
+                                        progress.stream_error("invalid_event");
+                                        continue;
+                                    };
+                                    if let Some(sequence) = event["sequence"].as_u64() {
+                                        let ts = event["ts"].as_str().and_then(|t| {
+                                            chrono::DateTime::parse_from_rfc3339(t).ok()
+                                        });
+                                        let Some(ts) = ts else {
+                                            progress.stream_error("timestamp");
+                                            continue;
+                                        };
+                                        if frame.id.is_empty()
+                                            || event["id"].as_str() != Some(&frame.id)
+                                        {
+                                            progress.stream_error("event_id");
+                                            continue;
+                                        }
+                                        let lag = chrono::Utc::now().timestamp_millis()
+                                            - ts.timestamp_millis();
+                                        let fresh = sequence > delivery.last;
+                                        delivery.record(sequence, lag, &progress);
+                                        if fresh {
+                                            cursor = Some(frame.id);
+                                            if frame.event == "turn.completed" {
+                                                delivery.completed += 1;
+                                                if delivery.completed == turns {
+                                                    progress
+                                                        .streamed
+                                                        .fetch_add(1, Ordering::Relaxed);
+                                                    progress
+                                                        .delivered
+                                                        .fetch_add(1, Ordering::Relaxed);
+                                                    return;
+                                                }
+                                            }
+                                        }
+                                    }
+                                    progress.streamed.fetch_add(1, Ordering::Relaxed);
+                                }
+                            },
+                            end => {
+                                progress.stream_error(if end.is_none() { "eof" } else { "body" });
+                                break;
+                            }
+                        }
                     }
+                    tokio::time::sleep(Duration::from_millis(500)).await;
                 }
                 Ok(response) => {
                     progress.stream_error(response.status().as_str());
@@ -608,22 +736,74 @@ fn follow(client: &Client, id: &str, progress: Arc<Progress>) -> tokio::task::Jo
     })
 }
 
+async fn sleep_until(at: Instant) {
+    tokio::time::sleep_until(tokio::time::Instant::from_std(at)).await;
+}
+
+enum Timing {
+    Think(f64),
+    Fixed(Pace),
+}
+
+struct Pace {
+    start: Instant,
+    interval: f64,
+    phase: f64,
+}
+
+impl Pace {
+    fn due(&self, turn: u64) -> Instant {
+        let intervals = if turn <= 11 {
+            (turn - 2) as f64 + self.phase
+        } else {
+            10.0 + ((turn - 12) as f64 + self.phase) / 3.0
+        };
+        self.start + Duration::from_secs_f64(intervals * self.interval)
+    }
+}
+
 async fn drive_session(
     client: Arc<Client>,
     id: String,
     turns: u64,
     scenario: String,
-    think: f64,
+    timing: Timing,
     streaming: bool,
     progress: Arc<Progress>,
 ) -> anyhow::Result<SessionRun> {
-    let stream = streaming.then(|| follow(&client, &id, progress.clone()));
-    let run = run_turns(&client, &id, turns, &scenario, think, &progress).await;
-    if let Some(stream) = stream {
+    let stream = streaming.then(|| follow(&client, &id, turns, progress.clone()));
+    let run = run_turns(&client, &id, turns, &scenario, timing, &progress).await;
+    if let Some(mut stream) = stream {
+        // The wait endpoint may finish before the last SSE event arrives.
+        if run.is_ok() {
+            match tokio::time::timeout(Duration::from_secs(10), &mut stream).await {
+                Ok(Ok(())) => {}
+                Ok(Err(_)) => progress.stream_error("task"),
+                Err(_) => progress.stream_error("drain"),
+            }
+        }
         stream.abort();
     }
     let (admits, turn_latency) = run?;
     anyhow::Ok((admits, turn_latency, scenario))
+}
+
+// These sessions issue one input at a time. A later outcome cannot
+// establish what happened to the specific turn we are waiting for.
+fn wait_complete(view: &Value, turn: u64) -> anyhow::Result<bool> {
+    let ended = view["turns_completed"].as_u64().unwrap_or(0);
+    if ended < turn {
+        return Ok(false);
+    }
+    anyhow::ensure!(
+        ended == turn,
+        "unexpected outcome count {ended} for turn {turn}"
+    );
+    anyhow::ensure!(
+        view["last_turn_succeeded"] == true,
+        "turn {turn} failed, was cancelled or has no verified outcome"
+    );
+    Ok(true)
 }
 
 async fn run_turns(
@@ -631,14 +811,25 @@ async fn run_turns(
     id: &str,
     turns: u64,
     scenario: &str,
-    think: f64,
+    timing: Timing,
     progress: &Progress,
 ) -> anyhow::Result<(Vec<u128>, Vec<u128>)> {
     let mut admits = Vec::new();
     let mut turn_latency = Vec::new();
     for turn in 1..=turns {
         if turn > 1 {
-            tokio::time::sleep(exponential(think)).await;
+            match &timing {
+                Timing::Think(think) => tokio::time::sleep(exponential(*think)).await,
+                Timing::Fixed(pace) => {
+                    sleep_until(pace.due(turn)).await;
+                    let elapsed = pace.start.elapsed().as_secs_f64();
+                    if turn <= 11 && elapsed < pace.interval * 10.0 {
+                        progress.steady.fetch_add(1, Ordering::Relaxed);
+                    } else if turn > 11 && elapsed < pace.interval * (10.0 + 5.0 / 3.0) {
+                        progress.peak.fetch_add(1, Ordering::Relaxed);
+                    }
+                }
+            }
         }
         let at = Instant::now();
         let message_id = format!("message_{}", uuid_hex());
@@ -672,7 +863,7 @@ async fn run_turns(
                     }
                     Err(error) => return Err(error),
                 };
-                if view["turns_completed"].as_u64().unwrap_or(0) >= turn {
+                if wait_complete(&view, turn)? {
                     return anyhow::Ok(());
                 }
                 if at.elapsed() >= TURN_LIMIT {
@@ -698,8 +889,14 @@ struct Progress {
     sessions: AtomicUsize,
     running: AtomicUsize,
     turns: AtomicUsize,
+    steady: AtomicUsize,
+    peak: AtomicUsize,
     /// SSE events read by sessions holding their stream (`--stream`).
     streamed: AtomicUsize,
+    lags: parking_lot::Mutex<BTreeMap<u32, usize>>,
+    duplicates: AtomicUsize,
+    missing: AtomicUsize,
+    delivered: AtomicUsize,
     stream_errors: AtomicUsize,
     /// Failed stream requests by HTTP status or error kind, to tell a
     /// shard's refusal from a dropped connection.
@@ -834,11 +1031,28 @@ async fn load(
         rate,
         duration,
         think,
+        steady_interval,
         stream: stream_share,
         bursts,
         message_bytes: _,
     } = shape;
 
+    if let Some(interval) = steady_interval {
+        anyhow::ensure!(
+            rate > 0.0
+                && duration.is_finite()
+                && duration > 0.0
+                && duration <= 86400.0
+                && sessions > 0
+                && turns == 16
+                && bursts.is_empty()
+                && think == 0.0
+                && interval.is_finite()
+                && interval > 0.0
+                && interval <= 3600.0,
+            "--steady-interval needs a bounded ramp, --turns 16, no bursts and zero think time"
+        );
+    }
     let started;
     let create_secs;
     let ids: Vec<String>;
@@ -853,7 +1067,16 @@ async fn load(
         let mut i = 0;
         let mut bursts = bursts.into_iter().peekable();
         while started.elapsed().as_secs_f64() < duration && (sessions == 0 || i < sessions) {
-            tokio::time::sleep(exponential(1.0 / rate)).await;
+            // A qualification run must offer the complete population. Sleeping
+            // after every create otherwise accumulates timer drift over 25k arrivals.
+            if steady_interval.is_some() {
+                sleep_until(
+                    started + Duration::from_secs_f64(duration * i as f64 / sessions as f64),
+                )
+                .await;
+            } else {
+                tokio::time::sleep(exponential(1.0 / rate)).await;
+            }
             // One arrival, plus every burst now due.
             let mut arriving = 1;
             while let Some((_, n)) =
@@ -876,7 +1099,15 @@ async fn load(
                     let _ = tx.send(id.as_ref().ok().cloned());
                     progress.sessions.fetch_add(1, Ordering::Relaxed);
                     let streaming = streams(i, stream_share);
-                    drive_session(client, id?, turns, scenario, think, streaming, progress).await
+                    let timing = match steady_interval {
+                        Some(interval) => Timing::Fixed(Pace {
+                            start: started + Duration::from_secs_f64(duration),
+                            interval,
+                            phase: (i as f64 + 0.5) / sessions as f64,
+                        }),
+                        None => Timing::Think(think),
+                    };
+                    drive_session(client, id?, turns, scenario, timing, streaming, progress).await
                 });
                 i += 1;
             }
@@ -922,7 +1153,7 @@ async fn load(
                     id.clone(),
                     turns,
                     plans.get(i).1,
-                    think,
+                    Timing::Think(think),
                     streams(i, stream_share),
                     progress.clone(),
                 );
@@ -978,6 +1209,12 @@ async fn load(
         "turns_per_session": turns,
         "rate": rate,
         "think_secs": think,
+        "agent": if agent.starts_with('@') { "custom" } else { agent.as_str() },
+        "ramp_secs": duration,
+        "steady_interval": steady_interval,
+        "steady_offered": progress.steady.load(Ordering::Relaxed),
+        "peak_offered": progress.peak.load(Ordering::Relaxed),
+        "stream_delivery": progress.delivery_report(),
         "streaming_sessions": (0..ids.len()).filter(|i| streams(*i, stream_share)).count(),
         "streamed_events": progress.streamed.load(Ordering::Relaxed),
         "stream_errors": progress.stream_errors.load(Ordering::Relaxed),
@@ -1168,39 +1405,5 @@ async fn check(
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
-mod tests {
-    use super::*;
-
-    /// A poll the node holds past the client's timeout is a timeout (the
-    /// session polls again); a refused connection is not.
-    #[tokio::test]
-    async fn a_wait_past_the_client_timeout_is_not_yet_and_other_errors_are_errors() {
-        let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = silent.local_addr().unwrap();
-        tokio::spawn(async move {
-            let mut held = Vec::new();
-            while let Ok((socket, _)) = silent.accept().await {
-                held.push(socket); // accepted, never answered
-            }
-        });
-        let http = reqwest::Client::builder().no_proxy().build().unwrap();
-        let slow = http
-            .get(format!("http://{addr}/v1/sessions/s/wait?turns=1"))
-            .timeout(Duration::from_millis(100))
-            .send()
-            .await
-            .unwrap_err();
-        assert!(is_timeout(&anyhow::Error::new(slow)));
-
-        let closed = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let gone = closed.local_addr().unwrap();
-        drop(closed);
-        let refused = http
-            .get(format!("http://{gone}/"))
-            .timeout(Duration::from_secs(5))
-            .send()
-            .await
-            .unwrap_err();
-        assert!(!is_timeout(&anyhow::Error::new(refused)));
-    }
-}
+#[path = "drive/tests.rs"]
+mod tests;

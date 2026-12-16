@@ -38,6 +38,26 @@ def timeline(cfg):
             yield t, "zone_loss", 1.0
 
 
+def pack_zone(lay, nodes, executors):
+    """First fit, largest memory request first. Each pod must fit on one node."""
+    machine = lay["machines"][lay["machine"]]
+    memory, cpu = machine["allocatable_mib"], machine["allocatable_millicpu"]
+    free = []
+    pods = [(lay["node_memory_limit_mb"], 1000 * lay["node_cpu_cores"], nodes),
+            (lay["executor_memory_limit_mb"], 1000 * lay["executor_cpu_cores"], executors)]
+    for mib, millicpu, count in sorted(pods, reverse=True):
+        if count and (mib > memory or millicpu > cpu):
+            raise ValueError(f"pod requesting {mib} MiB and {millicpu} millicpu cannot fit on {lay['machine']}")
+        for _ in range(count):
+            for i, (ram, cores) in enumerate(free):
+                if ram >= mib and cores >= millicpu:
+                    free[i] = (ram - mib, cores - millicpu)
+                    break
+            else:
+                free.append((memory - mib, cpu - millicpu))
+    return len(free)
+
+
 def simulate(cfg, inp, profile, agents=None):
     lay, lim = cfg.layout, cfg.goal["limits"]
     steady = M.load(cfg, inp, profile, agents)
@@ -72,6 +92,8 @@ def simulate(cfg, inp, profile, agents=None):
         exec_cpu = work * inp["executor_core_ms_per_turn"] / 1000 / live_exec
         rows.append({
             "t": t, "phase": phase,
+            "streams": steady["agents"] * cfg.goal["agents"]["streaming_share"] * ramp
+                       / (nodes * (1 - lost) * lay["streams_per_node"]),
             "node_mem": node_mb / lay["node_memory_limit_mb"],
             "node_cpu": node_cpu / lay["node_cpu_cores"],
             "exec_mem": exec_mb / lay["executor_memory_limit_mb"],
@@ -79,13 +101,11 @@ def simulate(cfg, inp, profile, agents=None):
         })
     # Machines: pods' requests packed per zone (memory limit, CPU request).
     m = lay["machines"][lay["machine"]]
-    cpu_req = nodes * lay["node_cpu_cores"] + executors * lay["executor_cpu_cores"]
-    mem_req = nodes * lay["node_memory_limit_mb"] + executors * lay["executor_memory_limit_mb"]
-    per_zone = max(math.ceil(cpu_req / zones / m["vcpus"]), math.ceil(mem_req / zones / m["memory_mb"]))
+    per_zone = pack_zone(lay, math.ceil(nodes / zones), math.ceil(executors / zones))
     machines = per_zone * zones
     cost = M.fleet_cost(cfg, inp, steady)
     worst = {}
-    for kind in ("node_mem", "node_cpu", "exec_mem", "exec_cpu"):
+    for kind in ("streams", "node_mem", "node_cpu", "exec_mem", "exec_cpu"):
         worst[kind] = {
             "peak": max(r[kind] for r in rows if r["phase"] != "zone_loss"),
             "zone_loss": max(r[kind] for r in rows if r["phase"] == "zone_loss"),
@@ -106,7 +126,7 @@ def simulate(cfg, inp, profile, agents=None):
     }
 
 
-LABELS = {"node_mem": "shard node memory", "node_cpu": "shard node CPU",
+LABELS = {"streams": "live streams", "node_mem": "shard node memory", "node_cpu": "shard node CPU",
           "exec_mem": "executor memory", "exec_cpu": "executor CPU"}
 
 
@@ -124,6 +144,8 @@ def next_limit(cfg, sim):
     kills = [o for o in over if o[1].endswith("mem") and o[3] > 1.0]
     ratio, kind, phase, value, line = max(kills or over)
     when = "at the 3x peak" if phase == "peak" else "after losing a zone"
+    if kind == "streams":
+        return f"Live streams require {value:.0%} of available stream slots {when} (D8, simulated)"
     return (f"{LABELS[kind]} reaches {value:.0%} of its pod's {'limit' if kind.endswith('mem') else 'CPU'} "
             f"{when} (line {line:.0%}) at any fleet size: per-shard density is fixed, so adding "
             f"shards does not help; lower the cost per session or turn, or change layout.toml (D8, simulated)")
@@ -132,12 +154,20 @@ def next_limit(cfg, sim):
 def run(ctx):
     cfg = ctx.cfg
     out = Output()
-    inp = {k: v["value"] for k, v in M.measured(cfg, ctx.runs).items()}
+    out.metrics["reconciled_inputs"] = True
+    inp = {k: v["value"] for k, v in M.measured(cfg, ctx.runs, M.efficiency_runs()).items()}
     need = ["node_mb_per_1k_sessions", "executor_mb_per_running_turn", "turn_seconds_in_flight",
             "shard_core_ms_per_turn", "executor_core_ms_per_turn", "store_puts_per_turn"]
-    missing = [k for k in need if k not in inp]
+    missing = [k for k in need if type(inp.get(k)) not in (int, float)
+               or not math.isfinite(inp[k]) or inp[k] <= 0]
+    machine = cfg.layout["machines"][cfg.layout["machine"]]
+    missing.extend(k for k in ("allocatable_mib", "allocatable_millicpu") if not machine.get(k))
     if missing:
-        out.notes.append("cluster simulation skipped, inputs not measured: " + ", ".join(missing))
+        note = "Cluster fit unknown. Missing measurements for " + ", ".join(missing)
+        out.add("D8", "L1", None, note=note)
+        out.notes.append(note)
+        # Explicitly supersede the last good simulation in the report.
+        out.metrics.update(resources={}, next_limit=note, resources_by_milestone={}, cluster_timeline=[])
         return out
     sim = simulate(cfg, inp, ctx.profile)
     out.add("D8", "L1", sim["d8"], note=(

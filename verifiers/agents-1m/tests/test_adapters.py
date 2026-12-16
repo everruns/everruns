@@ -32,17 +32,26 @@ class Adapters(unittest.TestCase):
     def test_shard_soak(self):
         samples = [json.loads(l) for l in read(os.path.join(FIX, "shard_soak.samples.jsonl")).splitlines()]
         v = vals(local.shard_soak(fx("shard_soak.summary.json"), samples))
-        self.assertEqual(v["A4"], 0)
-        self.assertTrue(v["E1"])
-        self.assertEqual(set(v), {"A4", "E1"})  # memory and creep score in agents-75k
+        self.assertIsNone(v["A4"])  # legacy artifact has no crash or completion counters
+        self.assertNotIn("E1", v)  # a kill is not a recovery observation
 
     def test_scale_fits_a_curve(self):
         out = local.scale(fx("scale.json"), goal_shards=40)
         self.assertEqual(len(out.metrics["scale_curve"]), 4)
         self.assertIn("D1", vals(out))
 
+    def test_incomplete_scaling_cannot_fit_a_curve(self):
+        rows = fx("scale.json")
+        self.assertFalse(local.scale(rows[:-1], 40).metrics)
+        rows[-1]["turns"] -= 1
+        self.assertFalse(local.scale(rows, 40).metrics)
+
     def test_rejoin_and_many_sessions(self):
-        self.assertTrue(vals(local.rejoin(fx("rejoin.json")))["E1"])
+        historic = fx("rejoin.json")
+        self.assertFalse(vals(local.rejoin(historic))["E1"])
+        result = dict(historic, turns_per_session=10, streaming_sessions=600,
+                      stream_delivery=dict(finished_sessions=600, duplicates=0, missing=0))
+        self.assertTrue(vals(local.rejoin(result))["E1"])
         ms = fx("many_sessions.json")
         self.assertTrue(vals(local.many_sessions(ms, 2))["A1"])
         ms["errors"] = 3

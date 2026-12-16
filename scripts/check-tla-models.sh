@@ -27,34 +27,39 @@ if [[ ! -f "$JAR" ]]; then
   mv "$JAR.tmp" "$JAR"
 fi
 
-# model  config  expected (pass | fail)
+# model  config  expected (pass | fail)  violated invariant for a negative control
 CHECKS=(
   "Moves Moves pass"
-  "Moves MovesUnfenced fail"
+  "Moves MovesUnfenced fail OneExecutableOwner"
   "Grants Grants pass"
-  "Grants GrantsExpiryReleases fail"
+  "Grants GrantsExpiryReleases fail StrictCap"
   "Feed Feed pass"
-  "Feed FeedByIndexOnly fail"
+  "Feed FeedByIndexOnly fail NoGapNoDuplicate"
   "Epochs Epochs pass"
-  "Epochs EpochsFencedByName fail"
-  "Epochs EpochsCountEveryLease fail"
-  "Epochs EpochsUnfencedProgress fail"
+  "Epochs EpochsFencedByName fail JournalMonotonic"
+  "Epochs EpochsCountEveryLease fail NoFalsePoison"
+  "Epochs EpochsUnfencedProgress fail GuardBounds"
   "Durability Durability pass"
-  "Durability DurabilityAnswerOnQuorum fail"
-  "Durability DurabilityBucketOnly fail"
+  "Durability DurabilityAnswerOnQuorum fail NoAnsweredLoss"
+  "Durability DurabilityBucketOnly fail NoAnsweredLoss"
 )
 
 status=0
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 for check in "${CHECKS[@]}"; do
-  read -r model config expected <<<"$check"
+  read -r model config expected invariant <<<"$check"
   out="$work/$config.out"
-  if java -XX:+UseParallelGC -cp "$JAR" tlc2.TLC -deadlock -workers auto \
+  code=0
+  java -XX:+UseParallelGC -cp "$JAR" tlc2.TLC -deadlock -workers auto \
       -metadir "$work/$config.states" -config "$MODELS/$config.cfg" \
-      "$MODELS/$model.tla" >"$out" 2>&1; then
+      "$MODELS/$model.tla" >"$out" 2>&1 || code=$?
+  # TLC 1.7.4 exits 12 for a safety violation. A JVM crash, parse error
+  # or different violated invariant cannot demonstrate the intended bug.
+  got="unexpected TLC result (exit $code)"
+  if [[ "$code" == 0 ]] && grep -Fq 'Model checking completed. No error has been found.' "$out"; then
     got=pass
-  else
+  elif [[ "$code" == 12 && -n "$invariant" ]] && grep -Fxq "Error: Invariant $invariant is violated." "$out"; then
     got=fail
   fi
   if [[ "$got" == "$expected" ]]; then
@@ -65,4 +70,7 @@ for check in "${CHECKS[@]}"; do
     status=1
   fi
 done
+if [[ "$status" == 0 ]]; then
+  echo "verified ${#CHECKS[@]} configurations"
+fi
 exit $status

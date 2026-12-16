@@ -25,7 +25,11 @@ def parse(text, code):
         out.add("U1", "L1", False, note="the model check printed no results (TLC missing or download blocked?)")
         return out
     note = f"{len(oks)} configurations as expected" + (f", wrong: {', '.join(fails)}" if fails else "")
-    out.add("U1", "L1", code == 0 and not fails, note=note)
+    total = re.search(r"^verified (\d+) configurations$", text, re.M)
+    complete = total is not None and int(total[1]) == len(oks) == len(set(oks))
+    if not complete:
+        note += ". Incomplete or duplicate TLC results"
+    out.add("U1", "L1", code == 0 and not fails and complete, note=note)
     return out
 
 

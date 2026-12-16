@@ -11,6 +11,7 @@ import json
 import os
 import sys
 
+import load_evidence as evidence
 from engine import runners as X
 from engine.config import REPO
 from . import Check, Output
@@ -26,23 +27,26 @@ last_json = X.last_json
 
 def shard_soak(summary, samples):
     cfg = summary["config"]
-    out = Output(density=cfg["sessions"])
+    out = Output(density=summary.get("sessions_started") or 0)
     # Decision: a crash fails the gate like an out-of-memory kill; a controlled
     # restart (exit 75, before the limit) is counted apart, as the soak does.
     ooms, crashes = len(summary["oom_kills"]), len(summary.get("crashes") or [])
     restarts = summary.get("restarts") or []
-    out.add("A4", "L2", ooms + crashes,
+    out.add("A4", "L2", evidence.soak_kills(summary),
             note=f"limit {cfg['limit_mb']} MB, peak share {summary['peak_rss_share_of_limit']}, "
                  f"{ooms} out-of-memory kills, {crashes} crashes, {len(restarts)} controlled restarts, "
                  f"snapshot every {cfg.get('snapshot_every', '?')} entries")
-    if summary.get("chaos"):
-        out.add("E1", "L2", (summary.get("errors") or 0) == 0, note=f"killed {summary['chaos'][0]['killed']}, {summary.get('errors')} errors")
+    # E1 comes from the rejoin proof, which also observes the follower.
     return out
 
 
 def scale(results, goal_shards):
-    curve = [[r["shards"], r["turns_per_sec"]] for r in results]
     out = Output()
+    if not all(evidence.scale_row(r) for r in results):
+        return out
+    curve = sorted([r["shards"], r["turns_per_sec"]] for r in results)
+    if [n for n, _ in curve] != [1, 2, 4, 8] or len({r["sessions"] for r in results}) != 1:
+        return out
     out.metrics["scale_curve"] = curve
     fit = M.usl_fit(curve)
     if fit:
@@ -55,13 +59,13 @@ def scale(results, goal_shards):
 def rejoin(result):
     out = Output()
     note = f"{result.get('errors')} errors, caught up in {result.get('caught_up_secs')} s"
-    out.add("E1", "L2", bool(result.get("ok")), note=note)
+    out.add("E1", "L2", evidence.rejoined(result), note=note)
     return out
 
 
 def many_sessions(res, shards):
     out = Output(density=res["sessions"] / shards)
-    ok = bool(res["check"].get("ok")) and res["errors"] == 0
+    ok = res["check"].get("ok") is True and evidence.zero(res["errors"]) and evidence.zero(res["check"].get("failed_sessions"))
     out.add("A1", "L2", ok, note=f"{res['sessions']:,} sessions x turns checked: {res['check'].get('failed_sessions') or 0} failed")
     return out
 
@@ -74,7 +78,9 @@ def harness(ctx, script, args, name):
     # otherwise default to target/debug (memory_bench.py) use it too.
     env = dict(os.environ)
     env.setdefault("AGENTD_BIN_DIR", os.path.join("target", "release"))
-    text, _ = X.run_logged(cmd, os.path.join(ctx.evidence, f"{name}.log"), env=env)
+    text, code = X.run_logged(cmd, os.path.join(ctx.evidence, f"{name}.log"), env=env)
+    if code:
+        raise RuntimeError(f"{script} exited {code}, see {name}.log")
     return text, " ".join(cmd[1:])
 
 
@@ -126,7 +132,7 @@ def run_many_sessions(ctx):
 
 CARGO = ("cargo",)
 CHECKS = [
-    Check("shard-soak", "L2", ["A4", "E1"], minutes=75, needs=CARGO, run=run_shard_soak,
+    Check("shard-soak", "L2", ["A4"], minutes=75, needs=CARGO, run=run_shard_soak,
           command="scripts/agentd/shard_soak.py --scale 1.0"),
     Check("scale", "L2", ["D1"], minutes=40, needs=CARGO, run=run_scale,
           command="scripts/agentd/scale.py --shards 1,2,4,8 --sessions 20000 --turns 2"),

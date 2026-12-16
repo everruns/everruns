@@ -29,6 +29,16 @@ stall_guard = load("memory_restart_stall")
 
 
 class ProofControls(unittest.TestCase):
+    def test_seed_requires_every_first_turn(self):
+        with patch.object(fleet, "nodes_of", return_value=[1]), patch.object(fleet, "addr", return_value="test"), \
+             patch.object(fleet.subprocess, "run") as run:
+            for patch_report in (dict(errors=1), dict(turns_completed=0), dict(errors=None)):
+                report = dict(sessions=1, turns_completed=1, errors=0)
+                report.update(patch_report)
+                run.return_value = Mock(returncode=0, stdout=json.dumps(report))
+                with self.assertRaisesRegex(RuntimeError, "seed incomplete"):
+                    fleet.seed(1, which=[0])
+
     def test_new_protocol_requires_an_exact_previous_writer(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

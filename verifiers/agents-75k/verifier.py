@@ -8,6 +8,7 @@ verify different goals and may diverge, so each owns its copy.
 """
 
 import datetime as dt
+import json
 import math
 import os
 import re
@@ -41,7 +42,15 @@ def gate_streak(cfg, runs, current):
         # truncates its own requested streaming count to whole sessions.
         drivers = es["A1"].get("drivers") or 0
         streams = es["A1"].get("streaming_sessions") or 0
-        if (drivers < int(expected["drivers"]) or (es["E1"].get("groups") or 0) < int(expected["cells"])
+        # Even before accounting for the ramp, a shorter drive cannot
+        # deliver the goal's hour of work. This is only a lower bound.
+        pace = cfg.goal["pace"]
+        minimum = math.ceil(run["agents"] * pace["steady_minutes"] * 60 / pace["turn_every_s"])
+        lag = es["A1"].get("delivery_p99_ms")
+        if (type(lag) is not int or not 0 <= lag <= cfg.goal["limits"]["stream_p99_ms"]
+                or es["A1"].get("simultaneous") is not True
+                or (es["A1"].get("completed_turns") or 0) < minimum
+                or drivers < int(expected["drivers"]) or (es["E1"].get("groups") or 0) < int(expected["cells"])
                 or not run["agents"] * float(expected["stream"]) - drivers < streams <= run["agents"]):
             break
         streak += 1
@@ -118,6 +127,8 @@ class AgentsVerifier(Hooks):
         ap.add_argument("--size", type=float, default=1.0, help="local runs at this share of goal density")
         ap.add_argument("--spend", help="reason for a paid cloud run (needed by cloud-slice and full)")
         ap.add_argument("--image", help="agentd image by digest for a paid cloud run (ghcr.io/everruns/agentd@sha256:...)")
+        ap.add_argument("--require-gate", action="store_true", help="fail if this import cannot extend R10")
+        ap.add_argument("--preflight", action="store_true", help="check the full fleet plan offline and exit")
         ap.add_argument("--dry-run", action="store_true", help="print the paid dispatch, start nothing")
         ap.add_argument("--import-run", metavar="RUN", help="score a finished saas dataplane-load run (id or dir)")
         ap.add_argument("--commit", help="everruns commit an imported run's image was built from "
@@ -163,7 +174,7 @@ class AgentsVerifier(Hooks):
             if run.get("imported") and not any(e.get("reconciled") for e in run.get("entries", [])):
                 continue
             for e in run.get("entries", []):
-                if e["point"] != "A4":
+                if e["point"] != "A4" or e.get("value") is None:
                     continue
                 if e["level"] == "L4":
                     gates.append((run["at"], e))
@@ -197,6 +208,11 @@ class AgentsVerifier(Hooks):
         return c
 
     def exclusion(self, cfg, run, point, entry, size):
+        if (point.id == "B1" and entry["level"] == "L0" and entry.get("value") is not None
+                and not (run.get("metrics") or {}).get("limiting_resource")):
+            return "legacy CPU-only estimate, rerun the model"
+        if point.id in ("B5", "E5") and entry["level"] == "L1" and entry.get("value") is True and not entry.get("timed"):
+            return "functional test only, required timing unmeasured"
         if run.get("imported") and not any(e.get("reconciled") for e in run.get("entries", [])):
             return "legacy cloud import: re-import with driver reconciliation"
         lvl = int(entry["level"][1:])
@@ -221,11 +237,22 @@ class AgentsVerifier(Hooks):
 
     def command(self, cfg, a, env):
         from checks import cloud
+        if getattr(a, "require_gate", False) and not a.import_run:
+            raise SystemExit("--require-gate needs --import-run")
+        if getattr(a, "preflight", False):
+            plan = cloud.preflight(cfg)
+            print(json.dumps(plan, indent=2))
+            return int(not plan["ok"])
         level = env["level"]
         if level in ("L3", "L4"):
             cmd = cloud.dispatch(cfg, level, a.spend, a.image, dry_run=a.dry_run)
             print(("would run: " if a.dry_run else "started: ") + " ".join(cmd))
-            print("when it finishes: verify --import-run <run id> --record")
+            if a.dry_run:
+                size = None if level == "L4" else cfg.goal["density"]["sessions_per_shard"]
+                for problem in cloud.preflight(cfg, size)["problems"]:
+                    print(f"Dispatch blocked. {problem}")
+            else:
+                print("when it finishes: verify --import-run <run id> --record")
             return 0
         if a.import_new:
             found = next_gate_run(cfg, env)
@@ -249,10 +276,12 @@ class AgentsVerifier(Hooks):
                 print("warning: no agentd image commit found; freshness will treat this run as old code")
         agents = (data["summary"] or {}).get("sessions") or 0
         lvl = level or ("L4" if agents >= self.full_size(cfg) or "L3" not in cfg.levels else "L3")
-        out = cloud.import_run(data, run_id, lvl, cfg.goal["agents"]["total"])
+        out = cloud.import_run(data, run_id, lvl, cfg.goal["agents"]["total"],
+                               cfg.goal["limits"]["stream_p99_ms"], cfg.goal["agents"]["streaming_share"])
         extra = {"imported": run_id}
         if data.get("finished"):  # the run's own time, so "newest result wins" holds
             extra["at"] = dt.datetime.fromtimestamp(data["finished"], dt.timezone.utc).isoformat().replace("+00:00", "Z")
+        streak = 0
         if cfg.has("R10"):
             current = dict(extra, at=extra.get("at", "9999"), fingerprint=cfg.fingerprint,
                            agents=agents, entries=out.entries)
@@ -260,6 +289,9 @@ class AgentsVerifier(Hooks):
             out.add("R10", lvl, streak, note=f"{streak} consecutive full, fault-covered runs with clean streams")
         run = env["make_run"](cfg, [out], [lvl], f"import: saas dataplane-load run {run_id}", env["started"],
                               commit=commit or "", extra=extra)
+        if getattr(a, "require_gate", False) and (streak < 1 or run.get("invalid") or not commit):
+            run["failed_requirement"] = True
+            run["notes"].append("This import lacks a qualifying full attempt or pinned image revision.")
         run["run"] = f"{run['at']}-{lvl}-saas-{run_id}"
         return run
 
@@ -294,10 +326,11 @@ class AgentsVerifier(Hooks):
         return [("Proven", "proven_agents")]
 
     def headline(self, cfg, rep):
-        return f"Proven agents {fmt(rep['proven_agents'])}."
+        return f"Proven agents {fmt(rep['proven_agents'])} for completion and restart checks only."
 
     def notes(self, cfg, rep):
-        L = []
+        from checks.cloud import preflight
+        L = [f"- L4 blocked. {problem}" for problem in preflight(cfg)["problems"]]
         for k, v in (rep.get("model_inputs") or {}).items():
             L.append(f"- measured {k} = {fmt(v['value'])} ({v['level']}, {v['from']})")
         for k, v in (rep.get("assumptions") or {}).items():

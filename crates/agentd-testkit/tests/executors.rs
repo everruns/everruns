@@ -286,13 +286,22 @@ async fn raft_on_its_own_listener_takes_large_snapshot_chunks() {
     let fleet = Fleet::start_isolated().await;
     let (_, addr) = fleet.addrs(0).into_iter().next().unwrap();
     let raft = everruns_agentd::network::raft_addr(&addr, 1);
-    let response = fleet
-        .http
-        .post(format!("http://{raft}/raft/snapshot"))
-        .body(vec![0u8; 3 << 20])
-        .send()
-        .await
-        .unwrap();
+    // Snapshot admission needs both bulk permits. An append heartbeat can
+    // temporarily hold one. Only retry that refusal, never a size rejection.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let response = loop {
+        let response = fleet
+            .http
+            .post(format!("http://{raft}/raft/snapshot"))
+            .body(vec![0u8; 3 << 20])
+            .send()
+            .await
+            .unwrap();
+        if response.status().as_u16() != 503 || Instant::now() >= deadline {
+            break response;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
     // Read in full and refused for its missing header, not for its size.
     assert_eq!(response.status().as_u16(), 400);
 }

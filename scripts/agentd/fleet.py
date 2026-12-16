@@ -362,19 +362,27 @@ def seed(per_shard, which=None):
     # Gateways place sessions unevenly across shards, so seed in rounds until
     # the emptiest shard holds `per_shard` (each round tops up its shortfall
     # times the shard count, plus a tenth), at most four rounds.
-    started, errors, want = time.time(), 0, per_shard * len(which)
+    started, want = time.time(), per_shard * len(which)
     held = {}
     for _ in range(4):
         out = subprocess.run([drive, "load", "--gateways", gws, "--agent", "sim", "--scenarios", "chat-short",
                               "--sessions", str(want), "--turns", "1",
                               "--concurrency", "500"], capture_output=True, text=True)
-        errors += (json.loads(out.stdout or "{}") or {}).get("errors") or 0
+        # A created session with a failed first turn is not the seeded
+        # workload. Verify the driver before trusting the shard inventory.
+        report = json.loads(out.stdout or "{}")
+        if (out.returncode or type(report.get("errors")) is not int or report["errors"] != 0
+                or report.get("sessions") != want or report.get("turns_completed") != want):
+            raise RuntimeError(f"seed incomplete: expected {want}, done {report.get('turns_completed')}, "
+                               f"errors {report.get('errors')}, exit {out.returncode}")
         held = holding()
         short = per_shard - min((held.get(str(c), 0) for c in which), default=0)
         if short <= 0:
             break
         want = int(short * len(which) * 1.1) + 1
-    print(json.dumps({"seeded": held, "seed_s": round(time.time() - started), "seed_errors": errors}), flush=True)
+    print(json.dumps({"seeded": held, "seed_s": round(time.time() - started), "seed_errors": 0}), flush=True)
+    if short > 0:
+        raise RuntimeError(f"seed below {per_shard} per shard: {held}")
     return held
 
 

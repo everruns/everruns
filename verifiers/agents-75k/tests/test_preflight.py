@@ -1,0 +1,180 @@
+"""Regressions from the December fleet runs. No subprocess may launch paid work."""
+import copy
+import os
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from checks import Output, cloud, fleettests, formal, local, model, reliability
+from .test_agents75k import CFG, points, soak
+
+
+class Preflight(unittest.TestCase):
+    def test_functional_tests_do_not_time_an_outage_or_stream_latency(self):
+        out = Output()
+        mapping = {"stream": "B5", "control_plane": "E5"}
+        fleettests.entries({name: (2, 0) for name in mapping}, mapping, out, "cargo")
+        self.assertEqual([e["value"] for e in out.entries], [None, None])
+
+    def test_no_implicit_zero_from_empty_proof(self):
+        self.assertFalse(reliability.verdict({"ok": True})[0])
+        evidence = {"ok": True, "caught_up_secs": 1, "turn_completed_secs": 2, "deadline_secs": 100}
+        self.assertTrue(reliability.adapt("R2", evidence, "catch up").entries[0]["value"])
+        evidence["turn_completed_secs"] = 101
+        self.assertFalse(reliability.adapt("R2", evidence, "catch up").entries[0]["value"])
+
+    def test_capacity_needs_executor_and_scaling_measurements(self):
+        metrics = {"shard_core_ms_per_turn": 2, "executor_core_ms_per_turn": 1}
+        run = {"levels": ["L2"], "fingerprint": CFG.fingerprint, "at": "2026-12-01",
+               "run": "bench", "metrics": metrics}
+        ctx = SimpleNamespace(cfg=CFG, runs=[run], profile=model.load_profile())
+        self.assertIsNone(points(model.run(ctx))["B1"])
+        metrics.update(turn_seconds_in_flight=100, executor_mb_per_running_turn=1,
+                       scale_efficiency=1.0)
+        out = model.run(ctx)
+        self.assertEqual(out.metrics["limiting_resource"], "executor slots")
+        self.assertLess(points(out)["B1"], CFG.derived()["turns_per_sec"])
+        metrics.update(executor_mb_per_running_turn=30)
+        self.assertEqual(model.run(ctx).metrics["limiting_resource"], "executor memory")
+        metrics.update(scale_efficiency=0.001)
+        self.assertEqual(model.run(ctx).metrics["limiting_resource"], "shard CPU")
+
+    def test_broken_tlc_is_not_an_expected_counterexample(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            java = Path(tmp, "java")
+            # Simulate safe configurations passing and a JVM crash on each bug.
+            java.write_text("""#!/bin/sh
+case "$*" in
+    *Unfenced*|*ExpiryReleases*|*ByIndexOnly*|*FencedByName*|*CountEveryLease*|*AnswerOnQuorum*|*BucketOnly*)
+        echo 'Error: JVM failure'
+        exit 1 ;;
+    *) echo 'Model checking completed. No error has been found.' ;;
+esac
+""")
+            java.chmod(0o700)
+            env = dict(os.environ, PATH=tmp + os.pathsep + os.environ["PATH"], TLA2TOOLS_JAR=str(java))
+            run = subprocess.run(["bash", formal.SCRIPT], env=env, text=True, capture_output=True)
+            self.assertNotEqual(run.returncode, 0)
+            self.assertIn("FAIL MovesUnfenced", run.stdout)
+
+    def test_one_node_full_dispatch(self):
+        # A changed runtime limit must trigger a layout review in both models.
+        src = Path(__file__).resolve().parents[3] / "crates/agentd/src/stream.rs"
+        limit = CFG.layout["load_workflow"]["streams_per_node"]
+        self.assertIn(f"const MAX_STREAMS: usize = {limit};", src.read_text())
+        plan = cloud.preflight(CFG)
+        self.assertEqual(plan["requested_mib"], 184448)
+        self.assertEqual(plan["missing_fault_groups"], [])
+        self.assertEqual(plan["minimum_steady_turns"], 750000)
+        self.assertEqual(plan["planned_turns"], 1200000)
+        self.assertEqual(plan["required_streams"], 15000)
+        self.assertEqual(plan["surviving_stream_slots"], 6144)
+        self.assertFalse(plan["ok"])
+        self.assertEqual(len(plan["problems"]), 1)
+        self.assertIn("streams", plan["problems"][0])
+        self.assertFalse(cloud.preflight(CFG, 25000)["ok"])
+        with self.assertRaisesRegex(SystemExit, "streams"):
+            cloud.dispatch(CFG, "L3", "test", "ghcr.io/everruns/agentd@sha256:" + "a" * 64)
+
+    def test_rejoin_requires_completed_streams_and_stable_term(self):
+        good = dict(ok=True, sessions=10, turns_completed=100, turns_per_session=10, errors=0, stream_errors=0,
+                    streaming_sessions=2, stream_delivery=dict(finished_sessions=2, duplicates=0, missing=0),
+                    caught_up_secs=3, follower_gap_at_end=2, term_at_restart=3, leader_terms_after_restart=[3])
+        self.assertTrue(local.evidence.rejoined(good))
+        for patch in (dict(turns_completed=99), dict(leader_terms_after_restart=[]), dict(term_at_restart=1),
+                      dict(stream_delivery={}), dict(streaming_sessions=5)):
+            self.assertFalse(local.evidence.rejoined(dict(good, **patch)))
+
+    @patch("checks.cloud.subprocess.run")
+    def test_no_spend_even_with_approval_if_the_fleet_cannot_fit(self, start):
+        cfg = copy.deepcopy(CFG)
+        cfg.layout["node_memory_limit_mb"] = 14336
+        self.assertEqual(cloud.preflight(cfg)["requested_mib"], 193664)
+        with self.assertRaisesRegex(SystemExit, "preflight"):
+            cloud.dispatch(cfg, "L4", "test", "ghcr.io/everruns/agentd@sha256:" + "a" * 64)
+        start.assert_not_called()
+
+    def test_preflight_rechecks_limits_and_faults_independently(self):
+        for field, value in (("fault_groups", [1]), ("allocatable_millicpu", 38050),
+                             ("allocatable_mib", 185000)):
+            cfg = copy.deepcopy(CFG)
+            cfg.layout["load_workflow"]["streams_per_node"] = 4096
+            self.assertTrue(cloud.preflight(cfg)["ok"])
+            cfg.layout["load_workflow"][field] = value
+            self.assertFalse(cloud.preflight(cfg)["ok"])
+        cfg = copy.deepcopy(CFG)
+        cfg.goal["pace"]["steady_minutes"] = 120
+        self.assertFalse(cloud.preflight(cfg)["ok"])
+
+    def test_timed_delivery_evidence_must_match_every_driver(self):
+        report = dict(sessions=100, agent="mix", ramp_secs=1800, wall_secs=6001, turns_per_session=16, steady_interval=360, steady_offered=1000,
+                      peak_offered=500, streaming_sessions=20, streamed_events=10000,
+                      stream_delivery=dict(events=9500, p99_ms=900, duplicates=0, missing=0, finished_sessions=20))
+        self.assertEqual(local.evidence.timed_delivery(report), 900)
+        for key, value in (("p99_ms", None), ("duplicates", 1), ("missing", 1), ("finished_sessions", 19)):
+            bad = dict(report, stream_delivery=dict(report["stream_delivery"], **{key: value}))
+            self.assertIsNone(local.evidence.timed_delivery(bad))
+        for patch in (dict(peak_offered=499), dict(ramp_secs=0), dict(agent="sim"), dict(wall_secs=1200)):
+            self.assertIsNone(local.evidence.timed_delivery(dict(report, **patch)))
+
+    def test_nonzero_exit_with_valid_json_cannot_pass(self):
+        with patch.object(local.X, "run_logged", return_value=('{"ok":true}', 1)):
+            with self.assertRaises(RuntimeError):
+                local.harness(type("Ctx", (), {"evidence": "/tmp"}), "scale.py", [], "test")
+
+    def test_do_not_extrapolate_a_short_run_to_an_hour(self):
+        s = soak("tip_be9521d3")
+        samples = [{"t": t, "nodes": {"3": {"rss_mb": 120}}} for t in range(0, 1801, 60)]
+        self.assertNotIn("F1", points(local.shard_soak(s, samples)))
+
+    def test_kill_log_without_catchup_does_not_prove_recovery(self):
+        s = soak("tip_be9521d3")
+        self.assertFalse(points(local.shard_soak(s, [])).get("E1"))
+        s["turns_missing"] = 42
+        self.assertFalse(points(local.shard_soak(s, [])).get("E1"))
+        self.assertNotEqual(points(local.shard_soak(s, []))["A4"], 0)
+
+    def test_rate_and_scale_require_complete_evidence(self):
+        for errors in (None, False, -1, "0"):
+            with self.subTest(errors=errors):
+                self.assertEqual(points(local.ramp({"created_per_sec": 100, "errors": errors}))["B3"], 0)
+        self.assertEqual(points(local.peak({"turns_per_sec": 700, "errors": 0}))["B2"], 0)
+        self.assertEqual(points(local.scale([{"shards": n, "turns_per_sec": 100*n, "errors": 0}
+                                             for n in (1, 2)])).get("B6", 0), 0)
+
+    def test_drill_needs_both_ledgers(self):
+        r = {"sessions": 5, "shards": 2, "rebuilt": {"ok": True}, "rebuild_s": 2,
+             "kill_to_leader_s": 3, "second_messages_lost": 0, "check": {}}
+        self.assertFalse(points(local.drill(r))["E2"])
+        r.update(load={"turns_completed": 5, "errors": 0}, check={"first": {"ok": True}, "second": {"ok": True}})
+        self.assertFalse(points(local.drill(r))["E2"])
+
+    def test_contradictory_proofs(self):
+        for result in ({"ok": "false"}, {"ok": True, "check": {"ok": False}},
+                       {"ok": True, "accepted_not_completed": 1}, {"ok": True, "check": {"ok": True, "failed_sessions": 1}}):
+            with self.subTest(result=result):
+                self.assertFalse(reliability.verdict(result)[0])
+        self.assertFalse(points(reliability.leader_failover({"ok": True, "expected_model_calls": 2,
+                         "model_calls_started": 3, "restarted_leader_caught_up": True}))["R1"])
+
+    def test_incomplete_or_inconsistent_soak_cannot_prove_zero_kills(self):
+        s = soak("tip_be9521d3")
+        s["config"]["turns"] = 1
+        self.assertIsNone(points(local.shard_soak(s, []))["A4"])
+        s["config"].pop("turns")
+        s["peak_rss_mb"]["1"] = 0
+        self.assertIsNone(points(local.shard_soak(s, []))["A4"])
+
+    def test_partial_driver_report_cannot_train_the_model(self):
+        run = {"levels": ["L4"], "imported": "46756930668", "run": "partial",
+               "at": "2026-12-01", "fingerprint": CFG.fingerprint,
+               "entries": [{"point": "A1", "reconciled": True, "value": False}],
+               "metrics": {"store_puts_per_turn": 1}}
+        self.assertFalse(model.measured(CFG, [run]))
+        run["entries"][0]["value"] = True
+        self.assertFalse(model.measured(CFG, [run]))
+        run["entries"][0]["simultaneous"] = True
+        self.assertTrue(model.measured(CFG, [run]))

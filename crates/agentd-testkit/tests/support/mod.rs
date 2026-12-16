@@ -251,6 +251,15 @@ impl Fleet {
             let _runtime = rt.enter();
             listen_on(listen)
         };
+        // On macOS the dedicated Raft listener cannot bind beside the
+        // reservation without SO_REUSEPORT. Release only its own reservation
+        // at startup. The production listener must remain exclusive.
+        #[cfg(target_os = "macos")]
+        if cfg.raft_port_offset != 0 {
+            let port = listen.port() + cfg.raft_port_offset;
+            self.raft_ports
+                .retain(|s| s.local_addr().unwrap().port() != port);
+        }
         let host = Arc::new(everruns_agentd_testkit::host());
         let topology = self.topology.clone();
         let failed = self.failed.clone();

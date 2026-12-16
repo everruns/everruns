@@ -46,14 +46,37 @@ fn record(session: &str) {
     }
 }
 
+type WorkHolds =
+    parking_lot::Mutex<std::collections::HashMap<String, tokio::sync::oneshot::Receiver<()>>>;
+static WORK_HOLDS: std::sync::OnceLock<WorkHolds> = std::sync::OnceLock::new();
+
+/// Pause the next in-process work tool after recording its side effect.
+/// Dropping the sender releases it, including when the test unwinds.
+pub fn hold_next_work(session: &str) -> tokio::sync::oneshot::Sender<()> {
+    let (release, wait) = tokio::sync::oneshot::channel();
+    WORK_HOLDS
+        .get_or_init(Default::default)
+        .lock()
+        .insert(session.to_owned(), wait);
+    release
+}
+
 fn work_tool() -> FunctionTool {
     FunctionTool::with_context(
         "work",
         "Do one unit of work.",
         json!({ "type": "object", "properties": {} }),
         |context, _args: Value| async move {
-            record(&context.session_id().to_string());
-            tokio::time::sleep(env_ms("AGENTD_WORK_MS", 50)).await;
+            let session = context.session_id().to_string();
+            record(&session);
+            let hold = WORK_HOLDS
+                .get()
+                .and_then(|holds| holds.lock().remove(&session));
+            if let Some(wait) = hold {
+                let _ = wait.await;
+            } else {
+                tokio::time::sleep(env_ms("AGENTD_WORK_MS", 50)).await;
+            }
             Ok::<_, String>(json!({ "done": true }))
         },
     )

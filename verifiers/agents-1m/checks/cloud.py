@@ -46,7 +46,9 @@ def read_run(path):
             return [json.loads(l) for l in fh if l.strip()] if jsonl else (
                 json.load(fh) if name.endswith(".json") else fh.read())
     fin = (load("finished") or "").strip()
-    return {"driver_totals": evidence.driver_totals(path),
+    start = (load("started") or "").strip()
+    return {"started": int(start) if start.isdigit() else None, "pods": load("pods.json"),
+            "driver_totals": evidence.driver_totals(path),
             "summary": load("summary.json"), "samples": load("samples.jsonl", True),
             "usage": load("usage.jsonl", True), "chaos": load("chaos.log") or "",
             "finished": int(fin) if fin.isdigit() else None}
@@ -103,19 +105,23 @@ def import_run(run, run_id, level, goal_agents):
     out = Output(agents=s.get("sessions"), density=peak_sessions / shards)
     ev = f"saas dataplane-load run {run_id}"
     complete = evidence.complete(run)
+    active = evidence.drivers_at_fault(run)
+    simultaneous = active is not None and active == s.get("drivers")
+    out.notes.append(f"Drivers active through faults {active if active is not None else 'unknown'}/{s.get('drivers')}")
     restarts = s.get("restarts")
     kinds = restart_kinds(restarts) if isinstance(restarts, dict) else None
     ooms = None if not kinds or kinds["unknown"] else kinds["oom"] + kinds["crash"]
     note = f"{s.get('errors')} errors over {s.get('turns_completed')} turns, {s.get('reports')}/{s.get('drivers')} drivers"
     out.add("A1", level, complete, note=note if complete else f"incomplete or failed: {note}", evidence=ev,
-            reconciled=True, streams_clean=evidence.streams_clean(s))
+            reconciled=True, simultaneous=simultaneous, completed_turns=s.get("turns_completed"),
+            streams_clean=evidence.streams_clean(s))
     stream_kinds = (run.get("driver_totals") or {}).get("kinds", {})
     out.notes.append(f"Stream request errors: {s.get('stream_errors')} ({stream_kinds}). Counts alone do not prove delivery.")
     out.add("A4", level, ooms, note=("unknown restart evidence" if ooms is None else
             ", ".join(f"{k} {v}" for k, v in restarts.items()) or "no restarts"), evidence=ev)
-    recovered = complete and evidence.fault_covered(run, rows)
+    recovered = complete and simultaneous and evidence.fault_covered(run, rows)
     out.add("E1", level, recovered, note="all groups covered" if recovered else
-            "missing completed work or observed node loss and catch-up for every shard group", evidence=ev)
+            "missing concurrent drivers, completed work or observed loss and catch-up in every group", evidence=ev)
     per_shard = peak_sessions / shards
     c1 = s["peak_node_rss_mb"] / per_shard * 1000
     turns = s.get("turns_completed") or 0
@@ -195,6 +201,9 @@ def dispatch(cfg, level, spend, dry_run=False):
            "-f", "ref=main"] + [x for k, v in inputs.items() for x in ("-f", f"inputs[{k}]={v}")]
     if dry_run:
         return cmd
+    surviving = int(inputs["cells"]) * (cfg.layout["nodes_per_shard"] - 1)
+    if agents * float(inputs["stream"]) > surviving * cfg.layout["streams_per_node"]:
+        raise SystemExit("preflight blocked dispatch: too few stream slots after replica loss")
     subprocess.run(cmd, check=True)
     return cmd
 

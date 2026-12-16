@@ -266,4 +266,5 @@ def main(argv=None):
         return 1 if worse else 0
     sys.stdout.write(R.to_json(rep) if a.json else md)
     print(f"\nreport: {os.path.join(evidence, 'report.md')}", file=sys.stderr)
-    return int(bool(current and any(e.get("incomplete") for e in current["entries"])))
+    return int(bool(current and (current.get("failed_requirement") or
+                                 any(e.get("incomplete") for e in current["entries"]))))

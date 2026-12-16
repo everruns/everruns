@@ -32,7 +32,8 @@ def metric(node, name):
         return None
     for line in text.splitlines():
         if line.startswith(name + " ") or line.startswith(name + "{"):
-            return float(line.split()[-1])
+            value = float(line.split()[-1])
+            return int(value) if value.is_integer() else None
     return None
 
 
@@ -70,11 +71,13 @@ def main():
     # Clients reach the shard through the other members' gateways: the
     # follower's own gateway is down with it, which says nothing.
     gateways = ",".join(f"http://{fleet.addr(0, n)}" for n in (1, 2, 3) if n != follower)
+    # A pretty-printed report can exceed a pipe buffer before poll() returns.
+    report_path = os.path.join(fleet.STATE, "drive.json")
     drive = subprocess.Popen(
-        [DRIVE, "load", "--gateways", gateways, "--agent", "sim", "--scenarios", "chat",
+        [DRIVE, "load", "--gateways", gateways, "--agent", "sim", "--scenarios", "chat-short",
          "--sessions", "0", "--rate", str(a.rate), "--duration", str(a.secs),
          "--turns", str(a.turns), "--think", str(a.think), "--stream", "0.2"],
-        stdout=subprocess.PIPE, stderr=open(os.path.join(fleet.STATE, "drive.log"), "w"), text=True)
+        stdout=open(report_path, "w"), stderr=open(os.path.join(fleet.STATE, "drive.log"), "w"), text=True)
     started = time.time()
     timeline = []
     killed_at = restarted_at = None
@@ -104,7 +107,8 @@ def main():
         peak_leader_rss = max(peak_leader_rss, row[leader]["rss"] or 0)
         print(json.dumps(row), flush=True)
         time.sleep(5)
-    report = json.loads(drive.stdout.read() or "{}")
+    with open(report_path) as f:
+        report = json.loads(f.read() or "{}")
     lead_applied = metric(leader, "agentd_shard_raft_applied_index")
     follower_applied = metric(follower, "agentd_shard_raft_applied_index")
     result = {
@@ -112,9 +116,13 @@ def main():
         "sessions_per_shard": seeded,
         "sessions": report.get("sessions"),
         "turns_completed": report.get("turns_completed"),
+        "turns_per_session": a.turns,
         "errors": report.get("errors"),
         "first_errors": report.get("first_errors", [])[:5],
         "stream_errors": report.get("stream_errors"),
+        "stream_error_kinds": report.get("stream_error_kinds"),
+        "stream_delivery": report.get("stream_delivery"),
+        "streaming_sessions": report.get("streaming_sessions"),
         "leader": leader,
         "follower": follower,
         "term_at_restart": term_at_restart,
@@ -129,10 +137,13 @@ def main():
              and r[follower]["applied"] is not None and r[leader]["applied"] is not None
              and r[leader]["applied"] - r[follower]["applied"] <= 256), None),
     }
-    result["ok"] = (result["sessions"] is not None and result["sessions"] > 0
+    delivery = result["stream_delivery"] or {}
+    result["ok"] = (drive.returncode == 0 and result["sessions"] is not None and result["sessions"] > 0
                     and result["turns_completed"] == result["sessions"] * a.turns
                     and result["errors"] == 0 and result["stream_errors"] == 0
-                    and len(terms_after) <= 1 and result["caught_up_secs"] is not None
+                    and delivery.get("duplicates") == 0 and delivery.get("missing") == 0
+                    and (result["streaming_sessions"] or 0) > 0 and delivery.get("finished_sessions") == result["streaming_sessions"]
+                    and term_at_restart is not None and terms_after == {term_at_restart} and result["caught_up_secs"] is not None
                     and result["follower_gap_at_end"] is not None
                     and abs(result["follower_gap_at_end"]) <= 256)
     with open(os.path.join(fleet.STATE, "rejoin.json"), "w") as output:

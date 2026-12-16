@@ -47,8 +47,14 @@ def entries(results, mapping, out, command):
             out.add(point, "L1", False, note=f"tests/{f}.rs did not run (build failure?)", evidence=command)
             continue
         passed, failed = results[f]
-        out.add(point, "L1", failed == 0 and passed > 0,
-                note=f"tests/{f}.rs: {passed} passed, {failed} failed", evidence=command)
+        ok = failed == 0 and passed > 0
+        note = f"tests/{f}.rs: {passed} passed, {failed} failed"
+        # Short functional tests can disprove these goals, but cannot time them.
+        if ok and point in ("B5", "E5"):
+            ok = None
+            note += (". Stream lag p99 unmeasured" if point == "B5"
+                     else ". Ten-minute control-plane outage unmeasured")
+        out.add(point, "L1", ok, note=note, evidence=command)
 
 
 def test_entries(results, mapping, out, command):
@@ -78,9 +84,12 @@ def run(ctx):
     log = os.path.join(ctx.evidence, "fleet-tests.log") if ctx.evidence else None
     for pkg, (files, tests) in wanted(ctx.cfg).items():
         names = sorted(set(files) | {f for _, f, _ in tests})
-        text, _, cmd = cargo(pkg, names, log)
+        text, code, cmd = cargo(pkg, names, log)
+        results = parse(text, names)
+        if code and not any(failed for _, failed in results.values()):
+            raise RuntimeError(f"{pkg} test runner exited {code} without a failure summary")
         command = " ".join(cmd)
-        entries(parse(text, names), files, out, command)
+        entries(results, files, out, command)
         test_entries(parse_tests(text, names), tests, out, command)
     return out
 
