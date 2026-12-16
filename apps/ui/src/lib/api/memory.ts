@@ -30,11 +30,6 @@ export async function listMemories(params: ListMemoriesParams = {}): Promise<Mem
   return response.data.data;
 }
 
-export async function getMemory(memoryId: string): Promise<Memory> {
-  const response = await api.get<Memory>(`/v1/platform/memories/${memoryId}`);
-  return response.data;
-}
-
 export async function createMemory(request: CreateMemoryRequest): Promise<Memory> {
   const response = await api.post<Memory>("/v1/platform/memories", request);
   return response.data;

@@ -1,9 +1,8 @@
 use super::types::{
     CreateKnowledgeBaseRequest, CreateKnowledgeBaseRow, CreateKnowledgeEntryRequest,
     CreateKnowledgeEntryRow, KnowledgeBaseResponse, KnowledgeEntryResponse,
-    ListKnowledgeBasesQuery, ListKnowledgeEntriesQuery, UpdateKnowledgeBase,
-    UpdateKnowledgeBaseRequest, UpdateKnowledgeEntry, UpdateKnowledgeEntryRequest,
-    knowledge_base_response, knowledge_entry_response,
+    ListKnowledgeBasesQuery, UpdateKnowledgeBase, UpdateKnowledgeBaseRequest, UpdateKnowledgeEntry,
+    UpdateKnowledgeEntryRequest, knowledge_base_response, knowledge_entry_response,
 };
 use super::{
     ENTRY_KINDS, KNOWLEDGE_BASE_MANAGE, KNOWLEDGE_BASE_VIEW, MAX_ENTRY_BODY_BYTES, MAX_ENTRY_TAGS,
@@ -447,16 +446,6 @@ pub struct ListKnowledgeEntries {
     #[serde(default)]
     /// Discriminator selecting the variant of this resource.
     pub kind: Option<String>,
-}
-
-impl ListKnowledgeEntries {
-    pub fn from_path_query(kb_id: String, query: ListKnowledgeEntriesQuery) -> Self {
-        Self {
-            kb_id,
-            search: query.search,
-            kind: query.kind,
-        }
-    }
 }
 
 #[command(

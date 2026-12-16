@@ -832,21 +832,6 @@ pub async fn prepare_seed_task(
     ))
 }
 
-/// Spawn seeding as a background task (non-blocking)
-/// This allows the HTTP server to start immediately while seeding runs in background.
-/// Seeding failures are non-fatal - logged as warnings but don't crash the server.
-///
-/// Uses `DeploymentGrade::from_env()` to determine which agents to seed.
-pub fn spawn_seed_task(db: Arc<StorageBackend>, auth_ctx: SeedAuthContext) -> JoinHandle<()> {
-    spawn_seed_task_with_host_composition(
-        db,
-        auth_ctx,
-        crate::platform::oss_host_composition_for_grade(DeploymentGrade::from_env()),
-        crate::platform::oss_built_in_harnesses(),
-        None,
-    )
-}
-
 /// Spawn seeding as a background task using an explicit platform definition.
 ///
 /// When `encryption` is available and env-key materialization is enabled for

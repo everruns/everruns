@@ -156,14 +156,6 @@ pub fn managed_bashkit_sandbox_spec() -> SandboxTemplateSpec {
     }
 }
 
-pub fn managed_bashkit_sandbox_selection() -> ResolvedSandboxSelection {
-    ResolvedSandboxSelection {
-        name: "bashkit-virtual-workspace".to_string(),
-        spec: resolve_spec(&managed_bashkit_sandbox_spec())
-            .expect("managed Bashkit Sandbox Template must remain valid"),
-    }
-}
-
 pub fn selection_from_sandbox_template(
     template: &crate::domains::sandbox_templates::record::SandboxTemplate,
 ) -> Result<ResolvedSandboxSelection, String> {

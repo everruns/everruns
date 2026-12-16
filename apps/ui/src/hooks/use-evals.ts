@@ -12,7 +12,6 @@ import {
   getEvalRun,
   createEvalRun,
   cancelEvalRun,
-  listEvalExperiments,
   listAllEvalExperiments,
   getEvalExperiment,
   createEvalExperiment,
@@ -57,24 +56,6 @@ const evalCrudHooks = createCrudHooks<
 export const useEvals = evalCrudHooks.useList;
 export const useEval = evalCrudHooks.useDetail;
 export const useCreateEval = evalCrudHooks.useCreate;
-export const useDeleteEval = evalCrudHooks.useDelete;
-export const useDestroyEval = evalCrudHooks.useDestroy;
-
-export function useUpdateEval() {
-  const mutation = evalCrudHooks.useUpdate();
-
-  return {
-    ...mutation,
-    mutate: (
-      variables: { evalId: string; request: UpdateEvalRequest },
-      options?: Parameters<typeof mutation.mutate>[1],
-    ) => mutation.mutate({ id: variables.evalId, request: variables.request }, options),
-    mutateAsync: (
-      variables: { evalId: string; request: UpdateEvalRequest },
-      options?: Parameters<typeof mutation.mutateAsync>[1],
-    ) => mutation.mutateAsync({ id: variables.evalId, request: variables.request }, options),
-  };
-}
 
 // Eval cases hooks
 export function useEvalCases(evalId: string | undefined) {
@@ -205,14 +186,6 @@ export function useCancelEvalRun(evalId: string) {
 
 // Experiments. A running experiment polls until every variant's run finished.
 const EXPERIMENT_POLL_MS = 3_000;
-
-export function useEvalExperiments(evalId: string | undefined) {
-  return useOrgScopedQuery({
-    queryKey: queryKeys.evals.experiments(evalId ?? ""),
-    queryFn: () => listEvalExperiments(evalId!),
-    enabled: !!evalId,
-  });
-}
 
 export function useAllEvalExperiments(enabled = true) {
   return useOrgScopedQuery({

@@ -96,11 +96,6 @@ impl SseStreamConfig {
         }
     }
 
-    /// Get minimum backoff as Duration
-    pub fn min_backoff(&self) -> Duration {
-        Duration::from_millis(self.min_backoff_ms)
-    }
-
     /// Get maximum connection duration (fixed, no jitter).
     pub fn max_connection_duration(&self) -> Duration {
         Duration::from_secs(self.max_connection_secs)

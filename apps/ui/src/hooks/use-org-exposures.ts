@@ -29,21 +29,6 @@ import type {
 /// because it is the page someone checks during an incident.
 export type ExposureState = "live" | "draft" | "disabled" | "suspended" | "agent-inactive";
 
-export function exposureStateLabel(state: ExposureState): string {
-  switch (state) {
-    case "live":
-      return "Live";
-    case "draft":
-      return "Draft";
-    case "disabled":
-      return "Disabled";
-    case "suspended":
-      return "Suspended";
-    case "agent-inactive":
-      return "Agent inactive";
-  }
-}
-
 export function resolveExposureState(
   channel: AgentChannel,
   agent: Agent | undefined,

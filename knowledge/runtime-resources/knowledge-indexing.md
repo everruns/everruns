@@ -127,10 +127,10 @@ Backups need both catalog and content manifests; search indexes can be rebuilt.
 ## Incremental work and publication
 
 Incremental means avoiding unchanged work at each stage, not merely storing a
-hash. The legacy [Knowledge Indexes sync](../../crates/server/src/domains/knowledge_indexes/source_sync/mod.rs)
-re-embeds all documents, allocates new IDs, commits replacement SQL rows and then
-deletes/recreates the active vector namespace. This is the legacy implementation;
-unified Knowledge uses the incremental pipeline described in Status and boundaries.
+hash. The legacy Knowledge Indexes sync (since retired and removed)
+re-embedded all documents, allocated new IDs, committed replacement SQL rows and then
+deleted/recreated the active vector namespace. Unified Knowledge uses the
+incremental pipeline described in Status and boundaries.
 
 1. **Discover changes.** Enumerate source pages or consume a provider delta
    token. Record stable provider IDs, revisions, paths, metadata/ACL changes and

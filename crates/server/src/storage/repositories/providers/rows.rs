@@ -138,15 +138,6 @@ pub struct UpdateModel {
     pub provider_metadata: Option<serde_json::Value>,
 }
 
-/// Minimal projection returned by `list_unreconciled_llm_generations`.
-/// Contains only the fields needed to perform a reconciliation lookup.
-#[derive(Debug, Clone, sqlx::FromRow, everruns_server_macros::Columns)]
-pub struct UnreconciledGeneration {
-    pub id: uuid::Uuid,
-    pub org_id: i64,
-    pub provider_response_id: String,
-}
-
 /// Usage to add to one agent's denormalized totals.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct AgentUsageDelta {

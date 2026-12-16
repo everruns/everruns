@@ -31,11 +31,6 @@ export const evalsCrudApi = createCrudApi<Eval, CreateEvalRequest, UpdateEvalReq
 );
 
 export const createEval = evalsCrudApi.create;
-export const listEvals = evalsCrudApi.list;
-export const getEval = evalsCrudApi.get;
-export const updateEval = evalsCrudApi.update;
-export const deleteEval = evalsCrudApi.delete;
-export const destroyEval = evalsCrudApi.destroy;
 
 function evalPath(evalId: string): string {
   return `/v1/platform/evals/${encodeURIComponent(evalId)}`;
@@ -130,11 +125,6 @@ export async function getPublicEvalRun(token: string): Promise<PublicEvalRun> {
 
 // Experiments: one dataset version against several variants (Evals rebuild
 // step 3). Each variant is an ordinary run tagged with the experiment.
-export async function listEvalExperiments(evalId: string): Promise<EvalExperiment[]> {
-  const response = await api.get<{ data: EvalExperiment[] }>(`${evalPath(evalId)}/experiments`);
-  return response.data.data;
-}
-
 export async function listAllEvalExperiments(): Promise<EvalExperiment[]> {
   const response = await api.get<{ data: EvalExperiment[] }>(`/v1/platform/evals/experiments`);
   return response.data.data;

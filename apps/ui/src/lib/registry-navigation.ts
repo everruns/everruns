@@ -85,5 +85,3 @@ export const registryNavigationByHref = {
     keywords: ["marketplace", "extension", "integration"],
   },
 } satisfies Record<string, RegistryNavigationItem>;
-
-export const registryNavigationItems = Object.values(registryNavigationByHref);

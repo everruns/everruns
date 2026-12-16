@@ -9,11 +9,6 @@ export interface UserPreference {
   updated_at: string;
 }
 
-export async function listUserPreferences(): Promise<UserPreference[]> {
-  const response = await api.get<UserPreference[]>("/v1/platform/user/preferences");
-  return response.data;
-}
-
 /**
  * Read a single preference by key. Returns null when the preference has not
  * been set yet (the API responds 404 in that case).

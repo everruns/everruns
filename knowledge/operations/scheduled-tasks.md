@@ -137,12 +137,10 @@ live in `crates/server/src/background/system_schedules.rs`.
 
 ### Cluster-Once Maintenance Jobs
 
-Blob GC, event retention, Sandbox history retention, Memory source sync and
-Knowledge index sync used to be a `tokio::interval` on every replica, so N replicas ran each N times per
+Blob GC, event retention, Sandbox history retention and Memory source sync used to be a `tokio::interval` on every replica, so N replicas ran each N times per
 interval. Each is now a `ClusterJob` (`crates/server/src/background/cluster_jobs.rs`) on an
 `@every` schedule at its configured interval (`STORAGE_BLOB_GC_INTERVAL_SECONDS`,
-hourly for both retentions, `VOLUME_SOURCE_SYNC_INTERVAL_SECS`,
-`KNOWLEDGE_INDEX_SYNC_INTERVAL_SECS`). The scheduler fires it once per cluster;
+hourly for both retentions, `VOLUME_SOURCE_SYNC_INTERVAL_SECS`). The scheduler fires it once per cluster;
 each replica runs a small `WorkerPool` that serves only these activity types,
 and one replica claims the task. They run in the server, not on workers,
 because they need the database pools, object store, connection resolver,

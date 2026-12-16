@@ -53,14 +53,6 @@ pub struct EntityRevisionKey {
     pub revision: Option<i64>,
 }
 
-/// What the in-memory store keeps per entry.
-#[derive(Debug, Clone)]
-pub struct StoredEntityChange {
-    pub row: EntityChangeRow,
-    pub snapshot: Option<serde_json::Value>,
-    pub snapshot_hash: Option<String>,
-}
-
 /// A recorded change.
 #[derive(Debug, Clone, PartialEq, sqlx::FromRow)]
 pub struct EntityChangeRow {
@@ -83,32 +75,6 @@ pub struct EntityChangeRow {
     pub revision: Option<i64>,
     pub restored_from_revision: Option<i64>,
     pub created_at: DateTime<Utc>,
-}
-
-impl EntityChangeRow {
-    pub fn from_new(id: Uuid, created_at: DateTime<Utc>, change: NewEntityChange) -> Self {
-        Self {
-            id,
-            mcp_client: change.mcp_client,
-            org_id: change.org_id,
-            entity_kind: change.entity_kind,
-            entity_ref: change.entity_ref,
-            command: change.command,
-            action: change.action,
-            reason: change.reason,
-            changed_fields: change.changed_fields,
-            actor_kind: change.actor_kind,
-            actor_user_id: change.actor_user_id,
-            via_session_id: change.via_session_id,
-            via_agent_id: change.via_agent_id,
-            surface: change.surface,
-            request_id: change.request_id,
-            idempotency_key: change.idempotency_key,
-            revision: None,
-            restored_from_revision: change.restored_from_revision,
-            created_at,
-        }
-    }
 }
 
 /// Which changes to list, newest first. Always scoped to one org.

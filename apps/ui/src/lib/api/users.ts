@@ -1,27 +1,6 @@
 // Users API client functions
 import { api } from "./client";
-import type {
-  ListResponse,
-  User,
-  ListUsersQuery,
-  UpdateProfileRequest,
-  ProfileResponse,
-} from "./types";
-
-/**
- * List all users with optional search
- */
-export async function listUsers(query?: ListUsersQuery): Promise<User[]> {
-  const params = new URLSearchParams();
-  if (query?.search) {
-    params.set("search", query.search);
-  }
-
-  const url = params.toString() ? `/v1/platform/users?${params.toString()}` : `/v1/platform/users`;
-
-  const response = await api.get<ListResponse<User>>(url);
-  return response.data.data;
-}
+import type { UpdateProfileRequest, ProfileResponse } from "./types";
 
 interface SwitchOrgResponse {
   success: boolean;

@@ -1,9 +1,5 @@
 import type { WebMcpToolDefinition } from "./types";
 
-export function hasWebMcpSupport(doc: Document = document): boolean {
-  return typeof doc.modelContext?.registerTool === "function";
-}
-
 export async function registerWebMcpTool(
   tool: WebMcpToolDefinition,
   signal: AbortSignal,

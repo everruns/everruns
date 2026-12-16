@@ -172,7 +172,6 @@ image.workspace = true  # For image thumbnail generation
 # gRPC
 tonic.workspace = true
 prost.workspace = true
-prost-types.workspace = true
 serde_urlencoded.workspace = true
 url.workspace = true
 

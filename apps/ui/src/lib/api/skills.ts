@@ -9,21 +9,15 @@ import type {
   Skill,
   SkillContent,
   SkillUsageMap,
-  SkillValidationResult,
   UpdateSkillRequest,
-  ValidateSkillRequest,
 } from "./types";
 
 export const skillsCrudApi = createCrudApi<Skill, CreateSkillRequest, UpdateSkillRequest>(
   "/v1/platform/skills",
 );
 
-export const getSkills = skillsCrudApi.list;
-export const getSkill = skillsCrudApi.get;
 export const createSkill = skillsCrudApi.create;
 export const updateSkill = skillsCrudApi.update;
-export const deleteSkill = skillsCrudApi.delete;
-export const destroySkill = skillsCrudApi.destroy;
 
 export async function getSkillContent(skillId: string): Promise<SkillContent> {
   const response = await api.get<SkillContent>(`/v1/platform/skills/${skillId}/content`);
@@ -32,11 +26,6 @@ export async function getSkillContent(skillId: string): Promise<SkillContent> {
 
 export async function getSkillsUsage(): Promise<SkillUsageMap> {
   const response = await api.get<SkillUsageMap>("/v1/platform/skills/usage");
-  return response.data;
-}
-
-export async function validateSkill(data: ValidateSkillRequest): Promise<SkillValidationResult> {
-  const response = await api.post<SkillValidationResult>("/v1/platform/skills/validate", data);
   return response.data;
 }
 

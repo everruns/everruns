@@ -42,18 +42,6 @@ impl Database {
         Ok(row)
     }
 
-    pub async fn get_file_info(&self, org_id: i64, id: Uuid) -> Result<Option<FileInfoRow>> {
-        let row = sqlx::query_as::<_, FileInfoRow>(sql!(
-            r#"SELECT {FileInfoRow}
-               FROM files WHERE id = $1 AND org_id = $2"#
-        ))
-        .bind(id)
-        .bind(org_id)
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(row)
-    }
-
     pub async fn delete_file(&self, org_id: i64, id: Uuid) -> Result<bool> {
         let res = sqlx::query(r#"DELETE FROM files WHERE id = $1 AND org_id = $2"#)
             .bind(id)

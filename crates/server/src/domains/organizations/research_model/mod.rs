@@ -120,18 +120,6 @@ pub async fn effective_research_model_id(
     Ok(db.get_default_model(org_id).await?.map(|model| model.id))
 }
 
-/// The model an agent's model role resolves to, if the agent follows one.
-pub async fn agent_role_model_id(
-    db: &StorageBackend,
-    org_id: i64,
-    role: Option<AgentModelRole>,
-) -> Result<Option<ModelId>> {
-    match role {
-        Some(AgentModelRole::Research) => org_research_model_id(db, org_id).await,
-        None => Ok(None),
-    }
-}
-
 /// Name of the built-in coding harness, whose turns use the Coding job.
 pub const CODING_HARNESS: &str = "coding";
 

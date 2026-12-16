@@ -152,10 +152,6 @@ const SECTIONS: Record<
   },
 };
 
-export function isAgentSettingsSection(value: string | null): value is AgentSettingsSection {
-  return value !== null && value in SECTIONS;
-}
-
 interface AgentSettingsSheetProps {
   section: AgentSettingsSection | null;
   onOpenChange: (open: boolean) => void;

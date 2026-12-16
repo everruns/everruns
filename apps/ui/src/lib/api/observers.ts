@@ -18,11 +18,8 @@ export const observersCrudApi = createCrudApi<
 >("/v1/platform/observers");
 
 export const createObserver = observersCrudApi.create;
-export const listObservers = observersCrudApi.list;
-export const getObserver = observersCrudApi.get;
 export const updateObserver = observersCrudApi.update;
 export const deleteObserver = observersCrudApi.delete;
-export const destroyObserver = observersCrudApi.destroy;
 
 export interface ListObserverScoresParams {
   session_id?: string;

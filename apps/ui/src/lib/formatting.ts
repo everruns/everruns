@@ -66,18 +66,6 @@ export function formatDuration(ms: number): string {
 }
 
 /**
- * Format seconds duration as human-readable string
- * @param seconds Duration in seconds
- * @returns Formatted string (e.g., "45s", "2m 30s")
- */
-export function formatDurationSeconds(seconds: number): string {
-  if (seconds < 60) return `${seconds}s`;
-  const minutes = Math.floor(seconds / 60);
-  const remainingSeconds = seconds % 60;
-  return `${minutes}m ${remainingSeconds}s`;
-}
-
-/**
  * Format a date as relative time (e.g., "5 min ago", "2 hours ago", "yesterday")
  */
 export function formatRelativeTime(dateString: string, locale?: string): string {

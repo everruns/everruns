@@ -18,7 +18,6 @@ export const harnessesCrudApi = createCrudApi<Harness, CreateHarnessRequest, Upd
 
 export const createHarness = harnessesCrudApi.create;
 export const listHarnesses = harnessesCrudApi.list;
-export const getHarness = harnessesCrudApi.get;
 export const updateHarness = harnessesCrudApi.update;
 export const deleteHarness = harnessesCrudApi.delete;
 export const destroyHarness = harnessesCrudApi.destroy;

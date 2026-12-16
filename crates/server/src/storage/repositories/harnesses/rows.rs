@@ -117,11 +117,3 @@ pub struct HarnessCapabilityRow {
     pub config: serde_json::Value,
     pub created_at: DateTime<Utc>,
 }
-
-#[derive(Debug, Clone)]
-pub struct CreateHarnessCapabilityRow {
-    pub harness_id: HarnessId,
-    pub capability_id: String,
-    pub position: i32,
-    pub config: serde_json::Value,
-}

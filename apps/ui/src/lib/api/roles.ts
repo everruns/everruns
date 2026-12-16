@@ -24,10 +24,6 @@ export async function listRoleSets(): Promise<RoleSet[]> {
   return (await api.get<RoleSet[]>(base)).data;
 }
 
-export async function getRoleSet(id: string): Promise<RoleSet> {
-  return (await api.get<RoleSet>(`${base}/${id}`)).data;
-}
-
 export async function listRoleHolders(id: string): Promise<RoleHolders[]> {
   return (await api.get<RoleHolders[]>(`${base}/${id}/holders`)).data;
 }
