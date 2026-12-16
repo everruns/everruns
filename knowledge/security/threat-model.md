@@ -291,6 +291,12 @@ Machine payments were removed in 2026-11. The tables stay (records are never pur
 
 ## 3. Tenant Isolation (TM-TENANT)
 
+Monitor cancellation treats the task's schedule link as untrusted data. Before
+disarming it, the shared monitor control verifies the linked schedule belongs
+to the caller's session through the scoped schedule store. A terminal task does
+not bypass that check. The [durable tool tests](../../crates/everruns/tests/local/local_cancel_task_test.rs)
+cover foreign tasks and forged cross-session schedule links (TM-TENANT-001).
+
 Personal warning acknowledgments use the authenticated user's preference store,
 with organization-specific client keys. They contain bounded occurrence identifiers,
 not alert bodies or credentials, and cannot resolve shared Health state or hide

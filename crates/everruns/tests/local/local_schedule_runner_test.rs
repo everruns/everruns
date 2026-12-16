@@ -500,6 +500,90 @@ async fn active_claim_heartbeat_prevents_slow_delivery_from_being_reclaimed() {
     assert_eq!(session_runner.attempts.load(Ordering::SeqCst), 1);
 }
 
+#[tokio::test(start_paused = true)]
+async fn cancel_monitor_disarms_future_runs_without_waiting_for_an_admitted_delivery() {
+    use everruns::local::LocalSessionTaskRegistry;
+    use everruns_capabilities::capabilities::SessionTasksCapability;
+    use everruns_core::{
+        Capability, ToolContext, ToolExecutionResult,
+        session_task::{
+            CreateSessionTask, SessionTaskRegistry, SessionTaskState, TASK_KIND_MONITOR,
+            TaskWakePolicy,
+        },
+    };
+    use serde_json::json;
+
+    let db = SqliteDb::open_in_memory().unwrap();
+    let store = Arc::new(store(db.clone()));
+    let registry = Arc::new(LocalSessionTaskRegistry::new(db).unwrap());
+    let session = SessionId::from_seed(42);
+    let schedule = store
+        .create_schedule(
+            session,
+            "admitted check".into(),
+            None,
+            Some(chrono::Utc::now()),
+            "UTC".into(),
+        )
+        .await
+        .unwrap();
+    let task = registry
+        .create(CreateSessionTask {
+            session_id: session,
+            id: None,
+            kind: TASK_KIND_MONITOR.into(),
+            display_name: "check".into(),
+            spec: json!({"schedule_id": schedule.id}),
+            state: SessionTaskState::Running,
+            links: Default::default(),
+            wake_policy: TaskWakePolicy::Silent,
+        })
+        .await
+        .unwrap();
+    let runner = Arc::new(BlockingRunner::default());
+    let handle = LocalScheduleRunner::new(store.as_ref().clone(), runner.clone())
+        .with_config(config(Duration::from_millis(5), Duration::from_secs(60)))
+        .start()
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(2), runner.entered.notified())
+        .await
+        .unwrap();
+
+    // The delivery is already admitted and blocked. Cancel must still return.
+    let context = ToolContext::new(session)
+        .with_session_task_registry(registry)
+        .with_schedule_store(store.clone());
+    let result = SessionTasksCapability
+        .tools()
+        .into_iter()
+        .find(|tool| tool.name() == "cancel_task")
+        .unwrap()
+        .execute_with_context(json!({"task_id": task.id}), &context)
+        .await;
+    let ToolExecutionResult::Success(value) = result else {
+        panic!("{result:?}")
+    };
+    assert_eq!(value["disarmed"], true);
+    assert_eq!(value["cancellation_scope"], "future_schedule_runs");
+    assert_eq!(store.count_active_schedules(session).await.unwrap(), 0);
+    assert_eq!(runner.attempts.load(Ordering::SeqCst), 1);
+    runner.block.notify_one();
+    handle.shutdown().await.unwrap();
+    assert!(
+        !store.list_schedules(session).await.unwrap()[0].enabled,
+        "finishing an admitted delivery must not rearm the schedule"
+    );
+
+    // A new runner sees the durable disabled row and admits no further work.
+    let next = LocalScheduleRunner::new(store.as_ref().clone(), runner.clone())
+        .with_config(config(Duration::from_millis(5), Duration::from_secs(60)))
+        .start()
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    next.shutdown().await.unwrap();
+    assert_eq!(runner.attempts.load(Ordering::SeqCst), 1);
+}
+
 #[tokio::test]
 async fn stale_claim_is_recovered_after_interrupted_runner() {
     let store = store(SqliteDb::open_in_memory().unwrap());

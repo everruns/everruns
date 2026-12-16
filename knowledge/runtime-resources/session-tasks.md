@@ -103,6 +103,18 @@ down) and carries the same `task` snapshot and recent `messages` tail as
 `submitted→queued`, `working→running`, `input/auth-required→awaiting_input`,
 `rejected`/`timed_out`→`failed` with `error.kind`).
 
+The cancellation result distinguishes the task's terminal state from a pending
+cooperative wind-down. Monitor cancellation must synchronously confirm that the
+linked, same-session schedule is disabled before claiming it is disarmed or
+settling the monitor. Missing controls, invalid links and failed disarms leave
+the recorded intent retryable and return an error. Retrying a terminal monitor
+still checks and disables its schedule, including records left by older hosts.
+Disarming prevents future schedule runs; it does not retract already admitted
+input or guarantee that an in-flight probe or turn has stopped. The result's
+pending flag describes the tracked task, not quiescence of previously admitted
+work. See the [tool](../../crates/capabilities/src/capabilities/session_tasks/mod.rs)
+and [durable cancellation tests](../../crates/everruns/tests/local/local_cancel_task_test.rs).
+
 ### Messages
 
 Tasks and the session communicate through a bidirectional, persisted message
@@ -210,8 +222,8 @@ schedule and transitions the task to `canceled`.
 If the underlying schedule is canceled or deleted directly (not via `cancel_task`
 or the API cancel endpoint), the session scheduler's periodic reconciliation sweep
 (~60 s cadence) detects the orphaned monitor and transitions it to `canceled`
-(`state_detail: "schedule canceled"`). Prefer `cancel_task` or `POST …/cancel`
-when both atomicity and immediacy matter.
+(`state_detail: "schedule canceled"`). Prefer `cancel_task`
+when immediate disarming and a confirmed tool result matter.
 
 ## Session scheduler multi-instance safety
 

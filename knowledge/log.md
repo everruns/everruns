@@ -17,6 +17,10 @@
 - [Runtime MCP](integrations/runtime-mcp.md) adds opt-in outbound workload
   authorization for trusted hosts, including policy and credential boundaries.
 
+- [Session tasks](runtime-resources/session-tasks.md) requires confirmed,
+  same-session monitor disarming, retryable failures and explicit separation
+  between future schedule runs and already admitted work.
+
 ## 2026-12-12
 
 - [LLM drivers](foundations/llm-drivers.md) records the OpenAI Research
