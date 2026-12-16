@@ -38,6 +38,8 @@ split and the marking convention so later changes stay deliberate.
   (`crates/everruns/src/lib.rs` `narration`, `FunctionTool::narrate`,
   `#[everruns::tool(narrate = …)]`, `capability::Handler::narrate`), and
   `ask_user::AskContext` with `AskUser::ask_in`.
+  The ATIF session-history adapter (`crates/everruns/src/atif.rs`) is alpha as well;
+  its raw-event converter remains an advanced-host core surface.
 * **Unmarked** public items are provisional: treat as alpha until marked.
 
 ## Marking convention

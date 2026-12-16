@@ -274,6 +274,48 @@ pub fn scrub_secrets_in_value(value: &mut serde_json::Value) {
     }
 }
 
+/// Keys whose string values carry raw model content (as opposed to structural
+/// fields like `role`, `id`, `name`, `type`). Used for full-content redaction.
+/// Includes image payload keys (`url`, `base64`) so `redact_content` also blanks
+/// inline image data, not just text/tool content.
+const CONTENT_KEYS: [&str; 7] = [
+    "text",
+    "arguments",
+    "result",
+    "error",
+    "thinking",
+    "url",
+    "base64",
+];
+
+/// Apply the shared export policy: replace credential-keyed values and scrub
+/// credential-looking text in every string leaf of `value`. When
+/// `redact_content` is set, content-bearing fields are first replaced wholesale
+/// with a placeholder (structure is preserved). Shared by dataset and ATIF
+/// exports so embedded and server hosts apply the same policy.
+pub fn sanitize_export_value(value: &mut serde_json::Value, redact_content: bool) {
+    match value {
+        serde_json::Value::String(s) => *s = scrub_secrets(s),
+        serde_json::Value::Array(items) => {
+            for item in items {
+                sanitize_export_value(item, redact_content);
+            }
+        }
+        serde_json::Value::Object(map) => {
+            for (key, val) in map.iter_mut() {
+                if is_credential_key(key)
+                    || (redact_content && CONTENT_KEYS.contains(&key.as_str()))
+                {
+                    *val = serde_json::Value::String(REDACTED.to_string());
+                } else {
+                    sanitize_export_value(val, redact_content);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

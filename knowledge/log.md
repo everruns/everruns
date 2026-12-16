@@ -17,6 +17,10 @@
   shared replay accounting and turn-owned async jobs. [Tool execution](execution/tool-execution.md)
   explains why a policy gate cannot change the authorized call.
 
+- [ATIF adoption](evaluation/atif-adoption.md) records the portable converter shared
+  by embedded hosts and server exports, with access and response limits owned by hosts.
+  The [Framework application boundary](framework/application-api.md) keeps its adapter on curated session events.
+
 ## 2026-12-15
 
 - [Turn state](foundations/sans-io-turn-state.md) explains when steering can close,

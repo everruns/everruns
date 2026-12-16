@@ -638,3 +638,7 @@ mod channel_controls;
 /// Python as an optional, durable code execution interface (Monty subprocesses).
 #[cfg(feature = "monty")]
 pub use everruns_integrations::monty::PythonCodeMode;
+
+/// ATIF trajectory conversion from Framework session events.
+/// Stability: alpha — may change without a major bump; see [`stability`].
+pub mod atif;

@@ -14,6 +14,17 @@ everruns_core::ard_attachment::attachment_kv_key	function
 everruns_core::ard_attachment::load_session_attachments	function
 everruns_core::ard_attachment::merge_attachment_into_session	function
 everruns_core::ard_attachment::urn_slug	function
+everruns_core::atif	module
+everruns_core::atif::ATIF_EXPORT_MAX_BYTES	constant
+everruns_core::atif::ATIF_SCHEMA_VERSION	constant
+everruns_core::atif::AtifOptions	struct
+everruns_core::atif::BuiltTrajectory	struct
+everruns_core::atif::build_trajectory	function
+everruns_core::atif::messages::build_trajectory_from_messages	function
+everruns_core::atif::segments::CursorError	struct
+everruns_core::atif::segments::SegmentedTrajectory	struct
+everruns_core::atif::segments::build_segment	function
+everruns_core::atif::segments::decode_segment_cursor	function
 everruns_core::compaction_checkpoint	module
 everruns_core::compaction_checkpoint::ANTHROPIC_COMPACTION_CHECKPOINT_FORMAT_VERSION	constant
 everruns_core::compaction_checkpoint::COMPACTION_CHECKPOINT_FORMAT_VERSION	constant
