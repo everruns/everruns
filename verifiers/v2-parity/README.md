@@ -35,7 +35,13 @@ session with none), the tools a turn gets and what a tool's context carries:
 - `wiring/agentd.json`: `cargo test -p everruns-agentd-testkit --test wiring`
   (a real shard turn whose simulated model calls a `wiring` probe tool).
 
-Each test fails when its plane's wiring changes; regenerate with
+The shard probe reads controller declarations from `wiring/controller.json`.
+The server test `wiring_probe_uses_hosted_dependencies_and_context_services`
+checks them against the hosted catalog. The two accepted personal MCP
+extensions run in the controller. The signed router test covers store access
+and starting sign-in. W1 alone cannot establish end-to-end OAuth completion.
+
+The shard test fails when its wiring changes. Regenerate with
 `UPDATE_WIRING=1` and commit the file with the change, so the diff shows in
 review. `checks/wiring.py` compares the two. An intended difference passes
 only when `accepted.toml` names it exactly with the owner's reason.

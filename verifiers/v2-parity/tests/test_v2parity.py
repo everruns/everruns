@@ -62,6 +62,15 @@ class WiringDiff(unittest.TestCase):
         agentd = {"dry_run": {"outcome": "runs", "tools": ["x"], "installed": None}}
         self.assertEqual(wiring.differences(v1, agentd), [])
 
+    def test_controller_placement_is_scoped_to_two_user_mcp_extensions(self):
+        accepted = wiring.load_accepted()
+        for name in ("UserMcpStoreExt", "McpLoginPrompterExt"):
+            item = f"extension:{name}"
+            self.assertTrue(wiring.is_accepted(("user_mcp", item, "v1"), accepted))
+            self.assertFalse(wiring.is_accepted(("platform", item, "v1"), accepted))
+        self.assertFalse(wiring.is_accepted(("user_mcp", "tool:sign_in", "v1"), accepted))
+        self.assertFalse(wiring.is_accepted(("user_mcp", "unobserved context", "v1"), accepted))
+
     def test_missing_context_cannot_erase_a_wiring_loss(self):
         v1 = {"user_mcp": row(installed=BASE + ["extension:UserMcpStoreExt"])}
         for installed in (None, "extension:UserMcpStoreExt", [None]):
