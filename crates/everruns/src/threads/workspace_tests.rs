@@ -409,3 +409,133 @@ async fn start_thread_tool_runs_the_member_in_its_provisioned_root() {
     assert!(!root.path().join("runtime/workspace/result.txt").exists());
     assert_eq!(provider.calls.load(Ordering::SeqCst), 1);
 }
+
+#[tokio::test]
+async fn inherited_member_backend_reopens_after_restart_and_refuses_a_conflicting_instance() {
+    let root = tempfile::tempdir().unwrap();
+    let provider = git_provider(root.path(), false).await;
+    let configured = Agent::builder()
+        .instructions("Delegate.")
+        .model(Model::simulated_with_config(LlmSimConfig::scripted(vec![
+            SimTurn::ToolCalls(vec![SimToolCall {
+                name: "start_thread".into(),
+                arguments: json!({"title":"member","brief":"write a file","agent":"writer"}),
+                id: None,
+            }]),
+            SimTurn::Assistant("started".into()),
+        ])))
+        .local(LocalConfig::new(root.path().join("runtime")))
+        .workspace_policy(WorkspacePolicy::read_write())
+        .thread_workspaces(provider.clone())
+        .threads_with(
+            Agent::builder()
+                .name("writer")
+                .instructions("Write.")
+                .workspace_policy(WorkspacePolicy::read_write())
+                .model(Model::simulated_with_config(LlmSimConfig::scripted(vec![
+ SimTurn::ToolCalls(vec![SimToolCall{name:"write_file".into(),arguments:json!({"path":"/workspace/result.txt","content":"initial member workspace"}),id:None}]),
+ SimTurn::ToolCalls(vec![SimToolCall{name:"finish".into(),arguments:json!({"summary":"done"}),id:None}]),
+ SimTurn::Assistant("done".into())])))
+                .build()
+                .unwrap(),
+        )
+        .build()
+        .unwrap();
+    let engine = Engine::new();
+    let parent = engine.create(configured.clone());
+    parent.run("start").await.unwrap();
+    let id = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        loop {
+            if let Some(thread) = list(&parent).await.unwrap().first()
+                && thread.status == ThreadStatus::ReadyForReview
+            {
+                break thread.id;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let child = engine.resume(id).await.unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            if child
+                .events_after(0)
+                .await
+                .unwrap()
+                .iter()
+                .any(|event| event.event_type() == "turn.completed")
+            {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let binding = child.workspace_head().unwrap().binding().clone();
+    let member_id = crate::agent::member_agent_id("writer");
+    drop((child, parent, engine, configured, provider));
+
+    let provider = git_provider(root.path(), false).await;
+    let configured=Agent::builder().instructions("Delegate.").model(Model::simulated("done"))
+        .local(LocalConfig::new(root.path().join("runtime")))
+        .thread_workspaces(provider.clone())
+        .threads_with(Agent::builder().name("writer").instructions("Write after restart.").workspace_policy(WorkspacePolicy::read_write())
+            .model(Model::simulated_with_config(LlmSimConfig::scripted(vec![
+                SimTurn::ToolCalls(vec![SimToolCall{name:"write_file".into(),arguments:json!({"path":"/workspace/after-restart.txt","content":"same member workspace"}),id:None}]),
+                SimTurn::Assistant("done".into()),
+            ]))).build().unwrap()).build().unwrap();
+    let member = configured.member_on_host(member_id).unwrap();
+    let restarted = Engine::new();
+    restarted.attach(id, member).await.unwrap();
+    let child = restarted.resume(id).await.unwrap();
+    assert_eq!(child.workspace_head().unwrap().binding(), &binding);
+    assert!(child.run("write again").await.unwrap().success);
+    assert_eq!(
+        std::fs::read_to_string(
+            child
+                .workspace_head()
+                .unwrap()
+                .file_system()
+                .host_path("/")
+                .unwrap()
+                .join("after-restart.txt")
+        )
+        .unwrap(),
+        "same member workspace"
+    );
+    assert_eq!(
+        provider.calls.load(Ordering::SeqCst),
+        0,
+        "resume cannot provision a replacement member head"
+    );
+
+    // A trusted worker may already have registered the same provider ID with
+    // another instance. Inheritance must not silently replace that backend.
+    let member = Agent::builder()
+        .name("writer")
+        .instructions("Write.")
+        .model(Model::simulated("unused"))
+        .build()
+        .unwrap();
+    let configured = Agent::builder()
+        .instructions("Delegate.")
+        .model(Model::simulated("unused"))
+        .local(LocalConfig::new(root.path().join("runtime")))
+        .thread_workspaces(provider.clone())
+        .threads_with(member)
+        .build()
+        .unwrap();
+    let conflicting = configured.member_on_host(member_id).unwrap();
+    let wrong = Arc::new(LocalGitWorkspace::new(root.path().join("wrong-heads")).unwrap());
+    assert_eq!(wrong.id(), provider.backend.id());
+    assert!(conflicting.state.remember_backend(wrong));
+    let refused = Engine::new();
+    refused.attach(id, conflicting).await.unwrap();
+    assert!(matches!(
+        refused.resume(id).await,
+        Err(crate::ResumeError::WorkspaceMismatch)
+    ));
+    assert_eq!(provider.calls.load(Ordering::SeqCst), 0);
+}
