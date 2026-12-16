@@ -387,7 +387,10 @@ Agent or local profile: children share host task/session state while their
 filesystem authority stays separate. Shell approvals carry the requesting
 session id for a shared prompt surface.
 See the [acceptance tests](../../crates/everruns/src/threads/workspace_tests.rs)
-and [public setup guide](../../docs/framework/coordination.md).
+and [builder API reference](../../crates/everruns/src/agent/builder.rs).
+Public setup documentation and the changelog entry are held pending owner
+approval; their drafts are preserved in [PR #6051](https://github.com/everruns/everruns/pull/6051)
+for later publication.
 
 ## UI (mockups before building)
 
