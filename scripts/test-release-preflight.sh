@@ -176,6 +176,17 @@ pending = preflight.pending_first_release(
 )
 require(pending == ["crate-b"], f"a bootstrap-only crate must wait like a new one: {pending}")
 
+# Single platform tag (since 0.56): v<version> anchors every crate.
+single = {"v0.5.0": SHA_A}
+require(preflight.audit_provenance("0.5.0", CRATES, single) == [], "the platform tag must pass")
+none = preflight.audit_provenance("0.5.0", CRATES, {})
+require(none == ["0.5.0 has no v0.5.0 release tag"], f"an untagged version must fail: {none}")
+registry({"crate-a": {"versions": ["0.5.0"]}})
+pending = preflight.pending_first_release("0.5.0", CRATES, preflight.Registry(), single)
+require(pending == [], f"a never-published crate under the platform tag failed to publish: {pending}")
+pending = preflight.pending_first_release("0.5.0", CRATES, preflight.Registry(), {})
+require(pending == ["crate-b"], f"a version nobody tagged yet leaves new crates waiting: {pending}")
+
 tags_path = tmp / "tags.json"
 tags_path.write_text(json.dumps({"tags": both}))
 os.environ["RELEASE_PREFLIGHT_TAGS_FIXTURE"] = str(tags_path)

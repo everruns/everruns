@@ -33,7 +33,7 @@ def require(condition: bool, message: str) -> None:
 
 require("types: [publish-crate]" in workflow, "crate workflow must use the singular publish-crate dispatch")
 require("package:" in workflow, "crate workflow must require a package input")
-require("crate/$DISPATCH_PACKAGE/v$VERSION" in workflow, "crate tags must bind package name and version")
+require('=~ ^v([0-9]+' in workflow, "crates must publish from the one platform tag v<version>")
 require('cargo publish --locked --no-verify --package "$PACKAGE"' in workflow, "workflow must publish only the selected package")
 require("CRATES=(" not in workflow, "workflow must not retain a bulk crate publish list")
 # The tag-vs-manifest check must read the version Cargo resolved, not the raw
@@ -351,7 +351,7 @@ def release_plan(
 ) -> list[str]:
     """Run the workflow's own plan script against a stubbed index and tag store.
 
-    `tags` maps a crate/<name>/v<version> tag to the commit it anchors, which is
+    `tags` maps the platform tag v<version> to the commit it anchors, which is
     how the plan tells a cascade resumed at this commit from a platform version
     cut at an earlier one.
     """
@@ -410,7 +410,7 @@ with contextlib.redirect_stderr(io.StringIO()):
     resumed = release_plan(
         {"everruns-core": PLATFORM, "everruns-host": PLATFORM},
         {"everruns-core": {"0.27.0", PLATFORM}, "everruns-host": {"0.27.0"}},
-        tags={f"crate/everruns-core/v{PLATFORM}": HEAD_SHA},
+        tags={f"v{PLATFORM}": HEAD_SHA},
     )
     # v0.34.1: the cascade halted, and runs triggered by later pushes to main
     # finished it from their own commits. A version cut at another commit must
@@ -418,7 +418,7 @@ with contextlib.redirect_stderr(io.StringIO()):
     finished_elsewhere = release_plan(
         {"everruns-core": PLATFORM, "everruns-host": PLATFORM},
         {"everruns-core": {"0.27.0", PLATFORM}, "everruns-host": {"0.27.0"}},
-        tags={f"crate/everruns-core/v{PLATFORM}": OLDER_SHA},
+        tags={f"v{PLATFORM}": OLDER_SHA},
     )
     untagged = release_plan(
         {"everruns-core": PLATFORM, "everruns-host": PLATFORM},
@@ -461,7 +461,7 @@ with contextlib.redirect_stderr(io.StringIO()):
         },
         {"everruns-core": {"0.29.0", "0.30.0"}, "everruns-platform": {"0.29.0"}},
         deps={"everruns-platform": ["everruns-integrations-openrouter"]},
-        tags={"crate/everruns-core/v0.30.0": HEAD_SHA},
+        tags={"v0.30.0": HEAD_SHA},
     )
     late_join = release_plan(
         {
@@ -471,7 +471,7 @@ with contextlib.redirect_stderr(io.StringIO()):
         },
         {"everruns-core": {"0.29.0", "0.30.0"}, "everruns-platform": {"0.29.0"}},
         deps={"everruns-platform": ["everruns-integrations-openrouter"]},
-        tags={"crate/everruns-core/v0.30.0": OLDER_SHA},
+        tags={"v0.30.0": OLDER_SHA},
     )
 require(
     resumed_with_new_crate == ["everruns-integrations-openrouter", "everruns-platform"],

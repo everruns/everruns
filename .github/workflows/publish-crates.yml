@@ -12,7 +12,7 @@ on:
         required: true
         type: string
       tag:
-        description: 'Package release tag (for example crate/everruns-core/v0.18.1)'
+        description: 'Platform release tag the package publishes from (for example v0.56.0)'
         required: true
         type: string
       sha:
@@ -73,15 +73,14 @@ jobs:
             echo "::error::Invalid Cargo package name: $DISPATCH_PACKAGE"
             exit 1
           fi
-          if [[ ! "$DISPATCH_TAG" =~ ^crate/[a-z0-9][a-z0-9_-]*/v([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?)$ ]]; then
-            echo "::error::Package tag must look like crate/PACKAGE/v1.2.3: $DISPATCH_TAG"
+          # Every published crate ships at the platform version, so the one
+          # platform tag v<version> anchors each package's publish; the package's
+          # resolved version is checked against it after checkout.
+          if [[ ! "$DISPATCH_TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?)$ ]]; then
+            echo "::error::Release tag must look like v1.2.3: $DISPATCH_TAG"
             exit 1
           fi
           VERSION="${BASH_REMATCH[1]}"
-          if [ "$DISPATCH_TAG" != "crate/$DISPATCH_PACKAGE/v$VERSION" ]; then
-            echo "::error::Tag package does not match requested package: $DISPATCH_TAG"
-            exit 1
-          fi
           if [[ ! "$DISPATCH_SHA" =~ ^[0-9a-fA-F]{40}$ ]]; then
             echo "::error::Dispatch must include the 40-character release commit SHA"
             exit 1
@@ -115,11 +114,11 @@ jobs:
             "refs/tags/$TAG:refs/tags/$TAG"
           TAG_SHA="$(git rev-list -n 1 "$TAG^{commit}")"
           if [ "$TAG_SHA" != "$EXPECTED_SHA" ]; then
-            echo "::error::Package tag $TAG resolves to $TAG_SHA, expected $EXPECTED_SHA"
+            echo "::error::Release tag $TAG resolves to $TAG_SHA, expected $EXPECTED_SHA"
             exit 1
           fi
           if ! git merge-base --is-ancestor "$TAG_SHA" origin/main; then
-            echo "::error::Package tag $TAG ($TAG_SHA) is not reachable from origin/main"
+            echo "::error::Release tag $TAG ($TAG_SHA) is not reachable from origin/main"
             exit 1
           fi
           echo "sha=$TAG_SHA" >> "$GITHUB_OUTPUT"
