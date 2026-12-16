@@ -58,6 +58,11 @@ and every other call to the API. All other paths go to the console.
   on the same data directory. To scale out, use Compose or Helm. A background
   job claim is still exclusive in Postgres, so two processes on one external
   database would not double-run jobs, but the shard is not shared.
+- **A wrapping deployment brings its own server and host.**
+  `all_in_one::run_with` takes the API server future and the base
+  `StandardHost` that deployment's own agentd binary uses, so a product built
+  on the server (the hosted SaaS) runs the same composition in one process as
+  in its separate deployments. `all_in_one::run` is the OSS composition.
 - **Generated secrets are kept in one file.** `<data>/secrets.env` (mode 0600)
   holds the encryption key, the data plane link's token and key, the JWT
   secret, and the admin and database passwords. They are made once. A variable
