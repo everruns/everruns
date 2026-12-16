@@ -492,7 +492,11 @@ fn with_etag(mut value: Value) -> Value {
 /// model, objects also as `structuredContent`.
 fn call_result(result: everruns_contracts::tool_types::ToolResult) -> Value {
     if let Some(error) = result.error {
-        return json!({ "content": [{ "type": "text", "text": error }], "isError": true });
+        let mut out = json!({ "content": [{ "type": "text", "text": error }], "isError": true });
+        if let Some(required) = result.connection_required {
+            out["_meta"] = json!({ (super::client::CONNECTION_REQUEST): required });
+        }
+        return out;
     }
     let value = result.result.unwrap_or(Value::Null);
     let text = match &value {
