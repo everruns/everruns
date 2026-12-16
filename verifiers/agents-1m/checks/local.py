@@ -32,7 +32,7 @@ def shard_soak(summary, samples):
     # restart (exit 75, before the limit) is counted apart, as the soak does.
     ooms, crashes = len(summary["oom_kills"]), len(summary.get("crashes") or [])
     restarts = summary.get("restarts") or []
-    out.add("A4", "L2", evidence.soak_kills(summary),
+    out.add("A4", "L2", evidence.soak_kills(summary, require_timed=False),
             note=f"limit {cfg['limit_mb']} MB, peak share {summary['peak_rss_share_of_limit']}, "
                  f"{ooms} out-of-memory kills, {crashes} crashes, {len(restarts)} controlled restarts, "
                  f"snapshot every {cfg.get('snapshot_every', '?')} entries")

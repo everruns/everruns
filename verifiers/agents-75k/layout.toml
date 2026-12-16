@@ -44,4 +44,5 @@ driver_millicpu = 1500
 vector_mib = 128
 vector_millicpu = 50
 fault_groups = [0, 1, 2]
+dense_streams_per_node = 4096    # opt-in candidate only, never used to authorize a dispatch
 streams_per_node = 1024          # agentd/src/stream.rs MAX_STREAMS, one process per pod

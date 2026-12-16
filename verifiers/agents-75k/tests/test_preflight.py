@@ -10,7 +10,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from checks import Output, cloud, fleettests, formal, local, model, reliability
-from .test_agents75k import CFG, points, soak
+from .test_agents75k import CFG, points, soak, timed_soak
 
 
 class Preflight(unittest.TestCase):
@@ -73,6 +73,8 @@ esac
         self.assertEqual(plan["planned_turns"], 1200000)
         self.assertEqual(plan["required_streams"], 15000)
         self.assertEqual(plan["surviving_stream_slots"], 6144)
+        self.assertIn("const DENSE_STREAMS: usize = 4096;", src.read_text())
+        self.assertEqual(plan["dense_candidate_slots"], 24576)
         self.assertFalse(plan["ok"])
         self.assertEqual(len(plan["problems"]), 1)
         self.assertIn("streams", plan["problems"][0])
@@ -81,12 +83,15 @@ esac
             cloud.dispatch(CFG, "L3", "test", "ghcr.io/everruns/agentd@sha256:" + "a" * 64)
 
     def test_rejoin_requires_completed_streams_and_stable_term(self):
-        good = dict(ok=True, sessions=10, turns_completed=100, turns_per_session=10, errors=0, stream_errors=0,
-                    streaming_sessions=2, stream_delivery=dict(finished_sessions=2, duplicates=0, missing=0),
-                    caught_up_secs=3, follower_gap_at_end=2, term_at_restart=3, leader_terms_after_restart=[3])
+        good = dict(ok=True, sessions=10, turns_completed=100, successful_turns=100, turns_per_session=10, errors=0, stream_errors=0,
+                    streaming_sessions=2, stream_delivery=dict(finished_sessions=2, duplicates=0, missing=0, p99_ms=1000, events=20),
+                    caught_up_secs=3, follower_gap_at_end=2, term_before_load=3, term_at_restart=3,
+                    leader_terms_after_restart=[3], term_at_end=3, shed=0)
         self.assertTrue(local.evidence.rejoined(good))
-        for patch in (dict(turns_completed=99), dict(leader_terms_after_restart=[]), dict(term_at_restart=1),
-                      dict(stream_delivery={}), dict(streaming_sessions=5)):
+        for patch in (dict(successful_turns=None), dict(turns_completed=99), dict(leader_terms_after_restart=[]), dict(term_at_restart=1),
+                      dict(term_before_load=2), dict(term_at_end=4), dict(shed=1),
+                      dict(stream_delivery={}), dict(streaming_sessions=5),
+                      dict(stream_delivery=dict(good["stream_delivery"], p99_ms=1001))):
             self.assertFalse(local.evidence.rejoined(dict(good, **patch)))
 
     @patch("checks.cloud.subprocess.run")
@@ -163,7 +168,7 @@ esac
 
     def test_successful_outcomes_cannot_be_replaced_by_completion_counters(self):
         d = dict(sessions=10, turns_completed=160, successful_turns=160, turns_per_session=16,
-                 errors=0, stream_errors=0, streamed_events=1000, streaming_sessions=2)
+                 errors=0, shed=0, stream_errors=0, streamed_events=1000, streaming_sessions=2)
         with tempfile.TemporaryDirectory() as tmp:
             log = Path(tmp) / "drive-0-test.log"
             run = dict(summary=dict(d, drivers=1, reports=1, turn=[dict(count=160)]), finished=1)
@@ -173,11 +178,12 @@ esac
                 self.assertEqual(local.evidence.complete(run), successes == 160)
 
     def test_missed_offers_invalidate_timed_soak(self):
-        s = soak("tip_be9521d3")
-        n = s["sessions_started"]
-        s["config"].update(turns=16, sessions=n, steady_interval=360)
-        s.update(turns=n * 16, successful_turns=n * 16, steady_offered=n * 10, peak_offered=n * 5)
+        s = timed_soak()
         self.assertEqual(local.evidence.soak_kills(s), 0)
+        self.assertEqual(local.evidence.soak_kills(soak("tip_be9521d3"), require_timed=False), 0)
+        for patch in (dict(steady_interval=None), dict(steady_interval=24), dict(ramp=90), dict(agent="sim")):
+            self.assertIsNone(local.evidence.soak_kills(dict(s, config=dict(s["config"], **patch))))
+        self.assertIsNone(local.evidence.soak_kills(dict(s, load_wall_secs=330)))
         for field in ("steady_offered", "peak_offered", "successful_turns"):
             self.assertIsNone(local.evidence.soak_kills(dict(s, **{field: s[field] - 1})))
 

@@ -25,16 +25,25 @@ printed. `just verify agents-75k <args>` is the same.
    allocatable budget and the configured fault targets. Refresh `layout.toml`
    against rendered SaaS fleet and driver manifests, the load shell script and
    the intended node pool before a run. Include room for system pods. The
-   current limit of 1,024 streams per process is a hard upper bound. A
-   25k shard needs 5,000 streams while two surviving replicas can hold
-   only 2,048. Both the slice and full dispatch must stay blocked until
-   this is addressed and validated with the target image.
+   default of 1,024 watchers per process leaves 2,048 surviving slots
+   for 5,000 streams per shard. The preflight also prints a projection
+   for `AGENTD_STREAM_PROFILE=dense`. That profile uses 4,096 watchers
+   with one quarter of the queue slots per watcher. Tasks, sockets and
+   frame sizes still affect memory. The projection cannot enable dispatch.
+   On an idle Linux host build the testkit release binaries, then run
+   `uv run scripts/agentd/prove_stream_capacity.py` from the repo root.
+   The probe holds 5,000 streams across follower loss, compares each
+   turn through completion with durable history and checks cursor resume
+   on selected delayed readers. Inspect RSS, CPU and descriptor counts.
+   Repeat with the target image and workload before changing the layout.
 2. Run `python3 -m unittest discover -s tests -t .` from this directory.
    Replay a saved run with `--import-run <dir> --commit <image revision>`
    without `--record`. Keep `started`, `pods.json`, the driver logs, fault
    log, samples, summary and finish marker. Pod lifetimes must show every
-   driver running during the faults. A completed turn count alone cannot
-   establish simultaneous load.
+   driver running during the faults. Wait for the full stream count before
+   fault injection. For each shard, capture simultaneous admission counts
+   before loss, while a replica is missing and after catch-up. Keep the
+   retry count within the goal's limit and check the latency tail.
 3. Use L1 for protocol, snapshot, stream replay, moves and recovery. For
    the agentd testkit, run the message metadata and schedule quota recovery
    integration tests too. Test a real create, send and streamed reply through
@@ -42,8 +51,10 @@ printed. `just verify agents-75k <args>` is the same.
    while every session create fails. Use the separate v2 parity verifier
    for platform, MCP and Slack wiring.
 4. On an isolated Linux fleet run `--level local --size 0.125 --points A4`
-   and check the actual log share before using the scaled result. Repeat at
-   goal density, including rejoin, peak and recovery proofs. The soak uses
+   for diagnostics. Scaled credit needs a comparable full run with measured
+   resident WAL bytes and effective memory limits. The historical 9% figure
+   measured the old log representation. Until a current reference exists,
+   use goal density for memory, rejoin, peak and recovery proofs. The soak uses
    the dispatch's ramp and timed turns. A shortened soak cannot measure
    an hour of memory growth.
 5. For a full attempt pin the image digest and validate the rendered plan

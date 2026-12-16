@@ -23,6 +23,26 @@ CASES = {"history": CASE, "runtime5": "history_custody::runtime_capabilities::re
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def validate_report(case, report):
+    if (not isinstance(report, dict) or report.get("ok") is not True
+            or report.get("executed_cases") != 1 or type(report.get("executed_cases")) is not int):
+        raise RuntimeError("qualification did not record its successful lifecycle assertions")
+    if (case == "runtime5") != (report.get("runtime5") is True):
+        raise RuntimeError("qualification report does not match the selected case")
+    if case == "runtime5":
+        for name in ("platform_cli", "saved_scripts", "personal_management", "helper_model", "external_dreaming"):
+            if report.get(name) is not True:
+                raise RuntimeError(f"missing runtime5 assertion: {name}")
+        delivery = report.get("conversation_delivery")
+        if (not isinstance(delivery, dict) or delivery.get("cp_fleet") != "real"
+                or delivery.get("provider") != "owned_local_tls_capture"):
+            raise RuntimeError("missing controller and local provider evidence")
+        for name in ("earlier_reply_thread", "first_durable_trigger", "forged_reference_refused",
+                     "persisted_schedule", "requester_wake_top_level"):
+            if delivery.get(name) is not True:
+                raise RuntimeError(f"missing delivery assertion: {name}")
+
+
 def psql(url, sql):
     environment = {**os.environ, "PGCONNECT_TIMEOUT": "5"}
     result = subprocess.run(["psql", "--dbname", url, "--no-psqlrc", "--tuples-only", "--no-align", "-v", "ON_ERROR_STOP=1"],
@@ -126,10 +146,7 @@ def run(options):
         if not re.search(r"test result: ok\. 1 passed; 0 failed; 0 ignored;", stdout):
             raise RuntimeError("required positive case count missing; a filtered/ignored run is not a proof")
         report = json.loads((output / "report.json").read_text())
-        if report.get("ok") is not True or report.get("executed_cases") != 1 or type(report.get("executed_cases")) is not int:
-            raise RuntimeError("qualification did not record its successful lifecycle assertions")
-        if (options.case == "runtime5") != (report.get("runtime5") is True):
-            raise RuntimeError("qualification report does not match the selected case")
+        validate_report(options.case, report)
         print(json.dumps(report, indent=2))
     finally:
         # A timeout/SIGKILL cannot run Rust RAII. The test and every CP/psql

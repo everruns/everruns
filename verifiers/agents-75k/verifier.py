@@ -34,7 +34,8 @@ def gate_streak(cfg, runs, current):
         seen.add(identity)
         es = {e["point"]: e for e in run.get("entries", [])}
         if (run.get("invalid") or (run.get("agents") or 0) < cfg.hooks.full_size(cfg)
-                or not {"A1", "A4", "E1"} <= es.keys()
+                or not {"A1", "A4", "B5", "E1"} <= es.keys()
+                or es["B5"].get("concurrent") is not True or es["B5"].get("value") is not True
                 or not es["A1"].get("reconciled") or not es["A1"].get("streams_clean")
                 or not all(S.passes(cfg.point(pid), es[pid], cfg.target(cfg.point(pid))) for pid in ("A1", "A4", "E1"))):
             break
@@ -171,23 +172,25 @@ class AgentsVerifier(Hooks):
             return
         gates, soaks = [], []
         for run in sorted(runs, key=lambda r: r["at"]):
-            if run.get("imported") and not any(e.get("reconciled") for e in run.get("entries", [])):
+            if run.get("invalid") or not cfg.accepts(run.get("fingerprint")):
                 continue
             for e in run.get("entries", []):
-                if e["point"] != "A4" or e.get("value") is None:
+                share = e.get("resident_wal_share")
+                if (e["point"] != "A4" or e.get("value") is None
+                        or type(share) not in (float, int) or not 0 < share <= 1):
                     continue
-                if e["level"] == "L4":
+                if (e["level"] == "L4" and e.get("calibration_ready") is True
+                        and (run.get("agents") or 0) >= self.full_size(cfg)
+                        and not self._below_density(cfg, run, e)):
                     gates.append((run["at"], e))
-                elif e["level"] == "L2" and "log_share" in e and self._below_density(cfg, run, e):
+                elif e["level"] == "L2" and self._below_density(cfg, run, e):
                     soaks.append((run["at"], e))
-        self._gate_share = sc["gate_log_share"]
-        for _, e in reversed(gates):
-            if e.get("peak_log_mb"):
-                self._gate_share = e["peak_log_mb"] / sc["gate_limit_mb"]
-                break
+        self._gate_share = gates[-1][1]["resident_wal_share"] if gates else None
         agree = n = 0
         for at, g in gates:
-            before = [e for t, e in soaks if t < at]
+            ref = g["resident_wal_share"]
+            before = [e for t, e in soaks if t < at
+                      and abs(e["resident_wal_share"] - ref) <= sc["log_share_tolerance"] * ref]
             if before:
                 n += 1
                 agree += (before[-1]["value"] == 0) == (g["value"] == 0)
@@ -195,8 +198,8 @@ class AgentsVerifier(Hooks):
 
     def _calibrated(self, cfg, entry):
         sc = self._scaled(cfg)
-        share, gate = entry.get("log_share"), self._gate_share
-        if not sc or share is None or not gate or entry["level"] != "L2":
+        share, gate = entry.get("resident_wal_share"), self._gate_share
+        if not sc or type(share) not in (int, float) or not 0 < share <= 1 or not gate or entry["level"] != "L2":
             return False
         return abs(share - gate) <= sc["log_share_tolerance"] * gate
 
@@ -215,14 +218,17 @@ class AgentsVerifier(Hooks):
             return "functional test only, required timing unmeasured"
         if run.get("imported") and not any(e.get("reconciled") for e in run.get("entries", [])):
             return "legacy cloud import: re-import with driver reconciliation"
+        if run.get("imported") and point.id in ("R10", "B5") and entry.get("value"):
+            if not any(e["point"] == "B5" and e.get("concurrent") is True for e in run.get("entries", [])):
+                return "legacy import missing concurrent stream samples"
         lvl = int(entry["level"][1:])
         density = entry.get("density", run.get("density"))
         want = cfg.goal["density"]["sessions_per_shard"]
         if point.scales == "per_shard" and lvl >= 2 and (density is None or density < 0.95 * want):
             if not self._calibrated(cfg, entry):
-                share = entry.get("log_share")
+                share = entry.get("resident_wal_share")
                 why = (f"; log at {share:.1%} of its limit, the gate's {self._gate_share:.1%}"
-                       if share is not None and self._gate_share else "")
+                       if type(share) in (float, int) and self._gate_share else "; no comparable resident WAL calibration")
                 return f"below goal density ({density or 0:,.0f} < {want:,} sessions per shard){why}"
         n = entry.get("agents", run.get("agents")) or 0
         if point.id == "R10" and entry["value"] == 0:
@@ -277,7 +283,8 @@ class AgentsVerifier(Hooks):
         agents = (data["summary"] or {}).get("sessions") or 0
         lvl = level or ("L4" if agents >= self.full_size(cfg) or "L3" not in cfg.levels else "L3")
         out = cloud.import_run(data, run_id, lvl, cfg.goal["agents"]["total"],
-                               cfg.goal["limits"]["stream_p99_ms"], cfg.goal["agents"]["streaming_share"])
+                               cfg.goal["limits"]["stream_p99_ms"], cfg.goal["agents"]["streaming_share"],
+                               cfg.goal["limits"]["errors_share_max"])
         extra = {"imported": run_id}
         if data.get("finished"):  # the run's own time, so "newest result wins" holds
             extra["at"] = dt.datetime.fromtimestamp(data["finished"], dt.timezone.utc).isoformat().replace("+00:00", "Z")
@@ -304,6 +311,9 @@ class AgentsVerifier(Hooks):
             if not cfg.accepts(run.get("fingerprint")) or run.get("invalid"):
                 continue
             es = [e for e in run.get("entries", []) if e["point"] in gates and e["level"] in ("L3", "L4")]
+            if not any(e["point"] == "B5" and e.get("concurrent") is True and e.get("value") is True
+                       for e in run.get("entries", [])):
+                continue
             if not any(e["point"] == "A1" and e.get("reconciled") for e in es):
                 continue
             if {"A1", "A4"} <= {e["point"] for e in es} and all(S.passes(cfg.point(e["point"]), e, cfg.target(cfg.point(e["point"]))) for e in es):

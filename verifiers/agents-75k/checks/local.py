@@ -97,14 +97,12 @@ def shard_soak(summary, samples):
                 creep.append(s)
     if creep:
         out.add("F1", "L2", round(max(0.0, max(creep)), 4), note="steady window, nodes not killed")
-    # The Raft log's peak share of the soak's memory limit: below goal density
-    # the verifier counts a soak only when this is near the gate's
-    # (levels.toml [L2.scaled]).
-    logs = summary.get("peak_log_mb") or {}
-    if logs and cfg.get("limit_mb"):
-        share = round(max(logs.values()) / cfg["limit_mb"], 4)
+    # Keep encoded WAL samples and old, MiB-rounded estimates out of calibration.
+    logs = summary.get("peak_wal_resident_bytes")
+    if (isinstance(logs, dict) and len(logs) == 3 and all(evidence.positive(v) for v in logs.values())
+            and evidence.positive(cfg.get("limit_mb")) and cfg.get("steady_interval") == 360):
         for e in out.entries:
-            e["log_share"] = share
+            e["resident_wal_share"] = max(logs.values()) / (cfg["limit_mb"] << 20)
     return out
 
 
@@ -195,7 +193,9 @@ def peak(res, max_shed=0.001):
 def rejoin(result):
     held = result.get("sessions_per_shard") or {}
     out = Output(density=min(held.values()) if held else 0)
-    note = f"{result.get('errors')} errors, caught up in {result.get('caught_up_secs')} s"
+    delivery = result.get("stream_delivery") or {}
+    note = (f"{result.get('errors')} errors, {result.get('shed')} retries, caught up in {result.get('caught_up_secs')} s, "
+            f"terms {result.get('term_before_load')} to {result.get('term_at_end')}, p99 {delivery.get('p99_ms')} ms")
     out.add("E1", "L2", evidence.rejoined(result), note=note)
     out.add("R3", "L2", evidence.rejoined(result), note=note)
     return out
@@ -260,12 +260,9 @@ def run_memory_bench(ctx):
 def snapshot_every(size):
     """Entries between snapshots for a shard soak at `size` of goal density.
 
-    Decision: at full density the gate's own interval (20,000). Below it the
-    Raft log would stay a far smaller share of the memory limit than on the
-    gate, and a log-driven out-of-memory kill would not show: at 1/8 density
-    the gate's interval kept the log near 3% of the limit and the pre-fix
-    build passed, while 60,000 put it at 11-14% (gate: about 9%) and
-    reproduced the gate's kills (Mac mini, 2026-11-23).
+    The longer diagnostic interval reproduced the 2026-11-23 failure
+    with the old in-memory WAL. It earns no credit by itself. Compare
+    measured resident index and buffer shares with a current full run.
     """
     return 20_000 if size >= 0.95 else 60_000
 

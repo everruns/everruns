@@ -96,6 +96,12 @@ def start(shard, node, extra_env=None):
     # Raft on its own listener and threads, as deployed: node port + 50
     # (a shard's nodes use ports base + 100 * shard + 1..49).
     env.setdefault("AGENTD_RAFT_PORT_OFFSET", "50")
+    # A standalone "start" must keep the original routing. With a missing
+    # cap the replacement runs turns locally instead of dispatching them.
+    cap_path = os.path.join(STATE, "executor-cap")
+    if os.path.isfile(cap_path):
+        with open(cap_path) as f:
+            env["AGENTD_EXECUTOR_CAP"] = f.read().strip()
     env.update(extra_env or {})
     entry = extra().get(str(shard), {}).get(str(node), {})
     args = [binary(), "node", "--topology", entry.get("topology", TOPO),
@@ -317,12 +323,11 @@ def up(shards, nodes, base, executors=0):
         for c in range(shards)}}
     with open(TOPO, "w") as f:
         json.dump(topo, f, indent=2)
-    node_env = {}
-    if executors:
-        node_env["AGENTD_EXECUTOR_CAP"] = os.environ.get("AGENTD_EXECUTOR_CAP", "256")
+    with open(os.path.join(STATE, "executor-cap"), "w") as f:
+        f.write(os.environ.get("AGENTD_EXECUTOR_CAP", "256" if executors else "0"))
     for c in range(shards):
         for n in range(1, nodes + 1):
-            start(c, n, node_env)
+            start(c, n)
     wait_ready()
     for n in range(1, executors + 1):
         start_executor(n)
@@ -372,7 +377,8 @@ def seed(per_shard, which=None):
         # workload. Verify the driver before trusting the shard inventory.
         report = json.loads(out.stdout or "{}")
         if (out.returncode or type(report.get("errors")) is not int or report["errors"] != 0
-                or report.get("sessions") != want or report.get("turns_completed") != want):
+                or any(type(report.get(k)) is not int or report[k] != want
+                       for k in ("sessions", "turns_completed", "successful_turns"))):
             raise RuntimeError(f"seed incomplete: expected {want}, done {report.get('turns_completed')}, "
                                f"errors {report.get('errors')}, exit {out.returncode}")
         held = holding()

@@ -50,7 +50,9 @@ class Adapters(unittest.TestCase):
         historic = fx("rejoin.json")
         self.assertFalse(vals(local.rejoin(historic))["E1"])
         result = dict(historic, turns_per_session=10, streaming_sessions=600,
-                      stream_delivery=dict(finished_sessions=600, duplicates=0, missing=0))
+                      stream_delivery=dict(finished_sessions=600, duplicates=0, missing=0, events=6000, p99_ms=740))
+        self.assertFalse(vals(local.rejoin(result))["E1"])
+        result.update(successful_turns=result["turns_completed"], term_before_load=4, term_at_end=4, shed=0)
         self.assertTrue(vals(local.rejoin(result))["E1"])
         ms = fx("many_sessions.json")
         self.assertTrue(vals(local.many_sessions(ms, 2))["A1"])

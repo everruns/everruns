@@ -56,6 +56,8 @@ class EndToEnd(unittest.TestCase):
         summary = os.path.join(path, "summary.json")
         with open(summary) as f:
             data = json.load(f)
+        # Historical 9,940 refusals exceed the goal, even if retries succeeded.
+        data["shed"] = 50
         with open(summary, "w") as f:
             json.dump(dict(data, turns_per_session=10), f)
         _, historic = self.main("--import-run", path, "--commit", "4e2953d0")
@@ -64,7 +66,7 @@ class EndToEnd(unittest.TestCase):
             count = hist["count"]
             driver = dict(sessions=count // 10, turns_per_session=10, turns_completed=count,
                           successful_turns=count, errors=0)
-            for key in ("stream_errors", "streamed_events", "streaming_sessions"):
+            for key in ("shed", "stream_errors", "streamed_events", "streaming_sessions"):
                 q, r = divmod(data[key], len(data["turn"]))
                 driver[key] = q + int(i < r)
             with open(os.path.join(path, f"drive-{i}-synthetic.log"), "w") as f:

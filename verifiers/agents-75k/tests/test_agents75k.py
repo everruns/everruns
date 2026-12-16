@@ -29,6 +29,14 @@ def soak(name):
         return json.load(f)
 
 
+def timed_soak():
+    s = soak("tip_be9521d3")
+    n = s["sessions_started"]
+    s["config"].update(turns=16, sessions=n, steady_interval=360, ramp=1800, agent="mix")
+    s.update(load_wall_secs=6000, turns=n * 16, successful_turns=n * 16, steady_offered=n * 10, peak_offered=n * 5)
+    return s
+
+
 def points(out):
     return {e["point"]: e["value"] for e in out.entries}
 
@@ -46,12 +54,12 @@ class SoakMemorySignals(unittest.TestCase):
     def test_the_ledger_remainder_is_c3(self):
         out = local.shard_soak(soak("tip_be9521d3"), [])
         v = points(out)
-        self.assertEqual(v["A4"], 0)
+        self.assertIsNone(v["A4"])  # No timed offers recorded.
         self.assertEqual(v["C3"], round(633 / 1273, 3))
         self.assertNotIn("U13", v)  # U13 is its own proof's (prove_memory_restart.py)
 
     def test_a_crash_fails_the_gate_and_a_controlled_restart_does_not(self):
-        s = copy.deepcopy(soak("tip_be9521d3"))
+        s = timed_soak()
         s["restarts"] = [{"t": 900.0, "node": 2}]
         v = points(local.shard_soak(s, []))
         self.assertEqual(v["A4"], 0)
@@ -70,7 +78,7 @@ class SoakMemorySignals(unittest.TestCase):
 
 
 def soak_run(name, at):
-    out = local.shard_soak(soak(name), [])
+    out = local.shard_soak(timed_soak() if name == "tip_be9521d3" else soak(name), [])
     for e in out.entries:
         e["density"] = out.density
     return {"run": f"soak-{name}", "at": at, "commit": "x", "fingerprint": CFG.fingerprint,
@@ -81,29 +89,37 @@ class ScaledSoakLevel(unittest.TestCase):
     """A 1/8-density soak counts for per-shard points when its log reached
     about the gate's share of the limit (levels.toml [L2.scaled])."""
 
-    def test_a_soak_at_the_gates_log_share_counts_at_the_scaled_certainty(self):
-        run = soak_run("prefix_ae876092", "2026-11-23T19:10:00Z")  # log 247 MB of 1,792: 13.8%
-        sts = S.states(CFG, [run], fresh())
-        cell = sts["A4"].cells["L2"]
-        self.assertEqual((cell.entry["value"], cell.c), (6, 0.35))
-        self.assertTrue(sts["A4"].gate_failed)  # and its kills fail the gate
+    def reference(self):
+        return {"run": "full", "at": "2026-11-23T20:00:00Z", "commit": "x",
+                "fingerprint": CFG.fingerprint, "levels": ["L4"], "agents": 75000,
+                "density": 25000, "entries": [{"point": "A4", "level": "L4",
+                    "resident_wal_share": 0.001, "value": 0, "calibration_ready": True}]}
 
-    def test_a_soak_whose_log_stayed_small_does_not_count(self):
-        run = soak_run("tip_be9521d3", "2026-11-23T23:10:00Z")
+    def test_historical_encoded_log_sizes_cannot_calibrate_resident_memory(self):
+        run = soak_run("prefix_ae876092", "2026-11-23T19:10:00Z")
+        for runs in ([run], [run, self.reference()]):
+            self.assertNotIn("L2", S.states(CFG, runs, fresh())["A4"].cells)
         for e in run["entries"]:
-            e["log_share"] = 0.03  # snapshot 20,000 at 1/8: about 3% of the limit
-        sts = S.states(CFG, [run], fresh())
-        self.assertNotIn("L2", sts["A4"].cells)
-        self.assertIn("log at 3.0% of its limit", sts["A4"].excluded[0][2])
+            e["resident_wal_share"] = 0.001
+        for patch in ({"agents": 25000}, {"invalid": ["bad"]}, {"density": 2000}):
+            self.assertNotIn("L2", S.states(CFG, [run, dict(self.reference(), **patch)], fresh())["A4"].cells)
+        self.assertNotIn("L2", S.states(CFG, [run], fresh())["A4"].cells)
+
+    def test_only_measured_resident_share_in_range_counts(self):
+        run = soak_run("tip_be9521d3", "2026-11-23T19:10:00Z")
+        for share in (0, 0.0001, 0.003, None, True, 0.0012):
+            for e in run["entries"]:
+                e["resident_wal_share"] = share
+            sts = S.states(CFG, [run, self.reference()], fresh())
+            self.assertEqual("L2" in sts["A4"].cells, share == 0.0012)
+        self.assertEqual(sts["A4"].cells["L2"].c, 0.35)
 
     def test_a_soak_the_next_gate_contradicted_loses_certainty(self):
-        soak_ = soak_run("prefix_ae876092", "2026-11-23T19:10:00Z")  # predicts a kill
-        data = cloud.read_run(os.path.join(RUNS, ORDER[-1]))      # the gate passed after it
-        out = cloud.import_run(data, ORDER[-1], "L4", 75_000)
-        gate = {"run": ORDER[-1], "at": "2026-11-23T20:00:00Z", "commit": "x", "fingerprint": CFG.fingerprint,
-                "levels": ["L4"], "agents": out.agents, "density": out.density, "entries": out.entries, "invalid": []}
+        early = soak_run("prefix_ae876092", "2026-11-23T19:10:00Z")
         later = soak_run("tip_be9521d3", "2026-11-23T23:10:00Z")
-        sts = S.states(CFG, [soak_, gate, later], fresh())
+        for e in early["entries"] + later["entries"]:
+            e["resident_wal_share"] = 0.001
+        sts = S.states(CFG, [early, self.reference(), later], fresh())
         self.assertEqual(sts["C3"].cells["L2"].c, round(0.35 * 1 / 2, 3))
 
 
@@ -311,10 +327,22 @@ class CloudEvidence(unittest.TestCase):
     def test_streak_requires_complete_distinct_full_runs(self):
         gate_streak = type(CFG.hooks).command.__globals__["gate_streak"]
         self.data["summary"]["stream_errors"] = 0
+        self.data["summary"]["shed"] = 0
         self.data["chaos"] = "\n".join(f"t=620: killing cell{i}-0 and a quarter of the executors" for i in range(3))
+
         def sample(t, nodes):
-            return {"t": t, "shards": {str(i): [[n, {"leader": 2, "applied": t}] for n in nodes]
-                                       for i in range(3)}}
+            count = self.data["summary"]["streaming_sessions"]
+            per_node, extra = divmod(count, len(nodes) * 3)
+            shards = {}
+            for i in range(3):
+                shards[str(i)] = []
+                for n in nodes:
+                    active = per_node + int(extra > 0)
+                    extra -= 1
+                    shards[str(i)].append([n, dict(leader=2, applied=t, stream_limit=4096,
+                                                   active_streams=active, wal_resident_bytes=123456,
+                                                   memory_limit_bytes=13312 << 20)])
+            return {"t": t, "shards": shards}
 
         self.data["samples"] = [sample(600, [1, 2, 3]), sample(630, [1, 2, 3]), sample(640, [1, 2, 3])]
         self.assertFalse(points(cloud.import_run(self.data, "no loss", "L4", 75000))["E1"])
@@ -331,12 +359,27 @@ class CloudEvidence(unittest.TestCase):
         self.data["driver_totals"] = dict(self.data["summary"], p99_ms=500, verified_outcomes=True)
         out = cloud.import_run(self.data, "full", "L4", 75000)
         self.assertTrue(points(out)["B5"])
+        calibration = next(e for e in out.entries if e["point"] == "A4")
+        self.assertTrue(calibration["calibration_ready"])
+        self.assertEqual(calibration["resident_wal_share"], 123456 / (13312 << 20))
+        for shed in (None, False, -1, 2000):
+            bad = copy.deepcopy(self.data)
+            bad["summary"]["shed"] = bad["driver_totals"]["shed"] = shed
+            self.assertFalse(points(cloud.import_run(bad, "shed", "L4", 75000))["A1"])
+        for active in (None, False, 0, 4097):
+            for idx in (0, 1, 2):
+                bad = copy.deepcopy(self.data)
+                bad["samples"][idx]["shards"]["0"][0][1]["active_streams"] = active
+                self.assertFalse(points(cloud.import_run(bad, "short", "L4", 75000))["B5"])
         current = {"at": "2026-12-02", "agents": out.agents, "imported": "2",
                    "fingerprint": CFG.fingerprint, "entries": out.entries}
         prior = dict(current, at="2026-12-01", imported="1")
         self.assertEqual(gate_streak(CFG, [prior, current], current), 2)
         self.assertEqual(gate_streak(CFG, [dict(prior, agents=24890)], current), 1)
         self.assertEqual(gate_streak(CFG, [prior], dict(current, entries=out.entries[:1])), 0)
+        old = copy.deepcopy(current)
+        next(e for e in old["entries"] if e["point"] == "B5").pop("concurrent", None)
+        self.assertEqual(gate_streak(CFG, [prior], old), 0)
         for lag in (None, 1001):
             bad = copy.deepcopy(current)
             next(e for e in bad["entries"] if e["point"] == "A1")["delivery_p99_ms"] = lag

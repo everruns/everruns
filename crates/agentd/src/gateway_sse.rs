@@ -57,7 +57,7 @@ pub async fn stream(
         (None, None) => None,
     };
     let first = connect(gateway, session, &query_string(&query, cursor.as_ref())).await?;
-    let (tx, rx) = mpsc::channel::<Result<Bytes, Infallible>>(64);
+    let (tx, rx) = mpsc::channel::<Result<Bytes, Infallible>>(crate::stream::relay_slots());
     tokio::spawn(relay(gateway.clone(), session, query, cursor, first, tx));
     let mut response = Response::new(Body::from_stream(ReceiverStream::new(rx)));
     let headers = response.headers_mut();

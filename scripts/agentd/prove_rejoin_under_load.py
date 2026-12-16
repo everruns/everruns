@@ -12,7 +12,7 @@ up by snapshot. Found by EKS run 43803384547: such a follower answered
 their first message), and its elections kept restarting its own catch-up.
 
 Pass: the driver sees no errors, the leader keeps its term from the
-restart to the end (no elections), and the follower catches up.
+start of load to the end (no elections), and the follower catches up.
 """
 import argparse, json, os, signal, subprocess, sys, time, urllib.request
 
@@ -67,6 +67,7 @@ def main():
     seeded = fleet.seed(a.seed_per_shard)
     time.sleep(2)
     leader = fleet.leader(0)
+    term_before_load = metric(leader, "agentd_shard_raft_term")
     follower = next(n for n in (1, 2, 3) if n != leader)
     # Clients reach the shard through the other members' gateways: the
     # follower's own gateway is down with it, which says nothing.
@@ -87,7 +88,8 @@ def main():
     while drive.poll() is None:
         t = round(time.time() - started)
         if killed_at is None and t >= KILL_AT:
-            leader = fleet.leader(0)
+            if fleet.leader(0) != leader:
+                raise RuntimeError("leadership changed before follower loss")
             fleet.kill(0, follower)
             killed_at = t
             print(f"t={t}: killed follower {follower} (leader {leader})", flush=True)
@@ -116,8 +118,10 @@ def main():
         "sessions_per_shard": seeded,
         "sessions": report.get("sessions"),
         "turns_completed": report.get("turns_completed"),
+        "successful_turns": report.get("successful_turns"),
         "turns_per_session": a.turns,
         "errors": report.get("errors"),
+        "shed": report.get("shed"),
         "first_errors": report.get("first_errors", [])[:5],
         "stream_errors": report.get("stream_errors"),
         "stream_error_kinds": report.get("stream_error_kinds"),
@@ -125,7 +129,9 @@ def main():
         "streaming_sessions": report.get("streaming_sessions"),
         "leader": leader,
         "follower": follower,
+        "term_before_load": term_before_load,
         "term_at_restart": term_at_restart,
+        "term_at_end": metric(leader, "agentd_shard_raft_term"),
         "leader_terms_after_restart": sorted(terms_after),
         "follower_gap_at_end": (lead_applied - follower_applied
                                 if lead_applied is not None and follower_applied is not None
@@ -135,14 +141,18 @@ def main():
             (r["t"] - restarted_at for r in timeline
              if restarted_at is not None and r["t"] > restarted_at
              and r[follower]["applied"] is not None and r[leader]["applied"] is not None
-             and r[leader]["applied"] - r[follower]["applied"] <= 256), None),
+             and abs(r[leader]["applied"] - r[follower]["applied"]) <= 256), None),
     }
     delivery = result["stream_delivery"] or {}
     result["ok"] = (drive.returncode == 0 and result["sessions"] is not None and result["sessions"] > 0
-                    and result["turns_completed"] == result["sessions"] * a.turns
+                    and result["successful_turns"] == result["turns_completed"] == result["sessions"] * a.turns
+                    and type(result["shed"]) is int and 0 <= result["shed"] <= result["turns_completed"] * 0.001
                     and result["errors"] == 0 and result["stream_errors"] == 0
+                    and type(delivery.get("p99_ms")) is int and 0 <= delivery["p99_ms"] <= 1000
+                    and (delivery.get("events") or 0) >= (result["streaming_sessions"] or 0) * a.turns
                     and delivery.get("duplicates") == 0 and delivery.get("missing") == 0
                     and (result["streaming_sessions"] or 0) > 0 and delivery.get("finished_sessions") == result["streaming_sessions"]
+                    and term_before_load == term_at_restart == result["term_at_end"]
                     and term_at_restart is not None and terms_after == {term_at_restart} and result["caught_up_secs"] is not None
                     and result["follower_gap_at_end"] is not None
                     and abs(result["follower_gap_at_end"]) <= 256)

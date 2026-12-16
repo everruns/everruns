@@ -60,7 +60,7 @@ def driver_totals(path):
     for d in reports.values():
         if not positive(d.get("sessions")) or not positive(d.get("turns_per_session")):
             return {}
-        for k in ("sessions", "turns_completed", "errors", "stream_errors", "streamed_events", "streaming_sessions"):
+        for k in ("sessions", "turns_completed", "errors", "shed", "stream_errors", "streamed_events", "streaming_sessions"):
             if type(d.get(k)) is not int or d[k] < 0:
                 return {}
             totals[k] += d[k]
@@ -85,12 +85,14 @@ def driver_totals(path):
             "p99_ms": max(lags) if None not in lags else None}
 
 
-def complete(run):
+def complete(run, max_shed=0.001):
     s = run["summary"]
     if not all(positive(n) for n in (run.get("finished"), s.get("drivers"), s.get("reports"),
                                      s.get("sessions"), s.get("turns_completed"))):
         return False
     if s["drivers"] != s["reports"] or type(s.get("errors")) is not int or s["errors"] != 0:
+        return False
+    if type(s.get("shed")) is not int or not 0 <= s["shed"] <= max_shed * s["turns_completed"]:
         return False
     hist = s.get("turn")
     if not isinstance(hist, list) or len(hist) != s["drivers"] or not all(
@@ -101,7 +103,7 @@ def complete(run):
     totals = run.get("driver_totals")
     if not isinstance(totals, dict) or totals.get("verified_outcomes") is not True:
         return False
-    fields = ("sessions", "turns_completed", "errors", "stream_errors", "streamed_events", "streaming_sessions", "drivers")
+    fields = ("sessions", "turns_completed", "errors", "shed", "stream_errors", "streamed_events", "streaming_sessions", "drivers")
     return all(type(s.get(k)) is int and type(totals.get(k)) is int and totals[k] == s[k] for k in fields)
 
 
@@ -131,7 +133,16 @@ def drivers_at_fault(run):
     return len(active)
 
 
-def fault_covered(run, rows):
+def live_streams(row, expected):
+    """One simultaneous sample. Never sum individual nodes' high water marks."""
+    nodes = row["nodes"]
+    return (positive(expected) and len({n["id"] for n in nodes}) == len(nodes)
+            and all(positive(n.get("stream_limit")) and type(n.get("active_streams")) is int
+                    and 0 <= n["active_streams"] <= n["stream_limit"] for n in nodes)
+            and sum(n["active_streams"] for n in nodes) == expected)
+
+
+def fault_covered(run, rows, streams=None):
     """Pod ordinals start at zero, node ids at one. Verify disappearance and catch-up."""
     groups = {n["id"].split("/")[0] for r in rows for n in r["nodes"]}
     covered = set()
@@ -143,15 +154,18 @@ def fault_covered(run, rows):
         target = f"{group}/{int(m[3]) + 1}"
         before = gap = None
         for row in rows:
+            if streams is not None and (not live_streams(row, streams) or abs(row["t"] - t) > 300):
+                continue
             nodes = {n["id"]: n for n in row["nodes"] if n["id"].startswith(group + "/")}
             leader = next((n.get("applied") for n in nodes.values() if n["leader"]), None)
             if not positive(leader):
                 continue
             if row["t"] <= t and target in nodes:
-                before = leader
+                if streams is None or nodes[target]["active_streams"] > 0:
+                    before = leader
             elif row["t"] > t and before and target not in nodes and leader > before:
                 gap = leader
-            elif gap and nodes.get(target, {}).get("applied", 0) >= gap:
+            elif gap and nodes.get(target, {}).get("applied", 0) >= max(gap, leader - 256):
                 covered.add(group)
                 break
     return bool(groups) and groups == covered
@@ -174,7 +188,7 @@ def scale_row(row):
             and type(rate) in (int, float) and math.isfinite(rate) and rate > 0)
 
 
-def soak_kills(summary):
+def soak_kills(summary, *, require_timed=True):
     """Preserve observed failures even when the drive never finished."""
     failures = len(summary["oom_kills"]) + len(summary.get("crashes") or [])
     if failures:
@@ -186,9 +200,13 @@ def soak_kills(summary):
     if turns is not None and (not positive(turns) or not positive(summary.get("sessions_started"))
                               or summary.get("turns") != summary["sessions_started"] * turns):
         return None
-    if summary["config"].get("steady_interval") is not None:
-        sessions = summary["config"].get("sessions")
-        if (not positive(sessions) or summary.get("sessions_started") != sessions or turns != 16
+    cfg = summary["config"]
+    sessions = cfg.get("sessions")
+    wall = summary.get("load_wall_secs")
+    if require_timed or cfg.get("steady_interval") is not None:
+        if (cfg.get("agent") != "mix" or cfg.get("steady_interval") != 360 or cfg.get("ramp") != 1800
+                or type(wall) not in (int, float) or not 5999 <= wall <= 9000
+                or not positive(sessions) or summary.get("sessions_started") != sessions or turns != 16
                 or summary.get("steady_offered") != 10 * sessions or summary.get("peak_offered") != 5 * sessions
                 or summary.get("successful_turns") != sessions * turns):
             return None
@@ -204,10 +222,17 @@ def rejoined(r):
     # Same bounds as prove_rejoin_under_load.py. A kill log alone proves no recovery.
     delivery = r.get("stream_delivery")
     return (r.get("ok") is True and positive(r.get("sessions")) and positive(r.get("turns_per_session"))
-            and r.get("turns_completed") == r["sessions"] * r["turns_per_session"]
+            and positive(r.get("successful_turns"))
+            and r["successful_turns"] == r.get("turns_completed") == r["sessions"] * r["turns_per_session"]
             and positive(r.get("streaming_sessions")) and isinstance(delivery, dict)
             and zero(delivery.get("duplicates")) and zero(delivery.get("missing"))
             and delivery.get("finished_sessions") == r["streaming_sessions"]
+            and type(delivery.get("p99_ms")) is int and 0 <= delivery["p99_ms"] <= 1000
+            and positive(delivery.get("events"))
+            and delivery["events"] >= r["streaming_sessions"] * r["turns_per_session"]
+            and type(r.get("shed")) is int and 0 <= r["shed"] <= r["turns_completed"] * 0.001
+            and positive(r.get("term_before_load")) and positive(r.get("term_at_end"))
+            and r["term_before_load"] == r.get("term_at_restart") == r["term_at_end"]
             and positive(r.get("term_at_restart")) and r.get("leader_terms_after_restart") == [r["term_at_restart"]]
             and zero(r.get("errors")) and zero(r.get("stream_errors"))
             and type(r.get("caught_up_secs")) in (int, float) and r["caught_up_secs"] >= 0

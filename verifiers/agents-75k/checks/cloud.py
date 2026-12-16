@@ -61,6 +61,8 @@ def condense(samples):
                 if isinstance(s, dict):
                     nodes.append({"id": f"{sh}/{n}", "rss": s.get("rss_mb") or 0, "res": s.get("resident_mb") or 0,
                                   "log": s.get("log_mb") or 0, "sessions": s.get("sessions") or 0,
+                                  "wal": s.get("wal_resident_bytes"), "limit": s.get("memory_limit_bytes"),
+                                  "active_streams": s.get("active_streams"), "stream_limit": s.get("stream_limit"),
                                   "leader": s.get("leader") == n, "applied": s.get("applied") or 0, "unshipped_ms": s.get("unshipped_ms")})
         rows.append({"t": r["t"], "nodes": nodes})
     return rows
@@ -101,21 +103,21 @@ def restart_kinds(restarts):
     return kinds
 
 
-def import_run(run, run_id, level, goal_agents, stream_p99_ms=1000, streaming_share=0.2):
+def import_run(run, run_id, level, goal_agents, stream_p99_ms=1000, streaming_share=0.2, max_shed=0.001):
     s = run["summary"]
     rows = condense(run["samples"])
     shards = len({n["id"].split("/")[0] for r in rows for n in r["nodes"]}) or 3
     peak_sessions = s.get("peak_sessions") or s.get("sessions")
     out = Output(agents=s.get("sessions"), density=peak_sessions / shards)
     ev = f"saas dataplane-load run {run_id}"
-    complete = evidence.complete(run)
+    complete = evidence.complete(run, max_shed)
     active = evidence.drivers_at_fault(run)
     simultaneous = active is not None and active == s.get("drivers")
     out.notes.append(f"Drivers active through faults {active if active is not None else 'unknown'}/{s.get('drivers')}")
     restarts = s.get("restarts")
     kinds = restart_kinds(restarts) if isinstance(restarts, dict) else None
     ooms = None if not kinds or kinds["unknown"] else kinds["oom"] + kinds["crash"]
-    note = f"{s.get('errors')} errors over {s.get('turns_completed')} turns, {s.get('reports')}/{s.get('drivers')} drivers"
+    note = f"{s.get('errors')} errors and {s.get('shed')} retries over {s.get('turns_completed')} turns, {s.get('reports')}/{s.get('drivers')} drivers"
     if (run.get("driver_totals") or {}).get("verified_outcomes") is not True:
         note += ". Missing per-driver successful outcome evidence"
     out.add("A1", level, complete, note=note if complete else f"incomplete or failed: {note}", evidence=ev,
@@ -125,13 +127,21 @@ def import_run(run, run_id, level, goal_agents, stream_p99_ms=1000, streaming_sh
             streaming_sessions=s.get("streaming_sessions"))
     lag = (run.get("driver_totals") or {}).get("p99_ms")
     streams = s.get("streaming_sessions")
-    delivered = (complete and evidence.streams_clean(s) and type(lag) is int and 0 <= lag <= stream_p99_ms
+    concurrent = (complete and simultaneous and evidence.positive(streams)
+                  and evidence.fault_covered(run, rows, streams=streams))
+    delivered = (concurrent and evidence.streams_clean(s) and type(lag) is int and 0 <= lag <= stream_p99_ms
                  and evidence.positive(streams) and s["sessions"] * streaming_share - s["drivers"] < streams <= s["sessions"])
-    out.add("B5", level, delivered, timed=True, note=f"Worst driver delivery p99 {lag} ms. Target {stream_p99_ms} ms.", evidence=ev)
+    out.add("B5", level, delivered, timed=True, concurrent=concurrent, evidence=ev,
+            note=f"Worst driver delivery p99 {lag} ms. Target {stream_p99_ms} ms. "
+                 f"Concurrent streams observed before, during and after loss in each group: {concurrent}.")
     stream_kinds = (run.get("driver_totals") or {}).get("kinds", {})
     out.notes.append(f"Stream request errors: {s.get('stream_errors')} ({stream_kinds}). Counts alone do not prove delivery.")
     peak_log = max((n["log"] for r in rows for n in r["nodes"]), default=None)
-    out.add("A4", level, ooms, peak_log_mb=peak_log, note=("unknown restart evidence" if ooms is None else
+    nodes = [n for r in rows for n in r["nodes"]]
+    measured = nodes and all(evidence.positive(n["wal"]) and evidence.positive(n["limit"]) for n in nodes)
+    share = max(n["wal"] / n["limit"] for n in nodes) if measured else None
+    out.add("A4", level, ooms, peak_log_mb=peak_log, resident_wal_share=share,
+            calibration_ready=delivered and ooms is not None, note=("unknown restart evidence" if ooms is None else
             ", ".join(f"{k} {v}" for k, v in restarts.items()) or "no restarts"), evidence=ev)
     recovered = complete and simultaneous and evidence.fault_covered(run, rows)
     out.add("E1", level, recovered, groups=shards if recovered else 0, note="all groups covered" if recovered else
@@ -333,6 +343,8 @@ def preflight(cfg, agents=None):
         problems.append("last driver may not finish before the workflow deadline")
     return {"ok": not problems, "problems": problems, "machine": layout["machine"],
             "required_streams": required, "surviving_stream_slots": slots,
+            # Projection only. Deployment still uses the default profile.
+            "dense_candidate_slots": survivors * plan["dense_streams_per_node"],
             "requested_mib": memory, "allocatable_mib": plan["allocatable_mib"],
             "requested_millicpu": cpu, "allocatable_millicpu": plan["allocatable_millicpu"],
             "planned_turns": planned_turns, "minimum_steady_turns": steady_turns,

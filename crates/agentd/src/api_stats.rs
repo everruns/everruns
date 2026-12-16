@@ -24,6 +24,8 @@ pub struct Stats {
     /// Raft log held in memory (not yet purged by a snapshot).
     #[serde(default)]
     pub wal_held_mb: u64,
+    #[serde(default)]
+    pub wal_resident_bytes: u64,
     /// Feed records waiting for the control plane, as the memory ledger
     /// counts them (`Feed::held_bytes`).
     #[serde(default)]
@@ -96,6 +98,7 @@ pub(super) async fn stats(State(node): State<Arc<Node>>) -> Result<Json<Stats>, 
         rss_mb: rss_mb(),
         wal: wal.stats,
         wal_held_mb: wal.resident_bytes >> 20,
+        wal_resident_bytes: wal.resident_bytes,
         feed_held_mb: feed.1,
         feed_pending: feed.0,
         heap: crate::heap::heap(),

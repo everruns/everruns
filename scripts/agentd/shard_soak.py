@@ -232,6 +232,7 @@ def main():
     down_until = {}  # node -> time it comes back
     peak = {n: 0.0 for n in NODES}
     peak_log = {n: 0 for n in NODES}
+    peak_wal = {n: 0 for n in NODES}
     peak_unaccounted = {n: 0 for n in NODES}
     peak_remainder = {n: 0 for n in NODES}
     peak_event_buffer_slack = {n: 0 for n in NODES}
@@ -283,6 +284,7 @@ def main():
                 live = ((st.get("heap") or {}).get("allocated_mb")) if st else None
                 row["nodes"][n] = {"pid": pid, "rss_mb": round(rss), "log_mb": st.get("wal_held_mb"),
                                    "resident_mb": st.get("resident_mb"),
+                                   "wal_resident_bytes": st.get("wal_resident_bytes"),
                                    "unaccounted_mb": round(rss - counted) if st else None,
                                    "heap": st.get("heap"),
                                    # Structural overlays are diagnostics only;
@@ -304,6 +306,7 @@ def main():
                             count - last if count >= last else count)
                         seen[n][action] = count
                 peak[n] = max(peak[n], rss)
+                peak_wal[n] = max(peak_wal[n], st.get("wal_resident_bytes") or 0)
                 peak_log[n] = max(peak_log[n], st.get("wal_held_mb") or 0)
                 structural = st.get("state_memory") or {}
                 peak_event_buffer_slack[n] = max(peak_event_buffer_slack[n],
@@ -367,6 +370,7 @@ def main():
         "peak_rss_mb": {n: round(v) for n, v in peak.items()},
         "peak_rss_share_of_limit": round(max(peak.values()) / cfg["limit_mb"], 3),
         "peak_log_mb": peak_log,
+        "peak_wal_resident_bytes": peak_wal,
         "peak_event_buffer_slack_bytes": peak_event_buffer_slack,
         "heap_profile_enabled": bool(a.heap_profile),
         "peak_unaccounted_mb": {n: round(v) for n, v in peak_unaccounted.items()},
