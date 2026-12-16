@@ -54,7 +54,7 @@ impl Capability for ValidationFixtureCapability {
 }
 
 #[tokio::test]
-async fn configured_progress_guard_evidence_survives_host_reload_and_workspace_write() {
+async fn configured_progress_guard_evidence_survives_hook_reload_and_workspace_write() {
     let mut adapter = mock_host();
     set_default_model_spec(&adapter).await;
     adapter
@@ -133,7 +133,7 @@ async fn configured_progress_guard_evidence_survives_host_reload_and_workspace_w
         assert_eq!(evidence["outcome"], "passed");
         assert_eq!(evidence["stale"], stale);
         if name == "read_file" {
-            assert_eq!(value["content"], "changed");
+            assert_eq!(value["content"], "1|changed");
         }
     }
 }
