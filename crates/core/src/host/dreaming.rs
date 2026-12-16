@@ -506,8 +506,10 @@ async fn run_one<A: RuntimeHostAdapter>(
     Ok(false)
 }
 
+#[cfg(feature = "builtins")]
 struct AfterTurn<A>(A, i64);
 
+#[cfg(feature = "builtins")]
 pub(super) fn listener<A: RuntimeHostAdapter>(
     id: &str,
     adapter: &A,
@@ -516,6 +518,7 @@ pub(super) fn listener<A: RuntimeHostAdapter>(
     (id == DREAMING_CAPABILITY_ID).then(|| AfterTurn(adapter.clone(), org))
 }
 
+#[cfg(feature = "builtins")]
 #[async_trait]
 impl<A: RuntimeHostAdapter> crate::capabilities::TurnEndListener for AfterTurn<A> {
     async fn on_turn_end(
