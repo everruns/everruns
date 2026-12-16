@@ -9,6 +9,75 @@ use serde_json::json;
 
 pub(super) struct ArgumentEchoTool;
 
+#[cfg(feature = "builtins")]
+#[tokio::test]
+async fn tool_argument_validation_checks_deferred_schema_after_argument_rewrites() {
+    use crate::builtins::ToolArgumentValidationCapability;
+    use crate::tool_hooks::{PreToolUseDecision, PreToolUseHook};
+
+    struct Rewrite(bool);
+    #[async_trait]
+    impl PreToolUseHook for Rewrite {
+        async fn before_exec(
+            &self,
+            mut call: ToolCall,
+            _def: &ToolDefinition,
+            _ctx: &crate::ToolContext,
+        ) -> PreToolUseDecision {
+            call.arguments = if self.0 {
+                json!({"value": "valid"})
+            } else {
+                json!({"value": 42})
+            };
+            PreToolUseDecision::Continue(call)
+        }
+    }
+
+    for valid in [true, false] {
+        let mut executor = ToolRegistry::new();
+        executor.register(ArgumentEchoTool);
+        let ToolDefinition::Builtin(mut definition) =
+            executor.get("argument_echo").unwrap().to_definition()
+        else {
+            unreachable!()
+        };
+        definition.full_parameters = Some(definition.parameters.clone());
+        definition.parameters = json!({"type": "object"});
+        let mut hooks = ToolArgumentValidationCapability.pre_tool_use_hooks();
+        // Even a transform declared after validation must run first.
+        hooks.push(Arc::new(Rewrite(valid)));
+        let atom = ActAtom::new(executor, NoopEventEmitter).with_pre_tool_hooks(hooks);
+        let result = atom
+            .execute(make_act_input_with_store(
+                ToolCall {
+                    id: "call_1".into(),
+                    name: "argument_echo".into(),
+                    arguments: json!({"value": "initial"}),
+                },
+                vec![ToolDefinition::Builtin(definition)],
+                ExecutionContext::new(SessionId::new(), TurnId::new(), MessageId::new()),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(result.results[0].success, valid);
+        if valid {
+            assert_eq!(
+                result.results[0].result.result.as_ref().unwrap()["value"],
+                "valid"
+            );
+        } else {
+            assert!(
+                result.results[0]
+                    .result
+                    .error
+                    .as_ref()
+                    .unwrap()
+                    .contains("invalid_tool_arguments")
+            );
+        }
+    }
+}
+
 struct NarratingGrepTool;
 
 pub(super) struct HumanIntentFixtureHook;
