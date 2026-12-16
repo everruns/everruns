@@ -15,6 +15,7 @@ use openraft::raft::{
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use tokio_util::task::AbortOnDropHandle;
 
 use crate::catchup::CatchUp;
 use crate::types::{LogId, NodeId, Raft, TypeConfig, Vote};
@@ -360,23 +361,25 @@ impl Isolation {
         }
     }
 
-    /// Serve Raft on `listener` on Raft's threads.
+    /// Serve Raft on its own threads until the node's serving task drops the
+    /// returned handle. In-flight RPCs may keep the runtime alive past shutdown.
+    #[must_use = "dropping the handle stops the Raft listener"]
     pub fn serve(
         &self,
         listener: std::net::TcpListener,
         router: axum::Router,
-    ) -> anyhow::Result<()> {
+    ) -> anyhow::Result<AbortOnDropHandle<()>> {
         let Some(runtime) = &self.runtime else {
             anyhow::bail!("raft shares the node's listener");
         };
         let _entered = runtime.enter();
         let listener = tokio::net::TcpListener::from_std(listener)?;
-        runtime.spawn(async move {
+        let server = runtime.spawn(async move {
             if let Err(error) = axum::serve(listener, router.into_make_service()).await {
                 tracing::error!(%error, "raft listener stopped");
             }
         });
-        Ok(())
+        Ok(AbortOnDropHandle::new(server))
     }
 }
 
@@ -504,6 +507,27 @@ async fn snapshot(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn isolated_listener_stops_before_raft_runtime_drops() {
+        use std::net::TcpListener;
+        use std::time::{Duration, Instant};
+
+        let isolation = Isolation::new(1).unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let server = isolation.serve(listener, axum::Router::new()).unwrap();
+        assert!(TcpListener::bind(addr).is_err());
+        // An in-flight RPC can still own the node (and its Raft runtime).
+        drop(server);
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while let Err(error) = TcpListener::bind(addr) {
+            assert!(Instant::now() < deadline, "rebind {addr}: {error}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        drop(isolation);
+    }
 
     #[derive(Debug, serde::Deserialize)]
     struct TestError;

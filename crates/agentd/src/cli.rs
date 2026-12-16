@@ -1120,14 +1120,15 @@ pub(crate) async fn serve_node_with_gateway(
     let _ = node.gateway.set(gateway.clone());
     let offset = node.cfg.raft_port_offset;
     let (raft_router, _raft_admission_owner) = crate::network::router(&node, shard_token.clone());
-    let raft = if offset == 0 {
-        raft_router
+    let (raft, _raft_server) = if offset == 0 {
+        (raft_router, None)
     } else {
         let raft_listen = SocketAddr::new(listen.ip(), listen.port().saturating_add(offset));
-        node.raft_threads
+        let server = node
+            .raft_threads
             .serve(raft_listener(raft_listen)?, raft_router)?;
         tracing::info!(shard, node = id, %raft_listen, "raft listening");
-        axum::Router::new()
+        (axum::Router::new(), Some(server))
     };
     let app = crate::api::router(node.clone())
         .merge(raft)
@@ -1153,27 +1154,19 @@ pub(crate) async fn serve_node_with_gateway(
     // connection and keeps it while the connection lives: ~280 MB on a node
     // that 7,000 streams reconnected to after a peer's kill (heap profile,
     // 2026-11-23). `into_make_service` builds it once.
-    let server = tokio::spawn(async move { axum::serve(listener, app.into_make_service()).await });
     // The parent is aborted when a standalone install stops. A detached
     // server would keep its saved loopback address bound across a restart.
-    let _stop_server = AbortServerOnDrop(server.abort_handle());
-    if !join && let Err(error) = node.bootstrap().await {
+    let server = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async move {
+        axum::serve(listener, app.into_make_service()).await
+    }));
+    if !join {
         // Decision: a node that can't form its shard stops serving too, so
         // it reads as down rather than as a member that never elects.
-        server.abort();
-        return Err(error);
+        node.bootstrap().await?;
     }
     node.spawn_loops();
     server.await??;
     Ok(())
-}
-
-struct AbortServerOnDrop(tokio::task::AbortHandle);
-
-impl Drop for AbortServerOnDrop {
-    fn drop(&mut self) {
-        self.0.abort();
-    }
 }
 
 /// Raft's listener on `addr`, not yet tied to any runtime. Reusing the
