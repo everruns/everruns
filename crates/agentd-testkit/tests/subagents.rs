@@ -164,16 +164,28 @@ async fn a_thread_on_another_shard_finishes_its_parents_assignment() {
     let mut fleet = Fleet::start().await;
     fleet.executor(1);
     fleet.executor(2);
-    let parent = fleet.create_in("threads", 0).await;
-    fleet
-        .say(
-            &parent,
-            r#"call start_thread {"title":"Check","brief":"call finish {\"summary\":\"Checked it.\"}"}"#,
-        )
-        .await;
-    fleet.turns(&parent, 1).await;
-    let events = fleet.events(&parent).await;
-    let thread = child_of(&events);
+    // The gateway places a new thread on either shard. Placement is not
+    // what this test is about, so a thread that lands on its parent's shard
+    // is set aside and another parent tries again (CI flake 2026-12-15,
+    // both on shard 0). Ten tries leave a 1 in 1024 chance.
+    let mut tries = 0;
+    let (parent, thread) = loop {
+        tries += 1;
+        let parent = fleet.create_in("threads", 0).await;
+        fleet
+            .say(
+                &parent,
+                r#"call start_thread {"title":"Check","brief":"call finish {\"summary\":\"Checked it.\"}"}"#,
+            )
+            .await;
+        fleet.turns(&parent, 1).await;
+        let events = fleet.events(&parent).await;
+        let thread = child_of(&events);
+        if shard_of(&fleet, &thread).await != 0 {
+            break (parent, thread);
+        }
+        assert!(tries < 10, "every thread landed on its parent's shard");
+    };
 
     // The thread's turn calls `finish`, which settles the parent's
     // assignment and wakes the parent.
