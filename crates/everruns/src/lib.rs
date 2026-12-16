@@ -639,5 +639,5 @@ mod channel_controls;
 #[cfg(feature = "monty")]
 pub use everruns_integrations::monty::PythonCodeMode;
 
-/// ATIF trajectory conversion from session event logs or model-view messages.
-pub use everruns_core::atif;
+/// ATIF trajectory conversion from Framework session events.
+pub mod atif;

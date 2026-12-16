@@ -47,7 +47,7 @@ captures the full design intent, with per-surface status noted below.
 ## Event → ATIF mapping
 
 The portable fold lives in [`everruns_core::atif`](../../crates/core/src/atif/mod.rs),
-also exposed as `everruns::atif` for Framework hosts. Server session and dataset
+with a curated `everruns::atif` adapter for Framework session events. Server session and dataset
 exports use that implementation. Conversion is pure over the caller's ordered
 event log or already selected model-view messages; hosts authorize access and
 bound input/output resources. It retains the existing platform image and child
