@@ -58,7 +58,12 @@ printed. `just verify agents-75k <args>` is the same.
    measured the old log representation. Until a current reference exists,
    use goal density for memory, rejoin, peak and recovery proofs. The soak uses
    the dispatch's ramp and timed turns. A shortened soak cannot measure
-   an hour of memory growth.
+   an hour of memory growth. Local rejoin and soak set separate executor
+   and node memory limits and use the layout's dense stream profile. The
+   soak scales both memory limits.
+   When invoking the proof scripts directly on a shared host, set
+   `AGENTD_EXECUTOR_MEMORY_LIMIT_MB` explicitly. Otherwise each executor
+   can charge the entire fleet against its turn credits.
 5. For a full attempt pin the image digest and validate the rendered plan
    again. Start all drivers before injecting faults. Confirm each replacement
    catches up while load continues. Measure sustained throughput and the

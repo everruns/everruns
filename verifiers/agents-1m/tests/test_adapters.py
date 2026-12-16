@@ -4,6 +4,8 @@ adapter reads must still appear in the harness that prints it."""
 import json
 import os
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 
 from checks import cloud, fleettests, local
 from engine.config import REPO
@@ -29,6 +31,20 @@ def vals(out):
 
 
 class Adapters(unittest.TestCase):
+    def test_local_memory_limits_follow_the_layout(self):
+        ctx = SimpleNamespace(cfg=CFG, size=0.125, evidence="/tmp")
+        with patch.object(local.X, "run_logged", return_value=("{}", 0)) as run:
+            for script, scale in (("prove_rejoin_under_load.py", 1), ("shard_soak.py", ctx.size)):
+                with self.subTest(script=script), patch.dict(os.environ, AGENTD_EXECUTOR_MEMORY_LIMIT_MB="99999"):
+                    _, command = local.harness(ctx, script, [], "run")
+                    env = run.call_args.kwargs["env"]
+                    limit = str(int(CFG.layout["executor_memory_limit_mb"] * scale))
+                    self.assertEqual(env["AGENTD_STREAM_PROFILE"], "standard")
+                    self.assertEqual(env["AGENTD_EXECUTOR_MEMORY_LIMIT_MB"], limit)
+                    self.assertIn(f"AGENTD_EXECUTOR_MEMORY_LIMIT_MB={limit}", command)
+                    if scale == 1:
+                        self.assertEqual(env["AGENTD_MEMORY_LIMIT_MB"], str(CFG.layout["node_memory_limit_mb"]))
+
     def test_shard_soak(self):
         samples = [json.loads(l) for l in read(os.path.join(FIX, "shard_soak.samples.jsonl")).splitlines()]
         v = vals(local.shard_soak(fx("shard_soak.summary.json"), samples))

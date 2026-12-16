@@ -78,10 +78,13 @@ def harness(ctx, script, args, name):
     # otherwise default to target/debug (memory_bench.py) use it too.
     env = dict(os.environ)
     env.setdefault("AGENTD_BIN_DIR", os.path.join("target", "release"))
+    limits = evidence.local_limits(script, ctx)
+    env.update(limits)
     text, code = X.run_logged(cmd, os.path.join(ctx.evidence, f"{name}.log"), env=env)
     if code:
         raise RuntimeError(f"{script} exited {code}, see {name}.log")
-    return text, " ".join(cmd[1:])
+    settings = [f"{key}={value}" for key, value in limits.items()]
+    return text, " ".join(settings + cmd[1:])
 
 
 def density_sessions(ctx):
@@ -103,7 +106,9 @@ def snapshot_every(size):
 
 def run_shard_soak(ctx):
     d = os.path.join(ctx.evidence, "shard-soak")
-    _, cmd = harness(ctx, "shard_soak.py", ["--scale", ctx.size, "--snapshot-every", snapshot_every(ctx.size), "--out", d], "shard_soak")
+    args = ["--scale", ctx.size, "--snapshot-every", snapshot_every(ctx.size), "--out", d,
+            "--limit-mb", ctx.cfg.layout["node_memory_limit_mb"]]
+    _, cmd = harness(ctx, "shard_soak.py", args, "shard_soak")
     with open(os.path.join(d, "summary.json")) as f:
         summary = json.load(f)
     with open(os.path.join(d, "samples.jsonl")) as f:

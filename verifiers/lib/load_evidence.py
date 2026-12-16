@@ -1,4 +1,4 @@
-"""The artifact contract shared by both SaaS dataplane-load importers."""
+"""Shared evidence and load settings for the agentd verifiers."""
 
 import datetime as dt
 import json
@@ -10,6 +10,27 @@ from pathlib import Path
 
 def positive(n):
     return type(n) is int and n > 0
+
+
+def local_limits(script, ctx):
+    """One host runs the entire fleet. Each executor must count its own RSS."""
+    if script not in ("prove_rejoin_under_load.py", "shard_soak.py"):
+        return {}
+    layout = ctx.cfg.layout
+    # The soak scales its node limit internally. Rejoin varies seed count
+    # only. An unset executor limit otherwise inherits the node limit or
+    # charges the whole host cgroup against each executor's turn credits.
+    soak = script == "shard_soak.py"
+    executor = int(layout["executor_memory_limit_mb"] * (ctx.size if soak else 1))
+    if executor <= 0 or not positive(layout["node_memory_limit_mb"]):
+        raise ValueError("local memory limits must be positive")
+    profile = layout.get("load_workflow", {}).get("stream_profile", "standard")
+    if profile not in ("dense", "standard"):
+        raise ValueError("unknown local stream profile")
+    limits = {"AGENTD_EXECUTOR_MEMORY_LIMIT_MB": str(executor), "AGENTD_STREAM_PROFILE": profile}
+    if not soak:
+        limits["AGENTD_MEMORY_LIMIT_MB"] = str(layout["node_memory_limit_mb"])
+    return limits
 
 
 def timed_delivery(d):

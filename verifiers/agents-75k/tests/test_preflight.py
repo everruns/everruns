@@ -14,6 +14,20 @@ from .test_agents75k import CFG, points, soak, timed_soak
 
 
 class Preflight(unittest.TestCase):
+    def test_local_memory_limits_follow_the_layout(self):
+        ctx = SimpleNamespace(cfg=CFG, size=0.125, evidence="/tmp")
+        with patch.object(local.X, "run_logged", return_value=("{}", 0)) as run:
+            for script, scale in (("prove_rejoin_under_load.py", 1), ("shard_soak.py", ctx.size)):
+                with self.subTest(script=script), patch.dict(os.environ, AGENTD_EXECUTOR_MEMORY_LIMIT_MB="99999"):
+                    _, command = local.harness(ctx, script, [], "run")
+                    env = run.call_args.kwargs["env"]
+                    limit = str(int(CFG.layout["executor_memory_limit_mb"] * scale))
+                    self.assertEqual(env["AGENTD_STREAM_PROFILE"], "dense")
+                    self.assertEqual(env["AGENTD_EXECUTOR_MEMORY_LIMIT_MB"], limit)
+                    self.assertIn(f"AGENTD_EXECUTOR_MEMORY_LIMIT_MB={limit}", command)
+                    if scale == 1:
+                        self.assertEqual(env["AGENTD_MEMORY_LIMIT_MB"], str(CFG.layout["node_memory_limit_mb"]))
+
     def test_functional_tests_do_not_time_an_outage_or_stream_latency(self):
         out = Output()
         mapping = {"stream": "B5", "control_plane": "E5"}

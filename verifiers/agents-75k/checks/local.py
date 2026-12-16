@@ -216,10 +216,13 @@ def harness(ctx, script, args, name):
     # otherwise default to target/debug (memory_bench.py) use it too.
     env = dict(os.environ)
     env.setdefault("AGENTD_BIN_DIR", os.path.join("target", "release"))
+    limits = evidence.local_limits(script, ctx)
+    env.update(limits)
     text, code = X.run_logged(cmd, os.path.join(ctx.evidence, f"{name}.log"), env=env)
     if code:
         raise RuntimeError(f"{script} exited {code}, see {name}.log")
-    return text, " ".join(cmd[1:])
+    settings = [f"{key}={value}" for key, value in limits.items()]
+    return text, " ".join(settings + cmd[1:])
 
 
 def density_sessions(ctx):
