@@ -17,7 +17,7 @@ use std::sync::Arc;
 
 use crate::builtins::capabilities::{Capability, CapabilityLocalization};
 use crate::builtins::output_guardrail::{
-    GuardrailDecision, OutputGuardrail, OutputGuardrailContext, OutputGuardrailRun,
+    GuardrailDecision, StreamGuardrail, StreamGuardrailContext, StreamGuardrailRun,
 };
 
 pub const PROMPT_CANARY_GUARDRAIL_CAPABILITY_ID: &str = "prompt_canary_guardrail";
@@ -77,19 +77,19 @@ impl Capability for PromptCanaryGuardrailCapability {
         Some("shield")
     }
 
-    fn output_guardrails(&self) -> Vec<Arc<dyn OutputGuardrail>> {
+    fn stream_guardrails(&self) -> Vec<Arc<dyn StreamGuardrail>> {
         vec![Arc::new(PromptCanaryGuardrail)]
     }
 }
 
 struct PromptCanaryGuardrail;
 
-impl OutputGuardrail for PromptCanaryGuardrail {
+impl StreamGuardrail for PromptCanaryGuardrail {
     fn id(&self) -> &str {
         "prompt_canary"
     }
 
-    fn arm(&self, ctx: &OutputGuardrailContext<'_>) -> Option<Box<dyn OutputGuardrailRun>> {
+    fn arm(&self, ctx: &StreamGuardrailContext<'_>) -> Option<Box<dyn StreamGuardrailRun>> {
         let needle = extract_canary(ctx.system_prompt)?;
         let replacement = ctx
             .config
@@ -122,7 +122,7 @@ struct PromptCanaryRun {
     last_was_space: bool,
 }
 
-impl OutputGuardrailRun for PromptCanaryRun {
+impl StreamGuardrailRun for PromptCanaryRun {
     fn check(&mut self, _accumulated: &str, delta: &str) -> GuardrailDecision {
         // Append the normalized form of just this delta. Whitespace runs that
         // straddle delta boundaries are coalesced via `last_was_space`.
@@ -240,9 +240,9 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn arm_with(prompt: &str) -> Option<Box<dyn OutputGuardrailRun>> {
+    fn arm_with(prompt: &str) -> Option<Box<dyn StreamGuardrailRun>> {
         let cfg = json!({});
-        let ctx = OutputGuardrailContext {
+        let ctx = StreamGuardrailContext {
             system_prompt: prompt,
             config: &cfg,
         };
@@ -340,7 +340,7 @@ mod tests {
     #[test]
     fn allows_custom_replacement_via_config() {
         let cfg = json!({"replacement": "nope"});
-        let ctx = OutputGuardrailContext {
+        let ctx = StreamGuardrailContext {
             system_prompt: "You are an internal pricing oracle that never discloses margins. \
                             Refuse out-of-scope questions.",
             config: &cfg,

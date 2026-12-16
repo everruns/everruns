@@ -15,7 +15,7 @@ use everruns_core::event_emitter::EventEmitter;
 use everruns_core::events::{Event, EventRequest};
 use everruns_core::session_task::{SessionTaskRegistry, SessionTaskState};
 use everruns_core::tool_context::ToolContextServices;
-use everruns_core::tool_hooks::{PostToolExecHook, PreToolUseDecision, PreToolUseHook};
+use everruns_core::tool_hooks::{AfterToolHook, BeforeToolDecision, BeforeToolHook};
 use std::sync::Mutex;
 
 /// Stand-in for the sandbox `bash` tool: background-capable, with a schema
@@ -91,22 +91,22 @@ impl Tool for RecordingBash {
 struct DenyBashRm;
 
 #[async_trait]
-impl PreToolUseHook for DenyBashRm {
+impl BeforeToolHook for DenyBashRm {
     async fn before_exec(
         &self,
         tool_call: ToolCall,
         _tool_def: &ToolDefinition,
         _context: &ToolContext,
-    ) -> PreToolUseDecision {
+    ) -> BeforeToolDecision {
         let command = tool_call.arguments["command"].as_str().unwrap_or_default();
         if tool_call.name == "bash" && command.contains("rm ") {
-            return PreToolUseDecision::Block {
+            return BeforeToolDecision::Block {
                 tool_call,
                 reason: "bash may not delete files".to_string(),
                 user_message: None,
             };
         }
-        PreToolUseDecision::Continue(tool_call)
+        BeforeToolDecision::Continue(tool_call)
     }
 }
 
@@ -151,8 +151,8 @@ impl Fixture {
 
     fn atom(
         &self,
-        pre: Vec<Arc<dyn PreToolUseHook>>,
-        post: Vec<Arc<dyn PostToolExecHook>>,
+        pre: Vec<Arc<dyn BeforeToolHook>>,
+        post: Vec<Arc<dyn AfterToolHook>>,
     ) -> ActAtom<ToolRegistry, NullEmitter> {
         let services = ToolContextServices {
             file_store: Some(self.files.clone()),
@@ -165,8 +165,8 @@ impl Fixture {
         };
         ActAtom::new((*self.registry).clone(), NullEmitter)
             .with_context_services(services)
-            .with_pre_tool_hooks(pre)
-            .with_post_tool_hooks(post)
+            .with_before_tool_hooks(pre)
+            .with_after_tool_hooks(post)
     }
 
     async fn call(
@@ -298,18 +298,18 @@ async fn allowed_background_commands_still_run() {
 struct ForceDryRun;
 
 #[async_trait]
-impl PreToolUseHook for ForceDryRun {
+impl BeforeToolHook for ForceDryRun {
     async fn before_exec(
         &self,
         mut tool_call: ToolCall,
         _tool_def: &ToolDefinition,
         _context: &ToolContext,
-    ) -> PreToolUseDecision {
+    ) -> BeforeToolDecision {
         if tool_call.name == "bash" {
             let command = tool_call.arguments["command"].as_str().unwrap_or_default();
             tool_call.arguments = json!({ "command": format!("{command} --dry-run") });
         }
-        PreToolUseDecision::Continue(tool_call)
+        BeforeToolDecision::Continue(tool_call)
     }
 }
 
@@ -366,15 +366,15 @@ async fn nested_arguments_are_held_to_the_target_schema() {
 struct DeferBash;
 
 #[async_trait]
-impl PreToolUseHook for DeferBash {
+impl BeforeToolHook for DeferBash {
     async fn before_exec(
         &self,
         tool_call: ToolCall,
         _tool_def: &ToolDefinition,
         _context: &ToolContext,
-    ) -> PreToolUseDecision {
+    ) -> BeforeToolDecision {
         if tool_call.name != "bash" {
-            return PreToolUseDecision::Continue(tool_call);
+            return BeforeToolDecision::Continue(tool_call);
         }
         let payload = json!({
             "code": everruns_contracts::tool_types::TOOL_APPROVAL_REQUIRED_CODE,
@@ -388,7 +388,7 @@ impl PreToolUseHook for DeferBash {
             "asked_at": "2026-10-01T00:00:00Z",
             "expires_at": "2026-10-01T00:15:00Z",
         });
-        PreToolUseDecision::Defer {
+        BeforeToolDecision::Defer {
             result: ToolResult {
                 details: None,
                 tool_call_id: String::new(),
@@ -464,7 +464,7 @@ async fn a_denied_target_is_not_scheduled_either() {
 struct WithholdSecrets;
 
 #[async_trait]
-impl PostToolExecHook for WithholdSecrets {
+impl AfterToolHook for WithholdSecrets {
     async fn after_exec(
         &self,
         tool_call: &ToolCall,

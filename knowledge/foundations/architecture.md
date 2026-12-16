@@ -364,7 +364,7 @@ The core crate provides DB-agnostic agent abstractions with pluggable backends:
 2. **Injected execution contracts**:
    - `MessageRetriever`, `TurnContextResolver`, `EventEmitter`, and `ToolExecutor`
    - durability, filesystem, connection, image, and utility-service ports grouped by concern
-   - `PreToolUseHook` and `PostToolExecHook` capability contracts
+   - `BeforeToolHook` and `AfterToolHook` capability contracts
 
 3. **ExecutionContext** (Execution Tracking):
    - `session_id` - The conversation session

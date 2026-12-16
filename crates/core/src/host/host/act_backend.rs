@@ -71,21 +71,15 @@ pub(crate) async fn dispatch_act<A: RuntimeHostAdapter>(
         execution_capabilities::Surface::Act(&input, &session),
     )
     .await?;
-    if session
-        .tags
-        .iter()
-        .any(|tag| tag == "app_channel_type:email")
-        || session
-            .capabilities
-            .iter()
-            .chain(execution_capabilities.resolved_capabilities.iter())
-            .any(|c| c.capability_id() == "injected:email")
+    if let Some(gate) =
+        (phase.policies.session_gate)(&session, &execution_capabilities.resolved_capabilities)
     {
-        execution_capabilities
-            .pre_tool_hooks
-            .push(Arc::new(crate::tool_hooks::PolicyGate(
-                email_policy::EmailReplyPolicy,
-            )));
+        if gate.policy_gate().is_none() {
+            return Err(everruns_contracts::error::AgentLoopError::config(
+                "session policy must be an authorization gate",
+            ));
+        }
+        execution_capabilities.pre_tool_hooks.push(gate);
     }
     let mut tool_registry = execution_capabilities.tool_registry;
 
@@ -152,14 +146,14 @@ pub(crate) async fn dispatch_act<A: RuntimeHostAdapter>(
         .with_thread_cpu_clock(crate::host::thread_cpu::clock())
         .with_context_services(context_services)
         .with_tool_surface_plan(execution_capabilities.tool_surface_plan.clone())
-        .with_post_tool_hooks(execution_capabilities.post_tool_hooks)
-        .with_pre_tool_hooks(execution_capabilities.pre_tool_hooks)
-        .with_tool_call_hooks(execution_capabilities.tool_call_hooks);
+        .with_after_tool_hooks(execution_capabilities.post_tool_hooks)
+        .with_before_tool_hooks(execution_capabilities.pre_tool_hooks)
+        .with_tool_narration_hooks(execution_capabilities.tool_narration_hooks);
 
     #[cfg(feature = "builtins")]
     {
-        atom =
-            atom.with_final_post_tool_hook(Arc::new(crate::builtins::PersistOutputHook::default()));
+        atom = atom
+            .with_final_after_tool_hook(Arc::new(crate::builtins::PersistOutputHook::default()));
     }
 
     if let Some(limiter) = phase.policies.outbound {

@@ -39,7 +39,7 @@ contributors compose into a single ordered chain per event.
 ## Non-goals (v1)
 
 - Hooks that run on `pre_model_call` / `post_model_call`. Overlaps with
-  `OutputGuardrail` plus has cost concerns. Revisit once the streaming
+  `StreamGuardrail` plus has cost concerns. Revisit once the streaming
   surface stabilizes.
 - Hooks that mutate the tool definition list (`tool_definition_hooks`). Too
   easy to break agent reliability from a shell script.
@@ -59,8 +59,8 @@ relevant execution atom in isolation.
 |---|---|---|---|---|---|
 | `session_start` | `SessionLifecycleHook` | session create | none | no | **wired** in `SessionService::create_inner` (server) |
 | `user_prompt_submit` | `TurnLifecycleHook` | first reason iteration, before the LLM | user message text | yes | **wired** in `execute_reason_activity` (runtime) |
-| `pre_tool_use` | `PreToolUseHook::before_exec` | each tool call, before execution | `ToolCall.arguments` (JSON patch) | yes | **wired** in `ActAtom::execute_single_tool` |
-| `post_tool_use` | `PostToolExecHook::after_exec` (existing trait) | each tool call, after execution | `ToolResult` fields | no | **wired** via existing `PostToolExecHook` chain |
+| `pre_tool_use` | `BeforeToolHook::before_exec` | each tool call, before execution | `ToolCall.arguments` (JSON patch) | yes | **wired** in `ActAtom::execute_single_tool` |
+| `post_tool_use` | `AfterToolHook::after_exec` (existing trait) | each tool call, after execution | `ToolResult` fields | no | **wired** via existing `AfterToolHook` chain |
 | `turn_end` | `TurnLifecycleHook` | turn finishes | none | no | **wired** in `RuntimeSessionLifecycle::fire_turn_end_hooks` |
 | `session_end` | `SessionLifecycleHook` | session delete | none | no | **wired** in `SessionService::delete` (server) |
 
@@ -298,7 +298,7 @@ Per-event semantics:
   call into an unapproved one (EVE-1184). A hook that blocks prevents the
   approval prompt entirely.
 - **`post_tool_use`**: chain runs sequentially on `&mut ToolResult`,
-  matching the existing `PostToolExecHook` contract. No blocking.
+  matching the existing `AfterToolHook` contract. No blocking.
 - **`user_prompt_submit`**: chain runs sequentially on `&mut message`.
   First `block` rejects the turn.
 - **Lifecycle events** (`session_start`, `session_end`, `turn_end`): each
@@ -431,13 +431,13 @@ No breaking changes to existing user configs.
 |---|---|
 | `HookEvent`, `HookMatcher`, `HookOutcome`, `UserHookSpec`, `ExecutorSpec`, `OnError`, `HookId`, `HookSource` | `crates/contracts/src/runtime/user_hook_types.rs` |
 | `HookExecutor` trait + `BashHookExecutor` | `crates/contracts/src/runtime/hook_executor.rs` |
-| `PreToolUseHook` trait | `crates/contracts/src/runtime/tool_hooks.rs` (alongside existing hooks) |
+| `BeforeToolHook` trait | `crates/contracts/src/runtime/tool_hooks.rs` (alongside existing hooks) |
 | `SessionLifecycleHook`, `TurnLifecycleHook` traits | `crates/core/src/lifecycle_hooks.rs` — defines both traits plus `BashLifecycleHook` |
 | `HookAdapterBuilder` (spec → adapter) | `crates/core/src/hook_adapter.rs` |
 | `Capability::user_hooks()` default + collection extension | `crates/contracts/src/runtime/capabilities/mod.rs` |
 | `user_hooks` capability | `crates/capabilities/src/capabilities/user_hooks.rs` |
 | `pre_tool_use` wire-in | `crates/core/src/engine/execution/act.rs::execute_single_tool` |
-| `post_tool_use` wire-in | existing `PostToolExecHook` chain |
+| `post_tool_use` wire-in | existing `AfterToolHook` chain |
 
 ## Open questions (deferred, tracked)
 

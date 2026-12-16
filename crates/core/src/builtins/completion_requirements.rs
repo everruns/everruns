@@ -1,6 +1,6 @@
 //! Explicit completion evidence shared by framework and server agents.
 use crate::capabilities::{
-    Capability, FinishAction, SystemPromptContext, TurnFinisher, TurnFinishingContext,
+    Capability, FinishAction, SystemPromptContext, TurnCompletionGate, TurnFinishingContext,
 };
 use crate::completion_requirements::{CAPABILITY_ID, CompletionRequirements};
 use async_trait::async_trait;
@@ -10,7 +10,7 @@ pub struct CompletionRequirementsCapability;
 
 #[async_trait]
 impl Capability for CompletionRequirementsCapability {
-    fn turn_finisher(&self) -> Option<&dyn TurnFinisher> {
+    fn turn_completion_gate(&self) -> Option<&dyn TurnCompletionGate> {
         Some(self)
     }
     fn id(&self) -> &str {
@@ -39,7 +39,7 @@ impl Capability for CompletionRequirementsCapability {
     }
 }
 
-impl TurnFinisher for CompletionRequirementsCapability {
+impl TurnCompletionGate for CompletionRequirementsCapability {
     fn on_turn_finishing(&self, context: TurnFinishingContext<'_>, config: &Value) -> FinishAction {
         match CompletionRequirements::parse(config) {
             Ok(checks) => checks

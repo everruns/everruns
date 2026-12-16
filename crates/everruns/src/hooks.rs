@@ -21,7 +21,7 @@ use async_trait::async_trait;
 use everruns_contracts::tool_types::{ToolCall, ToolDefinition, ToolResult};
 use everruns_core::capabilities::Capability;
 use everruns_core::tool_context::ToolContext;
-use everruns_core::tool_hooks::{PostToolExecHook, PreToolUseDecision, PreToolUseHook};
+use everruns_core::tool_hooks::{AfterToolHook, BeforeToolDecision, BeforeToolHook};
 use serde_json::Value;
 
 mod durable;
@@ -479,7 +479,7 @@ impl Capability for LifecycleHookCapability {
         "Runs typed in-process lifecycle handlers registered by the application."
     }
 
-    fn pre_tool_use_hooks(&self) -> Vec<Arc<dyn PreToolUseHook>> {
+    fn before_tool_hooks(&self) -> Vec<Arc<dyn BeforeToolHook>> {
         if self.state.hooks.tool_start.is_empty() {
             Vec::new()
         } else {
@@ -489,7 +489,7 @@ impl Capability for LifecycleHookCapability {
         }
     }
 
-    fn post_tool_exec_hooks(&self) -> Vec<Arc<dyn PostToolExecHook>> {
+    fn after_tool_hooks(&self) -> Vec<Arc<dyn AfterToolHook>> {
         if self.state.hooks.tool_end.is_empty() {
             Vec::new()
         } else {
@@ -505,13 +505,13 @@ struct ToolStartHook {
 }
 
 #[async_trait]
-impl PreToolUseHook for ToolStartHook {
+impl BeforeToolHook for ToolStartHook {
     async fn before_exec(
         &self,
         tool_call: ToolCall,
         _tool_def: &ToolDefinition,
         context: &ToolContext,
-    ) -> PreToolUseDecision {
+    ) -> BeforeToolDecision {
         let hook_context = ToolStartContext {
             session_id: context.session_id,
             turn_id: context
@@ -555,14 +555,14 @@ impl PreToolUseHook for ToolStartHook {
                     .record_durable_failure(&invocation, &failure)
                     .await;
                 self.state.record(failure);
-                return PreToolUseDecision::Block {
+                return BeforeToolDecision::Block {
                     tool_call,
                     reason,
                     user_message: None,
                 };
             }
         }
-        PreToolUseDecision::Continue(tool_call)
+        BeforeToolDecision::Continue(tool_call)
     }
 }
 
@@ -571,7 +571,7 @@ struct ToolEndHook {
 }
 
 #[async_trait]
-impl PostToolExecHook for ToolEndHook {
+impl AfterToolHook for ToolEndHook {
     async fn after_exec(
         &self,
         tool_call: &ToolCall,

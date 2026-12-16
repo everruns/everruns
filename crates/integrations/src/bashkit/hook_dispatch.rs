@@ -575,7 +575,7 @@ mod tests {
         use crate::bashkit::user_hook_types::{
             ExecutorSpec, HookEvent, HookSource, OnError, UserHookSpec,
         };
-        use everruns_contracts::runtime::tool_hooks::PostToolExecHook;
+        use everruns_contracts::runtime::tool_hooks::AfterToolHook;
         use everruns_core::hook_adapter::PostToolUseHookAdapter;
 
         let mock = Arc::new(MockFileStore::default());
@@ -709,7 +709,7 @@ mod tests {
         use crate::bashkit::user_hook_types::{
             ExecutorSpec, HookEvent, HookMatcher, HookSource, OnError, UserHookSpec,
         };
-        use everruns_contracts::runtime::tool_hooks::{PreToolUseDecision, PreToolUseHook};
+        use everruns_contracts::runtime::tool_hooks::{BeforeToolDecision, BeforeToolHook};
         use everruns_core::hook_adapter::PreToolUseHookAdapter;
 
         let mock = Arc::new(MockFileStore::default());
@@ -772,7 +772,7 @@ mod tests {
             arguments: serde_json::json!({"command": "rm -rf /"}),
         };
         match adapter.before_exec(bad, &tool_def, &ctx).await {
-            PreToolUseDecision::Block {
+            BeforeToolDecision::Block {
                 reason,
                 user_message,
                 ..
@@ -791,7 +791,7 @@ mod tests {
             arguments: serde_json::json!({"command": "ls -la"}),
         };
         match adapter.before_exec(good.clone(), &tool_def, &ctx).await {
-            PreToolUseDecision::Continue(tc) => {
+            BeforeToolDecision::Continue(tc) => {
                 assert_eq!(tc.id, "call_good");
                 assert_eq!(tc.arguments["command"], "ls -la");
             }

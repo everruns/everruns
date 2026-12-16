@@ -74,9 +74,9 @@ span payloads).
 
 During capability assembly, the framework wraps each applied capability in a
 `CapabilityNarrationHook` (an adapter over the existing
-[`ToolCallHook`](../../crates/contracts/src/runtime/capabilities/mod.rs) channel) and registers
+[`ToolNarrationHook`](../../crates/contracts/src/runtime/capabilities/mod.rs) channel) and registers
 it on the act atom. These adapters are appended **after** every explicit
-tool-call hook, so model-authored narration (the `human_intent` capability)
+narration hook, so model-authored narration (the `human_intent` capability)
 keeps precedence. The first hook to return `Some` wins.
 
 Capability hooks only reach tools a capability lists in `tools()`. Tools
@@ -171,7 +171,7 @@ Arguments shown in narration are **display values, not faithful echoes**:
 - **Filesystem paths.** When a [`SessionFileSystem`] is available on the act path,
   path-bearing helpers (e.g. `narrate_list_directory`) render through
   `display_path()` so narration matches tool results. Capabilities receive this
-  via [`ToolNarrationContext`] on `Tool::narrate` / `ToolCallHook::narration`.
+  via [`ToolNarrationContext`] on `Tool::narrate` / `ToolNarrationHook::narration`.
   Offline builders without a store fall back to legacy argument echo.
 - **Single line.** Collapse whitespace in bounded details; hide control and directional
   override characters in message previews and resource labels.

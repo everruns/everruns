@@ -13,7 +13,7 @@ links:
 A Framework capability can now ask an agent for another step when its answer misses a requirement. For example, a reporting agent can require a source link. With the default Cargo features and `serde_json`, register this check through [host services](/framework/host-services/#check-a-candidate-answer).
 
 ```rust
-use everruns::hosting::services::{Capability, FinishAction, HostServices, TurnFinisher, TurnFinishingContext};
+use everruns::hosting::services::{Capability, FinishAction, HostServices, TurnCompletionGate, TurnFinishingContext};
 
 struct Source;
 
@@ -21,10 +21,10 @@ impl Capability for Source {
     fn id(&self) -> &str { "source_check" }
     fn name(&self) -> &str { "Source check" }
     fn description(&self) -> &str { "Ask for a link." }
-    fn turn_finisher(&self) -> Option<&dyn TurnFinisher> { Some(self) }
+    fn turn_completion_gate(&self) -> Option<&dyn TurnCompletionGate> { Some(self) }
 }
 
-impl TurnFinisher for Source {
+impl TurnCompletionGate for Source {
     fn on_turn_finishing(&self, context: TurnFinishingContext<'_>, _: &serde_json::Value) -> FinishAction {
         if context.answer.contains("https://") {
             FinishAction::Complete

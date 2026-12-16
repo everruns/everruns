@@ -144,7 +144,7 @@ impl Narrator {
         let ctx = ToolNarrationContext::new(self.file_store.as_deref())
             .with_result(outcome.and_then(|outcome| outcome.result.as_ref()))
             .with_details(outcome.and_then(|outcome| outcome.details.as_ref()));
-        for hook in &self.pipeline.calls {
+        for hook in &self.pipeline.narration {
             if let Some(narration) = hook.narration(tool_def, tool_call, phase, locale, ctx) {
                 return narration;
             }

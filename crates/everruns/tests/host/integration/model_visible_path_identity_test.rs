@@ -19,7 +19,7 @@ use everruns_core::path_identity::{
 };
 use everruns_core::session_path::WORKSPACE_PREFIX;
 use everruns_core::tool_context::ToolContext;
-use everruns_core::tool_hooks::PostToolExecHook;
+use everruns_core::tool_hooks::AfterToolHook;
 use everruns_core::tools::{Tool, ToolExecutionResult};
 use everruns_core::{Capability, MountFs, WorkspaceRootSet, session_files::SessionFileSystem};
 use everruns_integrations::filesystem::{

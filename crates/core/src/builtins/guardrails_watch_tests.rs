@@ -106,9 +106,9 @@ async fn read_comment(ctx: &ToolContext, text: &str) -> ToolResult {
     r
 }
 
-fn deferred(decision: PreToolUseDecision) -> ToolApprovalRequired {
+fn deferred(decision: BeforeToolDecision) -> ToolApprovalRequired {
     match decision {
-        PreToolUseDecision::Defer { result, .. } => {
+        BeforeToolDecision::Defer { result, .. } => {
             ToolApprovalRequired::from_tool_result(&result).expect("approval payload")
         }
         other => panic!("expected a hold, got {other:?}"),
@@ -177,7 +177,7 @@ async fn reads_and_clean_sessions_never_wait() {
         &ctx,
     )
     .await;
-    assert!(matches!(decision, PreToolUseDecision::Continue(_)));
+    assert!(matches!(decision, BeforeToolDecision::Continue(_)));
     // A tool that is not a hold point is never checked.
     let decision = before_hold_point(
         &watch(),
@@ -187,7 +187,7 @@ async fn reads_and_clean_sessions_never_wait() {
         &ctx,
     )
     .await;
-    assert!(matches!(decision, PreToolUseDecision::Continue(_)));
+    assert!(matches!(decision, BeforeToolDecision::Continue(_)));
 }
 
 #[tokio::test]
@@ -231,12 +231,12 @@ async fn an_injection_holds_the_next_hold_point_until_a_person_approves() {
     let decision =
         before_hold_point(&watch(), false, merge, &tool("merge_pull_request"), &ctx).await;
     assert!(
-        matches!(decision, PreToolUseDecision::Continue(_)),
+        matches!(decision, BeforeToolDecision::Continue(_)),
         "{decision:?}"
     );
     let decision = before_hold_point(&watch(), false, send, &tool("send_message"), &ctx).await;
     assert!(
-        matches!(decision, PreToolUseDecision::Continue(_)),
+        matches!(decision, BeforeToolDecision::Continue(_)),
         "{decision:?}"
     );
 }
@@ -275,10 +275,10 @@ async fn a_secret_in_outbound_text_holds_and_block_and_advisory_modes_apply() {
     };
     let decision =
         before_hold_point(&block, false, leak.clone(), &tool("send_message"), &ctx).await;
-    assert!(matches!(decision, PreToolUseDecision::Block { .. }));
+    assert!(matches!(decision, BeforeToolDecision::Block { .. }));
 
     let decision = before_hold_point(&watch(), true, leak, &tool("send_message"), &ctx).await;
-    assert!(matches!(decision, PreToolUseDecision::Continue(_)));
+    assert!(matches!(decision, BeforeToolDecision::Continue(_)));
 }
 
 #[tokio::test]
@@ -293,7 +293,7 @@ async fn without_session_storage_a_hold_point_cannot_pass() {
     )
     .await;
     assert!(
-        matches!(decision, PreToolUseDecision::Block { .. }),
+        matches!(decision, BeforeToolDecision::Block { .. }),
         "{decision:?}"
     );
 }

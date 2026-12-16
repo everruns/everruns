@@ -1,4 +1,4 @@
-//! Collecting capabilities, filters, view providers, facts and MCP servers.
+//! Collecting capabilities, filters, model input transforms, facts and MCP servers.
 
 //! Capabilities Module for Agent Loop
 //!
@@ -36,24 +36,21 @@ use std::sync::Arc;
 use super::*;
 
 /// Context available to capability-owned model-view transforms.
-pub struct ModelViewContext<'a> {
+pub struct ModelInputContext<'a> {
     pub session_id: SessionId,
     pub prior_usage: Option<&'a TokenUsage>,
     /// Whether the provider preserves and reduces the prior wire-level history.
     pub provider_managed_reduction: bool,
 }
 
-/// Provider-side hook for building prompt-facing model views.
-///
-/// Providers receive the output of earlier providers and return the messages
-/// that should be sent into provider serialization. Lower priority providers
-/// run earlier.
-pub trait ModelViewProvider: Send + Sync {
-    fn apply_model_view(
+/// Transform prompt messages before provider serialization. Lower priorities
+/// run first. Each transform receives the preceding transform's output.
+pub trait ModelInputTransform: Send + Sync {
+    fn transform_model_input(
         &self,
         messages: Vec<RuntimeMessage>,
         config: &serde_json::Value,
-        context: &ModelViewContext<'_>,
+        context: &ModelInputContext<'_>,
     ) -> Vec<RuntimeMessage>;
 
     fn priority(&self) -> i32 {
@@ -105,8 +102,8 @@ pub struct CollectedCapabilities {
     pub parallel_tool_calls: Option<bool>,
     /// Hooks that transform the final runtime tool definition list.
     pub tool_definition_hooks: Vec<Arc<dyn ToolDefinitionHook>>,
-    /// Hooks that inspect or transform model-produced tool calls.
-    pub tool_call_hooks: Vec<Arc<dyn ToolCallHook>>,
+    /// Read-only narration for model-produced tool calls.
+    pub tool_narration_hooks: Vec<Arc<dyn ToolNarrationHook>>,
     /// Scoped remote MCP servers contributed by capabilities.
     pub mcp_servers: ScopedMcpServers,
     /// Requested tool surface resolved before prompt assembly.
@@ -210,10 +207,10 @@ pub struct CollectedMessageFilters {
     pub message_filter_providers: Vec<(Arc<dyn MessageFilterProvider>, serde_json::Value)>,
 }
 
-/// Lightweight result containing only model-view providers.
-pub struct CollectedModelViewProviders {
-    /// Model-view providers with their configs (in priority order).
-    pub model_view_providers: Vec<(Arc<dyn ModelViewProvider>, serde_json::Value)>,
+/// Lightweight result containing only model input transforms.
+pub struct CollectedModelInputTransforms {
+    /// Model input transforms with their configs (in priority order).
+    pub model_input_transforms: Vec<(Arc<dyn ModelInputTransform>, serde_json::Value)>,
 }
 
 // Note: apply_message_filters/apply_post_load_filters mirror the same methods
@@ -240,15 +237,15 @@ impl CollectedMessageFilters {
     }
 }
 
-impl CollectedModelViewProviders {
-    /// Apply all collected model-view providers in priority order.
-    pub fn apply_model_view(
+impl CollectedModelInputTransforms {
+    /// Apply all collected model input transforms in priority order.
+    pub fn transform_model_input(
         &self,
         mut messages: Vec<RuntimeMessage>,
-        context: &ModelViewContext<'_>,
+        context: &ModelInputContext<'_>,
     ) -> Vec<RuntimeMessage> {
-        for (provider, config) in &self.model_view_providers {
-            messages = provider.apply_model_view(messages, config, context);
+        for (transform, config) in &self.model_input_transforms {
+            messages = transform.transform_model_input(messages, config, context);
         }
         messages
     }
@@ -346,18 +343,19 @@ pub fn provider_managed_reduction_budget(
     budget
 }
 
-/// Collect only model-view providers from capabilities.
+/// Collect only model input transforms from capabilities.
 ///
 /// `model` should be the LLM model name when it is known at call time (e.g. the
 /// ReasonAtom already holds a resolved model execution). Pass `None` only when the
 /// model is genuinely unavailable so capabilities fall back to the model-agnostic
 /// variant.
-pub fn collect_model_view_providers(
+pub fn collect_model_input_transforms(
     capability_configs: &[AgentCapabilityConfig],
     registry: &CapabilityRegistry,
     model: Option<&str>,
-) -> CollectedModelViewProviders {
-    let mut model_view_providers: Vec<(Arc<dyn ModelViewProvider>, serde_json::Value)> = Vec::new();
+) -> CollectedModelInputTransforms {
+    let mut model_input_transforms: Vec<(Arc<dyn ModelInputTransform>, serde_json::Value)> =
+        Vec::new();
 
     for cap_config in capability_configs {
         let cap_id = cap_config.capability_id();
@@ -368,16 +366,16 @@ pub fn collect_model_view_providers(
             let effective: &dyn Capability = capability
                 .resolve_for_model(model)
                 .unwrap_or_else(|| capability.as_ref());
-            if let Some(provider) = effective.model_view_provider() {
-                model_view_providers.push((provider, cap_config.config_value().clone()));
+            if let Some(transform) = effective.model_input_transform() {
+                model_input_transforms.push((transform, cap_config.config_value().clone()));
             }
         }
     }
 
-    model_view_providers.sort_by_key(|(p, _)| p.priority());
+    model_input_transforms.sort_by_key(|(p, _)| p.priority());
 
-    CollectedModelViewProviders {
-        model_view_providers,
+    CollectedModelInputTransforms {
+        model_input_transforms,
     }
 }
 
@@ -718,10 +716,10 @@ async fn collect(
     let mut driver_options: HashMap<String, serde_json::Value> = HashMap::new();
     let mut parallel_tool_calls: Option<bool> = None;
     let mut tool_definition_hooks: Vec<Arc<dyn ToolDefinitionHook>> = Vec::new();
-    let mut tool_call_hooks: Vec<Arc<dyn ToolCallHook>> = Vec::new();
+    let mut tool_narration_hooks: Vec<Arc<dyn ToolNarrationHook>> = Vec::new();
     // Per-capability narration adapters, appended after explicit tool-call
     // hooks so model-authored narration (human_intent) keeps precedence.
-    let mut narration_hooks: Vec<Arc<dyn ToolCallHook>> = Vec::new();
+    let mut narration_hooks: Vec<Arc<dyn ToolNarrationHook>> = Vec::new();
     let mut mcp_servers = ScopedMcpServers::default();
     // Facts contributed by capabilities. Static facts fold into the cached
     // system prompt below; a single note is added when any dynamic fact exists,
@@ -980,7 +978,7 @@ async fn collect(
                     effective.tool_definition_hooks_with_context(ctx, cap_config.config_value()),
                 );
             }
-            tool_call_hooks.extend(effective.tool_call_hooks());
+            tool_narration_hooks.extend(effective.tool_narration_hooks());
             // Route this capability's `narrate()` through the hook channel.
             narration_hooks.push(Arc::new(CapabilityNarrationHook(capability.clone())));
             // Output guardrails are NOT collected here — see CollectedCapabilities
@@ -1110,7 +1108,7 @@ async fn collect(
     // Append per-capability narration adapters after every explicit tool-call
     // hook so capability-owned narration is consulted only once model-authored
     // hooks (human_intent) have had their say.
-    tool_call_hooks.extend(narration_hooks);
+    tool_narration_hooks.extend(narration_hooks);
 
     // Sort message filter providers by priority (lower = earlier)
     message_filter_providers.sort_by_key(|(p, _)| p.priority());
@@ -1136,7 +1134,7 @@ async fn collect(
         driver_options,
         parallel_tool_calls,
         tool_definition_hooks,
-        tool_call_hooks,
+        tool_narration_hooks,
         mcp_servers,
         tool_surface_plan: resolved_ctx.tool_surface_plan.clone(),
     }

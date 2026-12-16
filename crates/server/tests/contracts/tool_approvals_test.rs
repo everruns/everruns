@@ -21,7 +21,7 @@ use everruns_core::capabilities::Capability;
 use everruns_core::host::TurnBackend;
 use everruns_core::session_services::SessionStorageStore;
 use everruns_core::tool_context::ToolContext;
-use everruns_core::tool_hooks::PreToolUseDecision;
+use everruns_core::tool_hooks::BeforeToolDecision;
 use everruns_core::{Caller, Permission, PermissionResolver};
 use everruns_server::domains::agents::record::Agent;
 use everruns_server::domains::sessions::record::Session;
@@ -186,9 +186,9 @@ fn send_email(id: &str, to: &str) -> ToolCall {
 }
 
 /// Run a call through a freshly built gate, as a newly started worker would.
-async fn gate(server: &TestServer, session_id: SessionId, call: ToolCall) -> PreToolUseDecision {
+async fn gate(server: &TestServer, session_id: SessionId, call: ToolCall) -> BeforeToolDecision {
     let capability = ToolApprovalCapability::new(Arc::new(DurableToolApprover));
-    let hooks = capability.pre_tool_use_hooks_with_config(&json!({ "mode": "normal" }));
+    let hooks = capability.before_tool_hooks_with_config(&json!({ "mode": "normal" }));
     let context = ToolContext::new(session_id).with_storage_store_arc(storage(server));
     hooks[0]
         .before_exec(call, &open_world_tool(), &context)
@@ -199,7 +199,7 @@ async fn gate(server: &TestServer, session_id: SessionId, call: ToolCall) -> Pre
 async fn park_on(server: &TestServer, session_id: SessionId, calls: &[ToolCall]) -> Vec<String> {
     let mut requests = Vec::new();
     for call in calls {
-        let PreToolUseDecision::Defer { result, .. } = gate(server, session_id, call.clone()).await
+        let BeforeToolDecision::Defer { result, .. } = gate(server, session_id, call.clone()).await
         else {
             panic!("an open_world call with no decision must be deferred");
         };
@@ -268,7 +268,7 @@ async fn an_open_world_call_waits_for_a_person_and_runs_once_approved() {
     // Still blocked while nobody has answered, on any worker.
     assert!(matches!(
         gate(&server, session_id, call.clone()).await,
-        PreToolUseDecision::Defer { .. }
+        BeforeToolDecision::Defer { .. }
     ));
     assert_eq!(resumes.load(Ordering::SeqCst), 0);
 
@@ -302,7 +302,7 @@ async fn an_open_world_call_waits_for_a_person_and_runs_once_approved() {
             send_email("toolu_2", "cfo@example.com")
         )
         .await,
-        PreToolUseDecision::Continue(_)
+        BeforeToolDecision::Continue(_)
     ));
     assert!(matches!(
         gate(
@@ -311,7 +311,7 @@ async fn an_open_world_call_waits_for_a_person_and_runs_once_approved() {
             send_email("toolu_3", "cfo@example.com")
         )
         .await,
-        PreToolUseDecision::Defer { .. }
+        BeforeToolDecision::Defer { .. }
     ));
 }
 
@@ -340,7 +340,7 @@ async fn a_one_off_approval_does_not_cover_different_arguments() {
             send_email("toolu_2", "everyone@example.com")
         )
         .await,
-        PreToolUseDecision::Defer { .. }
+        BeforeToolDecision::Defer { .. }
     ));
 }
 
@@ -364,7 +364,7 @@ async fn always_answers_are_remembered_per_session_and_tool() {
     for (id, to) in [("toolu_2", "b@example.com"), ("toolu_3", "c@example.com")] {
         assert!(matches!(
             gate(&server, session_id, send_email(id, to)).await,
-            PreToolUseDecision::Continue(_)
+            BeforeToolDecision::Continue(_)
         ));
     }
 
@@ -372,7 +372,7 @@ async fn always_answers_are_remembered_per_session_and_tool() {
     let other = parked_session(&server).await;
     assert!(matches!(
         gate(&server, other, send_email("toolu_4", "b@example.com")).await,
-        PreToolUseDecision::Defer { .. }
+        BeforeToolDecision::Defer { .. }
     ));
 
     park_on(&server, other, &[send_email("toolu_5", "d@example.com")]).await;
@@ -385,7 +385,7 @@ async fn always_answers_are_remembered_per_session_and_tool() {
     .assert_status(StatusCode::OK);
     assert!(matches!(
         gate(&server, other, send_email("toolu_6", "e@example.com")).await,
-        PreToolUseDecision::Block { .. }
+        BeforeToolDecision::Block { .. }
     ));
 }
 
@@ -408,7 +408,7 @@ async fn a_rejection_blocks_the_identical_retry() {
     .assert_status(StatusCode::OK);
     assert!(matches!(
         gate(&server, session_id, send_email("toolu_2", "a@example.com")).await,
-        PreToolUseDecision::Block { .. }
+        BeforeToolDecision::Block { .. }
     ));
 }
 
@@ -438,7 +438,7 @@ async fn a_request_left_out_of_a_batch_is_not_approved() {
     assert_eq!(response["resolved"][1]["outcome"], "not_approved");
     assert!(matches!(
         gate(&server, session_id, send_email("toolu_3", "b@example.com")).await,
-        PreToolUseDecision::Defer { .. }
+        BeforeToolDecision::Defer { .. }
     ));
 }
 
@@ -466,7 +466,7 @@ async fn an_unknown_or_model_authored_call_is_not_an_approval() {
     assert_eq!(resumes.load(Ordering::SeqCst), 0);
     assert!(matches!(
         gate(&server, session_id, send_email("toolu_2", "a@example.com")).await,
-        PreToolUseDecision::Defer { .. }
+        BeforeToolDecision::Defer { .. }
     ));
 }
 
@@ -502,7 +502,7 @@ async fn a_session_that_is_not_parked_rejects_a_decision() {
     .assert_status(StatusCode::CONFLICT);
     assert!(matches!(
         gate(&server, session_id, send_email("toolu_2", "a@example.com")).await,
-        PreToolUseDecision::Defer { .. }
+        BeforeToolDecision::Defer { .. }
     ));
 }
 
@@ -536,7 +536,7 @@ async fn a_caller_who_cannot_manage_the_session_cannot_approve() {
     assert_eq!(resumes.load(Ordering::SeqCst), 0);
     assert!(matches!(
         gate(&server, session_id, send_email("toolu_2", "a@example.com")).await,
-        PreToolUseDecision::Defer { .. }
+        BeforeToolDecision::Defer { .. }
     ));
 }
 
@@ -548,7 +548,7 @@ async fn an_unanswered_request_expires_as_not_approved() {
     let session_id = parked_session(&server).await;
     let mut request = match gate(&server, session_id, send_email("toolu_1", "a@example.com")).await
     {
-        PreToolUseDecision::Defer { result, .. } => {
+        BeforeToolDecision::Defer { result, .. } => {
             ToolApprovalRequired::from_tool_result(&result).unwrap()
         }
         other => panic!("expected a deferral, got {other:?}"),
@@ -596,7 +596,7 @@ async fn an_unanswered_request_expires_as_not_approved() {
     assert!(text.contains("expired"), "unexpected: {text}");
     assert!(matches!(
         gate(&server, session_id, send_email("toolu_2", "a@example.com")).await,
-        PreToolUseDecision::Defer { .. }
+        BeforeToolDecision::Defer { .. }
     ));
 }
 
@@ -608,7 +608,7 @@ async fn an_unanswered_request_expires_from_its_deadline_task() {
     let session_id = parked_session(&server).await;
     let mut request = match gate(&server, session_id, send_email("toolu_1", "a@example.com")).await
     {
-        PreToolUseDecision::Defer { result, .. } => {
+        BeforeToolDecision::Defer { result, .. } => {
             ToolApprovalRequired::from_tool_result(&result).unwrap()
         }
         other => panic!("expected a deferral, got {other:?}"),
@@ -671,7 +671,7 @@ async fn a_deadline_task_for_a_replaced_park_does_nothing() {
     let session_id = parked_session(&server).await;
     let mut request = match gate(&server, session_id, send_email("toolu_1", "a@example.com")).await
     {
-        PreToolUseDecision::Defer { result, .. } => {
+        BeforeToolDecision::Defer { result, .. } => {
             ToolApprovalRequired::from_tool_result(&result).unwrap()
         }
         other => panic!("expected a deferral, got {other:?}"),

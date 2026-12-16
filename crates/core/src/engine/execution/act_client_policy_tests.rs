@@ -15,21 +15,21 @@ struct DenyNamedHook {
 }
 
 #[async_trait]
-impl act_hooks::PreToolUseHook for DenyNamedHook {
+impl act_hooks::BeforeToolHook for DenyNamedHook {
     async fn before_exec(
         &self,
         tool_call: ToolCall,
         _tool_def: &ToolDefinition,
         _context: &ToolContext,
-    ) -> act_hooks::PreToolUseDecision {
+    ) -> act_hooks::BeforeToolDecision {
         if tool_call.name == self.name {
-            return act_hooks::PreToolUseDecision::Block {
+            return act_hooks::BeforeToolDecision::Block {
                 reason: "sensitive client capability".to_string(),
                 user_message: None,
                 tool_call,
             };
         }
-        act_hooks::PreToolUseDecision::Continue(tool_call)
+        act_hooks::BeforeToolDecision::Continue(tool_call)
     }
 }
 
@@ -38,19 +38,19 @@ struct RewriteNamedHook {
 }
 
 #[async_trait]
-impl act_hooks::PreToolUseHook for RewriteNamedHook {
+impl act_hooks::BeforeToolHook for RewriteNamedHook {
     async fn before_exec(
         &self,
         mut tool_call: ToolCall,
         _tool_def: &ToolDefinition,
         _context: &ToolContext,
-    ) -> act_hooks::PreToolUseDecision {
+    ) -> act_hooks::BeforeToolDecision {
         if tool_call.name == self.name
             && let Some(arguments) = tool_call.arguments.as_object_mut()
         {
             arguments.insert("value".to_string(), json!("rewritten"));
         }
-        act_hooks::PreToolUseDecision::Continue(tool_call)
+        act_hooks::BeforeToolDecision::Continue(tool_call)
     }
 }
 
@@ -102,7 +102,7 @@ fn requested_calls(events: &[crate::engine::events::Event]) -> Vec<ToolCall> {
 #[tokio::test]
 async fn denied_client_call_emits_no_execution_request() {
     let emitter = crate::engine::test_fixtures::TestEventEmitter::new();
-    let atom = ActAtom::new(ToolRegistry::new(), emitter.clone()).with_pre_tool_hooks(vec![
+    let atom = ActAtom::new(ToolRegistry::new(), emitter.clone()).with_before_tool_hooks(vec![
         std::sync::Arc::new(DenyNamedHook {
             name: "browser_click",
         }),
@@ -147,7 +147,7 @@ async fn denied_client_call_emits_no_execution_request() {
 #[tokio::test]
 async fn approved_client_call_keeps_transformed_arguments() {
     let emitter = crate::engine::test_fixtures::TestEventEmitter::new();
-    let atom = ActAtom::new(ToolRegistry::new(), emitter.clone()).with_pre_tool_hooks(vec![
+    let atom = ActAtom::new(ToolRegistry::new(), emitter.clone()).with_before_tool_hooks(vec![
         std::sync::Arc::new(RewriteNamedHook {
             name: "browser_type",
         }),
@@ -179,7 +179,7 @@ async fn mixed_batch_gates_client_calls_before_the_request() {
     executor.register(ArgumentEchoTool);
     let server_def = executor.get("argument_echo").unwrap().to_definition();
     let emitter = crate::engine::test_fixtures::TestEventEmitter::new();
-    let atom = ActAtom::new(executor, emitter.clone()).with_pre_tool_hooks(vec![
+    let atom = ActAtom::new(executor, emitter.clone()).with_before_tool_hooks(vec![
         std::sync::Arc::new(DenyNamedHook {
             name: "browser_click",
         }),
@@ -236,7 +236,7 @@ async fn mixed_batch_gates_client_calls_before_the_request() {
 async fn deferred_client_call_requests_approval_instead_of_the_tool() {
     let emitter = crate::engine::test_fixtures::TestEventEmitter::new();
     let atom = ActAtom::new(ToolRegistry::new(), emitter.clone())
-        .with_pre_tool_hooks(vec![std::sync::Arc::new(DeferClientHook)]);
+        .with_before_tool_hooks(vec![std::sync::Arc::new(DeferClientHook)]);
 
     let result = atom
         .execute(act_input(
@@ -265,13 +265,13 @@ async fn deferred_client_call_requests_approval_instead_of_the_tool() {
 struct DeferClientHook;
 
 #[async_trait]
-impl act_hooks::PreToolUseHook for DeferClientHook {
+impl act_hooks::BeforeToolHook for DeferClientHook {
     async fn before_exec(
         &self,
         tool_call: ToolCall,
         _tool_def: &ToolDefinition,
         _context: &ToolContext,
-    ) -> act_hooks::PreToolUseDecision {
+    ) -> act_hooks::BeforeToolDecision {
         let payload = json!({
             "code": crate::engine::tool_types::TOOL_APPROVAL_REQUIRED_CODE,
             "error": "Waiting for approval",
@@ -284,7 +284,7 @@ impl act_hooks::PreToolUseHook for DeferClientHook {
             "asked_at": "2026-10-01T00:00:00Z",
             "expires_at": "2026-10-01T00:15:00Z",
         });
-        act_hooks::PreToolUseDecision::Defer {
+        act_hooks::BeforeToolDecision::Defer {
             result: ToolResult {
                 details: None,
                 tool_call_id: String::new(),
@@ -310,7 +310,7 @@ fn client_pause_preserves_capability_owned_narration() {
         ToolRegistry::new(),
         crate::engine::test_fixtures::NoopEventEmitter,
     )
-    .with_tool_call_hooks(vec![Arc::new(CapabilityNarrationHook(capability))]);
+    .with_tool_narration_hooks(vec![Arc::new(CapabilityNarrationHook(capability))]);
     let context = ExecutionContext::new(SessionId::new(), TurnId::new(), MessageId::new());
     let call = ToolCall {
         id: "question".into(),

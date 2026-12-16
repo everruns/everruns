@@ -413,7 +413,7 @@ mod tests {
         ApprovalMode, DEFAULT_APPROVAL_TIMEOUT_SECONDS, ToolApprovalCapability,
         approval_timeout_from_config,
     };
-    use crate::builtins::tool_hooks::{PreToolUseDecision, PreToolUseHook};
+    use crate::builtins::tool_hooks::{BeforeToolDecision, BeforeToolHook};
     use crate::builtins::tool_types::{BuiltinTool, ToolApprovalRequired, ToolHints};
     use serde_json::json;
     use std::collections::HashMap;
@@ -532,7 +532,7 @@ mod tests {
         }
 
         /// A fresh gate, as a newly started worker process would build it.
-        fn fresh_hook(mode: ApprovalMode) -> Arc<dyn PreToolUseHook> {
+        fn fresh_hook(mode: ApprovalMode) -> Arc<dyn BeforeToolHook> {
             ToolApprovalCapability::new(Arc::new(DurableToolApprover)).hook(mode)
         }
 
@@ -540,9 +540,9 @@ mod tests {
             ToolContext::new(session_id).with_storage_store_arc(store.clone())
         }
 
-        fn deferred_request(decision: PreToolUseDecision) -> ToolApprovalRequired {
+        fn deferred_request(decision: BeforeToolDecision) -> ToolApprovalRequired {
             match decision {
-                PreToolUseDecision::Defer { result, .. } => {
+                BeforeToolDecision::Defer { result, .. } => {
                     assert!(result.error.is_some(), "the model must read a failure");
                     ToolApprovalRequired::from_tool_result(&result).expect("structured payload")
                 }
@@ -601,7 +601,7 @@ mod tests {
             let decision = resumed
                 .before_exec(send("a"), &open_world_tool(), &context(session, &store))
                 .await;
-            assert!(matches!(decision, PreToolUseDecision::Continue(_)));
+            assert!(matches!(decision, BeforeToolDecision::Continue(_)));
 
             // Consumed: the model's next identical call (a new call id, the
             // same arguments) needs a fresh approval.
@@ -635,7 +635,7 @@ mod tests {
                 fresh_hook(ApprovalMode::Normal)
                     .before_exec(call.clone(), &open_world_tool(), &original_context)
                     .await,
-                PreToolUseDecision::Continue(_)
+                BeforeToolDecision::Continue(_)
             ));
             let mut later_context = context(session, &store);
             later_context.event_context = Some(crate::events::EventContext::turn(
@@ -675,7 +675,7 @@ mod tests {
                 let decision = gate
                     .before_exec(call.clone(), &open_world_tool(), &context(session, &store))
                     .await;
-                assert!(matches!(decision, PreToolUseDecision::Continue(_)));
+                assert!(matches!(decision, BeforeToolDecision::Continue(_)));
             }
 
             // It does not leak to another call, or another session.
@@ -747,7 +747,7 @@ mod tests {
                 .before_exec(send("a"), &open_world_tool(), &context(session, &store))
                 .await
             {
-                PreToolUseDecision::Block { reason, .. } => assert_eq!(reason, "rejected by user"),
+                BeforeToolDecision::Block { reason, .. } => assert_eq!(reason, "rejected by user"),
                 other => panic!("expected a block, got {other:?}"),
             }
         }
@@ -764,7 +764,7 @@ mod tests {
                 let decision = fresh_hook(ApprovalMode::Normal)
                     .before_exec(send(to), &open_world_tool(), &context(session, &store))
                     .await;
-                assert!(matches!(decision, PreToolUseDecision::Continue(_)));
+                assert!(matches!(decision, BeforeToolDecision::Continue(_)));
             }
             // Never consumed, unlike a one-off answer.
             assert!(store.has(&always_decision_storage_key("t")));
@@ -789,7 +789,7 @@ mod tests {
             let decision = fresh_hook(ApprovalMode::Normal)
                 .before_exec(send("a"), &open_world_tool(), &context(session, &rejecting))
                 .await;
-            assert!(matches!(decision, PreToolUseDecision::Block { .. }));
+            assert!(matches!(decision, BeforeToolDecision::Block { .. }));
         }
 
         #[tokio::test]
@@ -800,7 +800,7 @@ mod tests {
                 .before_exec(send("a"), &open_world_tool(), &ToolContext::new(session))
                 .await;
             match decision {
-                PreToolUseDecision::Block { reason, .. } => {
+                BeforeToolDecision::Block { reason, .. } => {
                     assert_eq!(reason, "approval unavailable")
                 }
                 other => panic!("expected a block, got {other:?}"),
@@ -811,7 +811,7 @@ mod tests {
             let decision = fresh_hook(ApprovalMode::Normal)
                 .before_exec(send("a"), &open_world_tool(), &context(session, &store))
                 .await;
-            assert!(matches!(decision, PreToolUseDecision::Block { .. }));
+            assert!(matches!(decision, BeforeToolDecision::Block { .. }));
 
             // Asked without a context at all.
             assert_eq!(
@@ -832,7 +832,7 @@ mod tests {
                 .before_exec(send("a"), &open_world_tool(), &context)
                 .await
             {
-                PreToolUseDecision::Block { reason, .. } => assert_eq!(reason, "turn cancelled"),
+                BeforeToolDecision::Block { reason, .. } => assert_eq!(reason, "turn cancelled"),
                 other => panic!("expected a block, got {other:?}"),
             }
         }
@@ -849,7 +849,7 @@ mod tests {
                     &context(SessionId::new_random(), &store),
                 )
                 .await;
-            assert!(matches!(decision, PreToolUseDecision::Continue(_)));
+            assert!(matches!(decision, BeforeToolDecision::Continue(_)));
         }
 
         #[tokio::test]
@@ -882,7 +882,7 @@ mod tests {
             let decision = hook
                 .before_exec(send("a"), &open_world_tool(), &context(session, &store))
                 .await;
-            assert!(matches!(decision, PreToolUseDecision::Continue(_)));
+            assert!(matches!(decision, BeforeToolDecision::Continue(_)));
         }
 
         #[tokio::test]

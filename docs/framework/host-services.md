@@ -44,8 +44,8 @@ runs and adds a reminder to every model call:
 ```rust
 use std::sync::Arc;
 use everruns::hosting::services::{
-    Capability, HostServices, ModelViewContext, ModelViewProvider, PolicyGate,
-    PreToolUseDecision, PreToolUseHook, RuntimeMessage, ToolCall, ToolContext,
+    Capability, HostServices, ModelInputContext, ModelInputTransform, PolicyGate,
+    BeforeToolDecision, BeforeToolHook, RuntimeMessage, ToolCall, ToolContext,
     ToolDefinition, async_trait,
 };
 use everruns::{Agent, Engine, OpenAI};
@@ -54,32 +54,32 @@ use serde_json::Value;
 struct NoForcePush;
 
 #[async_trait]
-impl PreToolUseHook for NoForcePush {
+impl BeforeToolHook for NoForcePush {
     async fn before_exec(
         &self,
         tool_call: ToolCall,
         _definition: &ToolDefinition,
         _context: &ToolContext,
-    ) -> PreToolUseDecision {
+    ) -> BeforeToolDecision {
         if tool_call.name == "git_push" && tool_call.arguments["force"] == true {
-            return PreToolUseDecision::Block {
+            return BeforeToolDecision::Block {
                 tool_call,
                 reason: "force pushes are disabled by policy".into(),
                 user_message: None,
             };
         }
-        PreToolUseDecision::Continue(tool_call)
+        BeforeToolDecision::Continue(tool_call)
     }
 }
 
 struct Reminder;
 
-impl ModelViewProvider for Reminder {
-    fn apply_model_view(
+impl ModelInputTransform for Reminder {
+    fn transform_model_input(
         &self,
         mut messages: Vec<RuntimeMessage>,
         _config: &Value,
-        _context: &ModelViewContext<'_>,
+        _context: &ModelInputContext<'_>,
     ) -> Vec<RuntimeMessage> {
         messages.push(RuntimeMessage::system("Keep changes reviewable."));
         messages
@@ -95,10 +95,10 @@ impl Capability for RepoPolicy {
     fn system_prompt_addition(&self) -> Option<&str> {
         Some("Never rewrite published history.")
     }
-    fn pre_tool_use_hooks(&self) -> Vec<Arc<dyn PreToolUseHook>> {
+    fn before_tool_hooks(&self) -> Vec<Arc<dyn BeforeToolHook>> {
         vec![Arc::new(PolicyGate(NoForcePush))]
     }
-    fn model_view_provider(&self) -> Option<Arc<dyn ModelViewProvider>> {
+    fn model_input_transform(&self) -> Option<Arc<dyn ModelInputTransform>> {
         Some(Arc::new(Reminder))
     }
 }
@@ -126,10 +126,14 @@ Commands a capability contributes appear in `SessionContext::commands`.
 only registers, and the Agent activates it with an ordinary
 `.capability("repo_policy")` reference or through its Harness.
 
+Use `ToolNarrationHook` to describe a tool call for display. A
+`BeforeToolHook` can change execution arguments before policy gates run.
+An `AfterToolHook` can inspect or transform the result.
+
 ## Check a candidate answer
 
-A capability can provide a `TurnFinisher` to check the answer before the turn
-closes. Return `FinishAction::Continue` with guidance to request another step.
+Return `Some(self)` from `Capability::turn_completion_gate()` and implement
+`TurnCompletionGate` to check the answer before the turn closes. Return `FinishAction::Continue` with guidance to request another step.
 The runtime records the continuation and enforces the agent’s continuation
 limits. Return `FinishAction::Complete` to accept the candidate subject to any
 other configured checks. Keep checks local and free of side effects because a
@@ -141,9 +145,12 @@ inspect `context.messages`, starting with `context.input_message_id`.
 If the input is missing, the slice is empty. Earlier turns cannot satisfy
 the check through this slice.
 
-Use a `ModelViewProvider` to transform the model’s input. A streaming
-`OutputGuardrail` can stop a generation as tokens arrive. A blocking
-`PostGenerationOutputGuardrail` withholds deltas until the final answer,
+## Check model input and output
+
+Use `ModelInputTransform` to adjust the messages sent to the model.
+Register a `StreamGuardrail` through `stream_guardrails()` to stop generation
+as tokens arrive. Register an `OutputGuardrail` through
+`output_guardrails_with_config()` to withhold deltas until the final answer,
 including citations, passes inspection.
 
 ## Observe a finished turn
@@ -152,7 +159,7 @@ Implement `TurnEndListener` and return `Some(self)` from your capability’s
 `turn_end_listener()`. The runtime calls `on_turn_end` after the terminal
 events and user hooks. Use `TurnEndContext.success` to distinguish success
 from failure and `turn_id` to deduplicate work after recovery. A listener
-error is logged and leaves the outcome intact. Use a finisher for any
+error is logged and leaves the outcome intact. Use a `TurnCompletionGate` for any
 requirement that should keep the turn open.
 
 ## Resolve providers through the host

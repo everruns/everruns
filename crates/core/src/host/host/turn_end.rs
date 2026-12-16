@@ -1,7 +1,7 @@
 //! Terminal effects have committed. Run user hooks, then configured listeners.
 //! Recovery has no model phase, so it resolves the capability chain here.
 use super::*;
-use crate::capabilities::{TurnEndContext, TurnEndListener};
+use crate::capabilities::TurnEndContext;
 
 impl<A: RuntimeHostAdapter> RuntimeSessionLifecycle<A> {
     pub async fn fire_turn_end_hooks(
@@ -67,14 +67,17 @@ impl<A: RuntimeHostAdapter> RuntimeSessionLifecycle<A> {
             agent_id,
             success,
         };
+        let hosted = self.adapter.background_services().turn_end_listener;
         for config in configs {
             let id = config.capability_id();
-            let listener: Option<&dyn TurnEndListener> =
-                registry.get(id).and_then(|c| c.turn_end_listener());
-            #[cfg(feature = "builtins")]
-            let hosted = crate::host::dreaming::listener(id, &self.adapter, self.org_id);
-            #[cfg(feature = "builtins")]
-            let listener = listener.or_else(|| hosted.as_ref().map(|l| l as &dyn TurnEndListener));
+            let fallback;
+            let listener = match registry.get(id).and_then(|c| c.turn_end_listener()) {
+                Some(listener) => Some(listener),
+                None => {
+                    fallback = hosted.as_ref().and_then(|resolve| resolve(self.org_id, id));
+                    fallback.as_deref()
+                }
+            };
             if let Some(listener) = listener
                 && let Err(error) = listener.on_turn_end(context, config.config_value()).await
             {

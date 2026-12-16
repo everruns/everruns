@@ -448,9 +448,9 @@ pub(crate) async fn execute_reason<A: crate::host::RuntimeHostAdapter>(
     }
     for config in &assembled.resolved_capability_configs {
         if let Some(capability) = registry.get(config.id())
-            && (!capability.output_guardrails().is_empty()
+            && (!capability.stream_guardrails().is_empty()
                 || !capability
-                    .post_output_guardrails_with_config(config.config_value())
+                    .output_guardrails_with_config(config.config_value())
                     .is_empty()
                 || capability
                     .finalized_tool_calls_hook(config.config_value())

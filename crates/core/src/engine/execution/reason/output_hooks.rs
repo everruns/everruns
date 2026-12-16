@@ -1,7 +1,7 @@
 use super::{ReasonAtom, RuntimeMessage, filter_response_text};
 use crate::engine::annotation_hook::{collect_annotations, verify_annotations};
 use crate::engine::output_guardrail::{
-    ArmedGuardrail, OutputGuardrailContext, PostGenerationOutputContext, TrippedGuardrail,
+    ArmedGuardrail, OutputGuardrailContext, StreamGuardrailContext, TrippedGuardrail,
     evaluate_post_generation_guardrails,
 };
 use std::sync::Arc;
@@ -9,7 +9,7 @@ use std::sync::Arc;
 use crate::engine::annotation_hook::{AnnotationProvider, VerifierProvider};
 use crate::engine::capabilities::CapabilityRegistry;
 use crate::engine::output_guardrail::{
-    OutputGuardrail, PostGenerationProvider, post_generation_guardrail_text,
+    PostGenerationProvider, StreamGuardrail, post_generation_guardrail_text,
 };
 use everruns_contracts::reasoning::ReasoningContentPart;
 
@@ -51,7 +51,7 @@ pub(super) fn web_citations(
 }
 
 pub(super) struct OutputHooks {
-    pub(super) streaming: Vec<(String, serde_json::Value, Arc<dyn OutputGuardrail>)>,
+    pub(super) streaming: Vec<(String, serde_json::Value, Arc<dyn StreamGuardrail>)>,
     pub(super) post_generation: Vec<PostGenerationProvider>,
     pub(super) annotations: Vec<AnnotationProvider>,
     pub(super) citation_verifiers: Vec<VerifierProvider>,
@@ -72,7 +72,7 @@ impl OutputHooks {
         self.streaming
             .iter()
             .filter_map(|(capability_id, config, provider)| {
-                let run = provider.arm(&OutputGuardrailContext {
+                let run = provider.arm(&StreamGuardrailContext {
                     system_prompt,
                     config,
                 })?;
@@ -128,7 +128,7 @@ impl OutputHooks {
                 candidate.reasoning,
                 &annotations,
             );
-            let ctx = PostGenerationOutputContext {
+            let ctx = OutputGuardrailContext {
                 system_prompt: candidate.system_prompt,
                 message_text: &guarded_output,
                 utility_llm_service: atom.utility_llm_service.as_ref(),
@@ -163,7 +163,7 @@ pub(super) fn collect_output_hooks(
         .filter_map(|config| {
             let capability_id = config.capability_id();
             let capability = registry.get(capability_id)?;
-            let guardrails = capability.output_guardrails();
+            let guardrails = capability.stream_guardrails();
             (!guardrails.is_empty()).then(|| {
                 guardrails
                     .into_iter()
@@ -185,7 +185,7 @@ pub(super) fn collect_output_hooks(
         .filter_map(|config| {
             let capability_id = config.capability_id();
             let capability = registry.get(capability_id)?;
-            let providers = capability.post_output_guardrails_with_config(config.config_value());
+            let providers = capability.output_guardrails_with_config(config.config_value());
             (!providers.is_empty()).then(|| {
                 providers
                     .into_iter()

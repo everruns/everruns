@@ -364,7 +364,7 @@ pub struct TurnFinishingContext<'a> {
 
 /// A local check of a candidate answer. Runs only while the turn can still
 /// accept input. Implementations must be side-effect free for replay.
-pub trait TurnFinisher: Send + Sync {
+pub trait TurnCompletionGate: Send + Sync {
     fn on_turn_finishing(
         &self,
         context: TurnFinishingContext<'_>,
@@ -398,7 +398,7 @@ pub trait Capability: Send + Sync {
     }
 
     /// An optional completion condition contributed by this capability.
-    fn turn_finisher(&self) -> Option<&dyn TurnFinisher> {
+    fn turn_completion_gate(&self) -> Option<&dyn TurnCompletionGate> {
         None
     }
 
@@ -909,7 +909,7 @@ pub trait Capability: Send + Sync {
     /// cost-control masking. Storage messages remain unchanged.
     ///
     /// By default, returns None (no model-view transformation).
-    fn model_view_provider(&self) -> Option<Arc<dyn ModelViewProvider>> {
+    fn model_input_transform(&self) -> Option<Arc<dyn ModelInputTransform>> {
         None
     }
 
@@ -918,7 +918,7 @@ pub trait Capability: Send + Sync {
     /// message is emitted. The hook may perform a side effect (e.g. schedule a
     /// continuation) and/or return extra fields to augment the user-facing error
     /// copy. This is the platform seam for capability-owned error recovery — the
-    /// same in-process hook family as [`Self::tool_call_hooks`] and
+    /// same in-process hook family as [`Self::tool_narration_hooks`] and
     /// [`Self::message_filter_provider`]; the reason atom invokes it generically
     /// and knows nothing about any specific capability's behavior. See
     /// [`crate::runtime::llm_error_hook`].
@@ -1007,24 +1007,24 @@ pub trait Capability: Send + Sync {
     /// These hooks run before each individual tool is executed — for *every*
     /// tool the agent calls (built-in, MCP, or client-side), not just this
     /// capability's own tools. A hook can mutate the tool call or block it
-    /// outright (returning [`crate::runtime::tool_hooks::PreToolUseDecision::Block`]), which
+    /// outright (returning [`crate::runtime::tool_hooks::BeforeToolDecision::Block`]), which
     /// makes this the seam for cross-cutting policy such as approval gating.
     /// The first hook to block wins.
     ///
     /// By default, returns an empty vector (no hooks).
-    fn pre_tool_use_hooks(&self) -> Vec<Arc<dyn crate::runtime::tool_hooks::PreToolUseHook>> {
+    fn before_tool_hooks(&self) -> Vec<Arc<dyn crate::runtime::tool_hooks::BeforeToolHook>> {
         vec![]
     }
 
     /// Returns pre-tool execution hooks adapted to per-capability config.
     ///
-    /// Default delegates to `pre_tool_use_hooks()`. Capabilities whose hook
+    /// Default delegates to `before_tool_hooks()`. Capabilities whose hook
     /// behavior depends on config (e.g. `guardrails`) override this.
-    fn pre_tool_use_hooks_with_config(
+    fn before_tool_hooks_with_config(
         &self,
         _config: &serde_json::Value,
-    ) -> Vec<Arc<dyn crate::runtime::tool_hooks::PreToolUseHook>> {
-        self.pre_tool_use_hooks()
+    ) -> Vec<Arc<dyn crate::runtime::tool_hooks::BeforeToolHook>> {
+        self.before_tool_hooks()
     }
 
     /// Returns post-tool execution hooks provided by this capability.
@@ -1034,19 +1034,19 @@ pub trait Capability: Send + Sync {
     /// Capability-contributed hooks run before infrastructure (final) hooks.
     ///
     /// By default, returns an empty vector (no hooks).
-    fn post_tool_exec_hooks(&self) -> Vec<Arc<dyn crate::runtime::tool_hooks::PostToolExecHook>> {
+    fn after_tool_hooks(&self) -> Vec<Arc<dyn crate::runtime::tool_hooks::AfterToolHook>> {
         vec![]
     }
 
     /// Returns post-tool execution hooks adapted to per-capability config.
     ///
-    /// Default delegates to `post_tool_exec_hooks()`. Capabilities whose hook
+    /// Default delegates to `after_tool_hooks()`. Capabilities whose hook
     /// behavior depends on config (e.g. `guardrails`) override this.
-    fn post_tool_exec_hooks_with_config(
+    fn after_tool_hooks_with_config(
         &self,
         _config: &serde_json::Value,
-    ) -> Vec<Arc<dyn crate::runtime::tool_hooks::PostToolExecHook>> {
-        self.post_tool_exec_hooks()
+    ) -> Vec<Arc<dyn crate::runtime::tool_hooks::AfterToolHook>> {
+        self.after_tool_hooks()
     }
 
     /// Returns tool definition hooks provided by this capability.
@@ -1089,14 +1089,8 @@ pub trait Capability: Send + Sync {
         self.tool_definition_hooks_with_config(config)
     }
 
-    /// Returns tool call hooks provided by this capability.
-    ///
-    /// These hooks run after the model has produced a tool call. They can read
-    /// model-authored metadata for UI display and transform the tool call used
-    /// for actual execution.
-    ///
-    /// By default, returns an empty vector (no tool call handling).
-    fn tool_call_hooks(&self) -> Vec<Arc<dyn ToolCallHook>> {
+    /// Read model-authored metadata for display without modifying execution.
+    fn tool_narration_hooks(&self) -> Vec<Arc<dyn ToolNarrationHook>> {
         vec![]
     }
 
@@ -1244,19 +1238,19 @@ pub trait Capability: Send + Sync {
     ///
     /// Each provider is armed once per assistant message stream with the
     /// fully assembled system prompt and per-capability config; the returned
-    /// per-stream `OutputGuardrailRun` is invoked after every batched delta
+    /// per-stream `StreamGuardrailRun` is invoked after every batched delta
     /// in the streaming hot path. Returning `Block` aborts the stream and
     /// the client is told to replace the accumulated text with a canned
     /// message. See [`crate::runtime::output_guardrail`].
     ///
     /// Default: no guardrails.
-    fn output_guardrails(&self) -> Vec<Arc<dyn crate::runtime::output_guardrail::OutputGuardrail>> {
+    fn stream_guardrails(&self) -> Vec<Arc<dyn crate::runtime::output_guardrail::StreamGuardrail>> {
         vec![]
     }
 
     /// Async, end-of-message output guardrails (EVE-573).
     ///
-    /// Unlike [`Self::output_guardrails`] (synchronous, per-delta, hot path),
+    /// Unlike [`Self::stream_guardrails`] (synchronous, per-delta, hot path),
     /// these providers run **once** on the fully assembled assistant message
     /// after streaming completes and before the message is finalized into
     /// context. They receive an LLM-capable context and may perform I/O (e.g.
@@ -1265,17 +1259,17 @@ pub trait Capability: Send + Sync {
     /// configured — keeping the common (no-output-check) case free of work.
     ///
     /// Default: no guardrails.
-    fn post_output_guardrails_with_config(
+    fn output_guardrails_with_config(
         &self,
         _config: &serde_json::Value,
-    ) -> Vec<Arc<dyn crate::runtime::output_guardrail::PostGenerationOutputGuardrail>> {
+    ) -> Vec<Arc<dyn crate::runtime::output_guardrail::OutputGuardrail>> {
         vec![]
     }
 
     /// Returns end-of-message citation annotation hooks contributed by this
     /// capability, adapted to per-agent config.
     ///
-    /// Like [`Self::post_output_guardrails_with_config`], these run once on the
+    /// Like [`Self::output_guardrails_with_config`], these run once on the
     /// fully assembled assistant message after streaming completes. But instead
     /// of a block/allow decision they attach citation [`crate::runtime::message::TextAnnotation`]s
     /// to the message text (optionally rewriting it first, e.g. to strip inline
@@ -1375,7 +1369,7 @@ impl ModelToolBudget {
     }
 }
 
-pub trait ToolCallHook: Send + Sync {
+pub trait ToolNarrationHook: Send + Sync {
     fn narration(
         &self,
         _tool_def: Option<&ToolDefinition>,
@@ -1386,20 +1380,16 @@ pub trait ToolCallHook: Send + Sync {
     ) -> Option<String> {
         None
     }
-
-    fn transform_for_execution(&self, tool_call: ToolCall) -> ToolCall {
-        tool_call
-    }
 }
 
-/// Adapts a [`Capability`]'s [`Capability::narrate`] into a [`ToolCallHook`] so
+/// Adapts a [`Capability`]'s [`Capability::narrate`] into a [`ToolNarrationHook`] so
 /// capability-owned narration flows through the same hook channel the act atom
 /// already consults. One is registered per applied capability during
 /// `assemble`, after every explicit tool-call hook, so model-authored
 /// narration (e.g. `human_intent`) still takes precedence.
 pub struct CapabilityNarrationHook(pub Arc<dyn Capability>);
 
-impl ToolCallHook for CapabilityNarrationHook {
+impl ToolNarrationHook for CapabilityNarrationHook {
     fn narration(
         &self,
         tool_def: Option<&ToolDefinition>,

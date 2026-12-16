@@ -14,7 +14,7 @@ use everruns_contracts::typed_id::SessionId;
 use everruns_core::builtins::{DistillOutputHook, PersistOutputHook};
 use everruns_core::host::{InMemorySessionFileStore, RealDiskFileStore, multi_root_file_system};
 use everruns_core::tool_context::ToolContext;
-use everruns_core::tool_hooks::PostToolExecHook;
+use everruns_core::tool_hooks::AfterToolHook;
 #[cfg(any(feature = "bashkit", feature = "filesystem"))]
 use everruns_core::tools::{Tool, ToolExecutionResult};
 use everruns_core::{MountFs, WorkspaceRootSet, session_files::SessionFileSystem};

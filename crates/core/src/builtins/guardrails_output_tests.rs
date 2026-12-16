@@ -41,11 +41,11 @@
         text: &str,
     ) -> GuardrailDecision {
         let provider = GuardrailsCapability
-            .post_output_guardrails_with_config(config)
+            .output_guardrails_with_config(config)
             .into_iter()
             .next()
             .expect("an output llm_judge/mcp check contributes the end-of-message provider");
-        let ctx = PostGenerationOutputContext {
+        let ctx = OutputGuardrailContext {
             system_prompt: "",
             message_text: text,
             utility_llm_service: utility.as_ref(),

@@ -104,12 +104,29 @@ pub struct SessionServices {
     pub augmentor: Option<Arc<dyn crate::host::HostToolAugmentor>>,
 }
 
+/// Derive a gate from live session authority, including blueprint dispatch.
+pub type SessionGate = fn(
+    &crate::ExecutionSession,
+    &[CapabilityRef],
+) -> Option<Arc<dyn crate::tool_hooks::BeforeToolHook>>;
+
 /// Admission authorities resolved for the current organization and agent.
 /// An embedded host without metering may use the default.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct TurnPolicies {
+    pub session_gate: SessionGate,
     pub budget: Option<Arc<dyn BudgetChecker>>,
     pub outbound: Option<Arc<dyn crate::tool_execution::OutboundToolRateLimiter>>,
+}
+
+impl Default for TurnPolicies {
+    fn default() -> Self {
+        Self {
+            budget: None,
+            outbound: None,
+            session_gate: email_policy::session_gate,
+        }
+    }
 }
 
 /// Keep explicit cancellation distinct from loss of durable ownership.
@@ -126,8 +143,13 @@ pub struct ReasoningControl {
     pub initial: Option<everruns_contracts::ReasoningEffort>,
 }
 
+/// Resolve a host listener only for an enabled capability, scoped to its organization.
+pub type HostTurnEndListener =
+    Arc<dyn Fn(i64, &str) -> Option<Arc<dyn crate::capabilities::TurnEndListener>> + Send + Sync>;
+
 /// Background events must use an emitter outside the foreground lease.
 pub struct BackgroundServices {
+    pub turn_end_listener: Option<HostTurnEndListener>,
     pub dreaming: Option<Arc<dyn crate::dreaming::DreamingStore>>,
     pub events: Arc<dyn EventEmitter>,
 }
@@ -200,6 +222,7 @@ pub trait RuntimeHostAdapter: Send + Sync + Clone + 'static {
     fn event_emitter(&self) -> Arc<dyn EventEmitter>;
     fn background_services(&self) -> BackgroundServices {
         BackgroundServices {
+            turn_end_listener: None,
             dreaming: None,
             events: self.event_emitter(),
         }
@@ -280,9 +303,9 @@ pub struct ToolContextRequest<'a> {
 
 struct RuntimeExecutionCapabilities {
     tool_registry: ToolRegistry,
-    post_tool_hooks: Vec<Arc<dyn crate::tool_hooks::PostToolExecHook>>,
-    pre_tool_hooks: Vec<Arc<dyn crate::tool_hooks::PreToolUseHook>>,
-    tool_call_hooks: Vec<Arc<dyn crate::ToolCallHook>>,
+    post_tool_hooks: Vec<Arc<dyn crate::tool_hooks::AfterToolHook>>,
+    pre_tool_hooks: Vec<Arc<dyn crate::tool_hooks::BeforeToolHook>>,
+    tool_narration_hooks: Vec<Arc<dyn crate::ToolNarrationHook>>,
     subagent_nesting_policy: crate::delegation_services::SubagentNestingPolicy,
     resolved_capabilities: Vec<CapabilityRef>,
     tool_surface_plan: everruns_contracts::runtime::tool_surface::ToolSurfacePlan,

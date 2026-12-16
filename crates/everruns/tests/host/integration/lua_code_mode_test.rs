@@ -16,7 +16,7 @@ use everruns_contracts::model_spec::ModelSpec;
 use everruns_contracts::provider::DriverId;
 use everruns_contracts::runtime::Capability;
 use everruns_contracts::runtime::tool_context::ToolContext;
-use everruns_contracts::runtime::tool_hooks::{PreToolUseDecision, PreToolUseHook};
+use everruns_contracts::runtime::tool_hooks::{BeforeToolDecision, BeforeToolHook};
 use everruns_contracts::tool_types::{ToolCall, ToolDefinition};
 use everruns_contracts::typed_id::{AgentId, HarnessId, SessionId};
 use everruns_core::CapabilityRegistry;
@@ -158,21 +158,21 @@ async fn hides_math_tools_but_runs_them_via_lua() {
 struct DenyMultiplyHook;
 
 #[async_trait::async_trait]
-impl PreToolUseHook for DenyMultiplyHook {
+impl BeforeToolHook for DenyMultiplyHook {
     async fn before_exec(
         &self,
         tool_call: ToolCall,
         _tool_def: &ToolDefinition,
         _context: &ToolContext,
-    ) -> PreToolUseDecision {
+    ) -> BeforeToolDecision {
         if tool_call.name == "multiply" {
-            return PreToolUseDecision::Block {
+            return BeforeToolDecision::Block {
                 tool_call,
                 reason: "multiply is denied".to_string(),
                 user_message: None,
             };
         }
-        PreToolUseDecision::Continue(tool_call)
+        BeforeToolDecision::Continue(tool_call)
     }
 }
 
@@ -188,7 +188,7 @@ impl Capability for DenyMultiplyCapability {
     fn description(&self) -> &str {
         "Test capability: blocks the multiply tool."
     }
-    fn pre_tool_use_hooks(&self) -> Vec<Arc<dyn PreToolUseHook>> {
+    fn before_tool_hooks(&self) -> Vec<Arc<dyn BeforeToolHook>> {
         vec![Arc::new(DenyMultiplyHook)]
     }
 }

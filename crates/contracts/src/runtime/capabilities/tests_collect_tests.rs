@@ -380,23 +380,23 @@ fn test_collect_model_view_providers_honors_resolve_for_model_delegation() {
         serde_json::json!({"suffix": "delegated"}),
     )];
 
-    // Outer has no model_view_provider; inner does. resolve_for_model
+    // Outer has no model_input_transform; inner does. resolve_for_model
     // delegates to inner so the provider should be collected.
-    let collected = collect_model_view_providers(&configs, &registry, Some("selected-model"));
+    let collected = collect_model_input_transforms(&configs, &registry, Some("selected-model"));
     assert_eq!(
-        collected.model_view_providers.len(),
+        collected.model_input_transforms.len(),
         1,
         "provider from resolved inner capability must be collected"
     );
     assert!(
-        collect_model_view_providers(&configs, &registry, Some("other-model"))
-            .model_view_providers
+        collect_model_input_transforms(&configs, &registry, Some("other-model"))
+            .model_input_transforms
             .is_empty()
     );
     let session_id = SessionId::from_seed(42);
-    let output = collected.apply_model_view(
+    let output = collected.transform_model_input(
         vec![RuntimeMessage::user("original")],
-        &ModelViewContext {
+        &ModelInputContext {
             session_id,
             prior_usage: None,
             provider_managed_reduction: false,

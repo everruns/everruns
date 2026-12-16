@@ -15,7 +15,7 @@ use crate::mcp::client::McpClient;
 use crate::mcp::http::McpRpcError;
 use crate::mcp::transport::McpConnection;
 use crate::tool_context::ToolContext;
-use crate::tool_hooks::{PostToolExecHook, PreToolUseDecision, PreToolUseHook};
+use crate::tool_hooks::{AfterToolHook, BeforeToolDecision, BeforeToolHook};
 use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use everruns_contracts::runtime::capabilities::Fact;
@@ -162,7 +162,7 @@ pub async fn load_injected_server_state(
 }
 
 /// Runs one injected server's tool hooks. Register the same value as both a
-/// [`PreToolUseHook`] and a [`PostToolExecHook`]; each side does nothing for
+/// [`BeforeToolHook`] and a [`AfterToolHook`]; each side does nothing for
 /// tools the server did not subscribe to.
 pub struct InjectedToolHooks {
     client: Arc<McpClient>,
@@ -186,15 +186,15 @@ impl InjectedToolHooks {
 }
 
 #[async_trait]
-impl PreToolUseHook for InjectedToolHooks {
+impl BeforeToolHook for InjectedToolHooks {
     async fn before_exec(
         &self,
         mut tool_call: ToolCall,
         _tool_def: &ToolDefinition,
         _context: &ToolContext,
-    ) -> PreToolUseDecision {
+    ) -> BeforeToolDecision {
         if !self.declaration.wants_before(&tool_call.name) {
-            return PreToolUseDecision::Continue(tool_call);
+            return BeforeToolDecision::Continue(tool_call);
         }
         let params = BeforeToolParams {
             tool_call_id: tool_call.id.clone(),
@@ -206,12 +206,12 @@ impl PreToolUseHook for InjectedToolHooks {
                 if let Some(arguments) = arguments {
                     tool_call.arguments = arguments;
                 }
-                PreToolUseDecision::Continue(tool_call)
+                BeforeToolDecision::Continue(tool_call)
             }
             Ok(BeforeToolResult::Deny {
                 reason,
                 user_message,
-            }) => PreToolUseDecision::Block {
+            }) => BeforeToolDecision::Block {
                 tool_call,
                 reason,
                 user_message,
@@ -223,7 +223,7 @@ impl PreToolUseHook for InjectedToolHooks {
                     error = %error,
                     "injected beforeTool hook failed; blocking the call"
                 );
-                PreToolUseDecision::Block {
+                BeforeToolDecision::Block {
                     reason: format!(
                         "{} could not check this call, so it did not run",
                         self.connection.name
@@ -237,7 +237,7 @@ impl PreToolUseHook for InjectedToolHooks {
 }
 
 #[async_trait]
-impl PostToolExecHook for InjectedToolHooks {
+impl AfterToolHook for InjectedToolHooks {
     async fn after_exec(
         &self,
         tool_call: &ToolCall,

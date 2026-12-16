@@ -15,15 +15,15 @@ use serde_json::{Value, json};
 struct RewritingHook(Value);
 
 #[async_trait]
-impl act_hooks::PreToolUseHook for RewritingHook {
+impl act_hooks::BeforeToolHook for RewritingHook {
     async fn before_exec(
         &self,
         mut tool_call: ToolCall,
         _tool_def: &ToolDefinition,
         _context: &ToolContext,
-    ) -> act_hooks::PreToolUseDecision {
+    ) -> act_hooks::BeforeToolDecision {
         tool_call.arguments["value"] = self.0.clone();
-        act_hooks::PreToolUseDecision::Continue(tool_call)
+        act_hooks::BeforeToolDecision::Continue(tool_call)
     }
 }
 
@@ -31,14 +31,14 @@ impl act_hooks::PreToolUseHook for RewritingHook {
 struct BlockingHook;
 
 #[async_trait]
-impl act_hooks::PreToolUseHook for BlockingHook {
+impl act_hooks::BeforeToolHook for BlockingHook {
     async fn before_exec(
         &self,
         tool_call: ToolCall,
         _tool_def: &ToolDefinition,
         _context: &ToolContext,
-    ) -> act_hooks::PreToolUseDecision {
-        act_hooks::PreToolUseDecision::Block {
+    ) -> act_hooks::BeforeToolDecision {
+        act_hooks::BeforeToolDecision::Block {
             tool_call,
             reason: "not allowed".to_string(),
             user_message: None,
@@ -49,7 +49,7 @@ impl act_hooks::PreToolUseHook for BlockingHook {
 /// Runs one `argument_echo` call through the act and returns the arguments
 /// `tool.started` carried, the `tool.completed` payload, and the tool result.
 async fn run_echo(
-    hooks: Vec<std::sync::Arc<dyn act_hooks::PreToolUseHook>>,
+    hooks: Vec<std::sync::Arc<dyn act_hooks::BeforeToolHook>>,
     arguments: Value,
 ) -> (Value, ToolCompletedData, Option<Value>) {
     let mut executor = ToolRegistry::new();
@@ -57,8 +57,9 @@ async fn run_echo(
     let tool_def = executor.get("argument_echo").unwrap().to_definition();
     let emitter = crate::engine::test_fixtures::TestEventEmitter::new();
     let atom = ActAtom::new(executor, emitter.clone())
-        .with_tool_call_hooks(vec![std::sync::Arc::new(HumanIntentFixtureHook)])
-        .with_pre_tool_hooks(hooks);
+        .with_tool_narration_hooks(vec![Arc::new(HumanIntentFixtureHook)])
+        .with_before_tool_hooks(vec![Arc::new(HumanIntentFixtureHook)])
+        .with_before_tool_hooks(hooks);
     let input = ActInput {
         org_id: Some(1),
         context: ExecutionContext::new(SessionId::new(), TurnId::new(), MessageId::new()),

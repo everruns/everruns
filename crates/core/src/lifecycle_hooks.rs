@@ -52,7 +52,7 @@ pub struct TurnHookContext {
 // Decisions
 // ============================================================================
 
-/// Outcome of a `user_prompt_submit` chain. Mirrors `PreToolUseDecision` but
+/// Outcome of a `user_prompt_submit` chain. Mirrors `BeforeToolDecision` but
 /// over the user message text rather than a `ToolCall`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UserPromptDecision {

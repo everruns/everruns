@@ -90,7 +90,7 @@ pub mod usage_limit_auto_continue;
 // aliases of core's provider-neutral execution modules, not copied contracts.
 pub(crate) use crate::capabilities::{
     Capability, CapabilityLocalization, CapabilityRegistry, CapabilityStatus, Fact, FactsContext,
-    ModelViewContext, ModelViewProvider, RiskLevel, SystemPromptContext, ToolDefinitionHook,
+    ModelInputContext, ModelInputTransform, RiskLevel, SystemPromptContext, ToolDefinitionHook,
     Volatility,
 };
 pub(crate) use crate::tool_hooks;

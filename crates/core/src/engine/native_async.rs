@@ -45,30 +45,56 @@ pub trait NativeAsyncExecutor: Send + Sync + 'static {
     async fn execute(&self, call: NativeToolCall) -> Result<String>;
 }
 
-// Tool RPCs must progress while journal writes await the same transport lock.
-// Ownership remains local: dropping the coordinator aborts every running task.
-struct OwnedJob {
+/// Tool RPCs must progress while journal writes await the same transport lock.
+/// Both protocols own their tasks until joined. Dropping a job (including
+/// while waiting for a join) must never leave tool work running detached.
+pub(crate) struct OwnedJob<T> {
     id: String,
-    handle: tokio::task::JoinHandle<(String, Result<String>)>,
+    handle: tokio::task::JoinHandle<Result<T>>,
 }
-impl Drop for OwnedJob {
+
+impl<T: Send + 'static> OwnedJob<T> {
+    pub(crate) fn spawn(
+        id: String,
+        work: impl Future<Output = Result<T>> + Send + 'static,
+    ) -> Self {
+        Self {
+            id,
+            handle: tokio::spawn(work),
+        }
+    }
+
+    #[cfg(any(
+        feature = "host",
+        all(feature = "execution-host", not(target_arch = "wasm32"))
+    ))]
+    pub(crate) fn is_finished(&self) -> bool {
+        self.handle.is_finished()
+    }
+
+    pub(crate) fn abort(&self) {
+        self.handle.abort();
+    }
+}
+
+impl<T> Drop for OwnedJob<T> {
     fn drop(&mut self) {
         self.handle.abort();
     }
 }
-impl std::future::Future for OwnedJob {
-    type Output = (String, Result<String>);
+
+impl<T> Future for OwnedJob<T> {
+    type Output = (
+        String,
+        std::result::Result<Result<T>, tokio::task::JoinError>,
+    );
+
     fn poll(
         mut self: std::pin::Pin<&mut Self>,
-        context: &mut std::task::Context<'_>,
+        cx: &mut std::task::Context<'_>,
     ) -> std::task::Poll<Self::Output> {
-        match std::pin::Pin::new(&mut self.handle).poll(context) {
-            std::task::Poll::Ready(Ok(result)) => std::task::Poll::Ready(result),
-            std::task::Poll::Ready(Err(_)) => {
-                std::task::Poll::Ready((self.id.clone(), Err(AgentLoopError::Cancelled)))
-            }
-            std::task::Poll::Pending => std::task::Poll::Pending,
-        }
+        let result = std::task::ready!(std::pin::Pin::new(&mut self.handle).poll(cx));
+        std::task::Poll::Ready((std::mem::take(&mut self.id), result))
     }
 }
 
@@ -76,7 +102,7 @@ pub struct NativeAsyncCoordinator {
     journal: Box<dyn NativeAsyncJournal>,
     executor: Arc<dyn NativeAsyncExecutor>,
     checkpoint: NativeAsyncCheckpoint,
-    jobs: FuturesUnordered<OwnedJob>,
+    jobs: FuturesUnordered<OwnedJob<String>>,
     scheduler: ToolScheduler,
     serialize_all: bool,
     poisoned: bool,
@@ -203,15 +229,10 @@ impl NativeAsyncCoordinator {
             .reserve(policy.concurrency_class.as_deref(), self.serialize_all);
         let executor = self.executor.clone();
         let call_id = call.id().to_owned();
-        let handle = tokio::spawn(async move {
+        self.jobs.push(OwnedJob::spawn(call_id, async move {
             let _permit = admission.await;
-            let id = call.id().to_owned();
-            (id, executor.execute(call).await)
-        });
-        self.jobs.push(OwnedJob {
-            id: call_id,
-            handle,
-        });
+            executor.execute(call).await
+        }));
         Ok(())
     }
 
@@ -336,7 +357,7 @@ impl NativeAsyncCoordinator {
                 _ = tokio::time::sleep_until(self.last_heartbeat + std::time::Duration::from_secs(10)) => self.heartbeat().await?,
                 completed = self.jobs.next(), if !self.jobs.is_empty() => {
                     if let Some((id, result)) = completed {
-                        self.settle(id, result).await?;
+                        self.settle(id, result.unwrap_or(Err(AgentLoopError::Cancelled))).await?;
                     }
                 }
                 event = stream.next() => {
@@ -414,7 +435,7 @@ impl NativeAsyncCoordinator {
                 _ = lease_tick.tick() => self.heartbeat().await?,
                 completed = self.jobs.next() => {
                     if let Some((id, result)) = completed {
-                        self.settle(id, result).await?;
+                        self.settle(id, result.unwrap_or(Err(AgentLoopError::Cancelled))).await?;
                         return Ok(true);
                     }
                     return Ok(false);
@@ -448,9 +469,10 @@ impl NativeAsyncCoordinator {
     pub async fn cancel(&mut self) -> Result<()> {
         self.healthy()?;
         for job in self.jobs.iter() {
-            job.handle.abort();
+            job.abort();
         }
-        while let Some((id, result)) = self.jobs.next().await {
+        while let Some((id, joined)) = self.jobs.next().await {
+            let result = joined.unwrap_or(Err(AgentLoopError::Cancelled));
             if !matches!(result, Err(AgentLoopError::Cancelled)) {
                 let output = result.unwrap_or_else(|error| {
                     serde_json::json!({"error":error.to_string()}).to_string()
@@ -596,6 +618,26 @@ mod tests {
     }
     fn stream(events: Vec<LlmStreamEvent>) -> LlmResponseStream {
         Box::pin(futures::stream::iter(events.into_iter().map(Ok)))
+    }
+
+    #[tokio::test]
+    async fn dropped_job_cancels_its_task_even_during_join() {
+        let (started, ready) = tokio::sync::oneshot::channel();
+        let (held, released) = tokio::sync::oneshot::channel::<()>();
+        let mut job = OwnedJob::<()>::spawn("call".into(), async move {
+            let _held = held;
+            started.send(()).unwrap();
+            std::future::pending().await
+        });
+        ready.await.unwrap();
+        assert!(futures::poll!(&mut job).is_pending());
+        drop(job);
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_secs(2), released)
+                .await
+                .unwrap()
+                .is_err()
+        );
     }
 
     #[tokio::test]

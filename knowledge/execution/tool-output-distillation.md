@@ -14,7 +14,7 @@ Large tool results bloat the context window, raise cost, and expand the prompt-i
 
 The `tool_output_distillation` capability closes that gap. It produces a compact, **content-aware inline view** of large non-exec tool results at capture time, while persisting the full original to the session filesystem so the agent can recover it losslessly via `read_file`.
 
-This is the Everruns adoption of the "shell/tool output rewriting" idea (cf. RTK / headroom's ContentRouter), reframed for a runtime that owns the agent: a capability-contributed `PostToolExecHook` rather than an external CLI wrapper.
+This is the Everruns adoption of the "shell/tool output rewriting" idea (cf. RTK / headroom's ContentRouter), reframed for a runtime that owns the agent: a capability-contributed `AfterToolHook` rather than an external CLI wrapper.
 
 ## Design Principles
 
@@ -31,7 +31,7 @@ Per-tool output flows through these stages (see `knowledge/execution/tool-execut
 ```
 tool returns result
   → tool-side verbosity budget (exec tools only; tool_output_sanitizer)
-  → capability PostToolExecHooks   ← DistillOutputHook runs HERE
+  → capability AfterToolHooks   ← DistillOutputHook runs HERE
   → final hooks: PersistOutputHook → OutputHardLimitHook (64 KiB ceiling)
 ```
 
@@ -71,7 +71,7 @@ The full original is written to `/outputs/{tool_call_id}.stdout` in the session 
 
 ## Configuration
 
-Distillation is a capability with **no per-agent config in v1**: `PostToolExecHook` has no config-bearing channel (unlike `tool_definition_hooks_with_config`), matching the sibling `tool_output_persistence`. Tunable thresholds are a noted follow-up (would require a config-bearing hook variant). It depends on `session_file_system`.
+Distillation is a capability with **no per-agent config in v1**: `AfterToolHook` has no config-bearing channel (unlike `tool_definition_hooks_with_config`), matching the sibling `tool_output_persistence`. Tunable thresholds are a noted follow-up (would require a config-bearing hook variant). It depends on `session_file_system`.
 
 It is included by default in Worker and the workers built on it, alongside output persistence and compaction; deprecated Generic retains it. See the [shared presets](../../crates/contracts/src/capability/presets.rs).
 

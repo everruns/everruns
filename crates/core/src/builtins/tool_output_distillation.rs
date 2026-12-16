@@ -13,7 +13,7 @@
 //   destroys the tail. This capability targets exactly that gap.
 //
 // Design decisions:
-// - Implemented as a `PostToolExecHook`, the same seam as
+// - Implemented as a `AfterToolHook`, the same seam as
 //   `tool_output_persistence`. Capability hooks run BEFORE the final
 //   infrastructure hooks (persistence + hard-limit), so a distilled result is
 //   what the downstream hooks see.
@@ -39,7 +39,7 @@ use serde_json::{Value, json};
 
 use super::tool_output_persistence::{annotate_truncated_output, persist_output};
 use super::{Capability, CapabilityLocalization, CapabilityStatus};
-use crate::builtins::tool_hooks::PostToolExecHook;
+use crate::builtins::tool_hooks::AfterToolHook;
 use crate::builtins::tool_types::{ToolCall, ToolDefinition, ToolResult};
 use crate::tool_context::ToolContext;
 
@@ -104,7 +104,7 @@ impl Capability for ToolOutputDistillationCapability {
         vec!["session_file_system"]
     }
 
-    fn post_tool_exec_hooks(&self) -> Vec<Arc<dyn PostToolExecHook>> {
+    fn after_tool_hooks(&self) -> Vec<Arc<dyn AfterToolHook>> {
         vec![Arc::new(DistillOutputHook)]
     }
 }
@@ -113,7 +113,7 @@ impl Capability for ToolOutputDistillationCapability {
 pub struct DistillOutputHook;
 
 #[async_trait]
-impl PostToolExecHook for DistillOutputHook {
+impl AfterToolHook for DistillOutputHook {
     async fn after_exec(
         &self,
         tool_call: &ToolCall,

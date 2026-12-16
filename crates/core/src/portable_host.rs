@@ -132,10 +132,10 @@ pub use runtime_context::{
     assemble_turn_context, assemble_turn_context_from_snapshot, inspect_turn_context,
 };
 pub use runtime_host::{
-    BackgroundServices, ModelServices, ReasoningControl, RecoveryStores, ResolvedTurnInputs,
-    RuntimeHostAdapter, RuntimeSessionLifecycle, SessionServices, ToolContextRequest, ToolServices,
-    TurnCancellation, TurnPolicies, execute_act_activity, execute_reason_activity,
-    execute_reason_activity_with_prompt_messages,
+    BackgroundServices, HostTurnEndListener, ModelServices, ReasoningControl, RecoveryStores,
+    ResolvedTurnInputs, RuntimeHostAdapter, RuntimeSessionLifecycle, SessionGate, SessionServices,
+    ToolContextRequest, ToolServices, TurnCancellation, TurnPolicies, execute_act_activity,
+    execute_reason_activity, execute_reason_activity_with_prompt_messages,
 };
 pub use session_file_system_factory::{
     DisabledSessionFileSystemFactory, FixedSessionFileSystemFactory, SessionFileSystemFactory,

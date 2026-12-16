@@ -26,7 +26,7 @@ use crate::builtins::capabilities::{Capability, CapabilityLocalization, SystemPr
 use crate::builtins::tool_approval::{
     ApprovalDecision, ApprovalMode, DEFAULT_APPROVAL_TIMEOUT_SECONDS, approval_deferral,
 };
-use crate::builtins::tool_hooks::{PolicyGate, PreToolUseDecision, PreToolUseHook};
+use crate::builtins::tool_hooks::{BeforeToolDecision, BeforeToolHook, PolicyGate};
 use crate::builtins::tool_narration::{
     ToolNarrationContext, ToolNarrationPhase, arg_str, labeled_phrase, truncate,
 };
@@ -210,13 +210,13 @@ impl RolesGate {
         tool_call: ToolCall,
         tool_def: &ToolDefinition,
         context: &ToolContext,
-    ) -> PreToolUseDecision {
+    ) -> BeforeToolDecision {
         let Some((roles, on_miss)) = self.config.restriction_for(&tool_call.name) else {
-            return PreToolUseDecision::Continue(tool_call);
+            return BeforeToolDecision::Continue(tool_call);
         };
         let authority = turn_authority(context, &self.config.role_set).await;
         if !roles.is_empty() && authority.holds_any(&roles) {
-            return PreToolUseDecision::Continue(tool_call);
+            return BeforeToolDecision::Continue(tool_call);
         }
         let wanted = if roles.is_empty() {
             "no role (its restrictions disagree)".to_string()
@@ -235,7 +235,7 @@ impl RolesGate {
         );
         // A restriction nobody can satisfy cannot be approved either.
         if on_miss == OnMiss::Deny || roles.is_empty() {
-            return PreToolUseDecision::Block {
+            return BeforeToolDecision::Block {
                 reason: format!(
                     "`{}` is for {wanted}. This turn acts for {who}, who does not hold it, so it \
                      did not run. Tell the person; someone holding the role can ask for it.",
@@ -266,7 +266,7 @@ impl RolesGate {
                 )),
             ),
             ApprovalDecision::Reject | ApprovalDecision::RejectAlways => {
-                PreToolUseDecision::Block {
+                BeforeToolDecision::Block {
                     reason: format!(
                         "`{}` was rejected by the person who holds {wanted}",
                         tool_call.name
@@ -276,7 +276,7 @@ impl RolesGate {
                 }
             }
             ApprovalDecision::Cancelled | ApprovalDecision::Unavailable => {
-                PreToolUseDecision::Block {
+                BeforeToolDecision::Block {
                     reason: format!(
                         "`{}` is for {wanted} and nobody could be asked, so it did not run.",
                         tool_call.name
@@ -298,8 +298,8 @@ impl RolesGate {
         wanted: &str,
         approver: Option<uuid::Uuid>,
         context: &ToolContext,
-    ) -> PreToolUseDecision {
-        let refused = |why: String| PreToolUseDecision::Block {
+    ) -> BeforeToolDecision {
+        let refused = |why: String| BeforeToolDecision::Block {
             reason: format!(
                 "`{}` was approved, but {why}, so it did not run. Someone holding {wanted} \
                  needs to approve it from the console or API.",
@@ -324,7 +324,7 @@ impl RolesGate {
             _ => false,
         };
         if holds {
-            PreToolUseDecision::Continue(tool_call)
+            BeforeToolDecision::Continue(tool_call)
         } else {
             tracing::warn!(
                 session_id = %context.session_id,
@@ -338,13 +338,13 @@ impl RolesGate {
 }
 
 #[async_trait]
-impl PreToolUseHook for RolesGate {
+impl BeforeToolHook for RolesGate {
     async fn before_exec(
         &self,
         tool_call: ToolCall,
         tool_def: &ToolDefinition,
         context: &ToolContext,
-    ) -> PreToolUseDecision {
+    ) -> BeforeToolDecision {
         self.decide(tool_call, tool_def, context).await
     }
 }
@@ -603,7 +603,7 @@ impl Capability for RolesCapability {
         RolesConfig::from_value(config).map(|_| ())
     }
 
-    fn pre_tool_use_hooks_with_config(&self, config: &Value) -> Vec<Arc<dyn PreToolUseHook>> {
+    fn before_tool_hooks_with_config(&self, config: &Value) -> Vec<Arc<dyn BeforeToolHook>> {
         match config_or_warn(config) {
             Some(config) if !config.restrict.is_empty() => {
                 vec![Arc::new(PolicyGate(RolesGate { config }))]

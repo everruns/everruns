@@ -32,7 +32,7 @@ pub(super) async fn load_execution_capabilities<A: RuntimeHostAdapter>(
             tool_registry: registry,
             post_tool_hooks: Vec::new(),
             pre_tool_hooks: Vec::new(),
-            tool_call_hooks: Vec::new(),
+            tool_narration_hooks: Vec::new(),
             subagent_nesting_policy: crate::delegation_services::SubagentNestingPolicy::default(),
             resolved_capabilities: Vec::new(),
             tool_surface_plan: Default::default(),
@@ -122,16 +122,14 @@ pub(super) async fn load_execution_capabilities<A: RuntimeHostAdapter>(
     // `collect_capability_tools_with_configs` (which skips non-available
     // capabilities). This keeps a `ComingSoon`/unavailable capability from
     // affecting execution via any of its hook seams.
-    let mut post_tool_hooks: Vec<Arc<dyn crate::tool_hooks::PostToolExecHook>> = resolved
+    let mut post_tool_hooks: Vec<Arc<dyn crate::tool_hooks::AfterToolHook>> = resolved
         .resolved_capability_configs
         .iter()
         .flat_map(|config| {
             capability_registry
                 .get(config.capability_id())
                 .filter(|capability| capability.status().is_active())
-                .map(|capability| {
-                    capability.post_tool_exec_hooks_with_config(config.config_value())
-                })
+                .map(|capability| capability.after_tool_hooks_with_config(config.config_value()))
                 .unwrap_or_default()
         })
         .collect();
@@ -163,14 +161,14 @@ pub(super) async fn load_execution_capabilities<A: RuntimeHostAdapter>(
     }
     // Capability-contributed pre-tool hooks run first (e.g. approval gating),
     // then user-hook (`PreToolUse`) specs. The first hook to block wins.
-    let mut pre_tool_hooks: Vec<Arc<dyn crate::tool_hooks::PreToolUseHook>> = resolved
+    let mut pre_tool_hooks: Vec<Arc<dyn crate::tool_hooks::BeforeToolHook>> = resolved
         .resolved_capability_configs
         .iter()
         .flat_map(|config| {
             capability_registry
                 .get(config.capability_id())
                 .filter(|capability| capability.status().is_active())
-                .map(|capability| capability.pre_tool_use_hooks_with_config(config.config_value()))
+                .map(|capability| capability.before_tool_hooks_with_config(config.config_value()))
                 .unwrap_or_default()
         })
         .collect();
@@ -188,7 +186,7 @@ pub(super) async fn load_execution_capabilities<A: RuntimeHostAdapter>(
 
     // Use the hook list assembled by `collect_capability_tools_with_configs` as the
     // single source of truth. It already contains every explicit capability
-    // `tool_call_hooks()` followed by the generated `CapabilityNarrationHook`
+    // `tool_narration_hooks()` followed by the generated `CapabilityNarrationHook`
     // adapters — one per collected capability plus any auto-activated
     // cross-cutting capability such as `background_execution`. Re-deriving only
     // the explicit subset here dropped capability-owned narration, so tools fell
@@ -196,13 +194,13 @@ pub(super) async fn load_execution_capabilities<A: RuntimeHostAdapter>(
     // first in this list, so model-authored narration (`human_intent`) keeps its
     // precedence over default `Tool::narrate()`, and only available capabilities
     // contributed because collection skips non-available ones.
-    let tool_call_hooks = collected.tool_call_hooks;
+    let tool_narration_hooks = collected.tool_narration_hooks;
 
     Ok(RuntimeExecutionCapabilities {
         tool_registry: registry,
         post_tool_hooks,
         pre_tool_hooks,
-        tool_call_hooks,
+        tool_narration_hooks,
         subagent_nesting_policy: subagent_nesting_policy_from_configs(
             &resolved.resolved_capability_configs,
         ),

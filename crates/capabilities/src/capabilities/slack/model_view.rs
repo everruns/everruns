@@ -1,17 +1,17 @@
 //! Slack message references in the prompt-facing view, never in stored text.
 
-use everruns_core::capabilities::{ModelViewContext, ModelViewProvider};
+use everruns_core::capabilities::{ModelInputContext, ModelInputTransform};
 use everruns_core::message::{ContentPart, RuntimeMessage, RuntimeMessageRole};
 use serde_json::Value;
 
-pub(super) struct SlackModelViewProvider;
+pub(super) struct SlackModelInputTransform;
 
-impl ModelViewProvider for SlackModelViewProvider {
-    fn apply_model_view(
+impl ModelInputTransform for SlackModelInputTransform {
+    fn transform_model_input(
         &self,
         mut messages: Vec<RuntimeMessage>,
         _config: &Value,
-        _context: &ModelViewContext<'_>,
+        _context: &ModelInputContext<'_>,
     ) -> Vec<RuntimeMessage> {
         for message in &mut messages {
             if message.role != RuntimeMessageRole::User
@@ -89,7 +89,7 @@ fn valid_timestamp(timestamp: &str) -> bool {
 mod tests {
     use super::super::SlackCapability;
     use everruns_contracts::typed_id::SessionId;
-    use everruns_core::capabilities::{Capability, ModelViewContext};
+    use everruns_core::capabilities::{Capability, ModelInputContext};
     use everruns_core::message::{ContentPart, ExternalActor, RuntimeMessage};
     use serde_json::json;
 
@@ -114,12 +114,12 @@ mod tests {
 
     fn apply(messages: Vec<RuntimeMessage>) -> Vec<RuntimeMessage> {
         SlackCapability
-            .model_view_provider()
+            .model_input_transform()
             .expect("Slack actions need exact message references")
-            .apply_model_view(
+            .transform_model_input(
                 messages,
                 &json!({}),
-                &ModelViewContext {
+                &ModelInputContext {
                     session_id: SessionId::new(),
                     prior_usage: None,
                     provider_managed_reduction: false,

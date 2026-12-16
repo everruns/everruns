@@ -14,13 +14,13 @@ use serde_json::json;
 struct DeferringApprovalHook;
 
 #[async_trait]
-impl act_hooks::PreToolUseHook for DeferringApprovalHook {
+impl act_hooks::BeforeToolHook for DeferringApprovalHook {
     async fn before_exec(
         &self,
         tool_call: ToolCall,
         _tool_def: &ToolDefinition,
         _context: &ToolContext,
-    ) -> act_hooks::PreToolUseDecision {
+    ) -> act_hooks::BeforeToolDecision {
         let payload = json!({
             "code": crate::engine::tool_types::TOOL_APPROVAL_REQUIRED_CODE,
             "error": "Waiting for approval",
@@ -33,7 +33,7 @@ impl act_hooks::PreToolUseHook for DeferringApprovalHook {
             "asked_at": "2026-10-01T00:00:00Z",
             "expires_at": "2026-10-01T00:15:00Z",
         });
-        act_hooks::PreToolUseDecision::Defer {
+        act_hooks::BeforeToolDecision::Defer {
             result: ToolResult {
                 details: None,
                 tool_call_id: String::new(),
@@ -55,7 +55,7 @@ async fn test_act_atom_parks_a_deferred_approval_without_running_the_tool() {
     let tool_def = executor.get("argument_echo").unwrap().to_definition();
     let emitter = crate::engine::test_fixtures::TestEventEmitter::new();
     let atom = ActAtom::new(executor, emitter.clone())
-        .with_pre_tool_hooks(vec![std::sync::Arc::new(DeferringApprovalHook)]);
+        .with_before_tool_hooks(vec![std::sync::Arc::new(DeferringApprovalHook)]);
 
     let context = ExecutionContext::new(SessionId::new(), TurnId::new(), MessageId::new());
     let input = ActInput {

@@ -74,10 +74,10 @@ impl Capability for SlackModelViewCapability {
         Some("Integrations")
     }
 
-    fn model_view_provider(
+    fn model_input_transform(
         &self,
-    ) -> Option<std::sync::Arc<dyn everruns_core::capabilities::ModelViewProvider>> {
-        Some(std::sync::Arc::new(model_view::SlackModelViewProvider))
+    ) -> Option<std::sync::Arc<dyn everruns_core::capabilities::ModelInputTransform>> {
+        Some(std::sync::Arc::new(model_view::SlackModelInputTransform))
     }
 }
 
@@ -153,10 +153,10 @@ impl Capability for SlackCapability {
         vec!["slack_actions"]
     }
 
-    fn model_view_provider(
+    fn model_input_transform(
         &self,
-    ) -> Option<std::sync::Arc<dyn everruns_core::capabilities::ModelViewProvider>> {
-        Some(std::sync::Arc::new(model_view::SlackModelViewProvider))
+    ) -> Option<std::sync::Arc<dyn everruns_core::capabilities::ModelInputTransform>> {
+        Some(std::sync::Arc::new(model_view::SlackModelInputTransform))
     }
 }
 

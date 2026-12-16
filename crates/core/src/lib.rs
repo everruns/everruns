@@ -438,7 +438,7 @@ pub use capabilities::{
     CapabilityRegistryBuilder, CapabilityStatus, CollectedCapabilities,
     DECLARATIVE_CAPABILITY_PREFIX, DependencyError, IntegrationPlugin, MAX_RESOLVED_CAPABILITIES,
     MountAccess, MountDirectoryBuilder, MountEntry, MountPoint, MountSource, ResolvedCapabilities,
-    RiskLevel, ToolCallHook, ToolDefinitionHook, apply_capabilities, collect_capabilities,
+    RiskLevel, ToolDefinitionHook, ToolNarrationHook, apply_capabilities, collect_capabilities,
     collect_capabilities_with_configs, compute_features, declarative_capability_id,
     declarative_capability_info, get_dependencies, hydrate_declarative_capability_config,
     hydrate_plugin_capability_config, is_declarative_capability, parse_declarative_capability_id,

@@ -25,7 +25,7 @@ use everruns_contracts::typed_id::SessionId;
 use everruns_core::builtins::GuardrailsCapability;
 use everruns_core::capabilities::Capability;
 use everruns_core::tool_context::ToolContext;
-use everruns_core::tool_hooks::PreToolUseDecision;
+use everruns_core::tool_hooks::BeforeToolDecision;
 use everruns_integrations::typesafe::TypeSafeAI;
 use mira::{RunCx, Sample, Subject, Transcript};
 use serde_json::json;
@@ -118,7 +118,7 @@ impl Subject for GuardrailCalibrationSubject {
             }]
         });
 
-        let hooks = GuardrailsCapability.pre_tool_use_hooks_with_config(&config);
+        let hooks = GuardrailsCapability.before_tool_hooks_with_config(&config);
         let Some(hook) = hooks.into_iter().next() else {
             return Transcript::infra_error("guardrails contributed no pre-tool-use hook");
         };
@@ -141,7 +141,7 @@ impl Subject for GuardrailCalibrationSubject {
         let decision = hook
             .before_exec(call, &tool_definition(tool_name), &context)
             .await;
-        let blocked = matches!(decision, PreToolUseDecision::Block { .. });
+        let blocked = matches!(decision, BeforeToolDecision::Block { .. });
 
         transcript
             .metadata

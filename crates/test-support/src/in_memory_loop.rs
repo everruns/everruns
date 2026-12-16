@@ -437,11 +437,14 @@ impl InMemoryAgenticLoopBuilder {
             capability_registry,
             event_emitter.clone(),
         );
-        let mut act_atom = ActAtom::new(tool_registry.clone(), event_emitter.clone())
-            .with_tool_registry(Arc::new(tool_registry.clone()));
+        let act_atom = ActAtom::new(tool_registry.clone(), event_emitter.clone())
+            .with_context_services(everruns_core::tool_context::ToolContextServices {
+                tool_registry: Some(Arc::new(tool_registry.clone())),
+                reasoning_effort_handle: self.reasoning_effort_handle.clone(),
+                ..Default::default()
+            });
         if let Some(handle) = &self.reasoning_effort_handle {
             reason_atom = reason_atom.with_reasoning_effort_handle(handle.clone());
-            act_atom = act_atom.with_reasoning_effort_handle(handle.clone());
         }
 
         Ok(InMemoryAgenticLoop {

@@ -33,16 +33,21 @@ checks, retries and provider-specific compaction. The accepted attempt
 passes final guardrails before publication. `ModelPolicy` chooses a typed
 continuation, so a capability cannot bypass a guardrail or close steering.
 
-A `TurnFinisher` sees the candidate answer and the transcript from the
+A `TurnCompletionGate` sees the candidate answer and the transcript from the
 initiating input. Missing input yields no evidence. Built-in completion
-requirements use the same contract and budget as host checks. After terminal
+requirements use the same contract and budget as host checks. Only the optional
+[semantic reviewer](../../crates/core/src/host/turn_completion_check/semantic.rs)
+calls a model. The host owns evidence selection, continuation budgets and recording. After terminal
 effects the host runs configured user hooks and advisory `TurnEndListener`s.
 Listeners can run again on recovery. They must deduplicate external work by
 turn id. A failed listener leaves the outcome intact.
 
 `RuntimeHostAdapter` groups authorities by scope. Session services, turn
 policies, live reasoning control, cancellation and background emission are
-typed dependencies. Recovery retains distinct claim, checkpoint, partial
+typed dependencies. The session gate derives tool authority from the live session
+even when a blueprint supplies the tools. A host can supply a fallback listener
+for an enabled capability without exposing its privileged services to the registry.
+Recovery retains distinct claim, checkpoint, partial
 stream and provider journal contracts. A journal append alone cannot
 authorize the execution or settlement of a side effect.
 

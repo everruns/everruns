@@ -11,7 +11,7 @@
 // - EVE-225 provides a separate hard limit (64 KiB) as a safety net
 //
 // Follow-ups:
-// - EVE-222: persist_output hint drives VFS persistence via PostToolExecHook
+// - EVE-222: persist_output hint drives VFS persistence via AfterToolHook
 // - EVE-223: EXEC_OUTPUT_HINT constant for system prompt additions
 // - EVE-489: `auto` output mode — persistence-first defaults for exec tools
 

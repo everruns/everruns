@@ -37,13 +37,14 @@ fn provider_managed_reduction_bypasses_generic_model_view_masking() {
         ));
     }
     let original = messages.clone();
-    let context = ModelViewContext {
+    let context = ModelInputContext {
         session_id: crate::builtins::typed_id::SessionId::new(),
         prior_usage: None,
         provider_managed_reduction: true,
     };
 
-    let result = CompactionModelViewProvider.apply_model_view(messages, &json!({}), &context);
+    let result =
+        CompactionModelInputTransform.transform_model_input(messages, &json!({}), &context);
 
     assert_eq!(
         serde_json::to_value(result).unwrap(),

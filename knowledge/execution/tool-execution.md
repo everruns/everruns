@@ -110,11 +110,12 @@ If `narration_noun` is set but no `operation` argument exists, falls back to gen
 
 **Requirement:** All new tools with an `operation`/`action` parameter **must** set `narration_noun` in their hints. Tools without operation semantics get reasonable default narration from `display_name` and need no special configuration.
 
-**Model-authored narration via `human_intent`:** The `human_intent` capability uses capability hooks to add an optional `human_intent` string argument to every active tool schema sent to the LLM. The model may fill this with concise user-facing narration of the intended action, such as `"Listing all harnesses"`. A tool-call hook reads this value for backend-authored tool event narration, then strips it from the tool call used for actual execution so built-in and MCP tools do not receive the UI-only argument.
+**Model-authored narration via `human_intent`:** The `human_intent` capability uses capability hooks to add an optional `human_intent` string argument to every active tool schema sent to the LLM. The model may fill this with concise user-facing narration of the intended action, such as `"Listing all harnesses"`. Narration reads the original call. A separate before-tool hook removes the UI-only argument from the execution copy before authorization. Removing this field alone does not count as a rewrite in the execution audit.
 
 Capability hooks involved:
 - `ToolDefinitionHook`: transforms the final merged tool definition list before provider serialization.
-- `ToolCallHook`: can read a model-produced tool call for narration and transform the execution copy of that call before invoking the tool.
+- `ToolNarrationHook` reads the model-produced call for display.
+- `BeforeToolHook` transforms execution arguments before policy gates inspect them.
 
 **Design rules:**
 - Hints are informational, they do not enforce policy. Use `ToolPolicy` for execution gating.
@@ -380,19 +381,19 @@ Current examples:
 
 This pattern is intended for tools that must call an external API directly while still relying on the control plane for secrets, org scoping, and durable storage.
 
-### PreToolUseHook (per-tool hooks)
+### BeforeToolHook (per-tool hooks)
 
-`PreToolUseHook` is an async hook that runs before an individual tool is executed. For sessions that load execution capabilities the same chain runs uniformly for every tool the agent calls (built-in, MCP, or client-side); blueprint sessions resolve their tools directly and do not run these hooks. Client-side calls go through that chain before Everruns emits a client execution request. A block or defer becomes an ordinary tool result and is left out of the request; an allowed call keeps the arguments the chain returned. A hook can mutate the `ToolCall` (returning `Continue`) or block it (returning `Block`, which skips execution and surfaces the hook's reason as the tool error, prefixed with `blocked by pre_tool_use hook:`). Hooks chain sequentially; the first `Block` wins.
+`BeforeToolHook` is an async hook that runs before an individual tool is executed. For sessions that load execution capabilities the same chain runs uniformly for every tool the agent calls (built-in, MCP, or client-side); blueprint sessions resolve their tools directly and do not run these hooks. Client-side calls go through that chain before Everruns emits a client execution request. A block or defer becomes an ordinary tool result and is left out of the request; an allowed call keeps the arguments the chain returned. A hook can mutate the `ToolCall` (returning `Continue`) or block it (returning `Block`, which skips execution and surfaces the hook's reason as the tool error, prefixed with `blocked by pre_tool_use hook:`). Hooks chain sequentially; the first `Block` wins.
 
 Two sources feed the chain, in this order:
-1. **Capability hooks**: from active capabilities via `Capability::pre_tool_use_hooks()`. This is the boundary for in-process, cross-cutting policy such as approval gating (consult an approval gate, honoring each tool's `ToolHints`).
+1. **Capability hooks**: from active capabilities via `Capability::before_tool_hooks()`. This is the boundary for in-process, cross-cutting policy such as approval gating (consult an approval gate, honoring each tool's `ToolHints`).
 2. **User-hook specs**: `pre_tool_use` hooks dispatched per `knowledge/runtime-resources/user-hooks.md`.
 
-Policy gates decide on the call that executes, not the call the model wrote (EVE-1184). A hook marked as a policy gate (`PolicyGate` in `crates/contracts/src/runtime/tool_hooks.rs`; tool approval and `tool_use` guardrails) runs after every transforming hook regardless of declaration order, so a later hook cannot rewrite an approved call into one nobody approved. Approval requests therefore show, and fingerprint, the rewritten arguments. A gate can allow, block or defer the final call. The engine rejects any gate that attempts to replace it. Earlier approvals never run twice. See `run_pre_tool_use_hooks` in `crates/core/src/engine/execution/act_hooks.rs`.
+Policy gates decide on the call that executes, not the call the model wrote (EVE-1184). A hook marked as a policy gate (`PolicyGate` in `crates/contracts/src/runtime/tool_hooks.rs`; tool approval and `tool_use` guardrails) runs after every transforming hook regardless of declaration order, so a later hook cannot rewrite an approved call into one nobody approved. Approval requests therefore show, and fingerprint, the rewritten arguments. A gate can allow, block or defer the final call. The engine rejects any gate that attempts to replace it. Earlier approvals never run twice. See `run_before_tool_hooks` in `crates/core/src/engine/execution/act_hooks.rs`.
 
 The event log records what ran as well as what the model asked for (EVE-1209). `tool.started` carries the model-authored call. When pre-tool hooks rewrote the arguments of a call that then ran, `tool.completed` also carries the executed arguments, bounded by the same preview budget as the approval card (`preview_tool_arguments` in `crates/contracts/src/tool_approval_types.rs`), with credential-named fields withheld because a hook may inject a credential the model never saw. Calls nobody rewrote, and blocked or deferred calls, leave the event unchanged. See `ToolCompletedData` in `crates/contracts/src/runtime/events/tool_data.rs`.
 
-Because this runs uniformly for all tools, it is the right place to gate tools the host does not implement itself (e.g. MCP tools executed by the runtime). See `Capability::pre_tool_use_hooks` and `crates/core/src/host/host.rs` (`load_execution_capabilities`).
+Because this runs uniformly for all tools, it is the right place to gate tools the host does not implement itself (e.g. MCP tools executed by the runtime). See `Capability::before_tool_hooks` and `crates/core/src/host/host.rs` (`load_execution_capabilities`).
 
 Hosts may explicitly register and activate the `tool_argument_validation` builtin
 to reject schema-invalid arguments before invocation. This execution policy stays
@@ -417,11 +418,11 @@ started at-most-once call, the runtime can restore the result by turn and tool
 call ID from the host's durable result store. A call without a settled result
 remains interrupted with an unknown outcome and cannot run again.
 
-### PostToolExecHook (per-tool hooks)
+### AfterToolHook (per-tool hooks)
 
-`PostToolExecHook` is an async contract in `everruns-core::tool_hooks` that runs
+`AfterToolHook` is an async contract in `everruns-core::tool_hooks` that runs
 after each individual tool execution, before the engine Act phase emits events.
-Capabilities contribute hooks via `Capability::post_tool_exec_hooks()`; the
+Capabilities contribute hooks via `Capability::after_tool_hooks()`; the
 engine owns hook ordering and execution.
 
 The act batch, nested calls and detached completions share one `ToolPipeline`.

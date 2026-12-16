@@ -13,7 +13,7 @@ struct NarratingGrepTool;
 
 pub(super) struct HumanIntentFixtureHook;
 
-impl crate::engine::capabilities::ToolCallHook for HumanIntentFixtureHook {
+impl crate::engine::capabilities::ToolNarrationHook for HumanIntentFixtureHook {
     fn narration(
         &self,
         _tool_def: Option<&ToolDefinition>,
@@ -24,10 +24,18 @@ impl crate::engine::capabilities::ToolCallHook for HumanIntentFixtureHook {
     ) -> Option<String> {
         crate::engine::tool_types::human_intent(&tool_call.arguments).map(str::to_string)
     }
+}
 
-    fn transform_for_execution(&self, mut tool_call: ToolCall) -> ToolCall {
-        tool_call.arguments = tool_call.execution_arguments();
-        tool_call
+#[async_trait::async_trait]
+impl crate::tool_hooks::BeforeToolHook for HumanIntentFixtureHook {
+    async fn before_exec(
+        &self,
+        mut call: ToolCall,
+        _: &ToolDefinition,
+        _: &crate::tool_context::ToolContext,
+    ) -> crate::tool_hooks::BeforeToolDecision {
+        call.arguments = call.execution_arguments();
+        crate::tool_hooks::BeforeToolDecision::Continue(call)
     }
 }
 
@@ -125,7 +133,7 @@ fn grouped_headline_uses_tool_owned_narration_for_repeated_actions() {
         .map(|tool_def| (tool_def.name(), tool_def))
         .collect::<std::collections::HashMap<_, _>>();
     let atom = ActAtom::new(ToolRegistry::new(), NoopEventEmitter)
-        .with_tool_call_hooks(vec![Arc::new(CapabilityNarrationHook(capability))]);
+        .with_tool_narration_hooks(vec![Arc::new(CapabilityNarrationHook(capability))]);
     let context = ExecutionContext::new(SessionId::new(), TurnId::new(), MessageId::new());
     let tool_calls = vec![
         ToolCall {
@@ -172,8 +180,12 @@ fn grouped_headline_uses_tool_owned_narration_for_repeated_actions() {
 fn registry_owned_tool_narrates_itself_without_a_capability_hook() {
     let mut registry = ToolRegistry::new();
     registry.register_boxed(Box::new(NarratingGrepTool));
-    let atom =
-        ActAtom::new(ToolRegistry::new(), NoopEventEmitter).with_tool_registry(Arc::new(registry));
+    let atom = ActAtom::new(ToolRegistry::new(), NoopEventEmitter).with_context_services(
+        crate::tool_context::ToolContextServices {
+            tool_registry: Some(Arc::new(registry)),
+            ..Default::default()
+        },
+    );
     let context = ExecutionContext::new(SessionId::new(), TurnId::new(), MessageId::new());
     let tool_call = ToolCall {
         id: "grep-1".to_string(),
@@ -412,8 +424,12 @@ async fn test_act_atom_threads_utility_llm_service_to_tool_context() {
     let mut executor = ToolRegistry::with_defaults();
     executor.register(UtilityLlmContextProbeTool);
     let event_emitter = NoopEventEmitter;
-    let atom = ActAtom::new(executor, event_emitter)
-        .with_utility_llm_service(Arc::new(DisabledUtilityLlmService));
+    let atom = ActAtom::new(executor, event_emitter).with_context_services(
+        crate::tool_context::ToolContextServices {
+            utility_llm_service: Some(Arc::new(DisabledUtilityLlmService)),
+            ..Default::default()
+        },
+    );
 
     let context = ExecutionContext::new(SessionId::new(), TurnId::new(), MessageId::new());
     let input = ActInput {
@@ -852,13 +868,14 @@ async fn test_act_atom_tool_not_found() {
 }
 
 #[tokio::test]
-async fn test_act_atom_uses_tool_call_hooks_for_execution_arguments() {
+async fn narration_survives_execution_argument_normalization() {
     let mut executor = ToolRegistry::new();
     executor.register(ArgumentEchoTool);
     let tool_def = executor.get("argument_echo").unwrap().to_definition();
     let emitter = crate::engine::test_fixtures::TestEventEmitter::new();
     let atom = ActAtom::new(executor, emitter.clone())
-        .with_tool_call_hooks(vec![std::sync::Arc::new(HumanIntentFixtureHook)]);
+        .with_tool_narration_hooks(vec![Arc::new(HumanIntentFixtureHook)])
+        .with_before_tool_hooks(vec![Arc::new(HumanIntentFixtureHook)]);
 
     let context = ExecutionContext::new(SessionId::new(), TurnId::new(), MessageId::new());
     let input = ActInput {
@@ -949,7 +966,8 @@ async fn test_act_atom_strips_human_intent_from_client_tool_calls() {
     let executor = ToolRegistry::new();
     let emitter = crate::engine::test_fixtures::TestEventEmitter::new();
     let atom = ActAtom::new(executor, emitter)
-        .with_tool_call_hooks(vec![std::sync::Arc::new(HumanIntentFixtureHook)]);
+        .with_tool_narration_hooks(vec![Arc::new(HumanIntentFixtureHook)])
+        .with_before_tool_hooks(vec![Arc::new(HumanIntentFixtureHook)]);
 
     let context = ExecutionContext::new(SessionId::new(), TurnId::new(), MessageId::new());
     let input = ActInput {
@@ -1023,7 +1041,10 @@ async fn test_outbound_tool_rate_limiter_blocks_execution() {
     let mut executor = ToolRegistry::with_defaults();
     executor.register(ArgumentEchoTool);
     let atom = ActAtom::new(executor, NoopEventEmitter)
-        .with_org_id(OrgId::from_seed(1))
+        .with_context_services(crate::tool_context::ToolContextServices {
+            org_id: Some(OrgId::from_seed(1)),
+            ..Default::default()
+        })
         .with_outbound_tool_rate_limiter(Arc::new(DenyAll));
 
     let context = ExecutionContext::new(SessionId::new(), TurnId::new(), MessageId::new());
@@ -1088,7 +1109,10 @@ async fn test_outbound_tool_rate_limiter_allows_execution() {
     let mut executor = ToolRegistry::with_defaults();
     executor.register(ArgumentEchoTool);
     let atom = ActAtom::new(executor, NoopEventEmitter)
-        .with_org_id(OrgId::from_seed(1))
+        .with_context_services(crate::tool_context::ToolContextServices {
+            org_id: Some(OrgId::from_seed(1)),
+            ..Default::default()
+        })
         .with_outbound_tool_rate_limiter(Arc::new(AllowAll));
 
     let context = ExecutionContext::new(SessionId::new(), TurnId::new(), MessageId::new());

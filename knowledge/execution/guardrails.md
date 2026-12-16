@@ -255,21 +255,21 @@ end-of-message boundary is skipped.
 The capability compiles its config once and contributes hooks only for stages
 that have at least one check:
 
-- **`output`** → an `OutputGuardrail` (see [output_guardrail](../../crates/contracts/src/runtime/output_guardrail.rs)).
+- **`output`** → an `StreamGuardrail` (see [output_guardrail](../../crates/contracts/src/runtime/output_guardrail.rs)).
   Armed per assistant-message stream; evaluated against the accumulated text on
   each delta so matches spanning delta boundaries are caught. A blocking hit
   aborts the stream and emits `output.message.replaced`; the original tokens
   are never persisted. Advisory hits are logged once per stream (not re-logged
   on every subsequent delta).
   When the config has an `output`-stage `moderation`, `llm_judge`, or `mcp`
-  check, the capability also contributes a `PostGenerationOutputGuardrail`
+  check, the capability also contributes a `OutputGuardrail`
   for the end-of-message boundary above.
-- **`tool_use`** → a `PreToolUseHook`. A blocking hit refuses the tool call and
+- **`tool_use`** → a `BeforeToolHook`. A blocking hit refuses the tool call and
   feeds the reason back to the model (which can self-correct); sibling calls in
   the batch are unaffected. This hook is a policy gate: it runs after every
   transforming pre-hook, including user-hook (`PreToolUse`) specs, so it judges
   the arguments that will actually execute; the first block wins.
-- **`tool_output`** → a `PostToolExecHook`. A blocking hit replaces the tool
+- **`tool_output`** → a `AfterToolHook`. A blocking hit replaces the tool
   result with the notice and drops the error/images/raw payloads so the
   original content never reaches model context. Runs before the infrastructure
   output-size-limit hook.

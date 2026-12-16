@@ -105,7 +105,7 @@ fn tool(name: &str) -> ToolDefinition {
     })
 }
 
-async fn gate(config: RolesConfig, name: &str, ctx: &ToolContext) -> PreToolUseDecision {
+async fn gate(config: RolesConfig, name: &str, ctx: &ToolContext) -> BeforeToolDecision {
     RolesGate { config }
         .decide(call(name), &tool(name), ctx)
         .await
@@ -117,7 +117,7 @@ async fn an_unrestricted_tool_runs_without_asking() {
     let store = Arc::new(InMemorySessionStorageStore::new());
     let ctx = context(plane.clone(), &store);
     let decision = gate(config("hold"), "read_file", &ctx).await;
-    assert!(matches!(decision, PreToolUseDecision::Continue(_)));
+    assert!(matches!(decision, BeforeToolDecision::Continue(_)));
     assert!(plane.asked.lock().unwrap().is_empty());
 }
 
@@ -128,7 +128,7 @@ async fn a_holder_of_the_role_runs_the_restricted_tool() {
     let ctx = context(plane.clone(), &store);
     let decision = gate(config("hold"), "merge_pull_request", &ctx).await;
     assert!(
-        matches!(decision, PreToolUseDecision::Continue(_)),
+        matches!(decision, BeforeToolDecision::Continue(_)),
         "{decision:?}"
     );
     assert_eq!(plane.asked.lock().unwrap()[0].role_set, "Repository");
@@ -140,7 +140,7 @@ async fn someone_without_the_role_is_held_for_a_holder() {
     let store = Arc::new(InMemorySessionStorageStore::new());
     let ctx = context(asking, &store);
     let request = match gate(config("hold"), "merge_pull_request", &ctx).await {
-        PreToolUseDecision::Defer { result, .. } => {
+        BeforeToolDecision::Defer { result, .. } => {
             ToolApprovalRequired::from_tool_result(&result).expect("approval payload")
         }
         other => panic!("expected a hold, got {other:?}"),
@@ -180,21 +180,21 @@ async fn someone_without_the_role_is_held_for_a_holder() {
     // An approval that does not say who gave it does not count.
     let decision = answered(None).await;
     assert!(
-        matches!(decision, PreToolUseDecision::Block { .. }),
+        matches!(decision, BeforeToolDecision::Block { .. }),
         "{decision:?}"
     );
 
     // Nor does one from someone without the role.
     let decision = answered(Some("00000000-0000-4000-8000-000000000002")).await;
     assert!(
-        matches!(decision, PreToolUseDecision::Block { .. }),
+        matches!(decision, BeforeToolDecision::Block { .. }),
         "{decision:?}"
     );
 
     // A holder's approval for exactly this call lets it run.
     let decision = answered(Some(HOLDER)).await;
     assert!(
-        matches!(decision, PreToolUseDecision::Continue(_)),
+        matches!(decision, BeforeToolDecision::Continue(_)),
         "{decision:?}"
     );
 }
@@ -220,7 +220,7 @@ async fn a_standing_approval_of_the_tool_does_not_stand_in_for_the_role() {
         .unwrap();
     let decision = gate(config("hold"), "merge_pull_request", &ctx).await;
     assert!(
-        matches!(decision, PreToolUseDecision::Defer { .. }),
+        matches!(decision, BeforeToolDecision::Defer { .. }),
         "{decision:?}"
     );
 }
@@ -231,7 +231,7 @@ async fn deny_refuses_and_unknown_roles_fail_closed() {
     let ctx = context(plane(Some(vec![])), &store);
     let decision = gate(config("deny"), "merge_pull_request", &ctx).await;
     assert!(
-        matches!(decision, PreToolUseDecision::Block { .. }),
+        matches!(decision, BeforeToolDecision::Block { .. }),
         "{decision:?}"
     );
 
@@ -239,14 +239,14 @@ async fn deny_refuses_and_unknown_roles_fail_closed() {
     let ctx = context(plane(None), &store);
     let decision = gate(config("deny"), "merge_pull_request", &ctx).await;
     assert!(
-        matches!(decision, PreToolUseDecision::Block { .. }),
+        matches!(decision, BeforeToolDecision::Block { .. }),
         "{decision:?}"
     );
     // No resolver at all.
     let ctx = ToolContext::new(SessionId::new_random()).with_storage_store_arc(store.clone());
     let decision = gate(config("hold"), "merge_pull_request", &ctx).await;
     assert!(
-        matches!(decision, PreToolUseDecision::Defer { .. }),
+        matches!(decision, BeforeToolDecision::Defer { .. }),
         "{decision:?}"
     );
 }
@@ -314,14 +314,12 @@ async fn the_model_is_told_who_it_works_for_and_what_is_restricted() {
     assert_eq!(tools.len(), 1);
     assert_eq!(tools[0].name(), "roles_current");
     assert_eq!(
-        RolesCapability
-            .pre_tool_use_hooks_with_config(&config)
-            .len(),
+        RolesCapability.before_tool_hooks_with_config(&config).len(),
         1
     );
     assert!(
         RolesCapability
-            .pre_tool_use_hooks_with_config(&json!({"role_set": "R"}))
+            .before_tool_hooks_with_config(&json!({"role_set": "R"}))
             .is_empty()
     );
 }

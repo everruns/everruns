@@ -23,10 +23,10 @@ use async_trait::async_trait;
 
 /// TestGuardrail-side definition of an output guardrail.
 ///
-/// Contributed by capabilities via `Capability::output_guardrails()`. A single
+/// Contributed by capabilities via `Capability::stream_guardrails()`. A single
 /// provider may serve multiple sessions concurrently; per-stream mutable
-/// state lives in the [`OutputGuardrailRun`] returned by [`Self::arm`].
-pub trait OutputGuardrail: Send + Sync {
+/// state lives in the [`StreamGuardrailRun`] returned by [`Self::arm`].
+pub trait StreamGuardrail: Send + Sync {
     /// Stable identifier (e.g. `"prompt_canary"`). Surfaced to clients in the
     /// `output.message.replaced` event so they can localize messaging or
     /// route to telemetry.
@@ -36,12 +36,12 @@ pub trait OutputGuardrail: Send + Sync {
     /// assistant message stream with a snapshot of the runtime context.
     /// Returning `None` skips the guardrail for this stream (e.g. no canary
     /// could be derived from the system prompt).
-    fn arm(&self, ctx: &OutputGuardrailContext<'_>) -> Option<Box<dyn OutputGuardrailRun>>;
+    fn arm(&self, ctx: &StreamGuardrailContext<'_>) -> Option<Box<dyn StreamGuardrailRun>>;
 }
 
 /// Per-stream guardrail instance. Holds whatever state the implementation
 /// needs across delta callbacks (e.g. precomputed needles, position cursors).
-pub trait OutputGuardrailRun: Send {
+pub trait StreamGuardrailRun: Send {
     /// Inspect the latest accumulated output. Called after each batched
     /// delta is appended. `accumulated` is the full assistant text so far;
     /// `delta` is the chunk that was just added.
@@ -55,8 +55,8 @@ pub trait OutputGuardrailRun: Send {
 ///
 /// Borrowed for the duration of the `arm` call so guardrails can read the
 /// system prompt without owning a copy. Anything the guardrail needs after
-/// `arm` returns must be cloned into the returned `OutputGuardrailRun`.
-pub struct OutputGuardrailContext<'a> {
+/// `arm` returns must be cloned into the returned `StreamGuardrailRun`.
+pub struct StreamGuardrailContext<'a> {
     /// The fully assembled system prompt for this turn.
     pub system_prompt: &'a str,
     /// Per-capability config JSON (`CapabilityRef.config`).
@@ -100,7 +100,7 @@ impl GuardrailDecision {
 pub struct ArmedGuardrail {
     pub capability_id: String,
     pub guardrail_id: String,
-    pub run: Box<dyn OutputGuardrailRun>,
+    pub run: Box<dyn StreamGuardrailRun>,
 }
 
 /// Run all armed guardrails against the latest accumulated output. Returns
@@ -138,8 +138,8 @@ pub struct TrippedGuardrail {
 /// (return `None`) are skipped. Each provider carries the contributing
 /// capability id so the resulting [`ArmedGuardrail`] can label events.
 pub fn arm_guardrails(
-    providers: &[(String, Arc<dyn OutputGuardrail>)],
-    ctx: &OutputGuardrailContext<'_>,
+    providers: &[(String, Arc<dyn StreamGuardrail>)],
+    ctx: &StreamGuardrailContext<'_>,
 ) -> Vec<ArmedGuardrail> {
     providers
         .iter()
@@ -160,7 +160,7 @@ pub fn arm_guardrails(
 
 /// Async, end-of-message output guardrail.
 ///
-/// Unlike [`OutputGuardrail`] — which runs synchronously on every streamed
+/// Unlike [`StreamGuardrail`] — which runs synchronously on every streamed
 /// delta in the hot path and must stay cheap — this seam runs **once** on the
 /// fully assembled assistant message after streaming completes and before the
 /// message is finalized into context. It may perform I/O (e.g. call a
@@ -174,7 +174,7 @@ pub fn arm_guardrails(
 /// `output.message.replaced` event is emitted. The model's original tokens are
 /// never persisted once a block fires.
 #[async_trait]
-pub trait PostGenerationOutputGuardrail: Send + Sync {
+pub trait OutputGuardrail: Send + Sync {
     /// Stable identifier (e.g. `"moderation"`), surfaced to clients in the
     /// `output.message.replaced` event.
     fn id(&self) -> &str;
@@ -183,12 +183,12 @@ pub trait PostGenerationOutputGuardrail: Send + Sync {
     /// annotation metadata. Returns
     /// [`GuardrailDecision::Block`] to replace it; otherwise
     /// [`GuardrailDecision::Pass`]. Must fail open on any error.
-    async fn check_message(&self, ctx: &PostGenerationOutputContext<'_>) -> GuardrailDecision;
+    async fn check_message(&self, ctx: &OutputGuardrailContext<'_>) -> GuardrailDecision;
 }
 
-/// Runtime context handed to a [`PostGenerationOutputGuardrail`]. Borrowed for
+/// Runtime context handed to a [`OutputGuardrail`]. Borrowed for
 /// the duration of the `check_message` call.
-pub struct PostGenerationOutputContext<'a> {
+pub struct OutputGuardrailContext<'a> {
     /// The fully assembled system prompt for this turn.
     pub system_prompt: &'a str,
     /// The finalized client-visible output (post-streaming, pre-context), with
@@ -212,7 +212,7 @@ pub struct PostGenerationOutputContext<'a> {
 /// capability id, so a trip can label the `output.message.replaced` event.
 pub struct PostGenerationProvider {
     pub capability_id: String,
-    pub provider: Arc<dyn PostGenerationOutputGuardrail>,
+    pub provider: Arc<dyn OutputGuardrail>,
 }
 
 /// Build the complete client-visible output inspected by post-generation
@@ -255,7 +255,7 @@ pub fn post_generation_guardrail_text(
 /// behavior, so a provider that errors simply yields `Pass` and the next runs.
 pub async fn evaluate_post_generation_guardrails(
     providers: &[PostGenerationProvider],
-    ctx: &PostGenerationOutputContext<'_>,
+    ctx: &OutputGuardrailContext<'_>,
 ) -> Option<TrippedGuardrail> {
     for p in providers {
         match p.provider.check_message(ctx).await {
@@ -278,36 +278,36 @@ mod tests {
     use crate::runtime::message::{AnnotationSource, TextAnnotation};
 
     struct AlwaysBlock;
-    impl OutputGuardrailRun for AlwaysBlock {
+    impl StreamGuardrailRun for AlwaysBlock {
         fn check(&mut self, _accumulated: &str, _delta: &str) -> GuardrailDecision {
             GuardrailDecision::block("test_block", "[blocked]")
         }
     }
 
     struct NeverBlock;
-    impl OutputGuardrailRun for NeverBlock {
+    impl StreamGuardrailRun for NeverBlock {
         fn check(&mut self, _accumulated: &str, _delta: &str) -> GuardrailDecision {
             GuardrailDecision::Pass
         }
     }
 
     struct MustNotRun;
-    impl OutputGuardrailRun for MustNotRun {
+    impl StreamGuardrailRun for MustNotRun {
         fn check(&mut self, _: &str, _: &str) -> GuardrailDecision {
             panic!("evaluation must stop after the first block")
         }
     }
     #[async_trait]
-    impl PostGenerationOutputGuardrail for MustNotRun {
+    impl OutputGuardrail for MustNotRun {
         fn id(&self) -> &str {
             "must-not-run"
         }
-        async fn check_message(&self, _: &PostGenerationOutputContext<'_>) -> GuardrailDecision {
+        async fn check_message(&self, _: &OutputGuardrailContext<'_>) -> GuardrailDecision {
             panic!("post-generation evaluation must stop after the first block")
         }
     }
 
-    fn armed(cap: &str, guard: &str, run: Box<dyn OutputGuardrailRun>) -> ArmedGuardrail {
+    fn armed(cap: &str, guard: &str, run: Box<dyn StreamGuardrailRun>) -> ArmedGuardrail {
         ArmedGuardrail {
             capability_id: cap.to_string(),
             guardrail_id: guard.to_string(),
@@ -340,28 +340,28 @@ mod tests {
 
     struct PostPass;
     #[async_trait]
-    impl PostGenerationOutputGuardrail for PostPass {
+    impl OutputGuardrail for PostPass {
         fn id(&self) -> &str {
             "pass"
         }
-        async fn check_message(&self, _ctx: &PostGenerationOutputContext<'_>) -> GuardrailDecision {
+        async fn check_message(&self, _ctx: &OutputGuardrailContext<'_>) -> GuardrailDecision {
             GuardrailDecision::Pass
         }
     }
 
     struct PostBlock;
     #[async_trait]
-    impl PostGenerationOutputGuardrail for PostBlock {
+    impl OutputGuardrail for PostBlock {
         fn id(&self) -> &str {
             "block"
         }
-        async fn check_message(&self, _ctx: &PostGenerationOutputContext<'_>) -> GuardrailDecision {
+        async fn check_message(&self, _ctx: &OutputGuardrailContext<'_>) -> GuardrailDecision {
             GuardrailDecision::block("guardrail.moderation", "[removed]")
         }
     }
 
-    fn post_ctx<'a>(text: &'a str) -> PostGenerationOutputContext<'a> {
-        PostGenerationOutputContext {
+    fn post_ctx<'a>(text: &'a str) -> OutputGuardrailContext<'a> {
+        OutputGuardrailContext {
             system_prompt: "",
             message_text: text,
             utility_llm_service: None,
@@ -450,11 +450,11 @@ mod tests {
             expected: String,
             checks: usize,
         }
-        impl OutputGuardrail for TestGuardrail {
+        impl StreamGuardrail for TestGuardrail {
             fn id(&self) -> &str {
                 self.id
             }
-            fn arm(&self, ctx: &OutputGuardrailContext<'_>) -> Option<Box<dyn OutputGuardrailRun>> {
+            fn arm(&self, ctx: &StreamGuardrailContext<'_>) -> Option<Box<dyn StreamGuardrailRun>> {
                 self.enabled.then(|| {
                     Box::new(Run {
                         expected: format!(
@@ -463,11 +463,11 @@ mod tests {
                             ctx.config["suffix"].as_str().unwrap()
                         ),
                         checks: 0,
-                    }) as Box<dyn OutputGuardrailRun>
+                    }) as Box<dyn StreamGuardrailRun>
                 })
             }
         }
-        impl OutputGuardrailRun for Run {
+        impl StreamGuardrailRun for Run {
             fn check(&mut self, accumulated: &str, delta: &str) -> GuardrailDecision {
                 assert_eq!(accumulated, self.expected);
                 assert_eq!(delta, "tail");
@@ -479,7 +479,7 @@ mod tests {
                 }
             }
         }
-        let providers: Vec<(String, Arc<dyn OutputGuardrail>)> = vec![
+        let providers: Vec<(String, Arc<dyn StreamGuardrail>)> = vec![
             (
                 "skip-owner".into(),
                 Arc::new(TestGuardrail {
@@ -496,7 +496,7 @@ mod tests {
             ),
         ];
         let config = serde_json::json!({"suffix":"tail"});
-        let ctx = OutputGuardrailContext {
+        let ctx = StreamGuardrailContext {
             system_prompt: "prompt",
             config: &config,
         };

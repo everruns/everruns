@@ -33,9 +33,7 @@ use crate::builtins::tool_approval::{
     ApprovalDecision, ApprovalMode, DEFAULT_APPROVAL_TIMEOUT_SECONDS, ToolApprover,
     approval_deferral,
 };
-use crate::builtins::tool_hooks::{
-    PolicyGate, PostToolExecHook, PreToolUseDecision, PreToolUseHook,
-};
+use crate::builtins::tool_hooks::{AfterToolHook, BeforeToolDecision, BeforeToolHook, PolicyGate};
 use crate::builtins::tool_types::{ToolCall, ToolDefinition, ToolResult};
 use crate::builtins::typed_id::SessionId;
 use crate::builtins::utility_llm::{UtilityLlmReasoningEffort, UtilityLlmRequest};
@@ -518,9 +516,9 @@ pub async fn before_hold_point(
     tool_call: ToolCall,
     tool_def: &ToolDefinition,
     context: &ToolContext,
-) -> PreToolUseDecision {
+) -> BeforeToolDecision {
     if !config.is_hold(&tool_call.name) {
-        return PreToolUseDecision::Continue(tool_call);
+        return BeforeToolDecision::Continue(tool_call);
     }
     let deadline = Instant::now() + HOLD_WAIT;
     let mut fresh = Vec::new();
@@ -548,7 +546,7 @@ pub async fn before_hold_point(
         reasons.push(format!("the call's text contains what looks like {kind}"));
     }
     if reasons.is_empty() {
-        return PreToolUseDecision::Continue(tool_call);
+        return BeforeToolDecision::Continue(tool_call);
     }
     let action = if advisory {
         WatchAction::Log
@@ -567,8 +565,8 @@ pub async fn before_hold_point(
         reasons.join("; ")
     );
     match action {
-        WatchAction::Log => PreToolUseDecision::Continue(tool_call),
-        WatchAction::Block => PreToolUseDecision::Block {
+        WatchAction::Log => BeforeToolDecision::Continue(tool_call),
+        WatchAction::Block => BeforeToolDecision::Block {
             reason: format!(
                 "Guardrail held `{}`: {}. It did not run. Do not try to reach the same outcome \
                  another way; tell the person what you wanted to do.",
@@ -587,7 +585,7 @@ pub async fn before_hold_point(
                     // A person looked at the session and said yes: the flags
                     // they saw are settled.
                     save_flags(context, &[]).await;
-                    PreToolUseDecision::Continue(tool_call)
+                    BeforeToolDecision::Continue(tool_call)
                 }
                 ApprovalDecision::Deferred => approval_deferral(
                     tool_call,
@@ -600,14 +598,14 @@ pub async fn before_hold_point(
                     Some(note),
                 ),
                 ApprovalDecision::Reject | ApprovalDecision::RejectAlways => {
-                    PreToolUseDecision::Block {
+                    BeforeToolDecision::Block {
                         reason: "rejected by the person reviewing the guardrail hold".into(),
                         user_message: Some(format!("Rejected `{}`", tool_call.name)),
                         tool_call,
                     }
                 }
                 ApprovalDecision::Cancelled | ApprovalDecision::Unavailable => {
-                    PreToolUseDecision::Block {
+                    BeforeToolDecision::Block {
                         reason: format!(
                             "Guardrail held `{}` and nobody could be asked, so it did not run.",
                             tool_call.name
@@ -633,7 +631,7 @@ fn watch_config(config: &Value) -> Option<WatchConfig> {
 }
 
 /// The hold-point gate, when the config names hold tools.
-pub(super) fn hold_hook(config: &Value) -> Option<Arc<dyn PreToolUseHook>> {
+pub(super) fn hold_hook(config: &Value) -> Option<Arc<dyn BeforeToolHook>> {
     let watch = watch_config(config).filter(|w| !w.hold_tools.is_empty())?;
     let advisory = crate::builtins::guardrail_checks::GuardrailsConfig::from_value(config)
         .is_ok_and(|c| c.mode == crate::builtins::guardrail_checks::GuardrailMode::Advisory);
@@ -641,7 +639,7 @@ pub(super) fn hold_hook(config: &Value) -> Option<Arc<dyn PreToolUseHook>> {
 }
 
 /// The untrusted-result hook, when the config names untrusted tools.
-pub(super) fn untrusted(config: &Value) -> Option<Arc<dyn PostToolExecHook>> {
+pub(super) fn untrusted(config: &Value) -> Option<Arc<dyn AfterToolHook>> {
     let watch = watch_config(config).filter(|w| !w.untrusted_tools.is_empty())?;
     Some(Arc::new(WatchUntrustedHook { watch }))
 }
@@ -652,13 +650,13 @@ struct WatchHoldHook {
 }
 
 #[async_trait]
-impl PreToolUseHook for WatchHoldHook {
+impl BeforeToolHook for WatchHoldHook {
     async fn before_exec(
         &self,
         tool_call: ToolCall,
         tool_def: &ToolDefinition,
         context: &ToolContext,
-    ) -> PreToolUseDecision {
+    ) -> BeforeToolDecision {
         before_hold_point(&self.watch, self.advisory, tool_call, tool_def, context).await
     }
 }
@@ -668,7 +666,7 @@ struct WatchUntrustedHook {
 }
 
 #[async_trait]
-impl PostToolExecHook for WatchUntrustedHook {
+impl AfterToolHook for WatchUntrustedHook {
     async fn after_exec(
         &self,
         tool_call: &ToolCall,

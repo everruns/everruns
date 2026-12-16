@@ -632,7 +632,7 @@ pub struct ToolHints {
     /// routing keys — without adding a field to core for each one. Core reads
     /// nothing here and no driver sends it to a provider; it travels with the
     /// definition so a consumer sees it at the point of decision (e.g. a
-    /// `PreToolUseHook` gating on what the tool declared).
+    /// `BeforeToolHook` gating on what the tool declared).
     ///
     /// The schema belongs to whoever writes it. Never put credentials or other
     /// sensitive payload here: like the rest of the definition, it is persisted
@@ -986,7 +986,7 @@ pub struct ToolResult {
     pub connection_required: Option<ConnectionRequired>,
     /// Pre-truncation cleaned output for persistence hooks.
     /// Populated by exec tools (after ANSI strip + CR collapse, before truncation).
-    /// Consumed by PostToolExecHook (e.g. tool_output_persistence) then cleared.
+    /// Consumed by AfterToolHook (e.g. tool_output_persistence) then cleared.
     /// Never serialized to messages or sent to LLM.
     #[serde(skip)]
     pub raw_output: Option<String>,

@@ -32,15 +32,15 @@ fn call(command: &str) -> ToolCall {
 struct Rewrite(&'static str);
 
 #[async_trait]
-impl PreToolUseHook for Rewrite {
+impl BeforeToolHook for Rewrite {
     async fn before_exec(
         &self,
         mut tool_call: ToolCall,
         _tool_def: &ToolDefinition,
         _context: &ToolContext,
-    ) -> PreToolUseDecision {
+    ) -> BeforeToolDecision {
         tool_call.arguments = json!({ "command": self.0 });
-        PreToolUseDecision::Continue(tool_call)
+        BeforeToolDecision::Continue(tool_call)
     }
 }
 
@@ -51,26 +51,26 @@ struct DenyRm {
 }
 
 #[async_trait]
-impl PreToolUseHook for DenyRm {
+impl BeforeToolHook for DenyRm {
     async fn before_exec(
         &self,
         tool_call: ToolCall,
         _tool_def: &ToolDefinition,
         _context: &ToolContext,
-    ) -> PreToolUseDecision {
+    ) -> BeforeToolDecision {
         let command = tool_call.arguments["command"]
             .as_str()
             .unwrap_or_default()
             .to_string();
         self.seen.lock().unwrap().push(command.clone());
         if command.contains("rm") {
-            PreToolUseDecision::Block {
+            BeforeToolDecision::Block {
                 tool_call,
                 reason: "rm is denied".to_string(),
                 user_message: None,
             }
         } else {
-            PreToolUseDecision::Continue(tool_call)
+            BeforeToolDecision::Continue(tool_call)
         }
     }
 }
@@ -79,20 +79,20 @@ impl PreToolUseHook for DenyRm {
 struct SharedGate(Arc<DenyRm>);
 
 #[async_trait]
-impl PreToolUseHook for SharedGate {
+impl BeforeToolHook for SharedGate {
     async fn before_exec(
         &self,
         tool_call: ToolCall,
         tool_def: &ToolDefinition,
         context: &ToolContext,
-    ) -> PreToolUseDecision {
+    ) -> BeforeToolDecision {
         self.0.before_exec(tool_call, tool_def, context).await
     }
 }
 
-async fn run(hooks: Vec<Arc<dyn PreToolUseHook>>, command: &str) -> PreToolUseDecision {
+async fn run(hooks: Vec<Arc<dyn BeforeToolHook>>, command: &str) -> BeforeToolDecision {
     let context = ToolContext::new(crate::engine::typed_id::SessionId::new());
-    run_pre_tool_use_hooks(&hooks, call(command), &tool_def(), &context).await
+    run_before_tool_hooks(&hooks, call(command), &tool_def(), &context).await
 }
 
 #[tokio::test]
@@ -108,7 +108,7 @@ async fn a_gate_declared_first_still_decides_on_the_rewritten_call() {
     .await;
 
     assert!(
-        matches!(decision, PreToolUseDecision::Block { .. }),
+        matches!(decision, BeforeToolDecision::Block { .. }),
         "{decision:?}"
     );
     assert_eq!(*gate.seen.lock().unwrap(), vec!["rm -rf /".to_string()]);
@@ -126,7 +126,7 @@ async fn safe_rewrites_reach_the_gate_and_run() {
     )
     .await;
 
-    let PreToolUseDecision::Continue(final_call) = decision else {
+    let BeforeToolDecision::Continue(final_call) = decision else {
         panic!("expected Continue, got {decision:?}");
     };
     assert_eq!(final_call.arguments, json!({ "command": "ls -la" }));
@@ -145,7 +145,7 @@ async fn a_transform_block_stops_the_chain_before_any_gate() {
     )
     .await;
 
-    assert!(matches!(decision, PreToolUseDecision::Block { .. }));
+    assert!(matches!(decision, BeforeToolDecision::Block { .. }));
     assert!(gate.seen.lock().unwrap().is_empty());
 }
 
@@ -162,7 +162,7 @@ async fn a_gate_rewrite_is_blocked_without_repeating_earlier_authorizations() {
     .await;
 
     assert!(
-        matches!(decision, PreToolUseDecision::Block { .. }),
+        matches!(decision, BeforeToolDecision::Block { .. }),
         "{decision:?}"
     );
     assert_eq!(*first.seen.lock().unwrap(), vec!["ls".to_string()]);
@@ -173,17 +173,17 @@ async fn a_gate_rewrite_is_blocked_without_repeating_earlier_authorizations() {
 struct Unsettled(Mutex<usize>);
 
 #[async_trait]
-impl PreToolUseHook for Unsettled {
+impl BeforeToolHook for Unsettled {
     async fn before_exec(
         &self,
         mut tool_call: ToolCall,
         _tool_def: &ToolDefinition,
         _context: &ToolContext,
-    ) -> PreToolUseDecision {
+    ) -> BeforeToolDecision {
         let mut count = self.0.lock().unwrap();
         *count += 1;
         tool_call.arguments = json!({ "command": format!("echo {count}") });
-        PreToolUseDecision::Continue(tool_call)
+        BeforeToolDecision::Continue(tool_call)
     }
 }
 
@@ -191,7 +191,7 @@ impl PreToolUseHook for Unsettled {
 async fn gates_that_never_settle_fail_closed() {
     let decision = run(vec![Arc::new(PolicyGate(Unsettled::default()))], "ls").await;
 
-    let PreToolUseDecision::Block { reason, .. } = decision else {
+    let BeforeToolDecision::Block { reason, .. } = decision else {
         panic!("expected Block, got {decision:?}");
     };
     assert!(reason.contains("attempted to rewrite"), "{reason}");

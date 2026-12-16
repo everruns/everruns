@@ -501,7 +501,7 @@ fn connect_setting_offers_only_the_connect_tool() {
     assert_eq!(names, ["connect_mcp_server"]);
     assert!(
         UserMcpCapability
-            .pre_tool_use_hooks_with_config(&config)
+            .before_tool_hooks_with_config(&config)
             .is_empty()
     );
 }
@@ -576,7 +576,7 @@ async fn connect_in_chat_never_returns_the_settings_link_instead_of_a_card() {
 async fn add_and_enable_follow_shared_approval_modes() {
     use everruns_contracts::tool_types::{ToolCall, ToolDefinition};
     use everruns_core::builtins::{ApprovalDecision, ToolApprovalCapability, ToolApprover};
-    use everruns_core::tool_hooks::PreToolUseDecision;
+    use everruns_core::tool_hooks::BeforeToolDecision;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     struct Approver {
@@ -609,11 +609,11 @@ async fn add_and_enable_follow_shared_approval_modes() {
                     asked: AtomicUsize::new(0),
                 });
                 let config = json!({"manage": true});
-                let mut hooks = UserMcpCapability.pre_tool_use_hooks_with_config(&config);
+                let mut hooks = UserMcpCapability.before_tool_hooks_with_config(&config);
                 if let Some(mode) = mode {
                     hooks.extend(
                         ToolApprovalCapability::new(approver.clone())
-                            .pre_tool_use_hooks_with_config(&json!({"mode": mode})),
+                            .before_tool_hooks_with_config(&json!({"mode": mode})),
                     );
                 }
                 let store = Arc::new(MemoryStore::default());
@@ -643,11 +643,11 @@ async fn add_and_enable_follow_shared_approval_modes() {
                         .before_exec(call.clone(), &tool.to_definition(), &context)
                         .await
                     {
-                        PreToolUseDecision::Continue(next) => call = next,
+                        BeforeToolDecision::Continue(next) => call = next,
                         decision => {
                             assert!(!should_run, "{name}: {mode:?}, {answer:?}: {decision:?}");
                             assert_eq!(
-                                matches!(decision, PreToolUseDecision::Defer { .. }),
+                                matches!(decision, BeforeToolDecision::Defer { .. }),
                                 answer == ApprovalDecision::Deferred,
                             );
                             ran = false;

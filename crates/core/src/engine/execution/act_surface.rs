@@ -8,8 +8,7 @@ where
     E: PhaseEffectSink,
 {
     /// Replace the complete runtime-owned service snapshot used for every
-    /// per-call [`ToolContext`](crate::ToolContext). Production hosts should prefer this over
-    /// assembling individual services on the atom.
+    /// per-call [`ToolContext`](crate::ToolContext).
     pub fn with_context_services(
         mut self,
         services: crate::engine::tool_context::ToolContextServices,

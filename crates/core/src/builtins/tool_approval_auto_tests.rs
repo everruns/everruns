@@ -151,7 +151,7 @@ fn gate(
     approver: &Arc<Approver>,
     reviewer: Option<&Arc<Reviewer>>,
     config: serde_json::Value,
-) -> Arc<dyn PreToolUseHook> {
+) -> Arc<dyn BeforeToolHook> {
     let mut capability = ToolApprovalCapability::new(approver.clone());
     if let Some(reviewer) = reviewer {
         capability = capability.with_reviewer(reviewer.clone());
@@ -182,7 +182,7 @@ async fn auto_runs_what_the_reviewer_allows_without_asking_anyone() {
     let decision = gate(&approver, Some(&reviewer), json!({"mode": "auto"}))
         .before_exec(call(), &mutating(), &context(&store))
         .await;
-    assert!(matches!(decision, PreToolUseDecision::Continue(_)));
+    assert!(matches!(decision, BeforeToolDecision::Continue(_)));
     assert_eq!(reviewer.reviewed(), 1);
     assert_eq!(approver.asked(), 0);
 }
@@ -196,7 +196,7 @@ async fn a_block_tells_the_agent_why_and_counts_toward_the_streak() {
         .before_exec(call(), &mutating(), &context(&store))
         .await
     {
-        PreToolUseDecision::Block { reason, .. } => {
+        BeforeToolDecision::Block { reason, .. } => {
             assert!(reason.contains("Auto review blocked `t` [Data Exfiltration]"));
             assert!(reason.contains("ask the person"));
         }
@@ -226,7 +226,7 @@ async fn ask_person_and_no_verdict_both_reach_a_person() {
             .before_exec(call(), &mutating(), &context(&store))
             .await;
         assert!(
-            matches!(decision, PreToolUseDecision::Block { ref reason, .. } if reason == "rejected by user")
+            matches!(decision, BeforeToolDecision::Block { ref reason, .. } if reason == "rejected by user")
         );
         assert_eq!(approver.asked(), 1);
     }
@@ -274,7 +274,7 @@ async fn after_three_blocks_in_a_row_a_person_decides() {
     }
     assert_eq!(reviewer.reviewed(), 3);
     let decision = hook.before_exec(call(), &mutating(), &context).await;
-    assert!(matches!(decision, PreToolUseDecision::Continue(_)));
+    assert!(matches!(decision, BeforeToolDecision::Continue(_)));
     assert_eq!(reviewer.reviewed(), 3, "paused review is not asked");
     assert_eq!(approver.asked(), 1);
     // The person's yes resumed auto review.
@@ -295,7 +295,7 @@ async fn rules_apply_in_every_mode_and_the_most_cautious_wins() {
     )
     .before_exec(call(), &read_only(), &context(&store))
     .await;
-    assert!(matches!(decision, PreToolUseDecision::Block { .. }));
+    assert!(matches!(decision, BeforeToolDecision::Block { .. }));
 
     // ask: a person, never the reviewer, even in auto.
     let approver = Approver::new(ApprovalDecision::Allow);
@@ -319,7 +319,7 @@ async fn rules_apply_in_every_mode_and_the_most_cautious_wins() {
     let decision = hook
         .before_exec(call(), &mutating(), &context(&store))
         .await;
-    assert!(matches!(decision, PreToolUseDecision::Continue(_)));
+    assert!(matches!(decision, BeforeToolDecision::Continue(_)));
     let hook = gate(
         &approver,
         None,
@@ -331,7 +331,7 @@ async fn rules_apply_in_every_mode_and_the_most_cautious_wins() {
     let decision = hook
         .before_exec(call(), &mutating(), &context(&store))
         .await;
-    assert!(matches!(decision, PreToolUseDecision::Block { .. }));
+    assert!(matches!(decision, BeforeToolDecision::Block { .. }));
     assert_eq!(approver.asked(), 0);
 }
 

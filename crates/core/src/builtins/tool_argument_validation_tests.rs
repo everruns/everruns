@@ -36,8 +36,8 @@ fn definition(schema: Value) -> ToolDefinition {
     })
 }
 
-async fn decide(arguments: Value, definition: &ToolDefinition) -> PreToolUseDecision {
-    ToolArgumentValidationCapability.pre_tool_use_hooks()[0]
+async fn decide(arguments: Value, definition: &ToolDefinition) -> BeforeToolDecision {
+    ToolArgumentValidationCapability.before_tool_hooks()[0]
         .before_exec(
             ToolCall {
                 id: "call_1".into(),
@@ -59,7 +59,7 @@ async fn invalid_arguments_are_blocked_without_echoing_values_or_unknown_keys() 
         json!({"count": 1, "private-key": "private-value"}),
         json!("{malformed-json"),
     ] {
-        let PreToolUseDecision::Block { reason, .. } =
+        let BeforeToolDecision::Block { reason, .. } =
             decide(arguments, &definition(schema())).await
         else {
             panic!("invalid arguments must not reach the executor");
@@ -83,10 +83,10 @@ async fn deferred_definition_uses_authoritative_full_schema() {
     let deferred = ToolDefinition::Builtin(deferred);
     assert!(matches!(
         decide(json!({"count": "private-value"}), &deferred).await,
-        PreToolUseDecision::Block { .. }
+        BeforeToolDecision::Block { .. }
     ));
     let arguments = json!({"count": 3});
-    let PreToolUseDecision::Continue(actual) = decide(arguments.clone(), &deferred).await else {
+    let BeforeToolDecision::Continue(actual) = decide(arguments.clone(), &deferred).await else {
         panic!("valid deferred arguments must pass");
     };
     assert_eq!(actual.arguments, arguments);
@@ -97,13 +97,13 @@ async fn references_resolve_locally_and_schema_faults_fail_closed() {
     let local = json!({"$defs": {"count": schema()}, "$ref": "#/$defs/count"});
     assert!(matches!(
         decide(json!({"count": 2}), &definition(local)).await,
-        PreToolUseDecision::Continue(_)
+        BeforeToolDecision::Continue(_)
     ));
     for schema in [
         json!({"type": 42}),
         json!({"$ref": "https://example.invalid/schema.json"}),
     ] {
-        let PreToolUseDecision::Block { reason, .. } =
+        let BeforeToolDecision::Block { reason, .. } =
             decide(json!({"count": "private-value"}), &definition(schema)).await
         else {
             panic!("unusable schema must not silently disable validation");
@@ -119,7 +119,7 @@ async fn references_resolve_locally_and_schema_faults_fail_closed() {
 #[tokio::test]
 async fn diagnostic_uses_schema_path_for_dynamic_property_names() {
     let schema = json!({"type": "object", "additionalProperties": {"type": "integer"}});
-    let PreToolUseDecision::Block { reason, .. } =
+    let BeforeToolDecision::Block { reason, .. } =
         decide(json!({"private-key": "private-value"}), &definition(schema)).await
     else {
         panic!("wrong type");
@@ -130,8 +130,8 @@ async fn diagnostic_uses_schema_path_for_dynamic_property_names() {
 
 #[tokio::test]
 async fn mismatched_definition_does_not_validate_a_retargeted_call() {
-    let PreToolUseDecision::Block { reason, .. } = ToolArgumentValidationCapability
-        .pre_tool_use_hooks()[0]
+    let BeforeToolDecision::Block { reason, .. } = ToolArgumentValidationCapability
+        .before_tool_hooks()[0]
         .before_exec(
             ToolCall {
                 id: "call_1".into(),
@@ -180,14 +180,14 @@ async fn registry_argument_upgrades_and_reserved_narration_remain_compatible() {
         name: "count_items".into(),
         arguments: json!({"n": 2, "human_intent": "Counting"}),
     };
-    let PreToolUseDecision::Continue(actual) = ToolArgumentValidationCapability
-        .pre_tool_use_hooks()[0]
-        .before_exec(
-            original.clone(),
-            &definition(schema()),
-            &ToolContext::new(SessionId::new()).with_tool_registry(Arc::new(registry)),
-        )
-        .await
+    let BeforeToolDecision::Continue(actual) = ToolArgumentValidationCapability.before_tool_hooks()
+        [0]
+    .before_exec(
+        original.clone(),
+        &definition(schema()),
+        &ToolContext::new(SessionId::new()).with_tool_registry(Arc::new(registry)),
+    )
+    .await
     else {
         panic!("the registry accepts this execution view")
     };
@@ -248,19 +248,19 @@ async fn act_validates_deferred_schema_after_argument_rewrites() {
 
     struct Rewrite(bool);
     #[async_trait]
-    impl PreToolUseHook for Rewrite {
+    impl BeforeToolHook for Rewrite {
         async fn before_exec(
             &self,
             mut call: ToolCall,
             _definition: &ToolDefinition,
             _context: &ToolContext,
-        ) -> PreToolUseDecision {
+        ) -> BeforeToolDecision {
             call.arguments = if self.0 {
                 json!({"count": 2})
             } else {
                 json!({"count": "wrong"})
             };
-            PreToolUseDecision::Continue(call)
+            BeforeToolDecision::Continue(call)
         }
     }
 
@@ -271,10 +271,10 @@ async fn act_validates_deferred_schema_after_argument_rewrites() {
             unreachable!()
         };
         deferred.full_parameters = Some(schema());
-        let mut hooks = ToolArgumentValidationCapability.pre_tool_use_hooks();
+        let mut hooks = ToolArgumentValidationCapability.before_tool_hooks();
         // A transform declared after validation must still run before the gate.
         hooks.push(Arc::new(Rewrite(valid)));
-        let atom = ActAtom::new(executor, Emitter).with_pre_tool_hooks(hooks);
+        let atom = ActAtom::new(executor, Emitter).with_before_tool_hooks(hooks);
         let result = atom
             .execute(ActInput {
                 org_id: Some(1),
