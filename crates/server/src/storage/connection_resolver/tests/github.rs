@@ -501,18 +501,14 @@ async fn common_resource_revocation_blocks_the_next_native_github_mint() {
 
 /// A helper agent started by the fixture's agent: its own service account,
 /// no GitHub connection, answering `INPUT_MESSAGE` in a session whose parent
-/// is `parent` (or a top-level session when `None`).
-async fn helper_session(fixture: &McpFixture, parent: Option<SessionId>) -> SessionId {
-    let identity = ActorId::from_seed(8);
-    if fixture
-        .db
-        .get_actor(DEFAULT_ORG_ID, identity)
-        .await
-        .unwrap()
-        .is_none()
-    {
-        seed_runtime_user(&fixture.db, identity, "service").await;
-    }
+/// is `parent` (or a top-level session when `None`). Returns the session and
+/// its input, since an input message id belongs to one session only.
+async fn helper_session(
+    fixture: &McpFixture,
+    parent: Option<SessionId>,
+    identity: ActorId,
+) -> (SessionId, Uuid) {
+    seed_runtime_user(&fixture.db, identity, "service").await;
     let agent = fixture
         .db
         .create_agent(
@@ -555,28 +551,30 @@ async fn helper_session(fixture: &McpFixture, parent: Option<SessionId>) -> Sess
     input.agent_id = Some(agent.id);
     input.parent_session_id = parent;
     let session = fixture.db.create_session(input).await.unwrap();
+    let message = Uuid::now_v7();
     fixture
         .db
         .record_runtime_invocation(
             DEFAULT_ORG_ID,
             session.id,
-            INPUT_MESSAGE,
+            message,
             None,
             None,
             Some(agent.id.uuid()),
         )
         .await
         .unwrap();
-    session.id
+    (session.id, message)
 }
 
 async fn resolve_in(
     fixture: &McpFixture,
     github: &MockServer,
-    session: SessionId,
+    (session, message): (SessionId, Uuid),
     acts_as: McpServerActsAs,
 ) -> Option<(String, McpServerActsAs)> {
     github_resolver(fixture, github)
+        .bound_to_input_message(message)
         .get_github_token(session, &access(acts_as))
         .await
         .unwrap()
@@ -589,7 +587,7 @@ async fn resolve_in(
 #[tokio::test]
 async fn a_helper_without_github_borrows_its_parents_agent_app() {
     let (fixture, github) = github_setup(ATTENDED).await;
-    let helper = helper_session(&fixture, Some(fixture.session_id)).await;
+    let helper = helper_session(&fixture, Some(fixture.session_id), ActorId::from_seed(8)).await;
     assert_eq!(
         resolve_in(&fixture, &github, helper, McpServerActsAs::Service).await,
         Some(("ghs_agent".to_string(), McpServerActsAs::Service))
@@ -598,7 +596,7 @@ async fn a_helper_without_github_borrows_its_parents_agent_app() {
         resolve_in(&fixture, &github, helper, McpServerActsAs::User).await,
         None
     );
-    let alone = helper_session(&fixture, None).await;
+    let alone = helper_session(&fixture, None, ActorId::from_seed(9)).await;
     assert_eq!(
         resolve_in(&fixture, &github, alone, McpServerActsAs::Service).await,
         None
@@ -611,7 +609,7 @@ async fn a_helper_without_github_borrows_its_parents_agent_app() {
 #[tokio::test]
 async fn only_an_agent_app_is_lent_and_only_to_a_helper_without_its_own() {
     let (fixture, github) = github_setup(ATTENDED).await;
-    let helper = helper_session(&fixture, Some(fixture.session_id)).await;
+    let helper = helper_session(&fixture, Some(fixture.session_id), ActorId::from_seed(8)).await;
     fixture
         .db
         .upsert_actor_connection(CreateActorConnectionRow {
@@ -652,7 +650,7 @@ async fn only_an_agent_app_is_lent_and_only_to_a_helper_without_its_own() {
         })
         .await
         .unwrap();
-    let helper = helper_session(&fixture, Some(fixture.session_id)).await;
+    let helper = helper_session(&fixture, Some(fixture.session_id), ActorId::from_seed(8)).await;
     assert_eq!(
         resolve_in(&fixture, &github, helper, McpServerActsAs::Service).await,
         None
