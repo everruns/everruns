@@ -7,15 +7,15 @@
   and how sandbox tools search local checkouts. The [threat model](security/threat-model.md)
   covers retired mount grants and host-owned paths under TM-FS-027.
 
+- [Decision Service](operations/decisions-service.md) adds Gemini Decision 2 on Gemini and
+  OpenRouter. The Gemini driver and [preset](foundations/model-presets.md) default to Decision 2.
+
 - [Managed workload identity](execution/injected-capabilities.md#workload-identity-for-remote-mcp) adds self-service organization keys, approval management, rotation and activity history.
 
 - [Injected capabilities](execution/injected-capabilities.md) serve approved remote MCP tools under the agent service identity.
 
 - [Runtime MCP](integrations/runtime-mcp.md) adds opt-in outbound workload
   authorization for trusted hosts, including policy and credential boundaries.
-
-- [Decision Service](operations/decisions-service.md) adds Gemini Decision 2 on Gemini and
-  OpenRouter. The Gemini driver and [preset](foundations/model-presets.md) default to Decision 2.
 
 ## 2026-12-12
 
