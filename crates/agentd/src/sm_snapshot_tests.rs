@@ -797,6 +797,21 @@ fn capture_reopen_and_move_preserve_mutable_recovery_quota_and_deletion_metadata
     let mut expected = serde_json::to_value(&*shared.state.read()).unwrap();
     expected["sessions"][id.to_string()] = expected_image;
     let mut captured = machine.snapshot_state();
+    {
+        let mut live = shared.state.write();
+        let active = live.sessions.get_mut(&id).unwrap();
+        let frozen = &captured.sessions[&id];
+        // Copying the snapshot must not walk every session's receipt
+        // history while Raft apply is blocked on the state lock.
+        assert!(std::ptr::eq(
+            &active.authority.pending,
+            &frozen.authority.pending,
+        ));
+        let inbox = frozen.authority.inbox;
+        active.authority.inbox += 1;
+        assert_eq!(frozen.authority.inbox, inbox);
+        assert_eq!(active.authority.inbox, inbox + 1);
+    }
     assert!(
         captured.deleted_discard.is_empty(),
         "removed payloads are process-local work"

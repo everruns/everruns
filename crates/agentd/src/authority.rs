@@ -19,6 +19,7 @@
 //! in a plan are derived from a seed the proposer chose.
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::sync::Arc;
 
 use everruns::hosting::SessionBinding;
 use everruns::hosting::spi::session_commands::{
@@ -97,6 +98,33 @@ pub struct ProactiveAttempt {
     pub estimated_input_tokens: u64,
     pub input_message_count: usize,
     pub source_fingerprint: [u8; 32],
+}
+
+/// Freeze receipts and execution state for snapshots without cloning every
+/// idle session under the shard lock. Only writes overlapping a live copy
+/// pay for a deep clone. The serialized authority stays inline.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(transparent)]
+pub struct SharedAuthority(Arc<Authority>);
+
+impl From<Authority> for SharedAuthority {
+    fn from(value: Authority) -> Self {
+        Self(Arc::new(value))
+    }
+}
+
+impl std::ops::Deref for SharedAuthority {
+    type Target = Authority;
+
+    fn deref(&self) -> &Authority {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for SharedAuthority {
+    fn deref_mut(&mut self) -> &mut Authority {
+        Arc::make_mut(&mut self.0)
+    }
 }
 
 /// What the shard owns for one session, beside its journal (`SessionState`).
