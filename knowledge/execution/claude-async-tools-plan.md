@@ -334,8 +334,7 @@ added afterward. Qualification evidence is recorded below.
 
 Implementation PRs should update the owning execution, phase, event and host
 contracts, public tool documentation and any applicable changelog in the same
-change. Observe existing publication holds for Engine/DO announcements; this
-planning document does not authorize lifting them.
+change.
 
 ## Implementation qualification
 
