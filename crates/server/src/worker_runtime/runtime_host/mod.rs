@@ -11,7 +11,10 @@ use crate::worker_runtime::core::{
     execution_loading::SessionStore, provider_resolution::ProviderStore,
     session_files::SessionFileSystem,
 };
-use crate::worker_runtime::host::{ResolvedTurnInputs, RuntimeHostAdapter, ToolContextRequest};
+use crate::worker_runtime::host::{
+    ModelServices, RecoveryStores, ResolvedTurnInputs, RuntimeHostAdapter, ToolContextRequest,
+    ToolServices,
+};
 use crate::worker_runtime::mcp::{
     McpClient, McpConnection, McpConnectionResolver, McpEndpoint, McpExecutor, NoAuthProvider,
 };
@@ -574,28 +577,24 @@ impl<A: WorkerAdapters> RuntimeHostAdapter for WorkerRuntimeHost<A> {
         Arc::new(OrgAdapter::new(self.adapters.clone(), org_id).with_reads(self.reads.clone()))
     }
 
-    fn recovery(&self) -> everruns_core::host::RecoveryStores {
-        everruns_core::host::RecoveryStores {
+    fn recovery(&self) -> RecoveryStores {
+        RecoveryStores {
             native_async_store: self.adapters.native_async_store(),
             compaction_checkpoint_store: self.adapters.compaction_checkpoint_store(),
             durable_tool_result_store: self.adapters.durable_tool_result_store(),
             partial_stream_store: self.adapters.partial_stream_store(),
         }
     }
-    fn model_services(&self, org_id: i64) -> everruns_core::host::ModelServices {
-        everruns_core::host::ModelServices {
+    fn model_services(&self, org_id: i64) -> ModelServices {
+        ModelServices {
             image_resolver: Some(Arc::new(OrgAdapter::new(self.adapters.clone(), org_id))),
             file_resolver: Some(Arc::new(OrgAdapter::new(self.adapters.clone(), org_id))),
             provider_stall_timeout: self.adapters.provider_stall_timeout(),
             provider_retry_config: None,
         }
     }
-    fn tool_services(
-        &self,
-        org_id: i64,
-        session_id: SessionId,
-    ) -> everruns_core::host::ToolServices {
-        everruns_core::host::ToolServices {
+    fn tool_services(&self, org_id: i64, session_id: SessionId) -> ToolServices {
+        ToolServices {
             image_artifact_store: Some(self.adapters.image_artifact_store(org_id)),
             provider_credential_store: Some(self.adapters.provider_credential_store(org_id)),
             utility_llm_service: self.adapters.utility_llm_service(),

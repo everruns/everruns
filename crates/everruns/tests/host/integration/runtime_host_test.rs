@@ -2442,7 +2442,8 @@ async fn turn_end_hook_fires_on_turn_completion() {
     // Fire the turn_end hooks directly through the lifecycle helper — this is
     // the exact call the in-process loop and durable strategy make at turn
     // completion, so it verifies the wired path without needing a full LLM turn.
-    let lifecycle = RuntimeSessionLifecycle::new(adapter.clone(), 1, session_id);
+    let lifecycle =
+        everruns_core::host::RuntimeSessionLifecycle::new(adapter.clone(), 1, session_id);
     lifecycle
         .fire_turn_end_hooks(harness_id, None, TurnId::from_uuid(Uuid::now_v7()), true)
         .await;
