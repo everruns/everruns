@@ -858,3 +858,30 @@ fn capture_reopen_and_move_preserve_mutable_recovery_quota_and_deletion_metadata
         expected["sessions"][id.to_string()]
     );
 }
+
+#[tokio::test]
+async fn snapshot_copy_yields_the_raft_worker_while_state_is_busy() {
+    use super::{Shared, StateMachine};
+    use crate::store::Store;
+    use openraft::RaftSnapshotBuilder;
+    use std::time::Duration;
+
+    let dir = tempfile::tempdir().unwrap();
+    let shared = Shared::new(Store::open("memory://").unwrap(), 0);
+    let mut machine = StateMachine::open(dir.path(), shared.clone()).unwrap();
+    let (locked, ready) = tokio::sync::oneshot::channel();
+    let (release, wait) = std::sync::mpsc::channel();
+    let writer = tokio::task::spawn_blocking(move || {
+        let _guard = shared.state.write();
+        locked.send(()).unwrap();
+        // A regression must fail the test without hanging the runtime.
+        wait.recv_timeout(Duration::from_secs(5))
+    });
+    ready.await.unwrap();
+    let snapshot = machine.build_snapshot();
+    tokio::pin!(snapshot);
+    assert!(futures::poll!(&mut snapshot).is_pending());
+    release.send(()).expect("snapshot blocked the Raft worker");
+    writer.await.unwrap().unwrap();
+    snapshot.await.unwrap();
+}

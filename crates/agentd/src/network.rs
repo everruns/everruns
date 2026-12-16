@@ -452,7 +452,10 @@ async fn append(
         if let Some(commit) = rpc.leader_commit {
             catchup.heard(commit.index);
         }
-        axum::Json(raft.append_entries(rpc).await).into_response()
+        let started = std::time::Instant::now();
+        let response = raft.append_entries(rpc).await;
+        crate::prof::add("append_entries", started, 1);
+        axum::Json(response).into_response()
     })
     .await
 }
