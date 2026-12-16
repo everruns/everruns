@@ -49,7 +49,7 @@ mod dp_grants;
 mod github;
 pub mod grant_health;
 pub use dp_grants::DataPlaneGrant;
-pub(crate) use github::GitHubIdentityKind;
+pub(crate) use github::{AsHelper, GitHubIdentityKind};
 pub use grant_health::GrantHealth;
 
 const REFRESH_LOCK_MAX_CAPACITY: u64 = 10_000;
@@ -218,7 +218,7 @@ impl DbConnectionResolver {
         session: SessionId,
         provider: &str,
     ) -> Result<Option<ActorConnectionRow>> {
-        let Some((_, id)) = self.service_actor(session).await? else {
+        let Some((_, _, id)) = self.service_actor(session).await? else {
             return Ok(None);
         };
         self.db
@@ -226,9 +226,12 @@ impl DbConnectionResolver {
             .await
             .map_err(|e| AgentLoopError::store(e.to_string()))
     }
-    /// The active service account of the agent answering this input, with
+    /// The agent answering this input and its active service account, with
     /// the session it answers in.
-    async fn service_actor(&self, session: SessionId) -> Result<Option<(SessionRow, ActorId)>> {
+    async fn service_actor(
+        &self,
+        session: SessionId,
+    ) -> Result<Option<(SessionRow, everruns_contracts::typed_id::AgentId, ActorId)>> {
         if let Some(message) = self.input_message_id
             && !self
                 .db
@@ -261,7 +264,7 @@ impl DbConnectionResolver {
         let Some(id) = self.agent_service_actor(s.org_id, agent_id).await? else {
             return Ok(None);
         };
-        Ok(Some((s, id)))
+        Ok(Some((s, agent_id, id)))
     }
     /// An agent's own service account, when both are active.
     async fn agent_service_actor(

@@ -303,18 +303,27 @@ verified webhook delivery. The App manifest adds `pull_request_review_comment`,
 `discussions: write` for answering in discussions; existing Apps catch up
 through the missing-permissions prompt that already exists.
 
-### D9. Helper sessions borrow the parent agent's App
+### D9. Helper sessions use the starting agent's App, configurably
 
-A subagent session whose own agent has no `github` connection acts through
-the App of the agent that started it (`parent_session_id`, up to four levels,
-same org). Only an agent App is lent: a parent whose GitHub is a shared App
-link or a person lends nothing, and a helper with any connection of its own
-keeps using it. The lent App is authorized as the parent session, so the
-parent agent's own grants decide; the token is minted for the helper's session
-and narrowed to the helper agent's needs (D6) within what the App's
-installation holds. A session that talks to the helper directly has no parent
-and gets no token. Uses acting as a person never reach the lent App. Work
-shows up as the parent's bot. See `lent_agent_app` in
+An agent started by another agent (a subagent or thread, recorded as
+`parent_session_id`) acts through the GitHub App the starting agent would use.
+This is the default (`as_helper = inherit`), so a helper works on GitHub with
+no App of its own and its work shows under the starting agent's bot. An agent
+set to `own` always uses its own connection, whoever starts it; without one it
+gets no GitHub as a helper. The setting is per agent, in its own table
+(`agent_github_settings`, no row means `inherit`), and set from the agent's
+GitHub card or `set_agent_github_as_helper` (API, CLI, MCP). It lives with
+the GitHub identity, not in `agent.toml`, like the identity itself.
+
+Inheritance follows the chain: a starting agent that itself inherits passes
+on its own starting agent's App (at most four levels, one org). Only an agent
+App is lent: a starting agent whose GitHub is a shared App link or a person
+lends nothing, and the helper falls back to its own connection. The lent App
+is authorized as the session that owns it, so that agent's own grants decide;
+the token is minted for the helper's session and narrowed to the helper
+agent's needs (D6) within what the App's installation holds. A session that
+talks to the helper directly has no parent. Uses acting as a person never
+reach the lent App. See `lent_agent_app` in
 `crates/server/src/storage/connection_resolver/github.rs` (TM-GITHUB-010).
 
 ## Plan

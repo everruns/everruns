@@ -39,7 +39,7 @@ use super::common::{ErrorResponse, impl_auth_state};
 use crate::auth::{AuthState, ResolvedOrg};
 use crate::domains::agents::github::{
     self as agent_github, BeginConnectRequest, BeginConnectResponse, ConnectAgentGitHub,
-    DisconnectAgentGitHub, GetAgentGitHub, UseAgentEverrunsApp,
+    DisconnectAgentGitHub, GetAgentGitHub, SetAgentGitHubAsHelper, UseAgentEverrunsApp,
 };
 use crate::github_apps::{
     AppCredentials, EVERRUNS_APP_CONNECTION_TYPE, GITHUB_APP_CONNECTION_TYPE, GITHUB_PROVIDER,
@@ -108,6 +108,7 @@ pub fn agent_routes(state: super::state::ApiState) -> Router {
         .command::<ConnectAgentGitHub>()
         .command::<DisconnectAgentGitHub>()
         .command::<UseAgentEverrunsApp>()
+        .command::<SetAgentGitHubAsHelper>()
         .with_state(state)
 }
 

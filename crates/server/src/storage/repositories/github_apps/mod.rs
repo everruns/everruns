@@ -107,4 +107,37 @@ impl Database {
             .await?;
         Ok(result.rows_affected() > 0)
     }
+
+    /// An agent's GitHub behaviour as a helper: `inherit` (the default, also
+    /// when no row exists) or `own`. See migration agent_github_settings.
+    pub async fn agent_github_as_helper(&self, org_id: i64, agent_id: Uuid) -> Result<String> {
+        let mode: Option<String> = sqlx::query_scalar(
+            "SELECT as_helper FROM agent_github_settings WHERE org_id = $1 AND agent_id = $2",
+        )
+        .bind(org_id)
+        .bind(agent_id)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(mode.unwrap_or_else(|| "inherit".to_string()))
+    }
+
+    pub async fn set_agent_github_as_helper(
+        &self,
+        org_id: i64,
+        agent_id: Uuid,
+        mode: &str,
+    ) -> Result<()> {
+        sqlx::query(
+            "INSERT INTO agent_github_settings (agent_id, org_id, as_helper)
+             SELECT id, org_id, $3 FROM agents WHERE id = $2 AND org_id = $1
+             ON CONFLICT (agent_id) DO UPDATE
+                 SET as_helper = EXCLUDED.as_helper, updated_at = now()",
+        )
+        .bind(org_id)
+        .bind(agent_id)
+        .bind(mode)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
 }

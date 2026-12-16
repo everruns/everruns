@@ -7,6 +7,8 @@ import {
   disconnectAgentGitHub,
   getAgentGitHub,
   listGitHubRepositories,
+  setAgentGitHubAsHelper,
+  type AgentGitHubAsHelper,
   type AgentGitHubConnectResponse,
 } from "@/lib/api/agent-github";
 import { navigateTo } from "@/lib/browser-navigation";
@@ -73,6 +75,14 @@ export function useDisconnectAgentGitHub(agentId: string) {
 }
 
 /** Make the agent act as the shared Everruns App through one of the org's links. */
+export function useSetAgentGitHubAsHelper(agentId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (asHelper: AgentGitHubAsHelper) => setAgentGitHubAsHelper(agentId, asHelper),
+    onSuccess: (status) => queryClient.setQueryData(queryKeys.agentGithub.status(agentId), status),
+  });
+}
+
 export function useChooseAgentEverrunsApp(agentId: string) {
   const queryClient = useQueryClient();
   return useMutation({

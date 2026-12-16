@@ -22,6 +22,7 @@ const base: api.AgentGitHubStatus = {
   missing_permissions: [],
   suggested_owners: [],
   everruns_app_installations: [],
+  as_helper: "inherit",
 };
 
 const CREATE_OWN = "Create its App";
@@ -46,6 +47,28 @@ function renderCard() {
 
 describe("AgentGitHubCard", () => {
   beforeEach(() => jest.resetAllMocks());
+
+  it("inherits the starting agent's GitHub by default and saves own", async () => {
+    mocked.getAgentGitHub.mockResolvedValue(base);
+    mocked.setAgentGitHubAsHelper.mockResolvedValue({
+      ...base,
+      as_helper: "own",
+    });
+    renderCard();
+    const inherit = await screen.findByRole("radio", {
+      name: /Use the starting agent's GitHub/,
+    });
+    const own = screen.getByRole("radio", {
+      name: /Use this agent's own GitHub/,
+    });
+    expect(inherit).toBeChecked();
+    expect(own).not.toBeChecked();
+    fireEvent.click(own);
+    await waitFor(() =>
+      expect(mocked.setAgentGitHubAsHelper).toHaveBeenCalledWith("agent_1", "own"),
+    );
+    await waitFor(() => expect(own).toBeChecked());
+  });
 
   it("submits a manifest form for the personal account", async () => {
     mocked.getAgentGitHub.mockResolvedValue(base);
@@ -108,7 +131,9 @@ describe("AgentGitHubCard", () => {
     const submit = jest.spyOn(HTMLFormElement.prototype, "submit").mockImplementation(() => {});
     renderCard();
     await connectVia("Another organization…");
-    const connectButton = await screen.findByRole("button", { name: "Connect" });
+    const connectButton = await screen.findByRole("button", {
+      name: "Connect",
+    });
     expect(connectButton).toBeDisabled();
     fireEvent.change(screen.getByLabelText("GitHub organization"), {
       target: { value: " acme " },
@@ -274,7 +299,9 @@ const connectedApp: api.AgentGitHubStatus = {
 };
 
 function renderSection(props: Partial<Parameters<typeof AgentGitHubSection>[0]> = {}) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
   return render(
     <QueryClientProvider client={client}>
       <AgentGitHubSection agentId="agent_1" {...props} />
@@ -327,7 +354,10 @@ describe("AgentGitHubSection", () => {
   });
 
   it("links to the App when its settings path is unknown and the agent has no avatar", async () => {
-    mocked.getAgentGitHub.mockResolvedValue({ ...connectedApp, app_settings_url: null });
+    mocked.getAgentGitHub.mockResolvedValue({
+      ...connectedApp,
+      app_settings_url: null,
+    });
     renderSection();
 
     expect(await screen.findByRole("heading", { name: "Set the avatar" })).toBeInTheDocument();

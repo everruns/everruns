@@ -30,7 +30,7 @@ use crate::github_apps::{
     build_manifest, default_app_name, install_url, manifest_form_action, missing_permissions,
 };
 use crate::kernel_imports::contracts::typed_id::ActorId;
-use crate::storage::connection_resolver::GitHubIdentityKind;
+use crate::storage::connection_resolver::{AsHelper, GitHubIdentityKind};
 use crate::storage::{AgentRow, EncryptionService, StorageBackend};
 
 // ============================================================================
@@ -89,6 +89,12 @@ pub struct AgentGitHubStatus {
     /// can choose instead of an App of its own (D3). Empty when none is linked
     /// or the deployment has no shared App.
     pub everruns_app_installations: Vec<EverrunsAppInstallation>,
+    /// How the agent acts on GitHub when another agent starts it as a helper
+    /// (a subagent or thread): `inherit` (the default) acts through the
+    /// starting agent's own GitHub App, `own` through this agent's own
+    /// connection.
+    #[schema(example = "inherit")]
+    pub as_helper: String,
 }
 
 /// A GitHub account a new App could be created in.
@@ -314,11 +320,13 @@ pub(crate) async fn status_for_agent(
     let suggested_owners = suggested_owners(db, org_id).await?;
     let everruns_app_installations = choosable_installations(db, github, org_id).await?;
     let view_url = Some(format!("agents/{}/github", agent.public_id));
+    let as_helper = db.agent_github_as_helper(org_id, agent.id.uuid()).await?;
     let Some(identity_id) = agent.actor_id else {
         return Ok(AgentGitHubStatus {
             view_url,
             suggested_owners,
             everruns_app_installations,
+            as_helper,
             ..AgentGitHubStatus::default()
         });
     };
@@ -393,6 +401,7 @@ pub(crate) async fn status_for_agent(
         repository_selection,
         suggested_owners,
         everruns_app_installations,
+        as_helper,
     })
 }
 
@@ -676,6 +685,68 @@ impl Command for DisconnectAgentGitHub {
         )
         .await?;
         Ok(AgentGitHubDisconnect { outcome })
+    }
+}
+
+// ============================================================================
+// SetAgentGitHubAsHelper
+// ============================================================================
+
+/// How the agent acts on GitHub when another agent starts it.
+#[derive(Debug, Default, Deserialize, Serialize, ToSchema)]
+pub struct AsHelperRequest {
+    /// `inherit`: act through the starting agent's own GitHub App (the
+    /// default). `own`: act through this agent's own GitHub connection.
+    #[schema(example = "own")]
+    pub as_helper: String,
+}
+
+/// Choose how an agent acts on GitHub when another agent starts it.
+#[derive(Debug, Deserialize, ToSchema, serde::Serialize)]
+pub struct SetAgentGitHubAsHelper {
+    /// Agent's prefixed public identifier.
+    pub agent_id: String,
+    #[serde(flatten)]
+    pub req: AsHelperRequest,
+}
+
+#[command(
+    name = "set_agent_github_as_helper",
+    category = "agents",
+    summary = "Choose an agent's GitHub when another agent starts it",
+    description = "Choose how an agent acts on GitHub when another agent starts it as a helper (a subagent or thread). `inherit`, the default, acts through the starting agent's own GitHub App, narrowed to what this agent may do; `own` always uses this agent's own GitHub connection.",
+    method = "PUT",
+    path = "/v1/platform/agents/{agent_id}/github/as-helper",
+    policy = AGENT_GITHUB_IDENTITY_MANAGE,
+    cli = CliRoute::new(&["agents", "github"], "as-helper").with_examples(&[
+        CliExample::new("Keep a reviewer's own GitHub App when another agent starts it", "everruns agents github as-helper --agent-id agent_01h9 --as-helper own --reason 'Reviews should show as the reviewer bot'"),
+        CliExample::new("Let a helper act through the GitHub App of the agent that starts it", "everruns agents github as-helper --agent-id agent_01h9 --as-helper inherit --reason 'Developer works for Housekeeping'"),
+    ]),
+    http = plain,
+    request_body(AsHelperRequest),
+    responses(
+        (status = 400, description = "as_helper is not inherit or own"),
+        (status = 404, description = "Agent not found"),
+    ),
+)]
+impl Command for SetAgentGitHubAsHelper {
+    type Output = AgentGitHubStatus;
+
+    async fn execute(self, ctx: &Ctx) -> Result<AgentGitHubStatus, CommandError> {
+        let mode = match self.req.as_helper.as_str() {
+            "inherit" => AsHelper::Inherit,
+            "own" => AsHelper::Own,
+            _ => {
+                return Err(CommandError::bad_request(
+                    "as_helper must be inherit or own",
+                ));
+            }
+        };
+        let agent = load_agent(ctx, &self.agent_id).await?;
+        ctx.db
+            .set_agent_github_as_helper(ctx.org_id(), agent.id.uuid(), mode.as_str())
+            .await?;
+        status_for_agent(&ctx.db, ctx.org_id(), &agent, &ctx.github_apps).await
     }
 }
 

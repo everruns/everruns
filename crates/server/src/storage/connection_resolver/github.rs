@@ -17,6 +17,43 @@ use everruns_contracts::runtime::{GitHubAccess, McpResolvedCredential};
 use everruns_core::McpServerActsAs;
 
 const PROVIDER: &str = "github";
+/// How far up a chain of helpers an App is looked for.
+const MAX_LENDING_HOPS: usize = 4;
+
+/// An agent App and the session it belongs to, found walking up helpers.
+type LentApp<'a> = std::pin::Pin<
+    Box<
+        dyn std::future::Future<Output = Result<Option<(SessionId, ActorConnectionRow)>>>
+            + Send
+            + 'a,
+    >,
+>;
+
+/// An agent's GitHub behaviour when another agent starts it (D9).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AsHelper {
+    /// Act through the starting agent's App (the default).
+    Inherit,
+    /// Act through this agent's own GitHub connection.
+    Own,
+}
+
+impl AsHelper {
+    pub(crate) fn parse(mode: &str) -> Self {
+        if mode == "own" {
+            Self::Own
+        } else {
+            Self::Inherit
+        }
+    }
+
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Inherit => "inherit",
+            Self::Own => "own",
+        }
+    }
+}
 type ScopedGitHubToken = (
     String,
     Option<everruns_contracts::runtime::GitHubInstallationScope>,
@@ -167,14 +204,13 @@ impl DbConnectionResolver {
                         .map_err(|e| AgentLoopError::store(e.to_string()))?,
                     None => None,
                 },
-                McpServerActsAs::Service => match self.service_connection(session, PROVIDER).await?
-                {
-                    Some(row) => Some(row),
-                    None => {
-                        lender = self.lent_agent_app(session).await?;
-                        lender.as_ref().map(|(_, row)| row.clone())
+                McpServerActsAs::Service => {
+                    lender = self.lent_agent_app(session).await?;
+                    match &lender {
+                        Some((_, row)) => Some(row.clone()),
+                        None => self.service_connection(session, PROVIDER).await?,
                     }
-                },
+                }
                 McpServerActsAs::None | McpServerActsAs::UserOrService => None,
             };
             let Some(row) = row else {
@@ -202,69 +238,82 @@ impl DbConnectionResolver {
 
     /// The App a helper session borrows from the agent that started it.
     ///
-    /// Decision: a subagent whose own agent has no GitHub connection acts
-    /// through its parent agent's own App (knowledge/integrations/github-model.md,
-    /// "Helper sessions"). Only an agent App is lent, never a shared App link or
-    /// a person's token, and only down a recorded `parent_session_id` chain in
-    /// the same org, so authority comes from the agent that chose to delegate.
-    /// The child must still be an active agent with its own service account:
-    /// a session talking to the helper directly has no parent and gets nothing.
-    /// Returns the parent session that owns the App, used to authorize it.
+    /// Decision (knowledge/integrations/github-model.md, D9): an agent started
+    /// by another agent (a subagent or thread, recorded as `parent_session_id`)
+    /// acts through the GitHub App the starting agent would use, unless the
+    /// helper agent is set to `own`. This is the default, so a helper works on
+    /// GitHub without an App of its own. Only an agent App is lent, never a
+    /// shared App link or a person's token, and only within one org. When no
+    /// ancestor has an agent App, the helper falls back to its own connection.
+    /// The helper must still be an active agent with its own service account,
+    /// and the token is narrowed to the helper's own needs by the caller.
+    /// Returns the session that owns the App, used to authorize it.
     async fn lent_agent_app(
         &self,
         session: SessionId,
     ) -> Result<Option<(SessionId, ActorConnectionRow)>> {
-        const MAX_HOPS: usize = 4;
-        let Some((child, own)) = self.service_actor(session).await? else {
+        let Some((child, agent_id, _)) = self.service_actor(session).await? else {
             return Ok(None);
         };
-        if self
-            .db
-            .get_actor_connection(own, PROVIDER)
-            .await
-            .map_err(|e| AgentLoopError::store(e.to_string()))?
-            .is_some()
-        {
-            // An agent with any GitHub connection of its own uses that one.
+        if self.as_helper(child.org_id, agent_id).await? == AsHelper::Own {
             return Ok(None);
         }
-        let mut next = child.parent_session_id;
-        for _ in 0..MAX_HOPS {
-            let Some(parent_id) = next else {
-                return Ok(None);
-            };
-            let Some(parent) = self
+        let Some(parent) = child.parent_session_id else {
+            return Ok(None);
+        };
+        self.effective_agent_app(parent, child.org_id, MAX_LENDING_HOPS)
+            .await
+    }
+
+    /// The agent App `session`'s own agent acts through: an ancestor's when
+    /// it inherits and one exists, else its own agent App.
+    fn effective_agent_app(&self, session: SessionId, org_id: i64, hops: usize) -> LentApp<'_> {
+        Box::pin(async move {
+            let Some(s) = self
                 .db
-                .get_session_unscoped(parent_id)
+                .get_session_unscoped(session)
                 .await
                 .map_err(|e| AgentLoopError::store(e.to_string()))?
             else {
                 return Ok(None);
             };
-            if parent.org_id != child.org_id {
+            if s.org_id != org_id {
                 return Ok(None);
             }
-            let Some(agent_id) = parent.agent_id else {
+            let Some(agent_id) = s.agent_id else {
                 return Ok(None);
             };
-            let Some(actor) = self.agent_service_actor(parent.org_id, agent_id).await? else {
+            let Some(actor) = self.agent_service_actor(org_id, agent_id).await? else {
                 return Ok(None);
             };
-            match self
+            if hops > 1
+                && let Some(parent) = s.parent_session_id
+                && self.as_helper(org_id, agent_id).await? == AsHelper::Inherit
+                && let Some(lent) = self.effective_agent_app(parent, org_id, hops - 1).await?
+            {
+                return Ok(Some(lent));
+            }
+            Ok(self
                 .db
                 .get_actor_connection(actor, PROVIDER)
                 .await
                 .map_err(|e| AgentLoopError::store(e.to_string()))?
-            {
-                Some(row) if GitHubIdentityKind::of(&row) == GitHubIdentityKind::AgentApp => {
-                    return Ok(Some((parent_id, row)));
-                }
-                // The parent's GitHub is a shared link or a person: not lent.
-                Some(_) => return Ok(None),
-                None => next = parent.parent_session_id,
-            }
-        }
-        Ok(None)
+                .filter(|row| GitHubIdentityKind::of(row) == GitHubIdentityKind::AgentApp)
+                .map(|row| (session, row)))
+        })
+    }
+
+    async fn as_helper(
+        &self,
+        org_id: i64,
+        agent_id: everruns_contracts::typed_id::AgentId,
+    ) -> Result<AsHelper> {
+        let mode = self
+            .db
+            .agent_github_as_helper(org_id, agent_id.uuid())
+            .await
+            .map_err(|e| AgentLoopError::store(e.to_string()))?;
+        Ok(AsHelper::parse(&mode))
     }
 
     /// Resolve a GitHub token acting as `owner`; see

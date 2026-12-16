@@ -35,6 +35,7 @@ import {
   useAgentGitHub,
   useChooseAgentEverrunsApp,
   useDisconnectAgentGitHub,
+  useSetAgentGitHubAsHelper,
 } from "@/hooks/use-agent-github";
 import { ConnectGitHubButton } from "@/components/agents/connect-github-button";
 import { Badge } from "@/components/ui/badge";
@@ -59,7 +60,7 @@ import {
 } from "@/components/ui/dialog";
 import { agentAvatarUrl } from "@/lib/api/agents";
 import type { AgentAvatar } from "@/lib/api/agent-types";
-import type { AgentGitHubStatus } from "@/lib/api/agent-github";
+import type { AgentGitHubAsHelper, AgentGitHubStatus } from "@/lib/api/agent-github";
 import { pluralize } from "@/lib/formatting";
 
 const KIND_LABELS: Record<NonNullable<AgentGitHubStatus["kind"]>, string> = {
@@ -93,6 +94,91 @@ function ChoiceRow({
       </div>
       <div className="flex flex-wrap items-center gap-2">{action}</div>
     </div>
+  );
+}
+
+// Decision (D9, knowledge/integrations/github-model.md): an agent another
+// agent starts (a subagent or thread) acts through the starting agent's own
+// App by default; "own" keeps it on its own connection. Two bordered options,
+// each saying whose bot the work shows under.
+const AS_HELPER_OPTIONS: {
+  value: AgentGitHubAsHelper;
+  label: string;
+  hint: string;
+  isDefault?: boolean;
+}[] = [
+  {
+    value: "inherit",
+    label: "Use the starting agent's GitHub",
+    hint: "Work shows under the starting agent's bot, limited to what this agent may do. When the starting agent has no App of its own, this agent's own GitHub is used.",
+    isDefault: true,
+  },
+  {
+    value: "own",
+    label: "Use this agent's own GitHub",
+    hint: "Work always shows under this agent's own GitHub, whoever starts it. Without a connection above, it gets no GitHub access as a helper.",
+  },
+];
+
+function AsHelperChoice({
+  agentId,
+  value,
+  onError,
+}: {
+  agentId: string;
+  value: AgentGitHubAsHelper;
+  onError: (message: string | null) => void;
+}) {
+  const ui = useUiTranslations();
+  const save = useSetAgentGitHubAsHelper(agentId);
+  const onChange = async (next: AgentGitHubAsHelper) => {
+    if (next === value) return;
+    onError(null);
+    try {
+      await save.mutateAsync(next);
+    } catch (caught) {
+      onError(caught instanceof Error ? caught.message : "Unable to save the setting.");
+    }
+  };
+  return (
+    <fieldset className="space-y-2 border-t pt-3" disabled={save.isPending}>
+      <legend className="sr-only">{ui("When another agent starts it")}</legend>
+      <div className="space-y-1">
+        <h5 className="text-sm font-medium" aria-hidden="true">
+          {ui("When another agent starts it")}
+        </h5>
+        <p className="text-sm text-muted-foreground">
+          {ui("Helper sessions that another agent opens, for example as a thread or subagent.")}
+        </p>
+      </div>
+      {AS_HELPER_OPTIONS.map((option) => {
+        const id = `github_as_helper_${option.value}`;
+        const checked = value === option.value;
+        return (
+          <label
+            key={option.value}
+            htmlFor={id}
+            className={`flex cursor-pointer items-start gap-3 border p-3 text-sm ${checked ? "border-primary ring-1 ring-primary" : ""}`}
+          >
+            <input
+              id={id}
+              type="radio"
+              name="github_as_helper"
+              className="mt-1"
+              checked={checked}
+              onChange={() => onChange(option.value)}
+            />
+            <span className="space-y-1">
+              <span className="flex flex-wrap items-center gap-2 font-medium">
+                {ui(option.label)}
+                {option.isDefault && <Badge variant="outline">{ui("Default")}</Badge>}
+              </span>
+              <span className="block text-muted-foreground">{ui(option.hint)}</span>
+            </span>
+          </label>
+        );
+      })}
+    </fieldset>
   );
 }
 
@@ -284,6 +370,13 @@ export function AgentGitHubCard({
             </div>
           ) : null}
         </div>
+        {!isLoading && status && (
+          <AsHelperChoice
+            agentId={agentId}
+            value={status.as_helper ?? "inherit"}
+            onError={setError}
+          />
+        )}
         {!isLoading && status && !status.connected && !status.app_created && (
           // Each choice is one row: what it is, what the user sees on GitHub
           // as a result, and its own button. "Recommended" sits on the title

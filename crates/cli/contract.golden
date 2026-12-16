@@ -45,6 +45,7 @@ agents external-worker disable	--agent-id! --context-revision --reason
 agents external-worker get	--agent-id! --context-revision --reason
 agents failures list	--after --agent --before --context-revision --limit --offset --reason <agent_id>
 agents get	--context-revision --id --reason <id>
+agents github as-helper	--agent-id! --as-helper! --context-revision --reason
 agents github connect	--agent-id! --context-revision --owner-org --reason --return-to
 agents github disconnect	--agent-id! --context-revision --reason
 agents github get	--agent-id! --context-revision --reason

@@ -21,7 +21,14 @@ export interface AgentGitHubStatus {
   suggested_owners: GitHubOwnerSuggestion[];
   /** Shared Everruns App installations an org admin linked, which this agent may choose. */
   everruns_app_installations: EverrunsAppInstallation[];
+  /**
+   * How the agent acts on GitHub when another agent starts it: `inherit`
+   * (the default) through the starting agent's own App, `own` through its own.
+   */
+  as_helper: AgentGitHubAsHelper;
 }
+
+export type AgentGitHubAsHelper = "inherit" | "own";
 
 export interface EverrunsAppInstallation {
   connection_id: string;
@@ -64,6 +71,18 @@ export async function chooseAgentEverrunsApp(
   return (
     await api.post<AgentGitHubStatus>(`/v1/platform/agents/${agentId}/github/everruns-app`, {
       connection_id: connectionId,
+    })
+  ).data;
+}
+
+/** Choose how the agent acts on GitHub when another agent starts it. */
+export async function setAgentGitHubAsHelper(
+  agentId: string,
+  asHelper: AgentGitHubAsHelper,
+): Promise<AgentGitHubStatus> {
+  return (
+    await api.put<AgentGitHubStatus>(`/v1/platform/agents/${agentId}/github/as-helper`, {
+      as_helper: asHelper,
     })
   ).data;
 }
