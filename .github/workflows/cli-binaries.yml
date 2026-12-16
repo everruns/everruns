@@ -33,10 +33,13 @@ jobs:
             archive: everruns-x86_64-unknown-linux-gnu.tar.gz
 
     steps:
+      # The workflow runs from main and builds the tag as its source, so a
+      # build fix on main also rebuilds an already-tagged release (v0.55.0's
+      # Intel Mac binaries needed exactly that). The tag must be on main.
       - name: Validate trusted release tag
         env:
+          GH_TOKEN: ${{ github.token }}
           GIT_REF: ${{ github.ref }}
-          REF_NAME: ${{ github.ref_name }}
           RELEASE_TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
@@ -44,8 +47,13 @@ jobs:
             echo "release tag must be a semantic version: $RELEASE_TAG" >&2
             exit 1
           fi
-          if [ "$GIT_REF" != "refs/tags/$RELEASE_TAG" ] || [ "$REF_NAME" != "$RELEASE_TAG" ]; then
-            echo "release tag input must match the workflow tag ref" >&2
+          if [ "$GIT_REF" != "refs/heads/main" ]; then
+            echo "run this workflow from main; it builds the release tag as its source" >&2
+            exit 1
+          fi
+          STATUS="$(gh api "repos/$GITHUB_REPOSITORY/compare/$RELEASE_TAG...main" --jq .status)"
+          if [ "$STATUS" != "ahead" ] && [ "$STATUS" != "identical" ]; then
+            echo "release tag $RELEASE_TAG is not on main ($STATUS)" >&2
             exit 1
           fi
 
@@ -102,10 +110,13 @@ jobs:
       matrix:
         target: [aarch64-apple-darwin, x86_64-apple-darwin]
     steps:
+      # The workflow runs from main and builds the tag as its source, so a
+      # build fix on main also rebuilds an already-tagged release (v0.55.0's
+      # Intel Mac binaries needed exactly that). The tag must be on main.
       - name: Validate trusted release tag
         env:
+          GH_TOKEN: ${{ github.token }}
           GIT_REF: ${{ github.ref }}
-          REF_NAME: ${{ github.ref_name }}
           RELEASE_TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
@@ -113,8 +124,13 @@ jobs:
             echo "release tag must be a semantic version: $RELEASE_TAG" >&2
             exit 1
           fi
-          if [ "$GIT_REF" != "refs/tags/$RELEASE_TAG" ] || [ "$REF_NAME" != "$RELEASE_TAG" ]; then
-            echo "release tag input must match the workflow tag ref" >&2
+          if [ "$GIT_REF" != "refs/heads/main" ]; then
+            echo "run this workflow from main; it builds the release tag as its source" >&2
+            exit 1
+          fi
+          STATUS="$(gh api "repos/$GITHUB_REPOSITORY/compare/$RELEASE_TAG...main" --jq .status)"
+          if [ "$STATUS" != "ahead" ] && [ "$STATUS" != "identical" ]; then
+            echo "release tag $RELEASE_TAG is not on main ($STATUS)" >&2
             exit 1
           fi
 
@@ -167,10 +183,13 @@ jobs:
       matrix:
         target: [aarch64-apple-darwin, x86_64-apple-darwin]
     steps:
+      # The workflow runs from main and builds the tag as its source, so a
+      # build fix on main also rebuilds an already-tagged release (v0.55.0's
+      # Intel Mac binaries needed exactly that). The tag must be on main.
       - name: Validate trusted release tag
         env:
+          GH_TOKEN: ${{ github.token }}
           GIT_REF: ${{ github.ref }}
-          REF_NAME: ${{ github.ref_name }}
           RELEASE_TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
@@ -178,8 +197,13 @@ jobs:
             echo "release tag must be a semantic version: $RELEASE_TAG" >&2
             exit 1
           fi
-          if [ "$GIT_REF" != "refs/tags/$RELEASE_TAG" ] || [ "$REF_NAME" != "$RELEASE_TAG" ]; then
-            echo "release tag input must match the workflow tag ref" >&2
+          if [ "$GIT_REF" != "refs/heads/main" ]; then
+            echo "run this workflow from main; it builds the release tag as its source" >&2
+            exit 1
+          fi
+          STATUS="$(gh api "repos/$GITHUB_REPOSITORY/compare/$RELEASE_TAG...main" --jq .status)"
+          if [ "$STATUS" != "ahead" ] && [ "$STATUS" != "identical" ]; then
+            echo "release tag $RELEASE_TAG is not on main ($STATUS)" >&2
             exit 1
           fi
 
@@ -227,17 +251,21 @@ jobs:
     name: Update Homebrew formula
     needs: build
     # Static trusted-ref gate for the vault token (EVE-1190); the step below
-    # still validates the full tag shape before anything credentialed runs.
-    if: startsWith(github.ref, 'refs/tags/v')
+    # still validates the tag shape, and that it is on main, before anything
+    # credentialed runs.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
     steps:
+      # The workflow runs from main and builds the tag as its source, so a
+      # build fix on main also rebuilds an already-tagged release (v0.55.0's
+      # Intel Mac binaries needed exactly that). The tag must be on main.
       - name: Validate trusted release tag
         env:
+          GH_TOKEN: ${{ github.token }}
           GIT_REF: ${{ github.ref }}
-          REF_NAME: ${{ github.ref_name }}
           RELEASE_TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
@@ -245,8 +273,13 @@ jobs:
             echo "release tag must be a semantic version: $RELEASE_TAG" >&2
             exit 1
           fi
-          if [ "$GIT_REF" != "refs/tags/$RELEASE_TAG" ] || [ "$REF_NAME" != "$RELEASE_TAG" ]; then
-            echo "release tag input must match the workflow tag ref" >&2
+          if [ "$GIT_REF" != "refs/heads/main" ]; then
+            echo "run this workflow from main; it builds the release tag as its source" >&2
+            exit 1
+          fi
+          STATUS="$(gh api "repos/$GITHUB_REPOSITORY/compare/$RELEASE_TAG...main" --jq .status)"
+          if [ "$STATUS" != "ahead" ] && [ "$STATUS" != "identical" ]; then
+            echo "release tag $RELEASE_TAG is not on main ($STATUS)" >&2
             exit 1
           fi
 
