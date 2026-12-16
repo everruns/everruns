@@ -1,4 +1,6 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
+mod atif;
+
 #[cfg(feature = "ag-ui")]
 mod ag_ui;
 #[cfg(feature = "builtins")]

@@ -34,6 +34,7 @@ mod agent_versions_retirement_migration_test;
 mod api_endpoint_check_migration_test;
 mod api_endpoint_conversion_test;
 mod applications_test;
+mod atif_library_export_test;
 mod auth_integration_test;
 mod change_history_test;
 mod channel_a2a_ask_user_test;
