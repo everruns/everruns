@@ -26,6 +26,7 @@ async fn incremental_pages_and_bytes_equal_reference_builder() {
     })
     .collect();
     let store = RealDiskFileStore::new(root.path()).unwrap();
+    let regex = Regex::new("needle").unwrap();
     for context in [0, 1, 20] {
         for offset in [0, 1, 3, 4, usize::MAX] {
             for limit in [0, 1, usize::MAX] {
@@ -38,11 +39,7 @@ async fn incremental_pages_and_bytes_equal_reference_builder() {
                         max_bytes,
                         path_pattern: None,
                     };
-                    let expected = build_grep_search_result(
-                        files.clone(),
-                        &Regex::new("needle").unwrap(),
-                        &options,
-                    );
+                    let expected = build_grep_search_result(files.clone(), &regex, &options);
                     let actual = store
                         .grep_files_with_options(SessionId::new(), "needle", &options)
                         .await
