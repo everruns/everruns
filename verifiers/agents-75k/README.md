@@ -25,11 +25,13 @@ printed. `just verify agents-75k <args>` is the same.
    allocatable budget and the configured fault targets. Refresh `layout.toml`
    against rendered SaaS fleet and driver manifests, the load shell script and
    the intended node pool before a run. Include room for system pods. The
-   default of 1,024 watchers per process leaves 2,048 surviving slots
-   for 5,000 streams per shard. The preflight also prints a projection
-   for `AGENTD_STREAM_PROFILE=dense`. That profile uses 4,096 watchers
-   with one quarter of the queue slots per watcher. Tasks, sockets and
-   frame sizes still affect memory. The projection cannot enable dispatch.
+   timed slice and full dispatches explicitly select the dense stream
+   profile for load cells. Its 4,096 watchers per process leave 8,192
+   slots for 5,000 streams per shard after one replica fails. The standard
+   profile still fails this plan. Each dense watcher has one quarter of
+   the queue slots. Before driving traffic the workflow checks each live
+   replica's limit and descriptor budget. Tasks, sockets and frame sizes
+   still affect memory.
    On an idle Linux host build the testkit release binaries, then run
    `uv run scripts/agentd/prove_stream_capacity.py` from the repo root.
    The probe holds 5,000 streams across follower loss, compares each

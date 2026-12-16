@@ -98,6 +98,8 @@ async fn the_inspector_finds_a_session_and_reports_every_shard() {
         let node = node.as_ref().unwrap();
         assert!(matches!(node.stream_limit, 1024 | 4096));
         assert!(node.active_streams <= node.stream_limit);
+        #[cfg(target_os = "linux")]
+        assert!(node.open_file_limit.is_some_and(|limit| limit > 0));
         assert!(node.wal_resident_bytes > 0);
         assert_eq!(node.log_mb, node.wal_resident_bytes >> 20);
         assert!(node.memory_limit_bytes > 0);
@@ -146,6 +148,7 @@ fn a_session_mid_move_is_listed_with_the_directory_view() {
         rss_mb: 10,
         stream_limit: 1024,
         active_streams: 0,
+        open_file_limit: None,
         resident_mb: 4,
         store_puts: Default::default(),
         log_mb: 2,

@@ -72,15 +72,28 @@ esac
         self.assertEqual(plan["minimum_steady_turns"], 750000)
         self.assertEqual(plan["planned_turns"], 1200000)
         self.assertEqual(plan["required_streams"], 15000)
-        self.assertEqual(plan["surviving_stream_slots"], 6144)
-        self.assertIn("const DENSE_STREAMS: usize = 4096;", src.read_text())
-        self.assertEqual(plan["dense_candidate_slots"], 24576)
-        self.assertFalse(plan["ok"])
-        self.assertEqual(len(plan["problems"]), 1)
-        self.assertIn("streams", plan["problems"][0])
-        self.assertFalse(cloud.preflight(CFG, 25000)["ok"])
-        with self.assertRaisesRegex(SystemExit, "streams"):
-            cloud.dispatch(CFG, "L3", "test", "ghcr.io/everruns/agentd@sha256:" + "a" * 64)
+        self.assertEqual(plan["stream_profile"], "dense")
+        dense = CFG.layout["load_workflow"]["dense_streams_per_node"]
+        self.assertIn(f"const DENSE_STREAMS: usize = {dense};", src.read_text())
+        self.assertEqual(plan["surviving_stream_slots"], 24576)
+        self.assertTrue(plan["ok"], plan["problems"])
+        self.assertTrue(cloud.preflight(CFG, 25000)["ok"])
+        image = "ghcr.io/everruns/agentd@sha256:" + "a" * 64
+        for level in ("L3", "L4"):
+            self.assertIn("inputs[stream_profile]=dense", cloud.dispatch(CFG, level, "test", image, dry_run=True))
+
+    @patch("checks.cloud.subprocess.run")
+    def test_wrong_stream_profile_cannot_provision(self, start):
+        cfg = copy.deepcopy(CFG)
+        for profile in ("standard", "bogus"):
+            cfg.layout["load_workflow"]["stream_profile"] = profile
+            plan = cloud.preflight(cfg)
+            self.assertFalse(plan["ok"])
+            if profile == "standard":
+                self.assertEqual(plan["surviving_stream_slots"], 6144)
+            with self.assertRaisesRegex(SystemExit, "stream"):
+                cloud.dispatch(cfg, "L3", "test", "ghcr.io/everruns/agentd@sha256:" + "a" * 64)
+        start.assert_not_called()
 
     def test_rejoin_requires_completed_streams_and_stable_term(self):
         good = dict(ok=True, sessions=10, turns_completed=100, successful_turns=100, turns_per_session=10, errors=0, stream_errors=0,
@@ -107,7 +120,6 @@ esac
         for field, value in (("fault_groups", [1]), ("allocatable_millicpu", 38050),
                              ("allocatable_mib", 185000)):
             cfg = copy.deepcopy(CFG)
-            cfg.layout["load_workflow"]["streams_per_node"] = 4096
             self.assertTrue(cloud.preflight(cfg)["ok"])
             cfg.layout["load_workflow"][field] = value
             self.assertFalse(cloud.preflight(cfg)["ok"])

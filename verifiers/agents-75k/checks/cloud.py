@@ -296,6 +296,7 @@ def dispatch_inputs(cfg, agents, image):
         "think": "0",
         "steady_interval": str(g["pace"]["turn_every_s"]),
         "stream": str(g["agents"]["streaming_share"]),
+        "stream_profile": lay["load_workflow"]["stream_profile"],
         "cells": str(shards),
         "executors": str(max(8, math.ceil(8 * agents / 75_000))),
         "drivers": str(2 if agents == 25_000 else max(3, math.ceil(3 * agents / 75_000))),
@@ -326,7 +327,11 @@ def preflight(cfg, agents=None):
     problems = []
     required = math.ceil(int(inputs["sessions"]) * float(inputs["stream"]))
     survivors = nodes - (groups if cfg.goal["failures"]["node_per_shard_group"] else 0)
-    slots = survivors * plan["streams_per_node"]
+    profile = inputs["stream_profile"]
+    limits = {"standard": plan["streams_per_node"], "dense": plan["dense_streams_per_node"]}
+    if profile not in limits:
+        problems.append(f"unknown stream profile {profile!r}")
+    slots = survivors * limits.get(profile, 0)
     if slots < required:
         problems.append(f"{required} streams exceed {slots} slots on surviving replicas")
     if (pace["steady_minutes"], pace["peak_minutes"], pace["peak_multiplier"], pace["turn_every_s"]) != (60, 10, 3, 360):
@@ -343,8 +348,7 @@ def preflight(cfg, agents=None):
         problems.append("last driver may not finish before the workflow deadline")
     return {"ok": not problems, "problems": problems, "machine": layout["machine"],
             "required_streams": required, "surviving_stream_slots": slots,
-            # Projection only. Deployment still uses the default profile.
-            "dense_candidate_slots": survivors * plan["dense_streams_per_node"],
+            "stream_profile": profile,
             "requested_mib": memory, "allocatable_mib": plan["allocatable_mib"],
             "requested_millicpu": cpu, "allocatable_millicpu": plan["allocatable_millicpu"],
             "planned_turns": planned_turns, "minimum_steady_turns": steady_turns,
