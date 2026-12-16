@@ -37,6 +37,39 @@ def metric(node, name):
     return None
 
 
+def replica_status(node):
+    try:
+        leader = fleet.stats(0, node).get("leader")
+    except (OSError, ValueError):
+        leader = None
+    return (leader, metric(node, "agentd_shard_raft_term"),
+            metric(node, "agentd_shard_raft_applied_index"),
+            metric(node, "agentd_shard_catching_up"))
+
+
+def wait_for_ready_shard(timeout=30):
+    """Pin the pre-load term only after bootstrap commits on every replica."""
+    # A first leader hint can be an uncommitted bootstrap vote (49726818654).
+    # Never adjust the baseline after the driver starts.
+    deadline = time.monotonic() + timeout
+    previous = None
+    nodes = (1, 2, 3)
+    statuses = []
+    while time.monotonic() < deadline:
+        statuses = [replica_status(n) for n in nodes]
+        leader, term, _, _ = statuses[0]
+        if (leader in nodes and term and term > 0
+                and all((seen, epoch) == (leader, term) and (index or 0) > 0 and behind == 0
+                        for seen, epoch, index, behind in statuses)):
+            if previous == (leader, term):
+                return previous
+            previous = (leader, term)
+        else:
+            previous = None
+        time.sleep(0.5)
+    raise RuntimeError(f"shard did not finish bootstrap before load: {statuses}")
+
+
 def rss_mb(node):
     try:
         with open(fleet.pidfile(0, node)) as f:
@@ -64,10 +97,10 @@ def main():
     os.environ["AGENTD_NODE_ARGS"] = "--snapshot-every 2000 --keep-log 256"
     os.environ.setdefault("AGENTD_MEMORY_BUDGET_MB", "3000")
     fleet.up(1, 3, 7100, 2)
+    if a.seed_per_shard:
+        wait_for_ready_shard()
     seeded = fleet.seed(a.seed_per_shard)
-    time.sleep(2)
-    leader = fleet.leader(0)
-    term_before_load = metric(leader, "agentd_shard_raft_term")
+    leader, term_before_load = wait_for_ready_shard()
     follower = next(n for n in (1, 2, 3) if n != leader)
     # Clients reach the shard through the other members' gateways: the
     # follower's own gateway is down with it, which says nothing.
