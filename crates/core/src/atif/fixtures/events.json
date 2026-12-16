@@ -1,0 +1,158 @@
+[
+  {
+    "id": "event_01a27d2698fc744380f2a901ffdeec31",
+    "type": "input.message",
+    "ts": "2026-01-01T00:00:00Z",
+    "session_id": "session_01933b5a000070008000000000000001",
+    "context": {},
+    "data": {
+      "message": {
+        "id": "message_61637c2547e5404f9c378b981fba8d2f",
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "hi there"
+          }
+        ],
+        "created_at": "2026-12-16T04:40:11.260396241Z"
+      }
+    }
+  },
+  {
+    "id": "event_01a27d2698fc744380f2a90273e18410",
+    "type": "output.message.completed",
+    "ts": "2026-01-01T00:00:00Z",
+    "session_id": "session_01933b5a000070008000000000000001",
+    "context": {},
+    "data": {
+      "message": {
+        "id": "message_b9bab0eafe1d463c9677c1a2dedde264",
+        "role": "agent",
+        "content": [
+          {
+            "type": "reasoning",
+            "provider": "anthropic",
+            "signature": "sig",
+            "text": {
+              "kind": "plain",
+              "text": "let me look this up"
+            }
+          },
+          {
+            "type": "text",
+            "text": "checking"
+          },
+          {
+            "type": "tool_call",
+            "id": "call_1",
+            "name": "search",
+            "arguments": {
+              "query": "weather"
+            }
+          }
+        ],
+        "created_at": "2026-12-16T04:40:11.260386656Z"
+      },
+      "metadata": {
+        "model": "test-model"
+      },
+      "usage": {
+        "input_tokens": 100,
+        "output_tokens": 20,
+        "cache_read_tokens": 30
+      }
+    }
+  },
+  {
+    "id": "event_01a27d2698fc744380f2a90374bb6e21",
+    "type": "reason.completed",
+    "ts": "2026-01-01T00:00:00Z",
+    "session_id": "session_01933b5a000070008000000000000001",
+    "context": {},
+    "data": {
+      "success": true,
+      "text_preview": "checking",
+      "has_tool_calls": true,
+      "tool_call_count": 1,
+      "duration_ms": 250,
+      "usage": {
+        "input_tokens": 100,
+        "output_tokens": 20
+      }
+    }
+  },
+  {
+    "id": "event_01a27d2698fc744380f2a904d3130479",
+    "type": "tool.completed",
+    "ts": "2026-01-01T00:00:00Z",
+    "session_id": "session_01933b5a000070008000000000000001",
+    "context": {},
+    "data": {
+      "tool_call_id": "call_1",
+      "tool_name": "search",
+      "success": true,
+      "status": "success",
+      "result": [
+        {
+          "type": "text",
+          "text": "sunny, 21C"
+        }
+      ],
+      "duration_ms": 40
+    }
+  },
+  {
+    "id": "event_01a27d2698fc744380f2a90572380ae4",
+    "type": "output.message.completed",
+    "ts": "2026-01-01T00:00:00Z",
+    "session_id": "session_01933b5a000070008000000000000001",
+    "context": {},
+    "data": {
+      "message": {
+        "id": "message_fc6a9a415a494081b81663adec970c1e",
+        "role": "agent",
+        "content": [
+          {
+            "type": "text",
+            "text": "It is sunny. token sk-abcdef0123456789ABCDEF"
+          }
+        ],
+        "created_at": "2026-12-16T04:40:11.260412538Z"
+      },
+      "usage": {
+        "input_tokens": 150,
+        "output_tokens": 10
+      }
+    }
+  },
+  {
+    "id": "event_01a27d2698fc744380f2a906efd4e22e",
+    "type": "reason.completed",
+    "ts": "2026-01-01T00:00:00Z",
+    "session_id": "session_01933b5a000070008000000000000001",
+    "context": {},
+    "data": {
+      "success": true,
+      "text_preview": "It is sunny.",
+      "has_tool_calls": false,
+      "tool_call_count": 0,
+      "duration_ms": 120
+    }
+  },
+  {
+    "id": "event_01a27d2698fc744380f2a9086b9b8a97",
+    "type": "turn.completed",
+    "ts": "2026-01-01T00:00:00Z",
+    "session_id": "session_01933b5a000070008000000000000001",
+    "context": {},
+    "data": {
+      "termination_reason": "end_turn",
+      "turn_id": "turn_01933b5a000070008000000000000002",
+      "iterations": 2,
+      "duration_ms": 1500,
+      "tool_call_count": 1,
+      "llm_call_count": 2
+    }
+  }
+]

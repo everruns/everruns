@@ -93,20 +93,23 @@ def validate_generic(directory):
     return manifest
 
 
-def record_built(generic, hosted, edge, output):
+# The hosted runtime and the platform edge are subcommands of the server
+# binary (`everruns-server agentd ...`, `everruns-server agentd edge ...`):
+# the server artifact is inventoried as the hosted runtime.
+def record_built(generic, server, output):
     generic = Path(generic); validate_generic(generic)
-    paths = {'generic': generic / 'agentd', 'hosted': native(hosted), 'edge': native(edge)}
+    paths = {'generic': generic / 'agentd', 'hosted': native(server)}
     manifest = {**identity(), 'schema': 1, 'binary_sha256': {name: sha(path) for name, path in paths.items()},
                 'required_native_cases': len(REQUIRED_CASES), 'required_mock_controls': 24}
     Path(output).write_text(json.dumps(manifest, indent=2) + '\n')
     return manifest
 
 
-def validate_built(generic, hosted, edge, manifest):
+def validate_built(generic, server, manifest):
     generic = Path(generic); validate_generic(generic); manifest = json.loads(Path(manifest).read_text())
     if not same_run(manifest) or manifest.get('schema') != 1 or manifest.get('required_native_cases') != 19 or manifest.get('required_mock_controls') != 24:
         raise RuntimeError('composition artifact source/run/case inventory mismatch')
-    paths = {'generic': native(generic / 'agentd'), 'hosted': native(hosted), 'edge': native(edge)}
+    paths = {'generic': native(generic / 'agentd'), 'hosted': native(server)}
     hashes = {name: sha(path) for name, path in paths.items()}
     if manifest.get('binary_sha256') != hashes:
         raise RuntimeError('composition artifact checksum mismatch')
@@ -134,16 +137,17 @@ def verify_report(path, manifest):
     return {'status': 'passed', 'native_cases': 19, 'binary_sha256': expected}
 
 
-def cli_helps(generic, hosted, edge, output):
+def cli_helps(generic, server, output):
     spec = importlib.util.spec_from_file_location('runtime_smoke', ROOT / 'scripts/agentd/runtime_composition/smoke.py')
     smoke = importlib.util.module_from_spec(spec); spec.loader.exec_module(smoke)
     output = Path(output); output.mkdir(parents=True, exist_ok=False)
     previous = signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(InterruptedError('CLI help interrupted')))
     report = {'status': 'running', 'cases': []}
     try:
-        for name, binary in [('generic', generic), ('hosted', hosted), ('edge', edge)]:
-            directory = output / name
-            with smoke.OwnedChild([str(Path(binary).resolve()), '--help'], smoke.child_env(output), directory) as child:
+        server = Path(server).resolve()
+        for name, argv in [('generic', [Path(generic).resolve()]), ('hosted', [server, 'agentd']), ('edge', [server, 'agentd', 'edge'])]:
+            directory = output / name; binary = argv[0]
+            with smoke.OwnedChild([*map(str, argv), '--help'], smoke.child_env(output), directory) as child:
                 if child.wait(15) != 0 or 'usage:' not in child.log.read_text().lower():
                     raise RuntimeError('runtime CLI help failed: ' + name)
             if child.receipt['forced_cleanup'] or child.receipt['owned_alive']:
@@ -185,12 +189,12 @@ def check_product_image(root):
     dockerfile = (root / 'docker/Dockerfile.prebuilt').read_text()
     shard = dockerfile.split(' AS shard\n', 1)[1].split('\nFROM ', 1)[0]
     entries = [json.loads(line.removeprefix('ENTRYPOINT ')) for line in shard.splitlines() if line.startswith('ENTRYPOINT ')]
-    if entries != [['/app/agentd-hosted']]:
+    if entries != [['/app/everruns-server', 'agentd']]:
         raise RuntimeError('product image must default to hosted composition')
-    for binary in ('agentd', 'agentd-hosted', 'everruns-edge'):
+    for binary in ('agentd', 'everruns-server'):
         copy = 'COPY --chmod=0755 bin/${TARGETARCH}/' + binary + ' /app/' + binary
         if copy not in shard.splitlines():
-            raise RuntimeError('product image must retain each distinct runtime binary')
+            raise RuntimeError('product image must carry the generic agentd and the server')
     path = root / 'infra/docker-compose/docker-compose.yaml'
     if path.read_bytes() != (root / 'crates/cli/assets/docker-compose.yaml').read_bytes():
         raise RuntimeError('CLI and documented Compose definitions must match')
@@ -219,14 +223,14 @@ fi'''
         'python3 .github/scripts/ci/runtime_composition.py --check-tree',
         'cargo build --locked --release -p everruns-agentd --bin agentd',
         'cp target/release/agentd "out/$ARCH/agentd"',
-        'sha256sum "out/$ARCH/agentd" > "out/$ARCH/agentd.sha256"',
-        'shard) bins=(agentd-hosted everruns-edge); pkg=everruns-agentd-hosted ;;',
-        'cargo build --locked --release "${args[@]}"',
-        'sha256sum --check "out/$ARCH/agentd.sha256"',
+        'exit 0',
+        'server) bins=(everruns-server); pkg=everruns-server ;;',
     ]
-    positions = [command.find(part) for part in ordered]
-    if any(position < 0 for position in positions) or positions != sorted(positions):
-        raise RuntimeError('release generic must be built and preserved before product unification')
+    position = 0
+    for part in ordered:
+        position = command.find(part, position)
+        if position < 0:
+            raise RuntimeError('release generic must be built alone, in its own group, before the product build')
     generic_line = next(line.strip() for line in command.splitlines() if 'cargo build --locked --release -p everruns-agentd --bin agentd' in line)
     if generic_line != 'cargo build --locked --release -p everruns-agentd --bin agentd':
         raise RuntimeError('release generic build must select only the generic package')
@@ -256,13 +260,12 @@ def check_policy(root=ROOT):
     # Reject another -p or feature flag appended to the otherwise matching command.
     if build not in command.splitlines() or any(token in command for token in ('--all-features', '--features', '-p everruns-agentd-hosted')):
         raise RuntimeError('generic build must select only the generic package')
-    for required in ('if [ "$BUILD_EDGE" = true ]; then',
-                     'args+=(-p everruns-edge --bin everruns-edge -p everruns-agentd-hosted --bin agentd-hosted)',
+    for required in ('args=(-p everruns-server --bin everruns-server --features everruns-server/all-in-one)',
                      'cargo build --locked --profile release-ci "${args[@]}"'):
         if required not in product['run']:
-            raise RuntimeError('shared product build must include hosted and edge')
+            raise RuntimeError('shared product build must build the server with the linked data plane')
     uploads = {s.get('with', {}).get('name'): s for s in steps if s.get('uses', '').startswith('actions/upload-artifact@')}
-    for name in ('agentd-generic', 'agentd-hosted', 'everruns-edge', 'agentd-runtime-composition-manifest'):
+    for name in ('agentd-generic', 'agentd-runtime-composition-manifest'):
         if name not in uploads or uploads[name]['with'].get('if-no-files-found') != 'error':
             raise RuntimeError('required same-run runtime artifact missing: ' + name)
     recorder = next((s for s in steps if s.get('name') == 'Inventory runtime composition binaries'), None)
@@ -275,10 +278,10 @@ def check_policy(root=ROOT):
         if evaluate(consumer['if'], values) != required:
             raise RuntimeError('full Rust runtime composition must not skip')
         if required:
-            if not evaluate(producer['if'], values) or not evaluate(generic['if'], values) or not evaluate(product['env']['BUILD_EDGE'], values) or not evaluate(recorder['if'], values) or any(not evaluate(uploads[name]['if'], values) for name in ('agentd-generic', 'agentd-hosted', 'everruns-edge', 'agentd-runtime-composition-manifest')):
+            if not evaluate(producer['if'], values) or not evaluate(generic['if'], values) or not evaluate(recorder['if'], values) or any(not evaluate(uploads[name]['if'], values) for name in ('agentd-generic', 'agentd-runtime-composition-manifest')):
                 raise RuntimeError('full Rust must produce every runtime even without edge/docker flags')
     downloads = [s for s in consumer['steps'] if s.get('uses', '').startswith('actions/download-artifact@')]
-    if {s['with'].get('name') for s in downloads} != {'agentd-generic', 'agentd-hosted', 'everruns-edge', 'agentd-runtime-composition-manifest'} or any(set(s['with']) != {'name', 'path'} for s in downloads):
+    if {s['with'].get('name') for s in downloads} != {'agentd-generic', 'everruns-server', 'agentd-runtime-composition-manifest'} or any(set(s['with']) != {'name', 'path'} for s in downloads):
         raise RuntimeError('runtime artifacts must come from this workflow run')
     scripts = '\n'.join(s.get('run', '') for s in consumer['steps'])
     for required in ('--validate-built', 'python3 -B scripts/agentd/runtime_composition/test_smoke.py',
@@ -291,10 +294,10 @@ def check_policy(root=ROOT):
             commands.append(shlex.split(line))
     required_commands = [
         ['python3', '-B', 'scripts/agentd/runtime_composition/test_smoke.py', '>', '$RUNNER_TEMP/runtime-composition-controls.log', '2>&1'],
-        ['python3', '-B', 'scripts/agentd/runtime_composition/smoke.py', '--generic-bin', '$PWD/bin/generic/agentd', '--hosted-bin', '$PWD/bin/hosted/agentd-hosted', '--out', '$RUNNER_TEMP/runtime-composition-evidence'],
+        ['python3', '-B', 'scripts/agentd/runtime_composition/smoke.py', '--generic-bin', '$PWD/bin/generic/agentd', '--server-bin', '$PWD/bin/server/everruns-server', '--out', '$RUNNER_TEMP/runtime-composition-evidence'],
         ['python3', '.github/scripts/ci/runtime_composition.py', '--verify-report', '$RUNNER_TEMP/runtime-composition-evidence/report.json', '--manifest', 'bin/inventory/runtime-composition-manifest.json'],
-        ['python3', '.github/scripts/ci/runtime_composition.py', '--cli-helps', 'bin/generic', '--hosted-bin', 'bin/hosted/agentd-hosted', '--edge-bin', 'bin/edge/everruns-edge', '--manifest', 'bin/inventory/runtime-composition-manifest.json', '--out', '$RUNNER_TEMP/runtime-composition-cli'],
-        ['python3', '.github/scripts/ci/runtime_composition.py', '--validate-built', 'bin/generic', '--hosted-bin', 'bin/hosted/agentd-hosted', '--edge-bin', 'bin/edge/everruns-edge', '--manifest', 'bin/inventory/runtime-composition-manifest.json', '--out', '$RUNNER_TEMP/runtime-composition-validation.json'],
+        ['python3', '.github/scripts/ci/runtime_composition.py', '--cli-helps', 'bin/generic', '--server-bin', 'bin/server/everruns-server', '--manifest', 'bin/inventory/runtime-composition-manifest.json', '--out', '$RUNNER_TEMP/runtime-composition-cli'],
+        ['python3', '.github/scripts/ci/runtime_composition.py', '--validate-built', 'bin/generic', '--server-bin', 'bin/server/everruns-server', '--manifest', 'bin/inventory/runtime-composition-manifest.json', '--out', '$RUNNER_TEMP/runtime-composition-validation.json'],
     ]
     if any(commands.count(command) != 1 for command in required_commands):
         raise RuntimeError('runtime gates must execute once against the inventoried artifacts')
@@ -328,19 +331,19 @@ def main():
     action = parser.add_mutually_exclusive_group(required=True)
     for name in ('check-policy', 'check-tree', 'stage-generic', 'record-built', 'validate-built', 'verify-report', 'cli-helps'):
         action.add_argument('--' + name, action='store_true' if name == 'check-policy' else 'store')
-    parser.add_argument('--tree'); parser.add_argument('--hosted-bin'); parser.add_argument('--edge-bin'); parser.add_argument('--manifest'); parser.add_argument('--out')
+    parser.add_argument('--tree'); parser.add_argument('--server-bin'); parser.add_argument('--manifest'); parser.add_argument('--out')
     options = parser.parse_args()
     if options.check_policy: check_policy()
     elif options.check_tree: check_tree(options.check_tree)
     elif options.stage_generic: stage_generic(options.stage_generic, options.tree, options.out)
-    elif options.record_built: record_built(options.record_built, options.hosted_bin, options.edge_bin, options.out)
+    elif options.record_built: record_built(options.record_built, options.server_bin, options.out)
     elif options.validate_built:
-        result = validate_built(options.validate_built, options.hosted_bin, options.edge_bin, options.manifest)
+        result = validate_built(options.validate_built, options.server_bin, options.manifest)
         Path(options.out).write_text(json.dumps(result, indent=2) + '\n')
     elif options.verify_report: verify_report(options.verify_report, options.manifest)
     elif options.cli_helps:
-        validate_built(options.cli_helps, options.hosted_bin, options.edge_bin, options.manifest)
-        cli_helps(Path(options.cli_helps) / 'agentd', options.hosted_bin, options.edge_bin, options.out)
+        validate_built(options.cli_helps, options.server_bin, options.manifest)
+        cli_helps(Path(options.cli_helps) / 'agentd', options.server_bin, options.out)
 
 
 if __name__ == '__main__':

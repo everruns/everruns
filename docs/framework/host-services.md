@@ -135,10 +135,25 @@ limits. Return `FinishAction::Complete` to accept the candidate subject to any
 other configured checks. Keep checks local and free of side effects because a
 worker can resume the turn.
 
+`on_turn_finishing` now takes a `TurnFinishingContext` in place of the answer
+string. Use `context.answer` for the candidate. To verify tool evidence,
+inspect `context.messages`, starting with `context.input_message_id`.
+If the input is missing, the slice is empty. Earlier turns cannot satisfy
+the check through this slice.
+
 Use a `ModelViewProvider` to transform the model’s input. A streaming
 `OutputGuardrail` can stop a generation as tokens arrive. A blocking
 `PostGenerationOutputGuardrail` withholds deltas until the final answer,
 including citations, passes inspection.
+
+## Observe a finished turn
+
+Implement `TurnEndListener` and return `Some(self)` from your capability’s
+`turn_end_listener()`. The runtime calls `on_turn_end` after the terminal
+events and user hooks. Use `TurnEndContext.success` to distinguish success
+from failure and `turn_id` to deduplicate work after recovery. A listener
+error is logged and leaves the outcome intact. Use a finisher for any
+requirement that should keep the turn open.
 
 ## Resolve providers through the host
 

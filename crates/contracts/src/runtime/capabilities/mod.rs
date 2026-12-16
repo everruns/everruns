@@ -353,14 +353,50 @@ pub enum FinishAction {
     Continue(String),
 }
 
+/// Borrowed evidence from the resolved turn. Only messages from the
+/// initiating input onward are visible. Missing input means no tool evidence.
+#[derive(Clone, Copy)]
+pub struct TurnFinishingContext<'a> {
+    pub answer: &'a str,
+    pub input_message_id: crate::typed_id::MessageId,
+    pub messages: &'a [crate::runtime::message::RuntimeMessage],
+}
+
 /// A local check of a candidate answer. Runs only while the turn can still
 /// accept input. Implementations must be side-effect free for replay.
 pub trait TurnFinisher: Send + Sync {
-    fn on_turn_finishing(&self, answer: &str, config: &serde_json::Value) -> FinishAction;
+    fn on_turn_finishing(
+        &self,
+        context: TurnFinishingContext<'_>,
+        config: &serde_json::Value,
+    ) -> FinishAction;
+}
+
+/// Identifies a committed turn. Delivery can repeat after recovery.
+#[derive(Clone, Copy, Debug)]
+pub struct TurnEndContext {
+    pub session_id: crate::typed_id::SessionId,
+    pub turn_id: crate::typed_id::TurnId,
+    pub agent_id: Option<crate::typed_id::AgentId>,
+    pub success: bool,
+}
+
+/// Advisory only. Deduplicate external effects by turn id.
+#[async_trait]
+pub trait TurnEndListener: Send + Sync {
+    async fn on_turn_end(
+        &self,
+        context: TurnEndContext,
+        config: &serde_json::Value,
+    ) -> crate::error::Result<()>;
 }
 
 #[async_trait]
 pub trait Capability: Send + Sync {
+    fn turn_end_listener(&self) -> Option<&dyn TurnEndListener> {
+        None
+    }
+
     /// An optional completion condition contributed by this capability.
     fn turn_finisher(&self) -> Option<&dyn TurnFinisher> {
         None

@@ -2,9 +2,42 @@
 
 ## 2026-12-16
 
+- [Documentation](ui/documentation.md): the server's OpenAPI document is built only with the
+  `openapi` feature (`export-openapi`, the document's tests); the running server serves the
+  committed `docs/api/openapi.json`. Schema derives stay, since command schemas use them at runtime.
+
+- [Progress guard](execution/capabilities.md#progressguard) can opt in to session-local validation exit status and staleness after observed workspace writes, without changing tool gates.
+
+- Lifted the publication holds for Dreaming and [Engine-owned durable
+  execution](framework/engine-durable-sessions.md), including Cloudflare
+  Durable Objects and celld. Both now follow the regular
+  [changelog policy](docs/changelog.md).
+
+- [Turn state](foundations/sans-io-turn-state.md) documents model policy,
+  finishers and end listeners. [Tool execution](execution/tool-execution.md)
+  covers shared admission, [detachment](execution/detached-tool-calls.md)
+  follows the actor, and [TM-DOS-015](security/threat-model.md) covers
+  concurrency across native jobs and tool batches.
+
+- [Release process](project/release-process.md), [data plane v2 design](execution/data-plane-v2/design.md)
+  and [injected capabilities](execution/injected-capabilities.md): every product role runs from
+  the server binary (`everruns-server agentd <role>`, `agentd edge`, `everruns-server dataplane`,
+  `everruns-server migrate` and `reencrypt-secrets`); `agentd-hosted`, `everruns-edge`,
+  `everruns-dataplane`, `everruns-migrate` and `reencrypt-secrets` are no longer binaries, so an image
+  build compiles the server once. The server binary moves from mimalloc to jemalloc, the
+  allocator agentd was measured with.
+
+- [Tool execution](execution/tool-execution.md) defines opt-in validation of final
+  arguments against full tool schemas, with value-free diagnostics and offline
+  schema resolution.
+
 - [Turn state](foundations/sans-io-turn-state.md) describes typed transitions,
   shared replay accounting and turn-owned async jobs. [Tool execution](execution/tool-execution.md)
   explains why a policy gate cannot change the authorized call.
+
+- [ATIF adoption](evaluation/atif-adoption.md) records the portable converter shared
+  by embedded hosts and server exports, with access and response limits owned by hosts.
+  The [Framework application boundary](framework/application-api.md) keeps its adapter on curated session events.
 
 ## 2026-12-15
 

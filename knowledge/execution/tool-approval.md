@@ -32,7 +32,7 @@ blocks until it answers) is unchanged and lives with the capability.
 - [`crates/contracts/src/tool_approval_types.rs`](../../crates/contracts/src/tool_approval_types.rs)
   owns the parked-call payload and the synthetic request call the engine emits.
 - [`crates/core/src/engine/execution/act_hooks.rs`](../../crates/core/src/engine/execution/act_hooks.rs)
-  (`ToolApprovalPauseHook`) and `plan_after_act` in
+  (`add_approvals`) and `plan_after_act` in
   [`crates/core/src/engine/turn.rs`](../../crates/core/src/engine/turn.rs) own the pause.
 - [`crates/server/src/api/tool_approvals.rs`](../../crates/server/src/api/tool_approvals.rs)
   owns the answer endpoint and the shared resolution; the deadline pass lives in

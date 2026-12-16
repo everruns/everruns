@@ -217,9 +217,11 @@ pub async fn prepare_layers(
     // The agent's bindings it no longer has.
     let own = mcp_binding_secret(&binding_name(agent_key, "", ""));
     let own = own.trim_end_matches('_');
-    for item in cp.db.dp_items_live(org_id).await? {
-        if item.kind == "secret" && item.item_id.starts_with(own) && !live.contains(&item.item_id) {
-            remove(&cp.db, org_id, "secret", &item.item_id).await?;
+    // Ids only: this runs on every publish of every agent, and a full
+    // snapshot read shipped every item's body (prod 2026-12-16).
+    for item_id in cp.db.dp_live_item_ids(org_id, "secret", own).await? {
+        if !live.contains(&item_id) {
+            remove(&cp.db, org_id, "secret", &item_id).await?;
         }
     }
     package[field] = serde_json::to_value(&servers)?;

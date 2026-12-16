@@ -77,7 +77,7 @@ pub struct OrgConfig {
     #[serde(default)]
     pub commands: VecDeque<CommandStatus>,
     /// What a restored control plane's first snapshot lacked, set aside
-    /// for an operator to keep or drop (`everruns-dataplane reconcile`).
+    /// for an operator to keep or drop (`everruns-server dataplane reconcile`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub leftovers: Option<crate::dp::ConfigLeftovers>,
     /// Secrets an executor is refreshing now (`secrets.rs`).

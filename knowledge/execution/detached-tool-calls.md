@@ -56,10 +56,9 @@ the worker's CPU, which turn admission must keep seeing as runtime lag), and mus
 (`stays_direct`, native-only tools such as `spawn_agent` and `ask_user`). An act that also has
 client-side calls never detaches. There is no per-tool opt-in.
 
-Hosts opt in through task-locals. The worker provides a detacher around each leased turn, and
-only the act of that turn's own loop sees it; tools the act runs inline do not, so a child turn
-(a subagent) never detaches into its parent's park. The in-process runtime (serve, embedded
-`Engine`) has no turn admission and provides none, so its calls keep running inline.
+A leased actor passes its optional `ToolDetacher` to its own Act dispatch.
+Child turns, provider jobs and ordinary in-process turns get no inherited
+detacher. Client calls and client-policy results keep the entire batch inline.
 
 `MAX_DETACHED_TOOL_CALLS` (default 1000) bounds the calls one worker holds. Past it a call stays
 with its turn.

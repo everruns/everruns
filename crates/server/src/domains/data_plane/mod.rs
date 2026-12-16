@@ -66,6 +66,7 @@ pub mod mcp;
 pub mod memory;
 pub mod moves;
 pub mod mutable_recovery;
+pub mod operator_cli;
 pub mod org_settings;
 pub mod outbox;
 pub mod providers;

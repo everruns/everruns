@@ -262,8 +262,8 @@ impl PlatformStore for LocalPlatformStore {
         session_id: SessionId,
         _timeout_secs: Option<u64>,
     ) -> Result<String> {
-        // `send_message` runs the turn synchronously to completion in the local
-        // host, so by the time a caller polls, the session is already idle.
+        // A hosted send can observe the committed outcome before the actor
+        // releases its lease. The compute phase can still be active then.
         let status = self
             .runner
             .get_session_status(session_id)
@@ -272,7 +272,7 @@ impl PlatformStore for LocalPlatformStore {
         // Idle follows success, failure and cancellation alike. Report the
         // finished turn's outcome so a foreground subagent settles its task
         // (EVE-1310); a never-started child stays a nonterminal `idle`.
-        if status == "idle"
+        if matches!(status.as_str(), "idle" | "active")
             && let Some(outcome) = self.runner.latest_terminal_turn_status(session_id).await?
         {
             return Ok(outcome);

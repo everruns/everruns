@@ -431,7 +431,7 @@ pub const IMMUTABLE_ENCRYPTED_COLUMNS: &[(&str, &str)] =
 /// 3. The test `test_all_encrypted_columns_registered` will fail if you forget
 ///
 /// This list is used by:
-/// - `reencrypt-secrets` CLI tool for key rotation
+/// - `everruns-server reencrypt-secrets` subcommand for key rotation
 /// - Tests to ensure all encrypted columns are properly registered
 pub const ENCRYPTED_COLUMNS: &[EncryptedColumn] = &[
     EncryptedColumn {

@@ -90,9 +90,42 @@ impl Capability for ProgressGuardCapability {
         )
     }
 
+    fn config_schema(&self) -> Option<Value> {
+        Some(json!({
+            "type": "object",
+            "properties": {
+                "track_validation_evidence": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Attach the latest validation exit status and staleness after observed workspace mutations to tool results. Advisory only; does not gate tools."
+                }
+            }
+        }))
+    }
+
+    fn validate_config(&self, config: &Value) -> Result<(), String> {
+        if !config.is_null() && !config.is_object() {
+            return Err("progress_guard config must be an object".to_string());
+        }
+        if let Some(value) = config.get("track_validation_evidence")
+            && !value.is_boolean()
+        {
+            return Err("track_validation_evidence must be a boolean".to_string());
+        }
+        Ok(())
+    }
+
     fn post_tool_exec_hooks(&self) -> Vec<Arc<dyn PostToolExecHook>> {
+        self.post_tool_exec_hooks_with_config(&Value::Null)
+    }
+
+    fn post_tool_exec_hooks_with_config(&self, config: &Value) -> Vec<Arc<dyn PostToolExecHook>> {
         vec![Arc::new(ProgressGuardHook {
             state: self.state.clone(),
+            track_validation_evidence: config
+                .get("track_validation_evidence")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
         })]
     }
 }
@@ -104,6 +137,7 @@ struct ProgressGuardState {
 
 #[derive(Default)]
 struct SessionProgress {
+    validation_evidence: Option<ValidationEvidence>,
     tool_count: usize,
     exploration_since_progress: usize,
     mutation_count: usize,
@@ -465,8 +499,74 @@ impl SessionProgress {
     }
 }
 
+struct ValidationEvidence {
+    command: String,
+    exit_code: Option<i64>,
+    stale: bool,
+}
+
+impl SessionProgress {
+    fn observe_validation_evidence(
+        &mut self,
+        tool_call: &ToolCall,
+        result: &ToolResult,
+        enabled: bool,
+    ) {
+        let class = classify_tool_call(tool_call);
+        // A compound validation can also write files. Prefer invalidation when
+        // additional shell work is present; its exit status cannot prove fresh validation.
+        let shell_mutation = tool_call.name == "bash"
+            && tool_call
+                .arguments
+                .get("commands")
+                .and_then(Value::as_str)
+                .is_some_and(|command| {
+                    let compound = command.contains([';', '|', '&', '`', '$', '\n', '>']);
+                    let command = normalize_command(command);
+                    // Unknown shell commands may write too. Keep the existing
+                    // classifier/gates intact and conservatively stale evidence.
+                    matches!(class, ToolClass::Mutation | ToolClass::Other)
+                        || is_mutating_command(&command.replace("cargo fmt --check", ""))
+                        || compound
+                        || command.starts_with("sed -i")
+                        || command.starts_with("sed --in-place")
+                });
+        let mutation = shell_mutation || matches!(class, ToolClass::Mutation);
+        if mutation {
+            // A shell can partially write before failing. Structured dry runs
+            // and rejected file writes, however, do not invalidate evidence.
+            if (tool_call.name == "bash" || result.error.is_none())
+                && mutation_was_applied(tool_call, result)
+                && let Some(evidence) = &mut self.validation_evidence
+            {
+                evidence.stale = true;
+            }
+        } else if enabled && let ToolClass::Validation(command) = class {
+            // A stopped shell wrapper can exit zero without completing its
+            // validation. Its explicit failure flag is not passing evidence.
+            let exit_code = result
+                .error
+                .is_none()
+                .then(|| {
+                    let value = result.result.as_ref()?;
+                    value.get("exit_code")?.as_i64().filter(|code| {
+                        *code != 0 || value.get("success").and_then(Value::as_bool) != Some(false)
+                    })
+                })
+                .flatten();
+            self.validation_evidence = Some(ValidationEvidence {
+                // Keep only the latest command, with bounded context overhead.
+                command: command.chars().take(1024).collect(),
+                exit_code,
+                stale: false,
+            });
+        }
+    }
+}
+
 struct ProgressGuardHook {
     state: Arc<Mutex<ProgressGuardState>>,
+    track_validation_evidence: bool,
 }
 
 #[async_trait]
@@ -488,7 +588,34 @@ impl PostToolExecHook for ProgressGuardHook {
                 .sessions
                 .entry(context.session_id.to_string())
                 .or_default();
-            progress.observe(tool_call, result)
+            if self.track_validation_evidence || progress.validation_evidence.is_some() {
+                progress.observe_validation_evidence(
+                    tool_call,
+                    result,
+                    self.track_validation_evidence,
+                );
+            }
+            let warning = progress.observe(tool_call, result);
+            if self.track_validation_evidence
+                && let Some(evidence) = &progress.validation_evidence
+            {
+                let outcome = match evidence.exit_code {
+                    Some(0) => "passed",
+                    Some(_) => "failed",
+                    None => "unknown",
+                };
+                inject_metadata(
+                    result,
+                    "progress_guard_validation",
+                    json!({
+                        "command": evidence.command,
+                        "exit_code": evidence.exit_code,
+                        "outcome": outcome,
+                        "stale": evidence.stale,
+                    }),
+                );
+            }
+            warning
         };
 
         if let Some(warning) = warning {
@@ -787,6 +914,10 @@ fn is_exploration_command(command: &str) -> bool {
 }
 
 fn inject_warning(result: &mut ToolResult, warning: String) {
+    inject_metadata(result, "progress_guard_warning", json!(warning));
+}
+
+fn inject_metadata(result: &mut ToolResult, key: &str, value: Value) {
     let mut object = match result.result.take() {
         Some(Value::Object(object)) => object,
         Some(value) => {
@@ -796,7 +927,7 @@ fn inject_warning(result: &mut ToolResult, warning: String) {
         }
         None => Map::new(),
     };
-    object.insert("progress_guard_warning".to_string(), json!(warning));
+    object.insert(key.to_string(), value);
     result.result = Some(Value::Object(object));
 }
 

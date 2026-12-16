@@ -119,7 +119,8 @@ pub use everruns_contracts::tool_types::{ToolCall, ToolDefinition, ToolResult};
 pub use everruns_contracts::typed_id::ModelId as HostModelId;
 pub use everruns_core::capabilities::{
     Capability, CapabilityStatus, FinishAction, ModelViewContext, ModelViewProvider, RiskLevel,
-    SystemPromptContext, ToolCallHook, ToolDefinitionHook, TurnFinisher,
+    SystemPromptContext, ToolCallHook, ToolDefinitionHook, TurnEndContext, TurnEndListener,
+    TurnFinisher, TurnFinishingContext,
 };
 pub use everruns_core::command::{
     CommandArg, CommandDescriptor, CommandExecutionContext, CommandResult, CommandSource,

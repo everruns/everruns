@@ -1,12 +1,12 @@
 # Runtime composition qualification
 
 Run `python3 -B scripts/agentd/runtime_composition/test_smoke.py` for the24 mocked
-harness controls. Native qualification requires already-built generic and hosted
-binaries:
+harness controls. Native qualification requires an already-built generic agentd and server
+(the hosted runtime is `everruns-server agentd`):
 
 ```sh
 python3 -B scripts/agentd/runtime_composition/smoke.py \
-  --generic-bin /path/to/agentd --hosted-bin /path/to/agentd-hosted \
+  --generic-bin /path/to/agentd --server-bin /path/to/everruns-server \
   --out /new/owned/evidence-directory
 ```
 
@@ -25,7 +25,8 @@ is solely a test double and cannot be passed as native evidence.
 Full Rust CI builds generic alone, checks its normal/features dependency graph
 and preserves it before hosted feature unification. The required runtime job
 consumes same-run binary inventories, runs all24 controls and19 native cases,
-and checks generic/hosted/edge CLI help without another build. Uploaded evidence
+and checks generic, hosted (`everruns-server agentd`) and edge
+(`everruns-server agentd edge`) CLI help without another build. Uploaded evidence
 is an explicit list of synthetic reports/logs/cleanup receipts; data directories,
 WALs and keys are excluded. This functional release-ci check is separate from
 release-profile performance qualification and real-control-plane security tests.

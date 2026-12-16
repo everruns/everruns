@@ -1,6 +1,6 @@
 // Export OpenAPI specification as JSON
 //
-// Usage: cargo run --bin export-openapi > docs/api/openapi.json
+// Usage: ./scripts/export-openapi.sh (cargo run -p everruns-server --features openapi --bin export-openapi)
 //
 // This binary generates the OpenAPI spec without starting the full API server.
 // It's useful for CI/CD pipelines and documentation builds.

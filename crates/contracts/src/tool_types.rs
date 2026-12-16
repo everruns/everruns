@@ -1001,7 +1001,7 @@ pub struct ToolResult {
 
 /// `result.code` marking a tool result that stopped on a URL mode elicitation.
 ///
-/// The MCP executor is the only producer; the engine's `UrlElicitationHook` is
+/// The MCP executor is the only producer; the engine's `url_consent` is
 /// the consumer. It lives here, beside [`ToolResult`], because the two crates
 /// must agree on the shape and neither depends on the other.
 pub const URL_ELICITATION_REQUIRED_CODE: &str = "url_elicitation_required";

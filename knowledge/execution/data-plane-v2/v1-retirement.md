@@ -22,7 +22,7 @@ asked for the removal on 2026-12-10.
 - **Parity.** Capabilities run natively or through an [injected server](platform-on-engine.md).
   Check [nightly workflows](e2e-workflows.md) and the parity verifier separately. Placement
   alone does not establish that every workflow passes.
-- **Every hosted organization moved.** `everruns-dataplane move-orgs <plane> all-v1` left no
+- **Every hosted organization moved.** `everruns-server dataplane move-orgs <plane> all-v1` left no
   organization without a placement row. That count does not check remaining sessions or returned
   placements. The hosted service's schedules run from v2 (one schedule store per
   session, on its shard).
@@ -54,7 +54,7 @@ id, record and history, and is resumable, so an upgrade needs no operator step.
 ## What goes
 
 1. **Nothing is put on v1 any more** (first removal PR). `EVERRUNS_DATA_PLANE=v1`,
-   `EVERRUNS_DEFAULT_DATA_PLANE_SINCE`, local `DATA_PLANE=v1` and `everruns-dataplane to-v1` are
+   `EVERRUNS_DEFAULT_DATA_PLANE_SINCE`, local `DATA_PLANE=v1` and `everruns-server dataplane to-v1` are
    gone; the retirement job moves what is left.
 2. **The worker turn loop goes** (second removal PR): the task worker, its session actor runtime,
    the engine host and the trusted worker gRPC link (port 9001, `WORKER_GRPC_AUTH_TOKEN`, the

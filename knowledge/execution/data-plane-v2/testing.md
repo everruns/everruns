@@ -624,16 +624,14 @@ before/after improvement. Source: [prof.rs](../../../crates/agentd/src/prof.rs).
 `everruns-edge` unit tests retain the original routing/command/uncertain-lookup
 regressions. Live fleet edge/latency tests in `agentd-testkit` import the platform
 crate directly, preserving org authority, credential stripping, command
-idempotency, SSE and CP-down behavior. Generic agentd integration tests cover the
-legacy launcher forwarding exact argv and Unix exit status, and the actionable
-missing-binary instruction. The control-plane-call guard rejects the platform
-token-exchange path anywhere in generic agentd sources.
+idempotency, SSE and CP-down behavior. Generic agentd has no `edge` role; the
+control-plane-call guard rejects the platform token-exchange path anywhere in
+generic agentd sources.
 
-Local full-stack startup builds/executes the platform binary. Published images,
-Helm/Compose smoke paths, native release assets and CI binary artifacts include
-it. Use matching chart/image releases; stage the qualified edge binary beside
-agentd before migrating a legacy process command. The extraction changes no
-HTTP route or Raft format and performs no deployment or placement migration.
+The edge runs as `everruns-server agentd edge` (and `agentd-testnode edge` in
+test fleets), in process. Local full-stack startup, published images, Helm and
+Compose run it from the server binary the same way; the runtime composition CI
+job checks its help from the same-run server artifact.
 
 ## Runtime5 conversation delivery qualification
 

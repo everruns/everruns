@@ -19,6 +19,33 @@ serializable checkpoint. A worker that acquires a session lease can rebuild
 the checkpoint by folding the session log. Both hosts inject the services
 that perform I/O.
 
+## Model and lifecycle policy
+
+The host resolves one model snapshot for request preparation, tool validation
+and end listeners. Dispatch reads live session authority again. Recovery
+without a model phase resolves the capability chain from the stores.
+The drive supplies the agent id for trace labels. The host reads the input
+once for causal attribution and verifies it before reasoning.
+
+`prepare_model` applies history and capability views. A recovered partial
+answer can return here. `stream_model` owns provider attempts, streaming
+checks, retries and provider-specific compaction. The accepted attempt
+passes final guardrails before publication. `ModelPolicy` chooses a typed
+continuation, so a capability cannot bypass a guardrail or close steering.
+
+A `TurnFinisher` sees the candidate answer and the transcript from the
+initiating input. Missing input yields no evidence. Built-in completion
+requirements use the same contract and budget as host checks. After terminal
+effects the host runs configured user hooks and advisory `TurnEndListener`s.
+Listeners can run again on recovery. They must deduplicate external work by
+turn id. A failed listener leaves the outcome intact.
+
+`RuntimeHostAdapter` groups authorities by scope. Session services, turn
+policies, live reasoning control, cancellation and background emission are
+typed dependencies. Recovery retains distinct claim, checkpoint, partial
+stream and provider journal contracts. A journal append alone cannot
+authorize the execution or settlement of a side effect.
+
 ## When a turn can finish
 
 The engine decides what to do with each model response before the host

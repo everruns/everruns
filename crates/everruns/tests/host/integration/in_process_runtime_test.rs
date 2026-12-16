@@ -993,7 +993,8 @@ async fn runtime_exposes_injected_connection_resolver_to_host_adapter() {
 
     let session_id = runtime.default_session_id().expect("default session id");
     let resolver = runtime
-        .connection_resolver(everruns_core::DEFAULT_ORG_ID)
+        .session_services(everruns_core::DEFAULT_ORG_ID)
+        .connections
         .expect("connection resolver should be wired into the host adapter");
     let token = resolver
         .get_connection_token(session_id, "daytona")

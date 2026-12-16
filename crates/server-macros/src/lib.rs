@@ -65,6 +65,28 @@ pub fn sql(item: TokenStream) -> TokenStream {
         .into()
 }
 
+/// No-op stand-ins for utoipa's document macros, re-exported as `utoipa` by
+/// `everruns-openapi-switch` when the server is built without its `openapi`
+/// feature. They accept utoipa's helper attributes and emit nothing, so the
+/// server's ~500 path operations cost nothing in a build that does not
+/// produce the OpenAPI document.
+#[proc_macro_derive(IntoParams, attributes(param, into_params, serde))]
+pub fn noop_into_params(_item: TokenStream) -> TokenStream {
+    TokenStream::new()
+}
+
+/// See [`noop_into_params`].
+#[proc_macro_derive(OpenApi, attributes(openapi))]
+pub fn noop_openapi(_item: TokenStream) -> TokenStream {
+    TokenStream::new()
+}
+
+/// See [`noop_into_params`]: `#[utoipa::path(..)]` keeps the handler as is.
+#[proc_macro_attribute]
+pub fn path(_attr: TokenStream, item: TokenStream) -> TokenStream {
+    item
+}
+
 #[proc_macro_attribute]
 pub fn command(attr: TokenStream, item: TokenStream) -> TokenStream {
     let args = parse_macro_input!(attr as CommandArgs);
@@ -526,6 +548,7 @@ fn expand_http(spec: HttpSpec<'_>) -> syn::Result<TokenStream2> {
             type Respond = #respond;
         }
 
+        #[cfg(feature = "openapi")]
         #[::utoipa::path(
             #http_method,
             path = #path,
@@ -537,11 +560,17 @@ fn expand_http(spec: HttpSpec<'_>) -> syn::Result<TokenStream2> {
             responses(#success #user_responses),
             tags = [#tag]
         )]
+        #[cfg(feature = "openapi")]
         #[allow(dead_code)]
         fn #doc_fn() {}
 
+        #[cfg(feature = "openapi")]
         ::inventory::submit! {
             crate::api::command_http::CommandOpenApi::of::<#doc_path>(#name)
+        }
+        #[cfg(not(feature = "openapi"))]
+        ::inventory::submit! {
+            crate::api::command_http::CommandOpenApi::named(#name)
         }
     })
 }

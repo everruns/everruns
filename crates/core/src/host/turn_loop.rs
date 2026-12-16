@@ -23,7 +23,6 @@ use everruns_contracts::tool_types::ToolCall;
 use everruns_contracts::typed_id::{AgentId, HarnessId, MessageId, SessionId, TurnId, WorkspaceId};
 
 use crate::ExecutionContext;
-use crate::MessageRetriever;
 use crate::engine::TurnExecution;
 use crate::engine::{ReasonDecision, ReasonInput, TurnPlan, TurnState};
 use crate::host::RuntimeSessionLifecycle;
@@ -235,22 +234,13 @@ pub async fn turn_entry_plan<A: RuntimeHostAdapter>(
     adapter: &A,
     drive: &TurnDrive,
 ) -> Result<(TurnExecution, TurnPlan)> {
-    if let Some(handle) = adapter.reasoning_effort_handle(drive.session_id) {
-        handle.set(adapter.session_reasoning_effort(drive.session_id));
+    let effort = adapter.reasoning_control(drive.session_id);
+    if let Some(handle) = effort.live {
+        handle.set(effort.initial);
     }
     RuntimeSessionLifecycle::new(adapter.clone(), drive.org_id, drive.session_id)
-        .turn_started(drive.turn_id, drive.input_message_id)
+        .turn_started(drive.turn_id, drive.input_message_id, drive.agent_id)
         .await?;
-    adapter
-        .message_store()
-        .get(drive.session_id, drive.input_message_id)
-        .await?
-        .ok_or_else(|| {
-            everruns_contracts::error::AgentLoopError::store(format!(
-                "User message not found: {}",
-                drive.input_message_id
-            ))
-        })?;
     let state = TurnState::started(
         drive.org_id,
         drive.session_id,
@@ -280,7 +270,7 @@ pub async fn drive_turn<A: RuntimeHostAdapter>(
     plan: TurnPlan,
 ) -> Result<TurnResult> {
     // Keep the public host result stable for existing embedders.
-    match drive_outcome(adapter, inbox, drive, execution, plan).await? {
+    match drive_outcome(adapter, inbox, drive, execution, plan, None).await? {
         DriveOutcome::Completed(result) | DriveOutcome::Suspended(result) => Ok(result),
         DriveOutcome::HandedOff => Err(handed_off()),
         DriveOutcome::RetryLater => Err(everruns_contracts::durable_retry::parked()),
@@ -301,11 +291,15 @@ pub(super) async fn drive_outcome<A: RuntimeHostAdapter>(
     drive: TurnDrive,
     execution: TurnExecution,
     plan: TurnPlan,
+    detacher: Option<std::sync::Arc<dyn crate::engine::tool_detach::ToolDetacher>>,
 ) -> Result<DriveOutcome> {
     // Messages jobs are native-only. Portable hosts must not create a Tokio
     // timer merely to run an ordinary turn under their injected runtime.
     #[cfg(target_arch = "wasm32")]
-    let result = Box::pin(drive_turn_inner(adapter, inbox, drive, execution, plan)).await;
+    let result = Box::pin(drive_turn_inner(
+        adapter, inbox, drive, execution, plan, detacher,
+    ))
+    .await;
     #[cfg(not(target_arch = "wasm32"))]
     let result = {
         let jobs = super::async_results::Jobs::default();
@@ -317,6 +311,7 @@ pub(super) async fn drive_outcome<A: RuntimeHostAdapter>(
             drive.clone(),
             execution,
             plan,
+            detacher,
             &jobs,
         ));
         let result = jobs.maintain(work).await;
@@ -349,6 +344,7 @@ async fn drive_turn_inner<A: RuntimeHostAdapter>(
     drive: TurnDrive,
     mut execution: TurnExecution,
     mut plan: TurnPlan,
+    detacher: Option<std::sync::Arc<dyn crate::engine::tool_detach::ToolDetacher>>,
     #[cfg(not(target_arch = "wasm32"))] jobs: &super::async_results::Jobs,
 ) -> Result<DriveOutcome> {
     let TurnDrive {
@@ -397,9 +393,10 @@ async fn drive_turn_inner<A: RuntimeHostAdapter>(
                 if state.iteration == 1 {
                     prompt_message_ids.insert(0, input_message_id);
                 }
+                let mut lifecycle =
+                    RuntimeSessionLifecycle::new(adapter.clone(), org_id, session_id);
                 let reason_result = run_reason(
-                    adapter,
-                    org_id,
+                    &mut lifecycle,
                     drive.reason_input(state.iteration, state.previous_response_id.clone()),
                     prompt_message_ids,
                     #[cfg(not(target_arch = "wasm32"))]
@@ -422,7 +419,7 @@ async fn drive_turn_inner<A: RuntimeHostAdapter>(
                 let decision = ReasonDecision::decide(state, &reason_result, Utc::now());
                 let finishing = decision == ReasonDecision::CheckCompletion;
                 let continued = finishing
-                    && RuntimeSessionLifecycle::new(adapter.clone(), org_id, session_id)
+                    && lifecycle
                         .on_turn_finishing(&drive, state, &reason_result)
                         .await?
                         .is_some();
@@ -439,16 +436,21 @@ async fn drive_turn_inner<A: RuntimeHostAdapter>(
                     pending.count + usize::from(continued),
                     Utc::now(),
                 );
-                plan = turn_strategy::apply_transition(adapter, &execution, transition).await?;
+                turn_strategy::perform_effects(&lifecycle, transition.effects).await?;
+                plan = transition.plan;
             }
             TurnPlan::ScheduleAct(act_plan) => {
                 tool_calls_count += act_plan.input.tool_calls.len();
-                let act_result = crate::engine::tool_detach::for_act(
-                    super::runtime_host::execute_act_activity_with_steering(
-                        adapter,
-                        act_plan.input,
-                        inbox.tool_batch_steering(),
-                    ),
+                let act_result = super::runtime_host::dispatch_act(
+                    adapter,
+                    act_plan.input,
+                    inbox.tool_batch_steering(),
+                    super::runtime_host::ActDispatch {
+                        #[cfg(not(target_arch = "wasm32"))]
+                        scheduler: jobs.current().map(|turn| turn.scheduler.clone()),
+                        detacher: detacher.clone(),
+                        ..Default::default()
+                    },
                 )
                 .await?;
                 reply.extend_sent(turn_strategy::sent_texts(&act_result));

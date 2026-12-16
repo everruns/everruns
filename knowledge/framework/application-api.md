@@ -147,6 +147,12 @@ extension types. Core’s host composition accepts injected services;
 integrations and provider wiring. These hosts never depend on control-plane
 records, which belong to `everruns-server`.
 
+ATIF export adapts the Framework's durable `SessionEvent` history through
+[`everruns::atif`](../../crates/everruns/src/atif.rs). It uses canonical envelopes
+rather than the reviewed display projection, preserving usage and tool facts.
+The portable converter in core is shared with server exports; raw runtime event
+types remain on the advanced-host side of the boundary.
+
 ## Audited application and host surfaces
 
 The inventory covers the public [repository README](../../README.md),

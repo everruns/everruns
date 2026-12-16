@@ -29,6 +29,18 @@ impl Database {
         )
     }
 
+    /// No setting of `org_id` changed since its last sync.
+    pub async fn dp_org_settings_in_sync(&self, org_id: i64) -> Result<bool> {
+        Ok(sqlx::query_scalar(
+            "SELECT settings_rev <= settings_synced_rev FROM dp_orgs
+              WHERE org_id = $1 AND returned_at IS NULL",
+        )
+        .bind(org_id)
+        .fetch_optional(&self.pool)
+        .await?
+        .unwrap_or(false))
+    }
+
     /// `org_id`'s settings are synced up to change `rev`.
     pub async fn dp_settings_synced(&self, org_id: i64, rev: i64) -> Result<()> {
         sqlx::query(

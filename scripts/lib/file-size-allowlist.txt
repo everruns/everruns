@@ -13,12 +13,9 @@ apps/ui/src/lib/api/legacy-api-types.ts
 crates/capabilities/src/capabilities/a2a_delegation/mod.rs
 crates/core/src/builtins/guardrails.rs
 crates/core/src/builtins/skills.rs
-crates/core/src/engine/execution/act.rs
-crates/core/src/engine/execution/reason.rs
 crates/core/src/guardrail_checks.rs
 crates/durable/tests/postgres_integration_test.rs
 crates/everruns/tests/host/integration/runtime_host_test.rs
-crates/server/src/atif/mod.rs
 crates/server/src/domains/budgets/tests.rs
 crates/server/src/domains/evals/service.rs
 crates/server/src/domains/session_files/service/mod.rs

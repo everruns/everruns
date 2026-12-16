@@ -110,7 +110,7 @@ async fn act(
 ) {
     let turn = TestEventEmitter::new();
     let atom = ActAtom::new(Slow(tool), turn.clone());
-    let result = provide(host, for_act(atom.execute(input))).await;
+    let result = atom.with_tool_detacher(Some(host)).execute(input).await;
     (result, turn)
 }
 
@@ -184,25 +184,23 @@ async fn cpu_bound_calls_never_detach() {
     assert_eq!(host.asked.load(Ordering::SeqCst), 0);
 }
 
-#[tokio::test]
-async fn only_the_turn_loops_act_sees_the_detacher() {
-    let host: Arc<dyn ToolDetacher> = Arc::new(Host::default());
-    assert!(active().is_none());
-    provide(host.clone(), async {
-        // Provided, but no act of the turn's own loop is running.
-        assert!(active().is_none());
-        for_act(async {
-            assert!(active().is_some());
-            // A tool the act runs inline, and any turn it runs, see none.
-            without(async {
-                assert!(active().is_none());
-                for_act(async { assert!(active().is_none()) }).await;
-            })
-            .await;
-        })
-        .await;
-    })
-    .await;
+#[tokio::test(start_paused = true)]
+async fn only_the_act_given_the_detacher_can_park() {
+    let host = Arc::new(Host {
+        accept: true,
+        ..Default::default()
+    });
+    let slow = Duration::from_millis(200);
+    let child = ActAtom::new(Slow(slow), TestEventEmitter::new());
+    let ((parent, _), child) = tokio::join!(
+        act(host.clone(), slow, input(false)),
+        child.execute(input(false))
+    );
+    assert!(everruns_contracts::durable_retry::is_parked(
+        &parent.unwrap_err()
+    ));
+    assert!(child.unwrap().results[0].success);
+    assert_eq!(host.asked.load(Ordering::SeqCst), 1);
 }
 
 #[tokio::test]

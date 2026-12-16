@@ -283,17 +283,21 @@ async fn a_shard_that_stops_committing_sheds_new_work_until_it_commits() {
 async fn snapshot_without_header_when_admitted(fleet: &Fleet, raft: &str) -> reqwest::Response {
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
-            let response = fleet
+            // A refusal can also arrive as a broken pipe: the node answers
+            // 503 and closes while the 3 MB body is still going out (CI
+            // flake 2026-12-15).
+            match fleet
                 .http
                 .post(format!("http://{raft}/raft/snapshot"))
                 .body(vec![0u8; 3 << 20])
                 .send()
                 .await
-                .unwrap();
-            if response.status().as_u16() != 503 {
-                break response;
+            {
+                Ok(response) if response.status().as_u16() != 503 => break response,
+                Ok(_) => {}
+                Err(error) if error.is_request() => {}
+                Err(error) => panic!("snapshot request: {error}"),
             }
-            drop(response);
             tokio::time::sleep(Duration::from_millis(25)).await;
         }
     })

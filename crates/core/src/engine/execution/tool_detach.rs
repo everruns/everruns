@@ -12,14 +12,9 @@
 //! like a turn parked on client tools: every call settled, so it goes on to
 //! its next reason.
 //!
-//! Decision: hosts opt in through task-locals. A
-//! worker installs its detacher around each leased turn ([`provide`]); only
-//! the act of that turn's own loop may use it ([`for_act`]), and tools the act
-//! runs inline do not see it ([`without`]). So a child turn a tool runs inline
-//! (a subagent) never detaches into its parent's park, and other callers of
-//! the act (native async tools) keep running calls to
-//! their end.
-//!
+//! Only the leased driver's own Act receives a detacher. Child turns,
+//! direct Act callers and native jobs never inherit it through their task.
+
 //! Decision: a call detaches only when nothing else in its turn depends on it
 //! running inline: it runs on the server, is not `cpu_bound` (an in-process
 //! interpreter really uses the worker's CPU, which turn admission must keep
@@ -84,43 +79,6 @@ pub trait ToolDetacher: Send + Sync {
 
 /// The status an act reports for a call its host took over.
 pub const DETACHED_STATUS: &str = "detached";
-
-type Slot = Option<Arc<dyn ToolDetacher>>;
-
-tokio::task_local! {
-    static PROVIDED: Slot;
-    static ACTIVE: Slot;
-}
-
-/// Runs `fut` (a leased turn) with `detacher` available to its loop's act.
-pub async fn provide<F: Future>(detacher: Arc<dyn ToolDetacher>, fut: F) -> F::Output {
-    PROVIDED.scope(Some(detacher), fut).await
-}
-
-/// Runs `fut` (the act a turn's own loop runs) with the provided detacher.
-pub async fn for_act<F: Future>(fut: F) -> F::Output {
-    let detacher = PROVIDED.try_with(Clone::clone).ok().flatten();
-    ACTIVE.scope(detacher, fut).await
-}
-
-/// Runs `fut` (a tool the act runs inline) without a detacher, for its own
-/// calls and for any turn it runs.
-pub async fn without<F: Future>(fut: F) -> F::Output {
-    PROVIDED.scope(None, ACTIVE.scope(None, fut)).await
-}
-
-/// The detacher of the act running on this task, if its host allows one.
-pub fn active() -> Option<Arc<dyn ToolDetacher>> {
-    ACTIVE.try_with(Clone::clone).ok().flatten()
-}
-
-/// Tell the host's detacher that the leased turn running on this task ended
-/// (see [`ToolDetacher::turn_ended`]).
-pub fn turn_ended(parked: bool) {
-    if let Some(detacher) = PROVIDED.try_with(Clone::clone).ok().flatten() {
-        detacher.turn_ended(parked);
-    }
-}
 
 /// The error an act returns once it detached a call: the turn parks until
 /// the host makes the session runnable again.

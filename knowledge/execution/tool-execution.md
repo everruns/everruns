@@ -394,6 +394,22 @@ The event log records what ran as well as what the model asked for (EVE-1209). `
 
 Because this runs uniformly for all tools, it is the right place to gate tools the host does not implement itself (e.g. MCP tools executed by the runtime). See `Capability::pre_tool_use_hooks` and `crates/core/src/host/host.rs` (`load_execution_capabilities`).
 
+Hosts may explicitly register and activate the `tool_argument_validation` builtin
+to reject schema-invalid arguments before invocation. This execution policy stays
+outside default capability bundles and their hosted catalogs. It validates the
+authoritative full schema, including deferred definitions, after argument
+transforms. Registration alone does not enable it. Reserved narration and registered tools' existing
+argument upgrades keep their execution semantics without rewriting the call
+seen by approval. Existing registry validation remains in place. This capability
+neither repairs JSON nor grants approval;
+`tool_call_repair` and authorization gates keep their existing roles. Diagnostics
+contain fixed guidance and a bounded schema path, never argument values or
+input property names. Schemas must be self-contained: local references resolve,
+external retrieval is disabled, and unusable schemas block the call as a host
+configuration fault. The compiled-schema cache has a fixed entry limit. See
+[`tool_argument_validation.rs`](../../crates/core/src/builtins/tool_argument_validation.rs)
+and the [public session tests](../../crates/everruns/tests/facade/tool_argument_validation.rs).
+
 The shell command's exit outcome is distinct from the tool invocation status. A
 shell invocation that captures a nonzero exit still returns its output, and the
 completion and Trace API report the exit separately. When a worker resumes a
@@ -412,6 +428,9 @@ The act batch, nested calls and detached completions share one `ToolPipeline`.
 Capability hooks process each result. For results entering model context,
 runtime infrastructure hooks run next and `OutputHardLimitHook` always runs
 last. Nested background calls keep their own artifacts outside model context.
+One batch classifier prepares connections and URL consent, then adds forms
+and hard approvals to the authorized client calls before emitting the batch.
+Custom post-act hooks see that classified result.
 
 Current hooks:
 - **PersistOutputHook** (`tool_output_persistence` capability; also installed as an always-on final hook): When a tool declares `persist_output: true` in hints, writes stdout to `/outputs/{tool_call_id}.stdout` and stderr to `/outputs/{tool_call_id}.stderr` in session VFS. It injects `full_output`, `total_lines`, and `output_files` only for persisted content absent from the inline result, keeping complete-output retention internal. It skips cleanly if no session file store is present, and skips if another hook already injected `output_files`. See `crates/core/src/builtins/tool_output_persistence.rs`.
@@ -498,6 +517,16 @@ Rules:
 5. Repeat until LLM returns final response (max 10 iterations)
 
 ### Tool Scheduling
+
+Ordinary batches and native async jobs use `ToolScheduler`. A turn with
+outstanding jobs passes their scheduler to subsequent batches. Reservations
+are made in arrival order before spawning, and class waits precede permit
+acquisition. Dropping a queued call preserves its predecessor's position.
+A serial reservation waits for every earlier job, including unclassified
+jobs. Later calls wait for it even if the parallelism setting changes.
+An admitted single job enters Act without acquiring a second permit.
+The native protocol retains independent renewal and delivery receipts even
+when the host has no actor heartbeat.
 
 `ActAtom` receives the whole batch of tool calls the model emitted in one turn and decides *how* to run them. The policy lives in `crates/core/src/engine/execution/tool_scheduler.rs`; it is driven entirely by per-tool `ToolHints`, not hardcoded per tool name.
 

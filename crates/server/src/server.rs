@@ -90,11 +90,8 @@ pub fn with_platform_api_compatibility(
     extra: &crate::auth::pat_scope::ExtraRouteClasses,
     extra_paths: impl IntoIterator<Item = String>,
 ) -> Router {
-    use utoipa::OpenApi;
-    let mut paths: Vec<String> = crate::openapi::ApiDoc::openapi()
-        .paths
-        .paths
-        .into_keys()
+    let mut paths: Vec<String> = crate::openapi::documented_paths()
+        .map(str::to_owned)
         .collect();
     paths.extend(
         crate::auth::pat_scope::routes::ROUTES

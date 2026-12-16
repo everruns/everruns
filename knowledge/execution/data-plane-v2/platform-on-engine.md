@@ -132,4 +132,3 @@ Steps 4 and 5 can run in parallel once 2 and 3 land.
 
 - **The Engine's surface grows.** Keeping the bundle trusted-only, and grouped rather than spread across new `HostBackends` fields, keeps the Framework API unchanged.
 - **Behavior drift during the worker cutover.** Mitigations: run the platform e2e suite and the hosting conformance suite against PostgreSQL, and cut over at deploy time (in-flight turns resume from the journal, as they did in the actor cutover).
-- **The Durable Object / Cloudflare / celld publication hold still applies.** No changelog entry or announcement for Engine hosting changes until the user approves one.

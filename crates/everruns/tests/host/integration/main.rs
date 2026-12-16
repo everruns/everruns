@@ -22,6 +22,7 @@ mod model_visible_path_identity_test;
 #[cfg(feature = "openai")]
 mod native_async_http;
 mod pre_tool_policy_recheck_test;
+mod progress_guard_evidence_test;
 mod resolved_snapshot_test;
 mod runtime_artifact_store_test;
 mod runtime_host_test;

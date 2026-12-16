@@ -186,8 +186,9 @@ pub use runtime_context::{
     inspect_turn_context,
 };
 pub use runtime_host::{
-    ModelServices, RecoveryStores, ResolvedTurnInputs, RuntimeHostAdapter, RuntimeSessionLifecycle,
-    ToolContextRequest, ToolServices, detect_dependency_blocker, execute_act_activity,
+    BackgroundServices, ModelServices, ReasoningControl, RecoveryStores, ResolvedTurnInputs,
+    RuntimeHostAdapter, RuntimeSessionLifecycle, SessionServices, ToolContextRequest, ToolServices,
+    TurnCancellation, TurnPolicies, detect_dependency_blocker, execute_act_activity,
     execute_reason_activity, execute_reason_activity_with_prompt_messages,
 };
 pub use session_file_system_factory::{

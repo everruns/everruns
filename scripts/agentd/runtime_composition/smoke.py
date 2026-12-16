@@ -458,13 +458,19 @@ def committed_replies(messages):
     return {'agent_message_ids': ids, 'committed_sequences': sequences}
 
 
+def command(binary):
+    """A runtime's argv prefix: a binary path, or a path and its subcommand
+    (the hosted runtime is `everruns-server agentd`)."""
+    return [str(part) for part in binary] if isinstance(binary, (list, tuple)) else [str(binary)]
+
+
 def positive(binary, directory, identity='dev', catalog_source='none'):
     """Real LLM protocol with owned fake provider; active-turn drain + durable reopen."""
     directory = Path(directory); directory.mkdir(parents=True, mode=0o700)
     data = directory / 'data'; data.mkdir(mode=0o700)
     with LocalFixture() as fixture:
         address = '127.0.0.1:' + str(port()); base = 'http://' + address
-        args = [str(binary)]
+        args = command(binary)
         env = child_env(directory)
         if identity != 'dev':
             env['AGENTD_API_KEYS'] = identity + ':' + API_KEY + ',other:owned-smoke-other-key-0123456789'
@@ -555,7 +561,7 @@ def positive(binary, directory, identity='dev', catalog_source='none'):
 def refusal(binary, directory, mode, linked=False, missing_token=False, timeout=15):
     directory = Path(directory); directory.mkdir(parents=True, mode=0o700)
     with LocalFixture(mode) as fixture:
-        env = child_env(directory); args = [str(binary)]
+        env = child_env(directory); args = command(binary)
         if linked:
             env['AGENTD_CONTROL_PLANE'] = fixture.url
             if not missing_token: env['AGENTD_DP_TOKEN'] = TOKEN
@@ -596,11 +602,13 @@ def refusal(binary, directory, mode, linked=False, missing_token=False, timeout=
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--generic-bin', required=True, type=Path)
-    parser.add_argument('--hosted-bin', required=True, type=Path)
+    # The hosted runtime is the server binary's `agentd` subcommand.
+    parser.add_argument('--server-bin', required=True, type=Path)
     parser.add_argument('--out', required=True, type=Path)
     args = parser.parse_args()
     args.out = args.out.resolve(); args.out.mkdir(mode=0o700, parents=True, exist_ok=False)
-    binaries = {key: value.resolve(strict=True) for key, value in [('generic', args.generic_bin), ('hosted', args.hosted_bin)]}
+    binaries = {key: value.resolve(strict=True) for key, value in [('generic', args.generic_bin), ('hosted', args.server_bin)]}
+    commands = {'generic': binaries['generic'], 'hosted': [binaries['hosted'], 'agentd']}
     for binary in binaries.values():
         with binary.open('rb') as handle:
             assert handle.read(4) == b'\x7fELF', 'real matrix requires staged native Linux binaries'
@@ -612,7 +620,7 @@ def main():
     report = {'status': 'running', 'mocked': False, 'binary_sha256': {key: digest(value) for key, value in binaries.items()}, 'cases': []}
     report_path = args.out / 'report.json'
     try:
-        for name, binary in binaries.items():
+        for name, binary in commands.items():
             for identity, source in [('dev', 'none'), ('smoke-operator', 'file')]:
                 result = positive(binary, args.out / f'{name}-{identity}-{source}', identity, source)
                 report['cases'].append({'name': f'{name}-{identity}-{source}', 'result': result})
@@ -620,12 +628,12 @@ def main():
                 result = refusal(binary, args.out / f'{name}-local-{mode}', mode)
                 report['cases'].append({'name': f'{name}-local-{mode}', 'result': result})
         for source in ['linked', 'env-file']:
-            result = positive(binaries['hosted'], args.out / ('hosted-' + source), 'dev', source)
+            result = positive(commands['hosted'], args.out / ('hosted-' + source), 'dev', source)
             report['cases'].append({'name': 'hosted-' + source, 'result': result})
         for mode in ['malformed', 'oversize-declared', 'oversize-stream', 'unavailable', 'redirect', 'timeout']:
-            result = refusal(binaries['hosted'], args.out / ('hosted-cp-' + mode), mode, linked=True)
+            result = refusal(commands['hosted'], args.out / ('hosted-cp-' + mode), mode, linked=True)
             report['cases'].append({'name': 'hosted-cp-' + mode, 'result': result})
-        result = refusal(binaries['hosted'], args.out / 'hosted-missing-token', 'valid', linked=True, missing_token=True)
+        result = refusal(commands['hosted'], args.out / 'hosted-missing-token', 'valid', linked=True, missing_token=True)
         report['cases'].append({'name': 'hosted-missing-token', 'result': result})
         assert report['binary_sha256'] == {key: digest(value) for key, value in binaries.items()}, 'binary changed during matrix'
         report['status'] = 'passed'

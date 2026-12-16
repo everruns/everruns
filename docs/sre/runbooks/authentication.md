@@ -17,7 +17,7 @@ a version that supports revocation before using the command. Use an operator
 connection to the control plane database.
 
 ```bash
-everruns-dataplane revoke-org-signing-key "$COMPROMISED_KID"
+everruns-server dataplane revoke-org-signing-key "$COMPROMISED_KID"
 ```
 
 Confirm that the key ID disappears from the control plane's

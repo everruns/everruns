@@ -182,8 +182,11 @@ impl RuntimeHostAdapter for InProcessRuntime {
         self.event_history.clone()
     }
 
-    fn dreaming_store(&self) -> Option<Arc<dyn crate::dreaming::DreamingStore>> {
-        Some(self.dreaming_store.clone())
+    fn background_services(&self) -> crate::host::BackgroundServices {
+        crate::host::BackgroundServices {
+            dreaming: Some(self.dreaming_store.clone()),
+            events: self.event_emitter(),
+        }
     }
 
     fn event_emitter(&self) -> Arc<dyn EventEmitter> {
@@ -204,17 +207,13 @@ impl RuntimeHostAdapter for InProcessRuntime {
         self.file_store.clone()
     }
 
-    fn storage_store(&self, _org_id: i64) -> Option<Arc<dyn SessionStorageStore>> {
-        // In-process runtime: the store is already bound to this runtime's org.
-        Some(self.storage_store.clone())
-    }
-
-    fn connection_resolver(&self, _org_id: i64) -> Option<Arc<dyn UserConnectionResolver>> {
-        self.connection_resolver.clone()
-    }
-
-    fn session_task_registry(&self, _org_id: i64) -> Option<Arc<dyn SessionTaskRegistry>> {
-        self.session_task_registry.clone()
+    fn session_services(&self, _org_id: i64) -> crate::host::SessionServices {
+        crate::host::SessionServices {
+            storage: Some(self.storage_store.clone()),
+            connections: self.connection_resolver.clone(),
+            tasks: self.session_task_registry.clone(),
+            augmentor: self.tool_augmentor.clone(),
+        }
     }
 
     fn tool_context_extensions(
@@ -227,38 +226,24 @@ impl RuntimeHostAdapter for InProcessRuntime {
             .unwrap_or_default()
     }
 
-    fn tool_augmentor(&self) -> Option<Arc<dyn crate::host::HostToolAugmentor>> {
-        self.tool_augmentor.clone()
-    }
-
-    fn reasoning_effort_handle(
-        &self,
-        _session_id: SessionId,
-    ) -> Option<crate::tool_context::ReasoningEffortHandle> {
-        self.reasoning_effort_handle.clone()
-    }
-
-    fn session_reasoning_effort(
-        &self,
-        _session_id: SessionId,
-    ) -> Option<everruns_contracts::ReasoningEffort> {
-        self.session_reasoning_effort
-            .as_ref()
-            .and_then(crate::tool_context::ReasoningEffortHandle::get)
-    }
-
-    fn budget_checker(&self, _: i64, agent: Option<AgentId>) -> Option<Arc<dyn BudgetChecker>> {
-        match &self.extensions.authorities.budget {
-            Some(budget) => budget(agent),
-            None => self.budget_checker.clone(),
+    fn reasoning_control(&self, _session_id: SessionId) -> crate::host::ReasoningControl {
+        crate::host::ReasoningControl {
+            live: self.reasoning_effort_handle.clone(),
+            initial: self
+                .session_reasoning_effort
+                .as_ref()
+                .and_then(crate::tool_context::ReasoningEffortHandle::get),
         }
     }
 
-    fn outbound_tool_rate_limiter(
-        &self,
-        _: i64,
-    ) -> Option<Arc<dyn crate::tool_execution::OutboundToolRateLimiter>> {
-        self.extensions.authorities.outbound_rate_limiter.clone()
+    fn turn_policies(&self, _: i64, agent: Option<AgentId>) -> crate::host::TurnPolicies {
+        crate::host::TurnPolicies {
+            budget: match &self.extensions.authorities.budget {
+                Some(budget) => budget(agent),
+                None => self.budget_checker.clone(),
+            },
+            outbound: self.extensions.authorities.outbound_rate_limiter.clone(),
+        }
     }
 
     fn hosted_mcp_resolver(

@@ -406,7 +406,7 @@ fn preflight_output_shows_fixes_for_failing_checks_and_exits_non_zero() {
     )
     .problem("2 migrations are missing.")
     .why("New features fail.")
-    .fix("Run everruns-migrate.");
+    .fix("Run everruns-server migrate.");
     let note = DoctorCheck::new(CheckArea::Messaging, "messaging.nats", "NATS")
         .info("Not used.")
         .why("hidden for notes");
@@ -424,7 +424,7 @@ fn preflight_output_shows_fixes_for_failing_checks_and_exits_non_zero() {
         text.starts_with("Everruns 1.0.0 system doctor: problems\nSetup: PostgreSQL 17.2\n"),
         "{text}"
     );
-    assert!(text.contains("✗ Migrations applied: 2 migrations are missing.\n    Why: New features fail.\n    Fix: Run everruns-migrate.\n"), "{text}");
+    assert!(text.contains("✗ Migrations applied: 2 migrations are missing.\n    Why: New features fail.\n    Fix: Run everruns-server migrate.\n"), "{text}");
     assert!(text.contains("· NATS: Not used.\n"), "{text}");
     assert!(!text.contains("hidden for notes"), "{text}");
     assert_eq!(exit_code(&report), 1);

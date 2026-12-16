@@ -25,7 +25,7 @@ echo "Generating OpenAPI spec..."
 TEMP_FILE="$(mktemp "${TMPDIR:-/tmp}/openapi-export.XXXXXX")"
 trap 'rm -f "$TEMP_FILE"' EXIT
 
-cargo run --bin export-openapi --release 2>/dev/null > "$TEMP_FILE"
+cargo run -p everruns-server --features openapi --bin export-openapi --release 2>/dev/null > "$TEMP_FILE"
 
 # A half-written spec is worse than none: it would be committed and could pass
 # a freshness diff against another half-written copy. Require valid JSON that

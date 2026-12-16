@@ -11,8 +11,21 @@ pub struct RuntimeRefresh {
 impl Database {
     /// A negotiated protocol is monotonic even while a leader/executor pool
     /// temporarily lacks a fresh capacity receipt. Never republish legacy data.
+    /// Writes only when the floor rises: every agent publish records it, and
+    /// an unconditional UPDATE was ~1.3 row writes/s in prod (2026-12-16).
+    /// Returns whether the placement exists.
     pub async fn dp_record_runtime_protocol(&self, plane: &str, version: i16) -> Result<bool> {
-        Ok(sqlx::query("UPDATE data_planes SET runtime_protocol_floor=GREATEST(runtime_protocol_floor,$2) WHERE data_plane_id=$1").bind(plane).bind(version).execute(&self.pool).await?.rows_affected()==1)
+        let floor: Option<i16> = sqlx::query_scalar(
+            "SELECT runtime_protocol_floor FROM data_planes WHERE data_plane_id=$1",
+        )
+        .bind(plane)
+        .fetch_optional(&self.pool)
+        .await?;
+        match floor {
+            None => Ok(false),
+            Some(floor) if floor >= version => Ok(true),
+            Some(_) => Ok(sqlx::query("UPDATE data_planes SET runtime_protocol_floor=GREATEST(runtime_protocol_floor,$2) WHERE data_plane_id=$1").bind(plane).bind(version).execute(&self.pool).await?.rows_affected()==1),
+        }
     }
     pub async fn dp_runtime_protocol_floor(&self, plane: &str) -> Result<i16> {
         Ok(sqlx::query_scalar(
@@ -64,6 +77,10 @@ impl Database {
         tx.commit().await?;
         Ok(jobs)
     }
+    /// Release a claimed refresh. A failed one backs off exponentially on
+    /// its failure count (1 minute doubling to 6 hours): a flat minute kept
+    /// every session that could not be redefined in a loop, each attempt
+    /// rebuilding its declaration.
     pub async fn dp_finish_runtime_refresh(
         &self,
         job: &RuntimeRefresh,
@@ -71,7 +88,9 @@ impl Database {
     ) -> Result<bool> {
         Ok(sqlx::query(r#"
             UPDATE dp_runtime_refresh r SET done=($5::text IS NULL),claim_token=NULL,lease_until=NULL,
-                retry_after=now()+interval '60 seconds',last_error=left($5,4000),updated_at=now()
+                failures=CASE WHEN $5::text IS NULL THEN 0 ELSE r.failures+1 END,
+                retry_after=now()+LEAST(interval '60 seconds'*power(2,LEAST(r.failures,9)),interval '6 hours'),
+                last_error=left($5,4000),updated_at=now()
             WHERE r.session_id=$1 AND r.data_plane_id=$2 AND r.org_id=$3 AND r.claim_token=$4
               AND r.lease_until>now()
               AND EXISTS(SELECT 1 FROM dp_session_summaries s JOIN dp_orgs o ON o.org_id=s.org_id

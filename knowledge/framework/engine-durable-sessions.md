@@ -66,9 +66,8 @@ authority through a lossless, recorded cutover; the
 the facade lane. The platform PostgreSQL actor host remains
 a separate consumer of the same core driver.
 
-The announcement publication hold remains in force. Qualification results must
-identify the tested revision and placement; low-level authority proofs alone do
-not establish the Framework contract.
+Qualification results must identify the tested revision and placement.
+Claims about the Framework contract require evidence from the Framework itself.
 
 ## Shared session semantics
 

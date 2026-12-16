@@ -227,9 +227,6 @@ A lower-level Core host still exists for platform hosts; retiring the facade
 lane does not remove it, and is a separate claim from whether an application can
 bypass Engine.
 
-The Engine durable-execution publication hold remains in force; this cutover
-does not approve an announcement.
-
 ## Related concepts
 
 - [Engine-owned durable sessions](engine-durable-sessions.md)

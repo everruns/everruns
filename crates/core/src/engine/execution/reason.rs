@@ -58,6 +58,8 @@ mod output_hooks;
 mod partial_recovery;
 mod phase;
 mod policy;
+mod prepare;
+mod stream;
 use policy::ModelPolicy;
 mod provider_managed_compaction;
 mod reasoning_updates;
@@ -97,20 +99,8 @@ use transcript::repair_dangling_tool_calls;
 // ReasonAtom
 // ============================================================================
 
-/// Atom that calls the LLM model for reasoning
-///
-/// This atom:
-/// 1. Emits reason.started event
-/// 2. Retrieves agent and session configuration from stores
-/// 3. Resolves model using priority: controls.model_id > session.model_id > agent.default_model_id
-/// 4. Builds configuration with capabilities applied
-/// 5. Loads messages from the store
-/// 6. Patches dangling tool calls
-/// 7. Resolves image_file content parts to actual image data (if ImageResolver provided)
-/// 8. Calls the LLM with the messages
-/// 9. Stores the assistant response
-/// 10. Emits reason.completed event
-/// 11. Returns the result with tool calls (if any)
+/// Prepare a model request, stream one accepted attempt, then validate and
+/// commit its output. Provider recovery stays inside the same model step.
 pub struct ReasonAtom {
     async_results: Option<Arc<dyn crate::engine::async_results::AsyncToolResponseSink>>,
     causal_context: crate::causal::CausalContext,
@@ -160,6 +150,15 @@ pub struct ReasonAtom {
     background_call: everruns_contracts::background_call::BackgroundCallContext,
 }
 
+#[derive(Clone, Copy)]
+struct ModelCall<'a> {
+    session_id: SessionId,
+    context: &'a ExecutionContext,
+    trace_id: &'a str,
+    reason_span_id: &'a str,
+    iteration: u32,
+}
+
 impl ReasonAtom {
     /// Execute the actual model call.
     #[allow(clippy::too_many_arguments)]
@@ -177,1409 +176,73 @@ impl ReasonAtom {
         mut assembled: AssembledTurnContext,
         prior: partial_recovery::PriorStream,
     ) -> Result<ReasonResult> {
-        let prior_usage = assembled.cumulative_usage();
-        let output_streaming =
-            request_controls::output_streaming(&assembled, context.input_message_id);
-        let mut messages = transcript::order_native_results(assembled.messages);
-        let mut message_source_sequence = assembled.message_source_sequence;
-        let assembled_message_floor = assembled.message_floor;
-        let model_with_provider = assembled.model;
-        let provider_managed = model_with_provider
-            .provider_managed_reduction_option
-            .is_some();
-        let supports_clear_at = facts::supports_clear_at(
-            &model_with_provider.provider_type,
-            &model_with_provider.model,
-        );
-        let resolved_model_id = assembled.resolved_model_id;
-        let resolved_locale = assembled.resolved_locale;
-        let compaction_policy = assembled.compaction_policy;
-        let resolved_capability_configs = assembled.resolved_capability_configs;
-        let policy = ModelPolicy::before_model(
-            &self.capability_registry,
-            &assembled.snapshot,
-            &resolved_capability_configs,
-            &messages,
-        );
-        let mut reduction_telemetry = assembled.reduction_telemetry;
-        let mut turn_agent = assembled.turn_agent;
-        if let Some(registry) = self.session_task_registry.as_deref() {
-            turn_agent
-                .system_prompt
-                .push_str(&active_workers::load(registry, session_id).await?);
-        }
-        let base_llm_config =
-            crate::engine::llm_conversions::llm_call_config_from_agent(&turn_agent);
-        let embedder_metadata = assembled.embedder_metadata;
-
-        emit_capability_usage_snapshot(
-            self.event_emitter.as_ref(),
-            &self.capability_registry,
+        let resolved_locale = assembled.resolved_locale.take();
+        let call = ModelCall {
             session_id,
             context,
-            &resolved_capability_configs,
-            &turn_agent.tools,
-        )
-        .await;
-
-        let output_hooks =
-            collect_output_hooks(&self.capability_registry, &resolved_capability_configs);
-        let chat_driver = Arc::clone(&model_with_provider.driver);
-        let mut stateful_response_continuation =
-            previous_response_id.is_some() && chat_driver.supports_stateful_responses();
-        let mut restored_checkpoint: Option<crate::engine::CompactionCheckpoint> = None;
-        let mut checkpoint_suffix_message_count = 0usize;
-        let native_reasoning_compaction = compaction_policy.as_ref().is_none_or(|policy| {
-            matches!(
-                policy.settings().strategy,
-                crate::engine::compaction_policy::CompactionStrategy::Native
-                    | crate::engine::compaction_policy::CompactionStrategy::Auto
-            ) && chat_driver.supports_compact()
-        });
-
-        // Native epochs own reduction. Portable continuity is lazy: use it for
-        // local strategies or when a different provider/model owns the floor.
-        let raw_history_allowed = context_plan::raw_history_allowed(
-            chat_driver.as_ref(),
-            &self.capability_registry,
-            &resolved_capability_configs,
-        );
-        let mut prefer_portable = false;
-        if raw_history_allowed
-            && !provider_managed
-            && let (Some(policy), Some(store), Some(source_sequence)) = (
-                compaction_policy.as_deref(),
-                self.compaction_checkpoint_store.as_ref(),
-                message_source_sequence,
-            )
-            && let Some(working_budget) = policy.working_context_tokens()
-            && matches!(
-                policy.settings().strategy,
-                crate::compaction_policy::CompactionStrategy::Auto
-                    | crate::compaction_policy::CompactionStrategy::Summarization
-            )
-            && policy.proactive_enabled()
-        {
-            let native = store
-                .get_latest(
-                    session_id,
-                    model_with_provider.provider_type.as_str(),
-                    &model_with_provider.model,
-                )
-                .await?;
-            let native_epoch = native.as_ref().is_some_and(|c| {
-                matches!(
-                    c.payload,
-                    crate::CompactionCheckpointPayload::ProviderOpaque { .. }
-                ) && super::provider_checkpoint::is_restorable(
-                    c,
-                    chat_driver.as_ref(),
-                    model_with_provider.provider_type.as_str(),
-                    &model_with_provider.model,
-                    false,
-                    native_reasoning_compaction,
-                )
-            });
-            let switched_epoch = native.is_none() && assembled_message_floor.is_some();
-            let omitted_bootstrap = messages.iter().any(|message| {
-                message.role == RuntimeMessageRole::System
-                    && message
-                        .content_to_llm_string()
-                        .contains("earlier messages are not in this context")
-            });
-            // Some native formats retain large user text or wire state. Starting
-            // a portable epoch is a planner decision; never prune opaque output.
-            prefer_portable = policy.settings().strategy
-                == crate::compaction_policy::CompactionStrategy::Auto
-                && native_epoch
-                && native.as_ref().is_some_and(|checkpoint| {
-                    serde_json::to_vec(&checkpoint.payload)
-                        .is_ok_and(|bytes| bytes.len().div_ceil(4) > working_budget)
-                });
-            if (!native_epoch || prefer_portable)
-                && (!chat_driver.supports_compact()
-                    || prefer_portable
-                    || switched_epoch
-                    || omitted_bootstrap
-                    || policy.settings().strategy
-                        == crate::compaction_policy::CompactionStrategy::Summarization)
-            {
-                let window = chat_driver
-                    .effective_context_window(&model_with_provider.model)
-                    .unwrap_or(128_000);
-                let budget = working_budget
-                    .min(window.saturating_sub(turn_agent.max_tokens.unwrap_or(4096) as usize) / 2)
-                    .max(1024);
-                context_plan::Planner {
-                    store,
-                    retriever: self.message_retriever.as_ref(),
-                    driver: chat_driver.as_ref(),
-                    policy,
-                    emitter: self.event_emitter.as_ref(),
-                    event_context: &EventContext::from_execution_context(context),
-                    session_id,
-                    provider: model_with_provider.provider_type.as_str(),
-                    provider_id: model_with_provider.provider.as_str(),
-                    model: &model_with_provider.model,
-                    source_config: &base_llm_config,
-                    reason: crate::events::CompactionReason::ProactiveBudget,
-                    source_sequence,
-                    budget,
-                    fallback_summary_window: window,
-                }
-                .run()
-                .await?;
-            }
-        }
-
-        if let Some(restored) = restore_history::restore(restore_history::Request {
-            session_id,
-            input_message_id: Some(context.input_message_id),
-            store: self.compaction_checkpoint_store.as_ref(),
-            retriever: self.message_retriever.as_ref(),
-            registry: &self.capability_registry,
-            capability_configs: &resolved_capability_configs,
-            driver: chat_driver.as_ref(),
-            provider_type: model_with_provider.provider_type.as_str(),
-            model: &model_with_provider.model,
-            compaction: compaction_policy.is_some() || provider_managed,
-            provider_managed,
-            native_reasoning_compaction,
-            allow_portable: raw_history_allowed,
-            prefer_portable,
-            message_floor: assembled_message_floor,
-        })
-        .await?
-        {
-            messages = restored.messages;
-            message_source_sequence = restored.source_sequence.or(message_source_sequence);
-            checkpoint_suffix_message_count = restored.suffix_message_count;
-            restored_checkpoint = restored.checkpoint;
-            assembled.message_sequences = restored.sequences;
-        }
-
-        if restored_checkpoint.as_ref().is_some_and(|c| {
-            c.is_portable()
-                || matches!(
-                    c.payload,
-                    crate::CompactionCheckpointPayload::ProviderOpaque { .. }
-                )
-        }) {
-            stateful_response_continuation = false;
-        }
-
-        let controls = controls_for_model(
-            &messages,
-            self.reasoning_effort_handle.as_ref(),
-            &model_with_provider,
-        );
-        let reasoning_effort = controls.reasoning_effort;
-        let speed = controls.speed;
-        let verbosity = controls.verbosity;
-        let checkpoint_reasoning =
-            super::provider_checkpoint::reasoning_state(restored_checkpoint.as_ref());
-        let mut reasoning_replay = reasoning_updates::prepare(
-            &messages,
-            model_with_provider.provider_type.as_str(),
-            &model_with_provider.model,
-            reasoning_effort,
-            self.reasoning_effort_handle
-                .as_ref()
-                .and_then(crate::engine::tool_context::ReasoningEffortHandle::get),
-            checkpoint_reasoning,
-        )
-        .filter(|_| native_reasoning_compaction);
-        let mut tool_changes = tool_changes::prepare_for(
-            &messages,
-            &model_with_provider.provider_type,
-            &model_with_provider.model,
-            &turn_agent,
-        );
-
-        // 9. Recover a stream a lost attempt left open (EVE-532): finalize it
-        // from persisted text, or restart the call under its message id.
-        let resumed_message_id = match self
-            .recover_partial_stream(
-                prior,
-                context,
-                iteration,
-                &turn_agent,
-                &resolved_capability_configs,
-                reasoning_replay.as_mut(),
-            )
-            .await?
-        {
-            partial_recovery::Recovery::Finalized(result) => return Ok(*result),
-            partial_recovery::Recovery::Restart(message_id) => Some(message_id),
-            partial_recovery::Recovery::Fresh => None,
-        };
-
-        // 10. Repair dangling tool calls (EVE-533): ensure every assistant tool_call
-        // has a matching ToolResult before the LLM call. Consults durable_tool_results
-        // when available to replay settled results or synthesize interrupted placeholders.
-        let repair_event_context = EventContext::from_execution_context(context);
-        let patched_messages = if self.native_async.is_some() || self.async_results.is_some() {
-            messages.clone()
-        } else {
-            repair_dangling_tool_calls(
-                &messages,
-                self.durable_tool_result_store.as_deref(),
-                self.event_emitter.as_ref(),
-                session_id,
-                &repair_event_context,
-                &context.turn_id.to_string(),
-            )
-            .await
-        };
-        let raw_tool_result_bytes = compaction_policy
-            .as_ref()
-            .map(|policy| policy.total_tool_result_bytes(&patched_messages))
-            .unwrap_or(0);
-
-        // 9b. Let enabled capabilities build a prompt-facing model view from
-        // lossless stored messages. Storage remains unchanged.
-        let model_view_providers = crate::engine::capabilities::collect_model_view_providers(
-            &resolved_capability_configs,
-            &self.capability_registry,
-            Some(model_with_provider.model.as_str()),
-        );
-        let model_view_context = crate::engine::capabilities::ModelViewContext {
-            session_id,
-            prior_usage: prior_usage.as_ref(),
-            provider_managed_reduction: provider_managed
-                || restored_checkpoint.as_ref().is_some_and(|c| {
-                    matches!(
-                        c.payload,
-                        crate::CompactionCheckpointPayload::ProviderOpaque { .. }
-                    )
-                }),
-        };
-        let mut context_messages =
-            model_view_providers.apply_model_view(patched_messages, &model_view_context);
-        context_messages =
-            crate::engine::tool_call_integrity::retain_complete_message_tool_exchanges(
-                &context_messages,
-                stateful_response_continuation
-                    || restored_checkpoint.as_ref().is_some_and(|c| {
-                        matches!(
-                            c.payload,
-                            crate::CompactionCheckpointPayload::ProviderOpaque { .. }
-                        )
-                    }),
-            );
-        context_messages = ModelPolicy::context(context_messages);
-
-        // 9c. Dynamic facts after each answered input, then the turn-limit notice (see `facts`).
-        let render_facts = |at| {
-            crate::engine::capabilities::render_facts_block(
-                &crate::engine::capabilities::collect_dynamic_facts(
-                    &resolved_capability_configs,
-                    &self.capability_registry,
-                    Some(model_with_provider.model.as_str()),
-                    &crate::engine::capabilities::FactsContext::new(session_id).at(at),
-                ),
-            )
-        };
-        let (mut context_messages, volatile_suffix_len) = facts::turn_limit::render(
-            (context_messages, render_facts, supports_clear_at),
-            (iteration, turn_agent.max_iterations),
-            &context.input_message_id,
-        );
-
-        // 9d. Replay reference-data changes at their recorded positions.
-        let context_updates =
-            context_updates::apply(&mut context_messages, &turn_agent, volatile_suffix_len);
-
-        // Materialize the current input before any request-local reduction.
-        let request_messages::Prepared {
-            llm_messages,
-            input_wire,
-            has_system_prompt,
-            messages_for_event,
-        } = request_messages::prepare(
-            self,
-            request_messages::View {
-                context,
-                history: &context_messages,
-                system_prompt: &turn_agent.system_prompt,
-                model: &model_with_provider,
-                reasoning: reasoning_replay.as_ref(),
-                tools: &tool_changes,
-                external_results: stateful_response_continuation
-                    || restored_checkpoint.as_ref().is_some_and(|c| {
-                        matches!(
-                            c.payload,
-                            crate::CompactionCheckpointPayload::ProviderOpaque { .. }
-                        )
-                    }),
-                supports_clear_at,
-            },
-        )
-        .await;
-
-        // 12. Build LLM call config with reasoning effort and metadata
-        let mut llm_config_builder = request_config::builder(
-            base_llm_config,
-            &embedder_metadata,
-            session_id,
-            harness_id,
-            org_id,
-            context,
-        );
-        if let Some(effort) = reasoning_effort {
-            llm_config_builder = llm_config_builder.reasoning_effort(effort);
-        }
-        if let Some(speed) = speed {
-            llm_config_builder = llm_config_builder.speed(speed);
-        }
-        if let Some(verbosity) = verbosity {
-            llm_config_builder = llm_config_builder.verbosity(verbosity);
-        }
-
-        if let Some(agent_id) = agent_id {
-            llm_config_builder = llm_config_builder.with_metadata("agent_id", agent_id.to_string());
-        }
-
-        // Add model_id if we have one (not available for system default model)
-        if let Some(model_id) = &resolved_model_id {
-            llm_config_builder = llm_config_builder.with_metadata("model_id", model_id.to_string());
-        }
-        let mut llm_config = llm_config_builder
-            .previous_response_id(previous_response_id.clone())
-            .volatile_suffix_len(volatile_suffix_len)
-            .capture_request(true) // stored on llm.generation (TM-LLM-039)
-            .build();
-        llm_config.background_call = self.background_call.clone();
-        tool_changes.apply_to(&mut llm_config, &llm_messages);
-        if self.async_results.is_some() {
-            llm_config.tool_baseline = None;
-            llm_config.system_prompt_baseline = None;
-            llm_config.previous_response_id = None;
-        }
-        let had_tool_baseline = llm_config.tool_baseline.is_some();
-        if let Some(replay) = &reasoning_replay {
-            llm_config.reasoning_effort = replay.state.baseline;
-            llm_config.reasoning_state = Some(replay.state.clone());
-            if replay.reset_continuation {
-                llm_config.previous_response_id = None;
-            }
-        } else if messages
-            .iter()
-            .rev()
-            .find(|message| {
-                message.role == RuntimeMessageRole::Agent && !is_error_placeholder_message(message)
-            })
-            .and_then(|message| message.metadata.as_ref())
-            .is_some_and(|metadata| metadata.contains_key(reasoning_updates::STATE_KEY))
-        {
-            // Leaving Astra's configuration-update mode starts a fresh provider
-            // chain. Never inherit its updates in another model or protocol.
-            llm_config.previous_response_id = None;
-        }
-        if restored_checkpoint
-            .as_ref()
-            .is_some_and(|c| c.is_portable())
-        {
-            llm_config.previous_response_id = None;
-        }
-        if let Some(checkpoint) = restored_checkpoint.as_ref()
-            && let crate::engine::CompactionCheckpointPayload::ProviderOpaque { context } =
-                &checkpoint.payload
-        {
-            llm_config.previous_response_id = None;
-            llm_config.provider_opaque_context = Some(context.clone());
-        }
-        reduction_telemetry.prepare_request(provider_managed, restored_checkpoint.is_some());
-        hosted_tools::ensure_hosted_tools_supported(
-            &llm_config.driver_options,
-            model_with_provider.provider_type.as_str(),
-        )?;
-
-        tracing::debug!(
-            session_id = %session_id,
-            turn_id = %context.turn_id,
-            model = %turn_agent.model,
-            message_count = %llm_messages.len(),
-            "ReasonAtom: calling LLM"
-        );
-
-        // 13. Emit output.message.started before the call: the UI shows thinking at once.
-        let streaming_event_context = EventContext::from_execution_context(context);
-        // An agent that talks explicitly writes working notes, never replies:
-        // its assistant text is commentary from the first streamed byte, and
-        // what people see arrives as `conversation.message` from send_message.
-        let explicit_communication = turn_agent.communication.is_explicit();
-        let notes_phase =
-            explicit_communication.then_some(everruns_contracts::ExecutionPhase::Commentary);
-
-        let mut armed_guardrails = output_hooks.arm(&turn_agent.system_prompt);
-        // A blocking post-generation check must see the whole answer before
-        // any delta can be persisted or sent to the client.
-        let buffer_output_deltas = output_hooks.buffers_output();
-        // Keep inspecting provider tokens for armed streaming guardrails and
-        // native async tools; suppressing delivery must not change execution.
-        llm_config.prefer_non_streaming = !output_streaming
-            && armed_guardrails.is_empty()
-            && self.native_async.is_none()
-            && self.async_results.is_none();
-        // Allocate the public message id before the first lifecycle event so
-        // started/delta/replaced/completed can be grouped without turn-level
-        // heuristics. Each reasoning iteration reaches this point separately.
-        // A restarted stream keeps the id whose started event is stored.
-        let output_message_id = resumed_message_id.unwrap_or_else(MessageId::new);
-        let started = EventRequest::new(
-            session_id,
-            streaming_event_context.clone(),
-            OutputMessageStartedData {
-                reasoning_state: llm_config.reasoning_state.clone(),
-                turn_id: context.turn_id,
-                message_id: output_message_id,
-                model: Some(turn_agent.model.clone()),
-                iteration: Some(iteration),
-                // Emitted before the LLM call — phase is not yet known, so the
-                // streamed hint starts `None` (treat as assistant text),
-                // except for explicit agents, whose text is always notes.
-                phase: notes_phase,
-            },
-        );
-        if resumed_message_id.is_none()
-            && let Err(e) = self.event_emitter.emit(started.clone()).await
-        {
-            if llm_config.reasoning_state.is_some() {
-                return Err(e);
-            }
-            tracing::warn!(
-                session_id = %session_id,
-                error = %e,
-                "ReasonAtom: failed to emit output.message.started event"
-            );
-        }
-
-        let thinking_enabled = reasoning_effort.is_some();
-        if thinking_enabled {
-            tracing::debug!(
-                session_id = %session_id,
-                turn_id = %context.turn_id,
-                "ReasonAtom: emitting reason.thinking.started event"
-            );
-            if let Err(e) = self
-                .event_emitter
-                .emit(EventRequest::new(
-                    session_id,
-                    streaming_event_context.clone(),
-                    ReasonThinkingStartedData {
-                        turn_id: context.turn_id,
-                        model: Some(turn_agent.model.clone()),
-                    },
-                ))
-                .await
-            {
-                tracing::warn!(
-                    session_id = %session_id,
-                    error = %e,
-                    "ReasonAtom: failed to emit reason.thinking.started event"
-                );
-            } else {
-                tracing::debug!(
-                    session_id = %session_id,
-                    "ReasonAtom: reason.thinking.started event emitted successfully"
-                );
-            }
-        }
-
-        let llm_start = Instant::now();
-        let failed_generation = generation_failure::FailedGeneration {
-            emitter: &self.event_emitter,
-            session_id,
-            context: streaming_event_context.clone(),
             trace_id,
             reason_span_id,
-            agent: &turn_agent,
-            model: &model_with_provider,
-            messages: &messages_for_event,
-            request_options: observability::build_runtime_request_options(
-                &llm_config,
-                model_with_provider.provider_type.as_str(),
-                &reduction_telemetry,
-            ),
-            started: llm_start,
+            iteration,
         };
-
-        let mut compaction_info: Option<LlmCompactionInfo> = None;
-        let mut llm_messages_for_call = llm_messages.clone();
-        let compaction_lifecycle = provider_managed_compaction::Lifecycle::new(
-            self.event_emitter.as_ref(),
-            session_id,
-            &streaming_event_context,
-            &model_with_provider.model,
-            model_with_provider.provider_type.as_str(),
-            llm_messages_for_call.len(),
-            message_source_sequence,
-            &llm_config,
-            raw_history_allowed,
-        );
-
-        if !provider_managed && let Some(policy) = compaction_policy.as_deref() {
-            compaction_info = apply_proactive_compaction(
-                ProactiveCompactionContext {
-                    history_evidence_allowed: raw_history_allowed,
-                    chat_driver: chat_driver.as_ref(),
-                    policy,
-                    checkpoint_store: self.compaction_checkpoint_store.as_ref(),
-                    event_emitter: self.event_emitter.as_ref(),
-                    event_context: &streaming_event_context,
-                    session_id,
-                    message_source_sequence,
-                    provider_type: model_with_provider.provider_type.as_str(),
-                    provider_id: model_with_provider.provider.as_str(),
-                    model: &model_with_provider.model,
-                    system_prompt: has_system_prompt.then_some(turn_agent.system_prompt.as_str()),
-                    stateful_response_continuation,
-                    checkpoint_suffix_message_count,
-                    raw_tool_result_bytes,
-                    prior_usage: prior_usage.as_ref(),
-                    history: &context_messages,
-                    message_sequences: &assembled.message_sequences,
-                    current_floor: restored_checkpoint.as_ref().map(|c| c.source_sequence),
-                },
-                &mut llm_messages_for_call,
-                &mut llm_config,
-            )
-            .await
-            .map_err(durable_retry::retryable_start)?;
-        }
-
-        keep_input(&mut llm_messages_for_call, input_wire.as_ref(), &llm_config);
-        if let Some(policy) = compaction_policy.as_deref() {
-            let projection = chat_driver.tool_request_projection(
-                &crate::engine::ProviderEndpoint::default(),
-                &llm_messages_for_call,
-                &llm_config,
-            );
-            failed_generation
-                .result(
-                    compaction::check_fixed_input(
-                        policy,
-                        &llm_messages_for_call,
-                        &llm_config,
-                        input_wire.as_ref(),
-                        projection,
-                        model_with_provider.context_window(),
-                    ),
-                    &RetryMetadata::default(),
-                )
-                .await?;
-        }
-        // 14. Process stream, batching output.message.delta every 100ms.
-        const DELTA_BATCH_INTERVAL_MS: u64 = 100;
-        let has_provider_executed_tools =
-            hosted_tools::has_provider_executed_tools(&llm_config.driver_options);
-        let (retry_config, mut stream_retry_metadata, mut retry_started_at, mut last_failure) =
-            durable_retry::restore(
-                &format!("{}/{}", context.turn_id, iteration),
-                &self.provider_retry_config,
-            )
-            .await?;
-        // Best-effort streamed phase hint (EVE-774). Starts `None` ("not yet
-        // classified — treat as assistant text") and is refined monotonically
-        // once a provider reveals a native phase mid-stream. Declared outside the
-        // retry loop so it is available to the post-loop guarded delta emission.
-        let mut streamed_phase: Option<everruns_contracts::ExecutionPhase> = notes_phase;
-        let mut native_calls = std::collections::BTreeMap::new();
-        let mut compaction_started_at: Option<Instant> = None;
-        let (
-            text,
-            thinking,
-            reasoning,
-            tool_calls,
+        let mut request = match Box::pin(self.prepare_model(
+            call,
+            harness_id,
+            agent_id,
+            org_id,
+            previous_response_id,
+            &mut assembled,
+            prior,
+        ))
+        .await?
+        {
+            std::ops::ControlFlow::Break(result) => return Ok(*result),
+            std::ops::ControlFlow::Continue(request) => request,
+        };
+        let streaming_event_context = EventContext::from_execution_context(context);
+        let stream::Streamed {
+            mut text,
+            mut thinking,
+            mut reasoning,
+            mut tool_calls,
             completion_metadata,
             time_to_first_token_ms,
             pending_delta,
             mut tripped,
-        ) = 'stream_attempt: loop {
-            let endpoint = crate::engine::ProviderEndpoint::default();
-            let request = chat_driver.chat_completion_stream(
-                &endpoint,
-                llm_messages_for_call.clone(),
-                &llm_config,
-            );
-            let stream_result =
-                if let Some(remaining) = remaining_retry_time(&retry_config, retry_started_at) {
-                    match everruns_contracts::rt::timeout(remaining, request).await {
-                        Ok(result) => result,
-                        Err(_) => {
-                            compaction_lifecycle.fail_if(provider_managed).await;
-                            let error = durable_retry::budget_exhausted(
-                                &stream_retry_metadata,
-                                retry_started_at,
-                                last_failure.as_deref(),
-                            );
-                            failed_generation
-                                .emit(&error, None, &stream_retry_metadata)
-                                .await;
-                            return Err(error);
-                        }
-                    }
-                } else {
-                    request.await
-                };
-            let stream_result = stream_result.map_err(|error| {
-                if has_provider_executed_tools {
-                    durable_retry::without_retry(error)
-                } else {
-                    error
-                }
-            });
-            let mut stream = match stream_result {
-                Ok(stream) => stream,
-                Err(e) if e.is_request_too_large() => {
-                    generation_outcome::observe_overflow(&model_with_provider, &e);
-                    compaction_lifecycle.fail_if(provider_managed).await;
-                    if provider_managed {
-                        return Err(failed_generation.error(e, &stream_retry_metadata).await);
-                    }
-                    let Some(policy) = compaction_policy.as_deref() else {
-                        tracing::warn!(
-                            session_id = %session_id,
-                            turn_id = %context.turn_id,
-                            "ReasonAtom: context too large and compaction capability is not enabled"
-                        );
-                        return Err(failed_generation.error(e, &stream_retry_metadata).await);
-                    };
-                    let outcome = apply_reactive_compaction(
-                        ReactiveCompactionContext {
-                            retriever: self.message_retriever.as_ref(),
-                            history: &context_messages,
-                            allow_portable: raw_history_allowed,
-                            chat_driver: chat_driver.as_ref(),
-                            policy,
-                            checkpoint_store: self.compaction_checkpoint_store.as_ref(),
-                            event_emitter: self.event_emitter.as_ref(),
-                            event_context: &streaming_event_context,
-                            session_id,
-                            message_source_sequence,
-                            provider_type: model_with_provider.provider_type.as_str(),
-                            provider_id: model_with_provider.provider.as_str(),
-                            model: &model_with_provider.model,
-                            summarization_model_fallback: &turn_agent.model,
-                            system_prompt: has_system_prompt
-                                .then_some(turn_agent.system_prompt.as_str()),
-                            stateful_response_continuation,
-                        },
-                        &mut llm_messages_for_call,
-                        &mut llm_config,
-                    )
-                    .await;
-                    let outcome = failed_generation
-                        .result(outcome, &stream_retry_metadata)
-                        .await
-                        .map_err(durable_retry::retryable_start)?;
-                    let Some(outcome) = outcome else {
-                        return Err(failed_generation.error(e, &stream_retry_metadata).await);
-                    };
-                    if let Some(runtime_messages) = outcome.runtime_messages {
-                        llm_messages_for_call = self
-                            .resolve_compacted_messages(
-                                &runtime_messages,
-                                has_system_prompt.then_some(turn_agent.system_prompt.as_str()),
-                                &model_with_provider,
-                            )
-                            .await;
-                    }
-                    if outcome.generation_info.is_some() {
-                        compaction_info = outcome.generation_info;
-                    }
-                    keep_input(&mut llm_messages_for_call, input_wire.as_ref(), &llm_config);
-                    let projection = chat_driver.tool_request_projection(
-                        &crate::engine::ProviderEndpoint::default(),
-                        &llm_messages_for_call,
-                        &llm_config,
-                    );
-                    failed_generation
-                        .result(
-                            compaction::check_fixed_input(
-                                policy,
-                                &llm_messages_for_call,
-                                &llm_config,
-                                input_wire.as_ref(),
-                                projection,
-                                model_with_provider.context_window(),
-                            ),
-                            &stream_retry_metadata,
-                        )
-                        .await?;
-                    let stream = chat_driver
-                        .chat_completion_stream(
-                            &crate::engine::ProviderEndpoint::default(),
-                            llm_messages_for_call.clone(),
-                            &llm_config,
-                        )
-                        .await;
-                    failed_generation
-                        .result(stream, &stream_retry_metadata)
-                        .await
-                        .map_err(|error| {
-                            if has_provider_executed_tools {
-                                durable_retry::without_retry(error)
-                            } else {
-                                durable_retry::retryable_start(error)
-                            }
-                        })?
-                }
-                Err(error)
-                    if durable_retry::single_attempt()
-                        && error.is_transient_llm_error()
-                        && !error.llm_retry_handled()
-                        && !has_provider_executed_tools =>
-                {
-                    return Err(durable_retry::retryable_start(error));
-                }
-                Err(e)
-                    if e.is_transient_llm_error()
-                        && !e.llm_retry_handled()
-                        && !has_provider_executed_tools
-                        && stream_retry_metadata.attempts < retry_config.max_retries =>
-                {
-                    let proposed_wait = next_retry_wait(
-                        &retry_config,
-                        retry_started_at,
-                        stream_retry_metadata.attempts,
-                        e.retry_after_secs(),
-                    );
-                    let Some(wait_duration) =
-                        reserve_retry_wait(&retry_config, &mut retry_started_at, proposed_wait)
-                    else {
-                        let attempts = stream_retry_metadata.attempts;
-                        generation_outcome::retry_time_exhausted(
-                            &model_with_provider,
-                            attempts,
-                            &retry_config,
-                        );
-                        compaction_lifecycle.fail_if(provider_managed).await;
-                        let error = AgentLoopError::llm_kind(
-                            e.llm_error_kind()
-                                .unwrap_or(crate::engine::error::LlmErrorKind::Unavailable),
-                            format!(
-                                "{e}; automatic recovery time budget exhausted after {} retries; the turn is safe to resume",
-                                stream_retry_metadata.attempts
-                            ),
-                        )
-                        .with_retry_metadata(&stream_retry_metadata);
-                        failed_generation
-                            .emit(&error, None, &stream_retry_metadata)
-                            .await;
-                        return Err(error);
-                    };
-                    tracing::warn!(
-                        session_id = %session_id,
-                        turn_id = %context.turn_id,
-                        attempt = stream_retry_metadata.attempts + 1,
-                        max_retries = retry_config.max_retries,
-                        wait_secs = wait_duration.as_secs_f64(),
-                        retry_after_secs = e.retry_after_secs(),
-                        error = %e,
-                        "ReasonAtom: transient provider failure before stream, retrying"
-                    );
-                    stream_retry_metadata.record_retry(wait_duration, None);
-                    last_failure = everruns_contracts::retry_failure::retained(&e);
-                    everruns_contracts::rt::sleep(wait_duration).await;
-                    continue 'stream_attempt;
-                }
-                Err(error) => {
-                    failed_generation
-                        .terminal_start_failure(&error, &stream_retry_metadata, &retry_config)
-                        .await;
-                    return compaction_lifecycle
-                        .fail_start(error, provider_managed)
-                        .await;
-                }
-            };
-
-            if let Some(coordinator) = &self.native_async {
-                coordinator
-                    .lock()
-                    .await
-                    .begin_transcript_response(output_message_id.to_string())
-                    .await?;
-                let coordinator = coordinator.clone();
-                stream = Box::pin(futures::stream::unfold(
-                    Some((coordinator, stream)),
-                    |state| async move {
-                        let (coordinator, mut source) = state?;
-                        let event = coordinator
-                            .lock()
-                            .await
-                            .next_response_event(&mut source)
-                            .await;
-                        let finished = matches!(&event, Ok(LlmStreamEvent::Done(_)) | Err(_));
-                        Some((event, (!finished).then_some((coordinator, source))))
-                    },
-                ));
-            }
-            let mut text = String::new();
-            // Reasoning artifacts in emission order, one per provider block with its own
-            // signature/id, so interleaved thinking and thought signatures survive replay.
-            let mut reasoning: Vec<ReasoningContentPart> = Vec::new();
-            // Live-render buffer only; the durable text lives on the artifacts.
-            let mut thinking = String::new();
-            let mut tool_calls = Vec::new();
-            let mut termination = StreamTermination::Exhausted;
-            let mut replay_state = StreamReplayState::for_request(has_provider_executed_tools);
-            let (mut pending_delta, mut pending_thinking_delta) = (String::new(), String::new());
-            let mut last_delta_emit: Option<Instant> = None;
-            let mut last_thinking_delta_emit: Option<Instant> = None;
-            let mut time_to_first_token_ms: Option<u64> = None;
-
-            // EVE-531: stall timeout for stream liveness
-            let stall_timeout = self.stream_stall_timeout(chat_driver.as_ref(), &llm_config);
-            let initial_stall_timeout = remaining_retry_time(&retry_config, retry_started_at)
-                .map_or(stall_timeout, |remaining| remaining.min(stall_timeout));
-            let mut stall_sleep = Box::pin(everruns_contracts::rt::sleep(initial_stall_timeout));
-
-            loop {
-                let event = tokio::select! {
-                    biased;
-                    next = stream.next() => match next {
-                        Some(e) => e,
-                        None => break,
-                    },
-                    _ = &mut stall_sleep => {
-                        // EVE-806: a stream that produced no tokens within the
-                        // liveness window is equivalent to a dropped connection.
-                        // Route it through the same bounded transient-retry path
-                        // as an in-stream provider error (everruns-contracts
-                        // classifies this message as transient) instead of
-                        // failing the turn immediately. Retrying re-issues the
-                        // same request; a stall after text alone is retried too,
-                        // all bounded by retry_config.max_retries.
-                        let stall_error =
-                            crate::engine::driver_registry::LlmStreamError::new(format!(
-                                "provider stream stall: no tokens for {}s",
-                                stall_timeout.as_secs()
-                            ));
-                        tracing::warn!(
-                            session_id = %session_id,
-                            turn_id = %context.turn_id,
-                            stall_secs = stall_timeout.as_secs(),
-                            "ReasonAtom: provider stream stall timeout"
-                        );
-                        if replay_state.should_retry(
-                            &stall_error,
-                            stream_retry_metadata.attempts,
-                            retry_config.max_retries,
-                        ) {
-                            if durable_retry::single_attempt() {
-                                return Err(durable_retry::retry_with_boundary(
-                                    &format!("{}/{}", context.turn_id, iteration),
-                                    &retry_config,
-                                    AgentLoopError::llm_kind(
-                                        crate::engine::error::LlmErrorKind::Unavailable,
-                                        stall_error.message,
-                                    ),
-                                    stream_state::restart_before_parking(
-                                        &self.event_emitter, &started, &text,
-                                    ),
-                                ).await);
-                            }
-                            let proposed_wait = retry_config
-                                .calculate_backoff(stream_retry_metadata.attempts);
-                            let Some(wait_duration) = reserve_retry_wait(
-                                &retry_config,
-                                &mut retry_started_at,
-                                proposed_wait,
-                            ) else {
-                                compaction_lifecycle
-                                    .fail_if(provider_managed)
-                                    .await;
-                                return Err(AgentLoopError::llm_kind(
-                                    crate::engine::error::LlmErrorKind::Unavailable,
-                                    format!(
-                                        "{}; automatic recovery time budget exhausted after {} retries; the turn is safe to resume",
-                                        stall_error.message,
-                                        stream_retry_metadata.attempts
-                                    ),
-                                )
-                                .with_retry_metadata(&stream_retry_metadata));
-                            };
-                            tracing::warn!(
-                                session_id = %session_id,
-                                turn_id = %context.turn_id,
-                                attempt = stream_retry_metadata.attempts + 1,
-                                max_retries = retry_config.max_retries,
-                                wait_secs = wait_duration.as_secs_f64(),
-                                "ReasonAtom: provider stream stall, retrying"
-                            );
-                            stream_retry_metadata.record_retry(wait_duration, None);
-                            everruns_contracts::rt::sleep(wait_duration).await;
-                            stream_state::restart(&self.event_emitter, &started, &text).await;
-                            continue 'stream_attempt;
-                        }
-                        compaction_lifecycle
-                            .fail_if(compaction_started_at.is_some())
-                            .await;
-                        return Err(AgentLoopError::llm(stall_error.message));
-                    },
-                };
-                let event = match event {
-                    Ok(event) => event,
-                    Err(error) => {
-                        compaction_lifecycle
-                            .fail_if(compaction_started_at.is_some())
-                            .await;
-                        return Err(error);
-                    }
-                };
-                replay_state.observe(&event);
-                let advanced_stall_deadline = advances_stall_deadline(&event);
-                if advanced_stall_deadline {
-                    stall_sleep = Box::pin(everruns_contracts::rt::sleep(stall_timeout));
-                }
-                match event {
-                    LlmStreamEvent::TextDelta(delta) => {
-                        if delta.is_empty() {
-                            continue;
-                        }
-                        // Track time-to-first-token on first non-empty delta
-                        if time_to_first_token_ms.is_none() && !llm_config.prefer_non_streaming {
-                            let ttft = llm_start.elapsed().as_millis() as u64;
-                            time_to_first_token_ms = Some(ttft);
-                            tracing::debug!(
-                                session_id = %session_id,
-                                time_to_first_token_ms = ttft,
-                                "ReasonAtom: received first token from LLM"
-                            );
-                        }
-                        text.push_str(&delta);
-                        if output_streaming {
-                            pending_delta.push_str(&delta);
-                        }
-
-                        // Run output guardrails on the new accumulated text.
-                        // Cheap by contract — runs in the streaming hot path.
-                        // On block: suppress the pending delta (the bad text
-                        // never reaches the client as a delta), record the
-                        // trip, and break the loop. The replacement message is
-                        // emitted below after the streaming block.
-                        if !armed_guardrails.is_empty()
-                            && let Some(t) =
-                                evaluate_guardrails(&mut armed_guardrails, &text, &delta)
-                        {
-                            tracing::warn!(
-                                session_id = %session_id,
-                                turn_id = %context.turn_id,
-                                guardrail_capability_id = %t.capability_id,
-                                guardrail_id = %t.guardrail_id,
-                                reason_code = %t.block.reason_code,
-                                "ReasonAtom: output guardrail tripped, replacing assistant message"
-                            );
-                            pending_delta.clear();
-                            termination = StreamTermination::GuardrailBlocked(t);
-                            break;
-                        }
-
-                        // Emit batched delta if interval elapsed
-                        if output_streaming
-                            && !buffer_output_deltas
-                            && batch_due(last_delta_emit, DELTA_BATCH_INTERVAL_MS)
-                            && !pending_delta.is_empty()
-                        {
-                            if let Err(e) = self
-                                .event_emitter
-                                .emit(EventRequest::new(
-                                    session_id,
-                                    streaming_event_context.clone(),
-                                    OutputMessageDeltaData {
-                                        turn_id: context.turn_id,
-                                        message_id: output_message_id,
-                                        delta: pending_delta.clone(),
-                                        accumulated: text.clone(),
-                                        phase: streamed_phase,
-                                    },
-                                ))
-                                .await
-                            {
-                                tracing::warn!(
-                                    session_id = %session_id,
-                                    error = %e,
-                                    "ReasonAtom: failed to emit output.message.delta event"
-                                );
-                            }
-                            pending_delta.clear();
-                            last_delta_emit = Some(Instant::now());
-                        }
-                    }
-                    LlmStreamEvent::ReasoningDelta { delta, summary: _ } => {
-                        if delta.is_empty() {
-                            continue;
-                        }
-                        if let Some(t) = append_guarded_thinking_delta(
-                            &mut armed_guardrails,
-                            &mut thinking,
-                            &mut pending_thinking_delta,
-                            &delta,
-                        ) {
-                            tracing::warn!(
-                                session_id = %session_id,
-                                guardrail_capability_id = %t.capability_id,
-                                guardrail_id = %t.guardrail_id,
-                                "ReasonAtom: output guardrail tripped on thinking stream, replacing assistant message"
-                            );
-                            termination = StreamTermination::GuardrailBlocked(t);
-                            break;
-                        }
-                        if !output_streaming {
-                            pending_thinking_delta.clear();
-                        }
-                        tracing::debug!(
-                            session_id = %session_id,
-                            delta_len = delta.len(),
-                            total_thinking_len = thinking.len(),
-                            "ReasonAtom: received ThinkingDelta from LLM"
-                        );
-
-                        // Emit batched thinking delta if interval elapsed
-                        if output_streaming
-                            && batch_due(last_thinking_delta_emit, DELTA_BATCH_INTERVAL_MS)
-                            && !pending_thinking_delta.is_empty()
-                        {
-                            if let Err(e) = self
-                                .event_emitter
-                                .emit(EventRequest::new(
-                                    session_id,
-                                    streaming_event_context.clone(),
-                                    ReasonThinkingDeltaData {
-                                        turn_id: context.turn_id,
-                                        delta: pending_thinking_delta.clone(),
-                                        accumulated: thinking.clone(),
-                                    },
-                                ))
-                                .await
-                            {
-                                tracing::warn!(
-                                    session_id = %session_id,
-                                    error = %e,
-                                    "ReasonAtom: failed to emit reason.thinking.delta event"
-                                );
-                            }
-                            pending_thinking_delta.clear();
-                            last_thinking_delta_emit = Some(Instant::now());
-                        }
-                    }
-                    LlmStreamEvent::ReasoningItem(item) => {
-                        if let Some(t) = inspect_guarded_reasoning_item(
-                            &mut armed_guardrails,
-                            &mut thinking,
-                            &item,
-                        ) {
-                            tracing::warn!(
-                                session_id = %session_id,
-                                guardrail_capability_id = %t.capability_id,
-                                guardrail_id = %t.guardrail_id,
-                                "ReasonAtom: output guardrail tripped on completed reasoning item, replacing assistant message"
-                            );
-                            termination = StreamTermination::GuardrailBlocked(t);
-                            break;
-                        }
-                        // One durable artifact per provider block, appended in
-                        // order. Replay walks these; nothing is collapsed into
-                        // a single per-message slot.
-                        tracing::debug!(
-                            session_id = %session_id,
-                            provider = %item.provider,
-                            item_id = ?item.item_id,
-                            has_signature = item.signature.is_some(),
-                            has_encrypted = item.encrypted.is_some(),
-                            "ReasonAtom: captured reasoning artifact"
-                        );
-                        reasoning.push(item);
-                    }
-                    LlmStreamEvent::NativeToolCall(call) => {
-                        if self.native_async.is_none() {
-                            return Err(AgentLoopError::config(
-                                "native async/custom tools require a configured native-call coordinator",
-                            ));
-                        }
-                        let part =
-                            crate::engine::message::ToolCallContentPart::from_native(call.clone())?;
-                        if native_calls.insert(call.id().to_owned(), call).is_none() {
-                            tool_calls.push(ToolCall {
-                                id: part.id,
-                                name: part.name,
-                                arguments: part.arguments,
-                            });
-                        }
-                    }
-                    LlmStreamEvent::ToolCalls(calls) => {
-                        if self.native_async.is_some() {
-                            for call in &calls {
-                                native_calls.entry(call.id.clone()).or_insert_with(|| {
-                                    everruns_contracts::native_async::NativeToolCall::Function {
-                                        call_id: call.id.clone(),
-                                        name: call.name.clone(),
-                                        arguments: call.arguments.to_string(),
-                                        asynchronous: false,
-                                    }
-                                });
-                            }
-                            for call in calls {
-                                if !tool_calls.iter().any(|existing| existing.id == call.id) {
-                                    tool_calls.push(call);
-                                }
-                            }
-                        } else {
-                            tool_calls = calls;
-                        }
-                    }
-                    LlmStreamEvent::MessagePhase(phase) => {
-                        // Provider revealed a native phase for the current
-                        // assistant message mid-stream. Refine the streamed hint
-                        // monotonically (never flip-flop, never back to None);
-                        // subsequent output.message.delta events carry it. This is
-                        // a hint only — it is NOT a completion signal and does not
-                        // count as stream output. The completed message's phase stays
-                        // authoritative, and the hint is deliberately not derived
-                        // from later tool-call presence (EVE-448 anti-pattern).
-                        if !explicit_communication {
-                            streamed_phase =
-                                everruns_contracts::ExecutionPhase::refine_streamed_hint(
-                                    streamed_phase,
-                                    phase,
-                                );
-                        }
-                    }
-                    LlmStreamEvent::ProviderCompactionStarted => {
-                        compaction_lifecycle.start(&mut compaction_started_at).await;
-                    }
-                    LlmStreamEvent::HostedToolCall(call) => {
-                        let request = hosted_tools::hosted_call_event(
-                            session_id,
-                            &streaming_event_context,
-                            context.turn_id,
-                            call,
-                        );
-                        if let Err(error) = self.event_emitter.emit(request).await {
-                            tracing::warn!(%session_id, %error, "ReasonAtom: failed to emit tool.hosted_call");
-                        }
-                    }
-                    LlmStreamEvent::Done(metadata) => {
-                        // Emit any remaining pending delta before completing,
-                        // unless a post-generation guardrail must first inspect
-                        // the finalized assistant text.
-                        if output_streaming
-                            && !buffer_output_deltas
-                            && !pending_delta.is_empty()
-                            && let Err(e) = self
-                                .event_emitter
-                                .emit(EventRequest::new(
-                                    session_id,
-                                    streaming_event_context.clone(),
-                                    OutputMessageDeltaData {
-                                        turn_id: context.turn_id,
-                                        message_id: output_message_id,
-                                        delta: pending_delta.clone(),
-                                        accumulated: text.clone(),
-                                        phase: streamed_phase,
-                                    },
-                                ))
-                                .await
-                        {
-                            tracing::warn!(
-                                session_id = %session_id,
-                                error = %e,
-                                "ReasonAtom: failed to emit final output.message.delta event"
-                            );
-                        }
-
-                        // Emit any remaining pending thinking delta before completing
-                        if output_streaming
-                            && !pending_thinking_delta.is_empty()
-                            && let Err(e) = self
-                                .event_emitter
-                                .emit(EventRequest::new(
-                                    session_id,
-                                    streaming_event_context.clone(),
-                                    ReasonThinkingDeltaData {
-                                        turn_id: context.turn_id,
-                                        delta: pending_thinking_delta.clone(),
-                                        accumulated: thinking.clone(),
-                                    },
-                                ))
-                                .await
-                        {
-                            tracing::warn!(
-                                session_id = %session_id,
-                                error = %e,
-                                "ReasonAtom: failed to emit final reason.thinking.delta event"
-                            );
-                        }
-
-                        // Emit reason.thinking.completed if we had any thinking content
-                        if !thinking.is_empty()
-                            && let Err(e) = self
-                                .event_emitter
-                                .emit(EventRequest::new(
-                                    session_id,
-                                    streaming_event_context.clone(),
-                                    ReasonThinkingCompletedData {
-                                        turn_id: context.turn_id,
-                                        thinking: thinking.clone(),
-                                    },
-                                ))
-                                .await
-                        {
-                            tracing::warn!(
-                                session_id = %session_id,
-                                error = %e,
-                                "ReasonAtom: failed to emit reason.thinking.completed event"
-                            );
-                        }
-                        termination = StreamTermination::Completed(metadata);
-                        break;
-                    }
-                    LlmStreamEvent::Error(err) => {
-                        if durable_retry::single_attempt()
-                            && replay_state.should_retry(
-                                &err,
-                                stream_retry_metadata.attempts,
-                                retry_config.max_retries,
-                            )
-                        {
-                            // Keep status and code for the retained cause.
-                            let error = err.clone().into_agent_error();
-                            if text.is_empty() {
-                                return Err(durable_retry::retryable_start(error));
-                            }
-                            let error = durable_retry::retry_with_boundary(
-                                &format!("{}/{}", context.turn_id, iteration),
-                                &retry_config,
-                                error,
-                                stream_state::restart_before_parking(
-                                    &self.event_emitter,
-                                    &started,
-                                    &text,
-                                ),
-                            )
-                            .await;
-                            if matches!(error, AgentLoopError::Llm(_)) {
-                                // No retry fits: retain the answer, as in local recovery.
-                                termination = StreamTermination::PartialSuccess;
-                                break;
-                            }
-                            return Err(error);
-                        }
-                        // Keep tool calls (a trailing server_error can follow them) as
-                        // a partial success, and text once no retry is left.
-                        let can_retry = !durable_retry::single_attempt()
-                            && replay_state.should_retry(
-                                &err,
-                                stream_retry_metadata.attempts,
-                                retry_config.max_retries,
-                            );
-                        let retry_wait = can_retry.then(|| {
-                            let proposed =
-                                retry_config.calculate_backoff(stream_retry_metadata.attempts);
-                            reserve_retry_wait(&retry_config, &mut retry_started_at, proposed)
-                        });
-                        let has_partial_output = err.kind()
-                            != crate::engine::error::LlmErrorKind::Refusal
-                            && compaction_started_at.is_none()
-                            && (!tool_calls.is_empty()
-                                || !text.is_empty() && !matches!(retry_wait, Some(Some(_))));
-
-                        if has_partial_output {
-                            tracing::warn!(
-                                session_id = %session_id,
-                                error = %err,
-                                tool_call_count = tool_calls.len(),
-                                text_len = text.len(),
-                                "ReasonAtom: trailing stream error after valid output — treating as partial success"
-                            );
-                            // Break out of the stream loop and use the output
-                            // we already collected. completion_metadata will be
-                            // None since we never got a Done event.
-                            termination = StreamTermination::PartialSuccess;
-                            break;
-                        }
-
-                        if let Some(wait) = retry_wait {
-                            let Some(wait_duration) = wait else {
-                                let attempts = stream_retry_metadata.attempts;
-                                generation_outcome::retry_time_exhausted(
-                                    &model_with_provider,
-                                    attempts,
-                                    &retry_config,
-                                );
-                                return Err(AgentLoopError::llm_kind(
-                                    err.kind(),
-                                    format!(
-                                        "{err}; automatic recovery time budget exhausted after {} retries; the turn is safe to resume",
-                                        stream_retry_metadata.attempts
-                                    ),
-                                )
-                                .with_retry_metadata(&stream_retry_metadata));
-                            };
-                            tracing::warn!(
-                                session_id = %session_id,
-                                turn_id = %context.turn_id,
-                                attempt = stream_retry_metadata.attempts + 1,
-                                max_retries = retry_config.max_retries,
-                                wait_secs = wait_duration.as_secs_f64(),
-                                error_code = err.code.as_deref().unwrap_or("none"),
-                                error_status = err.status,
-                                error = %err,
-                                "ReasonAtom: transient stream error before output, retrying"
-                            );
-                            stream_retry_metadata.record_retry(wait_duration, None);
-                            last_failure = everruns_contracts::retry_failure::retained_stream(&err);
-                            everruns_contracts::rt::sleep(wait_duration).await;
-                            stream_state::restart(&self.event_emitter, &started, &text).await;
-                            continue 'stream_attempt;
-                        }
-
-                        let error = err.into_agent_error();
-                        failed_generation
-                            .emit(&error, time_to_first_token_ms, &stream_retry_metadata)
-                            .await;
-                        if compaction_started_at.is_some() {
-                            compaction_lifecycle.fail().await;
-                        }
-                        return Err(error);
-                    }
-                    // `LlmStreamEvent` is `#[non_exhaustive]`: ignore kinds this build does
-                    // not know so the turn keeps streaming (unreachable in-workspace).
-                    _ => {}
-                }
-            }
-            compaction_lifecycle
-                .reject_incomplete(compaction_started_at, &termination)
-                .await?;
-            let (mut completion_metadata, tripped) = termination.into_parts();
-            if let Some(metadata) = completion_metadata.as_mut() {
-                metadata.retry_metadata =
-                    merge_retry_metadata(metadata.retry_metadata.take(), &stream_retry_metadata);
-            }
-
-            break 'stream_attempt (
-                text,
-                thinking,
-                reasoning,
-                tool_calls,
-                completion_metadata,
-                time_to_first_token_ms,
-                pending_delta,
-                tripped,
-            );
-        };
-        let (mut text, mut thinking, mut reasoning, mut tool_calls) =
-            (text, thinking, reasoning, tool_calls);
+            native_calls,
+            streamed_phase,
+            compaction_started_at,
+            compaction_info,
+            compaction_lifecycle,
+            llm_start,
+            output_message_id,
+        } = Box::pin(self.stream_model(call, &assembled, &streaming_event_context, &mut request))
+            .await?;
+        let prepare::PreparedModel {
+            wire,
+            policy,
+            output_hooks,
+            output_streaming,
+            llm_config,
+            reasoning_effort,
+            mut tool_changes,
+            context_updates,
+            had_tool_baseline,
+            restored_checkpoint,
+            ..
+        } = *request;
+        let model_with_provider = &assembled.model;
+        let turn_agent = &assembled.turn_agent;
+        let explicit_communication = turn_agent.communication.is_explicit();
+        let buffer_output_deltas = output_hooks.buffers_output();
+        let mut reduction_telemetry = assembled.reduction_telemetry.clone();
         reduction_telemetry.compaction_observed = compaction_started_at.is_some();
 
         let mut citation_annotations = Vec::new();
         if tripped.is_none() {
             let candidate = Candidate {
                 system_prompt: &turn_agent.system_prompt,
-                configs: &resolved_capability_configs,
-                messages: &messages,
+                configs: &assembled.resolved_capability_configs,
+                messages: &assembled.messages,
                 thinking: &thinking,
                 reasoning: &reasoning,
                 web_citations: output_hooks::web_citations(&completion_metadata),
@@ -1609,7 +272,7 @@ impl ReasonAtom {
                             summary: error_policy::filtered_reasoning_summary(
                                 item,
                                 &self.capability_registry,
-                                &resolved_capability_configs,
+                                &assembled.resolved_capability_configs,
                             ),
                             token_count: item.tokens,
                         },
@@ -1703,7 +366,7 @@ impl ReasonAtom {
                 self.event_emitter.as_ref(),
                 session_id,
                 context,
-                &resolved_capability_configs,
+                &assembled.resolved_capability_configs,
                 &turn_agent.tools,
                 &mut tool_calls,
                 iteration,
@@ -1750,7 +413,7 @@ impl ReasonAtom {
         let truncation = policy.truncation.decide(&outcome);
         let mut generation_data = outcome
             .apply(LlmGenerationData::success_with_retry(
-                messages_for_event.clone(),
+                wire.messages_for_event,
                 tools_summary,
                 Some(text.clone()).filter(|s| !s.is_empty()),
                 finalized_tool_calls.clone(),
@@ -1795,29 +458,21 @@ impl ReasonAtom {
             );
         }
 
-        // A cut-off generation the policy will not retry ends the turn here,
-        // before its answer is stored (see `truncation_gate`).
-        truncation.log(
-            model_with_provider.provider_type.as_str(),
-            &turn_agent.model,
-        );
-        if truncation.action == crate::output_truncation::OutputTruncationAction::Fail {
-            return Err(truncation.failure());
-        }
-
         let mut metadata = generation_outcome::assistant_metadata_for(
             &turn_agent.model,
-            &model_with_provider,
+            model_with_provider,
             &llm_config,
             reasoning_effort,
             response_id.as_deref(),
         );
         let continuation = policy.after_model(
             &truncation,
+            model_with_provider.provider_type.as_str(),
+            &turn_agent.model,
             explicit_communication,
             &finalized_tool_calls,
             &mut metadata,
-        );
+        )?;
         if had_tool_baseline && llm_config.tool_baseline.is_none() {
             tool_changes.restart_epoch(&llm_config.tools, &turn_agent.system_prompt);
         }
@@ -1827,7 +482,7 @@ impl ReasonAtom {
         // 18. Filter and persist the assistant message with metadata and usage.
         let text = filter_response_text(
             &self.capability_registry,
-            &resolved_capability_configs,
+            &assembled.resolved_capability_configs,
             text,
         );
         let (provider_opaque_content, provider_checkpoint_candidate) =
@@ -1991,7 +646,7 @@ impl ReasonAtom {
                     EventContext::from_execution_context(context),
                     finalized_calls::rejected_call_data(
                         &self.capability_registry,
-                        &resolved_capability_configs,
+                        &assembled.resolved_capability_configs,
                         &turn_agent.tools,
                         call,
                         rejection.error,

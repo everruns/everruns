@@ -1,9 +1,14 @@
-// CLI tool for re-encrypting secrets after key rotation.
-// Run with: cargo run --bin reencrypt-secrets -- --help
+//! Re-encrypt secrets after key rotation: `everruns-server reencrypt-secrets`
+//! (the admin container's `reencrypt` command).
+//!
+//! Decision: a subcommand of the server binary, not a binary of its own; as
+//! its own binary it paid a full link of the server in every image build.
+//!
+//! Run with: cargo run -p everruns-server -- reencrypt-secrets --help
 
+use super::process_table;
+use crate::storage::{ENCRYPTED_COLUMNS, EncryptedColumn, EncryptionService};
 use anyhow::{Context, Result};
-use everruns_server::storage::encryption_rotation::process_table;
-use everruns_server::storage::{ENCRYPTED_COLUMNS, EncryptedColumn, EncryptionService};
 use sqlx::PgPool;
 use std::env;
 
@@ -15,12 +20,11 @@ struct Args {
 }
 
 impl Args {
-    fn parse() -> Result<Self> {
-        let args: Vec<String> = env::args().collect();
+    fn parse(args: Vec<String>) -> Result<Self> {
         let mut dry_run = false;
         let mut batch_size = 100i64;
         let mut table = None;
-        let mut i = 1;
+        let mut i = 0;
 
         while i < args.len() {
             match args[i].as_str() {
@@ -64,7 +68,7 @@ fn print_help() {
 reencrypt-secrets - Re-encrypt database secrets after key rotation
 
 USAGE:
-    reencrypt-secrets [OPTIONS]
+    everruns-server reencrypt-secrets [OPTIONS]
 
 OPTIONS:
     -n, --dry-run           Show what would be changed without making changes
@@ -79,29 +83,28 @@ ENVIRONMENT:
 
 EXAMPLES:
     # Dry run to see what would be re-encrypted
-    reencrypt-secrets --dry-run
+    everruns-server reencrypt-secrets --dry-run
 
     # Re-encrypt all tables
-    reencrypt-secrets
+    everruns-server reencrypt-secrets
 
     # Re-encrypt specific table with smaller batches
-    reencrypt-secrets --table providers --batch-size 50
+    everruns-server reencrypt-secrets --table providers --batch-size 50
 "#
     );
 }
 
-#[tokio::main]
-async fn main() -> Result<()> {
+/// Run the re-encryption; `args` are what follows `reencrypt-secrets`.
+pub async fn run(args: Vec<String>) -> Result<()> {
     // Initialize logging
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::from_default_env()
-                .add_directive("reencrypt_secrets=info".parse()?)
                 .add_directive("everruns_server::storage::encryption_rotation=info".parse()?),
         )
         .init();
 
-    let args = Args::parse()?;
+    let args = Args::parse(args)?;
 
     // Load environment
     if let Ok(path) = dotenvy::dotenv() {

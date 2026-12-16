@@ -12,6 +12,8 @@ use std::sync::Mutex;
 #[derive(Default)]
 struct FakeRunner {
     sent: Mutex<Vec<(SessionId, String)>>,
+    phase: Option<&'static str>,
+    outcome: Option<&'static str>,
 }
 
 #[async_trait]
@@ -67,7 +69,39 @@ impl LocalSessionRunner for FakeRunner {
     }
 
     async fn get_session_status(&self, _session_id: SessionId) -> Result<Option<String>> {
-        Ok(Some("idle".to_string()))
+        Ok(Some(self.phase.unwrap_or("idle").to_string()))
+    }
+
+    async fn latest_terminal_turn_status(&self, _: SessionId) -> Result<Option<String>> {
+        Ok(self.outcome.map(str::to_owned))
+    }
+}
+
+#[tokio::test]
+async fn handoff_uses_the_committed_outcome_during_lease_release() {
+    for (phase, outcome, expected) in [
+        ("active", Some("completed"), "completed"),
+        ("active", Some("failed"), "failed"),
+        ("active", None, "active"),
+        (
+            "waitingfortoolresults",
+            Some("completed"),
+            "waitingfortoolresults",
+        ),
+    ] {
+        let runner = FakeRunner {
+            phase: Some(phase),
+            outcome,
+            ..Default::default()
+        };
+        let store = LocalPlatformStore::new(Arc::new(runner));
+        assert_eq!(
+            store
+                .wait_for_idle(SessionId::new(), Some(300))
+                .await
+                .unwrap(),
+            expected
+        );
     }
 }
 

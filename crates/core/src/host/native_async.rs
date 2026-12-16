@@ -553,7 +553,7 @@ pub(crate) async fn execute_reason<A: crate::host::RuntimeHostAdapter>(
         };
         tokio::pin!(execution);
         let cancelled = async {
-            if let Some(mut receiver) = adapter.turn_cancellation() {
+            if let Some(mut receiver) = adapter.cancellation().ownership_or_cancel {
                 loop {
                     if *receiver.borrow() || receiver.changed().await.is_err() {
                         break;

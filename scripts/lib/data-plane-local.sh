@@ -16,10 +16,9 @@
 #   (EVERRUNS_DEFAULT_DATA_PLANE_URL), as a self-hosted install does: new
 #   orgs at once, and orgs with v1 sessions, sessions and all, within a few
 #   minutes (the v1 retirement job).
-# - The shard binary is the product-composed `agentd-hosted`, which registers the
-#   simulated `llmsim` provider like the worker, so an agent can chat
-#   without any key, and an org's own providers through its sealed
-#   connections.
+# - The shard runs from the server binary (`everruns-server agentd ...`,
+#   with the product capabilities): an org's providers come through its
+#   sealed connections.
 #
 # Usage (sourced by services.sh): data_plane_local_env, then
 # data_plane_local_start once the API answers; data_plane_local_stop.
@@ -77,31 +76,30 @@ EOF
 
 # Build and start the fleet, register it with the control plane.
 data_plane_local_start() {
-  local dir bin edge_bin store
+  local dir bin store
   dir="$(data_plane_local_dir)"
   mkdir -p "$dir/logs" "$dir/data" "$dir/store"
   data_plane_local_topology "$dir"
-  echo "   Building the shard and platform-edge binaries..."
-  cargo build -p everruns-agentd-hosted --bin agentd-hosted -p everruns-edge --bin everruns-edge || return 1
-  bin="${CARGO_TARGET_DIR:-$PROJECT_ROOT/target}/debug/agentd-hosted"
-  edge_bin="${CARGO_TARGET_DIR:-$PROJECT_ROOT/target}/debug/everruns-edge"
+  echo "   Building the server, which runs the data plane roles..."
+  cargo build -p everruns-server --features everruns-server/all-in-one --bin everruns-server || return 1
+  bin="${CARGO_TARGET_DIR:-$PROJECT_ROOT/target}/debug/everruns-server"
   store="file://$dir/store"
   local node
   for node in 1 2 3; do
     AGENTD_EXECUTOR_CAP=256 \
-      "$bin" node --topology "$dir/topology.json" --shard 0 --node "$node" \
+      "$bin" agentd node --topology "$dir/topology.json" --shard 0 --node "$node" \
       --data "$dir/data/n$node" --store "$store" \
       --control-plane "$AGENTD_CONTROL_PLANE" \
       >> "$dir/logs/n$node.log" 2>&1 &
     record_pid "shard-n$node" "$!"
     CHILD_PIDS+=("$!")
   done
-  "$bin" executor --topology "$dir/topology.json" --id $((1 << 32)) \
+  "$bin" agentd executor --topology "$dir/topology.json" --id $((1 << 32)) \
     --store "$store" --listen "127.0.0.1:${PORT_PREFIX}44" \
     >> "$dir/logs/executor.log" 2>&1 &
   record_pid shard-executor "$!"
   CHILD_PIDS+=("$!")
-  "$edge_bin" --topology "$dir/topology.json" --listen "127.0.0.1:${DP_EDGE_PORT}" \
+  "$bin" agentd edge --topology "$dir/topology.json" --listen "127.0.0.1:${DP_EDGE_PORT}" \
     --control-plane "http://127.0.0.1:${API_PORT}" --api-prefix /api \
     >> "$dir/logs/edge.log" 2>&1 &
   record_pid shard-edge "$!"
@@ -129,5 +127,5 @@ data_plane_local_enable() {
   export DATABASE_URL="${DATABASE_URL:-$DB_URL_DEFAULT}"
   # The API server's key (Doppler's, or the per-prefix local one).
   [ -n "${SECRETS_ENCRYPTION_KEY:-}" ] || configure_local_development_encryption_key || return 1
-  cargo run -q -p everruns-server --bin everruns-dataplane -- enable "$org" "$DP_LOCAL_ID"
+  cargo run -q -p everruns-server --features everruns-server/all-in-one -- dataplane enable "$org" "$DP_LOCAL_ID"
 }

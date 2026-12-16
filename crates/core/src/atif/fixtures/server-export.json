@@ -1,0 +1,85 @@
+{
+  "agent": {
+    "model_name": "test-model",
+    "name": "everruns",
+    "version": "<version>"
+  },
+  "extra": {
+    "turns": [
+      {
+        "duration_ms": 1500,
+        "iterations": 2,
+        "status": "completed",
+        "turn_id": "turn_01933b5a000070008000000000000002"
+      }
+    ]
+  },
+  "final_metrics": {
+    "total_cached_tokens": 30,
+    "total_completion_tokens": 30,
+    "total_prompt_tokens": 280,
+    "total_steps": 3
+  },
+  "schema_version": "ATIF-v1.7",
+  "session_id": "session_01933b5a000070008000000000000001",
+  "steps": [
+    {
+      "message": "hi there",
+      "source": "user",
+      "step_id": 1,
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "extra": {
+        "reason_duration_ms": 250
+      },
+      "message": "checking",
+      "metrics": {
+        "cached_tokens": 30,
+        "completion_tokens": 20,
+        "prompt_tokens": 130
+      },
+      "model_name": "test-model",
+      "observation": {
+        "results": [
+          {
+            "content": "sunny, 21C",
+            "extra": {
+              "duration_ms": 40,
+              "status": "success",
+              "tool_name": "search"
+            },
+            "source_call_id": "call_1"
+          }
+        ]
+      },
+      "reasoning_content": "let me look this up",
+      "source": "agent",
+      "step_id": 2,
+      "timestamp": "2026-01-01T00:00:00+00:00",
+      "tool_calls": [
+        {
+          "arguments": {
+            "query": "weather"
+          },
+          "function_name": "search",
+          "tool_call_id": "call_1"
+        }
+      ]
+    },
+    {
+      "extra": {
+        "reason_duration_ms": 120
+      },
+      "message": "It is sunny. token [REDACTED]",
+      "metrics": {
+        "completion_tokens": 10,
+        "prompt_tokens": 150
+      },
+      "model_name": "test-model",
+      "source": "agent",
+      "step_id": 3,
+      "timestamp": "2026-01-01T00:00:00+00:00"
+    }
+  ]
+}
