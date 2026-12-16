@@ -13,6 +13,10 @@
   follows the actor, and [TM-DOS-015](security/threat-model.md) covers
   concurrency across native jobs and tool batches.
 
+- [Tool execution](execution/tool-execution.md) defines opt-in validation of final
+  arguments against full tool schemas, with value-free diagnostics and offline
+  schema resolution.
+
 - [Turn state](foundations/sans-io-turn-state.md) describes typed transitions,
   shared replay accounting and turn-owned async jobs. [Tool execution](execution/tool-execution.md)
   explains why a policy gate cannot change the authorized call.

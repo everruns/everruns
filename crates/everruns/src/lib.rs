@@ -230,7 +230,7 @@ pub use events::{
 #[cfg(feature = "builtins")]
 pub use everruns_core::builtins::{
     AgentInstructionsConfig, CompactionConfig, CompactionStrategy, Skills, StatelessTodoList,
-    ToolSearch,
+    ToolArgumentValidationCapability as ToolArgumentValidation, ToolSearch,
 };
 mod compaction_observation;
 pub use compaction_observation::observe_compaction;
