@@ -83,6 +83,13 @@ pub const PORT: u16 = 8080;
 /// `SERVE_DATA_DIR` is not set: the mount path the AgentCore docs use.
 pub const SESSION_STORAGE: &str = "/mnt/workspace";
 
+/// Largest invocation body, over HTTP or as one WebSocket message.
+///
+/// THREAT[TM-DOS-001]: `/invocations` inherits axum's default 2 MiB body
+/// limit; the WebSocket transport would otherwise accept 64 MiB messages, so
+/// it gets the same bound.
+pub const MAX_INVOCATION_BYTES: usize = 2 * 1024 * 1024;
+
 /// The `agentcore` command line.
 #[derive(Parser, Debug)]
 #[command(
@@ -457,7 +464,10 @@ async fn ws(
         .and_then(|value| value.to_str().ok())
         .filter(|value| !value.is_empty())
         .map(str::to_string);
-    upgrade.on_upgrade(move |socket| converse(target, session, socket))
+    upgrade
+        .max_message_size(MAX_INVOCATION_BYTES)
+        .max_frame_size(MAX_INVOCATION_BYTES)
+        .on_upgrade(move |socket| converse(target, session, socket))
 }
 
 async fn converse(target: Target, session: Option<String>, mut socket: WebSocket) {
