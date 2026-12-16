@@ -517,7 +517,7 @@ async fn helper_session(
                 completion_check: Default::default(),
                 localizations: Default::default(),
                 public_id: everruns_contracts::typed_id::AgentId::new().to_string(),
-                name: "Helper".into(),
+                name: format!("Helper {}", Uuid::now_v7()),
                 display_name: None,
                 description: None,
                 intro_markdown: None,
