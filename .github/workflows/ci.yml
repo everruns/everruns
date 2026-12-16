@@ -2730,7 +2730,7 @@ jobs:
     if: needs.changes.outputs.run_ci == 'true' && needs.changes.outputs.sdk_compat == 'true' && needs.changes.outputs.skip_slow_rust != 'true'
     # A Cargo.lock change misses the openapi-v1 cache: the cold exporter build
     # alone took 14m on batch 7e36160, and 15 cancelled the job during cache save.
-    timeout-minutes: 25
+    timeout-minutes: 35
 
     steps:
       - uses: actions/checkout@v7
@@ -2747,8 +2747,12 @@ jobs:
 
       # `openapi` builds the document (`#[utoipa::path]` operations, `ApiDoc`);
       # every other server build skips it and serves the committed spec.
-      - name: Build OpenAPI exporter
-        run: cargo build --locked -p everruns-server --features openapi --bin export-openapi
+      # One compile: building the `openapi` test target also builds the
+      # exporter binary with the same (dev-dependency) feature set. A separate
+      # `cargo build --bin` resolved features differently and compiled the
+      # server twice, which ran past the timeout.
+      - name: Build OpenAPI exporter and document tests
+        run: cargo test --locked -p everruns-server --features openapi --test openapi --no-run
 
       - name: Generate fresh OpenAPI spec
         run: |

@@ -19,17 +19,17 @@ required-features = ["openapi"]
 # Local benchmark fixture uses the production dependency graph, without the
 # additional features/dev-dependencies activated by a Cargo bench target.
 # Runtime images copy an explicit binary list and do not include this utility.
-# The generated OpenAPI document's tests (`tests/openapi/main.rs`).
-[[test]]
-name = "openapi"
-path = "tests/openapi/main.rs"
-required-features = ["openapi"]
-
 [[bin]]
 name = "chat-capacity-fixture"
 path = "src/bin/chat_capacity_fixture.rs"
 test = false
 bench = false
+
+# The generated OpenAPI document's tests (`tests/openapi/main.rs`).
+[[test]]
+name = "openapi"
+path = "tests/openapi/main.rs"
+required-features = ["openapi"]
 
 [features]
 monty = ["everruns-capabilities/monty", "everruns/monty"]
