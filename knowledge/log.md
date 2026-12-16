@@ -2,6 +2,8 @@
 
 ## 2026-12-16
 
+- [Progress guard](execution/capabilities.md#progressguard) can opt in to session-local validation exit status and staleness after observed workspace writes, without changing tool gates.
+
 - Lifted the publication holds for Dreaming and [Engine-owned durable
   execution](framework/engine-durable-sessions.md), including Cloudflare
   Durable Objects and celld. Both now follow the regular
