@@ -347,10 +347,71 @@ pub(crate) fn is_missing_tool_output_continuation_error(error: &AgentLoopError) 
         || (identifies_response_chain && reports_missing_chain)
 }
 
+/// The provider refused replayed reasoning it can no longer decrypt: OpenRouter
+/// reports "reasoning encrypted_content has expired", OpenAI
+/// `invalid_encrypted_content` ("The encrypted content for item rs_… could not
+/// be verified"). Reasoning state is time-limited or key-rotated upstream, so
+/// a resumed conversation hits this on every turn until it is dropped.
+pub(crate) fn is_rejected_reasoning_replay_error(error: &AgentLoopError) -> bool {
+    if !matches!(error.llm_error_kind(), Some(LlmErrorKind::InvalidRequest)) {
+        return false;
+    }
+    let message = error.to_string().to_ascii_lowercase();
+    if message.contains("invalid_encrypted_content") {
+        return true;
+    }
+    let names_encrypted_reasoning =
+        message.contains("encrypted_content") || message.contains("encrypted content");
+    names_encrypted_reasoning
+        && (message.contains("expired")
+            || message.contains("could not be verified")
+            || message.contains("could not be decrypted")
+            || message.contains("invalid"))
+}
+
+/// Drop every replayed reasoning item, typed or provider-native. Returns
+/// whether anything was removed, so a caller only retries a request that
+/// actually changed.
+pub(crate) fn strip_replayed_reasoning(input: &mut Vec<ResponsesInputItem>) -> bool {
+    let before = input.len();
+    input.retain(|item| match item {
+        ResponsesInputItem::Reasoning { .. } => false,
+        ResponsesInputItem::ProviderItem(value) => value["type"] != "reasoning",
+        _ => true,
+    });
+    input.len() != before
+}
+
 #[cfg(test)]
 mod tests {
-    use super::is_missing_tool_output_continuation_error;
+    use super::{is_missing_tool_output_continuation_error, is_rejected_reasoning_replay_error};
     use crate::error::AgentLoopError;
+
+    #[test]
+    fn classifies_rejected_reasoning_replay_errors() {
+        for message in [
+            r#"{"error":{"code":400,"message":"reasoning encrypted_content has expired"}}"#,
+            r#"{"error":{"code":"invalid_encrypted_content","message":"The encrypted content for item rs_1 could not be verified."}}"#,
+        ] {
+            let error = AgentLoopError::llm_http(400, message, message);
+            assert!(
+                is_rejected_reasoning_replay_error(&error),
+                "expected rejected reasoning for {message:?}"
+            );
+        }
+        let unrelated = AgentLoopError::llm_http(
+            400,
+            "referenced response not found or expired",
+            "referenced response not found or expired",
+        );
+        assert!(!is_rejected_reasoning_replay_error(&unrelated));
+        let unavailable = AgentLoopError::llm_http(
+            503,
+            "reasoning encrypted_content has expired",
+            "reasoning encrypted_content has expired",
+        );
+        assert!(!is_rejected_reasoning_replay_error(&unavailable));
+    }
 
     #[test]
     fn classifies_expired_or_missing_response_chain_errors() {

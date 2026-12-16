@@ -290,21 +290,15 @@ impl ChatDriver for OpenResponsesProtocolChatDriver {
 
         // Serialize the vendor-neutral request, then let any provider-specific
         // extension (e.g. OpenRouter) layer extra fields and headers onto it.
-        let mut request_body = serde_json::to_value(&request)
-            .map_err(|e| AgentLoopError::llm(format!("Failed to serialize request: {}", e)))?;
-        if let Some(extension) = &self.request_extension {
-            extension.decorate(&mut request_body, config)?;
-        }
-        apply_cache_options(
-            &mut request_body,
-            config,
-            self.native_prompt_cache_options,
-            crate::openai_protocol::is_openai_api_url(&api_url),
-            volatile_input_items,
-        );
         let mut background = self.background_mode && super::background::wants_background(config);
-        super::background::mark(&mut request_body, background);
-        crate::openai_compat::validate_body(&request_body, endpoint, true)?;
+        let mut request_body = self.finish_request_body(
+            &request,
+            endpoint,
+            &api_url,
+            config,
+            volatile_input_items,
+            background,
+        )?;
         let mut extension_headers = HeaderMap::new();
         if let Some(extension) = &self.request_extension {
             extension.decorate_headers(&mut extension_headers, config)?;
@@ -382,8 +376,7 @@ impl ChatDriver for OpenResponsesProtocolChatDriver {
             }
             other => other,
         };
-        let (event_stream, retry_metadata, provider_request_id) = match first_connect {
-            Ok(connected) => connected,
+        let first_connect = match first_connect {
             Err(error)
                 if request.previous_response_id.is_some()
                     && self
@@ -414,21 +407,56 @@ impl ChatDriver for OpenResponsesProtocolChatDriver {
                     &request.instructions,
                     &request.tools,
                 );
-                request_body = serde_json::to_value(&request).map_err(|e| {
-                    AgentLoopError::llm(format!("Failed to serialize recovery request: {e}"))
-                })?;
-                if let Some(extension) = &self.request_extension {
-                    extension.decorate(&mut request_body, config)?;
-                }
-                apply_cache_options(
-                    &mut request_body,
+                request_body = self.finish_request_body(
+                    &request,
+                    endpoint,
+                    &api_url,
                     config,
-                    self.native_prompt_cache_options,
-                    crate::openai_protocol::is_openai_api_url(&api_url),
                     volatile_input_items,
+                    background,
+                )?;
+                self.connect_response(
+                    endpoint,
+                    &api_url,
+                    &request_body,
+                    &extension_headers,
+                    config,
+                )
+                .await
+            }
+            other => other,
+        };
+        let (event_stream, retry_metadata, provider_request_id) = match first_connect {
+            Ok(connected) => connected,
+            Err(error)
+                if is_rejected_reasoning_replay_error(&error)
+                    && strip_replayed_reasoning(&mut request.input) =>
+            {
+                // Replayed reasoning is opaque provider state with a lifetime
+                // of its own: it expires or stops decrypting while the
+                // transcript is still good. The 400 executed nothing, so retry
+                // once without it; the model loses its prior chain of thought,
+                // not the conversation. Later turns may hit this again, since
+                // the transcript keeps the stale artifacts, and recover the
+                // same way.
+                tracing::warn!(
+                    model = %request.model,
+                    "provider rejected replayed reasoning; retrying once without it"
                 );
-                super::background::mark(&mut request_body, background);
-                crate::openai_compat::validate_body(&request_body, endpoint, true)?;
+                request.prompt_cache_key = Self::build_prompt_cache_key(
+                    config,
+                    &request.input,
+                    &request.instructions,
+                    &request.tools,
+                );
+                request_body = self.finish_request_body(
+                    &request,
+                    endpoint,
+                    &api_url,
+                    config,
+                    volatile_input_items,
+                    background,
+                )?;
                 self.connect_response(
                     endpoint,
                     &api_url,
@@ -986,5 +1014,37 @@ impl ChatDriver for OpenResponsesProtocolChatDriver {
         Ok(Some(
             OpenResponsesProtocolChatDriver::compact(self, endpoint, request).await?,
         ))
+    }
+}
+
+impl OpenResponsesProtocolChatDriver {
+    /// Serialize a request into the body actually sent: provider extension
+    /// fields, cache options, background marking, then validation. Recovery
+    /// retries rebuild through here so they send exactly what a first attempt
+    /// with the same request would.
+    fn finish_request_body(
+        &self,
+        request: &ResponsesRequest,
+        endpoint: &crate::runtime_provider::ProviderEndpoint,
+        api_url: &str,
+        config: &LlmCallConfig,
+        volatile_input_items: usize,
+        background: bool,
+    ) -> Result<Value> {
+        let mut body = serde_json::to_value(request)
+            .map_err(|e| AgentLoopError::llm(format!("Failed to serialize request: {e}")))?;
+        if let Some(extension) = &self.request_extension {
+            extension.decorate(&mut body, config)?;
+        }
+        apply_cache_options(
+            &mut body,
+            config,
+            self.native_prompt_cache_options,
+            crate::openai_protocol::is_openai_api_url(api_url),
+            volatile_input_items,
+        );
+        super::background::mark(&mut body, background);
+        crate::openai_compat::validate_body(&body, endpoint, true)?;
+        Ok(body)
     }
 }
