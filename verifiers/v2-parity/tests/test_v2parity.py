@@ -62,6 +62,24 @@ class WiringDiff(unittest.TestCase):
         agentd = {"dry_run": {"outcome": "runs", "tools": ["x"], "installed": None}}
         self.assertEqual(wiring.differences(v1, agentd), [])
 
+    def test_missing_context_cannot_erase_a_wiring_loss(self):
+        v1 = {"user_mcp": row(installed=BASE + ["extension:UserMcpStoreExt"])}
+        for installed in (None, "extension:UserMcpStoreExt", [None]):
+            with self.subTest(installed=installed):
+                agentd = {"user_mcp": dict(row(), installed=installed)}
+                _, open_, _ = wiring.judge(v1, agentd, [])
+                self.assertIn(("user_mcp", "unobserved context", "v1"), open_)
+
+    def test_missing_rows_are_not_deduplicated_against_the_baseline(self):
+        v1 = {"(none)": row(), "platform": row()}
+        _, open_, _ = wiring.judge(v1, {}, [])
+        self.assertEqual(len(open_), 2)
+
+    def test_empty_or_unreadable_baseline_cannot_prove_parity(self):
+        for baseline in ({}, {"x": {}}, {"x": dict(row(), tools="query")}):
+            with self.subTest(baseline=baseline):
+                self.assertTrue(wiring.judge(baseline, baseline, [])[1])
+
     def test_a_baseline_difference_is_reported_once(self):
         v1 = {"(none)": row(installed=BASE + ["service:BudgetChecker"]),
               "a": row(installed=BASE + ["service:BudgetChecker"]),
@@ -81,7 +99,8 @@ class WiringDiff(unittest.TestCase):
                      "side": "v1", "reason": "injected over MCP on v2", "approved": "2026-12-03 owner"}]
         _, open_, _ = wiring.judge(v1, agentd, accepted)
         self.assertEqual(open_, [])
-        for wrong in (dict(accepted[0], side="agentd"), dict(accepted[0], approved="")):
+        for wrong in (dict(accepted[0], side="agentd"), dict(accepted[0], approved=""),
+                      dict(accepted[0], reason=" "), dict(accepted[0], approved=True)):
             _, open_, _ = wiring.judge(v1, agentd, [wrong])
             self.assertEqual(len(open_), 1)
 

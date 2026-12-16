@@ -232,7 +232,8 @@ impl InjectedCapabilityService for Server {
         let names: &[&str] = match self.name.as_str() {
             CREDENTIALS => &[CREDENTIAL_TOOL],
             "turn_mcp" => &[everruns_contracts::runtime::mcp_discovery::TURN_MCP_TOOL],
-            "platform_chat" => &["execute"],
+            // The default hosted surface exposes all three catalog operations.
+            "platform_chat" => &["discover", "query", "execute"],
             PLATFORM_COMMANDS => &[PLATFORM_COMMAND_TOOL],
             PERSON_MCP => &[PERSON_MCP_STORE_TOOL, PERSON_MCP_SERVERS_TOOL],
             _ => &[],
@@ -372,11 +373,11 @@ impl Tool for Call {
                     Answer::Error { message, .. } => ToolExecutionResult::tool_error(message),
                 }
             }
-            "execute" => {
+            operation @ ("discover" | "query" | "execute") => {
                 match self.cp.ask(
                     &self.session,
                     "platform_command_surface",
-                    json!({"operation":"execute","arguments":arguments}),
+                    json!({"operation":operation,"arguments":arguments}),
                 ) {
                     Answer::Value(value) => ToolExecutionResult::success(value),
                     Answer::Error { message, .. } => ToolExecutionResult::tool_error(message),

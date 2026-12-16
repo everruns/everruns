@@ -1,0 +1,10 @@
+{
+  "dependencies": {
+    "platform": ["skills", "session_file_system"],
+    "dreaming": ["session_file_system"]
+  },
+  "always": {
+    "runtime_context": { "knowledge": true, "session_spend": true }
+  },
+  "authority": "runtime_authority"
+}
