@@ -38,7 +38,7 @@ tokio-util = { workspace = true, features = ["io"] }
 futures.workspace = true
 axum.workspace = true
 reqwest.workspace = true
-serde.workspace = true
+serde = { workspace = true, features = ["rc"] }
 serde_json.workspace = true
 parking_lot.workspace = true
 moka.workspace = true

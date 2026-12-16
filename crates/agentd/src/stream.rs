@@ -63,7 +63,46 @@ const WATCHER_DELTAS: usize = 1024;
 const EPOCH_LAG: Duration = Duration::from_millis(500);
 /// Bound the number of watcher tasks and their buffered SSE frames per process.
 const MAX_STREAMS: usize = 1024;
-static STREAMS: LazyLock<Arc<Semaphore>> = LazyLock::new(|| Arc::new(Semaphore::new(MAX_STREAMS)));
+const DENSE_STREAMS: usize = 4096;
+
+struct StreamBudget {
+    limit: usize,
+    permits: Arc<Semaphore>,
+}
+
+impl StreamBudget {
+    fn for_profile(profile: Option<&str>) -> Self {
+        let limit = match profile {
+            Some("dense") => DENSE_STREAMS,
+            _ => MAX_STREAMS,
+        };
+        Self {
+            limit,
+            permits: Arc::new(Semaphore::new(limit)),
+        }
+    }
+
+    // Keep the aggregate watcher ring and frame slot counts fixed. Both
+    // divisors are powers of two because broadcast rounds capacity up.
+    fn slots(&self, standard: usize) -> usize {
+        standard * MAX_STREAMS / self.limit
+    }
+}
+
+static STREAMS: LazyLock<StreamBudget> = LazyLock::new(|| {
+    StreamBudget::for_profile(std::env::var("AGENTD_STREAM_PROFILE").ok().as_deref())
+});
+
+pub(crate) fn watcher_counts() -> (usize, usize) {
+    (
+        STREAMS.limit,
+        STREAMS.limit - STREAMS.permits.available_permits(),
+    )
+}
+
+pub(crate) fn relay_slots() -> usize {
+    STREAMS.slots(64)
+}
 
 /// A shard's committed membership, as the stream hash reads it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -179,7 +218,7 @@ impl LiveSubscription {
 impl Drop for LiveSubscription {
     fn drop(&mut self) {
         // Receiver::drop releases unread payloads. The hub's Sender would
-        // otherwise keep the fixed 1024-slot allocation after that cleanup.
+        // otherwise keep the fixed ring allocation after that cleanup.
         drop(self.receiver.take());
         let Some(sessions) = self.sessions.upgrade() else {
             return;
@@ -199,7 +238,7 @@ impl LiveHub {
     pub fn subscribe(&self, session: SessionId) -> LiveSubscription {
         let mut sessions = self.sessions.lock();
         let slot = sessions.entry(session).or_insert_with(|| Slot {
-            tx: broadcast::channel(WATCHER_DELTAS).0,
+            tx: broadcast::channel(STREAMS.slots(WATCHER_DELTAS)).0,
             fence: 0,
             seq: None,
         });
@@ -608,6 +647,7 @@ pub async fn serve(
         return Err((StatusCode::NOT_FOUND, format!("no session {session}")));
     }
     let permit = STREAMS
+        .permits
         .clone()
         .try_acquire_owned()
         .map_err(|_| (StatusCode::SERVICE_UNAVAILABLE, "too many streams".into()))?;
@@ -626,7 +666,7 @@ pub async fn serve(
     // A client with no cursor gets live events only, as the control plane
     // streams: it read the history it shows with `GET .../events`.
     let replay = query.since_id.is_some() || query.after_sequence.is_some();
-    let (tx, rx) = mpsc::channel::<SseEvent>(256);
+    let (tx, rx) = mpsc::channel::<SseEvent>(STREAMS.slots(256));
     // Subscribe before answering: once a client has the response, nothing
     // committed or published for the session can miss its stream.
     let changes = node.shared.watch(session);
@@ -975,6 +1015,23 @@ impl Deliver {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dense_streams_share_the_standard_queue_budget() {
+        let normal = StreamBudget::for_profile(None);
+        let dense = StreamBudget::for_profile(Some("dense"));
+        assert_eq!(normal.limit, 1024);
+        assert_eq!(dense.limit, 4096);
+        assert_eq!(StreamBudget::for_profile(Some("40960")).limit, normal.limit);
+        for size in [WATCHER_DELTAS, 256, 64] {
+            assert_eq!(dense.limit * dense.slots(size), normal.limit * size);
+            assert!(dense.slots(size).is_power_of_two());
+        }
+        let held = dense.permits.clone().try_acquire_many_owned(4096).unwrap();
+        assert!(dense.permits.clone().try_acquire_owned().is_err());
+        drop(held);
+        assert_eq!(dense.permits.available_permits(), dense.limit);
+    }
 
     #[test]
     fn a_sealed_turn_closes_its_live_deltas() {

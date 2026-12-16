@@ -763,7 +763,7 @@ pub(crate) type Meta = SnapshotMeta<NodeId, openraft::BasicNode>;
 
 mod archive;
 mod snapshot_format;
-use archive::{Archiver, SnapshotStamp, packs_in};
+use archive::{Archiver, SnapshotStamp};
 pub use snapshot_format::decode_archived;
 pub(crate) use snapshot_format::{
     archived_parts, open_snapshot_file, read_snapshot_file, split_snapshot, write_snapshot_file,
@@ -950,17 +950,14 @@ impl StateMachine {
             turns_finished: Vec::new(),
         }
     }
-}
 
-impl RaftSnapshotBuilder<TypeConfig> for StateMachine {
-    async fn build_snapshot(&mut self) -> Result<Snapshot<TypeConfig>, StorageError> {
-        let started = Instant::now();
+    fn write_snapshot(&self) -> io::Result<(Meta, SnapshotStamp)> {
+        let copy = Instant::now();
         let mut state = self.snapshot_state();
+        crate::prof::add("snapshot_copy", copy, 1);
+        let prepare = Instant::now();
         state.share_definitions();
-        let packs = packs_in(&state);
-        let (stamp_inc, stamp_clock) = (state.incarnation, state.clock_ms);
         let (last_applied, membership) = (state.last_applied, state.membership.clone());
-        let (inc, clock_ms) = (state.incarnation, state.clock_ms);
         let seq = self
             .snapshot_seq
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -973,21 +970,33 @@ impl RaftSnapshotBuilder<TypeConfig> for StateMachine {
             last_membership: membership,
             snapshot_id,
         };
+        let stamp = SnapshotStamp::of(&meta.snapshot_id, &state);
+        crate::prof::add("snapshot_prepare", prepare, 1);
         // Decision: the copy goes straight to the file, and the copy is
         // dropped before anything reads the file back. Serializing into
         // memory held the live state, its copy and the encoded copy at
         // once: 13.2 GB at 25 000 sessions per shard (run 44396952768),
         // and past a 14 GiB node with Phase 2's longer unstored tails
         // (run 45077134741), on all three nodes together.
-        let (dir, written) = (self.clone(), meta.clone());
-        tokio::task::spawn_blocking(move || {
-            let result = dir.write_current_from(&written, &state);
-            drop(state);
-            result
-        })
-        .await
-        .map_err(sm_err)?
-        .map_err(sm_err)?;
+        let writing = Instant::now();
+        self.write_current_from(&meta, &state)?;
+        drop(state);
+        crate::prof::add("snapshot_write", writing, 1);
+        Ok((meta, stamp))
+    }
+}
+
+impl RaftSnapshotBuilder<TypeConfig> for StateMachine {
+    async fn build_snapshot(&mut self) -> Result<Snapshot<TypeConfig>, StorageError> {
+        let started = Instant::now();
+        // Copying a dense shard holds the read lock while apply waits for
+        // the writer. Keep that work off the two Raft runtime threads so
+        // replication and heartbeats can still run during the copy.
+        let machine = self.clone();
+        let (meta, stamp) = tokio::task::spawn_blocking(move || machine.write_snapshot())
+            .await
+            .map_err(sm_err)?
+            .map_err(sm_err)?;
         // Only the leader copies its snapshot to the object store, streamed
         // from the file it just wrote.
         if self.shared.leading.load(Ordering::Relaxed) {
@@ -998,15 +1007,10 @@ impl RaftSnapshotBuilder<TypeConfig> for StateMachine {
                 .map_err(sm_err)?;
             if let Some((_, file)) = archived {
                 self.shared
-                    .archive(&meta, file, packs.clone(), inc, clock_ms);
+                    .archive(&meta, file, stamp.packs.clone(), stamp.inc, stamp.clock_ms);
             }
         }
-        *self.shared.snapshot_stamp.lock() = Some(SnapshotStamp {
-            id: meta.snapshot_id.clone(),
-            inc: stamp_inc,
-            clock_ms: stamp_clock,
-            packs,
-        });
+        *self.shared.snapshot_stamp.lock() = Some(stamp);
         self.shared
             .snapshot_ms
             .store(started.elapsed().as_millis() as u64, Ordering::Relaxed);
@@ -1117,6 +1121,7 @@ impl RaftStateMachine<TypeConfig> for StateMachine {
         meta: &SnapshotMeta<NodeId, openraft::BasicNode>,
         snapshot: Box<tokio::fs::File>,
     ) -> Result<(), StorageError> {
+        let started = Instant::now();
         // Decision: shed what the object store holds before parsing the
         // new state next to the old one. A node that rejoins after a kill
         // holds the state it restored and replayed when its leader's
@@ -1168,6 +1173,7 @@ impl RaftStateMachine<TypeConfig> for StateMachine {
         for session in sessions.into_iter().chain(removed) {
             self.shared.publish_at(Change::Session(session), applied);
         }
+        crate::prof::add("snapshot_install", started, 1);
         Ok(())
     }
 

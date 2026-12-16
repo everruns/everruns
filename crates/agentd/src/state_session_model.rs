@@ -42,7 +42,7 @@ pub struct SessionState {
     /// What Engine's hosting contract asks the shard to own for the session:
     /// binding, admission, epoch, receipts, values (see `authority`).
     #[serde(default)]
-    pub authority: crate::authority::Authority,
+    pub authority: crate::authority::SharedAuthority,
     pub placement: Placement,
     /// The tenant this session's spend is billed to (`None`: unmetered).
     #[serde(default, skip_serializing_if = "Option::is_none")]

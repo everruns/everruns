@@ -206,7 +206,19 @@ class CustodyPolicy(unittest.TestCase):
                         returncode = 0
                         def communicate(self, timeout):
                             if timeout != (480 if selected == "runtime5" else 240): raise AssertionError("changed per-case bound")
-                            (output / "report.json").write_text(json.dumps({"ok": True, "executed_cases": count, "runtime5": marker}))
+                            report = {"ok": True, "executed_cases": count, "runtime5": marker}
+                            if selected == "runtime5":
+                                report.update(
+                                    platform_cli=True, saved_scripts=True, personal_management=True,
+                                    helper_model=True, external_dreaming=True,
+                                    conversation_delivery=dict(
+                                        cp_fleet="real", provider="owned_local_tls_capture",
+                                        earlier_reply_thread=True, first_durable_trigger=True,
+                                        forged_reference_refused=True, persisted_schedule=True,
+                                        requester_wake_top_level=True,
+                                    ),
+                                )
+                            (output / "report.json").write_text(json.dumps(report))
                             return transcript, None
                         def wait(self, timeout): return 0
                     with patch.dict(os.environ, {"DATABASE_URL": "postgres://role@localhost/admin"}), \
@@ -223,7 +235,7 @@ class CustodyPolicy(unittest.TestCase):
                     environment = launched.call_args.kwargs["env"]
                     receipt = json.loads((output / "command.json").read_text())
                     self.assertEqual(receipt["revision"], "revision")
-                    self.assertEqual(environment["AGENTD_CUSTODY_SERVER_BIN"], str(binary))
+                    self.assertEqual(environment["AGENTD_CUSTODY_SERVER_BIN"], str(binary.resolve()))
                     self.assertEqual(receipt["executables"]["server"]["sha256"], hashlib.sha256(binary.read_bytes()).hexdigest())
                     self.assertNotIn("AGENTD_CUSTODY_WORKER_BIN", environment)
                     self.assertNotIn("worker", receipt["executables"])

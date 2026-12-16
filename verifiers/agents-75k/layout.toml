@@ -6,15 +6,15 @@
 zones = 3
 machine = "m6a.12xlarge"
 
-node_memory_limit_mb = 14336     # shard node pod (the 75k gate ran 14 GiB cells)
-node_cpu_cores = 4               # CPU per shard node pod (request); the 75k cells peaked at 1.9 cores each
+node_memory_limit_mb = 13312     # 13 GiB leaves space for all drivers and system pods
+node_cpu_cores = 1.5             # requested, not a hard CPU limit
 nodes_per_shard = 3
 
 executor_memory_limit_mb = 6144  # dataplane-load.yml default
-executor_cpu_cores = 4
-executor_turns_max = 3000        # running turns one executor holds (the 75k gate peaked at 2,625)
+executor_cpu_cores = 2.5
+executor_turns_max = 1024        # --slots in the load deployment
 
-idle_unload_s = 600              # idle sessions leave memory after 10 minutes (memory design)
+idle_unload_s = 120              # load deployment --unload-idle-secs
 
 [machines."m6a.12xlarge"]
 vcpus = 48
@@ -32,3 +32,18 @@ usd_per_hour = 4.1472
 [store]
 usd_per_1k_puts = 0.005          # S3 standard PUT
 prefix_puts_per_s = 3500         # S3 per-prefix PUT limit; every shard writes under its own prefix
+
+# One load node, as recorded in run 46783004249 nodes.json (floor MiB).
+# Mirror requests from saas scripts/dataplane-load.py and the actual targets
+# of scripts/dataplane-load-k8s.sh. Refresh together when the workflow changes.
+[load_workflow]
+allocatable_mib = 187512
+allocatable_millicpu = 47660
+driver_mib = 5120
+driver_millicpu = 1500
+vector_mib = 128
+vector_millicpu = 50
+fault_groups = [0, 1, 2]
+stream_profile = "dense"         # explicitly selected for timed load cells only
+dense_streams_per_node = 4096    # agentd/src/stream.rs DENSE_STREAMS
+streams_per_node = 1024          # agentd/src/stream.rs MAX_STREAMS, one process per pod

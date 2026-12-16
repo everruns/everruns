@@ -1,5 +1,7 @@
 import copy
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 
 from checks import cluster
 from checks import model as M
@@ -12,6 +14,22 @@ INPUTS = {  # the 75k gate's run 45197793040, as imported
 }
 PROFILE = {"shapes": {"turn_seconds": {"mean": 100.0}, "gap_minutes": {"mean": 5.0},
                       "model_calls_per_turn": {"mean": 3.0}}}
+
+
+class Capacity(unittest.TestCase):
+    def test_short_curve_from_75k_does_not_predict_1m(self):
+        run = {"at": "2026-12-02", "run": "75k", "levels": ["L2"],
+               "metrics": {"scale_curve": [[1, 840], [2, 980], [3, 1078]]}}
+        self.assertNotIn("scale_curve", M.measured(CFG, [], [run]))
+        run["metrics"]["scale_curve"] = [[1, 840], [2, 980], [4, 1200], [8, 1300]]
+        self.assertIn("scale_curve", M.measured(CFG, [], [run]))
+
+    @patch.object(M, "efficiency_runs", return_value=[])
+    def test_missing_inputs_supersede_previous_fit(self, _):
+        out = cluster.run(SimpleNamespace(cfg=CFG, runs=[], profile=PROFILE))
+        self.assertIsNone(out.entries[0]["value"])
+        self.assertEqual(out.metrics["resources"], {})
+        self.assertIn("executor_mb_per_running_turn", out.metrics["next_limit"])
 
 
 class USL(unittest.TestCase):
@@ -51,11 +69,26 @@ class Load(unittest.TestCase):
 
 
 class Cluster(unittest.TestCase):
+    def test_scheduler_cannot_split_pods_or_use_reserved_cpu(self):
+        lay = copy.deepcopy(CFG.layout)
+        # Twelve 4-core pods fit the nominal 48 cores. Only eleven fit the
+        # allocatable 47.66, even with plenty of memory.
+        self.assertEqual(cluster.pack_zone(lay, 6, 5), 1)
+        self.assertEqual(cluster.pack_zone(lay, 6, 6), 2)
+        lay["node_memory_limit_mb"] = 100000
+        self.assertEqual(cluster.pack_zone(lay, 3, 0), 3)
+        lay["node_memory_limit_mb"] = 200000
+        with self.assertRaisesRegex(ValueError, "cannot fit"):
+            cluster.pack_zone(lay, 1, 0)
+
     def test_zone_loss_shifts_cpu_to_survivors(self):
         sim = cluster.simulate(CFG, INPUTS, PROFILE)
         w = sim["worst"]
         self.assertEqual(sim["shards"], 40)
         self.assertEqual(sim["node_pods"], 120)
+        self.assertAlmostEqual(w["streams"]["peak"], 200000 / (120 * 1024), places=3)
+        self.assertAlmostEqual(w["streams"]["zone_loss"], 200000 / (80 * 1024), places=3)
+        self.assertGreater(sim["d8"], 1)
         self.assertEqual(sim["executor_pods"] % CFG.layout["zones"], 0)
         # Memory is per replica: losing a zone does not change it.
         self.assertAlmostEqual(w["node_mem"]["zone_loss"], w["node_mem"]["peak"], places=3)

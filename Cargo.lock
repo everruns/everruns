@@ -3983,6 +3983,7 @@ dependencies = [
  "base64 0.23.1",
  "chrono",
  "clap",
+ "eventsource-stream",
  "everruns",
  "everruns-agentd",
  "everruns-agentd-hosted",

@@ -251,7 +251,8 @@ mod tests {
             authority: crate::authority::Authority {
                 pending_inputs: [1].into(),
                 ..Default::default()
-            },
+            }
+            .into(),
             ..Default::default()
         };
         // Sequence 1 is in the object store, not resident.

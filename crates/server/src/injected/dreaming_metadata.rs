@@ -7,7 +7,10 @@ use everruns_contracts::runtime::capabilities::{
     injected::{InjectedAttach, InjectedServer, InjectedToolNames},
 };
 use everruns_contracts::typed_id::SessionId;
-use everruns_core::{tool_context::ToolContext, tools::Tool};
+use everruns_core::{
+    builtins::dreaming::DreamingCapability, capabilities::Capability, tool_context::ToolContext,
+    tools::Tool,
+};
 pub const NAME: &str = "dreaming_metadata";
 pub struct Service {
     definition: InjectedCapabilityDefinition,
@@ -18,6 +21,13 @@ pub fn service(base_url: &str) -> Service {
             capability: DeclarativeCapabilityDefinition {
                 name: NAME.into(),
                 description: "External memory maintenance.".into(),
+                // The controller owns maintenance. Foreground turns still
+                // need the original capability's workspace dependencies.
+                dependencies: DreamingCapability
+                    .dependencies()
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect(),
                 ..Default::default()
             },
             server: InjectedServer {

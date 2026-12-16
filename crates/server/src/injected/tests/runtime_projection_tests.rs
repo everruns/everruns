@@ -129,3 +129,52 @@ fn protocol_four_keeps_native_personal_discovery_and_dreaming_until_runtime_five
             .any(|entry| entry["ref"] == "injected:dreaming_metadata")
     );
 }
+
+/// Keep the W1 probe's controller bindings tied to the actual operator
+/// catalog. Only the declarations consumed by the probe belong here.
+#[test]
+fn wiring_probe_uses_hosted_dependencies_and_context_services() {
+    let calls = hosted::Calls::default();
+    let platform = super::super::platform_chat::service(
+        BASE_URL,
+        Arc::new(OneSession {
+            org: OrgId::new(),
+            session: SessionId::new(),
+        }),
+        calls.clone(),
+    );
+    let metadata = super::super::dreaming_metadata::service(BASE_URL);
+    let queries = super::super::runtime_queries::service(BASE_URL, calls.clone());
+    let authority = super::super::runtime_authority::service(BASE_URL, calls);
+    let catalog = super::super::runtime_catalog::catalog(&[
+        platform.definition().clone(),
+        metadata.definition().clone(),
+        queries.definition().clone(),
+        authority.definition().clone(),
+    ])
+    .unwrap();
+    let expected: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../verifiers/v2-parity/wiring/controller.json"
+    ))
+    .unwrap();
+    let dependencies = |source: &str| {
+        let projected = catalog.project(&json!({"capabilities":[source]})).unwrap();
+        projected["capabilities"][0]["config"]["dependencies"].clone()
+    };
+    let always = catalog
+        .always
+        .iter()
+        .map(|definition| (definition.name(), &definition.capability.runtime_services))
+        .collect::<std::collections::BTreeMap<_, _>>();
+    assert_eq!(
+        json!({
+            "dependencies": {
+                "platform": dependencies("platform"),
+                "dreaming": dependencies("dreaming"),
+            },
+            "authority": catalog.hooks.authority.as_ref().map(|endpoint| &endpoint.name),
+            "always": always,
+        }),
+        expected
+    );
+}

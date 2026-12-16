@@ -21,6 +21,10 @@ pub struct SessionResponse {
     pub inbox: usize,
     pub active: Option<Execution>,
     pub turns_completed: u64,
+    /// The count includes failures and cancellations. Report the last
+    /// committed outcome separately, including when events were unloaded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_turn_succeeded: Option<bool>,
     pub placement: Placement,
     pub tenant: Option<String>,
     pub detached: usize,
@@ -67,6 +71,7 @@ impl From<crate::api::SessionView> for SessionResponse {
                 expires_ms: holder.expires_ms,
             }),
             turns_completed: view.turns_completed,
+            last_turn_succeeded: view.last_turn_succeeded,
             placement: match view.placement {
                 crate::state::Placement::Live => Placement::Live,
                 crate::state::Placement::Frozen => Placement::Frozen,
@@ -98,6 +103,7 @@ mod tests {
                 expires_ms: 123,
             }),
             turns_completed: 3,
+            last_turn_succeeded: Some(false),
             placement: crate::state::Placement::Live,
             tenant: Some("group-a".into()),
             detached: 1,
@@ -112,7 +118,7 @@ mod tests {
             json!({
                 "api_version": "v1", "id": id, "agent": "helper", "last_sequence": 7,
                 "inbox": 2, "active": {"name": "executor", "node": 4, "fence": 9, "expires_ms": 123},
-                "turns_completed": 3, "placement": "live", "tenant": "group-a", "detached": 1,
+                "turns_completed": 3, "last_turn_succeeded": false, "placement": "live", "tenant": "group-a", "detached": 1,
             })
         );
         assert_eq!(

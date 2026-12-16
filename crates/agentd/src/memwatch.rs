@@ -111,7 +111,31 @@ fn limit_on_path(own: &str, read: impl Fn(&str) -> String) -> u64 {
     }
 }
 
-/// This process's resident set size, from `/proc` (0 elsewhere).
+/// Local fleets use a process limit. Reading zero on macOS would silently
+/// disable shedding, executor drains and controlled restarts in simulations.
+#[cfg(target_os = "macos")]
+pub(crate) fn rss_mb() -> u64 {
+    let mut info = std::mem::MaybeUninit::<libc::proc_taskinfo>::uninit();
+    let size = std::mem::size_of::<libc::proc_taskinfo>() as libc::c_int;
+    // SAFETY: PROC_PIDTASKINFO writes a proc_taskinfo into this buffer.
+    // Only read it after the kernel returns the full structure.
+    unsafe {
+        if libc::proc_pidinfo(
+            libc::getpid(),
+            libc::PROC_PIDTASKINFO,
+            0,
+            info.as_mut_ptr().cast(),
+            size,
+        ) == size
+        {
+            info.assume_init().pti_resident_size >> 20
+        } else {
+            0
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
 pub(crate) fn rss_mb() -> u64 {
     // `statm` reports pages, whose size is set by the host kernel.
     let page_size = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };

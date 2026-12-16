@@ -136,7 +136,8 @@ mod tests {
                             expires_ms,
                         }),
                         ..Default::default()
-                    },
+                    }
+                    .into(),
                     ..Default::default()
                 },
             );

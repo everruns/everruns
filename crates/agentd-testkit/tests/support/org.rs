@@ -7,6 +7,7 @@ use everruns_agentd::node_control::ControlPlane;
 use everruns_agentd_testkit::fake_cp::FakeCp;
 use everruns_contracts::dataplane::TenantPolicy;
 use everruns_contracts::dataplane_seal as seal;
+use everruns_contracts::runtime::capability_catalog::CapabilityCatalog;
 use everruns_contracts::typed_id::SessionId;
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
@@ -22,6 +23,13 @@ pub const DATA_KEY_ID: &str = "dk-1";
 /// A fleet with `ORG` enabled, running the `echo` agent as `helper`, its
 /// policy tapping `events`; and an executor.
 pub async fn org_fleet(events: &[&str]) -> (Fleet, FakeCp) {
+    org_fleet_with_catalog(events, FakeCp::runtime_catalog).await
+}
+
+pub async fn org_fleet_with_catalog(
+    events: &[&str],
+    catalog: impl FnOnce(&FakeCp) -> CapabilityCatalog,
+) -> (Fleet, FakeCp) {
     let cp = FakeCp::start().await.unwrap();
     cp.set_balance(ORG, 1_000_000_000);
     let dp_key = seal::random_key();
@@ -69,10 +77,7 @@ pub async fn org_fleet(events: &[&str]) -> (Fleet, FakeCp) {
         .unwrap();
     assert_eq!(ack, ConfigAck::Ok { applied_version: 1 });
     fleet
-        .executor_with_host(
-            1,
-            everruns_agentd_testkit::host_with_catalog(cp.runtime_catalog()),
-        )
+        .executor_with_host(1, everruns_agentd_testkit::host_with_catalog(catalog(&cp)))
         .set_dp_key(dp_key);
     // Its injected servers verify the session tokens the executor signs.
     cp.trust_data_plane(&dp_key);

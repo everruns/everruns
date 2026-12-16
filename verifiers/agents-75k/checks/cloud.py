@@ -43,7 +43,9 @@ def read_run(path):
             return [json.loads(l) for l in fh if l.strip()] if jsonl else (
                 json.load(fh) if name.endswith(".json") else fh.read())
     fin = (load("finished") or "").strip()
-    return {"driver_totals": evidence.driver_totals(path),
+    start = (load("started") or "").strip()
+    return {"started": int(start) if start.isdigit() else None, "pods": load("pods.json"),
+            "driver_totals": evidence.driver_totals(path),
             "summary": load("summary.json"), "samples": load("samples.jsonl", True),
             "usage": load("usage.jsonl", True), "chaos": load("chaos.log") or "",
             "finished": int(fin) if fin.isdigit() else None}
@@ -59,6 +61,8 @@ def condense(samples):
                 if isinstance(s, dict):
                     nodes.append({"id": f"{sh}/{n}", "rss": s.get("rss_mb") or 0, "res": s.get("resident_mb") or 0,
                                   "log": s.get("log_mb") or 0, "sessions": s.get("sessions") or 0,
+                                  "wal": s.get("wal_resident_bytes"), "limit": s.get("memory_limit_bytes"),
+                                  "active_streams": s.get("active_streams"), "stream_limit": s.get("stream_limit"),
                                   "leader": s.get("leader") == n, "applied": s.get("applied") or 0, "unshipped_ms": s.get("unshipped_ms")})
         rows.append({"t": r["t"], "nodes": nodes})
     return rows
@@ -99,29 +103,49 @@ def restart_kinds(restarts):
     return kinds
 
 
-def import_run(run, run_id, level, goal_agents):
+def import_run(run, run_id, level, goal_agents, stream_p99_ms=1000, streaming_share=0.2, max_shed=0.001):
     s = run["summary"]
     rows = condense(run["samples"])
     shards = len({n["id"].split("/")[0] for r in rows for n in r["nodes"]}) or 3
     peak_sessions = s.get("peak_sessions") or s.get("sessions")
     out = Output(agents=s.get("sessions"), density=peak_sessions / shards)
     ev = f"saas dataplane-load run {run_id}"
-    complete = evidence.complete(run)
+    complete = evidence.complete(run, max_shed)
+    active = evidence.drivers_at_fault(run)
+    simultaneous = active is not None and active == s.get("drivers")
+    out.notes.append(f"Drivers active through faults {active if active is not None else 'unknown'}/{s.get('drivers')}")
     restarts = s.get("restarts")
     kinds = restart_kinds(restarts) if isinstance(restarts, dict) else None
     ooms = None if not kinds or kinds["unknown"] else kinds["oom"] + kinds["crash"]
-    note = f"{s.get('errors')} errors over {s.get('turns_completed')} turns, {s.get('reports')}/{s.get('drivers')} drivers"
+    note = f"{s.get('errors')} errors and {s.get('shed')} retries over {s.get('turns_completed')} turns, {s.get('reports')}/{s.get('drivers')} drivers"
+    if (run.get("driver_totals") or {}).get("verified_outcomes") is not True:
+        note += ". Missing per-driver successful outcome evidence"
     out.add("A1", level, complete, note=note if complete else f"incomplete or failed: {note}", evidence=ev,
-            reconciled=True, streams_clean=evidence.streams_clean(s), drivers=s.get("drivers"),
+            reconciled=True, simultaneous=simultaneous, completed_turns=s.get("turns_completed"),
+            delivery_p99_ms=(run.get("driver_totals") or {}).get("p99_ms"),
+            streams_clean=evidence.streams_clean(s), drivers=s.get("drivers"),
             streaming_sessions=s.get("streaming_sessions"))
+    lag = (run.get("driver_totals") or {}).get("p99_ms")
+    streams = s.get("streaming_sessions")
+    concurrent = (complete and simultaneous and evidence.positive(streams)
+                  and evidence.fault_covered(run, rows, streams=streams))
+    delivered = (concurrent and evidence.streams_clean(s) and type(lag) is int and 0 <= lag <= stream_p99_ms
+                 and evidence.positive(streams) and s["sessions"] * streaming_share - s["drivers"] < streams <= s["sessions"])
+    out.add("B5", level, delivered, timed=True, concurrent=concurrent, evidence=ev,
+            note=f"Worst driver delivery p99 {lag} ms. Target {stream_p99_ms} ms. "
+                 f"Concurrent streams observed before, during and after loss in each group: {concurrent}.")
     stream_kinds = (run.get("driver_totals") or {}).get("kinds", {})
     out.notes.append(f"Stream request errors: {s.get('stream_errors')} ({stream_kinds}). Counts alone do not prove delivery.")
     peak_log = max((n["log"] for r in rows for n in r["nodes"]), default=None)
-    out.add("A4", level, ooms, peak_log_mb=peak_log, note=("unknown restart evidence" if ooms is None else
+    nodes = [n for r in rows for n in r["nodes"]]
+    measured = nodes and all(evidence.positive(n["wal"]) and evidence.positive(n["limit"]) for n in nodes)
+    share = max(n["wal"] / n["limit"] for n in nodes) if measured else None
+    out.add("A4", level, ooms, peak_log_mb=peak_log, resident_wal_share=share,
+            calibration_ready=delivered and ooms is not None, note=("unknown restart evidence" if ooms is None else
             ", ".join(f"{k} {v}" for k, v in restarts.items()) or "no restarts"), evidence=ev)
-    recovered = complete and evidence.fault_covered(run, rows)
+    recovered = complete and simultaneous and evidence.fault_covered(run, rows)
     out.add("E1", level, recovered, groups=shards if recovered else 0, note="all groups covered" if recovered else
-            "missing completed work or observed node loss and catch-up for every shard group", evidence=ev)
+            "missing concurrent drivers, completed work or observed loss and catch-up in every group", evidence=ev)
     per_shard = peak_sessions / shards
     c1 = s["peak_node_rss_mb"] / per_shard * 1000
     out.add("C1", level, round(c1, 1), note=f"peak node {s['peak_node_rss_mb']:,} MB at {per_shard:,.0f} sessions per shard", evidence=ev)
@@ -165,8 +189,7 @@ def import_run(run, run_id, level, goal_agents):
             out.add("C6", level, round(usd, 7), note=f"${s['compute_usd_estimate']} compute + ${puts * PUT_USD:.2f} store writes over {agent_hours:,.0f} agent-hours", evidence=ev)
             out.metrics["usd_per_agent_hour"] = round(usd, 7)
     out.notes.append("D7 not measured: the workflow runs drivers without a CPU limit")
-    out.notes.append("F1 not measured: in the 75k load every session stops after 10 turns, so memory "
-                     "falls after the first half hour and there is no steady hour to measure creep on")
+    out.notes.append("F1 is measured only by the local steady-window soak.")
     out.metrics["run_summary"] = {k: s.get(k) for k in ("sessions", "turns_completed", "errors", "shed", "turns_per_sec",
                                                          "peak_sessions", "peak_running_turns", "peak_node_rss_mb")}
     return out
@@ -253,44 +276,85 @@ def is_gate(run, goal_agents):
     return (s.get("peak_sessions") or s.get("sessions") or 0) >= 0.9 * goal_agents
 
 
-# The workflow stops a drive 9,000 s after the fleet starts and keeps only the
-# drivers' final reports, so every driver has to finish inside that window.
-# Run 46756930668 (2026-12-01): drivers started about 1,800 s into it, and at
-# the goal pace a driver's last session finished its 10th turn 7,550 s after
-# the driver started, about 575 s per turn after the ramp. Two of three drivers
-# were still finishing at the stop, so the run imported as 24,890 agents.
-WORKFLOW_STOP_S = 9_000
-DRIVER_START_S = 1_800
-TAIL_S_PER_TURN = 575
+# The workflow aborts unscheduled drivers after five minutes. Reserve a
+# separate drain window for finishing turns and collecting final reports.
+WORKFLOW_STOP_S = 9000
+DRIVER_START_S = 300
 MARGIN_S = 600
-
-
-def fitting_turns(ramp_s, most=10):
-    """Turns per session whose slowest session still ends before the stop."""
-    room = WORKFLOW_STOP_S - DRIVER_START_S - ramp_s - MARGIN_S
-    return max(1, min(most, room // TAIL_S_PER_TURN))
 
 
 def dispatch_inputs(cfg, agents, image):
     lay, g = cfg.layout, cfg.goal
     shards = math.ceil(agents / g["density"]["sessions_per_shard"])
     ramp = g["pace"]["ramp_minutes"] * 60
-    turns = fitting_turns(ramp)
+    turns = 16  # one arrival, ten steady, five at triple rate
     return {
         "image": image,
         "sessions": str(agents),
         "ramp": str(ramp),
         "turns": str(turns),
-        "think": str(max(1, g["pace"]["turn_every_s"] - 100)),  # ~100 s turns in flight at 75k
+        "think": "0",
+        "steady_interval": str(g["pace"]["turn_every_s"]),
         "stream": str(g["agents"]["streaming_share"]),
+        "stream_profile": lay["load_workflow"]["stream_profile"],
         "cells": str(shards),
         "executors": str(max(8, math.ceil(8 * agents / 75_000))),
-        "drivers": str(max(3, math.ceil(3 * agents / 75_000))),
+        "drivers": str(2 if agents == 25_000 else max(3, math.ceil(3 * agents / 75_000))),
         "cell_memory": f"{lay['node_memory_limit_mb'] // 1024}Gi",
         "executor_memory": f"{lay['executor_memory_limit_mb'] // 1024}Gi",
         "agent": "mix",
         "chaos": "true",
     }
+
+
+def preflight(cfg, agents=None):
+    """Necessary conditions for the one-node SaaS workflow. Never contacts the cluster."""
+    layout = cfg.layout
+    plan = layout["load_workflow"]
+    inputs = dispatch_inputs(cfg, agents or cfg.goal["agents"]["total"], "")
+    groups, executors, drivers = (int(inputs[k]) for k in ("cells", "executors", "drivers"))
+    nodes = groups * layout["nodes_per_shard"]
+    # A killed pod must be able to come back with *all* drivers still running.
+    memory = (nodes * layout["node_memory_limit_mb"] + executors * layout["executor_memory_limit_mb"]
+              + drivers * plan["driver_mib"] + plan["vector_mib"])
+    cpu = (1000 * (nodes * layout["node_cpu_cores"] + executors * layout["executor_cpu_cores"])
+           + drivers * plan["driver_millicpu"] + plan["vector_millicpu"])
+    missing = sorted(set(range(groups)) - set(plan["fault_groups"]))
+    remaining = WORKFLOW_STOP_S - DRIVER_START_S - int(inputs["ramp"]) - int(inputs["steady_interval"]) * (10 + 5 / 3)
+    pace = cfg.goal["pace"]
+    steady_turns = math.ceil(int(inputs["sessions"]) * pace["steady_minutes"] * 60 / pace["turn_every_s"])
+    planned_turns = int(inputs["sessions"]) * int(inputs["turns"])
+    problems = []
+    required = math.ceil(int(inputs["sessions"]) * float(inputs["stream"]))
+    survivors = nodes - (groups if cfg.goal["failures"]["node_per_shard_group"] else 0)
+    profile = inputs["stream_profile"]
+    limits = {"standard": plan["streams_per_node"], "dense": plan["dense_streams_per_node"]}
+    if profile not in limits:
+        problems.append(f"unknown stream profile {profile!r}")
+    slots = survivors * limits.get(profile, 0)
+    if slots < required:
+        problems.append(f"{required} streams exceed {slots} slots on surviving replicas")
+    if (pace["steady_minutes"], pace["peak_minutes"], pace["peak_multiplier"], pace["turn_every_s"]) != (60, 10, 3, 360):
+        problems.append("timed driver profile does not match goal pace")
+    if planned_turns < steady_turns:
+        problems.append("the entire drive offers fewer turns than the steady window alone requires")
+    if memory + 2048 > plan["allocatable_mib"]:
+        problems.append("insufficient memory including system reserve")
+    if cpu + 1000 > plan["allocatable_millicpu"]:
+        problems.append("insufficient CPU including system reserve")
+    if missing and cfg.goal["failures"]["node_per_shard_group"]:
+        problems.append("the workflow cannot demonstrate E1 in every shard group")
+    if remaining < MARGIN_S:
+        problems.append("last driver may not finish before the workflow deadline")
+    return {"ok": not problems, "problems": problems, "machine": layout["machine"],
+            "required_streams": required, "surviving_stream_slots": slots,
+            "stream_profile": profile,
+            "requested_mib": memory, "allocatable_mib": plan["allocatable_mib"],
+            "requested_millicpu": cpu, "allocatable_millicpu": plan["allocatable_millicpu"],
+            "planned_turns": planned_turns, "minimum_steady_turns": steady_turns,
+            "missing_fault_groups": missing, "estimated_margin_s": remaining,
+            "drivers": drivers, "sessions": int(inputs["sessions"]), "turns": int(inputs["turns"]),
+            "steady_target_tps": cfg.derived()["turns_per_sec"], "peak_target_tps": cfg.derived()["peak_turns_per_sec"]}
 
 
 def dispatch(cfg, level, spend, image, dry_run=False):
@@ -308,15 +372,18 @@ def dispatch(cfg, level, spend, image, dry_run=False):
            "-f", "ref=main"] + [x for k, v in inputs.items() for x in ("-f", f"inputs[{k}]={v}")]
     if dry_run:
         return cmd
+    plan = preflight(cfg, agents)
+    if not plan["ok"]:
+        raise SystemExit("preflight blocked dispatch: " + "; ".join(plan["problems"]))
     subprocess.run(cmd, check=True)
     return cmd
 
 
 CHECKS = [
-    Check("cloud-slice", "L3", ["A1", "A4", "C1", "C2", "C3", "C4", "C5", "C6", "E1", "F3"],
+    Check("cloud-slice", "L3", ["A1", "A4", "B5", "C1", "C2", "C3", "C4", "C5", "C6", "E1", "F3"],
           minutes=150, cost_usd=3, needs=("gh",),
           command='verify --level cloud-slice --spend "<reason>" --image <digest>, then verify --import-run <run id>'),
-    Check("full", "L4", ["A1", "A4", "C1", "C2", "C3", "C4", "C5", "C6", "E1", "F3", "R10"],
+    Check("full", "L4", ["A1", "A4", "B5", "C1", "C2", "C3", "C4", "C5", "C6", "E1", "F3", "R10"],
           # Run 46756930668: $6.02 compute (one 48-vCPU node) and $0.79 store writes.
           minutes=150, cost_usd=8, needs=("gh",),
           command='verify --level full --spend "<reason>" --image <digest> (owner approval in goal.toml)'),

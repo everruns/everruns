@@ -62,11 +62,22 @@ def measured(cfg, runs, others=()):
     for run in sorted(mine + list(others), key=lambda r: r["at"]):
         if run.get("invalid"):
             continue
+        if run.get("imported") and not any(
+                e["point"] == "A1" and e.get("reconciled") and e.get("value") is True
+                and e.get("simultaneous") is True
+                for e in run.get("entries", [])):
+            continue  # partial driver counts distort every per-turn cost
         level = max((LEVEL_RANK[l] for l in run.get("levels", [])), default=0)
         if level == 0:
             continue  # the model does not feed itself
         for k, v in (run.get("metrics") or {}).items():
             if k not in INPUT_KEYS + ["scale_curve"] or v is None:
+                continue
+            # The 75k benchmark stops at three shards. It cannot supply
+            # the four- and eight-shard observations required by D1.
+            if k == "scale_curve" and ([n for n, _ in v] != [1, 2, 4, 8]
+                                       or not all(type(rate) in (int, float) and math.isfinite(rate)
+                                                  and rate > 0 for _, rate in v)):
                 continue
             if k not in out or level >= out[k]["rank"]:
                 out[k] = {"value": v, "run": run["run"], "level": f"L{level}", "rank": level}
@@ -189,22 +200,25 @@ def run(ctx):
                            "coding_cpu_factor": round(ld["coding_cpu_factor"], 2)}
     fit = usl_fit(got["scale_curve"]["value"]) if "scale_curve" in got else None
     goal_turns = cfg.derived()["turns_per_sec"]
-    if "shard_core_ms_per_turn" in inp:
+    if fit and "shard_core_ms_per_turn" in inp and not missing:
         lay = cfg.layout
         per_shard = lay["nodes_per_shard"] * lay["node_cpu_cores"] * 1000 / inp["shard_core_ms_per_turn"]
         n = ld["shards"]
-        eff = (usl(n, 1, fit[1], fit[2]) / n) if fit else 1.0
+        eff = usl(n, 1, fit[1], fit[2]) / n
         capacity_work = per_shard * n * eff
         capacity = goal_turns * capacity_work / ld["work_per_sec"]
         out.add("B1", "L0", round(capacity, 1),
-                note=(f"{per_shard:,.0f} work turns/s per shard x {n} shards"
-                      + (f" x {eff:.2f} fitted scaling efficiency" if fit else ", scaling assumed linear (D1 unmeasured)")))
+                note=f"Shard CPU model at {eff:.2f} fitted scaling efficiency")
         out.metrics["capacity_turns_per_sec"] = round(capacity, 1)
+    else:
+        out.add("B1", "L0", None, note="No capacity estimate without complete resource measurements and scale curve")
     if fit:
         peak = usl_peak(fit[1], fit[2])
         out.add("D1", "L0", round(min(peak / ld["shards"], 99.0), 3),
                 note=f"USL sigma {fit[1]:.4f} kappa {fit[2]:.6f}, throughput peaks at {peak:,.0f} shards")
         out.metrics["projected_agents"] = projected_agents(cfg, inp, profile, fit)
+    else:
+        out.add("D1", "L0", None, note="Missing a complete 1, 2, 4, 8 shard scaling curve")
     if "store_puts_per_turn" in inp:
         per_prefix = pk["turns_per_sec"] * inp["store_puts_per_turn"] / ld["shards"]
         margin = cfg.layout["store"]["prefix_puts_per_s"] / per_prefix

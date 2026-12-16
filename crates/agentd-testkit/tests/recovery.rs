@@ -83,6 +83,9 @@ async fn completed_events(
 /// the call started: it finishes the turn without running it again.
 async fn two_zones_lost_mid_tool(fleet: &mut Fleet, ledger: &std::path::Path, survivor: u64) {
     let session = fleet.create_in("worker", 0).await;
+    // A read through a lagging gateway can take longer than the work
+    // itself. Keep the effect in flight until the original shard is gone.
+    let release = everruns_agentd_testkit::hold_next_work(&session);
     fleet.say(&session, "go").await;
     let lost_fence = fleet.fence(&session).await;
     fleet
@@ -91,6 +94,7 @@ async fn two_zones_lost_mid_tool(fleet: &mut Fleet, ledger: &std::path::Path, su
         })
         .await;
     let rebuilt = fleet.rebuild_with_survivor(0, survivor).await;
+    drop(release);
     assert_eq!(rebuilt.incarnation, 2, "{rebuilt:?}");
     assert!(rebuilt.sessions >= 1, "{rebuilt:?}");
     assert_eq!(fleet.store().incarnations(0).await.unwrap(), vec![2]);
@@ -106,8 +110,10 @@ async fn two_zones_lost_mid_tool(fleet: &mut Fleet, ledger: &std::path::Path, su
         kinds.iter().filter(|t| **t == "tool.started").count(),
         "every effect is a durable tool.started, and none ran twice: {kinds:?}"
     );
+    let release = everruns_agentd_testkit::hold_next_work(&session);
     fleet.say(&session, "again").await;
     assert!(fleet.fence(&session).await >= lost_fence + FENCE_GAP);
+    drop(release);
     fleet.turns(&session, 2).await;
     assert_eq!(completed(&fleet.events(&session).await), 2);
 }

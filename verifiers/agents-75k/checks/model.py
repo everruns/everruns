@@ -12,6 +12,7 @@ CPU, and a resident coding session as `coding_memory_factor` mix sessions.
 """
 
 import json
+import math
 import os
 
 from . import Check, Output
@@ -28,7 +29,7 @@ ASSUMPTIONS = {
 INPUT_KEYS = [
     "node_mb_per_1k_sessions", "node_base_mb", "executor_mb_per_running_turn",
     "turn_seconds_in_flight", "shard_core_ms_per_turn", "executor_core_ms_per_turn",
-    "store_puts_per_turn",
+    "store_puts_per_turn", "scale_efficiency",
 ]
 LEVEL_RANK = {"L4": 4, "L3": 3, "L2": 2, "L1": 1, "L0": 0}
 
@@ -39,6 +40,11 @@ def measured(cfg, runs):
     for run in sorted(runs, key=lambda r: r["at"]):
         if not cfg.accepts(run.get("fingerprint")) or run.get("invalid"):
             continue
+        if run.get("imported") and not any(
+                e["point"] == "A1" and e.get("reconciled") and e.get("value") is True
+                and e.get("simultaneous") is True
+                for e in run.get("entries", [])):
+            continue  # partial driver counts distort every per-turn cost
         level = max((LEVEL_RANK[l] for l in run.get("levels", [])), default=0)
         if level == 0:
             continue  # the model does not feed itself
@@ -85,7 +91,41 @@ def load(cfg, inp, profile, agents=None, peak=False):
             "coding": cp, "coding_cpu_factor": factor}
 
 
-# Universal Scalability Law: X(N) = l N / (1 + s (N - 1) + k N (N - 1)).
+def capacity(cfg, inp, ld, out):
+    """Compare the dispatched fleet's budgets in equivalent goal turns/s."""
+    from .cloud import dispatch_inputs
+
+    need = ("shard_core_ms_per_turn", "executor_core_ms_per_turn", "scale_efficiency",
+            "executor_mb_per_running_turn", "turn_seconds_in_flight")
+    missing = [k for k in need if type(inp.get(k)) not in (int, float)
+               or not math.isfinite(inp[k]) or inp[k] <= 0]
+    if missing:
+        out.add("B1", "L0", None, note="Capacity unknown. Missing valid " + ", ".join(missing))
+        return
+
+    lay = cfg.layout
+    executors = int(dispatch_inputs(cfg, ld["agents"], "")["executors"])
+    shard_cpu = ld["shards"] * lay["nodes_per_shard"] * lay["node_cpu_cores"]
+    # The scale run estimates contention. Never assume better than linear
+    # scaling, or more executor concurrency than slots and memory allow.
+    efficiency = min(1.0, inp["scale_efficiency"])
+    running = inp["turn_seconds_in_flight"]
+    budgets = {
+        "shard CPU": shard_cpu * 1000 * efficiency / inp["shard_core_ms_per_turn"],
+        "executor CPU": executors * lay["executor_cpu_cores"] * 1000 / inp["executor_core_ms_per_turn"],
+        "executor slots": executors * lay["executor_turns_max"] / running,
+        "executor memory": executors * lay["executor_memory_limit_mb"] / inp["executor_mb_per_running_turn"] / running,
+    }
+    # Assume coding work consumes slot time in proportion to model calls,
+    # as for CPU. The peak and rejoin tests must validate this approximation.
+    factor = cfg.derived()["turns_per_sec"] / ld["work_per_sec"]
+    limiting = min(budgets, key=budgets.get)
+    limits = {k: round(v * factor, 1) for k, v in budgets.items()}
+    out.metrics.update(limiting_resource=limiting, capacity_turns_per_sec=limits[limiting],
+                       resource_limits_tps=limits)
+    out.add("B1", "L0", limits[limiting], note=f"Estimated limit from {limiting} at {efficiency:.1%} scaling")
+
+
 def fleet_cost(cfg, inp, ld):
     """USD per hour for the goal fleet at the steady pace: pods' CPU at the
     machine's price per vCPU, plus object store writes."""
@@ -119,16 +159,7 @@ def run(ctx):
                            "work_per_sec": round(ld["work_per_sec"], 1),
                            "peak_work_per_sec": round(pk["work_per_sec"], 1),
                            "coding_cpu_factor": round(ld["coding_cpu_factor"], 2)}
-    goal_turns = cfg.derived()["turns_per_sec"]
-    if "shard_core_ms_per_turn" in inp:
-        lay = cfg.layout
-        per_shard = lay["nodes_per_shard"] * lay["node_cpu_cores"] * 1000 / inp["shard_core_ms_per_turn"]
-        n = ld["shards"]
-        capacity_work = per_shard * n  # linear: growing past 75k is the 1M verifier's question
-        capacity = goal_turns * capacity_work / ld["work_per_sec"]
-        out.add("B1", "L0", round(capacity, 1),
-                note=f"{per_shard:,.0f} work turns/s per shard x {n} shards")
-        out.metrics["capacity_turns_per_sec"] = round(capacity, 1)
+    capacity(cfg, inp, ld, out)
     if all(k in inp for k in ("executor_core_ms_per_turn", "store_puts_per_turn")):
         cost = fleet_cost(cfg, inp, ld)
         out.add("C6", "L0", cost["usd_per_agent_hour"],

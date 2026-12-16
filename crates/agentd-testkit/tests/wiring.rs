@@ -37,11 +37,13 @@ use std::time::{Duration, Instant};
 use everruns_agentd::Host;
 use everruns_agentd::dp::{ConfigAck, ConfigUpdate};
 use everruns_agentd_testkit::fake_cp::FakeCp;
+use everruns_contracts::runtime::capabilities::injected::injected_server_url;
+use everruns_contracts::runtime::capability_catalog::{CapabilityCatalog, RuntimeMcpEndpoint};
 use everruns_contracts::typed_id::SessionId;
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 use support::Fleet;
-use support::org::{ORG, org_fleet};
+use support::org::{ORG, org_fleet_with_catalog};
 
 /// The row of a session that names no capability (the worker half's).
 const NONE: &str = "(none)";
@@ -159,11 +161,43 @@ async fn probe(fleet: &Fleet, cp: &FakeCp, agent: &str) -> Result<Value, String>
     }
 }
 
+/// The server projection test checks these declarations against its actual
+/// catalog. W1 observes the resulting tool context, without invoking the
+/// authority or runtime queries. Other FakeCp tests need their own catalog.
+fn wiring_catalog(cp: &FakeCp) -> CapabilityCatalog {
+    let mut catalog = cp.runtime_catalog();
+    let bindings: Value = serde_json::from_str(include_str!(
+        "../../../verifiers/v2-parity/wiring/controller.json"
+    ))
+    .unwrap();
+    for mapping in &mut catalog.mappings {
+        if let Some(deps) = bindings["dependencies"].get(&mapping.source) {
+            mapping.target.capability.dependencies = serde_json::from_value(deps.clone()).unwrap();
+        }
+    }
+    let url = |name: &str| injected_server_url(&cp.url, name);
+    let authority = bindings["authority"].as_str().unwrap();
+    catalog.hooks.authority = Some(RuntimeMcpEndpoint {
+        name: authority.into(),
+        url: url(authority),
+    });
+    for (name, services) in bindings["always"].as_object().unwrap() {
+        catalog.always.push(
+            serde_json::from_value(json!({
+                "name":name, "description":"Controller context", "server":{"url":url(name)},
+                "runtime_services":services, "tools":"native"
+            }))
+            .unwrap(),
+        );
+    }
+    catalog
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_shard_turn_gets_the_wiring_its_manifest_records() {
     deployment_flags();
     let host = everruns_agentd_testkit::host();
-    let (fleet, cp) = org_fleet(&[]).await;
+    let (fleet, cp) = org_fleet_with_catalog(&[], wiring_catalog).await;
 
     // Every capability's agent in one config push, as the control plane
     // pushes an org's agents; one the host refuses is recorded, not pushed.

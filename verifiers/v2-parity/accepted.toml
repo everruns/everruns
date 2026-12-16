@@ -77,3 +77,19 @@ item = "extension:SandboxStateStoreExt"
 side = "v1"
 reason = "A forked or spawned child's sandbox starts from its copied workspace in sync mode (agentd sandbox.rs) instead of a provider copy of the parent's box; the files are the same."
 approved = "2026-12-04 owner, project thread"
+
+[[accepted]]
+point = "W1"
+capability = "user_mcp"
+item = "extension:UserMcpStoreExt"
+side = "v1"
+reason = "Personal MCP management runs in the injected user_mcp controller service. The signed router test verifies the store receives the authenticated actor and admitted input."
+approved = "2026-12-16 owner, data plane qualification review"
+
+[[accepted]]
+point = "W1"
+capability = "user_mcp"
+item = "extension:McpLoginPrompterExt"
+side = "v1"
+reason = "The same controller service starts personal sign-in. The signed router test verifies a pending prompt reaches the caller and refuses an unattended start."
+approved = "2026-12-16 owner, data plane qualification review"

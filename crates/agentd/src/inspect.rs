@@ -70,6 +70,15 @@ pub struct ShardReport {
     pub queued_inputs: usize,
     pub feed_pending: usize,
     pub rss_mb: u64,
+    /// Process-wide SSE admission. Older binaries omit both readings.
+    #[serde(default)]
+    pub stream_limit: usize,
+    #[serde(default)]
+    pub active_streams: usize,
+    /// Process soft descriptor limit. Older images and non-Linux hosts
+    /// cannot attest the load deployment's socket budget.
+    #[serde(default)]
+    pub open_file_limit: Option<u64>,
     /// Of `rss_mb`: the estimate of resident events, and the Raft log
     /// disk index and writer buffer. Encoded log bytes on disk are not
     /// subtracted from RSS. The rest is metadata and allocator slack.
@@ -77,6 +86,12 @@ pub struct ShardReport {
     pub resident_mb: u64,
     #[serde(default)]
     pub log_mb: u64,
+    /// A byte-precise calibration pair. Historical log_mb measured encoded
+    /// backlog, and rounding a small resident index to MiB loses precision.
+    #[serde(default)]
+    pub wal_resident_bytes: u64,
+    #[serde(default)]
+    pub memory_limit_bytes: u64,
     /// Object store writes this node's process made since it started, by
     /// kind (`store::PUT_KINDS`): what a run costs in requests.
     #[serde(default)]
@@ -149,17 +164,39 @@ pub(crate) fn diagnostics_unavailable(error: std::io::Error) -> StatusCode {
     StatusCode::SERVICE_UNAVAILABLE
 }
 
+fn parse_open_file_limit(limits: &str) -> Option<u64> {
+    let fields = limits
+        .lines()
+        .find_map(|line| line.strip_prefix("Max open files "))?;
+    fields.split_whitespace().next()?.parse().ok()
+}
+
+#[test]
+fn inspector_reads_soft_limit_only() {
+    assert_eq!(
+        parse_open_file_limit("Max open files   4096    65536  files"),
+        Some(4096)
+    );
+    assert_eq!(
+        parse_open_file_limit("Max open files   unknown 65536  files"),
+        None
+    );
+    assert_eq!(parse_open_file_limit(""), None);
+}
+
 /// `GET /shard/inspect`.
 pub(crate) async fn shard(State(node): State<Arc<Node>>) -> Result<Json<ShardReport>, StatusCode> {
+    let open_file_limit = std::fs::read_to_string("/proc/self/limits")
+        .ok()
+        .and_then(|limits| parse_open_file_limit(&limits));
     // Before the state lock: `resident` takes it too.
     let resident_mb = node.shared.resident().0 >> 20;
-    let log_mb = node
+    let wal_resident_bytes = node
         .wal
         .diagnostics()
         .await
         .map_err(diagnostics_unavailable)?
-        .resident_bytes
-        >> 20;
+        .resident_bytes;
     let state = node.shared.state.read();
     let mut moves: Vec<MoveView> = state
         .sessions
@@ -175,6 +212,7 @@ pub(crate) async fn shard(State(node): State<Arc<Node>>) -> Result<Json<ShardRep
     let moves_total = moves.len();
     moves.sort_by_key(|m| m.session.to_string());
     moves.truncate(MOVES_SHOWN);
+    let (stream_limit, active_streams) = crate::stream::watcher_counts();
     Ok(Json(ShardReport {
         shard: node.cfg.shard,
         node: node.cfg.node_id,
@@ -196,12 +234,17 @@ pub(crate) async fn shard(State(node): State<Arc<Node>>) -> Result<Json<ShardRep
         queued_inputs: state.sessions.values().map(|s| s.queued()).sum(),
         feed_pending: state.feed.records.len(),
         rss_mb: crate::api::rss_mb(),
+        stream_limit,
+        active_streams,
+        open_file_limit,
         store_puts: crate::store::puts()
             .into_iter()
             .map(|(kind, n)| (kind.to_owned(), n))
             .collect(),
         resident_mb,
-        log_mb,
+        log_mb: wal_resident_bytes >> 20,
+        wal_resident_bytes,
+        memory_limit_bytes: node.pressure.limit,
         moves_total,
         moves,
     }))

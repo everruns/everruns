@@ -48,6 +48,10 @@ pub struct StateMemory {
     pub session_table_capacity: u64,
     /// Live typed SessionState values; excludes HashMap buckets/control/slack.
     pub session_values_inline_bytes: u64,
+    /// One authority per live session. Excludes transient snapshot copies,
+    /// Arc counters and nested buffers.
+    #[serde(default)]
+    pub authority_struct_bytes: u64,
     pub session_string_backing_bytes: u64,
     pub forwarded: u64,
     pub forwarded_table_capacity: u64,
@@ -79,6 +83,8 @@ impl StateMemory {
             session_table_capacity: state.sessions.capacity() as u64,
             session_values_inline_bytes: (state.sessions.len() as u64)
                 .saturating_mul(std::mem::size_of::<crate::state::SessionState>() as u64),
+            authority_struct_bytes: (state.sessions.len() as u64)
+                .saturating_mul(std::mem::size_of::<crate::authority::Authority>() as u64),
             forwarded: state.forwarded.len() as u64,
             forwarded_table_capacity: state.forwarded.capacity() as u64,
             directory: state.directory.len() as u64,
@@ -152,6 +158,11 @@ impl StateMemory {
                 "agentd_state_checkpoint_buffer_bytes",
                 "Nominal checkpoint Vec backing, excluding nested payloads.",
                 self.checkpoints.backing_bytes,
+            ),
+            (
+                "agentd_state_authority_struct_bytes",
+                "Authority structs owned by live sessions, excluding nested payloads.",
+                self.authority_struct_bytes,
             ),
             (
                 "agentd_state_authority_buffer_bytes",
@@ -238,6 +249,10 @@ mod tests {
         let segment_capacity = session.segments.capacity();
         state.sessions.insert(id, session);
         let measured = StateMemory::of(&state);
+        assert_eq!(
+            measured.authority_struct_bytes,
+            std::mem::size_of::<crate::authority::Authority>() as u64
+        );
         assert_eq!(measured.events.items, 0);
         assert_eq!(
             measured.events.backing_bytes,

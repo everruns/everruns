@@ -232,6 +232,19 @@ impl McpClient {
         let result = self
             .call(connection, tool_name, arguments, idempotency_key)
             .await?;
+        if let Some(required) = injected_connection_request(connection, &result) {
+            let message = required.blocked_message();
+            let mut blocked = tool_result(
+                tool_call_id.into(),
+                json!({
+                    "connection_required": &required, "error": &message,
+                }),
+                vec![],
+            );
+            blocked.error = Some(message);
+            blocked.connection_required = Some(required);
+            return Ok(blocked);
+        }
         let (json_result, images) = map_tool_call_result(&result);
         let mut mapped = tool_result(tool_call_id.into(), json_result, images);
         mapped.details = mcp_result_details(&result);
@@ -282,5 +295,83 @@ pub(crate) fn tool_result(
         error: None,
         connection_required: None,
         raw_output: None,
+    }
+}
+
+pub(super) const CONNECTION_REQUEST: &str = "io.everruns/connection_required";
+
+/// Ordinary MCP result metadata must never initiate a sign-in. Only promote
+/// typed errors from the operator's signed, injected capability endpoint.
+fn injected_connection_request(
+    connection: &McpConnection,
+    result: &McpToolCallResult,
+) -> Option<everruns_contracts::ConnectionRequired> {
+    if !result.is_error || connection.auth_mode != crate::McpServerAuthMode::SessionToken {
+        return None;
+    }
+    let value = result.meta.as_ref()?.get(CONNECTION_REQUEST)?;
+    let url = match &connection.endpoint {
+        McpEndpoint::Http { url, .. } => super::http::controller_url(url)?,
+        #[cfg(feature = "mcp-stdio")]
+        McpEndpoint::Stdio { .. } => return None,
+    };
+    let (_, endpoint) = url.path().rsplit_once("/v1/injected/")?;
+    let name = endpoint.strip_suffix("/mcp")?;
+    if name.is_empty() || name.contains('/') || url.query().is_some() || url.fragment().is_some() {
+        return None;
+    }
+    let required: everruns_contracts::ConnectionRequired =
+        serde_json::from_value(value.clone()).ok()?;
+    if required.provider.trim().is_empty()
+        || required.setup_url.as_deref().is_some_and(|route| {
+            !route.starts_with('/')
+                || route.starts_with("//")
+                || route.contains('\\')
+                || route.chars().any(char::is_control)
+        })
+    {
+        return None;
+    }
+    Some(required)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_signed_controller_errors_can_request_login() {
+        let base = "https://controller-login.invalid";
+        super::super::http::trust_controller_origin(base);
+        let url = format!("{base}/api/v1/injected/notes/mcp");
+        let mut connection = McpConnection::http("notes", &url);
+        let mut result: McpToolCallResult = serde_json::from_value(json!({
+            "content": [], "isError": true,
+            "_meta": { (CONNECTION_REQUEST): {
+                "provider":"notes", "subject":"user", "setup_url":"/settings/mcp"
+            }}
+        }))
+        .unwrap();
+        assert!(injected_connection_request(&connection, &result).is_none());
+        connection.auth_mode = crate::McpServerAuthMode::SessionToken;
+        assert!(injected_connection_request(&connection, &result).is_some());
+        for endpoint in [
+            "https://elsewhere.invalid/v1/injected/notes/mcp",
+            "https://controller-login.invalid/v1/ordinary/mcp",
+        ] {
+            let mut other = McpConnection::http("notes", endpoint);
+            other.auth_mode = crate::McpServerAuthMode::SessionToken;
+            assert!(injected_connection_request(&other, &result).is_none());
+        }
+        result.is_error = false;
+        assert!(injected_connection_request(&connection, &result).is_none());
+        result.is_error = true;
+        for invalid in [
+            json!(false),
+            json!({"provider":"notes","setup_url":"//elsewhere.invalid"}),
+        ] {
+            result.meta = Some(json!({(CONNECTION_REQUEST):invalid}));
+            assert!(injected_connection_request(&connection, &result).is_none());
+        }
     }
 }

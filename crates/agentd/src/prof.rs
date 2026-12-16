@@ -11,6 +11,7 @@ const OTHER: &str = "<other_names>";
 struct Samples {
     calls: u64,
     total_us: u64,
+    max_us: u64,
     observations: u64,
     buckets: [u64; BUCKETS],
     saturated: bool,
@@ -21,6 +22,7 @@ impl Default for Samples {
         Self {
             calls: 0,
             total_us: 0,
+            max_us: 0,
             observations: 0,
             buckets: [0; BUCKETS],
             saturated: false,
@@ -40,6 +42,7 @@ impl Samples {
         }
         // Round up so a sub-microsecond tail cannot exceed its reported bound.
         let us = elapsed.as_nanos().div_ceil(1000).min(u64::MAX as u128) as u64;
+        self.max_us = self.max_us.max(us);
         let bucket = if us == 0 {
             0
         } else {
@@ -117,12 +120,13 @@ pub fn add(name: &'static str, started: Instant, n: u64) {
                     e.total_us.checked_div(e.calls).unwrap_or(0),
                     e.observations,
                     upper,
+                    e.max_us,
                 )
             })
             .collect();
         v.sort_by_key(|v| std::cmp::Reverse(v.2));
         tracing::info!(target: "everruns_agentd::prof", ?v,
-            "latency (name, calls, total ms, avg us, timed observations, p99 upper us; None is unavailable/open-ended)");
+            "latency (name, calls, total ms, avg us, timed observations, p99 upper us, max us rounded up; None is unavailable/open-ended)");
     }
 }
 
@@ -141,6 +145,7 @@ mod tests {
         assert_eq!(samples.observations, 100);
         assert_eq!(samples.calls, 98_001);
         assert_eq!(samples.total_us, 399);
+        assert_eq!(samples.max_us, 100);
         assert_eq!(samples.p99_upper_us(), Some(8));
         assert_eq!(samples.buckets.iter().sum::<u64>(), 100);
     }

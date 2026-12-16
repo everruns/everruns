@@ -967,9 +967,13 @@ impl RaftLogStorage<TypeConfig> for Wal {
         I::IntoIter: OptionalSend,
     {
         let entries: Vec<_> = entries.into_iter().collect();
-        self.blocking(move |wal| wal.write_entries(entries, Ack::Raft(callback)))
+        let started = std::time::Instant::now();
+        let result = self
+            .blocking(move |wal| wal.write_entries(entries, Ack::Raft(callback)))
             .await
-            .map_err(io_err)
+            .map_err(io_err);
+        crate::prof::add("wal_append", started, 1);
+        result
     }
 
     async fn truncate(&mut self, log_id: LogId) -> Result<(), StorageError> {
@@ -994,35 +998,39 @@ impl RaftLogStorage<TypeConfig> for Wal {
     }
 
     async fn purge(&mut self, log_id: LogId) -> Result<(), StorageError> {
-        self.blocking(move |wal| {
-            let mut inner = wal.inner.lock();
-            inner.ensure_healthy()?;
-            let result = (|| -> io::Result<()> {
-                inner.sync_now()?;
-                inner.purged = Some(log_id);
-                inner.save_meta()?;
-                inner.crash_point("purge:meta-saved")?;
-                let kept = inner.entries.split_off(&(log_id.index + 1));
-                let dropped: u64 = std::mem::replace(&mut inner.entries, kept)
-                    .values()
-                    .map(IndexedEntry::record_len)
-                    .sum();
-                inner.held -= dropped;
-                // A segment is wholly purged when the next one starts at or before
-                // the first entry we keep.
-                while inner.segments.len() > 1 && inner.segments[1].first <= log_id.index + 1 {
-                    let segment = inner.segments.remove(0);
-                    let _ = fs::remove_file(&segment.path);
+        let started = std::time::Instant::now();
+        let result = self
+            .blocking(move |wal| {
+                let mut inner = wal.inner.lock();
+                inner.ensure_healthy()?;
+                let result = (|| -> io::Result<()> {
+                    inner.sync_now()?;
+                    inner.purged = Some(log_id);
+                    inner.save_meta()?;
+                    inner.crash_point("purge:meta-saved")?;
+                    let kept = inner.entries.split_off(&(log_id.index + 1));
+                    let dropped: u64 = std::mem::replace(&mut inner.entries, kept)
+                        .values()
+                        .map(IndexedEntry::record_len)
+                        .sum();
+                    inner.held -= dropped;
+                    // A segment is wholly purged when the next one starts at or before
+                    // the first entry we keep.
+                    while inner.segments.len() > 1 && inner.segments[1].first <= log_id.index + 1 {
+                        let segment = inner.segments.remove(0);
+                        let _ = fs::remove_file(&segment.path);
+                    }
+                    Ok(())
+                })();
+                if let Err(error) = &result {
+                    inner.fence(error);
                 }
-                Ok(())
-            })();
-            if let Err(error) = &result {
-                inner.fence(error);
-            }
-            result
-        })
-        .await
-        .map_err(io_err)
+                result
+            })
+            .await
+            .map_err(io_err);
+        crate::prof::add("wal_purge", started, 1);
+        result
     }
 }
 

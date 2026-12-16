@@ -26,9 +26,75 @@ baseline = load("mixed_protocol_baseline")
 mixed = load("prove_mixed_protocol")
 fleet = load("fleet")
 stall_guard = load("memory_restart_stall")
+rejoin = load("prove_rejoin_under_load")
 
 
 class ProofControls(unittest.TestCase):
+    def test_rejoin_waits_for_consensus_before_choosing_a_victim(self):
+        # Run 49726818654 reported a leader while all replicas were still
+        # catching up at index zero. Term 2 was the first stable term.
+        boot = (2, 1, 0, 1)
+        ready = (2, 2, 4, 0)
+        samples = [boot] * 3 + [ready] * 3 + [ready, ready, (1, 2, 4, 0)] + [ready] * 6
+        with (patch.object(rejoin, "replica_status", side_effect=samples) as sample,
+              patch.object(rejoin.time, "sleep")):
+            self.assertEqual(rejoin.wait_for_ready_shard(), (2, 2))
+            self.assertEqual(sample.call_count, 15)
+
+    def test_rejoin_never_drives_an_unready_or_split_shard(self):
+        ready = (2, 2, 8, 0)
+        for bad in [(2, 2, 0, 0), (2, 2, 8, 1), (2, 3, 8, 0), (None, 2, 8, 0),
+                    (2, None, 8, 0), (2, 2, None, 0), (2, 2, 8, None)]:
+            with (self.subTest(bad=bad), patch.object(rejoin, "replica_status", side_effect=[ready, bad, ready] * 2),
+                  patch.object(rejoin.time, "monotonic", side_effect=[0, 0, 1, 31]),
+                  patch.object(rejoin.time, "sleep"), self.assertRaises(RuntimeError)):
+                rejoin.wait_for_ready_shard()
+
+    def test_runtime5_requires_the_actual_controller_and_delivery_assertions(self):
+        validate = load("prove_cp_history_custody").validate_report
+        delivery = dict(cp_fleet="real", provider="owned_local_tls_capture", earlier_reply_thread=True,
+                        first_durable_trigger=True, forged_reference_refused=True, persisted_schedule=True,
+                        requester_wake_top_level=True)
+        report = dict(ok=True, executed_cases=1, runtime5=True, platform_cli=True, saved_scripts=True,
+                      personal_management=True, helper_model=True, external_dreaming=True,
+                      conversation_delivery=delivery)
+        validate("runtime5", report)
+        for key in report:
+            with self.subTest(key=key), self.assertRaises(RuntimeError):
+                validate("runtime5", {k: v for k, v in report.items() if key != k})
+        for key in delivery:
+            with self.subTest(key=key), self.assertRaises(RuntimeError):
+                validate("runtime5", dict(report, conversation_delivery=dict(delivery, **{key: 1})))
+
+    def test_restarted_replica_keeps_executor_routing(self):
+        with (tempfile.TemporaryDirectory() as tmp, patch.object(fleet, "STATE", tmp),
+              patch.object(fleet, "TOPO", str(Path(tmp) / "topology.json")),
+              patch.object(fleet, "EXTRA", str(Path(tmp) / "extra.json")),
+              patch.object(fleet, "wait_ready"), patch.object(fleet, "start_executor"),
+              patch.object(fleet, "supervise"), patch.object(fleet.subprocess, "Popen") as spawn):
+            spawn.return_value.pid = 123
+            with patch.dict(fleet.os.environ, AGENTD_EXECUTOR_CAP="789"):
+                fleet.up(1, 1, 7100, 2)
+            with patch.dict(fleet.os.environ, clear=True):
+                fleet.start(0, 1)
+            self.assertEqual([c.kwargs["env"].get("AGENTD_EXECUTOR_CAP")
+                              for c in spawn.call_args_list], ["789", "789"])
+
+    def test_seed_requires_every_first_turn(self):
+        with patch.object(fleet, "nodes_of", return_value=[1]), patch.object(fleet, "addr", return_value="test"), \
+             patch.object(fleet.subprocess, "run") as run, patch.object(fleet.urllib.request, "urlopen") as read:
+            for patch_report in (dict(errors=1), dict(turns_completed=0), dict(errors=None),
+                                 dict(successful_turns=0), dict(successful_turns=True), {}):
+                report = dict(sessions=1, turns_completed=1, errors=0)
+                report.update(patch_report)
+                run.return_value = Mock(returncode=0, stdout=json.dumps(report))
+                with self.assertRaisesRegex(RuntimeError, "seed incomplete"):
+                    fleet.seed(1, which=[0])
+                read.assert_not_called()
+            read.return_value.__enter__.return_value = io.StringIO('{"sessions":1}')
+            run.return_value = Mock(returncode=0, stdout=json.dumps(dict(report, successful_turns=1)))
+            self.assertEqual(fleet.seed(1, which=[0]), {"0": 1})
+
     def test_new_protocol_requires_an_exact_previous_writer(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

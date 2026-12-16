@@ -4,6 +4,8 @@ adapter reads must still appear in the harness that prints it."""
 import json
 import os
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 
 from checks import cloud, fleettests, local
 from engine.config import REPO
@@ -29,20 +31,45 @@ def vals(out):
 
 
 class Adapters(unittest.TestCase):
+    def test_local_memory_limits_follow_the_layout(self):
+        ctx = SimpleNamespace(cfg=CFG, size=0.125, evidence="/tmp")
+        with patch.object(local.X, "run_logged", return_value=("{}", 0)) as run:
+            for script, scale in (("prove_rejoin_under_load.py", 1), ("shard_soak.py", ctx.size)):
+                with self.subTest(script=script), patch.dict(os.environ, AGENTD_EXECUTOR_MEMORY_LIMIT_MB="99999"):
+                    _, command = local.harness(ctx, script, [], "run")
+                    env = run.call_args.kwargs["env"]
+                    limit = str(int(CFG.layout["executor_memory_limit_mb"] * scale))
+                    self.assertEqual(env["AGENTD_STREAM_PROFILE"], "standard")
+                    self.assertEqual(env["AGENTD_EXECUTOR_MEMORY_LIMIT_MB"], limit)
+                    self.assertIn(f"AGENTD_EXECUTOR_MEMORY_LIMIT_MB={limit}", command)
+                    if scale == 1:
+                        self.assertEqual(env["AGENTD_MEMORY_LIMIT_MB"], str(CFG.layout["node_memory_limit_mb"]))
+
     def test_shard_soak(self):
         samples = [json.loads(l) for l in read(os.path.join(FIX, "shard_soak.samples.jsonl")).splitlines()]
         v = vals(local.shard_soak(fx("shard_soak.summary.json"), samples))
-        self.assertEqual(v["A4"], 0)
-        self.assertTrue(v["E1"])
-        self.assertEqual(set(v), {"A4", "E1"})  # memory and creep score in agents-75k
+        self.assertIsNone(v["A4"])  # legacy artifact has no crash or completion counters
+        self.assertNotIn("E1", v)  # a kill is not a recovery observation
 
     def test_scale_fits_a_curve(self):
         out = local.scale(fx("scale.json"), goal_shards=40)
         self.assertEqual(len(out.metrics["scale_curve"]), 4)
         self.assertIn("D1", vals(out))
 
+    def test_incomplete_scaling_cannot_fit_a_curve(self):
+        rows = fx("scale.json")
+        self.assertFalse(local.scale(rows[:-1], 40).metrics)
+        rows[-1]["turns"] -= 1
+        self.assertFalse(local.scale(rows, 40).metrics)
+
     def test_rejoin_and_many_sessions(self):
-        self.assertTrue(vals(local.rejoin(fx("rejoin.json")))["E1"])
+        historic = fx("rejoin.json")
+        self.assertFalse(vals(local.rejoin(historic))["E1"])
+        result = dict(historic, turns_per_session=10, streaming_sessions=600,
+                      stream_delivery=dict(finished_sessions=600, duplicates=0, missing=0, events=6000, p99_ms=740))
+        self.assertFalse(vals(local.rejoin(result))["E1"])
+        result.update(successful_turns=result["turns_completed"], term_before_load=4, term_at_end=4, shed=0)
+        self.assertTrue(vals(local.rejoin(result))["E1"])
         ms = fx("many_sessions.json")
         self.assertTrue(vals(local.many_sessions(ms, 2))["A1"])
         ms["errors"] = 3
@@ -107,7 +134,7 @@ class CloudImport(unittest.TestCase):
         run["summary"]["turns_per_session"] = 10
         out = cloud.import_run(run, "45197793040", "L3", 1_000_000)
         v = vals(out)
-        self.assertTrue(v["A1"])
+        self.assertFalse(v["A1"])  # old wait counters include failed outcomes
         self.assertEqual(v["A4"], 0)
         self.assertFalse(v["E1"])  # one of three groups faulted
         self.assertEqual(set(v), {"A1", "A4", "E1"})

@@ -137,8 +137,10 @@ def scaled(a):
     s = a.scale
     return {
         "sessions": max(30, int(GATE["sessions_per_shard"] * s)),
+        "ramp": a.ramp, "turns": a.turns, "think": a.think, "stream": a.stream, "agent": a.agent,
         "budget_mb": int(GATE["budget_mb"] * s),
-        "limit_mb": int(GATE["limit_mb"] * s),
+        "limit_mb": int(a.limit_mb * s),
+        "steady_interval": a.steady_interval,
         # Not scaled: Raft entries come from batching cadence, not from the
         # session count (EKS shard 0 applied 47-70 entries/s with 25k
         # sessions, each entry tens of KB). A scaled count snapshots eight
@@ -166,6 +168,8 @@ def main():
     p.add_argument("--scale", type=float, default=0.125, help="share of one EKS gate shard")
     p.add_argument("--ramp", type=int, default=GATE["ramp"])
     p.add_argument("--turns", type=int, default=GATE["turns"])
+    p.add_argument("--limit-mb", type=int, default=GATE["limit_mb"], help="unscaled node limit in MiB")
+    p.add_argument("--steady-interval", type=float, help="timed workload interval in seconds")
     p.add_argument("--think", type=float, default=GATE["think"])
     p.add_argument("--stream", type=float, default=GATE["stream"])
     p.add_argument("--agent", default="mix")
@@ -208,12 +212,14 @@ def main():
             except (FileNotFoundError, ValueError):
                 pass
     started = time.time()
+    gateways = NODES[1:] if a.steady_interval and not a.no_chaos else NODES
     drive = subprocess.Popen(
-        [DRIVE, "load", "--gateways", ",".join(f"http://{fleet.addr(0, n)}" for n in NODES),
+        [DRIVE, "load", "--gateways", ",".join(f"http://{fleet.addr(0, n)}" for n in gateways),
          "--agent", a.agent, "--sessions", str(cfg["sessions"]), "--turns", str(a.turns),
          "--concurrency", str(cfg["sessions"]), "--think", str(a.think), "--stream", str(a.stream),
          "--persistent", "--rate", f"{cfg['sessions'] / max(a.ramp, 1):.3f}",
-         "--duration", str(a.ramp)],
+         "--duration", str(a.ramp),
+         *(["--steady-interval", str(a.steady_interval)] if a.steady_interval is not None else [])],
         stdout=subprocess.PIPE, stderr=open(os.path.join(a.out, "drive.log"), "w"), text=True)
     report = {}
     reader = threading.Thread(target=lambda: report.update(json.loads(drive.stdout.read() or "{}")))
@@ -226,6 +232,7 @@ def main():
     down_until = {}  # node -> time it comes back
     peak = {n: 0.0 for n in NODES}
     peak_log = {n: 0 for n in NODES}
+    peak_wal = {n: 0 for n in NODES}
     peak_unaccounted = {n: 0 for n in NODES}
     peak_remainder = {n: 0 for n in NODES}
     peak_event_buffer_slack = {n: 0 for n in NODES}
@@ -277,6 +284,7 @@ def main():
                 live = ((st.get("heap") or {}).get("allocated_mb")) if st else None
                 row["nodes"][n] = {"pid": pid, "rss_mb": round(rss), "log_mb": st.get("wal_held_mb"),
                                    "resident_mb": st.get("resident_mb"),
+                                   "wal_resident_bytes": st.get("wal_resident_bytes"),
                                    "unaccounted_mb": round(rss - counted) if st else None,
                                    "heap": st.get("heap"),
                                    # Structural overlays are diagnostics only;
@@ -298,6 +306,7 @@ def main():
                             count - last if count >= last else count)
                         seen[n][action] = count
                 peak[n] = max(peak[n], rss)
+                peak_wal[n] = max(peak_wal[n], st.get("wal_resident_bytes") or 0)
                 peak_log[n] = max(peak_log[n], st.get("wal_held_mb") or 0)
                 structural = st.get("state_memory") or {}
                 peak_event_buffer_slack[n] = max(peak_event_buffer_slack[n],
@@ -337,9 +346,17 @@ def main():
         # session that started finished every turn.
         "sessions_started": report.get("sessions"),
         "turns": report.get("turns_completed"),
+        "successful_turns": report.get("successful_turns"),
         "turns_missing": missing,
         "stalled": report.get("stalled"),
         "errors": report.get("errors"),
+        "stream_errors": report.get("stream_errors"),
+        "stream_error_kinds": report.get("stream_error_kinds"),
+        "streamed_events": report.get("streamed_events"),
+        "streaming_sessions": report.get("streaming_sessions"),
+        "stream_delivery": report.get("stream_delivery"),
+        "steady_offered": report.get("steady_offered"),
+        "peak_offered": report.get("peak_offered"),
         # Retain the driver's measured workload throughput/latency in the
         # human-readable CI summary, not only its discarded stdout.
         "load_wall_secs": report.get("wall_secs"),
@@ -353,6 +370,7 @@ def main():
         "peak_rss_mb": {n: round(v) for n, v in peak.items()},
         "peak_rss_share_of_limit": round(max(peak.values()) / cfg["limit_mb"], 3),
         "peak_log_mb": peak_log,
+        "peak_wal_resident_bytes": peak_wal,
         "peak_event_buffer_slack_bytes": peak_event_buffer_slack,
         "heap_profile_enabled": bool(a.heap_profile),
         "peak_unaccounted_mb": {n: round(v) for n, v in peak_unaccounted.items()},
@@ -375,7 +393,14 @@ def main():
     if over:
         print(f"remainder {summary['peak_remainder_share_of_limit']} of the limit is over "
               f"{a.max_unaccounted}", flush=True)
-    if oom or crashes or over or report.get("errors") or missing or drive.returncode:
+    if not report.get("sessions") or type(report.get("errors")) is not int or not all(peak.values()):
+        sys.exit("incomplete drive report or missing node memory readings")
+    if a.steady_interval is not None and (report.get("sessions") != cfg["sessions"]
+            or report.get("steady_offered") != 10 * cfg["sessions"]
+            or report.get("peak_offered") != 5 * cfg["sessions"]
+            or report.get("successful_turns") != 16 * cfg["sessions"]):
+        sys.exit("timed drive missed its session, steady, peak or successful turn target")
+    if oom or crashes or over or report["errors"] or missing or drive.returncode:
         sys.exit(f"failed: {len(oom)} out-of-memory kills, {len(crashes)} crashes, "
                  f"{report.get('errors')} errors, "
                  f"{missing} turns missing, driver exit {drive.returncode}")

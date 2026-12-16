@@ -12,6 +12,18 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use support::Fleet;
 
+#[test]
+fn raft_cannot_claim_another_nodes_unstarted_port() {
+    let api = tokio::net::TcpSocket::new_v4().unwrap();
+    api.set_reuseaddr(true).unwrap();
+    api.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let addr = api.local_addr().unwrap();
+    assert!(matches!(
+        support::reserve_raft(addr),
+        Err(error) if error.kind() == std::io::ErrorKind::AddrInUse
+    ));
+}
+
 /// Every replica of shard 0's view of `session`.
 async fn replicas(fleet: &Fleet, session: &str) -> Vec<Value> {
     let mut out = Vec::new();

@@ -96,6 +96,12 @@ def start(shard, node, extra_env=None):
     # Raft on its own listener and threads, as deployed: node port + 50
     # (a shard's nodes use ports base + 100 * shard + 1..49).
     env.setdefault("AGENTD_RAFT_PORT_OFFSET", "50")
+    # A standalone "start" must keep the original routing. With a missing
+    # cap the replacement runs turns locally instead of dispatching them.
+    cap_path = os.path.join(STATE, "executor-cap")
+    if os.path.isfile(cap_path):
+        with open(cap_path) as f:
+            env["AGENTD_EXECUTOR_CAP"] = f.read().strip()
     env.update(extra_env or {})
     entry = extra().get(str(shard), {}).get(str(node), {})
     args = [binary(), "node", "--topology", entry.get("topology", TOPO),
@@ -317,12 +323,11 @@ def up(shards, nodes, base, executors=0):
         for c in range(shards)}}
     with open(TOPO, "w") as f:
         json.dump(topo, f, indent=2)
-    node_env = {}
-    if executors:
-        node_env["AGENTD_EXECUTOR_CAP"] = os.environ.get("AGENTD_EXECUTOR_CAP", "256")
+    with open(os.path.join(STATE, "executor-cap"), "w") as f:
+        f.write(os.environ.get("AGENTD_EXECUTOR_CAP", "256" if executors else "0"))
     for c in range(shards):
         for n in range(1, nodes + 1):
-            start(c, n, node_env)
+            start(c, n)
     wait_ready()
     for n in range(1, executors + 1):
         start_executor(n)
@@ -362,19 +367,28 @@ def seed(per_shard, which=None):
     # Gateways place sessions unevenly across shards, so seed in rounds until
     # the emptiest shard holds `per_shard` (each round tops up its shortfall
     # times the shard count, plus a tenth), at most four rounds.
-    started, errors, want = time.time(), 0, per_shard * len(which)
+    started, want = time.time(), per_shard * len(which)
     held = {}
     for _ in range(4):
         out = subprocess.run([drive, "load", "--gateways", gws, "--agent", "sim", "--scenarios", "chat-short",
                               "--sessions", str(want), "--turns", "1",
                               "--concurrency", "500"], capture_output=True, text=True)
-        errors += (json.loads(out.stdout or "{}") or {}).get("errors") or 0
+        # A created session with a failed first turn is not the seeded
+        # workload. Verify the driver before trusting the shard inventory.
+        report = json.loads(out.stdout or "{}")
+        if (out.returncode or type(report.get("errors")) is not int or report["errors"] != 0
+                or any(type(report.get(k)) is not int or report[k] != want
+                       for k in ("sessions", "turns_completed", "successful_turns"))):
+            raise RuntimeError(f"seed incomplete: expected {want}, done {report.get('turns_completed')}, "
+                               f"errors {report.get('errors')}, exit {out.returncode}")
         held = holding()
         short = per_shard - min((held.get(str(c), 0) for c in which), default=0)
         if short <= 0:
             break
         want = int(short * len(which) * 1.1) + 1
-    print(json.dumps({"seeded": held, "seed_s": round(time.time() - started), "seed_errors": errors}), flush=True)
+    print(json.dumps({"seeded": held, "seed_s": round(time.time() - started), "seed_errors": 0}), flush=True)
+    if short > 0:
+        raise RuntimeError(f"seed below {per_shard} per shard: {held}")
     return held
 
 

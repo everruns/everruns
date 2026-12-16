@@ -151,7 +151,7 @@ pub fn trust_controller_origin(url: &str) {
 }
 
 /// `url`, parsed, when it is on a trusted controller's origin.
-fn controller_url(url: &str) -> Option<url::Url> {
+pub(super) fn controller_url(url: &str) -> Option<url::Url> {
     let parsed = url::Url::parse(url).ok()?;
     let origin = origin_of(&parsed);
     CONTROLLER_ORIGINS

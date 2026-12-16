@@ -807,6 +807,10 @@ pub struct SessionView {
     /// The execution epoch holding the session, if any.
     pub active: Option<crate::authority::Holder>,
     pub turns_completed: u64,
+    /// The count includes failures and cancellations. Report the last
+    /// committed outcome separately, including when events were unloaded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_turn_succeeded: Option<bool>,
     pub placement: Placement,
     /// The org the session is billed to.
     #[serde(default)]
@@ -829,6 +833,12 @@ impl SessionView {
             inbox: s.queued(),
             active: s.authority.holder.clone(),
             turns_completed: s.turns_completed(),
+            last_turn_succeeded: s
+                .authority
+                .finished
+                .back()
+                .and_then(|(turn, _)| s.authority.terminal.get(turn))
+                .map(|event| event.event_type == everruns_core::TURN_COMPLETED),
             placement: s.placement,
             tenant: s.tenant.clone(),
             detached: s.authority.detached.len(),

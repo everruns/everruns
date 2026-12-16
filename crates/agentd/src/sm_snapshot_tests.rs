@@ -797,6 +797,21 @@ fn capture_reopen_and_move_preserve_mutable_recovery_quota_and_deletion_metadata
     let mut expected = serde_json::to_value(&*shared.state.read()).unwrap();
     expected["sessions"][id.to_string()] = expected_image;
     let mut captured = machine.snapshot_state();
+    {
+        let mut live = shared.state.write();
+        let active = live.sessions.get_mut(&id).unwrap();
+        let frozen = &captured.sessions[&id];
+        // Copying the snapshot must not walk every session's receipt
+        // history while Raft apply is blocked on the state lock.
+        assert!(std::ptr::eq(
+            &active.authority.pending,
+            &frozen.authority.pending,
+        ));
+        let inbox = frozen.authority.inbox;
+        active.authority.inbox += 1;
+        assert_eq!(frozen.authority.inbox, inbox);
+        assert_eq!(active.authority.inbox, inbox + 1);
+    }
     assert!(
         captured.deleted_discard.is_empty(),
         "removed payloads are process-local work"
@@ -857,4 +872,31 @@ fn capture_reopen_and_move_preserve_mutable_recovery_quota_and_deletion_metadata
         serde_json::to_value(&mirror.sessions[&id]).unwrap(),
         expected["sessions"][id.to_string()]
     );
+}
+
+#[tokio::test]
+async fn snapshot_copy_yields_the_raft_worker_while_state_is_busy() {
+    use super::{Shared, StateMachine};
+    use crate::store::Store;
+    use openraft::RaftSnapshotBuilder;
+    use std::time::Duration;
+
+    let dir = tempfile::tempdir().unwrap();
+    let shared = Shared::new(Store::open("memory://").unwrap(), 0);
+    let mut machine = StateMachine::open(dir.path(), shared.clone()).unwrap();
+    let (locked, ready) = tokio::sync::oneshot::channel();
+    let (release, wait) = std::sync::mpsc::channel();
+    let writer = tokio::task::spawn_blocking(move || {
+        let _guard = shared.state.write();
+        locked.send(()).unwrap();
+        // A regression must fail the test without hanging the runtime.
+        wait.recv_timeout(Duration::from_secs(5))
+    });
+    ready.await.unwrap();
+    let snapshot = machine.build_snapshot();
+    tokio::pin!(snapshot);
+    assert!(futures::poll!(&mut snapshot).is_pending());
+    release.send(()).expect("snapshot blocked the Raft worker");
+    writer.await.unwrap().unwrap();
+    snapshot.await.unwrap();
 }

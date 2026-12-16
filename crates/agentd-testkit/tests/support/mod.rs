@@ -49,6 +49,19 @@ fn reserve() -> TcpSocket {
     socket
 }
 
+/// A reusable bind on Linux can silently overlap another node's API
+/// reservation until one starts listening. Claim the port exclusively
+/// first, then allow the real listener to bind beside this guard.
+pub(super) fn reserve_raft(addr: SocketAddr) -> std::io::Result<TcpSocket> {
+    let socket = TcpSocket::new_v4()?;
+    socket.bind(addr)?;
+    // macOS drops this guard at startup because the production listener
+    // does not enable SO_REUSEPORT.
+    #[cfg(not(target_os = "macos"))]
+    socket.set_reuseaddr(true)?;
+    Ok(socket)
+}
+
 /// A node's port and, with a Raft port offset, its Raft port as well.
 fn reserve_with(offset: u16) -> (TcpSocket, Option<TcpSocket>) {
     loop {
@@ -61,8 +74,7 @@ fn reserve_with(offset: u16) -> (TcpSocket, Option<TcpSocket>) {
             continue;
         };
         raft.set_port(raft_port);
-        let socket = shareable();
-        if socket.bind(raft).is_ok() {
+        if let Ok(socket) = reserve_raft(raft) {
             return (port, Some(socket));
         }
     }
@@ -251,6 +263,15 @@ impl Fleet {
             let _runtime = rt.enter();
             listen_on(listen)
         };
+        // On macOS the dedicated Raft listener cannot bind beside the
+        // reservation without SO_REUSEPORT. Release only its own reservation
+        // at startup. The production listener must remain exclusive.
+        #[cfg(target_os = "macos")]
+        if cfg.raft_port_offset != 0 {
+            let port = listen.port() + cfg.raft_port_offset;
+            self.raft_ports
+                .retain(|s| s.local_addr().unwrap().port() != port);
+        }
         let host = Arc::new(everruns_agentd_testkit::host());
         let topology = self.topology.clone();
         let failed = self.failed.clone();

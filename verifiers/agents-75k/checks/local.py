@@ -12,6 +12,7 @@ import os
 import statistics
 import sys
 
+import load_evidence as evidence
 from engine import runners as X
 from engine.config import REPO
 from . import Check, Output
@@ -40,6 +41,8 @@ def slope_per_hour(points):
 
 def memory_bench(result):
     out = Output(density=result["sessions"])
+    if not evidence.zero(result.get("errors")) or result.get("turns") != result["sessions"] * result["turns_per_session"]:
+        raise ValueError("memory benchmark did not finish every turn")
     g = result["gated"]
     out.add("C1", "L2", g["node_rss_mb_per_1k_sessions"], note=f"{result['sessions']:,} sessions on one shard, {result.get('profile')} build")
     out.add("C5", "L2", g["puts_per_turn"])
@@ -55,12 +58,12 @@ def memory_bench(result):
 
 def shard_soak(summary, samples):
     cfg = summary["config"]
-    out = Output(density=cfg["sessions"])
+    out = Output(density=summary.get("sessions_started") or 0)
     # Decision: a crash fails the gate like an out-of-memory kill; a controlled
     # restart (exit 75, before the limit) is counted apart, as the soak does.
     ooms, crashes = len(summary["oom_kills"]), len(summary.get("crashes") or [])
     restarts = summary.get("restarts") or []
-    out.add("A4", "L2", ooms + crashes,
+    out.add("A4", "L2", evidence.soak_kills(summary),
             note=f"limit {cfg['limit_mb']} MB, peak share {summary['peak_rss_share_of_limit']}, "
                  f"{ooms} out-of-memory kills, {crashes} crashes, {len(restarts)} controlled restarts, "
                  f"snapshot every {cfg.get('snapshot_every', '?')} entries")
@@ -73,29 +76,33 @@ def shard_soak(summary, samples):
         out.add("C3", "L2", round(max(shares), 3),
                 note="memory ledger remainder" if summary.get("peak_remainder_mb") else "resident set less events and Raft log")
     killed = {k.split()[-1] for c in summary.get("chaos", []) for k in c["killed"] if k.startswith("node")}
-    if summary.get("chaos"):
-        out.add("E1", "L2", (summary.get("errors") or 0) == 0, note=f"killed {summary['chaos'][0]['killed']}, {summary.get('errors')} errors")
+    # E1 comes from the rejoin proof, which also observes the follower.
     creep = []
     if samples:
         start = cfg.get("ramp", 600) + 300
         end = 0.8 * samples[-1]["t"]
+        if cfg.get("steady_interval"):
+            # Bracket the whole steady phase, allowing at most one short
+            # sample interval at either end. Never credit a compressed soak.
+            start = cfg["ramp"] - 2
+            end = cfg["ramp"] + 10 * cfg["steady_interval"] + 2
         for n in samples[0]["nodes"]:
             if n in killed:
                 continue
             pts = [(r["t"], r["nodes"][n]["rss_mb"]) for r in samples if start <= r["t"] <= end and r["nodes"][n]["rss_mb"]]
+            if len(pts) < 4 or pts[-1][0] - pts[0][0] < 3600:
+                continue
             s = slope_per_hour(pts)
             if s is not None:
                 creep.append(s)
     if creep:
         out.add("F1", "L2", round(max(0.0, max(creep)), 4), note="steady window, nodes not killed")
-    # The Raft log's peak share of the soak's memory limit: below goal density
-    # the verifier counts a soak only when this is near the gate's
-    # (levels.toml [L2.scaled]).
-    logs = summary.get("peak_log_mb") or {}
-    if logs and cfg.get("limit_mb"):
-        share = round(max(logs.values()) / cfg["limit_mb"], 4)
+    # Keep encoded WAL samples and old, MiB-rounded estimates out of calibration.
+    logs = summary.get("peak_wal_resident_bytes")
+    if (isinstance(logs, dict) and len(logs) == 3 and all(evidence.positive(v) for v in logs.values())
+            and evidence.positive(cfg.get("limit_mb")) and cfg.get("steady_interval") == 360):
         for e in out.entries:
-            e["log_share"] = share
+            e["resident_wal_share"] = max(logs.values()) / (cfg["limit_mb"] << 20)
     return out
 
 
@@ -110,12 +117,19 @@ def bench(result):
 
 def drill(res):
     out = Output(density=res["sessions"] / res["shards"])
-    ok = all((c or {}).get("ok") for c in res["check"].values())
+    checks = res["check"]
+    ok = ({"first", "second"} <= checks.keys()
+          and all(c.get("ok") is True and evidence.zero(c.get("failed_sessions")) for c in checks.values())
+          and evidence.zero(res.get("load", {}).get("errors"))
+          and res["load"].get("turns_completed") == res["sessions"]
+          and bool(res.get("rebuilt")) and res["rebuilt"].get("ok", True) is True)
     # E2 passes when the shard is rebuilt and every session finishes, resends
     # included; messages lost in the shipping window are judged only by U10
     # (owner, 2026-11-25), so one loss is not counted twice.
-    out.add("E2", "L2", bool(ok) and bool(res.get("rebuilt")),
+    out.add("E2", "L2", ok,
             note=f"rebuild {res['rebuild_s']} s, leader back {res['kill_to_leader_s']} s, {res['second_messages_lost']} second messages resent")
+    if not ok:
+        return out
     if res.get("ship_lag_s", {}).get("p99") is not None:
         out.add("F3", "L2", res["ship_lag_s"]["p99"])
     # The 75k verifier's durability points read the same drill in detail.
@@ -136,15 +150,19 @@ def scale(results):
     scaling."""
     out = Output()
     curve = sorted((r["shards"], r["turns_per_sec"]) for r in results)
-    out.metrics["scale_curve"] = [list(p) for p in curve]
+    if [n for n, _ in curve] != [1, 2, 3]:
+        return out
     one = dict(curve).get(1)
     n, top = curve[-1]
     if not one or n < 2:
         return out
-    errors = sum(r.get("errors") or 0 for r in results)
-    eff = 0.0 if errors else top / (n * one)
+    errors = sum(not evidence.scale_row(r) or r.get("sessions") != results[0].get("sessions") for r in results)
+    if not errors:
+        out.metrics["scale_curve"] = [list(p) for p in curve]
+        out.metrics["scale_efficiency"] = top / (n * one)
+    eff = out.metrics.get("scale_efficiency", 0.0)
     out.add("B6", "L2", round(eff, 3),
-            note=f"{one:,.0f} turns/s on 1 shard, {top:,.0f} on {n}" + (f", {errors} errors" if errors else ""))
+            note=f"{one:,.0f} turns/s on 1 shard, {top:,.0f} on {n}" + (f", {errors} invalid rows" if errors else ""))
     return out
 
 
@@ -152,37 +170,40 @@ def ramp(res):
     """B3: sessions created a second at the goal's ramp rate. A run with
     errors scores 0: creates that failed are not a ramp."""
     out = Output()
-    ok = (res.get("errors") or 0) == 0
+    ok = evidence.zero(res.get("errors"))
     out.add("B3", "L2", round(res.get("created_per_sec") or 0, 2) if ok else 0,
             note=f"{res.get('offered_per_sec')}/s offered, create p99 {res.get('create_p99_ms')} ms, "
                  f"{res.get('shed')} refused and retried, {res.get('errors')} errors")
     return out
 
 
-def peak(res):
+def peak(res, max_shed=0.001):
     """B2: turns served a second at three times the pace. It counts only
     when under 0.1% of requests were shed and none failed (the point's
     title): a peak served by refusing work is not served."""
     out = Output()
-    ok = (res.get("errors") or 0) == 0 and (res.get("shed_share") or 0) <= 0.001
-    out.add("B2", "L2", res.get("turns_per_sec") or 0 if ok else 0,
+    share = res.get("shed_share")
+    ok = evidence.zero(res.get("errors")) and type(share) in (int, float) and 0 <= share < max_shed
+    out.add("B2", "L2", (res.get("turns_per_sec") or 0) if ok else 0,
             note=f"{res.get('offered_turns_per_sec')} turns/s offered, {res.get('turns_per_sec')} served, "
-                 f"{res.get('shed_share', 0):.3%} shed, {res.get('errors')} errors")
+                 f"{share} shed share, {res.get('errors')} errors")
     return out
 
 
 def rejoin(result):
     held = result.get("sessions_per_shard") or {}
     out = Output(density=min(held.values()) if held else 0)
-    note = f"{result.get('errors')} errors, caught up in {result.get('caught_up_secs')} s"
-    out.add("E1", "L2", bool(result.get("ok")), note=note)
-    out.add("R3", "L2", bool(result.get("ok")), note=note)
+    delivery = result.get("stream_delivery") or {}
+    note = (f"{result.get('errors')} errors, {result.get('shed')} retries, caught up in {result.get('caught_up_secs')} s, "
+            f"terms {result.get('term_before_load')} to {result.get('term_at_end')}, p99 {delivery.get('p99_ms')} ms")
+    out.add("E1", "L2", evidence.rejoined(result), note=note)
+    out.add("R3", "L2", evidence.rejoined(result), note=note)
     return out
 
 
 def many_sessions(res, shards):
     out = Output(density=res["sessions"] / shards)
-    ok = bool(res["check"].get("ok")) and res["errors"] == 0
+    ok = res["check"].get("ok") is True and evidence.zero(res["errors"]) and evidence.zero(res["check"].get("failed_sessions"))
     out.add("A1", "L2", ok, note=f"{res['sessions']:,} sessions x turns checked: {res['check'].get('failed_sessions') or 0} failed")
     return out
 
@@ -195,8 +216,13 @@ def harness(ctx, script, args, name):
     # otherwise default to target/debug (memory_bench.py) use it too.
     env = dict(os.environ)
     env.setdefault("AGENTD_BIN_DIR", os.path.join("target", "release"))
-    text, _ = X.run_logged(cmd, os.path.join(ctx.evidence, f"{name}.log"), env=env)
-    return text, " ".join(cmd[1:])
+    limits = evidence.local_limits(script, ctx)
+    env.update(limits)
+    text, code = X.run_logged(cmd, os.path.join(ctx.evidence, f"{name}.log"), env=env)
+    if code:
+        raise RuntimeError(f"{script} exited {code}, see {name}.log")
+    settings = [f"{key}={value}" for key, value in limits.items()]
+    return text, " ".join(settings + cmd[1:])
 
 
 def density_sessions(ctx):
@@ -210,7 +236,7 @@ def coding_memory(result):
     # turn done; the note records the per-node limit and how many sessions
     # were unloaded, so a run that only fit by unloading everything shows.
     expected = result["sessions"] * (result.get("turns_per_session") or 0)
-    ok = (result.get("errors") or 0) == 0 and result.get("turns") == expected
+    ok = evidence.positive(expected) and evidence.zero(result.get("errors")) and result.get("turns") == expected
     out.add("G1", "L2", result["gated"]["node_rss_mb_per_1k_sessions"] if ok else 1e9,
             note=f"{result['sessions']:,} coding sessions on one shard, {result.get('turns_per_session')} turns each, "
                  f"{result.get('turns')}/{expected} turns, {result.get('errors')} errors, "
@@ -237,19 +263,22 @@ def run_memory_bench(ctx):
 def snapshot_every(size):
     """Entries between snapshots for a shard soak at `size` of goal density.
 
-    Decision: at full density the gate's own interval (20,000). Below it the
-    Raft log would stay a far smaller share of the memory limit than on the
-    gate, and a log-driven out-of-memory kill would not show: at 1/8 density
-    the gate's interval kept the log near 3% of the limit and the pre-fix
-    build passed, while 60,000 put it at 11-14% (gate: about 9%) and
-    reproduced the gate's kills (Mac mini, 2026-11-23).
+    The longer diagnostic interval reproduced the 2026-11-23 failure
+    with the old in-memory WAL. It earns no credit by itself. Compare
+    measured resident index and buffer shares with a current full run.
     """
     return 20_000 if size >= 0.95 else 60_000
 
 
 def run_shard_soak(ctx):
     d = os.path.join(ctx.evidence, "shard-soak")
-    _, cmd = harness(ctx, "shard_soak.py", ["--scale", ctx.size, "--snapshot-every", snapshot_every(ctx.size), "--out", d], "shard_soak")
+    from .cloud import dispatch_inputs
+    shape = dispatch_inputs(ctx.cfg, ctx.cfg.goal["agents"]["total"], "")
+    args = ["--scale", ctx.size, "--snapshot-every", snapshot_every(ctx.size), "--out", d]
+    args.extend(["--limit-mb", ctx.cfg.layout["node_memory_limit_mb"], "--steady-interval", shape["steady_interval"]])
+    for key in ("ramp", "turns", "think", "stream", "agent"):
+        args.extend(["--" + key, shape[key]])
+    _, cmd = harness(ctx, "shard_soak.py", args, "shard_soak")
     with open(os.path.join(d, "summary.json")) as f:
         summary = json.load(f)
     with open(os.path.join(d, "samples.jsonl")) as f:
@@ -304,7 +333,7 @@ def run_peak(ctx):
     sessions = int(turns * PEAK_THINK_S)
     text, cmd = harness(ctx, "load_profile.py", ["peak", "--sessions", sessions, "--think", PEAK_THINK_S,
                                                  "--minutes", minutes], "peak")
-    out = peak(last_json(text))
+    out = peak(last_json(text), ctx.cfg.goal["limits"]["errors_share_max"])
     for e in out.entries:
         e["evidence"] = cmd
     return out
@@ -329,8 +358,8 @@ CHECKS = [
           command="scripts/agentd/memory_bench.py --sessions 25000 --turns 4 --coding"),
     # U13 comes from its own proof (`prove_memory_restart.py`): asking for
     # it must not start a full-size soak, which no node of a local run holds.
-    Check("shard-soak", "L2", ["A4", "C3", "E1", "F1"], minutes=75, needs=CARGO, run=run_shard_soak,
-          command="scripts/agentd/shard_soak.py --scale 1.0"),
+    Check("shard-soak", "L2", ["A4", "C3", "F1"], minutes=110, needs=CARGO, run=run_shard_soak,
+          command="verify --level local --points A4"),
     Check("bench", "L2", ["C4"], minutes=10, needs=CARGO, run=run_bench,
           command="scripts/agentd/bench.py --sessions 200 --turns 10 --agent chat --no-baseline"),
     Check("drill", "L2", ["E2", "F3", "U7", "U8", "U9", "U10"], minutes=30, needs=CARGO, run=run_drill,

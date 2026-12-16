@@ -19,8 +19,8 @@ Decisions:
   `query_history`, per-call identities); the shard row is what a tool call
   actually saw. So a shard-only item may be one v1 adds later in a turn,
   and is reported as information (`shard_only`), not as a difference.
-- A row without `installed` (a capability under which the probe tool did
-  not run, such as `dry_run`) compares tools only.
+- Only `dry_run` suppresses the probe tool by design and compares tools
+  alone. Every other successful turn must report its context.
 - Only accepted.toml, with the owner's reason and approval, makes a
   difference pass; an entry with an empty `approved` is a proposal.
 """
@@ -54,26 +54,43 @@ def items(row, installed=True):
     return out
 
 
+def names(value):
+    return isinstance(value, list) and all(isinstance(item, str) and item.strip() for item in value)
+
+
 def observed(row):
-    return row.get("installed") is not None
+    return names(row.get("installed"))
 
 
 def differences(v1, agentd):
     """[(capability, item, side)], baseline differences reported once."""
+    if not v1:
+        return [(NONE, "missing baseline", "v1")]
+
     def one(cap):
         a, b = v1.get(cap), agentd.get(cap)
         if a is None or b is None:
             return {(cap, "missing row", "v1" if b is None else "agentd")}
+        for row in (a, b):
+            if (not isinstance(row, dict) or not isinstance(row.get("outcome"), str)
+                    or not row["outcome"].strip()
+                    or (row["outcome"] == "runs" and not names(row.get("tools")))):
+                return {(cap, "invalid wiring row", "v1")}
         if a.get("outcome") != "runs" or b.get("outcome") != "runs":
             if a.get("outcome") == b.get("outcome"):
                 return set()
             return {(cap, "outcome", "v1" if a.get("outcome") == "runs" else "agentd")}
         both = observed(a) and observed(b)
         ia, ib = items(a, both), items(b, both)
-        return {(cap, i, "v1") for i in ia - ib} | {(cap, i, "agentd") for i in ib - ia}
+        diffs = {(cap, i, "v1") for i in ia - ib} | {(cap, i, "agentd") for i in ib - ia}
+        if not both and cap != "dry_run":
+            diffs.add((cap, "unobserved context", "v1"))
+        return diffs
 
     base = one(NONE) if NONE in v1 or NONE in agentd else set()
-    seen = {(item, side) for _, item, side in base}
+    # A baseline can explain a shared service loss, never an absent probe.
+    seen = {(item, side) for _, item, side in base
+            if item.startswith(("tool:", "service:", "extension:"))}
     out = sorted(base)
     for cap in sorted((set(v1) | set(agentd)) - {NONE}):
         out += sorted(d for d in one(cap) if (d[1], d[2]) not in seen)
@@ -83,7 +100,8 @@ def differences(v1, agentd):
 def is_accepted(diff, accepted):
     cap, item, side = diff
     return any(a.get("capability") in (cap, "*") and a.get("item") == item and a.get("side") == side
-               and a.get("approved") for a in accepted)
+               and all(isinstance(a.get(k), str) and a[k].strip() for k in ("approved", "reason"))
+               for a in accepted)
 
 
 def judge(v1, agentd, accepted):

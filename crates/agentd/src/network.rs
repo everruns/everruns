@@ -178,6 +178,7 @@ impl Peer {
         E: std::error::Error + DeserializeOwned,
     {
         let url = format!("http://{}/raft/{path}", self.addr);
+        let started = tokio::time::Instant::now();
         let response = self
             .http
             .post(url)
@@ -194,9 +195,21 @@ impl Peer {
                     RPCError::Network(NetworkError::new(&error))
                 }
             })?;
+        if let Err(error) = response.error_for_status_ref() {
+            drop(response);
+            // OpenRaft retries Network errors immediately. A follower out of
+            // bulk slots can refuse thousands of appends per second. Pace
+            // fast refusals within this RPC's budget, leaving votes alone.
+            if path == "append" && error.status() == Some(reqwest::StatusCode::SERVICE_UNAVAILABLE)
+            {
+                let retry_at = started + Duration::from_millis(20).min(ttl / 4);
+                if retry_at > tokio::time::Instant::now() {
+                    tokio::time::sleep_until(retry_at).await;
+                }
+            }
+            return Err(RPCError::Network(NetworkError::new(&error)));
+        }
         let result: Result<Resp, RaftError<NodeId, E>> = response
-            .error_for_status()
-            .map_err(|error| RPCError::Network(NetworkError::new(&error)))?
             .json()
             .await
             .map_err(|error| RPCError::Network(NetworkError::new(&error)))?;
@@ -439,7 +452,10 @@ async fn append(
         if let Some(commit) = rpc.leader_commit {
             catchup.heard(commit.index);
         }
-        axum::Json(raft.append_entries(rpc).await).into_response()
+        let started = std::time::Instant::now();
+        let response = raft.append_entries(rpc).await;
+        crate::prof::add("append_entries", started, 1);
+        axum::Json(response).into_response()
     })
     .await
 }
@@ -648,11 +664,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn raft_http_failure_is_a_network_error_with_its_status() {
+    async fn append_overload_preserves_status_and_paces_immediate_retries() {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let app = axum::Router::new().route(
-            "/raft/test",
+            "/raft/append",
             axum::routing::post(|headers: axum::http::HeaderMap| async move {
                 let supported = crate::protocol::supported_range();
                 assert_eq!(
@@ -670,16 +686,20 @@ mod tests {
             target: 1,
             addr: addr.to_string(),
         };
-        let error = peer
-            .call::<_, serde_json::Value, TestError>(
-                "test",
-                &serde_json::json!({}),
-                Duration::from_secs(5),
-            )
-            .await
-            .unwrap_err();
-        assert!(matches!(error, RPCError::Network(_)), "{error}");
-        assert!(error.to_string().contains("503"), "{error}");
+        let started = tokio::time::Instant::now();
+        for _ in 0..4 {
+            let error = peer
+                .call::<_, serde_json::Value, TestError>(
+                    "append",
+                    &serde_json::json!({}),
+                    Duration::from_millis(300),
+                )
+                .await
+                .unwrap_err();
+            assert!(matches!(error, RPCError::Network(_)), "{error}");
+            assert!(error.to_string().contains("503"), "{error}");
+        }
+        assert!(started.elapsed() >= Duration::from_millis(80));
         server.abort();
     }
 

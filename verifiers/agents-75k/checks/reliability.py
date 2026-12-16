@@ -10,29 +10,35 @@ never silently.
 Build first: cargo build --release -p everruns-agentd-testkit --bins
 """
 
+from load_evidence import positive, zero
 from . import Check, Output
 from .local import density_sessions, harness, last_json
 
 
 def verdict(res):
-    """ok from a proof's result: its own ok, a nested check's ok, no errors."""
-    ok = res.get("ok")
-    if ok is None and "check" not in res:
-        # Proofs that check in phases report each (prove_topology.py: check_a, check_b).
-        phases = [v for k, v in res.items() if k.startswith("check_") and isinstance(v, dict)]
-        if phases:
-            ok = all(v.get("ok") for v in phases)
-    if ok is None:
-        check = res.get("check")
-        if isinstance(check, dict) and "ok" in check:
-            ok = check["ok"]
-        elif isinstance(check, dict):
-            ok = all((c or {}).get("ok") for c in check.values()) if check else False
-    errors = res.get("errors", res.get("load_errors"))
-    if errors is None:
-        errors = sum((v.get("errors") or 0) for k, v in res.items() if k.startswith("load_") and isinstance(v, dict))
-    errors = errors or 0
-    return bool(ok) and errors == 0, errors
+    """Check every provided verdict, including nested load and ledger results."""
+    def passed(check):
+        return (isinstance(check, dict) and check.get("ok") is True
+                and zero(check.get("failed_sessions", 0)))
+
+    checks = []
+    if "ok" in res:
+        checks.append(res)
+    if "check" in res:
+        c = res["check"]
+        if isinstance(c, dict) and c and "ok" not in c:
+            checks.extend(c.values())
+        else:
+            checks.append(c)
+    counters = [res[k] for k in ("errors", "load_errors", "accepted_not_completed") if k in res]
+    if "load" in res:
+        counters.append(res["load"].get("errors"))
+    if any(k in res for k in ("load_a", "check_a", "load_b", "check_b")):
+        for phase in ("a", "b"):
+            checks.append(res.get("check_" + phase))
+            counters.append(res.get("load_" + phase, {}).get("errors"))
+    errors = sum(counters) if counters and all(type(n) is int and n >= 0 for n in counters) else None
+    return bool(checks) and all(passed(c) for c in checks) and zero(errors), errors
 
 
 def failed_sessions(res):
@@ -46,6 +52,14 @@ def failed_sessions(res):
 
 def adapt(point, res, what):
     out = Output()
+    if point == "R2":
+        # The snapshot proof times one turn instead of reporting load counters.
+        end = res.get("deadline_secs")
+        elapsed = [res.get(k) for k in ("caught_up_secs", "turn_completed_secs")]
+        ok = (res.get("ok") is True and positive(end)
+              and all(type(t) in (int, float) and 0 <= t <= end for t in elapsed))
+        out.add(point, "L2", ok, note=f"{what}. Catch-up and turn times {elapsed}, deadline {end}s")
+        return out
     ok, errors = verdict(res)
     out.add(point, "L2", ok, note=f"{what}: {errors} errors, {failed_sessions(res)} failed sessions")
     return out
@@ -53,9 +67,12 @@ def adapt(point, res, what):
 
 def leader_failover(res):
     out = Output()
-    out.add("R1", "L2", bool(res.get("ok")),
+    ok = (res.get("ok") is True and res.get("restarted_leader_caught_up") is True
+          and positive(res.get("expected_model_calls"))
+          and res.get("model_calls_started") == res["expected_model_calls"])
+    out.add("R1", "L2", ok,
             note=f"new leader in {res.get('election_secs')} s, {res.get('model_calls_started')} of "
-                 f"{res.get('expected_model_calls')} model calls (none repeated), old leader caught up: {res.get('restarted_leader_caught_up')}")
+                 f"{res.get('expected_model_calls')} model calls, old leader caught up: {res.get('restarted_leader_caught_up')}")
     return out
 
 
@@ -88,7 +105,7 @@ def proof(point, script, args, what, minutes, seed=True, also=()):
             # An input the shard accepted during the outage that never ran is
             # an accepted message not handled: A1, not only U11.
             missing = res["accepted_not_completed"]
-            out.add("A1", "L2", missing == 0 and bool(res.get("ok")),
+            out.add("A1", "L2", zero(missing) and verdict(res)[0],
                     note=f"store outage: {missing} accepted inputs never completed a turn")
         out.density = density(res)
         for e in out.entries:
