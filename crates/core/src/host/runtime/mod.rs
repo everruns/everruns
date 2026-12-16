@@ -151,6 +151,15 @@ impl AcceptedTurnInput {
         }
     }
 
+    /// Retain a host's durable input identity. The host still owns admission
+    /// deduplication; choosing an id alone does not provide it.
+    pub fn with_id(message_id: MessageId, input: impl Into<InputMessage>) -> Self {
+        Self {
+            message_id,
+            input: input.into(),
+        }
+    }
+
     pub fn message_id(&self) -> MessageId {
         self.message_id
     }

@@ -150,6 +150,7 @@ impl BashTool {
         cwd: &Path,
         sandbox: &Arc<dyn SandboxProvider>,
         sink: Option<&Arc<dyn BackgroundEventSink>>,
+        session: everruns_contracts::typed_id::SessionId,
     ) -> Result<RunOutput, ToolExecutionResult> {
         let timeout_secs = self.config.timeout_secs(sink.is_some());
         let max_bytes = self.config.max_output_bytes;
@@ -163,8 +164,7 @@ impl BashTool {
             ToolExecutionResult::tool_error(format!("containment setup failed: {error:#}"))
         })?;
         crate::host::containment::configure_stdio(&mut process);
-        let mut child = process
-            .spawn()
+        let mut child = super::processes::spawn(&mut process, session)
             .map_err(|error| ToolExecutionResult::tool_error(format!("spawn failed: {error}")))?;
         // Both pipes are configured above, so neither handle can be absent.
         let (Some(mut stdout), Some(mut stderr)) = (child.stdout.take(), child.stderr.take())
@@ -227,6 +227,9 @@ impl BashTool {
                 }
             };
 
+        if !output_limited {
+            child.settled();
+        }
         Ok(RunOutput {
             stdout: String::from_utf8_lossy(&out_buf).into_owned(),
             stderr: String::from_utf8_lossy(&err_buf).into_owned(),
@@ -285,7 +288,9 @@ impl BashTool {
         if self.config.containment.is_full_access() {
             // Nothing contains this already; there is no boundary left to
             // escalate past, so a request for one is satisfied by running.
-            return self.run(command, workspace, cwd, &sandbox, sink).await;
+            return self
+                .run(command, workspace, cwd, &sandbox, sink, context.session_id)
+                .await;
         }
 
         match self.config.approval {
@@ -299,11 +304,20 @@ impl BashTool {
                         )
                     })?;
                 Self::request_approval(&gate, context.session_id, command, reason, true).await?;
-                self.run(command, workspace, cwd, &full_access(), sink)
-                    .await
+                self.run(
+                    command,
+                    workspace,
+                    cwd,
+                    &full_access(),
+                    sink,
+                    context.session_id,
+                )
+                .await
             }
             ApprovalPolicy::OnFailure => {
-                let first = self.run(command, workspace, cwd, &sandbox, sink).await?;
+                let first = self
+                    .run(command, workspace, cwd, &sandbox, sink, context.session_id)
+                    .await?;
                 if !likely_containment_denial(first.containment, first.exit_code, &first.stderr) {
                     return Ok(first);
                 }
@@ -315,15 +329,25 @@ impl BashTool {
                     true,
                 )
                 .await?;
-                self.run(command, workspace, cwd, &full_access(), sink)
-                    .await
+                self.run(
+                    command,
+                    workspace,
+                    cwd,
+                    &full_access(),
+                    sink,
+                    context.session_id,
+                )
+                .await
             }
             _ if request_full_access => Err(ToolExecutionResult::tool_error(format!(
                 "approval `{}` does not allow escalating past the `{}` containment",
                 self.config.approval.as_str(),
                 self.config.containment.as_str()
             ))),
-            _ => self.run(command, workspace, cwd, &sandbox, sink).await,
+            _ => {
+                self.run(command, workspace, cwd, &sandbox, sink, context.session_id)
+                    .await
+            }
         }
     }
 }

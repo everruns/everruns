@@ -100,8 +100,8 @@ popover, and a wake that does not parse falls back to a folded line
 
 The `everruns` facade runs the same capability on a local profile
 ([`threads.rs`](../../crates/everruns/src/threads.rs)). Threads are
-sessions of the engine that owns the coordinator and run its agent; another
-worker agent is refused, since a local profile has no agent catalog. The
+sessions of the engine that owns the coordinator and run its agent or a registered
+member; an unknown worker is refused, since a local profile has no agent catalog. The
 settlement rules for a thread turn live with the capability
 (`settle_thread_turn`), so the server listener and the facade apply the same
 ones. The facade settles the turns it starts on a thread; a turn the
@@ -109,6 +109,55 @@ application starts on a thread directly is not settled. Automatic updates go
 through an observer on the profile's task registry and cover `assignment`
 tasks only. [`examples/coordinator-agent`](../../examples/coordinator-agent)
 is the runnable proof.
+
+### Framework host recovery
+
+Thread delivery is a durable obligation linked to the existing assignment, not
+another assignment or child session. Briefs use the assignment identity and
+relays use their task-message identities. The local runner records acceptance
+before returning; startup also reconciles the gap between recording an assignment
+or relay and accepting its delivery. Retried delivery retains its first causal
+context and input identity. The journal, rather than an acknowledgement alone,
+decides whether to settle, resume an interrupted turn, or begin queued input.
+
+Legacy local hosts recover when the owning parent is attached again. They retain
+only credential-free child identity and use process-incarnation ownership evidence
+(including Linux boot/start identity, so PID reuse cannot hide a restart); a live
+or unknown owner is not permission to replay. Native SQLite hosts use their
+existing supervisor and admission receipts. Their recovery note and command
+cleanup run inside the child's claimed epoch, never from a frontend's observation
+of another executor. Accepted inputs are inspected even if the delivery worker
+had not claimed them before exit, and background cancellation is requested before
+reattachment. Both paths apply the shared turn settlement rules to the assignment that accepted
+that delivery; a newer follow-up cannot receive an older outcome. Cleanup and
+explicit reopen serialize through a process-owned lifecycle guard and recheck the
+latest assignment before changing its command boundary. Restore failures refuse
+follow-up admission. Terminal cleanup acknowledges the old obligations, so a later
+scan cannot stop fresh commands. Completed, closed, unrelated and waiting assignments without pending input are not restarted.
+
+On Linux, host-shell commands and their process groups are journaled by session
+before exec. Interrupted turns stop only that thread's groups; closing also fences
+new commands until explicit reopen. Other sessions' commands survive. A normal
+command completion keeps surviving background descendants owned by its session.
+A descriptor-free guard reserves the original Linux process-group identity until
+cleanup, including after its shell exits; ordinary completion without surviving
+descendants releases the guard; it also releases itself when the last detached
+descendant exits naturally. Cleanup needs a matching live kernel identity,
+so a stale group number alone cannot authorize a signal. Periodic reconciliation
+does not stop commands started by a recovered live turn.
+Commands that deliberately escape the process group and other platforms are outside
+this restart cleanup guarantee. Recovery does not promise exactly-once external
+effects: the existing interrupted-tool policy still refuses replay of uncertain,
+non-idempotent calls and the resume note asks the agent to inspect surviving state.
+
+The [offline restart tests](../../crates/everruns/src/threads/tests.rs) exit a host
+process, reattach through Engine and check identity, delivery deduplication and
+command isolation and reopening the exact isolated workspace without provisioning.
+[Shell ownership tests](../../crates/core/src/host/capabilities/shell/processes.rs)
+cover exited shell leaders, stale identities and normal guard release.
+[SQLite process-exit tests](../../crates/everruns/src/hosting/sqlite/services/interrupted_thread_tests.rs)
+exercise supervision in both database layouts; [receipt tests](../../crates/everruns/src/hosting/sqlite/services/thread_recovery_tests.rs)
+cover re-opening a completed admission before its delivery acknowledgement.
 
 ## Invocation identity
 

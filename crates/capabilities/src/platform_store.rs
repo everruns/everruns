@@ -122,6 +122,19 @@ pub trait PlatformStore: Send + Sync {
         self.send_message(session_id, content).await
     }
 
+    /// Durably accept a thread input before the caller returns. `true` means
+    /// the host owns delivery and settlement; `false` keeps legacy delivery.
+    async fn queue_thread_message(
+        &self,
+        _session: SessionId,
+        _assignment: &str,
+        _message: &str,
+        _content: &str,
+        _causes: &everruns_contracts::runtime::causal::CausalContext,
+    ) -> Result<bool> {
+        Ok(false)
+    }
+
     /// Get the conversation of a session (most recent first): user messages
     /// and what the agent said, as defined by
     /// [`everruns_core::conversation::said_text`]. Agent commentary and
@@ -152,12 +165,17 @@ pub trait PlatformStore: Send + Sync {
     }
 
     /// Archive (`true`) or restore (`false`) a session.
+    /// A host without archival has nothing to undo on restore, so its default
+    /// restore is a no-op. Hosts implementing a command fence must surface errors.
     async fn set_session_archived(
         &self,
         _session_id: SessionId,
-        _archived: bool,
+        archived: bool,
         _reason: &str,
     ) -> Result<()> {
+        if !archived {
+            return Ok(());
+        }
         Err(everruns_contracts::error::AgentLoopError::config(
             "Archiving sessions is not available in this host",
         ))
@@ -262,6 +280,19 @@ impl everruns_core::subagent_delegation::SubagentSessionDelegate for PlatformSto
             .await
     }
 
+    async fn queue_thread_message(
+        &self,
+        session: SessionId,
+        assignment: &str,
+        message: &str,
+        content: &str,
+        causes: &everruns_contracts::runtime::causal::CausalContext,
+    ) -> Result<bool> {
+        self.0
+            .queue_thread_message(session, assignment, message, content, causes)
+            .await
+    }
+
     async fn get_messages(
         &self,
         session_id: SessionId,
@@ -303,6 +334,7 @@ pub mod tests {
     /// the same mock. This prevents wiring bugs where a tool is
     /// registered but the store is not passed through.
     pub struct MockPlatformStore {
+        pub archive_failure: bool,
         pub harness: HarnessDefinition,
         pub extra_harnesses:
             std::sync::Mutex<std::collections::HashMap<HarnessId, HarnessDefinition>>,
@@ -337,6 +369,7 @@ pub mod tests {
     impl MockPlatformStore {
         pub fn new() -> Self {
             Self {
+                archive_failure: false,
                 harness: HarnessDefinition {
                     capabilities: vec![AgentCapabilityConfig::new("session")],
                     ..HarnessDefinition::new("test-harness", "You are helpful.")
@@ -371,6 +404,19 @@ pub mod tests {
 
     #[async_trait]
     impl PlatformStore for MockPlatformStore {
+        async fn set_session_archived(
+            &self,
+            _session: SessionId,
+            _archived: bool,
+            _reason: &str,
+        ) -> Result<()> {
+            if self.archive_failure {
+                return Err(everruns_contracts::error::AgentLoopError::config(
+                    "restore refused by host",
+                ));
+            }
+            Ok(())
+        }
         async fn platform_discover(&self, arguments: serde_json::Value) -> Result<String> {
             Ok(arguments.to_string())
         }

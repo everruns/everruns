@@ -15,6 +15,11 @@
   retain caller restore/redo intent and selection plans for retries after reopen;
   the [threat model](security/threat-model.md) records operation binding and plan bounds.
 
+- [Coordination](runtime-resources/coordination.md) records durable Framework thread
+  delivery and host-restart recovery with original session/assignment identity,
+  settlement and Linux command ownership; the [threat model](security/threat-model.md)
+  records cleanup isolation under TM-BASH-035.
+
 - [Data plane file system](execution/data-plane-v2/fs.md) records mount generation
   checks, protected paths, atomic replacement, bounded caching and recovery,
   and how sandbox tools search local checkouts. The [threat model](security/threat-model.md)

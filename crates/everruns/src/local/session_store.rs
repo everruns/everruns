@@ -45,6 +45,12 @@ impl LocalSessionStore {
                     session_id TEXT PRIMARY KEY NOT NULL,
                     harness_required INTEGER NOT NULL DEFAULT 0 CHECK (harness_required IN (0, 1))
                 );
+                 CREATE TABLE IF NOT EXISTS framework_child_sessions (
+                    session_id TEXT PRIMARY KEY NOT NULL,
+                    parent_session_id TEXT NOT NULL,
+                    agent_id TEXT,
+                    FOREIGN KEY(session_id) REFERENCES framework_sessions(session_id)
+                 );
                  CREATE TABLE IF NOT EXISTS framework_session_environments (
                     session_id TEXT PRIMARY KEY NOT NULL,
                     binding_json TEXT NOT NULL,
@@ -111,7 +117,26 @@ impl LocalSessionStore {
             })
             .map_err(store_error)?
             .is_some();
-        Ok(exists.then(|| SessionBuilder::new(HarnessId::new()).id(session_id).build()))
+        if !exists {
+            return Ok(None);
+        }
+        let mut record = SessionBuilder::new(HarnessId::new()).id(session_id).build();
+        let identity = self
+            .db
+            .with_conn(|conn| {
+                conn.query_row(
+            "SELECT parent_session_id,agent_id FROM framework_child_sessions WHERE session_id=?1",
+            [session_id.to_string()], |r| Ok((r.get::<_,String>(0)?,r.get::<_,Option<String>>(1)?)),
+        ).optional()
+            })
+            .map_err(store_error)?;
+        if let Some((parent, agent)) = identity {
+            record.parent_session_id = Some(parent.parse().map_err(store_error)?);
+            record.agent_id = agent
+                .map(|id| id.parse().map_err(store_error))
+                .transpose()?;
+        }
+        Ok(Some(record))
     }
 
     fn mutate(
@@ -417,6 +442,13 @@ impl RuntimeSessionStore for LocalSessionStore {
                      ON CONFLICT(session_id) DO NOTHING",
                     params![session_id.to_string()],
                 )?;
+                if let Some(parent) = session.parent_session_id {
+                    conn.execute(
+                        "INSERT INTO framework_child_sessions(session_id,parent_session_id,agent_id)
+                         VALUES (?1,?2,?3) ON CONFLICT(session_id) DO NOTHING",
+                        params![session_id.to_string(),parent.to_string(),session.agent_id.map(|id| id.to_string())],
+                    )?;
+                }
                 Ok(())
             })
             .map_err(store_error)?;

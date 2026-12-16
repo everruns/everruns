@@ -73,6 +73,29 @@ impl MigrationSource {
                     ));
                 }
             }
+            for table in ["framework_thread_inputs", "framework_thread_owners"] {
+                let exists: bool = source
+                    .query_row(
+                        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name=?1)",
+                        [table],
+                        |r| r.get(0),
+                    )
+                    .map_err(error)?;
+                if exists {
+                    let foreign: bool = source
+                        .query_row(
+                            &format!("SELECT EXISTS(SELECT 1 FROM {table} WHERE parent<>?1)"),
+                            [session.to_string()],
+                            |r| r.get(0),
+                        )
+                        .map_err(error)?;
+                    if foreign {
+                        return Err(error(
+                            "session directory contains foreign thread obligations",
+                        ));
+                    }
+                }
+            }
         }
         Ok(())
     }

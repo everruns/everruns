@@ -47,7 +47,7 @@ pub(crate) struct EngineBackends {
     pub(crate) cutover: Arc<dyn LegacyCutoverStore>,
     /// Engines sharing these local backends, for coordination threads.
     #[cfg(feature = "local")]
-    hub: Option<Arc<crate::threads::EngineHub>>,
+    pub(crate) hub: Option<Arc<crate::threads::EngineHub>>,
 }
 
 #[async_trait]
@@ -618,7 +618,22 @@ impl Engine {
                 creation: None,
                 used: 0,
             });
+        #[cfg(feature = "local")]
+        if let Some(hub) = &backends.hub {
+            hub.recover(self);
+        }
         Ok(())
+    }
+
+    #[cfg(feature = "local")]
+    pub(crate) fn local_session_ids(&self) -> Vec<SessionId> {
+        self.inner
+            .sessions
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .iter()
+            .filter_map(|(id, entry)| entry.agent.as_ref().map(|_| *id))
+            .collect()
     }
 
     pub(crate) fn agent(&self, session_id: SessionId) -> Option<Agent> {
@@ -704,6 +719,7 @@ impl Engine {
         #[cfg(feature = "local")]
         if let Some(hub) = &backends.hub {
             hub.register(self);
+            hub.recover(self);
         }
         Ok(backends)
     }
@@ -921,14 +937,18 @@ async fn initialize_backends(agent: &Agent) -> Result<Arc<EngineBackends>, Backe
         // Coordination: assignment updates wake the coordinator, and threads
         // run as sessions of the engine that owns it.
         let hub = Arc::new(crate::threads::EngineHub::default());
-        let registry = crate::threads::observed_registry(local.task_registry.clone(), hub.clone());
-        let runner: Arc<dyn crate::local::LocalSessionRunner> =
-            Arc::new(crate::threads::EngineSessionRunner::new(
+        let registry = crate::threads::observed_registry(local.task_recovery.clone(), hub.clone());
+        let runner = Arc::new(
+            crate::threads::EngineSessionRunner::new(
                 hub.clone(),
                 session_store.clone(),
                 registry.clone(),
                 session_store.clone(),
-            ));
+                local.db.clone(),
+            )
+            .map_err(BackendInitError::Host)?,
+        );
+        hub.bind_runner(&runner);
         use everruns_capabilities::PlatformHostBackendsExt;
         let host = local
             .runtime_backends
