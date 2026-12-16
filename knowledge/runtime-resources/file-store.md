@@ -388,7 +388,12 @@ The following behaviors hold across all implementations:
    an invalid pattern returns an explicit error. Implementations are free to
    skip binary content and explicitly excluded directories. All implementations
    cap content and path patterns at 1,000 bytes, compiled regex size at 512 KiB,
-   skip files above 512 KiB, and reject scans exceeding 5 MiB in total.
+   and skip files above 512 KiB. In-memory and policy-filtered scans reject
+   requests exceeding 5 MiB in total. Real-disk scans release each file before reading the next;
+   candidate paths, per-file matches, response bytes and total work have
+   independent bounds. Exceeding a work or match bound returns an explicit
+   tool error, never incomplete totals presented as an exhaustive search.
+   See the [disk scan budgets](../../crates/core/src/host/real_disk/grep.rs).
    `path_pattern` filters canonical workspace paths using globs:
    `*` and `?` match within one path segment, `**` crosses directories, and
    bracket classes and brace alternation are supported. A basename-only glob
@@ -434,10 +439,21 @@ Implementation notes:
   to still live under the root before any I/O. This is the only traversal
   defense; the backend never trusts the caller's input.
 - `grep_files` uses the `ignore` crate's `WalkBuilder` so `.gitignore`,
-  `.ignore`, hidden-file rules, and `.git/` exclusion apply automatically.
+  `.ignore` and `.git/info/exclude` rules apply automatically. Hidden files
+  are included; Git metadata follows configured ignore rules rather than an
+  unconditional `.git/` exclusion.
   Non-UTF-8 path components are skipped rather than returned via
   `to_string_lossy` so `GrepMatch.path` always round-trips back through
   `resolve`.
+- Disk grep preserves stable global path ordering and match pagination without
+  retaining all scanned text. File reads remain bounded if a file grows after
+  stat. Dropping the caller future cooperatively cancels the blocking worker;
+  cancellation and deadline checks run between filesystem operations and lines.
+  A blocked host filesystem syscall itself cannot be interrupted. The legacy
+  flat-only grep method returns an error if the response would be truncated,
+  since its return type has no truncation metadata. Requests for complete
+  backend results, including mount aggregation, refuse at the response-memory
+  ceiling rather than silently dropping matches or truncation metadata.
 - `read_file` auto-detects text vs. binary using
   `SessionFile::is_text_content`; binary content is returned base64.
 - `write_file` accepts either encoding and writes raw bytes, decoded

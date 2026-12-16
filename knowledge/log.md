@@ -27,6 +27,10 @@
 
 - [Injected capabilities](execution/injected-capabilities.md) serve approved remote MCP tools under the agent service identity.
 
+- [Session filesystem](runtime-resources/file-store.md) separates incremental
+  disk grep memory, result and work budgets; [TM-DOS-008](security/threat-model.md)
+  records bounded reads, explicit incomplete-scan refusals and cancellation.
+
 - [Runtime MCP](integrations/runtime-mcp.md) adds opt-in outbound workload
   authorization for trusted hosts, including policy and credential boundaries.
 

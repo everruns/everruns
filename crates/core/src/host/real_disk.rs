@@ -12,7 +12,6 @@
 use crate::host::{SessionFileSystemFactory, SessionFileSystemFactoryContext};
 use crate::session_file::{
     FileInfo, FileStat, GrepMatch, GrepOptions, GrepSearchResult, InitialFile, SessionFile,
-    build_grep_search_result,
 };
 use crate::session_files::SessionFileSystem;
 use crate::{MountFs, WorkspaceRootSet};
@@ -20,7 +19,6 @@ use async_trait::async_trait;
 use chrono::{DateTime, TimeZone, Utc};
 use everruns_contracts::error::{AgentLoopError, Result};
 use everruns_contracts::typed_id::SessionId;
-use ignore::WalkBuilder;
 use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
@@ -692,112 +690,27 @@ impl SessionFileSystem for RealDiskFileStore {
 
     async fn grep_files(
         &self,
-        _session_id: SessionId,
+        session_id: SessionId,
         pattern: &str,
         path_pattern: Option<&str>,
     ) -> Result<Vec<GrepMatch>> {
-        let root = self.root();
-        let regex = crate::host::grep_limits::build_regex(pattern)?;
-        crate::host::grep_limits::validate_path_pattern(path_pattern)?;
-        let path_pattern = match path_pattern {
-            Some(path) => Some(crate::session_path::GrepPathPattern::new(
-                self.paths.parse_input(path)?.as_relative(),
-            )?),
-            None => None,
-        };
-
-        // `ignore::WalkBuilder` is sync; reading file content per match is
-        // sync too. Push the whole walk onto `spawn_blocking` so we don't
-        // block the executor on large trees.
-        tokio::task::spawn_blocking(move || -> Result<Vec<GrepMatch>> {
-            let mut out = Vec::new();
-            let mut total_scanned = 0;
-            let walker = WalkBuilder::new(&root)
-                .hidden(false)
-                .git_ignore(true)
-                .git_global(false)
-                .git_exclude(true)
-                .build();
-            for entry in walker {
-                let entry = match entry {
-                    Ok(e) => e,
-                    Err(_) => continue,
-                };
-                let path = entry.path();
-                if !entry.file_type().map(|ft| ft.is_file()).unwrap_or(false) {
-                    continue;
-                }
-                let relative = match path.strip_prefix(&root) {
-                    Ok(r) => r,
-                    Err(_) => continue,
-                };
-                // Skip non-UTF-8 paths rather than corrupting them with
-                // `to_string_lossy()`: `GrepMatch.path` must round-trip back
-                // through `resolve` for subsequent `read_file` calls.
-                let mut rel_str = String::new();
-                let mut ok = true;
-                let mut first = true;
-                for component in relative.components() {
-                    if let Component::Normal(seg) = component {
-                        if !first {
-                            rel_str.push('/');
-                        }
-                        first = false;
-                        match seg.to_str() {
-                            Some(s) => rel_str.push_str(s),
-                            None => {
-                                ok = false;
-                                break;
-                            }
-                        }
-                    } else {
-                        ok = false;
-                        break;
-                    }
-                }
-                if !ok {
-                    continue;
-                }
-                if let Some(filter) = &path_pattern
-                    && !filter.is_match(&rel_str)
-                {
-                    continue;
-                }
-                let Ok(metadata) = entry.metadata() else {
-                    continue;
-                };
-                let Ok(file_bytes) = usize::try_from(metadata.len()) else {
-                    continue;
-                };
-                if !crate::host::grep_limits::account_scan(&mut total_scanned, file_bytes)? {
-                    continue;
-                }
-                let bytes = match std::fs::read(path) {
-                    Ok(b) => b,
-                    Err(_) => continue,
-                };
-                if !SessionFile::is_text_content(&bytes) {
-                    continue;
-                }
-                let text = match std::str::from_utf8(&bytes) {
-                    Ok(s) => s,
-                    Err(_) => continue,
-                };
-                let canonical_path = format!("/{rel_str}");
-                for (idx, line) in text.lines().enumerate() {
-                    if regex.is_match(line) {
-                        out.push(GrepMatch {
-                            path: canonical_path.clone(),
-                            line_number: idx + 1,
-                            line: line.to_string(),
-                        });
-                    }
-                }
-            }
-            Ok(out)
-        })
-        .await
-        .map_err(|e| AgentLoopError::tool(format!("grep walk join failed: {e}")))?
+        let result = self
+            .grep_files_with_options(
+                session_id,
+                pattern,
+                &GrepOptions {
+                    path_pattern: path_pattern.map(str::to_owned),
+                    ..Default::default()
+                },
+            )
+            .await?;
+        // The legacy return type cannot describe a partial response.
+        if result.byte_truncated || result.next_offset.is_some() {
+            return Err(AgentLoopError::refused(
+                "Grep result exceeds response budget; use grep_files_with_options with pagination",
+            ));
+        }
+        Ok(result.matches)
     }
 
     async fn grep_files_with_options(
@@ -806,67 +719,25 @@ impl SessionFileSystem for RealDiskFileStore {
         pattern: &str,
         options: &GrepOptions,
     ) -> Result<GrepSearchResult> {
-        let root = self.root();
         let regex = crate::host::grep_limits::build_regex(pattern)?;
         crate::host::grep_limits::validate_path_pattern(options.path_pattern.as_deref())?;
-        let path_pattern = match options.path_pattern.as_deref() {
-            Some(path) => Some(crate::session_path::GrepPathPattern::new(
-                self.paths.parse_input(path)?.as_relative(),
-            )?),
-            None => None,
-        };
-        let options = options.clone();
-
-        tokio::task::spawn_blocking(move || -> Result<GrepSearchResult> {
-            let mut text_files = Vec::new();
-            let mut total_scanned = 0;
-            let walker = WalkBuilder::new(&root)
-                .hidden(false)
-                .git_ignore(true)
-                .git_global(false)
-                .git_exclude(true)
-                .build();
-            for entry in walker.filter_map(std::result::Result::ok) {
-                if !entry.file_type().is_some_and(|kind| kind.is_file()) {
-                    continue;
-                }
-                let Ok(relative) = entry.path().strip_prefix(&root) else {
-                    continue;
-                };
-                let Some(rel_str) = relative.to_str() else {
-                    continue;
-                };
-                let rel_str = rel_str.replace(std::path::MAIN_SEPARATOR, "/");
-                if path_pattern
-                    .as_ref()
-                    .is_some_and(|matcher| !matcher.is_match(&rel_str))
-                {
-                    continue;
-                }
-                let Ok(metadata) = entry.metadata() else {
-                    continue;
-                };
-                let Ok(file_bytes) = usize::try_from(metadata.len()) else {
-                    continue;
-                };
-                if !crate::host::grep_limits::account_scan(&mut total_scanned, file_bytes)? {
-                    continue;
-                }
-                let Ok(bytes) = std::fs::read(entry.path()) else {
-                    continue;
-                };
-                if !SessionFile::is_text_content(&bytes) {
-                    continue;
-                }
-                let Ok(text) = String::from_utf8(bytes) else {
-                    continue;
-                };
-                text_files.push((format!("/{rel_str}"), text));
-            }
-            Ok(build_grep_search_result(text_files, &regex, &options))
-        })
+        let path_pattern = options
+            .path_pattern
+            .as_deref()
+            .map(|path| {
+                crate::session_path::GrepPathPattern::new(
+                    self.paths.parse_input(path)?.as_relative(),
+                )
+            })
+            .transpose()?;
+        grep::search(
+            self.root(),
+            regex,
+            path_pattern,
+            options.clone(),
+            tokio_util::sync::CancellationToken::new(),
+        )
         .await
-        .map_err(|error| AgentLoopError::tool(format!("grep walk join failed: {error}")))?
     }
 
     async fn create_directory(&self, session_id: SessionId, path: &str) -> Result<FileInfo> {
@@ -1134,3 +1005,5 @@ fn canonicalize_root(root: PathBuf) -> Result<PathBuf> {
 
 #[cfg(test)]
 mod tests;
+
+mod grep;
