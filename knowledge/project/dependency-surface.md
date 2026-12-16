@@ -68,7 +68,7 @@ integration catalog.
 Everruns does not compile Bashkit's Monty `python3`: shells run Python through
 CPython, and the server's scripted command surface takes no `python` feature.
 Since 0.21.0 Monty fails closed unless `bashkit::MeteredAllocator` is the
-process's global allocator, and the server and worker install mimalloc, so
+process's global allocator, and the server and agentd install jemalloc, so
 enabling it needs that allocator change first. Leaving it out also keeps
 pyo3, the ruff parser crates and BlueOak-licensed `minicbor` out of the graph.
 

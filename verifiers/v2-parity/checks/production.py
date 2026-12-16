@@ -1,4 +1,4 @@
-"""P1: what `everruns-dataplane check-orgs` says the production plane would
+"""P1: what `everruns-server dataplane check-orgs` says the production plane would
 refuse, read from its output (stdout and stderr together).
 
 The command asks agentd, per v1 session of each named org, everything a

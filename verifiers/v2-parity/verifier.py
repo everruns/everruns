@@ -23,7 +23,7 @@ class ParityVerifier(Hooks):
 
     def add_args(self, ap):
         ap.add_argument("--import-check-orgs", metavar="FILE",
-                        help="score the output of `everruns-dataplane check-orgs <org>...` run against "
+                        help="score the output of `everruns-server dataplane check-orgs <org>...` run against "
                              "the production plane (P1, L4); stdout and stderr in one file")
         ap.add_argument("--commit", help="everruns commit the checked control plane ran (default: unknown, "
                         "so freshness treats the evidence as old code)")

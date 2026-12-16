@@ -10,9 +10,12 @@ client APIs. It never imports the platform server or its database. Existing rout
 credential stripping, cache isolation, request limits, idempotency and live-fleet
 security regressions remain the contract.
 
+It is a library: the server binary runs it as the `edge` role of its data
+plane commands, and `agentd-testnode edge` does the same in test fleets.
+
 ```sh
-cargo build -p everruns-edge --bin everruns-edge
-AGENTD_DATA_PLANE=dp-local everruns-edge \
+cargo build -p everruns-server --features all-in-one
+AGENTD_DATA_PLANE=dp-local target/debug/everruns-server agentd edge \
   --topology cluster.json --listen 127.0.0.1:7100 \
   --control-plane http://127.0.0.1:9000 --api-prefix /api
 ```
@@ -23,12 +26,7 @@ sandbox file protocol in process; the image retains its fsdmount clients.
 Standalone `agentd serve` continues to use its native installation API without
 an Everruns control plane or platform edge.
 
-For a rollout, stage the qualified release's `everruns-edge` binary beside the
-shard executable before upgrading that executable or changing the edge command.
-Release images contain both. New chart/Compose commands invoke the edge directly;
-use matching chart/image releases. Existing `agentd edge ...` and
-`agentd-testnode edge ...` launch the fixed sibling `everruns-edge` process with
-unchanged arguments, environment, Unix signals and exit status. If it is absent,
-the command explains which binary to install. The shim is a migration entry
-point, with no routing or credential fallback. Changing this process boundary
-requires no Raft protocol finalization or org-placement migration.
+Decision (2026-12-16): no binary of its own. As a separate binary it compiled
+agentd and its dependencies again under other features in every image build,
+and `agentd edge` had to exec a sibling file. The product image's entrypoint is
+`everruns-server agentd`, so charts and Compose keep calling the `edge` role.

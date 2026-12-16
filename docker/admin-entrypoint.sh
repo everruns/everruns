@@ -14,7 +14,7 @@ case "$COMMAND" in
             echo "ERROR: DATABASE_URL environment variable is required"
             exit 1
         fi
-        /app/everruns-migrate
+        /app/everruns-server migrate
         echo "Migrations completed successfully"
         ;;
 
@@ -37,13 +37,13 @@ case "$COMMAND" in
             echo "ERROR: SECRETS_ENCRYPTION_KEY environment variable is required"
             exit 1
         fi
-        /app/reencrypt-secrets "$@"
+        /app/everruns-server reencrypt-secrets "$@"
         echo "Re-encryption completed successfully"
         ;;
 
     dataplane)
         # The CLI checks DATABASE_URL itself, after `help`.
-        exec /app/everruns-dataplane "$@"
+        exec /app/everruns-server dataplane "$@"
         ;;
 
     shell)
@@ -62,7 +62,7 @@ COMMANDS:
     migrate         Run database migrations
     migrate-info    Show migration status
     reencrypt       Re-encrypt secrets with new key
-    dataplane       Operate data planes (everruns-dataplane; `dataplane help`)
+    dataplane       Operate data planes (everruns-server dataplane; `dataplane help`)
     shell           Start interactive shell (for debugging)
     help            Show this help message
 

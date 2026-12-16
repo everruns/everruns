@@ -27,7 +27,7 @@ A running Everruns Platform deployment has two halves behind one reverse proxy:
   session's messages, events, workspace files, and SQLite databases live in an
   `agentd` **shard** backed by an object store (S3 or a local directory),
   stateless `agentd` **executors** run turns (model calls and tools), and the
-  separate platform-owned **edge** (`everruns-edge`) routes session requests
+  platform-owned **edge** (the `edge` role, `everruns-server agentd edge`) routes session requests
   to the shard that holds each session. Credential exchange and Platform API
   routing belong to that edge, outside generic agentd.
 

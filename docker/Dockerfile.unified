@@ -79,11 +79,8 @@ ARG TARGETPLATFORM
 RUN --mount=type=cache,target=/usr/local/cargo/registry,id=cargo-registry-${TARGETPLATFORM} \
     --mount=type=cache,target=/usr/local/cargo/git,id=cargo-git-${TARGETPLATFORM} \
     --mount=type=cache,target=/app/target,id=target-${TARGETPLATFORM} \
-    xx-cargo build --release -p everruns-server --features everruns-server/all-in-one -p everruns-egress-proxy && \
+    xx-cargo build --release -p everruns-server --bin everruns-server --features everruns-server/all-in-one -p everruns-egress-proxy && \
     cp target/$(xx-cargo --print-target-triple)/release/everruns-server /app/everruns-server && \
-    cp target/$(xx-cargo --print-target-triple)/release/reencrypt-secrets /app/reencrypt-secrets && \
-    cp target/$(xx-cargo --print-target-triple)/release/everruns-migrate /app/everruns-migrate && \
-    cp target/$(xx-cargo --print-target-triple)/release/everruns-dataplane /app/everruns-dataplane && \
     cp target/$(xx-cargo --print-target-triple)/release/everruns-egress-proxy /app/everruns-egress-proxy && \
     xx-cargo install sqlx-cli --no-default-features --features postgres,rustls --locked
 
@@ -144,14 +141,10 @@ COPY --from=ca-certs /etc/ssl/certs /etc/ssl/certs
 # Copy sqlx-cli from builder (cross-compiled for target architecture)
 COPY --from=builder-all /usr/local/cargo/bin/sqlx /usr/local/bin/sqlx
 
-# Copy the reencrypt-secrets binary
-COPY --from=builder-all /app/reencrypt-secrets /app/reencrypt-secrets
-
-# Copy the migrate binary (adopts the migration baseline; sqlx-cli cannot)
-COPY --from=builder-all /app/everruns-migrate /app/everruns-migrate
-
-# Copy the data plane operator CLI (register a data plane, put an org on one)
-COPY --from=builder-all /app/everruns-dataplane /app/everruns-dataplane
+# The admin tools are server subcommands: `everruns-server migrate` (adopts
+# the migration baseline; sqlx-cli cannot), `everruns-server reencrypt-secrets`
+# and `everruns-server dataplane` (register a data plane, put an org on one)
+COPY --from=builder-all /app/everruns-server /app/everruns-server
 
 # Copy migrations
 COPY crates/server/migrations /app/migrations

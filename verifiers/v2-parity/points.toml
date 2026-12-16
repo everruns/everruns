@@ -115,5 +115,5 @@ direction = "at_most"
 target = "goal.production.refused_max"
 unit = "sessions"
 cheapest = "L4"
-built_from = "`everruns-dataplane check-orgs` output, imported with verify --import-check-orgs"
+built_from = "`everruns-server dataplane check-orgs` output, imported with verify --import-check-orgs"
 watches = ["crates/server/src/domains/data_plane", "crates/agentd/src/gateway_dp.rs"]

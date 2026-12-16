@@ -42,7 +42,7 @@ large_history_mb = 400
 huge_history_mb = 8000
 
 [production]
-# P1: sessions `everruns-dataplane check-orgs` reports it would refuse.
+# P1: sessions `everruns-server dataplane check-orgs` reports it would refuse.
 refused_max = 0
 
 [approval]                   # not fingerprinted

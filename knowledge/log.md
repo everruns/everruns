@@ -13,6 +13,14 @@
   follows the actor, and [TM-DOS-015](security/threat-model.md) covers
   concurrency across native jobs and tool batches.
 
+- [Release process](project/release-process.md), [data plane v2 design](execution/data-plane-v2/design.md)
+  and [injected capabilities](execution/injected-capabilities.md): every product role runs from
+  the server binary (`everruns-server agentd <role>`, `agentd edge`, `everruns-server dataplane`,
+  `everruns-server migrate` and `reencrypt-secrets`); `agentd-hosted`, `everruns-edge`,
+  `everruns-dataplane`, `everruns-migrate` and `reencrypt-secrets` are no longer binaries, so an image
+  build compiles the server once. The server binary moves from mimalloc to jemalloc, the
+  allocator agentd was measured with.
+
 - [Turn state](foundations/sans-io-turn-state.md) describes typed transitions,
   shared replay accounting and turn-owned async jobs. [Tool execution](execution/tool-execution.md)
   explains why a policy gate cannot change the authorized call.

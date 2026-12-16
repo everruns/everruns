@@ -159,5 +159,7 @@ async fn replace_ciphertext(
     Ok(result.rows_affected() == 1)
 }
 
+pub mod cli;
+
 #[cfg(test)]
 mod tests;

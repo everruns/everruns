@@ -21,7 +21,14 @@ pub static malloc_conf: Option<&u8> =
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     ballast();
-    everruns_agentd::cli::run(everruns_agentd_testkit::host()).await
+    // `agentd-testnode edge ...` runs the platform edge in this process, as
+    // `everruns-server agentd edge ...` does in production images.
+    let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    if args.get(1).is_some_and(|mode| mode == "edge") {
+        let rest = args.iter().skip(2).cloned();
+        return everruns_edge::cli::run_from(std::iter::once("edge".into()).chain(rest)).await;
+    }
+    everruns_agentd::cli::run_from(everruns_agentd_testkit::host(), args).await
 }
 
 /// Memory a proof can make this process hold (`prove_memory_restart.py`).

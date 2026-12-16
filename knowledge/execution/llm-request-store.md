@@ -65,7 +65,7 @@ each turn. Contract and split/restore code:
   Events view. Usage, cost, budgets, latency and the trace index read only
   metadata and never touch the store.
 - **Old events move on the operator's command.** Events stored before the
-  split keep their prompt inline until `everruns-dataplane
+  split keep their prompt inline until `everruns-server dataplane
   move-inline-prompts` moves it to the request store (the owner asked for
   it, 2026-12-15). An event is rewritten only when its prompt reads back
   exactly from the stored parts; the rest stay inline, and every reader

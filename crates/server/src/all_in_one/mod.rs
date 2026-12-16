@@ -143,6 +143,37 @@ pub async fn run(prepared: Prepared, no_migrations: bool) -> Result<()> {
     }
 }
 
+/// `everruns-server agentd ...`: one data plane role, run by this binary
+/// with the product capabilities, as the deployments' separate shard,
+/// executor, file service and edge processes run it. `args` are what follows
+/// `agentd`; `edge` is the platform API router (crates/edge), anything else
+/// is agentd's own command line.
+pub async fn run_agentd(args: Vec<std::ffi::OsString>) -> Result<()> {
+    #[cfg(feature = "all-in-one")]
+    return run_agentd_with(everruns_agentd::StandardHost::new(), args).await;
+    #[cfg(not(feature = "all-in-one"))]
+    {
+        let _ = args;
+        bail!(NOT_BUILT)
+    }
+}
+
+/// [`run_agentd`] over a deployment's own `base_host` (the SaaS adds its
+/// drivers), which gets the product composition.
+#[cfg(feature = "all-in-one")]
+pub async fn run_agentd_with(
+    base_host: everruns_agentd::StandardHost,
+    args: Vec<std::ffi::OsString>,
+) -> Result<()> {
+    let program = || std::iter::once(std::ffi::OsString::from("agentd"));
+    if args.first().is_some_and(|mode| mode == "edge") {
+        let edge = std::iter::once(std::ffi::OsString::from("edge"));
+        return everruns_edge::cli::run_from(edge.chain(args.into_iter().skip(1))).await;
+    }
+    let host = everruns_agentd_hosted::configured_host_with(base_host).await?;
+    everruns_agentd::cli::run_from(host, program().chain(args)).await
+}
+
 /// [`run`] with a deployment's own API server and data plane host.
 ///
 /// `server` is the API, built after [`prepare`] so its configuration reads the
@@ -296,7 +327,7 @@ where
         }
     }
 
-    // This mode embeds the same product composition as agentd-hosted. Load
+    // This mode embeds the same product composition as `everruns-server agentd`. Load
     // the catalog from the API that just became healthy, before any turns run.
     let link_token = everruns_agentd::node_control::link_token()
         .context("all-in-one data plane requires its prepared link token")?;
