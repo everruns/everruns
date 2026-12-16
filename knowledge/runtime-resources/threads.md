@@ -377,7 +377,10 @@ and host-shell working directories and containment use that head's filesystem.
 Roots must be disjoint from parent and siblings; explicit host writable-root
 policy remains in force. Resume only reopens the recorded head, with missing,
 corrupt or unavailable bindings failing closed rather than provisioning a new
-head. A new resume also validates an isolated head when a live handle is cached;
+head. Retained local isolation ownership makes a missing binding record corrupt
+even if the host restarts without the opt-in; unclaimed legacy sessions keep
+their default. A new resume also validates an isolated head when a live handle
+is cached;
 this does not revoke handles or turns that were already open. The host
 reinstalls the backend and preserves its state across restarts.
 Existing sessions retain their bindings and profiles without the opt-in retain

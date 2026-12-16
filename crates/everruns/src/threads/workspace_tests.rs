@@ -290,6 +290,54 @@ async fn concurrent_siblings_use_separate_roots_and_reopen_exact_heads() {
 }
 
 #[tokio::test]
+async fn missing_binding_refuses_restart_without_reprovisioning() {
+    let root = tempfile::tempdir().unwrap();
+    let provider = git_provider(root.path(), false).await;
+    let configured = agent(root.path(), Some(provider.clone()), writer(false));
+    let engine = Engine::new();
+    let parent = engine.create(configured.clone());
+    parent.start().await.unwrap();
+    let bound_runner = runner(&engine, &configured).await;
+    let id = child(&bound_runner, &parent, "lost binding").await.unwrap().id;
+    drop((bound_runner, parent, engine));
+
+    let connection = crate::sqlite::open(root.path().join("runtime/local.db")).unwrap();
+    assert_eq!(
+        connection
+            .execute(
+                "DELETE FROM framework_session_environments WHERE session_id = ?1",
+                [id.to_string()],
+            )
+            .unwrap(),
+        1
+    );
+    // Losing the binding must not expose a default-root handle, including when
+    // the restarting host omitted the opt-in and its backend registration.
+    for configured_provider in [Some(provider.clone()), None] {
+        let restarted = Engine::new();
+        restarted
+            .attach(id, agent(root.path(), configured_provider, writer(false)))
+            .await
+            .unwrap();
+        assert!(matches!(
+            restarted.resume(id).await,
+            Err(crate::ResumeError::WorkspaceBindingCorrupt)
+        ));
+    }
+
+    // Other unbound sessions in this catalog retain their legacy default.
+    let legacy = agent(root.path(), None, writer(false));
+    let engine = Engine::new();
+    let parent = engine.create(legacy.clone());
+    parent.start().await.unwrap();
+    let legacy_runner = runner(&engine, &legacy).await;
+    let legacy_id = child(&legacy_runner, &parent, "legacy").await.unwrap().id;
+    assert!(engine.resume(legacy_id).await.is_ok());
+    assert!(!root.path().join("runtime/workspace/result.txt").exists());
+    assert_eq!(provider.calls.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
 async fn shared_heads_are_refused_before_child_exposure() {
     let root = tempfile::tempdir().unwrap();
     let provider = git_provider(root.path(), true).await;

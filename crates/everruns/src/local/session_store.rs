@@ -59,6 +59,9 @@ impl LocalSessionStore {
                     PRIMARY KEY(provider_id, workspace_id, head_id),
                     FOREIGN KEY(owner_session_id) REFERENCES framework_sessions(session_id)
                 );
+                 CREATE INDEX IF NOT EXISTS framework_workspace_head_claims_owner
+                 ON framework_workspace_head_claims(owner_session_id)
+                 WHERE owner_session_id IS NOT NULL;
                  CREATE TABLE IF NOT EXISTS framework_session_cutovers (
                     session_id TEXT PRIMARY KEY NOT NULL,
                     marker_json TEXT NOT NULL,
@@ -234,6 +237,23 @@ impl EnvironmentBindingStore for LocalSessionStore {
             })
             .map_err(|_| EnvironmentBindingError::Unavailable)?;
         let Some(encoded) = encoded else {
+            // THREAT[TM-FS-017]: an exclusive claim survives a lost binding
+            // row. Never reinterpret that session as unbound and give it the
+            // default filesystem, even when its provider was not reinstalled.
+            let claimed = self
+                .db
+                .with_conn(|conn| {
+                    conn.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM framework_workspace_head_claims
+                         WHERE owner_session_id = ?1)",
+                        params![session_id.to_string()],
+                        |row| row.get::<_, bool>(0),
+                    )
+                })
+                .map_err(|_| EnvironmentBindingError::Unavailable)?;
+            if claimed {
+                return Err(EnvironmentBindingError::Corrupt);
+            }
             return Ok(None);
         };
         if encoded.len() > MAX_BINDING_BYTES {
