@@ -157,6 +157,7 @@ impl DbConnectionResolver {
     ) -> Result<Option<McpResolvedCredential>> {
         let token_scope = token_scope(access)?;
         for identity in access.acts_as.resolution_order() {
+            let mut lender = None;
             let row = match identity {
                 McpServerActsAs::User => match self.runtime_subject(session).await? {
                     Some(id) => self
@@ -166,7 +167,14 @@ impl DbConnectionResolver {
                         .map_err(|e| AgentLoopError::store(e.to_string()))?,
                     None => None,
                 },
-                McpServerActsAs::Service => self.service_connection(session, PROVIDER).await?,
+                McpServerActsAs::Service => match self.service_connection(session, PROVIDER).await?
+                {
+                    Some(row) => Some(row),
+                    None => {
+                        lender = self.lent_agent_app(session).await?;
+                        lender.as_ref().map(|(_, row)| row.clone())
+                    }
+                },
                 McpServerActsAs::None | McpServerActsAs::UserOrService => None,
             };
             let Some(row) = row else {
@@ -178,6 +186,7 @@ impl DbConnectionResolver {
                     row,
                     &token_scope,
                     Some(access),
+                    lender.map(|(parent, _)| parent),
                 )
                 .await?
             {
@@ -186,6 +195,73 @@ impl DbConnectionResolver {
                     acted_as: *identity,
                     github_installation_scope,
                 }));
+            }
+        }
+        Ok(None)
+    }
+
+    /// The App a helper session borrows from the agent that started it.
+    ///
+    /// Decision: a subagent whose own agent has no GitHub connection acts
+    /// through its parent agent's own App (knowledge/integrations/github-model.md,
+    /// "Helper sessions"). Only an agent App is lent, never a shared App link or
+    /// a person's token, and only down a recorded `parent_session_id` chain in
+    /// the same org, so authority comes from the agent that chose to delegate.
+    /// The child must still be an active agent with its own service account:
+    /// a session talking to the helper directly has no parent and gets nothing.
+    /// Returns the parent session that owns the App, used to authorize it.
+    async fn lent_agent_app(
+        &self,
+        session: SessionId,
+    ) -> Result<Option<(SessionId, ActorConnectionRow)>> {
+        const MAX_HOPS: usize = 4;
+        let Some((child, own)) = self.service_actor(session).await? else {
+            return Ok(None);
+        };
+        if self
+            .db
+            .get_actor_connection(own, PROVIDER)
+            .await
+            .map_err(|e| AgentLoopError::store(e.to_string()))?
+            .is_some()
+        {
+            // An agent with any GitHub connection of its own uses that one.
+            return Ok(None);
+        }
+        let mut next = child.parent_session_id;
+        for _ in 0..MAX_HOPS {
+            let Some(parent_id) = next else {
+                return Ok(None);
+            };
+            let Some(parent) = self
+                .db
+                .get_session_unscoped(parent_id)
+                .await
+                .map_err(|e| AgentLoopError::store(e.to_string()))?
+            else {
+                return Ok(None);
+            };
+            if parent.org_id != child.org_id {
+                return Ok(None);
+            }
+            let Some(agent_id) = parent.agent_id else {
+                return Ok(None);
+            };
+            let Some(actor) = self.agent_service_actor(parent.org_id, agent_id).await? else {
+                return Ok(None);
+            };
+            match self
+                .db
+                .get_actor_connection(actor, PROVIDER)
+                .await
+                .map_err(|e| AgentLoopError::store(e.to_string()))?
+            {
+                Some(row) if GitHubIdentityKind::of(&row) == GitHubIdentityKind::AgentApp => {
+                    return Ok(Some((parent_id, row)));
+                }
+                // The parent's GitHub is a shared link or a person: not lent.
+                Some(_) => return Ok(None),
+                None => next = parent.parent_session_id,
             }
         }
         Ok(None)
@@ -272,7 +348,7 @@ impl DbConnectionResolver {
         token_scope: &TokenScope,
     ) -> Result<Option<String>> {
         Ok(self
-            .scoped_github_credential(scope, row, token_scope, None)
+            .scoped_github_credential(scope, row, token_scope, None, None)
             .await?
             .map(|(token, _)| token))
     }
@@ -283,8 +359,25 @@ impl DbConnectionResolver {
         row: ActorConnectionRow,
         token_scope: &TokenScope,
         request: Option<&GitHubAccess>,
+        lender: Option<SessionId>,
     ) -> Result<Option<ScopedGitHubToken>> {
-        if !self.authorize_connection(scope, &row, request).await? {
+        // A lent App is authorized as the parent session that owns it, with
+        // no input of its own: the child's turn already proved itself in
+        // `lent_agent_app`. The token is still minted for `scope` (the child),
+        // so it is narrowed to the child agent's own needs below.
+        let authorized = match lender {
+            Some(parent) => {
+                let as_parent = Self {
+                    input_message_id: None,
+                    ..self.clone()
+                };
+                as_parent
+                    .authorize_connection(OAuthScope::Session(parent), &row, request)
+                    .await?
+            }
+            None => self.authorize_connection(scope, &row, request).await?,
+        };
+        if !authorized {
             return Ok(None);
         }
         let installation_id = match (GitHubIdentityKind::of(&row), row.installation_id) {

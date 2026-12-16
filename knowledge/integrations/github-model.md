@@ -303,6 +303,20 @@ verified webhook delivery. The App manifest adds `pull_request_review_comment`,
 `discussions: write` for answering in discussions; existing Apps catch up
 through the missing-permissions prompt that already exists.
 
+### D9. Helper sessions borrow the parent agent's App
+
+A subagent session whose own agent has no `github` connection acts through
+the App of the agent that started it (`parent_session_id`, up to four levels,
+same org). Only an agent App is lent: a parent whose GitHub is a shared App
+link or a person lends nothing, and a helper with any connection of its own
+keeps using it. The lent App is authorized as the parent session, so the
+parent agent's own grants decide; the token is minted for the helper's session
+and narrowed to the helper agent's needs (D6) within what the App's
+installation holds. A session that talks to the helper directly has no parent
+and gets no token. Uses acting as a person never reach the lent App. Work
+shows up as the parent's bot. See `lent_agent_app` in
+`crates/server/src/storage/connection_resolver/github.rs` (TM-GITHUB-010).
+
 ## Plan
 
 Each step is one PR unless noted, and leaves everything working.
