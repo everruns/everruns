@@ -1,40 +1,45 @@
-// Operator CLI for data planes (data plane v2 step 7): register a data
-// plane, put an org on one, suspend or resume it, and the restore steps
-// (config diff, epoch bump). Needs the database, so only operators run it.
-//
-// Run with: cargo run -p everruns-server --bin everruns-dataplane -- --help
+//! Operator CLI for data planes (data plane v2 step 7): register a data
+//! plane, put an org on one, suspend or resume it, and the restore steps
+//! (config diff, epoch bump). Needs the database, so only operators run it.
+//!
+//! Decision: a subcommand of the server binary (`everruns-server dataplane`,
+//! SaaS `everruns-saas-server dataplane`), not a binary of its own. As its
+//! own binary it was linked from the same library with other features, which
+//! compiled the whole server a second time in every image build.
+//!
+//! Run with: cargo run -p everruns-server -- dataplane --help
 
 use std::io::Read as _;
 use std::sync::Arc;
 
+use crate::domains::data_plane::{self, ControlPlane, Link};
+use crate::storage::{Database, EncryptionService, StorageBackend};
 use anyhow::{Context, Result};
 use everruns_contracts::dataplane::OrgState;
-use everruns_server::domains::data_plane::{self, ControlPlane, Link};
-use everruns_server::storage::{Database, EncryptionService, StorageBackend};
 
 const HELP: &str = r#"
-everruns-dataplane - operate data planes (v2)
+everruns-server dataplane - operate data planes (v2)
 
 USAGE:
-    everruns-dataplane register <data_plane_id> <gateway_url> [<admin_url>]
-    everruns-dataplane link-credentials <data_plane_id>       (JSON on stdin)
-    everruns-dataplane enable <org_public_id> <data_plane_id>
-    everruns-dataplane suspend <org_public_id> [<reason>]
-    everruns-dataplane resume <org_public_id>
-    everruns-dataplane secret <org_public_id> <secret_id>     (value on stdin)
-    everruns-dataplane status <org_public_id>
-    everruns-dataplane warehouse <org_public_id> on|off
-    everruns-dataplane diff <org_public_id>
-    everruns-dataplane bump-epoch
-    everruns-dataplane rejoin <data_plane_id>
-    everruns-dataplane rename <data_plane_id> <new_data_plane_id>
-    everruns-dataplane reconcile <org_public_id> [--keep | --drop]
-    everruns-dataplane move <org_public_id> [<session_id> | --archived]
-    everruns-dataplane move-orgs <data_plane_id> <org_public_id>... | - | all-v1 [--archived]
-    everruns-dataplane check-orgs <org_public_id>... [--archived]
-    everruns-dataplane settle-moved <org_public_id>...
-    everruns-dataplane move-inline-prompts [--dry-run] [--batch N] [--pause-ms N] [--after <event_id>]
-    everruns-dataplane revoke-org-signing-key <kid>
+    everruns-server dataplane register <data_plane_id> <gateway_url> [<admin_url>]
+    everruns-server dataplane link-credentials <data_plane_id>       (JSON on stdin)
+    everruns-server dataplane enable <org_public_id> <data_plane_id>
+    everruns-server dataplane suspend <org_public_id> [<reason>]
+    everruns-server dataplane resume <org_public_id>
+    everruns-server dataplane secret <org_public_id> <secret_id>     (value on stdin)
+    everruns-server dataplane status <org_public_id>
+    everruns-server dataplane warehouse <org_public_id> on|off
+    everruns-server dataplane diff <org_public_id>
+    everruns-server dataplane bump-epoch
+    everruns-server dataplane rejoin <data_plane_id>
+    everruns-server dataplane rename <data_plane_id> <new_data_plane_id>
+    everruns-server dataplane reconcile <org_public_id> [--keep | --drop]
+    everruns-server dataplane move <org_public_id> [<session_id> | --archived]
+    everruns-server dataplane move-orgs <data_plane_id> <org_public_id>... | - | all-v1 [--archived]
+    everruns-server dataplane check-orgs <org_public_id>... [--archived]
+    everruns-server dataplane settle-moved <org_public_id>...
+    everruns-server dataplane move-inline-prompts [--dry-run] [--batch N] [--pause-ms N] [--after <event_id>]
+    everruns-server dataplane revoke-org-signing-key <kid>
 
 `enable` switches an org to a data plane: its new sessions run there. After a
 database restore, run `diff` for every v2 org, resolve what it lists, then
@@ -121,9 +126,8 @@ async fn org(db: &StorageBackend, arg: Option<&String>) -> Result<i64> {
     data_plane::org_internal(public).with_context(|| format!("{public} is not an org id"))
 }
 
-#[tokio::main]
-async fn main() -> Result<()> {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+/// Run one operator command; `args` are what follows `dataplane`.
+pub async fn run(args: Vec<String>) -> Result<()> {
     let Some(command) = args.first().map(String::as_str) else {
         eprintln!("{HELP}");
         std::process::exit(2);
@@ -151,7 +155,7 @@ async fn main() -> Result<()> {
     }
     let db = Arc::new(
         StorageBackend::from_database(database)
-            .with_blob_store(everruns_server::storage::blob_store::blob_store_from_env()?),
+            .with_blob_store(crate::storage::blob_store::blob_store_from_env()?),
     );
     let encryption = EncryptionService::from_env().ok().map(Arc::new);
     let cp = ControlPlane::new(db.clone(), encryption, Link::from_env()?);
@@ -476,7 +480,7 @@ async fn main() -> Result<()> {
             if db.blob_store().is_none() {
                 eprintln!("no object storage configured: parts are kept in PostgreSQL");
             }
-            let mut total = everruns_server::storage::PromptMoveBatch::default();
+            let mut total = crate::storage::PromptMoveBatch::default();
             let mut batches = 0u64;
             loop {
                 let done = db.move_inline_prompts(cursor, batch, dry_run).await?;

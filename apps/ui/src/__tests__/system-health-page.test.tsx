@@ -44,7 +44,7 @@ const report: DoctorReport = {
       status: "problem",
       summary: "2 migrations are missing.",
       why: "New features fail on the old schema.",
-      fix: "Run everruns-migrate.",
+      fix: "Run everruns-server migrate.",
       observed_at: new Date().toISOString(),
     },
     {
@@ -80,7 +80,7 @@ describe("System → Health", () => {
     expect(screen.getByText("Needs attention: 1 problem.")).toBeInTheDocument();
     expect(screen.getByText("PostgreSQL 17.2 · 2 API servers")).toBeInTheDocument();
     expect(screen.getByText("Needs attention")).toBeInTheDocument();
-    expect(screen.getByText("Run everruns-migrate.")).toBeInTheDocument();
+    expect(screen.getByText("Run everruns-server migrate.")).toBeInTheDocument();
     expect(screen.getByText("The database answered in 3 ms.")).toBeInTheDocument();
     expect(screen.getByText("Messaging")).toBeInTheDocument();
   });
@@ -135,7 +135,7 @@ describe("System → Health", () => {
           expect(s).toMatchObject({ rows: [], load_state: "unavailable" }),
         );
       expect(JSON.stringify(data)).not.toContain("3 ms");
-      expect(JSON.stringify(data)).not.toContain("Run everruns-migrate");
+      expect(JSON.stringify(data)).not.toContain("Run everruns-server migrate");
     },
   );
 });

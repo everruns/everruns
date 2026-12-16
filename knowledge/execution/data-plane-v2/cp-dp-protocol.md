@@ -10,7 +10,7 @@ tags:
 
 # Control plane ↔ data plane protocol
 
-Status: approved 2026-11-09; implemented in plan step 7 (2026-11-11). Part of [design.md](design.md) (data plane v2). The wire types are `everruns_contracts::dataplane`, and sealing is `everruns_contracts::dataplane_seal`. The data plane side is `crates/agentd` (`gateway_dp.rs`, `node_control.rs`, `org_token.rs`), and `crates/agentd-testkit/src/fake_cp.rs` is a fake control plane for shard tests. The control plane side is the server's `domains/data_plane` (outbox, feed, allowances, org tokens) and the operator CLI `everruns-dataplane`.
+Status: approved 2026-11-09; implemented in plan step 7 (2026-11-11). Part of [design.md](design.md) (data plane v2). The wire types are `everruns_contracts::dataplane`, and sealing is `everruns_contracts::dataplane_seal`. The data plane side is `crates/agentd` (`gateway_dp.rs`, `node_control.rs`, `org_token.rs`), and `crates/agentd-testkit/src/fake_cp.rs` is a fake control plane for shard tests. The control plane side is the server's `domains/data_plane` (outbox, feed, allowances, org tokens) and the operator CLI `everruns-server dataplane`.
 
 ## Shape
 
@@ -41,7 +41,7 @@ calls share that context; an invalid link configuration remains unavailable
 until the server restarts with corrected settings.
 
 Each registered plane has its own wrapping key and link token. Operators set them
-with `everruns-dataplane link-credentials <id>`, passing a JSON object with
+with `everruns-server dataplane link-credentials <id>`, passing a JSON object with
 `dp_key` (base64) and `token` on stdin, never command arguments. The control plane
 stores private material under its encryption service and keeps token hashes and
 public signing JWKS for authentication. Keys and tokens cannot be reused across
@@ -82,9 +82,9 @@ per-organization lanes. One org's failing record cannot hold another org's
 acknowledgment or billing. Capacity exhaustion remains explicit backpressure:
 nothing advances when the inbox cannot take custody.
 
-The Everruns platform edge is the separate `everruns-edge` process; generic
-agentd does not contain its token-exchange or Platform command router. Legacy
-`agentd edge` commands launch the sibling binary during migration.
+The Everruns platform edge (crate `everruns-edge`) runs as
+`everruns-server agentd edge`; generic agentd does not contain its
+token-exchange or Platform command router.
 
 **Session traffic is not part of this protocol.** Messages, SSE and webhooks go from the edge router straight to the data plane. If the control plane is down, running sessions continue; edits and new orgs wait until it is back.
 
@@ -106,7 +106,7 @@ Served by the data plane, called by the control plane:
 | `GET /dp/v1/orgs/{org}/config` | → `{ "epoch": u64, "applied_version": u64 }` | Resume the outbox after a restart, detect gaps |
 | `POST /dp/v1/orgs/{org}/sessions` | `{ id, agent_ref }` → the session | The control plane's `POST /v1/platform/sessions` for a v2 org: it writes the session's record, delivers the agent, then creates the running session under the record's id at the agent's current revision. Idempotent by `id`; an agent the org does not have answers 404 |
 | `POST /dp/v1/orgs/{org}/config/unknown` | `ConfigKnown` → `ConfigDiff` | After a control plane restore: the control plane sends the revisions it knows, and the data plane answers with the agent revisions, secrets and connections it holds beyond them. A POST because the known set can be larger than a query string |
-| `GET /dp/v1/orgs/{org}/config/leftovers` | → `ConfigLeftovers` or null | What a new epoch's first full snapshot lacked, set aside (not served). `everruns-dataplane reconcile <org>` lists it |
+| `GET /dp/v1/orgs/{org}/config/leftovers` | → `ConfigLeftovers` or null | What a new epoch's first full snapshot lacked, set aside (not served). `everruns-server dataplane reconcile <org>` lists it |
 | `POST /dp/v1/orgs/{org}/config/leftovers` | `ClearLeftovers` → `CommandAck` | Forget the leftovers, once the control plane wrote them back into its outbox (`--keep`) or chose to drop them (`--drop`) |
 | `POST /dp/v1/feed/replay` | `FeedReplay` → `{ command_id, resent }` | Ask a shard to resend feed records from the shipped log (30 days) |
 | `PUT /dp/v1/orgs/{org}` | `OrgEnable` → `CommandAck` | Enable the org on this data plane: data key, placement policy |
@@ -392,7 +392,7 @@ The edge router and gateways check a JWT signed by the control plane (EdDSA). Th
 
 A gateway requires org tokens when `AGENTD_JWKS_URL` is set. `sessions:write` lets a caller create sessions in its own org and drive them, and a session of another org answers as missing. `admin` is for operators and is never minted by the control plane. Verifiers ignore unrelated key types in a mixed JWKS and continue to require EdDSA with an Ed25519 key. The gateway refreshes on an unknown `kid` or an expired JWKS, with at least 10 seconds between attempts. After five minutes without a usable refresh, remotely sourced keys expire and the gateway answers 503 until it refreshes successfully.
 
-For a compromised org signing key, finish upgrading the control plane, edge and gateways before running `everruns-dataplane revoke-org-signing-key <kid>`. The control plane stops issuing with that key and omits it from JWKS immediately. The next issuance or JWKS request creates a replacement if needed. Verify that the old key is absent from the published set and that new tokens work. The cache lifetime bounds continued acceptance of the old signer for new verifications, even if the refresh fails. Existing streams already admitted by a gateway are outside that bound. Keep the JWKS path free of intermediary caching and reapply any revocation lost during database recovery.
+For a compromised org signing key, finish upgrading the control plane, edge and gateways before running `everruns-server dataplane revoke-org-signing-key <kid>`. The control plane stops issuing with that key and omits it from JWKS immediately. The next issuance or JWKS request creates a replacement if needed. Verify that the old key is absent from the published set and that new tokens work. The cache lifetime bounds continued acceptance of the old signer for new verifications, even if the refresh fails. Existing streams already admitted by a gateway are outside that bound. Keep the JWKS path free of intermediary caching and reapply any revocation lost during database recovery.
 
 The browser and CLI need no token code: the edge exchanges the caller's own credential (console cookie, API key, or bearer token, with `X-Org-Id`) for an org token at the control plane's `POST /v1/platform/auth/token`, caches it by a hash of the credential, and fetches a fresh one halfway through a short life or a minute before expiry. "Not on a data plane" (409) is cached for a minute. The exchanged-token and unknown-session caches each keep at most 10,000 recently used entries. A caller may also send an org token itself (`X-Everruns-Org-Token`, the `everruns_org_token` cookie, or a bearer EdDSA JWT); the edge checks it and refuses an expired or forged one rather than falling back to another credential. **API keys** are long-lived, so exchanging them for a short token means revoking a user or key takes effect within the token lifetime. A suspended org is pushed through the org state endpoint, so suspension is immediate while the data plane is connected and takes at most 30 s through a partition (see Rules, freshness). A control plane outage longer than the token lifetime stops new sign-ins and token refreshes; running sessions continue.
 
@@ -400,7 +400,7 @@ The browser and CLI need no token code: the edge exchanges the caller's own cred
 
 - **Ordering.**
   - Config versions apply strictly in order per org. A gap or mismatched base gets `NEED_FULL_SNAPSHOT`, and the outbox then sends a full snapshot.
-  - A new control plane epoch (after an RDS restore) is accepted only as a full snapshot, after the operator has resolved the `ConfigDiff`. Updates from an older epoch get `STALE_EPOCH`. What that snapshot lacks (an agent at a newer revision, a secret or connection it does not name) is set aside as the org's leftovers rather than dropped, until `everruns-dataplane reconcile <org> --keep|--drop` resolves it.
+  - A new control plane epoch (after an RDS restore) is accepted only as a full snapshot, after the operator has resolved the `ConfigDiff`. Updates from an older epoch get `STALE_EPOCH`. What that snapshot lacks (an agent at a newer revision, a secret or connection it does not name) is set aside as the org's leftovers rather than dropped, until `everruns-server dataplane reconcile <org> --keep|--drop` resolves it.
   - Different orgs are independent.
 - **Idempotency.**
   - Config by `(org, version)`.

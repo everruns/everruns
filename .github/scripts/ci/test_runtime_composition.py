@@ -29,12 +29,12 @@ class CompositionPolicy(unittest.TestCase):
             path = root / name; path.parent.mkdir(parents=True, exist_ok=True); shutil.copyfile(ROOT / name, path)
 
     def binaries(self, root):
-        paths = {name: root / name for name in ('generic-source', 'hosted', 'edge')}
+        paths = {name: root / name for name in ('generic-source', 'server')}
         for name, path in paths.items(): path.write_bytes(b'\x7fELF' + name.encode())
         tree = root / 'tree.txt'; tree.write_text('everruns-agentd v0.9.0\neverruns-core feature "host"\n')
         policy.stage_generic(paths['generic-source'], tree, root / 'generic')
         manifest = root / 'runtime-manifest.json'
-        policy.record_built(root / 'generic', paths['hosted'], paths['edge'], manifest)
+        policy.record_built(root / 'generic', paths['server'], manifest)
         return paths, manifest
 
     def context(self):
@@ -60,12 +60,11 @@ class CompositionPolicy(unittest.TestCase):
             lambda jobs: generic(jobs).update({'if': False}),
             lambda jobs: generic(jobs).update(run=generic(jobs)['run'].replace('--bin agentd\n', '--bin agentd -p everruns-agentd-hosted\n')),
             lambda jobs: generic(jobs).update(run=generic(jobs)['run'].replace('--edges normal,features', '--edges normal,features,dev')),
-            lambda jobs: product(jobs)['env'].update(BUILD_EDGE="${{ needs.changes.outputs.edge == 'true' || needs.changes.outputs.docker == 'true' }}"),
-            lambda jobs: product(jobs).update(run=product(jobs)['run'].replace('-p everruns-agentd-hosted --bin agentd-hosted', '')),
+            lambda jobs: product(jobs).update(run=product(jobs)['run'].replace(' --features everruns-server/all-in-one', '')),
             lambda jobs: diagnostic(jobs)['with'].update(path=diagnostic(jobs)['with']['path'].replace('${{ runner.temp }}/runtime-composition-evidence/report.json\n', '')),
             lambda jobs: diagnostic(jobs)['with'].update(path=diagnostic(jobs)['with']['path'] + '${{ runner.temp }}/runtime-composition-evidence/**\n'),
             lambda jobs: jobs['agentd-runtime-composition']['steps'][1]['with'].update({'run-id': 'unrelated'}),
-            lambda jobs: jobs['build-binaries']['steps'].remove(next(s for s in jobs['build-binaries']['steps'] if s.get('with', {}).get('name') == 'agentd-hosted')),
+            lambda jobs: jobs['build-binaries']['steps'].remove(next(s for s in jobs['build-binaries']['steps'] if s.get('with', {}).get('name') == 'agentd-generic')),
             lambda jobs: jobs['agentd-runtime-composition']['steps'].remove(next(s for s in jobs['agentd-runtime-composition']['steps'] if s.get('name') == 'Require generic hosted and edge CLI help')),
         ]
         for index, mutate in enumerate(mutations):
@@ -77,16 +76,17 @@ class CompositionPolicy(unittest.TestCase):
     def test_product_image_and_published_compose_roles_cannot_drift(self):
         policy.check_product_image(ROOT)
         mutations = [
-            ('docker/Dockerfile.prebuilt', 'ENTRYPOINT ["/app/agentd-hosted"]', 'ENTRYPOINT ["/app/agentd"]'),
-            ('docker/Dockerfile.prebuilt', 'COPY --chmod=0755 bin/${TARGETARCH}/agentd-hosted /app/agentd-hosted', ''),
-            ('docker/Dockerfile.prebuilt', 'COPY --chmod=0755 bin/${TARGETARCH}/agentd /app/agentd', 'COPY --chmod=0755 bin/${TARGETARCH}/agentd-hosted /app/agentd'),
-            ('infra/docker-compose/docker-compose.yaml', '    command: ["node",', '    entrypoint: ["/app/agentd-hosted"]\n    command: ["node",'),
+            ('docker/Dockerfile.prebuilt', 'ENTRYPOINT ["/app/everruns-server", "agentd"]', 'ENTRYPOINT ["/app/agentd"]'),
+            ('docker/Dockerfile.prebuilt', 'ENTRYPOINT ["/app/everruns-server", "agentd"]', 'ENTRYPOINT ["/app/everruns-server"]'),
+            ('docker/Dockerfile.prebuilt', 'COPY --chmod=0755 bin/${TARGETARCH}/agentd /app/agentd\nCOPY --chmod=0755 bin/${TARGETARCH}/everruns-server /app/everruns-server\n', 'COPY --chmod=0755 bin/${TARGETARCH}/agentd /app/agentd\n'),
+            ('docker/Dockerfile.prebuilt', 'COPY --chmod=0755 bin/${TARGETARCH}/agentd /app/agentd', 'COPY --chmod=0755 bin/${TARGETARCH}/everruns-server /app/agentd'),
+            ('infra/docker-compose/docker-compose.yaml', '    command: ["node",', '    entrypoint: ["/app/everruns-server"]\n    command: ["node",'),
             ('infra/docker-compose/docker-compose.yaml', '    command: ["edge",', '    command: ['),
             ('crates/cli/assets/docker-compose.yaml', '    command: ["edge",', '    command: ['),
             ('.github/workflows/docker-publish.yml', 'cargo build --locked --release -p everruns-agentd --bin agentd', 'cargo build --locked --release -p everruns-agentd --bin agentd -p everruns-agentd-hosted'),
             ('.github/workflows/docker-publish.yml', 'cp target/release/agentd "out/$ARCH/agentd"', 'true'),
-            ('.github/workflows/docker-publish.yml', 'sha256sum --check "out/$ARCH/agentd.sha256"', 'true'),
-            ('.github/workflows/docker-publish.yml', 'shard) bins=(agentd-hosted everruns-edge)', 'shard) bins=(agentd agentd-hosted everruns-edge)'),
+            ('.github/workflows/docker-publish.yml', '            exit 0\n          fi\n          case', '          fi\n          case'),
+            ('.github/workflows/docker-publish.yml', 'server) bins=(everruns-server)', 'shard) bins=(everruns-server)'),
         ]
         for path, before, after in mutations:
             with self.subTest(path=path, before=before), tempfile.TemporaryDirectory() as directory:
@@ -146,29 +146,29 @@ class CompositionPolicy(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, self.context(), patch.object(policy, 'revision', return_value='a' * 40):
             root = Path(directory); paths, manifest = self.binaries(root)
             original = (root / 'generic/agentd').read_bytes(); paths['generic-source'].write_bytes(b'\x7fELFunified product')
-            actual = policy.validate_built(root / 'generic', paths['hosted'], paths['edge'], manifest)
+            actual = policy.validate_built(root / 'generic', paths['server'], manifest)
             self.assertEqual((root / 'generic/agentd').read_bytes(), original)
             self.assertEqual(actual['binary_sha256']['generic'], policy.sha(root / 'generic/agentd'))
             # Re-running only a failed consumer reuses valid same-run producer
             # artifacts; a later attempt does not force another Cargo build.
             for file in (root / 'generic/generic-manifest.json', manifest):
                 data = json.loads(file.read_text()); data['run_attempt'] = '1'; file.write_text(json.dumps(data))
-            policy.validate_built(root / 'generic', paths['hosted'], paths['edge'], manifest)
+            policy.validate_built(root / 'generic', paths['server'], manifest)
 
     def test_artifact_bad_digest_revision_run_and_missing_binary_are_rejected(self):
         for field, value in [('revision', 'b' * 40), ('run_id', 'other'), ('run_attempt', '99'), ('required_native_cases', 0), ('required_mock_controls', 0)]:
             with self.subTest(field=field), tempfile.TemporaryDirectory() as directory, self.context(), patch.object(policy, 'revision', return_value='a' * 40):
                 root = Path(directory); paths, manifest = self.binaries(root); data = json.loads(manifest.read_text()); data[field] = value; manifest.write_text(json.dumps(data))
-                with self.assertRaises(RuntimeError): policy.validate_built(root / 'generic', paths['hosted'], paths['edge'], manifest)
-        for mutation in ('digest', 'missing-edge', 'wrong-generic-graph'):
+                with self.assertRaises(RuntimeError): policy.validate_built(root / 'generic', paths['server'], manifest)
+        for mutation in ('digest', 'missing-server', 'wrong-generic-graph'):
             with self.subTest(mutation=mutation), tempfile.TemporaryDirectory() as directory, self.context(), patch.object(policy, 'revision', return_value='a' * 40):
                 root = Path(directory); paths, manifest = self.binaries(root)
-                if mutation == 'digest': paths['hosted'].write_bytes(b'\x7fELFtampered')
-                elif mutation == 'missing-edge': paths['edge'].unlink()
+                if mutation == 'digest': paths['server'].write_bytes(b'\x7fELFtampered')
+                elif mutation == 'missing-server': paths['server'].unlink()
                 else:
                     tree = root / 'generic/normal-features.txt'; tree.write_text('everruns-agentd v1.0\neverruns-server v1.0\n')
                     meta = root / 'generic/generic-manifest.json'; data = json.loads(meta.read_text()); data['normal_features_sha256'] = policy.sha(tree); meta.write_text(json.dumps(data))
-                with self.assertRaises(RuntimeError): policy.validate_built(root / 'generic', paths['hosted'], paths['edge'], manifest)
+                with self.assertRaises(RuntimeError): policy.validate_built(root / 'generic', paths['server'], manifest)
 
     def report(self, manifest):
         data = json.loads(manifest.read_text())
@@ -180,7 +180,7 @@ class CompositionPolicy(unittest.TestCase):
             else: result.update(exit=2, refusal_matched=True)
             rows.append({'name': name, 'result': result})
         return {'status': 'passed', 'mocked': False, 'cases': rows,
-                'binary_sha256': {k: v for k, v in data['binary_sha256'].items() if k != 'edge'}}
+                'binary_sha256': data['binary_sha256']}
 
     def test_native_report_requires_exact_cases_real_binary_hashes_and_cleanup(self):
         with tempfile.TemporaryDirectory() as directory, self.context(), patch.object(policy, 'revision', return_value='a' * 40):

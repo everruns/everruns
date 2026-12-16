@@ -4,7 +4,7 @@
 //! Decisions:
 //! - Automatic (user, 2026-12-10). A server with a default data plane
 //!   ([`DefaultDataPlane`]) moves every org still on v1 there, and every
-//!   session v1 still holds, the same move `everruns-dataplane move-orgs`
+//!   session v1 still holds, the same move `everruns-server dataplane move-orgs`
 //!   runs ([`moves::move_session`]). It was proven on every hosted org
 //!   (2026-12-09/10), keeps each session's id, record and history, and is
 //!   resumable, so an upgrade needs no operator step. An org already on

@@ -4,7 +4,7 @@
 //! path to it (design, "Limits and risks").
 //!
 //! Decisions:
-//! - Opt-in per org (`everruns-dataplane warehouse <org> on`), kept as a
+//! - Opt-in per org (`everruns-server dataplane warehouse <org> on`), kept as a
 //!   feature of the org's policy. While it is on, the org's data plane
 //!   copies every event onto the feed (`event_tap::wanted`).
 //! - The durable feed worker writes after custody is acknowledged. Files

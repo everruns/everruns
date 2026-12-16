@@ -10,7 +10,7 @@
 //   without a default data plane is told at start that nothing moves its
 //   v1 orgs (`retire_v1`).
 // - The server registers that data plane itself at start, so an install
-//   needs no operator step (`everruns-dataplane register` stays for
+//   needs no operator step (`everruns-server dataplane register` stays for
 //   production, where planes are added by hand).
 // - New orgs, the ones that never had a session, are placed here within
 //   seconds. Orgs with v1 history are moved, sessions and all, by the

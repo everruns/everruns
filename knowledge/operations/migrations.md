@@ -59,7 +59,7 @@ only the top directory, so they never run as part of the current set. They exist
 versions, the server first applies any legacy migrations it is missing, then, under an advisory
 lock, replaces the 222 legacy rows with one row for the baseline (its real checksum). The baseline
 SQL never runs there. Every real migration path goes through that code: server startup and the
-`everruns-migrate` binary that the admin container's `migrate` command runs. Plain
+`everruns-server migrate` subcommand that the admin container's `migrate` command runs. Plain
 `sqlx migrate run` on a legacy database fails with `VersionMissing` and changes nothing.
 
 Consequences:

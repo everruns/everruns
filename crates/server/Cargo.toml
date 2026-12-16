@@ -12,18 +12,6 @@ name = "everruns-server"
 path = "src/main.rs"
 
 [[bin]]
-name = "reencrypt-secrets"
-path = "src/bin/reencrypt_secrets.rs"
-
-[[bin]]
-name = "everruns-dataplane"
-path = "src/bin/dataplane.rs"
-
-[[bin]]
-name = "everruns-migrate"
-path = "src/bin/migrate.rs"
-
-[[bin]]
 name = "export-openapi"
 path = "src/bin/export_openapi.rs"
 
@@ -56,7 +44,7 @@ channelkit.workspace = true
 channelkit-slack.workspace = true
 everruns-integrations = { workspace = true, features = ["event-webhooks", "typesafe", "bashkit", "web-fetch", "web-search", "github", "slack-channel", "discord-channel", "browserless", "daytona", "e2b", "openai-decisions"] }
 
-mimalloc.workspace = true
+tikv-jemallocator.workspace = true
 axum.workspace = true
 axum-extra.workspace = true
 tokio.workspace = true

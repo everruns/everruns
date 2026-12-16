@@ -173,9 +173,10 @@ durable placement/token receipts, bounded concurrency and retry backoff.
 
 `everruns-agentd` composes portable Framework capabilities and generic services.
 `everruns-agentd-hosted` owns the Everruns native integration catalog and embedded
-product assets, exposing them through the generic Host registry. Hosted deployment
-artifacts include that companion and the separate edge executable; standalone
-`agentd` keeps its generic entry point. Product policy, credentials and personal
+product assets, exposing them through the generic Host registry. It is a library:
+hosted deployments run it as `everruns-server agentd <role>`, the server binary
+that also carries the edge (`agentd edge`), so no product role needs a build of
+its own; standalone `agentd` keeps its generic entry point. Product policy, credentials and personal
 MCP records remain in the control plane.
 
 Provider resource cleanup and decision-model execution are explicit
@@ -186,12 +187,11 @@ provider implementations, while explicit per-turn executors keep precedence.
 An unavailable decision executor follows core's existing guardrail error policy;
 it does not select deployment credentials.
 
-The published product image defaults to `agentd-hosted`; its separate
+The published product image defaults to `everruns-server agentd`; its separate
 `/app/agentd` executable and generic release artifact remain neutral. Compose and
 its CLI copy keep the stable `node`, `executor` and `edge` role commands, so they
-also run older published images. The hosted CLI delegates `edge` to the sibling
-edge process with signal and exit-code preservation; no shell is required in the
-distroless image. Runtime-specific typed config and task payloads are gated by
+also run older published images. `everruns-server agentd edge` runs the edge in
+process; no shell is required in the distroless image. Runtime-specific typed config and task payloads are gated by
 the contracts `runtime` feature, preserving lean provider and sandbox-guest builds.
 
 Runtime scripts, read-only mounts, CLI adapters, knowledge queries and session

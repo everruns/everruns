@@ -105,7 +105,7 @@ async fn migrations_check(pool: &PgPool) -> DoctorCheck {
                 list(&versions)
             ))
             .why("The server expects tables and columns that are not there yet.")
-            .fix("Restart the server, or run `everruns-migrate`."),
+            .fix("Restart the server, or run `everruns-server migrate`."),
         MigrationState::Newer(versions) => check
             .warning(format!(
                 "The database has {} this build does not know: {}.",

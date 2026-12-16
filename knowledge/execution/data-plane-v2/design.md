@@ -1469,7 +1469,7 @@ grants or feed, and nothing changes for it. What it covers:
   associated data names org, item and revision, so a value can't be moved
   to another org or replayed as another revision. Only executors unseal;
   the shard stores and moves ciphertext.
-- **Control plane epoch and restore.** `everruns-dataplane diff <org>` asks
+- **Control plane epoch and restore.** `everruns-server dataplane diff <org>` asks
   the data plane what it holds that the restored database doesn't know.
   `bump-epoch` then makes every data plane take a full snapshot; updates
   from the old epoch are refused. The other direction, a data plane
@@ -1521,7 +1521,7 @@ grants or feed, and nothing changes for it. What it covers:
   control-plane JWKS. Externally hosted nodes require all three at startup.
 - **Org admin and the link.** Enable, suspend and resume, export, delete
   and command status are served behind the link's bearer token. A
-  suspended org starts no new turns. The operator CLI `everruns-dataplane`
+  suspended org starts no new turns. The operator CLI `everruns-server dataplane`
   registers a data plane and moves an org to it (the admin-only switch).
   An export enumerates at most 128 session ids per shard request and reads
   each session's committed events through byte-bounded pages. A blocking
@@ -1566,13 +1566,16 @@ A v2 org's sessions now run on its data plane end to end: the console and
 the CLI keep one URL, the control plane keeps every session's record, and
 the shards run the turns. Decisions (approved 2026-11-12):
 
-- **The Everruns platform edge is a separate binary** (`everruns-edge`,
-  `crates/edge/src/router.rs`), owned outside generic agentd. It depends one-way
-  on the generic gateway/token/file-service API and never on the server crate.
-  Credential exchange and legacy Platform command translation live here.
-  `agentd edge` only execs a fixed sibling binary for migration; it contains no
-  platform routing or credential fallback. Release images and local startup
-  package both binaries; standalone `agentd serve` uses its native install API.
+- **The Everruns platform edge lives outside generic agentd** (crate
+  `everruns-edge`, `crates/edge/src/router.rs`). It depends one-way on the
+  generic gateway/token/file-service API and never on the server crate.
+  Credential exchange and legacy Platform command translation live here. It
+  runs as `everruns-server agentd edge` (the product image's `edge` role),
+  in the same binary as the hosted shard and executor roles; generic
+  `agentd` has no edge role. Standalone `agentd serve` uses its native install
+  API. Decision (2026-12-16): one server binary for every product role, not a
+  binary per role: each extra binary compiled the same crates again in every
+  image build.
   The proxy in front sends `/v1/sessions` and below to it. The edge sends
   a session's record calls (get, list, create, title, archive, and what
   the record answers: resolved model, participants, slash commands, run
@@ -1706,7 +1709,7 @@ touching any other. Decisions (approved 2026-11-12, all as recommended):
 6. **Control plane rollback leftovers are reported, then kept or dropped
    per org.** A restored control plane's first full snapshot no longer
    discards what it lacks: the data plane sets it aside
-   (`control::OrgConfig::leftovers`), `everruns-dataplane reconcile <org>`
+   (`control::OrgConfig::leftovers`), `everruns-server dataplane reconcile <org>`
    lists it, `--keep` writes it back into the control plane's config
    outbox (so the next delivery sends it again) and `--drop` forgets it.
    Running turns finish either way: a session carries its definition.
@@ -2086,7 +2089,7 @@ and hands each to the same listeners v1 runs, once, by feed position. The
 data-plane API shares the application builder’s event service so these
 listeners are registered on both execution paths. Reports were removed
 (2026-11-17); analytics come from the warehouse export, which is
-opt-in per org (`everruns-dataplane warehouse <org> on`): every event goes
+opt-in per org (`everruns-server dataplane warehouse <org> on`): every event goes
 onto the feed and the control plane writes gzipped
 NDJSON per org, hour and batch under `warehouse/{org}/date=/hour=/` in its
 object storage before storing the batch, so an event lands at least once
@@ -2620,7 +2623,7 @@ together:
 **Phase C: moving a running v1 session (2026-11-20).** Decision 4A: a v1
 session of an org on a data plane is moved, not left on the workers. It
 keeps its id, record and history and runs on a shard from then on
-(`data_plane/moves.rs`, `everruns-dataplane move <org> [<session>]`, which
+(`data_plane/moves.rs`, `everruns-server dataplane move <org> [<session>]`, which
 without a session moves every v1 session of the org). The move switches
 first: one transaction records it (`dp_session_moves`) and marks the
 session as the data plane's, so no message reaches the workers again; the
