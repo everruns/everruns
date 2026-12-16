@@ -38,6 +38,7 @@ mod session_history;
 mod session_identity;
 mod session_overlays;
 mod session_work;
+mod tool_argument_validation;
 
 #[cfg(feature = "agent-package-fs")]
 mod package;

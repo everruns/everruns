@@ -60,10 +60,12 @@ RUN case "$TARGETARCH" in amd64) a=x86_64 ;; arm64) a=aarch64 ;; *) exit 1 ;; es
  && install -m 0755 /tmp/fsdmount "/out/fsdmount/fsdmount-$a"
 
 # ============================================================================
-# Product data plane image (distroless): hosted composition by default,
-# with a separate generic /app/agentd executable. Roles use the first argument: `node` (a shard's Raft node, gateway on 7000), `executor` (runs
-# turns, 7001) and `serve` (a whole
-# install on its own, 7700: infra/agentd, charts/agentd).
+# Product data plane image (distroless): the server binary's `agentd` roles
+# by default, with a separate generic /app/agentd executable. Roles use the
+# first argument: `node` (a shard's Raft node, gateway on 7000), `executor`
+# (runs turns, 7001), `fsd` (the file service, 7200), `edge` (the platform
+# API router, 7100) and `serve` (a whole install on its own, 7700:
+# infra/agentd, charts/agentd).
 # ============================================================================
 FROM gcr.io/distroless/cc-debian12:nonroot@sha256:9dac0a79194e45a7da0158a9c6da57b217585af0786db3845d1f0ec1a0dd182f AS shard
 
@@ -72,8 +74,7 @@ ARG TARGETARCH
 WORKDIR /app
 
 COPY --chmod=0755 bin/${TARGETARCH}/agentd /app/agentd
-COPY --chmod=0755 bin/${TARGETARCH}/agentd-hosted /app/agentd-hosted
-COPY --chmod=0755 bin/${TARGETARCH}/everruns-edge /app/everruns-edge
+COPY --chmod=0755 bin/${TARGETARCH}/everruns-server /app/everruns-server
 
 # Docker seeds a new named volume from the image path it mounts over, owner
 # included. Without these, Compose's agentd_data and agentd_store volumes come
@@ -90,7 +91,7 @@ EXPOSE 7700
 
 ENV RUST_LOG=info,openraft=warn
 
-ENTRYPOINT ["/app/agentd-hosted"]
+ENTRYPOINT ["/app/everruns-server", "agentd"]
 
 # ============================================================================
 # Admin runtime (migrations, key rotation). See docs/sre/admin-container.md.
@@ -104,7 +105,7 @@ FROM debian:bookworm-slim AS admin
 
 ARG TARGETARCH
 
-# Non-root user. Admin tasks (sqlx migrate, reencrypt-secrets) are user-space
+# Non-root user. Admin tasks (migrate, reencrypt-secrets) are user-space
 # DB/crypto operations and don't need root.
 RUN groupadd --system --gid 65532 admin \
     && useradd --system --uid 65532 --gid admin --shell /bin/bash admin
@@ -113,11 +114,10 @@ WORKDIR /app
 
 COPY --from=ca-certs /etc/ssl/certs /etc/ssl/certs
 COPY --chmod=0755 bin/${TARGETARCH}/sqlx /usr/local/bin/sqlx
-COPY --chmod=0755 bin/${TARGETARCH}/reencrypt-secrets /app/reencrypt-secrets
-# Adopts the migration baseline; sqlx-cli cannot.
-COPY --chmod=0755 bin/${TARGETARCH}/everruns-migrate /app/everruns-migrate
-# Operates data planes (register one, put an org on one).
-COPY --chmod=0755 bin/${TARGETARCH}/everruns-dataplane /app/everruns-dataplane
+# The admin tools are its subcommands: `migrate` (adopts the migration
+# baseline; sqlx-cli cannot), `reencrypt-secrets` and `dataplane` (register a
+# data plane, put an org on one).
+COPY --chmod=0755 bin/${TARGETARCH}/everruns-server /app/everruns-server
 COPY crates/server/migrations /app/migrations
 COPY --chmod=755 docker/admin-entrypoint.sh /app/entrypoint.sh
 

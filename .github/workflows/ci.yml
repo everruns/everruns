@@ -295,10 +295,13 @@ jobs:
               - 'crates/server/Cargo.toml'
               - 'crates/server/src/bin/export_openapi.rs'
               - 'docs/api/openapi.json'
-              - 'crates/server/src/api/**'
-              - 'crates/server/src/domains/**'
-              - 'crates/server/src/records/**'
-              - 'crates/server/src/openapi/**'
+              # The running server serves the committed spec
+              # (crates/server/src/openapi/mod.rs), so any server source
+              # change re-checks it.
+              - 'crates/server/src/**'
+              - 'crates/server/tests/openapi/**'
+              - 'crates/server-macros/**'
+              - 'crates/openapi-switch/**'
               - 'crates/contracts/src/**'
               - '!crates/**/*.md'
               - '!crates/**/*.mdx'
@@ -415,7 +418,6 @@ jobs:
               - 'docs/framework/**'
             edge:
               - 'crates/edge/**'
-              - 'crates/agentd/src/edge_compat.rs'
               - 'crates/agentd/src/gateway.rs'
               - 'crates/agentd/src/gateway_fs.rs'
               - 'crates/agentd/src/org_token.rs'
@@ -1257,16 +1259,11 @@ jobs:
         with:
           name: agentd-generic
           path: bin/generic
-      - name: Download hosted runtime
+      - name: Download server (hosted runtime and platform edge)
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
         with:
-          name: agentd-hosted
-          path: bin/hosted
-      - name: Download platform edge
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
-        with:
-          name: everruns-edge
-          path: bin/edge
+          name: everruns-server
+          path: bin/server
       - name: Download same-run composition inventory
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
         with:
@@ -1275,7 +1272,7 @@ jobs:
       - name: Validate same-run runtime artifacts
         run: |
           python3 .github/scripts/ci/runtime_composition.py \
-            --validate-built bin/generic --hosted-bin bin/hosted/agentd-hosted --edge-bin bin/edge/everruns-edge \
+            --validate-built bin/generic --server-bin bin/server/everruns-server \
             --manifest bin/inventory/runtime-composition-manifest.json --out "$RUNNER_TEMP/runtime-composition-validation.json"
       - name: Require all runtime harness controls
         run: |
@@ -1283,7 +1280,7 @@ jobs:
       - name: Require nineteen native runtime cases
         run: |
           python3 -B scripts/agentd/runtime_composition/smoke.py \
-            --generic-bin "$PWD/bin/generic/agentd" --hosted-bin "$PWD/bin/hosted/agentd-hosted" \
+            --generic-bin "$PWD/bin/generic/agentd" --server-bin "$PWD/bin/server/everruns-server" \
             --out "$RUNNER_TEMP/runtime-composition-evidence"
           python3 .github/scripts/ci/runtime_composition.py \
             --verify-report "$RUNNER_TEMP/runtime-composition-evidence/report.json" \
@@ -1291,7 +1288,7 @@ jobs:
       - name: Require generic hosted and edge CLI help
         run: |
           python3 .github/scripts/ci/runtime_composition.py \
-            --cli-helps bin/generic --hosted-bin bin/hosted/agentd-hosted --edge-bin bin/edge/everruns-edge \
+            --cli-helps bin/generic --server-bin bin/server/everruns-server \
             --manifest bin/inventory/runtime-composition-manifest.json --out "$RUNNER_TEMP/runtime-composition-cli"
       - name: Retain synthetic runtime diagnostics
         if: always()
@@ -2160,17 +2157,16 @@ jobs:
           BUILD_CLI: ${{ needs.changes.outputs.mode != 'pr' || needs.changes.outputs.docker == 'true' }}
           # The server image (docker/Dockerfile.prebuilt) also carries the egress proxy.
           BUILD_EGRESS_PROXY: ${{ needs.changes.outputs.docker == 'true' }}
-          BUILD_EDGE: ${{ needs.changes.outputs.edge == 'true' || needs.changes.outputs.docker == 'true' || (needs.changes.outputs.mode != 'pr' && needs.changes.outputs.rust == 'true') }}
         run: |
+          # The server binary carries the product data plane roles
+          # (`everruns-server agentd node|executor|fsd|edge`), so they need no
+          # build of their own.
           args=(-p everruns-server --bin everruns-server --features everruns-server/all-in-one)
           if [ "$BUILD_EGRESS_PROXY" = true ]; then
             args+=(-p everruns-egress-proxy --bin everruns-egress-proxy)
           fi
           if [ "$BUILD_CLI" = true ]; then
             args+=(-p everruns-cli --bin everruns)
-          fi
-          if [ "$BUILD_EDGE" = true ]; then
-            args+=(-p everruns-edge --bin everruns-edge -p everruns-agentd-hosted --bin agentd-hosted)
           fi
           cargo build --locked --profile release-ci "${args[@]}"
 
@@ -2179,7 +2175,7 @@ jobs:
         run: |
           python3 .github/scripts/ci/runtime_composition.py \
             --record-built "$RUNNER_TEMP/agentd-generic" \
-            --hosted-bin target/release-ci/agentd-hosted --edge-bin target/release-ci/everruns-edge \
+            --server-bin target/release-ci/everruns-server \
             --out "$RUNNER_TEMP/runtime-composition-manifest.json"
 
       - name: Upload runtime composition inventory
@@ -2206,26 +2202,6 @@ jobs:
         with:
           name: everruns-egress-proxy
           path: target/release-ci/everruns-egress-proxy
-          retention-days: 1
-          compression-level: 1
-
-      - name: Upload platform edge binary
-        if: needs.changes.outputs.edge == 'true' || needs.changes.outputs.docker == 'true' || (needs.changes.outputs.mode != 'pr' && needs.changes.outputs.rust == 'true')
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: everruns-edge
-          path: target/release-ci/everruns-edge
-          if-no-files-found: error
-          retention-days: 1
-          compression-level: 1
-
-      - name: Upload hosted runtime binary
-        if: needs.changes.outputs.edge == 'true' || needs.changes.outputs.docker == 'true' || (needs.changes.outputs.mode != 'pr' && needs.changes.outputs.rust == 'true')
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: agentd-hosted
-          path: target/release-ci/agentd-hosted
-          if-no-files-found: error
           retention-days: 1
           compression-level: 1
 
@@ -2754,7 +2730,7 @@ jobs:
     if: needs.changes.outputs.run_ci == 'true' && needs.changes.outputs.sdk_compat == 'true' && needs.changes.outputs.skip_slow_rust != 'true'
     # A Cargo.lock change misses the openapi-v1 cache: the cold exporter build
     # alone took 14m on batch 7e36160, and 15 cancelled the job during cache save.
-    timeout-minutes: 25
+    timeout-minutes: 35
 
     steps:
       - uses: actions/checkout@v7
@@ -2769,8 +2745,14 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
           shared-key: openapi-v1
 
-      - name: Build OpenAPI exporter
-        run: cargo build --locked -p everruns-server --bin export-openapi
+      # `openapi` builds the document (`#[utoipa::path]` operations, `ApiDoc`);
+      # every other server build skips it and serves the committed spec.
+      # One compile: building the `openapi` test target also builds the
+      # exporter binary with the same (dev-dependency) feature set. A separate
+      # `cargo build --bin` resolved features differently and compiled the
+      # server twice, which ran past the timeout.
+      - name: Build OpenAPI exporter and document tests
+        run: cargo test --locked -p everruns-server --features openapi --test openapi --no-run
 
       - name: Generate fresh OpenAPI spec
         run: |
@@ -2791,6 +2773,9 @@ jobs:
             exit 1
           fi
           echo "✅ OpenAPI spec is up to date"
+
+      - name: Test the generated document
+        run: cargo test --locked -p everruns-server --features openapi --test openapi
 
   ui-build:
     name: UI Build, Lint & Test

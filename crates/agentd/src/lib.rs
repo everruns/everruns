@@ -41,7 +41,6 @@ pub mod deleted_history;
 pub mod detach;
 pub mod dispatch;
 pub mod dp;
-mod edge_compat;
 mod event_buffer;
 pub mod event_custody;
 pub mod event_pages;

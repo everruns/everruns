@@ -60,7 +60,7 @@ echo ""
 echo "4️⃣  Checking OpenAPI spec freshness..."
 TEMP_SPEC=$(mktemp)
 TEMP_ERR=$(mktemp)
-if cargo run --locked -p everruns-server --bin export-openapi > "$TEMP_SPEC" 2> "$TEMP_ERR"; then
+if cargo run --locked -p everruns-server --features openapi --bin export-openapi > "$TEMP_SPEC" 2> "$TEMP_ERR"; then
   node scripts/canonicalize-openapi.mjs "$TEMP_SPEC"
   if diff -q "$PROJECT_ROOT/docs/api/openapi.json" "$TEMP_SPEC" > /dev/null 2>&1; then
     echo "   ✅ OpenAPI spec is up to date"

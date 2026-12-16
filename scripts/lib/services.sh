@@ -538,12 +538,15 @@ case "$cmd" in
     # The API server is the control plane of a local data plane and puts
     # every org on it (scripts/lib/data-plane-local.sh).
     data_plane_local_env
+    # With the data plane linked (`all-in-one`): the local data plane runs
+    # from this same binary (`everruns-server agentd ...`), so one build
+    # serves both and neither recompiles the other.
     if [ "$NO_WATCH" = true ]; then
       echo "3️⃣  Starting API server (auto-migrates on startup)..."
-      cargo run -p everruns-server &
+      cargo run -p everruns-server --features everruns-server/all-in-one &
     else
       echo "3️⃣  Starting API server with auto-reload (auto-migrates on startup)..."
-      cargo watch -w crates -x 'run -p everruns-server' &
+      cargo watch -w crates -x 'run -p everruns-server --features everruns-server/all-in-one' &
     fi
     API_PID=$!
     CHILD_PIDS+=("$API_PID")

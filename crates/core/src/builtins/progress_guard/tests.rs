@@ -26,6 +26,13 @@ fn tool_def(name: &str) -> ToolDefinition {
     })
 }
 
+fn default_hook(state: Arc<Mutex<ProgressGuardState>>) -> ProgressGuardHook {
+    ProgressGuardHook {
+        state,
+        track_validation_evidence: false,
+    }
+}
+
 fn result() -> ToolResult {
     ToolResult {
         tool_call_id: "call".to_string(),
@@ -58,7 +65,7 @@ fn batch_reads_are_bounded_exploration_with_stable_signatures() {
 #[tokio::test]
 async fn unchanged_large_read_returns_compact_marker_and_mutation_invalidates_it() {
     let state = Arc::new(Mutex::new(ProgressGuardState::default()));
-    let hook = ProgressGuardHook { state };
+    let hook = default_hook(state);
     let context = ToolContext::new(SessionId::new());
     let read = call("read_file", json!({ "path": "/src/lib.rs" }));
     let payload = json!({ "content": "discovery evidence\n".repeat(400) });
@@ -106,7 +113,7 @@ async fn unchanged_large_read_returns_compact_marker_and_mutation_invalidates_it
 #[tokio::test]
 async fn reuse_requires_the_same_target_and_same_result() {
     let state = Arc::new(Mutex::new(ProgressGuardState::default()));
-    let hook = ProgressGuardHook { state };
+    let hook = default_hook(state);
     let context = ToolContext::new(SessionId::new());
     let large = "x".repeat(2_000);
 
@@ -183,7 +190,7 @@ fn classify_bash_command_detects_external_event_waits() {
 #[tokio::test]
 async fn hook_warns_after_long_exploration_without_progress() {
     let state = Arc::new(Mutex::new(ProgressGuardState::default()));
-    let hook = ProgressGuardHook { state };
+    let hook = default_hook(state);
     let context = ToolContext::new(SessionId::new());
     let mut last = result();
 
@@ -210,7 +217,7 @@ async fn hook_warns_after_long_exploration_without_progress() {
 #[tokio::test]
 async fn hook_escalates_to_checkpoint_after_more_exploration() {
     let state = Arc::new(Mutex::new(ProgressGuardState::default()));
-    let hook = ProgressGuardHook { state };
+    let hook = default_hook(state);
     let context = ToolContext::new(SessionId::new());
     let mut last = result();
 
@@ -237,7 +244,7 @@ async fn hook_escalates_to_checkpoint_after_more_exploration() {
 #[tokio::test]
 async fn hook_keeps_warning_after_checkpoint_until_progress() {
     let state = Arc::new(Mutex::new(ProgressGuardState::default()));
-    let hook = ProgressGuardHook { state };
+    let hook = default_hook(state);
     let context = ToolContext::new(SessionId::new());
     let mut last = result();
 
@@ -264,7 +271,7 @@ async fn hook_keeps_warning_after_checkpoint_until_progress() {
 #[tokio::test]
 async fn mutation_resets_exploration_warning_counter() {
     let state = Arc::new(Mutex::new(ProgressGuardState::default()));
-    let hook = ProgressGuardHook { state };
+    let hook = default_hook(state);
     let context = ToolContext::new(SessionId::new());
     let mut last = result();
 
@@ -306,7 +313,7 @@ async fn mutation_resets_exploration_warning_counter() {
 #[tokio::test]
 async fn validation_resets_checkpoint_warning_counter() {
     let state = Arc::new(Mutex::new(ProgressGuardState::default()));
-    let hook = ProgressGuardHook { state };
+    let hook = default_hook(state);
     let context = ToolContext::new(SessionId::new());
     let mut last = result();
 
@@ -348,7 +355,7 @@ async fn validation_resets_checkpoint_warning_counter() {
 #[tokio::test]
 async fn lockfile_updates_do_not_hide_a_manifest_state_cycle() {
     let state = Arc::new(Mutex::new(ProgressGuardState::default()));
-    let hook = ProgressGuardHook { state };
+    let hook = default_hook(state);
     let context = ToolContext::new(SessionId::new());
     let transitions = [("A", "B"), ("B", "C"), ("C", "A")];
 
@@ -394,7 +401,7 @@ async fn lockfile_updates_do_not_hide_a_manifest_state_cycle() {
 #[tokio::test]
 async fn lockfile_update_makes_repeated_validation_fresh() {
     let state = Arc::new(Mutex::new(ProgressGuardState::default()));
-    let hook = ProgressGuardHook { state };
+    let hook = default_hook(state);
     let context = ToolContext::new(SessionId::new());
     let validation = call("bash", json!({ "commands": "cargo check" }));
 
@@ -444,7 +451,7 @@ async fn lockfile_update_makes_repeated_validation_fresh() {
 #[tokio::test]
 async fn repeated_validation_on_unchanged_state_warns() {
     let state = Arc::new(Mutex::new(ProgressGuardState::default()));
-    let hook = ProgressGuardHook { state };
+    let hook = default_hook(state);
     let context = ToolContext::new(SessionId::new());
     let validation = call("bash", json!({ "commands": "cargo test" }));
 
@@ -505,7 +512,7 @@ async fn repeated_validation_on_unchanged_state_warns() {
 #[tokio::test]
 async fn semantic_progress_has_no_fixed_session_iteration_limit() {
     let state = Arc::new(Mutex::new(ProgressGuardState::default()));
-    let hook = ProgressGuardHook { state };
+    let hook = default_hook(state);
     let context = ToolContext::new(SessionId::new());
 
     for index in 0..256 {
@@ -534,7 +541,7 @@ async fn semantic_progress_has_no_fixed_session_iteration_limit() {
 #[tokio::test]
 async fn repeated_exploration_target_warns() {
     let state = Arc::new(Mutex::new(ProgressGuardState::default()));
-    let hook = ProgressGuardHook { state };
+    let hook = default_hook(state);
     let context = ToolContext::new(SessionId::new());
     let mut last = result();
 
@@ -561,7 +568,7 @@ async fn repeated_exploration_target_warns() {
 #[tokio::test]
 async fn three_zero_evidence_searches_warn_even_when_queries_differ() {
     let state = Arc::new(Mutex::new(ProgressGuardState::default()));
-    let hook = ProgressGuardHook { state };
+    let hook = default_hook(state);
     let context = ToolContext::new(SessionId::new());
     let mut last = result();
 
@@ -588,7 +595,7 @@ async fn three_zero_evidence_searches_warn_even_when_queries_differ() {
 #[tokio::test]
 async fn positive_search_evidence_resets_zero_result_streak() {
     let state = Arc::new(Mutex::new(ProgressGuardState::default()));
-    let hook = ProgressGuardHook { state };
+    let hook = default_hook(state);
     let context = ToolContext::new(SessionId::new());
 
     for count in [0, 0, 1, 0, 0] {
@@ -613,7 +620,7 @@ async fn positive_search_evidence_resets_zero_result_streak() {
 #[tokio::test]
 async fn repeated_truncated_exploration_warns_to_narrow_scope() {
     let state = Arc::new(Mutex::new(ProgressGuardState::default()));
-    let hook = ProgressGuardHook { state };
+    let hook = default_hook(state);
     let context = ToolContext::new(SessionId::new());
     let mut last = result();
 
@@ -640,7 +647,7 @@ async fn repeated_truncated_exploration_warns_to_narrow_scope() {
 #[tokio::test]
 async fn original_session_pattern_gets_interrupted_before_runaway_reads() {
     let state = Arc::new(Mutex::new(ProgressGuardState::default()));
-    let hook = ProgressGuardHook { state };
+    let hook = default_hook(state);
     let context = ToolContext::new(SessionId::new());
     let mut warnings = Vec::new();
 
@@ -744,7 +751,7 @@ async fn original_session_pattern_gets_interrupted_before_runaway_reads() {
 #[tokio::test]
 async fn repeated_ci_polling_warns_toward_spawn_background() {
     let state = Arc::new(Mutex::new(ProgressGuardState::default()));
-    let hook = ProgressGuardHook { state };
+    let hook = default_hook(state);
     let context = ToolContext::new(SessionId::new());
     let mut last = result();
 
@@ -779,7 +786,7 @@ async fn repeated_ci_polling_warns_toward_spawn_background() {
 #[tokio::test]
 async fn semantic_polling_cycle_warns_across_heterogeneous_tools() {
     let state = Arc::new(Mutex::new(ProgressGuardState::default()));
-    let hook = ProgressGuardHook { state };
+    let hook = default_hook(state);
     let context = ToolContext::new(SessionId::new());
     let cycle = [
         call("bash", json!({ "commands": "gh pr checks 42" })),
@@ -819,7 +826,7 @@ async fn semantic_polling_cycle_warns_across_heterogeneous_tools() {
 #[tokio::test]
 async fn one_off_task_and_ci_status_checks_do_not_warn() {
     let state = Arc::new(Mutex::new(ProgressGuardState::default()));
-    let hook = ProgressGuardHook { state };
+    let hook = default_hook(state);
     let context = ToolContext::new(SessionId::new());
 
     for tool_call in [
@@ -849,7 +856,7 @@ async fn one_off_task_and_ci_status_checks_do_not_warn() {
 #[tokio::test]
 async fn interleaved_work_resets_waiting_window() {
     let state = Arc::new(Mutex::new(ProgressGuardState::default()));
-    let hook = ProgressGuardHook { state };
+    let hook = default_hook(state);
     let context = ToolContext::new(SessionId::new());
 
     // Check CI, fix something, check again — legitimate, because real
@@ -883,7 +890,7 @@ async fn interleaved_work_resets_waiting_window() {
 #[tokio::test]
 async fn repeated_git_status_warns() {
     let state = Arc::new(Mutex::new(ProgressGuardState::default()));
-    let hook = ProgressGuardHook { state };
+    let hook = default_hook(state);
     let context = ToolContext::new(SessionId::new());
     let mut last = result();
 
@@ -904,5 +911,316 @@ async fn repeated_git_status_warns() {
             .and_then(|value| value.get("progress_guard_warning"))
             .and_then(Value::as_str)
             .is_some_and(|warning| warning.contains("repeated git status"))
+    );
+}
+
+#[tokio::test]
+async fn configured_validation_evidence_tracks_exit_status_and_write_staleness() {
+    let capability = ProgressGuardCapability::new();
+    let hooks = capability.after_tool_hooks_with_config(&json!({
+        "track_validation_evidence": true
+    }));
+    let hook = &hooks[0];
+    let context = ToolContext::new(SessionId::new());
+    let validation = call("bash", json!({"commands": "cargo test -p example"}));
+    let mut checked = result_value(json!({"exit_code": 0, "success": true, "stdout": "passed"}));
+    hook.after_exec(&validation, &tool_def("bash"), &mut checked, &context)
+        .await;
+    assert_eq!(
+        checked.result.as_ref().unwrap()["progress_guard_validation"],
+        json!({
+            "command": "cargo test -p example",
+            "exit_code": 0,
+            "outcome": "passed",
+            "stale": false
+        })
+    );
+
+    assert_eq!(checked.result.as_ref().unwrap()["stdout"], "passed");
+    let mut written = result();
+    hook.after_exec(
+        &call(
+            "write_file",
+            json!({"path": "/src/lib.rs", "content": "changed"}),
+        ),
+        &tool_def("write_file"),
+        &mut written,
+        &context,
+    )
+    .await;
+    assert_eq!(
+        written.result.unwrap()["progress_guard_validation"]["stale"],
+        true
+    );
+
+    let mut failed = result_value(json!({"exit_code": 7, "success": false}));
+    hook.after_exec(&validation, &tool_def("bash"), &mut failed, &context)
+        .await;
+    let evidence = &failed.result.as_ref().unwrap()["progress_guard_validation"];
+    assert_eq!(evidence["exit_code"], 7);
+    assert_eq!(evidence["outcome"], "failed");
+    assert_eq!(evidence["stale"], false);
+}
+
+#[tokio::test]
+async fn validation_evidence_is_opt_in_and_session_scoped() {
+    let registry = crate::builtins::portable_capability_registry().unwrap();
+    let capability = registry.get(PROGRESS_GUARD_CAPABILITY_ID).unwrap();
+    for config in [
+        Value::Null,
+        json!({}),
+        json!({"track_validation_evidence": false}),
+    ] {
+        capability.validate_config(&config).unwrap();
+        let hooks = capability.after_tool_hooks_with_config(&config);
+        let mut checked = result_value(json!({"exit_code": 0}));
+        let expected = checked.clone();
+        hooks[0]
+            .after_exec(
+                &call("bash", json!({"commands": "cargo test"})),
+                &tool_def("bash"),
+                &mut checked,
+                &ToolContext::new(SessionId::new()),
+            )
+            .await;
+        assert_eq!(checked.result, expected.result);
+    }
+    assert!(
+        capability
+            .validate_config(&json!({"track_validation_evidence": "true"}))
+            .is_err()
+    );
+    assert!(capability.validate_config(&json!(true)).is_err());
+    let config = json!({"track_validation_evidence": true});
+    assert!(jsonschema::is_valid(
+        &capability.config_schema().unwrap(),
+        &config
+    ));
+    let hooks = capability.after_tool_hooks_with_config(&config);
+    let mut checked = result_value(json!({"exit_code": 0}));
+    hooks[0]
+        .after_exec(
+            &call("bash", json!({"commands": "cargo test"})),
+            &tool_def("bash"),
+            &mut checked,
+            &ToolContext::new(SessionId::new()),
+        )
+        .await;
+    assert_eq!(
+        checked.result.unwrap()["progress_guard_validation"]["outcome"],
+        "passed"
+    );
+    let mut other = result();
+    hooks[0]
+        .after_exec(
+            &call("read_file", json!({"path": "/src/lib.rs"})),
+            &tool_def("read_file"),
+            &mut other,
+            &ToolContext::new(SessionId::new()),
+        )
+        .await;
+    assert!(
+        other
+            .result
+            .unwrap()
+            .get("progress_guard_validation")
+            .is_none()
+    );
+    assert!(
+        capability
+            .pre_tool_use_hooks_with_config(&config)
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn validation_evidence_does_not_claim_success_for_incomplete_results() {
+    let capability = ProgressGuardCapability::new();
+    let hooks =
+        capability.after_tool_hooks_with_config(&json!({"track_validation_evidence": true}));
+    let context = ToolContext::new(SessionId::new());
+    for (value, error) in [
+        (json!({"success": true}), None),
+        (json!({"exit_code": "0"}), None),
+        (json!({"exit_code": null}), None),
+        (json!({"exit_code": 0, "success": false}), None),
+        (
+            json!({"exit_code": 0}),
+            Some("execution rejected".to_string()),
+        ),
+    ] {
+        let mut checked = result_value(value);
+        checked.error = error.clone();
+        hooks[0]
+            .after_exec(
+                &call("bash", json!({"commands": "cargo test"})),
+                &tool_def("bash"),
+                &mut checked,
+                &context,
+            )
+            .await;
+        let evidence = &checked.result.as_ref().unwrap()["progress_guard_validation"];
+        assert_eq!(evidence["exit_code"], Value::Null);
+        assert_eq!(evidence["outcome"], "unknown");
+        assert_eq!(checked.error, error);
+    }
+}
+
+#[tokio::test]
+async fn validation_evidence_invalidates_only_applied_file_edits_and_possible_shell_writes() {
+    let capability = ProgressGuardCapability::new();
+    let hooks =
+        capability.after_tool_hooks_with_config(&json!({"track_validation_evidence": true}));
+    let context = ToolContext::new(SessionId::new());
+    for (tool, arguments, value, error, stale) in [
+        (
+            "read_file",
+            json!({"path": "/a"}),
+            json!({"content": "a"}),
+            None,
+            false,
+        ),
+        (
+            "ast_edit",
+            json!({}),
+            json!({"applied": false}),
+            None,
+            false,
+        ),
+        (
+            "write_file",
+            json!({}),
+            json!({}),
+            Some("denied".to_string()),
+            false,
+        ),
+        (
+            "edit_file",
+            json!({}),
+            json!({"previous_content_hash": "a", "content_hash": "b", "path": "/a"}),
+            None,
+            true,
+        ),
+        ("delete_file", json!({}), json!({}), None, true),
+        ("ast_edit", json!({}), json!({"applied": true}), None, true),
+        (
+            "bash",
+            json!({"commands": "cargo fmt"}),
+            json!({"exit_code": 1}),
+            None,
+            true,
+        ),
+        (
+            "bash",
+            json!({"commands": "echo changed > a"}),
+            json!({"exit_code": 0}),
+            None,
+            true,
+        ),
+        (
+            "bash",
+            json!({"commands": "cargo test; echo changed | tee a"}),
+            json!({"exit_code": 0}),
+            None,
+            true,
+        ),
+        (
+            "bash",
+            json!({"commands": "cargo test && rm a"}),
+            json!({"exit_code": 0}),
+            None,
+            true,
+        ),
+        (
+            "bash",
+            json!({"commands": "python mutate.py"}),
+            json!({}),
+            Some("timeout".to_string()),
+            true,
+        ),
+    ] {
+        let mut checked = result_value(json!({"exit_code": 0}));
+        hooks[0]
+            .after_exec(
+                &call("bash", json!({"commands": "cargo fmt --check"})),
+                &tool_def("bash"),
+                &mut checked,
+                &context,
+            )
+            .await;
+        assert_eq!(
+            checked.result.unwrap()["progress_guard_validation"]["stale"],
+            false
+        );
+        let mut observed = result_value(value);
+        observed.error = error;
+        hooks[0]
+            .after_exec(
+                &call(tool, arguments.clone()),
+                &tool_def(tool),
+                &mut observed,
+                &context,
+            )
+            .await;
+        assert_eq!(
+            observed.result.as_ref().unwrap()["progress_guard_validation"]["stale"],
+            stale,
+            "{tool}: {arguments}"
+        );
+        let mut read = result();
+        hooks[0]
+            .after_exec(
+                &call("read_file", json!({"path": "/b"})),
+                &tool_def("read_file"),
+                &mut read,
+                &context,
+            )
+            .await;
+        assert_eq!(
+            read.result.unwrap()["progress_guard_validation"]["stale"],
+            stale
+        );
+    }
+}
+
+#[tokio::test]
+async fn disabling_evidence_keeps_output_unchanged_and_still_invalidates_retained_evidence() {
+    let capability = ProgressGuardCapability::new();
+    let enabled =
+        capability.after_tool_hooks_with_config(&json!({"track_validation_evidence": true}));
+    let disabled = capability.after_tool_hooks();
+    let context = ToolContext::new(SessionId::new());
+    let mut checked = result_value(json!({"exit_code": 0}));
+    enabled[0]
+        .after_exec(
+            &call("bash", json!({"commands": "cargo test"})),
+            &tool_def("bash"),
+            &mut checked,
+            &context,
+        )
+        .await;
+    let mut write = result();
+    let expected = write.result.clone();
+    disabled[0]
+        .after_exec(
+            &call("write_file", json!({})),
+            &tool_def("write_file"),
+            &mut write,
+            &context,
+        )
+        .await;
+    assert_eq!(write.result, expected);
+    let mut read = result();
+    enabled[0]
+        .after_exec(
+            &call("read_file", json!({"path": "/a"})),
+            &tool_def("read_file"),
+            &mut read,
+            &context,
+        )
+        .await;
+    assert_eq!(
+        read.result.unwrap()["progress_guard_validation"]["stale"],
+        true
     );
 }

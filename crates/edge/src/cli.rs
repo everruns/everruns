@@ -1,4 +1,5 @@
-//! Standalone platform-edge process; legacy AGENTD_* settings stay compatible.
+//! The platform edge as a command (`everruns-server agentd edge ...`);
+//! legacy AGENTD_* settings stay compatible.
 use clap::Parser;
 use everruns_agentd::{cluster::TopologySource, gateway::Gateway, org_token::OrgTokens};
 use std::net::SocketAddr;
@@ -6,11 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 #[derive(Parser, Debug)]
-#[command(
-    name = "everruns-edge",
-    version,
-    about = "Everruns platform API edge router"
-)]
+#[command(name = "edge", version, about = "Everruns platform API edge router")]
 struct Options {
     #[arg(long, env = "AGENTD_TOPOLOGY")]
     topology: PathBuf,
@@ -30,8 +27,14 @@ struct Options {
     store: Option<String>,
 }
 
-pub async fn run() -> anyhow::Result<()> {
-    serve(Options::parse()).await
+/// Parse the edge's command line, the program name first, and serve until
+/// stopped.
+pub async fn run_from<I, T>(args: I) -> anyhow::Result<()>
+where
+    I: IntoIterator<Item = T>,
+    T: Into<std::ffi::OsString> + Clone,
+{
+    serve(Options::parse_from(args)).await
 }
 
 async fn serve(options: Options) -> anyhow::Result<()> {
@@ -80,7 +83,7 @@ mod tests {
     #[test]
     fn previous_edge_flags_and_prefix_are_accepted_without_a_subcommand() {
         let options = Options::try_parse_from([
-            "everruns-edge",
+            "edge",
             "--topology",
             "fleet.json",
             "--listen",

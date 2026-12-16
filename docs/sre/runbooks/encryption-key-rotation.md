@@ -18,7 +18,7 @@ Everruns uses envelope encryption with versioned keys. Key rotation is a multi-p
 - Access to secrets management (environment config or secrets manager)
 - Ability to run the admin container in production
 - Ability to deploy application updates
-- The `reencrypt-secrets` CLI tool (available in the admin container)
+- The `everruns-server reencrypt-secrets` subcommand (the admin container's `reencrypt` command)
 
 ## Rotation Procedure
 
@@ -54,7 +54,7 @@ Deploy the application with both keys configured. At this point:
 
 ### Phase 3: Re-encrypt Existing Data
 
-Use the `reencrypt-secrets` CLI tool to migrate all data to the new key.
+Use the `everruns-server reencrypt-secrets` subcommand to migrate all data to the new key.
 
 #### Step 1: Dry Run (Preview Changes)
 
@@ -94,7 +94,7 @@ docker run --rm \
 
 ```
 USAGE:
-    reencrypt-secrets [OPTIONS]
+    everruns-server reencrypt-secrets [OPTIONS]
 
 OPTIONS:
     -n, --dry-run           Show what would be changed without making changes

@@ -16,5 +16,5 @@ paid = false
 [L4]
 name = "prod"
 certainty = 1.00
-what = "`everruns-dataplane check-orgs` against the production plane, read-only; its output imported"
+what = "`everruns-server dataplane check-orgs` against the production plane, read-only; its output imported"
 paid = false

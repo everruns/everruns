@@ -251,12 +251,20 @@ pub struct CommandOpenApi {
     /// The command's name, so the set of command-backed routes is known
     /// (personal access token scopes classify them from the command).
     name: &'static str,
+    #[cfg(feature = "openapi")]
     add: fn(&mut utoipa::openapi::OpenApi),
 }
 
 inventory::collect!(CommandOpenApi);
 
 impl CommandOpenApi {
+    /// A command-backed route in a build without the OpenAPI document.
+    #[cfg(not(feature = "openapi"))]
+    pub const fn named(name: &'static str) -> Self {
+        Self { name }
+    }
+
+    #[cfg(feature = "openapi")]
     pub const fn of<P>(name: &'static str) -> Self
     where
         P: utoipa::Path + utoipa::__dev::SchemaReferences + for<'t> utoipa::__dev::Tags<'t>,
@@ -275,6 +283,7 @@ pub fn http_command_names() -> impl Iterator<Item = &'static str> {
         .map(|entry| entry.name)
 }
 
+#[cfg(feature = "openapi")]
 fn add_operation<P>(openapi: &mut utoipa::openapi::OpenApi)
 where
     P: utoipa::Path + utoipa::__dev::SchemaReferences + for<'t> utoipa::__dev::Tags<'t>,
@@ -303,6 +312,7 @@ where
 }
 
 /// Add every generated command operation to `openapi`.
+#[cfg(feature = "openapi")]
 pub fn add_command_paths(openapi: &mut utoipa::openapi::OpenApi) {
     for entry in inventory::iter::<CommandOpenApi> {
         (entry.add)(openapi);

@@ -407,9 +407,9 @@ The workflow will extract release notes from CHANGELOG.md and create the GitHub 
 2. Release title: `vX.Y.Z`
 3. Release body: Extracted from CHANGELOG.md section for that version
 4. Release card: `release-card-vX.Y.Z.png`, rendered from the reviewed `release-card.yml`
-5. Docker images tagged with version, plus the server and worker binaries they carry as
-   `everruns-{server,worker}-<target>.tar.gz` release assets (both from Docker Publish, triggered
-   via `workflow_dispatch` from Release workflow)
+5. Docker images tagged with version, plus the binaries they carry as
+   `everruns-server-<target>.tar.gz` and `agentd-<target>.tar.gz` release assets (both from
+   Docker Publish, triggered via `workflow_dispatch` from Release workflow)
 6. Pre-built CLI binaries attached as release assets (triggered via `workflow_dispatch` from Release workflow)
 7. crates.io packages ship at the same version; each is published by the **Publish Crate**
    workflow from the same trusted `vX.Y.Z` tag. One platform version needs one tag: the
@@ -458,9 +458,15 @@ After all CLI binaries are built and uploaded, the `Publish CLI Binaries` workfl
 #### How images are built
 
 Release binaries compile once per architecture on native runners (`ubuntu-latest` for amd64,
-`ubuntu-24.04-arm` for arm64), all in parallel, split into three groups so no job links more than
-two binaries of the server crate: server + egress proxy, admin tools (`reencrypt-secrets`,
-`everruns-migrate`, `sqlx`), and worker. The jobs run inside the same `rust:*-slim-bookworm` image
+`ubuntu-24.04-arm` for arm64), all in parallel, in three groups: the server (with `sqlx` and the
+egress proxy), the generic `agentd`, and
+the static sandbox guest. The server binary carries every product role: the API, `all-in-one`,
+the data plane roles (`everruns-server agentd node|executor|fsd|edge`) and the admin tools
+(`everruns-server migrate`, `reencrypt-secrets`, `dataplane`). Decision (2026-12-16): a role is a subcommand, never a binary of
+its own, because every extra binary linked the same crates under other features and compiled them
+again (SaaS spent about an hour of a two-hour image build on `everruns-edge` and
+`everruns-dataplane` alone, and each of `everruns-migrate`, `reencrypt-secrets` and
+`everruns-dataplane` paid its own 15-25 minute ThinLTO link). The jobs run inside the same `rust:*-slim-bookworm` image
 as `docker/Dockerfile.unified`'s builder, so the binaries link against the bookworm glibc the
 distroless and `debian:bookworm-slim` runtime bases ship. `docker/Dockerfile.prebuilt` then
 packages them into multi-arch images in minutes, and the same binaries are uploaded as release

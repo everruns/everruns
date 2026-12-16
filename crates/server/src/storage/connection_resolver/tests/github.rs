@@ -498,3 +498,161 @@ async fn common_resource_revocation_blocks_the_next_native_github_mint() {
     );
     assert!(github.received_requests().await.unwrap().is_empty());
 }
+
+/// A helper agent started by the fixture's agent: its own service account,
+/// no GitHub connection, answering `INPUT_MESSAGE` in a session whose parent
+/// is `parent` (or a top-level session when `None`). Returns the session and
+/// its input, since an input message id belongs to one session only.
+async fn helper_session(
+    fixture: &McpFixture,
+    parent: Option<SessionId>,
+    identity: ActorId,
+) -> (SessionId, Uuid) {
+    seed_runtime_user(&fixture.db, identity, "service").await;
+    let agent = fixture
+        .db
+        .create_agent(
+            DEFAULT_ORG_ID,
+            crate::storage::CreateAgentRow {
+                completion_check: Default::default(),
+                localizations: Default::default(),
+                public_id: everruns_contracts::typed_id::AgentId::new().to_string(),
+                name: format!("Helper {}", Uuid::now_v7()),
+                display_name: None,
+                description: None,
+                intro_markdown: None,
+                short_description: None,
+                starters: serde_json::json!([]),
+                system_prompt: "".into(),
+                default_model_id: None,
+                harness_id: everruns_contracts::typed_id::HarnessId::from_seed(1),
+                tags: vec![],
+                initial_files: serde_json::json!([]),
+                tools: serde_json::json!([]),
+                mcp_servers: serde_json::json!({}),
+                network_access: None,
+                max_iterations: None,
+                parallel_tool_calls: None,
+                max_output_tokens: None,
+                communication: Default::default(),
+                environments: None,
+                is_built_in: false,
+            },
+        )
+        .await
+        .unwrap();
+    fixture
+        .db
+        .set_actor_id(DEFAULT_ORG_ID, agent.id, identity)
+        .await
+        .unwrap();
+    let mut input = session_input(None);
+    input.actor_id = Some(identity);
+    input.agent_id = Some(agent.id);
+    input.parent_session_id = parent;
+    let session = fixture.db.create_session(input).await.unwrap();
+    let message = Uuid::now_v7();
+    fixture
+        .db
+        .record_runtime_invocation(
+            DEFAULT_ORG_ID,
+            session.id,
+            message,
+            None,
+            None,
+            Some(agent.id.uuid()),
+        )
+        .await
+        .unwrap();
+    (session.id, message)
+}
+
+async fn resolve_in(
+    fixture: &McpFixture,
+    github: &MockServer,
+    (session, message): (SessionId, Uuid),
+    acts_as: McpServerActsAs,
+) -> Option<(String, McpServerActsAs)> {
+    github_resolver(fixture, github)
+        .bound_to_input_message(message)
+        .get_github_token(session, &access(acts_as))
+        .await
+        .unwrap()
+        .map(|credential| (credential.token, credential.acted_as))
+}
+
+/// THREAT[TM-GITHUB-010]: a helper session whose agent has no GitHub of its own acts through the
+/// App of the agent that started it; started by nobody, it gets nothing, and
+/// a person's use never reaches the lent App.
+#[tokio::test]
+async fn a_helper_without_github_borrows_its_parents_agent_app() {
+    let (fixture, github) = github_setup(ATTENDED).await;
+    let helper = helper_session(&fixture, Some(fixture.session_id), ActorId::from_seed(8)).await;
+    assert_eq!(
+        resolve_in(&fixture, &github, helper, McpServerActsAs::Service).await,
+        Some(("ghs_agent".to_string(), McpServerActsAs::Service))
+    );
+    assert_eq!(
+        resolve_in(&fixture, &github, helper, McpServerActsAs::User).await,
+        None
+    );
+    let alone = helper_session(&fixture, None, ActorId::from_seed(9)).await;
+    assert_eq!(
+        resolve_in(&fixture, &github, alone, McpServerActsAs::Service).await,
+        None
+    );
+}
+
+/// A parent lends only its own agent App: a parent whose GitHub is a shared
+/// App link lends nothing, and a helper with any GitHub connection of its own
+/// keeps using it.
+#[tokio::test]
+async fn only_an_agent_app_is_lent_and_only_to_a_helper_without_its_own() {
+    let (fixture, github) = github_setup(ATTENDED).await;
+    let helper = helper_session(&fixture, Some(fixture.session_id), ActorId::from_seed(8)).await;
+    fixture
+        .db
+        .upsert_actor_connection(CreateActorConnectionRow {
+            actor_id: ActorId::from_seed(8),
+            provider: "github".to_string(),
+            connection_type: crate::github_apps::EVERRUNS_APP_CONNECTION_TYPE.to_string(),
+            provider_user_id: None,
+            provider_username: Some("acme".to_string()),
+            access_token_encrypted: None,
+            refresh_token_encrypted: None,
+            scopes: None,
+            expires_at: None,
+            installation_id: Some(SHARED_INSTALLATION),
+            provider_metadata: None,
+        })
+        .await
+        .unwrap();
+    assert_ne!(
+        resolve_in(&fixture, &github, helper, McpServerActsAs::Service).await,
+        Some(("ghs_agent".to_string(), McpServerActsAs::Service))
+    );
+
+    let (fixture, github) = github_setup(ATTENDED).await;
+    fixture
+        .db
+        .upsert_actor_connection(CreateActorConnectionRow {
+            actor_id: fixture.identity_id,
+            provider: "github".to_string(),
+            connection_type: crate::github_apps::EVERRUNS_APP_CONNECTION_TYPE.to_string(),
+            provider_user_id: None,
+            provider_username: Some("acme".to_string()),
+            access_token_encrypted: None,
+            refresh_token_encrypted: None,
+            scopes: None,
+            expires_at: None,
+            installation_id: Some(SHARED_INSTALLATION),
+            provider_metadata: None,
+        })
+        .await
+        .unwrap();
+    let helper = helper_session(&fixture, Some(fixture.session_id), ActorId::from_seed(8)).await;
+    assert_eq!(
+        resolve_in(&fixture, &github, helper, McpServerActsAs::Service).await,
+        None
+    );
+}

@@ -7,6 +7,11 @@
 //   and is only ever moved once per request, so the lint's stack-size concern
 //   doesn't reflect real overhead.
 #![allow(clippy::result_large_err)]
+// Decision: without the `openapi` feature the schema derives and
+//   `#[utoipa::path]` operations expand to nothing (`openapi/mod.rs`), so a
+//   type or import only the document names looks unused. The lint lane builds
+//   with `openapi`, where both lints still apply.
+#![cfg_attr(not(feature = "openapi"), allow(unused_imports, dead_code))]
 
 // Shared low-level security primitives (constant-time comparison, etc.)
 // Everruns in one process (`everruns-server all-in-one`).

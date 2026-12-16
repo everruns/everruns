@@ -64,6 +64,9 @@
 #![cfg_attr(not(test), deny(unsafe_code))]
 #![deny(rustdoc::broken_intra_doc_links)]
 
+/// Portable trajectory conversion shared with server exports.
+pub mod atif;
+
 // Runtime types (tool definitions, capability types)
 pub use everruns_contracts::runtime::annotation_hook;
 pub use everruns_contracts::runtime::capability_mcp_server;

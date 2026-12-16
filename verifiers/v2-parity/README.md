@@ -42,7 +42,7 @@ only when `accepted.toml` names it exactly with the owner's reason.
 
 ## P1
 
-`everruns-dataplane check-orgs <org>...` asks agentd, per v1 session, what a
+`everruns-server dataplane check-orgs <org>...` asks agentd, per v1 session, what a
 create would run, without placing anything. Save its output (stdout and
 stderr) and import it with `--import-check-orgs`. Run it before every move
 batch.

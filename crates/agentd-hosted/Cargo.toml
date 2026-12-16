@@ -24,8 +24,4 @@ serde_json.workspace = true
 futures.workspace = true
 anyhow.workspace = true
 tokio.workspace = true
-tikv-jemallocator.workspace = true
 
-[[bin]]
-name = "agentd-hosted"
-path = "src/main.rs"

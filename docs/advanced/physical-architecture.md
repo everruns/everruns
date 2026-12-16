@@ -13,11 +13,11 @@ The [architecture](/explanation/architecture/) page describes the *logical* shap
 
 | Component | Role | Required | Default port |
 |-----------|------|----------|--------------|
-| Reverse proxy | TLS termination; sends session calls to the platform edge (`everruns-edge`) and everything else (`/api`, `/mcp`, `/.well-known/*`) to the API server, the rest to the UI | Yes (or equivalent ingress) | 443 |
+| Reverse proxy | TLS termination; sends session calls to the platform edge and everything else (`/api`, `/mcp`, `/.well-known/*`) to the API server, the rest to the UI | Yes (or equivalent ingress) | 443 |
 | API server | REST API, MCP, auth, configuration, the control plane's background jobs; pushes each organization's configuration to agentd and takes its usage feed | Yes | 9000 (HTTP) |
 | agentd shard nodes | Hold sessions: messages, events, workspace files, SQL databases. A shard is one node, or three that keep copies of each other | Yes | 7000 |
 | agentd executors | Run turns: model calls and tools, each step written back to the session's shard | Yes | 7001 |
-| platform edge (`everruns-edge`) | The address the proxy sends session calls to; finds each session's shard | Yes | 7100 |
+| platform edge (`everruns-server agentd edge`) | The address the proxy sends session calls to; finds each session's shard | Yes | 7100 |
 | Object store | S3 (or a compatible store, or a directory): the shards' log copies and restore points | Yes | – |
 | PostgreSQL 17 | Organizations, agents, secrets, connections, budgets, the background task queue, session summaries | Yes | 5432 |
 | NATS | Live updates across API server instances, task notifications | Optional for one API server instance, required for more | 4222 |
@@ -110,7 +110,7 @@ A reverse proxy (or platform ingress that enforces the same routes) is mandatory
 
 | Route | Destination | Notes |
 |-------|-------------|-------|
-| `/api/v1/platform/sessions*`, `/api/v1/platform/commands*`, `/api/v1/platform/workspaces/{id}/fs*` (and the same paths without `platform/`) | platform edge (`everruns-edge`), then the API server | Disable proxy buffering for SSE. The edge forwards calls it does not own to the API server |
+| `/api/v1/platform/sessions*`, `/api/v1/platform/commands*`, `/api/v1/platform/workspaces/{id}/fs*` (and the same paths without `platform/`) | platform edge, then the API server | Disable proxy buffering for SSE. The edge forwards calls it does not own to the API server |
 | `/api/*` | API server | |
 | `/mcp` | API server | Do **not** rewrite under `/api` |
 | `/.well-known/*` | API server | OAuth discovery; do **not** rewrite |

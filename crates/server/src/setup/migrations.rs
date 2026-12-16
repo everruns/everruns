@@ -13,7 +13,7 @@
 //! on the legacy history.
 //!
 //! Every path that migrates a real database goes through [`run`]: server
-//! startup, and the `everruns-migrate` binary the admin container uses.
+//! startup, and the `everruns-server migrate` subcommand the admin container uses.
 
 use anyhow::{Context, Result, bail};
 use sqlx::migrate::Migrator;

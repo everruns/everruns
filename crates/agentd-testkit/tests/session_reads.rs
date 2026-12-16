@@ -309,3 +309,136 @@ async fn an_events_read_is_bounded_by_bytes_and_says_more() {
     let (_, bare) = read(&fleet, &cp, &session, "events?types=input.message").await;
     assert_eq!(bare.as_array().unwrap().len(), 2);
 }
+
+/// The shard that holds `session`.
+async fn shard_of(fleet: &Fleet, session: &str) -> u32 {
+    for shard in 0..4u32 {
+        for (_, addr) in fleet.addrs(shard) {
+            let url = format!("http://{addr}/shard/sessions/{session}");
+            if let Ok(reply) = fleet.http.get(&url).send().await
+                && let Ok(found) = reply.json::<Value>().await
+                && found["found"] == "here"
+            {
+                return shard;
+            }
+        }
+    }
+    panic!("no shard holds {session}");
+}
+
+/// Events in the long session below. Prod's Housekeeping session had about
+/// 35k when its Slack posts began to time out (2026-12-13); 20k is enough to
+/// make a whole-log read cost many times one newest-first window (2,000).
+const LONG_LOG: usize = 20_000;
+
+// 2026-12-15: every Slack post of a 35k-event session read the session's
+// whole log forward to find its input and missed the control plane's 10 s
+// deadline, which only showed on prod. The reads a channel post makes (the
+// newest input, an input by its message id, the canonical input) must cost
+// what the newest few thousand events cost, however long the session is.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_long_sessions_newest_reads_do_not_read_its_whole_log() {
+    use std::time::{Duration, Instant};
+
+    let (fleet, cp) = org_fleet(&[]).await;
+    let session = session(&fleet, &cp).await;
+    let message_id = everruns_contracts::typed_id::MessageId::new();
+    let message = json!({ "id": message_id, "text": "ping" });
+    let (status, _) = command(&fleet, &cp, ORG, &session, "messages", message).await;
+    assert_eq!(status, StatusCode::OK);
+    fleet.turns(&session, 1).await;
+    let (_, replies) = read(
+        &fleet,
+        &cp,
+        &session,
+        "events?types=output.message.completed&last=1",
+    )
+    .await;
+    let reply = replies[0]["data"]["message"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    // Grow the log behind the input with recorded reactions, written as
+    // the leader's batcher writes them: many in one Raft entry. One HTTP
+    // record per event takes minutes (each waits for its own commit).
+    let started = Instant::now();
+    let id = SessionId::parse(&session).unwrap();
+    let shard = shard_of(&fleet, &session).await;
+    let batch = |_| {
+        let commands: Vec<Command> = (0..500)
+            .map(|_| Command::Platform {
+                session: id,
+                action: Op::Record {
+                    event_id: EventId::new(),
+                    request: Box::new(reaction(&session, &reply)),
+                },
+                now_ms: chrono::Utc::now().timestamp_millis(),
+                seed: EventId::new(),
+            })
+            .collect();
+        serde_json::to_value(Command::Batch { commands }).unwrap()
+    };
+    for part in 0..LONG_LOG / 500 {
+        let answer = fleet.propose(shard, batch(part)).await;
+        assert!(!answer.to_string().contains("ejected"), "{answer}");
+    }
+    eprintln!("recorded {LONG_LOG} events in {:?}", started.elapsed());
+
+    async fn timed(fleet: &Fleet, cp: &FakeCp, session: &str, query: &str) -> (Duration, Value) {
+        let started = Instant::now();
+        let (status, rows) = read(fleet, cp, session, query).await;
+        assert_eq!(status, StatusCode::OK, "{query}: {rows}");
+        (started.elapsed(), rows)
+    }
+
+    // The baseline: a read that has to see every event.
+    let (whole, rows) = timed(&fleet, &cp, &session, "events?types=input.message").await;
+    assert_eq!(rows.as_array().unwrap().len(), 1, "{rows}");
+
+    let input = format!("{message_id}");
+    for query in [
+        "events?types=input.message&last=1".to_owned(),
+        format!("events?messages={input}"),
+        "canonical-inputs?last=1".to_owned(),
+        format!("canonical-inputs?messages={input}"),
+    ] {
+        let (took, rows) = timed(&fleet, &cp, &session, &query).await;
+        assert_eq!(rows.as_array().unwrap().len(), 1, "{query}: {rows}");
+        assert_eq!(rows[0]["data"]["message"]["id"], input, "{query}: {rows}");
+        // Behind all 20k events, a newest-first read walks back through
+        // every window to reach it: found, at about a whole-log cost.
+        eprintln!("{query}: {took:?} (whole log {whole:?})");
+    }
+
+    // A new input at the head: the reads a Slack post makes find it in the
+    // newest window, a small part of what reading the whole log costs.
+    let newest = everruns_contracts::typed_id::MessageId::new();
+    let (status, _) = command(
+        &fleet,
+        &cp,
+        ORG,
+        &session,
+        "messages",
+        json!({ "id": newest, "text": "pong" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    fleet.turns(&session, 2).await;
+    let newest = format!("{newest}");
+    for query in [
+        "events?types=input.message&last=1".to_owned(),
+        format!("events?messages={newest}"),
+        "canonical-inputs?last=1".to_owned(),
+        format!("canonical-inputs?messages={newest}"),
+    ] {
+        let (took, rows) = timed(&fleet, &cp, &session, &query).await;
+        assert_eq!(rows.as_array().unwrap().len(), 1, "{query}: {rows}");
+        assert_eq!(rows[0]["data"]["message"]["id"], newest, "{query}: {rows}");
+        eprintln!("{query}: {took:?} (whole log {whole:?})");
+        assert!(
+            took * 4 < whole,
+            "{query} took {took:?}: close to reading the whole log ({whole:?})"
+        );
+    }
+}

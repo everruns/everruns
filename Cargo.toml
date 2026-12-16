@@ -7,6 +7,7 @@ members = [
     "crates/everruns",
     "crates/macros",
     "crates/server-macros",
+    "crates/openapi-switch",
     "crates/core",
     "crates/test-support",
     "crates/capabilities",
@@ -131,7 +132,6 @@ futures = "0.3"
 fs2 = "0.4"
 
 # Global allocator for binaries (sharded, low-fragmentation; MIT-licensed)
-mimalloc = "0.1"
 tikv-jemallocator = "0.7"
 tikv-jemalloc-ctl = { version = "0.7", features = ["stats"] }
 tikv-jemalloc-sys = "0.7"

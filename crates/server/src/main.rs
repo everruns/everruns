@@ -10,12 +10,22 @@ use everruns_server::auth;
 use everruns_server::server::ServerConfig;
 use std::sync::Arc;
 
-// Use mimalloc as the global allocator. For a high-concurrency Tokio service
-// with heavy per-request allocation, a sharded allocator reduces fragmentation
-// and improves tail latency vs. system malloc. Defined here (the bin crate
-// root) so it applies only to the everruns-server binary, not library crates.
+// Decision: jemalloc with a background thread purging freed pages after a
+// second, the allocator agentd was measured with (crates/agentd-testkit
+// src/bin/testnode.rs). This binary runs every role, the data plane's shard
+// nodes and executors included (`everruns-server agentd ...`), and those hold
+// far less memory under jemalloc than under mimalloc or glibc malloc. Like
+// mimalloc before it, it is a sharded allocator, which a high-concurrency
+// Tokio API server wants too. Defined here (the bin crate root) so it applies
+// only to this binary, not to library crates.
 #[global_allocator]
-static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+static GLOBAL: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
+
+/// jemalloc's options (a C string; `_RJEM_MALLOC_CONF` overrides them).
+#[allow(non_upper_case_globals)]
+#[unsafe(export_name = "_rjem_malloc_conf")]
+pub static malloc_conf: Option<&u8> =
+    Some(&b"background_thread:true,dirty_decay_ms:1000,muzzy_decay_ms:0\0"[0]);
 
 /// CLI arguments for everruns-server
 #[derive(Parser)]
@@ -42,11 +52,39 @@ struct Args {
     command: Option<Command>,
 }
 
+// Decision: one server binary for every role. The data plane's roles and
+// the operator tools are subcommands, not binaries of their own: each extra
+// binary linked the same crates under other features, which compiled them
+// again in every image build (knowledge/project/release-process.md).
 #[derive(clap::Subcommand)]
 enum Command {
     /// Run all of Everruns in this one process: the API, a data plane,
     /// the console and (unless DATABASE_URL is set) PostgreSQL, on one port.
     AllInOne(everruns_server::all_in_one::AllInOneArgs),
+    /// Run a data plane role with the Everruns product capabilities:
+    /// `node`, `executor`, `fsd`, `serve`, the restore tools (see
+    /// `agentd --help`), or `edge`, the platform API router.
+    #[command(disable_help_flag = true)]
+    Agentd {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true, num_args = 0..)]
+        args: Vec<std::ffi::OsString>,
+    },
+    /// Operate data planes: register one, put an org on it, move sessions,
+    /// restore steps. Needs DATABASE_URL (`dataplane help`).
+    #[command(disable_help_flag = true)]
+    Dataplane {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true, num_args = 0..)]
+        args: Vec<String>,
+    },
+    /// Migrate DATABASE_URL to the current schema, as startup does, including
+    /// adopting the migration baseline (plain `sqlx migrate run` cannot).
+    Migrate,
+    /// Re-encrypt secrets after a key rotation (`reencrypt-secrets --help`).
+    #[command(disable_help_flag = true)]
+    ReencryptSecrets {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true, num_args = 0..)]
+        args: Vec<String>,
+    },
 }
 
 fn main() -> Result<()> {
@@ -58,7 +96,7 @@ fn main() -> Result<()> {
         Some(Command::AllInOne(options)) => {
             Some(everruns_server::all_in_one::prepare(options.clone())?)
         }
-        None => None,
+        _ => None,
     };
     // The server's startup futures are deep: run on the main thread under
     // `#[tokio::main]` they had its 8 MiB stack, but spawned onto a worker
@@ -71,6 +109,19 @@ fn main() -> Result<()> {
 }
 
 async fn run(args: Args, all_in_one: Option<everruns_server::all_in_one::Prepared>) -> Result<()> {
+    match args.command {
+        Some(Command::Agentd { args }) => {
+            return everruns_server::all_in_one::run_agentd(args).await;
+        }
+        Some(Command::Dataplane { args }) => {
+            return everruns_server::domains::data_plane::operator_cli::run(args).await;
+        }
+        Some(Command::Migrate) => return migrate().await,
+        Some(Command::ReencryptSecrets { args }) => {
+            return everruns_server::storage::encryption_rotation::cli::run(args).await;
+        }
+        _ => {}
+    }
     if args.health_check {
         let addr = ServerConfig::from_env().addr;
         match everruns_server::health_probe::probe(&addr, std::time::Duration::from_secs(3)) {
@@ -128,4 +179,22 @@ async fn run(args: Args, all_in_one: Option<everruns_server::all_in_one::Prepare
         })
         .run()
         .await
+}
+
+/// `everruns-server migrate`: the admin container's `migrate` command.
+async fn migrate() -> Result<()> {
+    use anyhow::Context as _;
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::from_default_env()
+                .add_directive("everruns_server=info".parse()?),
+        )
+        .init();
+    let database_url = std::env::var("DATABASE_URL").context("DATABASE_URL not set")?;
+    let pool = sqlx::PgPool::connect(&database_url)
+        .await
+        .context("Failed to connect to database")?;
+    everruns_server::setup::migrations::run(&pool).await?;
+    println!("Migrations complete");
+    Ok(())
 }

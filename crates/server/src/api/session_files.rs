@@ -729,7 +729,7 @@ pub async fn grep_files(
 /// `/v1/platform/sessions/{session_id}/fs/*` family is delisted from the published spec
 /// so the annotation would describe an
 /// operation `ApiDoc` never registers — which
-/// `openapi_coverage_test::every_utoipa_handler_is_registered_in_apidoc`
+/// `coverage_test::every_utoipa_handler_is_registered_in_apidoc` (`tests/openapi`)
 /// rejects. (The guard scans for that attribute as plain text, so naming it
 /// literally here would re-trip it on this very comment.) The sibling handlers
 /// here keep theirs only because

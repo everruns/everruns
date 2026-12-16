@@ -78,6 +78,7 @@ pub mod stateless_todo_list;
 pub mod system_commands;
 pub mod tool_approval;
 mod tool_approval_durable;
+pub mod tool_argument_validation;
 pub mod tool_call_repair;
 pub mod tool_output_distillation;
 pub mod tool_output_persistence;
@@ -220,6 +221,9 @@ pub use tool_approval::{
     ApprovalDecision, ApprovalMode, DEFAULT_APPROVAL_TIMEOUT_SECONDS, DurableToolApprover,
     TOOL_APPROVAL_CAPABILITY_ID, TOOL_APPROVAL_KV_PREFIX, ToolApprovalCapability,
     ToolApprovalPolicy, ToolApprover, approval_fingerprint,
+};
+pub use tool_argument_validation::{
+    TOOL_ARGUMENT_VALIDATION_CAPABILITY_ID, ToolArgumentValidationCapability,
 };
 pub use tool_call_repair::{
     DEFAULT_MAX_REPROMPTS, MAX_SALVAGE_INPUT_BYTES, RepairOutcome, SalvageResult,

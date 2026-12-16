@@ -9,7 +9,8 @@
 //! app restore-org --topology cluster.json --store s3://... --org <org> \
 //!             --at 2026-11-12T09:00:00Z
 //! app k8s up   # agentd on its own in a Kubernetes cluster (k8s.rs)
-//! Platform routing is a separate `everruns-edge` binary, distributed alongside agentd.
+//! Platform routing is not part of agentd: the Everruns server carries it
+//! (`everruns-server agentd edge ...`, crates/edge).
 //! ```
 //! A node also serves the gateway API, so a single node is a complete local
 //! runtime.
@@ -154,12 +155,6 @@ enum Mode {
         /// it with `--slots 1`.
         #[arg(long, env = "AGENTD_EXECUTOR_QUARANTINE")]
         quarantine: bool,
-    },
-    /// Compatibility launcher; platform routing lives in the everruns-edge binary.
-    #[command(hide = true, disable_help_flag = true, trailing_var_arg = true)]
-    Edge {
-        #[arg(allow_hyphen_values=true,num_args=0..)]
-        args: Vec<std::ffi::OsString>,
     },
     /// Run the file service (`fsd.rs`): the mount protocol sandboxes'
     /// `fsdmount` folders use, contents straight to the object store, on
@@ -518,6 +513,17 @@ pub fn init_tracing() {
 
 /// Parse the command line and run until stopped.
 pub async fn run(host: impl Host) -> anyhow::Result<()> {
+    run_from(host, std::env::args_os()).await
+}
+
+/// [`run`] with the command line given, the program name first: a binary
+/// that carries agentd as one of its subcommands (`everruns-server agentd
+/// node ...`) passes what follows its own subcommand.
+pub async fn run_from<I, T>(host: impl Host, args: I) -> anyhow::Result<()>
+where
+    I: IntoIterator<Item = T>,
+    T: Into<std::ffi::OsString> + Clone,
+{
     init_tracing();
     let host: Arc<dyn Host> = Arc::new(host);
     // Decision: the control plane this data plane is linked to serves its
@@ -545,7 +551,7 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
     if truthy("AGENTD_ALLOW_SECRET_RESOLVER") {
         crate::secret_sources::allow_resolver(true);
     }
-    let cli = Cli::parse();
+    let cli = Cli::parse_from(args);
     let host: Arc<dyn Host> = if let Some(path) = cli.capability_catalog {
         Arc::new(crate::capability_catalog::CatalogHost {
             inner: host,
@@ -675,7 +681,6 @@ pub async fn run(host: impl Host) -> anyhow::Result<()> {
             };
             serve_executor(cfg, host, listen).await
         }
-        Mode::Edge { args } => crate::edge_compat::run(args),
         Mode::Fsd {
             topology,
             store,

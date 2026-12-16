@@ -478,9 +478,7 @@ mod tests {
     #[test]
     fn every_session_route_declares_its_plane() {
         use everruns_contracts::session_commands::SESSION_ROUTES;
-        use utoipa::OpenApi as _;
-
-        let spec = serde_json::to_value(crate::openapi::ApiDoc::openapi()).unwrap();
+        let spec = crate::openapi::document();
         let mut undeclared = Vec::new();
         for path in spec["paths"].as_object().unwrap().keys() {
             let Some(rest) = path.strip_prefix("/v1/platform/sessions/{session_id}/") else {

@@ -1,6 +1,6 @@
 //! `agentd`: the data plane v2 binary self-hosted installs and
 //! production run. One binary, by subcommand: a shard `node`, an `executor`,
-//! and the restore tools (`cli.rs`). Platform routing runs in `everruns-edge`. It serves no models
+//! and the restore tools (`cli.rs`). Platform routing runs in the Everruns server (`everruns-server agentd edge`). It serves no models
 //! or tools of its own: an org's providers come from the control plane, as
 //! sealed connections (`providers.rs`), and agents from their definitions.
 //!

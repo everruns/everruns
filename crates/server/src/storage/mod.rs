@@ -68,6 +68,8 @@ mod backend_tests;
 #[cfg(test)]
 mod event_tests;
 #[cfg(test)]
+pub(crate) mod query_budget;
+#[cfg(test)]
 mod sql_columns_tests;
 
 pub use a2a_push_configs::*;
