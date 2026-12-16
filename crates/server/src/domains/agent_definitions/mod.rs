@@ -428,7 +428,10 @@ pub async fn drain(db: &StorageBackend, limit: i64) -> anyhow::Result<usize> {
         } else {
             edit.agent_id
         };
-        for key in db.engine_agent_keys_for_edit(edit.org_id, agent).await? {
+        for key in db
+            .engine_agent_live_keys_for_edit(edit.org_id, agent)
+            .await?
+        {
             if !seen.insert(key.agent_key.clone()) {
                 continue;
             }

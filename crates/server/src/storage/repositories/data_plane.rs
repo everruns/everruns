@@ -421,6 +421,26 @@ impl Database {
         revision: i64,
         body: Option<&Value>,
     ) -> Result<Option<i64>> {
+        // The common case, a republish that changed nothing, takes no lock
+        // and ships no body: Postgres compares it (prod 2026-12-16, every
+        // agent republished every ten minutes). The locked check below still
+        // decides when this one finds a change.
+        let unchanged: Option<(i64, bool)> = sqlx::query_as(
+            "SELECT revision, body IS NOT DISTINCT FROM $4::jsonb FROM dp_config_items
+              WHERE org_id = $1 AND kind = $2 AND item_id = $3",
+        )
+        .bind(org_id)
+        .bind(kind)
+        .bind(item_id)
+        .bind(body)
+        .fetch_optional(&self.pool)
+        .await?;
+        match unchanged {
+            Some((held, _)) if held > revision => return Ok(None),
+            Some((held, true)) if held == revision => return Ok(None),
+            None if body.is_none() => return Ok(None),
+            _ => {}
+        }
         let mut tx = self.pool.begin().await?;
         // Serializes the org's versions.
         let locked: Option<i64> =
@@ -484,6 +504,26 @@ impl Database {
         )
         .bind(org_id)
         .bind(version)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    /// Ids of the live `kind` items whose id starts with `prefix`, without
+    /// their bodies.
+    pub async fn dp_live_item_ids(
+        &self,
+        org_id: i64,
+        kind: &str,
+        prefix: &str,
+    ) -> Result<Vec<String>> {
+        Ok(sqlx::query_scalar(
+            "SELECT item_id FROM dp_config_items
+              WHERE org_id = $1 AND kind = $2 AND starts_with(item_id, $3) AND body IS NOT NULL
+              ORDER BY item_id",
+        )
+        .bind(org_id)
+        .bind(kind)
+        .bind(prefix)
         .fetch_all(&self.pool)
         .await?)
     }
