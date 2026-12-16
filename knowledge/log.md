@@ -7,13 +7,13 @@
   and how sandbox tools search local checkouts. The [threat model](security/threat-model.md)
   covers retired mount grants and host-owned paths under TM-FS-027.
 
-- [Session filesystem](runtime-resources/file-store.md) separates incremental
-  disk grep memory, result and work budgets; [TM-DOS-008](security/threat-model.md)
-  records bounded reads, explicit incomplete-scan refusals and cancellation.
-
 - [Managed workload identity](execution/injected-capabilities.md#workload-identity-for-remote-mcp) adds self-service organization keys, approval management, rotation and activity history.
 
 - [Injected capabilities](execution/injected-capabilities.md) serve approved remote MCP tools under the agent service identity.
+
+- [Session filesystem](runtime-resources/file-store.md) separates incremental
+  disk grep memory, result and work budgets; [TM-DOS-008](security/threat-model.md)
+  records bounded reads, explicit incomplete-scan refusals and cancellation.
 
 - [Runtime MCP](integrations/runtime-mcp.md) adds opt-in outbound workload
   authorization for trusted hosts, including policy and credential boundaries.
