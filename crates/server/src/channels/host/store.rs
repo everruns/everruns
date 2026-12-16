@@ -362,6 +362,28 @@ impl ChannelStore for PgChannelStore {
             .await?)
     }
 
+    async fn record_input_target(
+        &self,
+        channel: &str,
+        message: &LinkedMessage,
+        message_key: Option<&str>,
+        target: &DeliveryTarget,
+    ) -> Result<(), ChannelError> {
+        let target_json = serde_json::to_value(target)
+            .map_err(|e| ChannelError::Other(anyhow::anyhow!("reply target: {e}")))?;
+        Ok(self
+            .db
+            .record_channel_input_target(
+                session_uuid(&message.session_id)?,
+                &message.message_id,
+                channel_id(channel)?,
+                message_key,
+                &target.thread_ref,
+                &target_json,
+            )
+            .await?)
+    }
+
     async fn linked_message(
         &self,
         channel: &str,

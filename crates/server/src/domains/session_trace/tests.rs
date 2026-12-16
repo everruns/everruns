@@ -631,3 +631,75 @@ async fn large_session_meets_the_success_bars() {
     assert!(big_turn.as_millis() < 150, "10K-step turn {big_turn:?}");
     assert!(step.as_millis() < 100, "steps page {step:?}");
 }
+
+/// Events stored with their prompt inline move to the request store on the
+/// operator's command and read back the same; the events table refuses any
+/// other change.
+#[tokio::test]
+async fn old_inline_prompts_move_and_read_back_the_same() {
+    let (db, session) = seeded_with(false).await;
+    let database = db.database();
+    let dry = database.move_inline_prompts(None, 100, true).await.unwrap();
+    assert!(dry.moved > 0);
+    let mut cursor = None;
+    let mut moved = 0;
+    loop {
+        let batch = database
+            .move_inline_prompts(cursor, 2, false)
+            .await
+            .unwrap();
+        moved += batch.moved;
+        assert_eq!(batch.kept, 0);
+        match batch.cursor {
+            Some(next) => cursor = Some(next),
+            None => break,
+        }
+    }
+    assert_eq!(moved, dry.moved);
+    // The seeded prompts are a few words, smaller than their digests, so
+    // the rows are checked for shape here, not for size.
+    let rows: Vec<serde_json::Value> = sqlx::query_scalar(
+        "SELECT data FROM events WHERE session_id = $1 AND event_type = 'llm.generation'",
+    )
+    .bind(session.uuid())
+    .fetch_all(database.pool())
+    .await
+    .unwrap();
+    assert!(!rows.is_empty());
+    for row in &rows {
+        assert_eq!(row["messages"], json!([]));
+        assert!(row["request"].is_object());
+        assert!(row.get("request_body").is_none());
+    }
+    // Nothing is left to move, and the reads answer as before.
+    let again = database
+        .move_inline_prompts(None, 100, false)
+        .await
+        .unwrap();
+    assert_eq!(again.moved, 0);
+    step_detail_and_request(&db, session).await;
+
+    // Append-only otherwise: a plain update, and a prompt move that would
+    // change anything else, are refused.
+    let refused = sqlx::query(
+        "UPDATE events SET data = data || '{\"x\":1}' WHERE session_id = $1 AND event_type = 'llm.generation'",
+    )
+    .bind(session.uuid())
+    .execute(database.pool())
+    .await;
+    assert!(refused.is_err());
+    let mut tx = everruns_durable::begin_transaction(database.pool())
+        .await
+        .unwrap();
+    sqlx::query("SELECT set_config('app.prompt_move', 'true', true)")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let refused = sqlx::query(
+        "UPDATE events SET data = data || '{\"x\":1}' WHERE session_id = $1 AND event_type = 'llm.generation'",
+    )
+    .bind(session.uuid())
+    .execute(&mut *tx)
+    .await;
+    assert!(refused.is_err());
+}
