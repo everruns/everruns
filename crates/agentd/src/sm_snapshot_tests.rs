@@ -167,7 +167,10 @@ async fn snapshot_stream_round_trips_and_rejects_corrupt_stored_body() {
     let source_dir = tempfile::tempdir().unwrap();
     let target_dir = tempfile::tempdir().unwrap();
     let state = ShardState::default();
-    let body = serde_json::to_vec(&state).unwrap();
+    let mut body = serde_json::to_vec(&state).unwrap();
+    // Exercise header read-ahead, full copy buffers and a partial tail.
+    // Whitespace keeps the JSON valid even after corrupting the final byte.
+    body.resize((2 << 20) + 317, b' ');
     let meta = Meta {
         last_log_id: None,
         last_membership: Default::default(),
@@ -200,7 +203,7 @@ async fn snapshot_stream_round_trips_and_rejects_corrupt_stored_body() {
 
     let path = source_dir.path().join("current.snap");
     let mut bytes = std::fs::read(&path).unwrap();
-    *bytes.last_mut().unwrap() ^= 1;
+    *bytes.last_mut().unwrap() = b'\n';
     std::fs::write(&path, bytes).unwrap();
     assert!(source.get_current_snapshot().await.is_err());
 }

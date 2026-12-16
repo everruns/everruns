@@ -1178,12 +1178,14 @@ impl RaftStateMachine<TypeConfig> for StateMachine {
     }
 
     async fn get_current_snapshot(&mut self) -> Result<Option<Snapshot<TypeConfig>>, StorageError> {
+        let started = Instant::now();
         let dir = self.dir.clone();
         let stored =
             tokio::task::spawn_blocking(move || snapshot_format::read_snapshot_stream(&dir))
                 .await
                 .map_err(sm_err)?
                 .map_err(sm_err)?;
+        crate::prof::add("snapshot_stream", started, 1);
         Ok(stored.map(|(meta, data)| Snapshot {
             meta,
             snapshot: Box::new(tokio::fs::File::from_std(data)),
