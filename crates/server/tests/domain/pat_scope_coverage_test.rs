@@ -1,9 +1,9 @@
 // Route coverage for personal access token scopes
 // (knowledge/security/pat-scopes.md, Tests item 2).
 //
-// The universe is the OpenAPI document (`ApiDoc`, which already folds in the
-// command-backed operations from `add_command_paths`); `openapi_coverage_test`
-// keeps it equal to the annotated handlers. Every `(method, path)` in it must
+// The universe is the committed OpenAPI document (`openapi::document()`, the
+// generated `ApiDoc` with its command-backed operations); the `openapi` tests
+// and the OpenAPI freshness check keep it equal to the annotated handlers. Every `(method, path)` in it must
 // resolve to a class, from the command inventory or the hand-written table.
 // Every table row must name a real route, so there are no stale rows, and
 // every non-GET `Read` row must be in the reviewed list. A new route without a
@@ -19,8 +19,6 @@ use axum::http::Method;
 use everruns_server::auth::pat_scope::{
     RouteAccess, classify, http_command_at, normalize_template, routes,
 };
-use everruns_server::openapi::ApiDoc;
-use utoipa::OpenApi;
 
 type Key = (String, String);
 
@@ -34,20 +32,15 @@ fn method(name: &str) -> Method {
 
 /// `(method, path)` of every operation in the OpenAPI document.
 fn universe() -> BTreeSet<(String, String)> {
-    let doc = ApiDoc::openapi();
+    let paths = everruns_server::openapi::document()["paths"]
+        .as_object()
+        .expect("paths");
     let mut out = BTreeSet::new();
-    for (path, item) in &doc.paths.paths {
-        for (name, op) in [
-            ("GET", &item.get),
-            ("POST", &item.post),
-            ("PUT", &item.put),
-            ("PATCH", &item.patch),
-            ("DELETE", &item.delete),
-            ("HEAD", &item.head),
-            ("OPTIONS", &item.options),
-            ("TRACE", &item.trace),
+    for (path, item) in paths {
+        for name in [
+            "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE",
         ] {
-            if op.is_some() {
+            if item.get(name.to_lowercase()).is_some() {
                 out.insert((name.to_string(), path.clone()));
             }
         }

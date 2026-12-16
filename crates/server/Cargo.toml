@@ -14,6 +14,7 @@ path = "src/main.rs"
 [[bin]]
 name = "export-openapi"
 path = "src/bin/export_openapi.rs"
+required-features = ["openapi"]
 
 # Local benchmark fixture uses the production dependency graph, without the
 # additional features/dev-dependencies activated by a Cargo bench target.
@@ -23,6 +24,12 @@ name = "chat-capacity-fixture"
 path = "src/bin/chat_capacity_fixture.rs"
 test = false
 bench = false
+
+# The generated OpenAPI document's tests (`tests/openapi/main.rs`).
+[[test]]
+name = "openapi"
+path = "tests/openapi/main.rs"
+required-features = ["openapi"]
 
 [features]
 monty = ["everruns-capabilities/monty", "everruns/monty"]
@@ -38,6 +45,12 @@ live-tests = []
 # On for every shipped binary; off for the server's own test builds, where it
 # only added compile memory (`all_in_one/mod.rs`).
 all-in-one = ["dep:everruns-agentd", "dep:everruns-agentd-hosted", "dep:everruns-edge"]
+# Builds the OpenAPI document: utoipa's schema derives and path operations
+# (`utoipa` is everruns-openapi-switch, whose no-op macros stand in when this
+# is off). On only for `export-openapi` and the tests that read the document;
+# the running server serves the committed docs/api/openapi.json
+# (`openapi::document`), which the OpenAPI freshness check keeps equal to it.
+openapi = ["utoipa/openapi"]
 
 [dependencies]
 channelkit.workspace = true
@@ -63,7 +76,7 @@ anyhow.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
-utoipa.workspace = true
+utoipa = { package = "everruns-openapi-switch", path = "../openapi-switch" }
 sqlx.workspace = true
 const_format.workspace = true
 sqlx-core.workspace = true

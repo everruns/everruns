@@ -2,6 +2,10 @@
 
 ## 2026-12-16
 
+- [Documentation](ui/documentation.md): the server's OpenAPI document is built only with the
+  `openapi` feature (`export-openapi`, the document's tests); the running server serves the
+  committed `docs/api/openapi.json`. Schema derives stay, since command schemas use them at runtime.
+
 - [Progress guard](execution/capabilities.md#progressguard) can opt in to session-local validation exit status and staleness after observed workspace writes, without changing tool gates.
 
 - Lifted the publication holds for Dreaming and [Engine-owned durable
