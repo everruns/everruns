@@ -13,7 +13,7 @@ path = "src/main.rs"
 [dependencies]
 anyhow.workspace = true
 async-trait.workspace = true
-everruns-core = { workspace = true, default-features = false, features = ["host"] }
+everruns-core = { workspace = true, default-features = false, features = ["host", "direct-egress"] }
 httparse.workspace = true
 reqwest.workspace = true
 serde.workspace = true
@@ -26,7 +26,6 @@ uuid.workspace = true
 
 [dev-dependencies]
 axum.workspace = true
-everruns-core = { workspace = true, default-features = false, features = ["host", "direct-egress"] }
 http.workspace = true
 
 [lints]
