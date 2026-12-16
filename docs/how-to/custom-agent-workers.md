@@ -106,9 +106,8 @@ For same-host development, restart the CP with:
 CUSTOM_WORKER_GRPC_BIND_ADDR=127.0.0.1:28704
 ```
 
-The listener is disabled when this variable is absent. It works with either
-remote or in-process built-in workers. It serves only the restricted custom
-service; the trusted `WorkerService` is not mounted there.
+The listener is disabled when this variable is absent. It serves only the
+restricted `CustomWorkerService` gRPC surface.
 
 Non-loopback binds require TLS. On the **CP process**, configure the existing
 `WORKER_GRPC_TLS_CERT` and `WORKER_GRPC_TLS_KEY` server settings. On separate

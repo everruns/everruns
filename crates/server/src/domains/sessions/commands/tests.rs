@@ -602,10 +602,33 @@ async fn worker_session_read_sends_the_same_wire_session_as_the_full_read() {
         .expect("worker read");
 
     assert_eq!(lean.agent_id, Some(agent_id));
+    assert_eq!(lean.id, full.id);
+    assert_eq!(lean.organization_id, full.organization_id);
+    assert_eq!(lean.harness_id, full.harness_id);
+    assert_eq!(lean.agent_id, full.agent_id);
+    assert_eq!(lean.owner_principal_id, full.owner_principal_id);
+    assert_eq!(lean.resolved_owner_user_id, full.resolved_owner_user_id);
+    assert_eq!(lean.parent_session_id, full.parent_session_id);
+    assert_eq!(lean.title, full.title);
+    assert_eq!(lean.goal, full.goal);
+    assert_eq!(lean.locale, full.locale);
+    assert_eq!(lean.status, full.status);
+    assert_eq!(lean.model_id, full.model_id);
+    assert_eq!(lean.capabilities, full.capabilities);
+    assert_eq!(lean.tags, full.tags);
+    assert_eq!(lean.blueprint_id, full.blueprint_id);
+    assert_eq!(lean.blueprint_config, full.blueprint_config);
+    assert_eq!(lean.hints, full.hints);
+    assert_eq!(lean.system_prompt, full.system_prompt);
+    assert_eq!(lean.initial_files, full.initial_files);
+    assert_eq!(lean.parallel_tool_calls, full.parallel_tool_calls);
     assert_eq!(
-        crate::records::wire::schema_session_to_proto(&lean),
-        crate::records::wire::schema_session_to_proto(&full)
+        serde_json::to_value(&lean.tools).unwrap(),
+        serde_json::to_value(&full.tools).unwrap()
     );
+    assert_eq!(lean.source.is_unattended(), full.source.is_unattended());
+    assert_eq!(lean.created_at, full.created_at);
+    assert_eq!(lean.updated_at, full.updated_at);
     assert!(
         service
             .get_for_worker(&ctx.caller, Uuid::now_v7())

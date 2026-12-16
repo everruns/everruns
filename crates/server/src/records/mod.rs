@@ -4,7 +4,6 @@
 //! (Agent in `domains::agents::record`, Session in `domains::sessions::record`,
 //! and so on). What stays here is cross-cutting:
 //!
-//! - `wire`: proto conversions spanning agents, harnesses and sessions.
 //! - `capability_schema`: the OpenAPI surrogate for the core capability
 //!   reference, embedded by the agent, harness and session records.
 //! - `email`: the system email seam; no domain owns outbound mail, and SaaS
@@ -16,10 +15,6 @@ pub mod capability_schema;
 pub mod email;
 pub mod feature_flags;
 pub mod model_router;
-pub mod wire;
-
-#[cfg(test)]
-mod wire_tests;
 
 pub use capability_schema::CapabilityRefSchema;
 pub use email::{
