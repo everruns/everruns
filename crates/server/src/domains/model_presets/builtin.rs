@@ -3,11 +3,13 @@
 //
 // Decision: built-ins are pure functions of (registry, models) so they always
 // follow the latest curated picks and the org's current connections, and are
-// testable without a database. Only models that can serve turns now count
-// (`research_model::usable`).
+// testable without a database. Typed decisions never fill a chat job.
 
 use super::types::*;
+use crate::domains::models::catalog;
+use crate::domains::organizations::research_model;
 use crate::storage::ModelWithProviderRow;
+use everruns_contracts::ServiceKind;
 use everruns_contracts::driver_registry::DriverRegistry;
 use everruns_contracts::provider::DriverId;
 use everruns_contracts::recommended_models::ProviderRecommendedModels;
@@ -32,8 +34,23 @@ fn picks_for(registry: &DriverRegistry, provider_type: &str) -> Option<ProviderR
     registry.recommended_models(&provider_type.parse::<DriverId>().ok()?)
 }
 
-fn usable(model: &ModelWithProviderRow) -> bool {
-    crate::domains::organizations::research_model::usable(model)
+/// The Google preset recommends a typed model for Decision. Keep the other
+/// providers' existing chat picks and allow saved copies of this preset.
+pub(super) fn supports_job(model: &ModelWithProviderRow, job: ModelJob) -> bool {
+    let metadata = model.provider_metadata.as_ref();
+    match catalog::service(metadata) {
+        ServiceKind::Chat => true,
+        ServiceKind::Decisions if job == ModelJob::Decision && model.provider_type == "gemini" => {
+            catalog::profile(metadata)
+                .and_then(|profile| profile.decisions)
+                .is_some_and(|decisions| decisions.calibrated)
+        }
+        _ => false,
+    }
+}
+
+fn usable(model: &ModelWithProviderRow, job: ModelJob) -> bool {
+    research_model::available(model) && supports_job(model, job)
 }
 
 /// Automatic: per job, the first usable model that is its provider's curated
@@ -52,9 +69,9 @@ pub fn automatic(registry: &DriverRegistry, models: &[ModelWithProviderRow]) -> 
             .iter()
             .enumerate()
             .filter(|(_, model)| {
-                usable(model)
-                    && picks_for(registry, &model.provider_type)
-                        .is_some_and(|picks| pick(&picks, job) == model.model_id)
+                picks_for(registry, &model.provider_type)
+                    .is_some_and(|picks| pick(&picks, job) == model.model_id)
+                    && usable(model, job)
             })
             .min_by_key(|(index, model)| (rank(model), *index))
             .map(|(_, model)| model.id);
@@ -70,18 +87,20 @@ pub fn provider(
     picks: &ProviderRecommendedModels,
     models: &[ModelWithProviderRow],
 ) -> (ModelPresetJobs, Vec<ModelJob>) {
-    let usable_named = |name: &str| -> Option<ModelId> {
+    let usable_named = |name: &str, job: ModelJob| -> Option<ModelId> {
         models
             .iter()
             .find(|model| {
-                model.provider_type == picks.provider && model.model_id == name && usable(model)
+                model.provider_type == picks.provider
+                    && model.model_id == name
+                    && usable(model, job)
             })
             .map(|model| model.id)
     };
     let mut jobs = ModelPresetJobs::default();
     let mut fallback = Vec::new();
     for job in ModelJob::ALL {
-        if let Some(id) = usable_named(pick(picks, job)) {
+        if let Some(id) = usable_named(pick(picks, job), job) {
             jobs.set(job, Some(id));
             continue;
         }
@@ -90,7 +109,7 @@ pub fn provider(
         if cheap_first {
             names.reverse();
         }
-        if let Some(id) = names.into_iter().find_map(usable_named) {
+        if let Some(id) = names.into_iter().find_map(|name| usable_named(name, job)) {
             jobs.set(job, Some(id));
             fallback.push(job);
         }
@@ -116,7 +135,10 @@ pub fn all(registry: &DriverRegistry, models: &[ModelWithProviderRow]) -> Vec<Mo
     }];
     let mut seen: Vec<&str> = Vec::new();
     let mut providers = Vec::new();
-    for model in models.iter().filter(|model| usable(model)) {
+    for model in models
+        .iter()
+        .filter(|model| research_model::available(model))
+    {
         let kind = model.provider_type.as_str();
         if seen.contains(&kind) {
             continue;

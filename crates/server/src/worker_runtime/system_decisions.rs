@@ -21,9 +21,9 @@
 //!   deployment name, `Microsoft-Decision-1` unless `UTILITY_DECISION_MODEL`
 //!   names another.
 //! - `UTILITY_GEMINI_API_KEY` registers the `gemini` driver: Gemini
-//!   Decision 1 on Google's Decisions API. Like `openai`, it answers only when
+//!   Decision 1 and 2 on Google's Decisions API. Like `openai`, it answers only when
 //!   `UTILITY_DECISION_DRIVER=gemini` picks it; its model is
-//!   `gemini-decision-1` unless `UTILITY_DECISION_MODEL` names another.
+//!   `gemini-decision-2` unless `UTILITY_DECISION_MODEL` names another.
 //! - `UTILITY_DECISION_DRIVER` picks the default driver. Unset keeps today's
 //!   behavior: `typesafe` when its key is present, otherwise disabled. The
 //!   `llm` fallback is opt-in, because it spends utility-model tokens on every
@@ -144,7 +144,7 @@ impl SystemDecisions {
         self
     }
 
-    /// Enable the `gemini` driver (Gemini Decision 1) with a
+    /// Enable the `gemini` driver (Google Decisions API) with a
     /// deployment-owned key.
     pub fn gemini(mut self, api_key: impl Into<String>) -> Self {
         self.gemini_key = Some(api_key.into());

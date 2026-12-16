@@ -35,8 +35,10 @@ defaults in one action. Presets are the agent-side half of choosing models for s
   the organization default for that job.
 
 Built-ins are computed on every read from the org's models and the drivers' picks, never stored,
-so refreshed picks reach every org at once. Only models that can serve turns now count: enabled
-chat models on an active, shared provider with credentials. Personal providers never appear.
+so refreshed picks reach every org at once. Models must be enabled on an active, shared provider
+with credentials. Turn jobs require chat models. The Decision job also accepts calibrated
+Google Gemini decision models, so the Gemini preset and copies of it can use the
+[driver default](../operations/decisions-service.md). Personal providers never appear.
 
 ### Resolution
 

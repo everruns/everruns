@@ -64,16 +64,27 @@ $0.042 per million, and a request (content plus questions) fits in 32,768 tokens
 
 ## Use an existing Google Gemini account
 
-Google's [Decisions API](https://aistudio.google.com/docs/decisions-api) answers the same
-calibrated questions on Gemini Decision 1. In **Models**, add a **Decisions** model under your
-Google Gemini provider with model ID `gemini-decision-1`; it picks the **Gemini Decision 1**
-profile. The provider's saved Gemini API key serves both chat and decisions. On OpenRouter the
-same model is `google/gemini-decision-1`. Google bills input tokens only, at $0.10 per million,
-and a request (content plus questions) fits in 262,144 tokens.
+In **Models**, enable a **Decisions** model on your Google Gemini or OpenRouter provider.
+The saved provider key serves both chat and decisions.
 
-Gemini Decision 1 also reads images, audio, video and PDFs. Pass session file paths in the
-tool's `files` argument (up to 8 files, 15 MiB in total) and every question is answered over the
-text and the files together:
+| Model | Google Gemini ID | OpenRouter ID |
+| --- | --- | --- |
+| [Gemini Decision 2](https://aistudio.google.com/docs/models/gemini-decision-2) | `gemini-decision-2` | `google/gemini-decision-2` |
+| Gemini Decision 1 | `gemini-decision-1` | `google/gemini-decision-1` |
+
+Both versions answer yes/no, choice and rubric questions. Google charges $0.10 per million
+input tokens and nothing for output. The 262,144-token window includes the questions.
+
+**Gemini Decision 2 is the default** for the direct Google Gemini driver and the recommended
+Decision model in the Gemini preset. Explicit model selections stay in place. If you previously
+relied on the driver default, [recheck your thresholds](https://aistudio.google.com/docs/decisions-api#calibration-migration)
+on labeled examples. Decision 2 can return any yes/no probability from 0 to 1, including both
+endpoints. Its rubric confidence reflects how closely the ratings cluster. Decision 1 uses
+the highest probability of a single rating.
+
+On the direct Gemini provider, both versions read images, audio, video and PDFs. The
+OpenRouter route takes text only. To ask about text and media together, pass session file
+paths in the tool's `files` argument (up to 8 files, 15 MiB in total).
 
 ```json
 {
@@ -91,9 +102,9 @@ text and the files together:
 }
 ```
 
-Other decision models read text only and refuse a call that attaches files. A deployment can
-make Gemini Decision 1 its own default for guardrail checks with `UTILITY_DECISION_DRIVER=gemini`
-and `UTILITY_GEMINI_API_KEY` (see [environment variables](/sre/environment-variables/)).
+For deployment guardrails, set `UTILITY_DECISION_DRIVER=gemini` and `UTILITY_GEMINI_API_KEY`
+to use Decision 2. Set `UTILITY_DECISION_MODEL=gemini-decision-1` to keep Decision 1 while
+you review thresholds (see [environment variables](/sre/environment-variables/)).
 
 Set the organization decision default in Models, or select an exact model in the **Jev Decisions**
 capability settings. The tool uses that model's account. A disabled model or missing credential

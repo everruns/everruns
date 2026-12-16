@@ -93,7 +93,7 @@ pub enum DecisionMediaSource {
 /// An image, audio clip, video or PDF the model reads alongside the state.
 ///
 /// Only drivers that declare [`media`](crate::decision_driver::DecisionDriverCapabilities::media)
-/// accept it (Gemini Decision 1 today); every other driver rejects a request
+/// accept it (the Gemini driver today); every other driver rejects a request
 /// that carries media rather than answering without it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DecisionMedia {

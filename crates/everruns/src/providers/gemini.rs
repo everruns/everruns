@@ -58,14 +58,14 @@ impl std::error::Error for GeminiError {}
 ///
 /// The API key is redacted from [`Debug`] output.
 ///
-/// The same provider answers typed decisions on Gemini Decision 1:
+/// The same provider answers typed questions with Gemini Decision 1 and 2.
 ///
 /// ```no_run
 /// use everruns::{Decisions, Provider, providers::gemini::Gemini};
 ///
 /// # async fn run() -> Result<(), Box<dyn std::error::Error>> {
 /// let gemini: Provider = Gemini::from_env()?.into();
-/// let answers = Decisions::new("gemini-decision-1", gemini)
+/// let answers = Decisions::new("gemini-decision-2", gemini)
 ///     .about("My card was charged twice and I need this fixed today.")
 ///     .noul("urgent", "Does this convey urgency?")
 ///     .choice("team", "Which team should handle this?", ["billing", "technical"])

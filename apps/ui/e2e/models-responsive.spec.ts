@@ -129,6 +129,58 @@ test.describe("Models responsive layout", () => {
     await mockAppApi(page);
   });
 
+  test("a copied Gemini preset keeps Decision 2 out of chat jobs", async ({ page }) => {
+    const decision = {
+      id: "model-decision",
+      model_id: "gemini-decision-2",
+      display_name: "Gemini Decision 2",
+      provider_id: "provider-gemini",
+      provider_name: "Google Gemini",
+      provider_type: "gemini",
+      enabled: true,
+      healthy: true,
+      capabilities: ["decisions"],
+      service: "decisions",
+      profile: { decisions: { calibrated: true, primitives: ["noul", "choice", "score"] } },
+    };
+    await page.route("**/api/v1/platform/models", (route) =>
+      route.fulfill({ json: { data: [...models, decision], has_more: false, total: 2 } }),
+    );
+    await page.route("**/api/v1/platform/model-presets", (route) =>
+      route.fulfill({
+        json: {
+          data: [
+            {
+              id: "support",
+              name: "Support",
+              kind: "custom",
+              read_only: false,
+              agent_count: 0,
+              chat_model_id: models[0].id,
+              decision_model_id: decision.id,
+            },
+          ],
+        },
+      }),
+    );
+    await page.goto("/models/presets");
+    const picker = page.getByRole("combobox", { name: "Decision", exact: true });
+    await expect(picker).toContainText("Gemini Decision 2", { timeout: 20000 });
+    await test.info().attach("gemini-decision-preset@2x", {
+      body: await page
+        .getByRole("region", { name: "Support", exact: true })
+        .screenshot({ path: test.info().outputPath("decision-preset@2x.png") }),
+      contentType: "image/png",
+    });
+    await picker.click();
+    const option = page.getByRole("option", { name: /Gemini Decision 2/ });
+    await expect(option).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.getByRole("combobox", { name: "Chat", exact: true }).click();
+    await expect(page.getByRole("option", { name: /GPT-6.2 Sol/ })).toBeVisible();
+    await expect(option).toHaveCount(0);
+  });
+
   for (const viewport of [
     { name: "mobile", width: 390, height: 844 },
     { name: "desktop", width: 1440, height: 900 },

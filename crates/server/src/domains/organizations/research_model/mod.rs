@@ -43,13 +43,17 @@ impl AgentModelRole {
 /// the org lists its models.
 const PREFERRED_PROVIDERS: [&str; 2] = ["anthropic", "openai"];
 
-/// Whether a model can serve turns now: enabled, a chat model on an active,
-/// shared provider with credentials.
-pub(crate) fn usable(model: &ModelWithProviderRow) -> bool {
+/// Enabled model on an active shared provider with credentials, regardless of service.
+pub(crate) fn available(model: &ModelWithProviderRow) -> bool {
     model.enabled
         && model.provider_status == "active"
         && (model.provider_api_key_set || model.provider_type == "llmsim")
         && model.provider_type != "chatgpt"
+}
+
+/// Whether a model can serve turns now.
+pub(crate) fn usable(model: &ModelWithProviderRow) -> bool {
+    available(model)
         && crate::domains::models::catalog::require_chat(model.provider_metadata.as_ref()).is_ok()
 }
 
