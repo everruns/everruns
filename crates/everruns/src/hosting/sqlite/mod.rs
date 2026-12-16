@@ -742,6 +742,46 @@ impl SessionHosting for SqliteHosting {
             conversation_checkpoints(tx, session)
         })
     }
+    async fn checkpoint_command(
+        &self,
+        session: SessionId,
+        command: uuid::Uuid,
+    ) -> Result<Option<crate::checkpoints::CheckpointCommand>> {
+        self.transaction(session, |tx, state| {
+            state.binding(session)?;
+            object(
+                tx,
+                session,
+                "framework",
+                &format!("checkpoint_command/{command}"),
+            )
+        })
+    }
+    async fn retain_checkpoint_command(
+        &self,
+        session: SessionId,
+        command: uuid::Uuid,
+        plan: crate::checkpoints::CheckpointCommand,
+    ) -> Result<crate::checkpoints::CheckpointCommand> {
+        self.transaction(session, |tx, state| {
+            state.binding(session)?;
+            let key = format!("checkpoint_command/{command}");
+            if let Some(previous) = object(tx, session, "framework", &key)? {
+                return Ok(previous);
+            }
+            // Include no-op and unapplied plans in the bound, since neither
+            // necessarily has a lower branch-selection receipt yet.
+            let count: i64 = tx.query_row(
+                "SELECT count(*) FROM framework_objects WHERE session=? AND kind='framework' AND key >= 'checkpoint_command/' AND key < 'checkpoint_command0'",
+                [session.to_string()], |row| row.get(0),
+            ).map_err(error)?;
+            if count >= 100_000 {
+                return Err(error("session checkpoint command capacity reached"));
+            }
+            put(tx, session, "framework", &key, &plan)?;
+            Ok(plan)
+        })
+    }
     async fn create_conversation_checkpoint(
         &self,
         session: SessionId,

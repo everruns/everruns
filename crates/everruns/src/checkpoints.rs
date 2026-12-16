@@ -173,6 +173,38 @@ pub struct RestoreOutcome {
     pub undone: Option<String>,
 }
 
+/// Stable caller intent retained with a checkpoint command's resolved plan.
+/// Hosting implementations compare this before replaying a command.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CheckpointOperation {
+    /// Restore this checkpoint using this retention policy.
+    Restore {
+        /// Session-scoped checkpoint identity.
+        checkpoint: uuid::Uuid,
+        /// Whether to retain the undone branch.
+        mode: RestoreMode,
+    },
+    /// Reselect this retained branch.
+    Redo {
+        /// Retained branch identity.
+        branch: String,
+    },
+}
+
+/// Durable plan for one caller command, stored before branch selection.
+///
+/// The plan must survive a lost acknowledgement: resolving it again against
+/// newer lineage would change the lower command's immutable fingerprint.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct CheckpointCommand {
+    /// Caller arguments, used to reject command identity reuse.
+    pub operation: CheckpointOperation,
+    /// Exact branch-selection request, or `None` for an unchanged point.
+    pub selection: Option<SessionCommand>,
+    /// Original outcome context; selection fills its revision/branch/changed.
+    pub outcome: RestoreOutcome,
+}
+
 impl Engine {
     /// Conversation checkpoints of one session (EVE-1339): create, list,
     /// preview, restore and redo against the session authority. Requires a
@@ -310,83 +342,193 @@ impl Checkpoints {
         checkpoint: uuid::Uuid,
         mode: RestoreMode,
     ) -> Result<RestoreOutcome> {
+        self.restore_command(checkpoint, mode, uuid::Uuid::new_v4(), false)
+            .await
+    }
+
+    /// Restore with a durable caller identity. Persist `command_id` before
+    /// calling and reuse it with the same checkpoint and mode after a crash.
+    /// An applied retry returns the original outcome, even if history has
+    /// since moved. Reusing the id for another restore or redo is refused.
+    /// The identity is scoped to this session; hosts still authorize callers.
+    pub async fn restore_with_command(
+        &self,
+        checkpoint: uuid::Uuid,
+        mode: RestoreMode,
+        command_id: uuid::Uuid,
+    ) -> Result<RestoreOutcome> {
+        self.restore_command(checkpoint, mode, command_id, true)
+            .await
+    }
+
+    async fn restore_command(
+        &self,
+        checkpoint: uuid::Uuid,
+        mode: RestoreMode,
+        command_id: uuid::Uuid,
+        durable: bool,
+    ) -> Result<RestoreOutcome> {
+        let operation = CheckpointOperation::Restore { checkpoint, mode };
         let profile = self.profile()?;
-        let (lineage, _, target) = self.resolve(&profile, checkpoint).await?;
-        if same(&target, lineage.active_ranges()) {
-            return Ok(unchanged(&lineage));
+        if durable && let Some(plan) = profile.checkpoint_command(self.session, command_id).await? {
+            return self.apply_command(&profile, operation, plan).await;
         }
-        if mode == RestoreMode::Branch {
-            // Restoring to a point some retained branch already is reuses
-            // it instead of adding another branch.
-            if let Some(existing) = lineage
-                .branches
-                .iter()
-                .find(|branch| branch.id != lineage.active && same(&branch.ranges, &target))
-            {
-                // `redo` re-reads the lineage and selects against that
-                // revision, not the one `resolve` read. Benign: the reused
-                // branch is identified by its ranges, and a concurrent
-                // branch change still fails the revision check in `redo`.
-                return self.redo(&existing.id.clone()).await;
+        let (lineage, _, target) = self.resolve(&profile, checkpoint).await?;
+        let changes = !same(&target, lineage.active_ranges());
+        let selection = if !changes {
+            durable.then(|| SessionCommand::SelectBranch {
+                id: command_id.to_string(),
+                expected_revision: lineage.revision,
+                branch: lineage.active.clone(),
+                ranges: None,
+                discard: mode == RestoreMode::Truncate,
+            })
+        } else {
+            // Reuse a retained branch at exactly the target point.
+            let existing = (mode == RestoreMode::Branch)
+                .then(|| {
+                    lineage
+                        .branches
+                        .iter()
+                        .find(|branch| branch.id != lineage.active && same(&branch.ranges, &target))
+                })
+                .flatten();
+            // Preserve the implicit API's hosting override and lineage read.
+            if !durable && let Some(existing) = existing {
+                return self.redo(&existing.id).await;
             }
-            if lineage.branches.len() >= history::MAX_BRANCHES {
+            if mode == RestoreMode::Branch
+                && existing.is_none()
+                && lineage.branches.len() >= history::MAX_BRANCHES
+            {
                 return Err(AgentLoopError::config(
                     "conversation branch capacity reached; delete retained branches with Checkpoints::delete_branch or restore with RestoreMode::Truncate",
                 ));
             }
-        }
-        // A fresh identity never collides with a caller-chosen branch.
-        let branch = format!("restore-{}", uuid::Uuid::new_v4().simple());
-        let selection: HistorySelection = serde_json::from_value(
+            Some(SessionCommand::SelectBranch {
+                id: command_id.to_string(),
+                expected_revision: lineage.revision,
+                branch: existing
+                    .map(|branch| branch.id.clone())
+                    .unwrap_or_else(|| format!("restore-{}", uuid::Uuid::new_v4().simple())),
+                ranges: existing.is_none().then_some(target),
+                discard: mode == RestoreMode::Truncate,
+            })
+        };
+        let mut outcome = unchanged(&lineage);
+        outcome.undone = (changes && mode == RestoreMode::Branch).then(|| lineage.active.clone());
+        let plan = CheckpointCommand {
+            operation: operation.clone(),
+            selection,
+            outcome,
+        };
+        let plan = if durable {
             profile
-                .command(
-                    self.session,
-                    SessionCommand::SelectBranch {
-                        id: uuid::Uuid::new_v4().to_string(),
-                        expected_revision: lineage.revision,
-                        branch,
-                        ranges: Some(target),
-                        discard: mode == RestoreMode::Truncate,
-                    },
-                )
-                .await?,
-        )
-        .map_err(|e| AgentLoopError::store(e.to_string()))?;
-        Ok(RestoreOutcome {
-            undone: (mode == RestoreMode::Branch && selection.changed)
-                .then(|| lineage.active.clone()),
-            revision: selection.revision,
-            branch: selection.branch,
-            changed: selection.changed,
-        })
+                .retain_checkpoint_command(self.session, command_id, plan)
+                .await?
+        } else {
+            plan
+        };
+        self.apply_command(&profile, operation, plan).await
     }
 
     /// Reselect a retained branch, such as [`RestoreOutcome::undone`]. The
     /// branch left behind is retained in turn, so a redo can be undone.
     pub async fn redo(&self, branch: &str) -> Result<RestoreOutcome> {
+        self.redo_command(branch, uuid::Uuid::new_v4(), false).await
+    }
+
+    /// Redo with a durable caller identity, with the same retry and conflict
+    /// contract as [`restore_with_command`](Self::restore_with_command).
+    pub async fn redo_with_command(
+        &self,
+        branch: &str,
+        command_id: uuid::Uuid,
+    ) -> Result<RestoreOutcome> {
+        self.redo_command(branch, command_id, true).await
+    }
+
+    async fn redo_command(
+        &self,
+        branch: &str,
+        command_id: uuid::Uuid,
+        durable: bool,
+    ) -> Result<RestoreOutcome> {
+        let operation = CheckpointOperation::Redo {
+            branch: branch.to_owned(),
+        };
         let profile = self.profile()?;
-        let lineage = profile.history_lineage(self.session).await?;
-        if branch == lineage.active {
-            return Ok(unchanged(&lineage));
+        if durable && let Some(plan) = profile.checkpoint_command(self.session, command_id).await? {
+            return self.apply_command(&profile, operation, plan).await;
         }
+        let lineage = profile.history_lineage(self.session).await?;
         if lineage.branch(branch).is_none() {
             return Err(AgentLoopError::config("history branch not found"));
         }
-        let selection = profile
-            .select_history_branch(
-                self.session,
-                uuid::Uuid::new_v4(),
-                lineage.revision,
-                branch,
-                None,
-            )
-            .await?;
-        Ok(RestoreOutcome {
-            undone: selection.changed.then(|| lineage.active.clone()),
-            revision: selection.revision,
-            branch: selection.branch,
-            changed: selection.changed,
-        })
+        // Existing hosts may override select_history_branch without supporting
+        // durable checkpoint plans; keep that implicit-ID entry point intact.
+        if !durable {
+            if branch == lineage.active {
+                return Ok(unchanged(&lineage));
+            }
+            let selection = profile
+                .select_history_branch(self.session, command_id, lineage.revision, branch, None)
+                .await?;
+            return Ok(RestoreOutcome {
+                revision: selection.revision,
+                branch: selection.branch,
+                changed: selection.changed,
+                undone: selection.changed.then(|| lineage.active.clone()),
+            });
+        }
+        let selection = Some(SessionCommand::SelectBranch {
+            id: command_id.to_string(),
+            expected_revision: lineage.revision,
+            branch: branch.to_owned(),
+            ranges: None,
+            discard: false,
+        });
+        let mut outcome = unchanged(&lineage);
+        outcome.undone = (branch != lineage.active).then(|| lineage.active.clone());
+        let plan = CheckpointCommand {
+            operation: operation.clone(),
+            selection,
+            outcome,
+        };
+        let plan = if durable {
+            profile
+                .retain_checkpoint_command(self.session, command_id, plan)
+                .await?
+        } else {
+            plan
+        };
+        self.apply_command(&profile, operation, plan).await
+    }
+
+    async fn apply_command(
+        &self,
+        profile: &Arc<dyn SessionHosting>,
+        operation: CheckpointOperation,
+        plan: CheckpointCommand,
+    ) -> Result<RestoreOutcome> {
+        if plan.operation != operation {
+            return Err(AgentLoopError::config(
+                "command identity reused with different input",
+            ));
+        }
+        let mut outcome = plan.outcome;
+        if let Some(command) = plan.selection {
+            let selection: HistorySelection =
+                serde_json::from_value(profile.command(self.session, command).await?)
+                    .map_err(|e| AgentLoopError::store(e.to_string()))?;
+            outcome.revision = selection.revision;
+            outcome.branch = selection.branch;
+            outcome.changed = selection.changed;
+            if !selection.changed {
+                outcome.undone = None;
+            }
+        }
+        Ok(outcome)
     }
 
     /// Delete a retained, inactive branch, such as an undone tail that is no

@@ -377,3 +377,322 @@ async fn branch_restores_reuse_branches_and_retained_branches_can_be_deleted() {
         "the next create prunes atomically"
     );
 }
+
+/// Lost acknowledgements replay through the offline SQLite/reopen entry point,
+/// including after other commands have moved history and changed reachability.
+#[tokio::test]
+async fn caller_command_ids_replay_restore_and_redo_after_reopen() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("authority.db");
+    let id = SessionId::new();
+    let restore_id = uuid::Uuid::new_v4();
+    let redo_id = uuid::Uuid::new_v4();
+    let (checkpoint, restored, redone, journal) = {
+        let profile = SqliteHosting::open(&path).unwrap();
+        let engine = hosted(profile.clone());
+        let session = engine.create_registered(id, &build()).await.unwrap();
+        let checkpoints = engine.checkpoints(id);
+        turn(&session, "alpha").await;
+        let checkpoint = checkpoints.create().await.unwrap();
+        turn(&session, "beta").await;
+        let before = raw_len(&profile, id);
+        let restored = checkpoints
+            .restore_with_command(checkpoint.id, RestoreMode::Branch, restore_id)
+            .await
+            .unwrap();
+        assert!(restored.changed);
+        assert_eq!(
+            checkpoints
+                .restore_with_command(checkpoint.id, RestoreMode::Branch, restore_id)
+                .await
+                .unwrap(),
+            restored
+        );
+        let plan = profile
+            .checkpoint_command(id, restore_id)
+            .await
+            .unwrap()
+            .unwrap();
+        let everruns::hosting::spi::session_commands::SessionCommand::SelectBranch {
+            id: selected_id,
+            ..
+        } = plan.selection.unwrap()
+        else {
+            panic!("missing selection")
+        };
+        assert_eq!(
+            selected_id,
+            restore_id.to_string(),
+            "caller id reaches branch selection unchanged"
+        );
+        let redone = checkpoints
+            .redo_with_command("main", redo_id)
+            .await
+            .unwrap();
+        assert!(redone.changed);
+        let lower_replay = engine
+            .select_history_branch(id, redo_id, restored.revision, "main", None)
+            .await
+            .unwrap();
+        assert_eq!(
+            lower_replay.revision, redone.revision,
+            "redo passes the caller id unchanged to the lower receipt"
+        );
+        assert_eq!(
+            checkpoints
+                .redo_with_command("main", redo_id)
+                .await
+                .unwrap(),
+            redone
+        );
+        assert_eq!(
+            raw_len(&profile, id),
+            before,
+            "selections never append events"
+        );
+        (checkpoint.id, restored, redone, before)
+    };
+    let profile = SqliteHosting::open(&path).unwrap();
+    let engine = hosted(profile.clone());
+    let session = engine.resume(id).await.unwrap();
+    let checkpoints = engine.checkpoints(id);
+    let lineage = engine.history_lineage(id).await.unwrap();
+    assert_eq!(
+        checkpoints
+            .restore_with_command(checkpoint, RestoreMode::Branch, restore_id)
+            .await
+            .unwrap(),
+        restored
+    );
+    assert_eq!(
+        engine.history_lineage(id).await.unwrap(),
+        lineage,
+        "a restore retry must not undo the newer redo"
+    );
+    let fresh = checkpoints
+        .restore_with_command(checkpoint, RestoreMode::Branch, uuid::Uuid::new_v4())
+        .await
+        .unwrap();
+    assert!(fresh.changed);
+    assert_eq!(
+        fresh.branch, restored.branch,
+        "fresh restore reuses the retained target branch"
+    );
+    let lineage = engine.history_lineage(id).await.unwrap();
+    assert_eq!(
+        checkpoints
+            .redo_with_command("main", redo_id)
+            .await
+            .unwrap(),
+        redone
+    );
+    assert_eq!(
+        engine.history_lineage(id).await.unwrap(),
+        lineage,
+        "a redo retry must not undo the newer restore"
+    );
+    assert_eq!(transcript(&session).await, ["alpha", "Hello!"]);
+    assert_eq!(raw_len(&profile, id), journal);
+
+    for error in [
+        checkpoints
+            .restore_with_command(checkpoint, RestoreMode::Truncate, restore_id)
+            .await
+            .unwrap_err(),
+        checkpoints
+            .redo_with_command("main", restore_id)
+            .await
+            .unwrap_err(),
+        checkpoints
+            .redo_with_command(&restored.branch, redo_id)
+            .await
+            .unwrap_err(),
+        checkpoints
+            .restore_with_command(uuid::Uuid::new_v4(), RestoreMode::Branch, restore_id)
+            .await
+            .unwrap_err(),
+    ] {
+        assert!(error.to_string().contains("identity reused"), "{error}");
+    }
+    assert_eq!(engine.history_lineage(id).await.unwrap(), lineage);
+    assert!(
+        checkpoints
+            .redo_with_command("main", uuid::Uuid::new_v4())
+            .await
+            .unwrap()
+            .changed
+    );
+
+    // Even a truncation followed by pruning the checkpoint cannot invalidate
+    // the original receipt: retry looks up intent before current reachability.
+    let truncate_id = uuid::Uuid::new_v4();
+    let truncated = checkpoints
+        .restore_with_command(checkpoint, RestoreMode::Truncate, truncate_id)
+        .await
+        .unwrap();
+    assert!(truncated.changed && truncated.undone.is_none());
+    checkpoints.delete(checkpoint).await.unwrap();
+    assert_eq!(
+        checkpoints
+            .restore_with_command(checkpoint, RestoreMode::Truncate, truncate_id)
+            .await
+            .unwrap(),
+        truncated
+    );
+}
+
+#[tokio::test]
+async fn caller_command_ids_bind_noops_and_are_session_scoped() {
+    let directory = tempfile::tempdir().unwrap();
+    let profile = SqliteHosting::open(directory.path().join("authority.db")).unwrap();
+    let engine = hosted(profile.clone());
+    let (a, b) = (SessionId::new(), SessionId::new());
+    let first = engine.create_registered(a, &build()).await.unwrap();
+    engine.create_registered(b, &build()).await.unwrap();
+    let checkpoints = engine.checkpoints(a);
+    let empty = checkpoints.create().await.unwrap();
+    let command = uuid::Uuid::new_v4();
+    let original = checkpoints
+        .restore_with_command(empty.id, RestoreMode::Branch, command)
+        .await
+        .unwrap();
+    assert!(!original.changed && original.undone.is_none());
+    turn(&first, "later").await;
+    let lineage = engine.history_lineage(a).await.unwrap();
+    let events = raw_len(&profile, a);
+    assert_eq!(
+        checkpoints
+            .restore_with_command(empty.id, RestoreMode::Branch, command)
+            .await
+            .unwrap(),
+        original
+    );
+    assert!(
+        checkpoints
+            .redo_with_command("main", command)
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("identity reused")
+    );
+    assert_eq!(engine.history_lineage(a).await.unwrap(), lineage);
+    assert_eq!(raw_len(&profile, a), events);
+    let error = engine
+        .select_history_branch(a, command, lineage.revision, "raw-reuse", Some(vec![]))
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("identity reused"), "{error}");
+    let other = engine.checkpoints(b);
+    assert!(
+        other
+            .restore_with_command(empty.id, RestoreMode::Branch, command)
+            .await
+            .is_err()
+    );
+    assert!(
+        !other
+            .redo_with_command("main", command)
+            .await
+            .unwrap()
+            .changed,
+        "the same caller id is independent in another session"
+    );
+    assert!(
+        checkpoints
+            .restore_with_command(empty.id, RestoreMode::Branch, uuid::Uuid::new_v4())
+            .await
+            .unwrap()
+            .changed
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn concurrent_retries_share_the_first_selection_plan() {
+    let directory = tempfile::tempdir().unwrap();
+    let profile = SqliteHosting::open(directory.path().join("authority.db")).unwrap();
+    let engine = hosted(profile.clone());
+    let id = SessionId::new();
+    let session = engine.create_registered(id, &build()).await.unwrap();
+    let checkpoints = engine.checkpoints(id);
+    let empty = checkpoints.create().await.unwrap();
+    turn(&session, "alpha").await;
+    let command = uuid::Uuid::new_v4();
+    let checkpoint = empty.id;
+    let barrier = Arc::new(tokio::sync::Barrier::new(2));
+    let mut tasks = Vec::new();
+    for _ in 0..2 {
+        let checkpoints = checkpoints.clone();
+        let barrier = barrier.clone();
+        tasks.push(tokio::spawn(async move {
+            barrier.wait().await;
+            checkpoints
+                .restore_with_command(checkpoint, RestoreMode::Branch, command)
+                .await
+                .unwrap()
+        }));
+    }
+    let first = tasks.remove(0).await.unwrap();
+    let retry = tasks.remove(0).await.unwrap();
+    assert_eq!(first, retry);
+    assert_eq!(engine.history_lineage(id).await.unwrap().revision, 1);
+    assert_eq!(engine.history_lineage(id).await.unwrap().branches.len(), 2);
+}
+
+/// A crash between saving intent and submitting the selection leaves a
+/// recoverable plan with the original branch-selection identity and revision.
+#[tokio::test]
+async fn prepared_checkpoint_commands_reopen_before_submission() {
+    use everruns::checkpoints::{CheckpointCommand, CheckpointOperation, RestoreOutcome};
+    use everruns::hosting::spi::session_commands::SessionCommand;
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("authority.db");
+    let id = SessionId::new();
+    let command = uuid::Uuid::new_v4();
+    let (checkpoint, events) = {
+        let profile = SqliteHosting::open(&path).unwrap();
+        let engine = hosted(profile.clone());
+        let session = engine.create_registered(id, &build()).await.unwrap();
+        let empty = engine.checkpoints(id).create().await.unwrap();
+        turn(&session, "alpha").await;
+        profile
+            .retain_checkpoint_command(
+                id,
+                command,
+                CheckpointCommand {
+                    operation: CheckpointOperation::Restore {
+                        checkpoint: empty.id,
+                        mode: RestoreMode::Branch,
+                    },
+                    selection: Some(SessionCommand::SelectBranch {
+                        id: command.to_string(),
+                        expected_revision: 0,
+                        branch: "prepared".into(),
+                        ranges: Some(vec![]),
+                        discard: false,
+                    }),
+                    outcome: RestoreOutcome {
+                        revision: 0,
+                        branch: "main".into(),
+                        changed: false,
+                        undone: Some("main".into()),
+                    },
+                },
+            )
+            .await
+            .unwrap();
+        (empty.id, raw_len(&profile, id))
+    };
+    let profile = SqliteHosting::open(&path).unwrap();
+    let engine = hosted(profile.clone());
+    let session = engine.resume(id).await.unwrap();
+    let outcome = engine
+        .checkpoints(id)
+        .restore_with_command(checkpoint, RestoreMode::Branch, command)
+        .await
+        .unwrap();
+    assert!(outcome.changed);
+    assert_eq!(outcome.branch, "prepared");
+    assert_eq!(outcome.revision, 1);
+    assert!(transcript(&session).await.is_empty());
+    assert_eq!(raw_len(&profile, id), events);
+}
