@@ -611,7 +611,7 @@ impl<A: WorkerAdapters> RuntimeHostAdapter for WorkerRuntimeHost<A> {
 
     fn background_services(&self) -> BackgroundServices {
         BackgroundServices {
-            turn_end_listener: everruns_core::host::dreaming::turn_end_listener(self),
+            turn_end_listener: crate::worker_runtime::host::dreaming::turn_end_listener(self),
             dreaming: self.adapters.dreaming_store(),
             events: Arc::new(SessionAdapter::new(self.adapters.clone())),
         }
