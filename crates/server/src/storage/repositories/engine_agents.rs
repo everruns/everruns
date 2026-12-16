@@ -87,6 +87,29 @@ impl Database {
         // chain; republishing an unchanged key is a digest comparison, which
         // is cheaper than keeping the walk right.
         Ok(sqlx::query_as(
+            "SELECT agent_key, org_id, harness_id, agent_id FROM engine_agent_keys
+              WHERE org_id = $1 AND ($2::uuid IS NULL OR agent_id = $2)
+              ORDER BY agent_key",
+        )
+        .bind(org_id)
+        .bind(agent_id)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    pub async fn engine_agent_live_keys_for_edit(
+        &self,
+        org_id: i64,
+        agent_id: Option<Uuid>,
+    ) -> Result<Vec<EngineAgentKeyRow>> {
+        // [`Self::engine_agent_keys_for_edit`] without deleted agents' keys:
+        // republishing one can only fail ("agent not found"), and the sweep
+        // retried each every ten minutes. Removal still uses the full list.
+        // Decision: a harness edit republishes the whole organization's keys.
+        // Children inherit from parents, so the affected set is a walk of the
+        // chain; republishing an unchanged key is a digest comparison, which
+        // is cheaper than keeping the walk right.
+        Ok(sqlx::query_as(
             // A deleted agent's key is never republished: it can only fail
             // ("agent not found"), and the sweep retried it every ten minutes.
             "SELECT k.agent_key, k.org_id, k.harness_id, k.agent_id FROM engine_agent_keys k

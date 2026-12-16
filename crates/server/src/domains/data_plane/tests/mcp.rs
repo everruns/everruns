@@ -361,6 +361,9 @@ async fn republishing_an_unchanged_agent_stays_within_its_database_budget() {
     let encryption = test_encryption();
     let agent = agent(&cp, &encryption).await;
     publish(&cp, &agent.key).await;
+    // The second catches the data plane up on the agent item the first
+    // wrote after its settings push. From here on nothing is owed.
+    publish(&cp, &agent.key).await;
     assert!(
         cp.db
             .dp_item(ORG, "policy", "runtime")
