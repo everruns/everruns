@@ -640,4 +640,5 @@ mod channel_controls;
 pub use everruns_integrations::monty::PythonCodeMode;
 
 /// ATIF trajectory conversion from Framework session events.
+/// Stability: alpha — may change without a major bump; see [`stability`].
 pub mod atif;

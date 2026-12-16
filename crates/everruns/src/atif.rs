@@ -1,5 +1,7 @@
 //! ATIF-v1.7 export from a Framework session's durable event history.
 //!
+//! Stability: alpha — may change without a major bump; see [`crate::stability`].
+//!
 //! Pass the ordered events read with [`Session::events_after`](crate::Session::events_after)
 //! or [`Session::event_page`](crate::Session::event_page). Conversion performs no IO;
 //! the application controls access to the history and its resource limits.
