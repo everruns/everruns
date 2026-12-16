@@ -21,7 +21,14 @@ export interface AgentGitHubStatus {
   suggested_owners: GitHubOwnerSuggestion[];
   /** Shared Everruns App installations an org admin linked, which this agent may choose. */
   everruns_app_installations: EverrunsAppInstallation[];
+  /**
+   * How the agent acts on GitHub when another agent starts it: `inherit`
+   * (the default) through the starting agent's own App, `own` through its own.
+   */
+  as_helper: AgentGitHubAsHelper;
 }
+
+export type AgentGitHubAsHelper = "inherit" | "own";
 
 export interface EverrunsAppInstallation {
   connection_id: string;
@@ -40,8 +47,12 @@ export interface GitHubRepository {
   html_url: string;
 }
 
-export async function getAgentGitHub(agentId: string): Promise<AgentGitHubStatus> {
-  return (await api.get<AgentGitHubStatus>(`/v1/platform/agents/${agentId}/github`)).data;
+export async function getAgentGitHub(
+  agentId: string,
+): Promise<AgentGitHubStatus> {
+  return (
+    await api.get<AgentGitHubStatus>(`/v1/platform/agents/${agentId}/github`)
+  ).data;
 }
 
 export async function connectAgentGitHub(
@@ -62,9 +73,27 @@ export async function chooseAgentEverrunsApp(
   connectionId: string,
 ): Promise<AgentGitHubStatus> {
   return (
-    await api.post<AgentGitHubStatus>(`/v1/platform/agents/${agentId}/github/everruns-app`, {
-      connection_id: connectionId,
-    })
+    await api.post<AgentGitHubStatus>(
+      `/v1/platform/agents/${agentId}/github/everruns-app`,
+      {
+        connection_id: connectionId,
+      },
+    )
+  ).data;
+}
+
+/** Choose how the agent acts on GitHub when another agent starts it. */
+export async function setAgentGitHubAsHelper(
+  agentId: string,
+  asHelper: AgentGitHubAsHelper,
+): Promise<AgentGitHubStatus> {
+  return (
+    await api.put<AgentGitHubStatus>(
+      `/v1/platform/agents/${agentId}/github/as-helper`,
+      {
+        as_helper: asHelper,
+      },
+    )
   ).data;
 }
 
@@ -72,7 +101,9 @@ export async function disconnectAgentGitHub(identityId: string): Promise<void> {
   await api.delete(`/v1/platform/actors/${identityId}/connections/github/app`);
 }
 
-export async function listGitHubRepositories(identityId: string): Promise<GitHubRepository[]> {
+export async function listGitHubRepositories(
+  identityId: string,
+): Promise<GitHubRepository[]> {
   return (
     await api.get<GitHubRepository[]>(
       `/v1/platform/actors/${identityId}/connections/github/repositories`,

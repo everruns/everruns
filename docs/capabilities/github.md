@@ -153,6 +153,13 @@ The tools act on GitHub as the identity `acts_as` names; only
 - `person_or_agent` uses the person's connection when they have one, otherwise
   the agent's.
 
+When another agent starts this one, as a subagent or thread, `agent` uses the
+starting agent's own GitHub App by default, so the work shows under that
+agent's bot and a helper needs no App of its own. To keep the agent's own
+connection whoever starts it, choose **Use this agent's own GitHub** under
+**When another agent starts it** on its GitHub card, or run
+`everruns agents github as-helper --agent-id <agent> --as-helper own`.
+
 Each call gets a short-lived token limited to the one repository it names and
 the permissions that tool needs: the read tools ask for **Pull requests: read**,
 the checkout tool for **Contents: read** and **Pull requests: read**,

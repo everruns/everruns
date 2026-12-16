@@ -603,17 +603,11 @@ async fn a_helper_without_github_borrows_its_parents_agent_app() {
     );
 }
 
-/// A parent lends only its own agent App: a parent whose GitHub is a shared
-/// App link lends nothing, and a helper with any GitHub connection of its own
-/// keeps using it.
-#[tokio::test]
-async fn only_an_agent_app_is_lent_and_only_to_a_helper_without_its_own() {
-    let (fixture, github) = github_setup(ATTENDED).await;
-    let helper = helper_session(&fixture, Some(fixture.session_id), ActorId::from_seed(8)).await;
+async fn shared_link(fixture: &McpFixture, actor: ActorId) {
     fixture
         .db
         .upsert_actor_connection(CreateActorConnectionRow {
-            actor_id: ActorId::from_seed(8),
+            actor_id: actor,
             provider: "github".to_string(),
             connection_type: crate::github_apps::EVERRUNS_APP_CONNECTION_TYPE.to_string(),
             provider_user_id: None,
@@ -627,32 +621,78 @@ async fn only_an_agent_app_is_lent_and_only_to_a_helper_without_its_own() {
         })
         .await
         .unwrap();
+}
+
+async fn set_as_helper(fixture: &McpFixture, session: SessionId, mode: &str) {
+    let agent = fixture
+        .db
+        .get_session_unscoped(session)
+        .await
+        .unwrap()
+        .unwrap()
+        .agent_id
+        .unwrap();
+    fixture
+        .db
+        .set_agent_github_as_helper(DEFAULT_ORG_ID, agent.uuid(), mode)
+        .await
+        .unwrap();
+}
+
+/// THREAT[TM-GITHUB-010]: inheriting is the default even for a helper with a
+/// connection of its own; `own` keeps the helper on its own connection, and a
+/// helper set to `own` without one gets nothing from its parent.
+#[tokio::test]
+async fn a_helper_inherits_by_default_and_own_keeps_its_own_connection() {
+    let (fixture, github) = github_setup(ATTENDED).await;
+    let helper = helper_session(&fixture, Some(fixture.session_id), ActorId::from_seed(8)).await;
+    shared_link(&fixture, ActorId::from_seed(8)).await;
+    assert_eq!(
+        resolve_in(&fixture, &github, helper, McpServerActsAs::Service).await,
+        Some(("ghs_agent".to_string(), McpServerActsAs::Service))
+    );
+    set_as_helper(&fixture, helper.0, "own").await;
     assert_ne!(
         resolve_in(&fixture, &github, helper, McpServerActsAs::Service).await,
         Some(("ghs_agent".to_string(), McpServerActsAs::Service))
     );
 
+    let bare = helper_session(&fixture, Some(fixture.session_id), ActorId::from_seed(9)).await;
+    set_as_helper(&fixture, bare.0, "own").await;
+    assert_eq!(
+        resolve_in(&fixture, &github, bare, McpServerActsAs::Service).await,
+        None
+    );
+}
+
+/// A parent lends only its own agent App: a parent whose GitHub is a shared
+/// App link lends nothing, so the helper falls back to its own connection.
+#[tokio::test]
+async fn only_an_agent_app_is_lent() {
     let (fixture, github) = github_setup(ATTENDED).await;
-    fixture
-        .db
-        .upsert_actor_connection(CreateActorConnectionRow {
-            actor_id: fixture.identity_id,
-            provider: "github".to_string(),
-            connection_type: crate::github_apps::EVERRUNS_APP_CONNECTION_TYPE.to_string(),
-            provider_user_id: None,
-            provider_username: Some("acme".to_string()),
-            access_token_encrypted: None,
-            refresh_token_encrypted: None,
-            scopes: None,
-            expires_at: None,
-            installation_id: Some(SHARED_INSTALLATION),
-            provider_metadata: None,
-        })
-        .await
-        .unwrap();
+    shared_link(&fixture, fixture.identity_id).await;
     let helper = helper_session(&fixture, Some(fixture.session_id), ActorId::from_seed(8)).await;
     assert_eq!(
         resolve_in(&fixture, &github, helper, McpServerActsAs::Service).await,
+        None
+    );
+}
+
+/// A helper of a helper inherits through the chain: the grandparent's App
+/// reaches it while the middle agent inherits, and stops at a middle agent
+/// set to `own`, which lends its own App instead (or nothing without one).
+#[tokio::test]
+async fn inheritance_follows_the_chain_of_helpers() {
+    let (fixture, github) = github_setup(ATTENDED).await;
+    let middle = helper_session(&fixture, Some(fixture.session_id), ActorId::from_seed(8)).await;
+    let leaf = helper_session(&fixture, Some(middle.0), ActorId::from_seed(9)).await;
+    assert_eq!(
+        resolve_in(&fixture, &github, leaf, McpServerActsAs::Service).await,
+        Some(("ghs_agent".to_string(), McpServerActsAs::Service))
+    );
+    set_as_helper(&fixture, middle.0, "own").await;
+    assert_eq!(
+        resolve_in(&fixture, &github, leaf, McpServerActsAs::Service).await,
         None
     );
 }
