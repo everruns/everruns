@@ -43632,7 +43632,7 @@
           },
           "as_helper": {
             "type": "string",
-            "description": "How the agent acts on GitHub when another agent starts it as a helper\n(a subagent or thread): `inherit` (the default) acts through the\nstarting agent's own GitHub App, `own` through this agent's own\nconnection. See D9 in knowledge/integrations/github-model.md.",
+            "description": "How the agent acts on GitHub when another agent starts it as a helper\n(a subagent or thread): `inherit` (the default) acts through the\nstarting agent's own GitHub App, `own` through this agent's own\nconnection.",
             "example": "inherit"
           },
           "bot_login": {

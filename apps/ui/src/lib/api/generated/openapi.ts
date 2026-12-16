@@ -12279,7 +12279,7 @@ export interface components {
        * @description How the agent acts on GitHub when another agent starts it as a helper
        *     (a subagent or thread): `inherit` (the default) acts through the
        *     starting agent's own GitHub App, `own` through this agent's own
-       *     connection. See D9 in knowledge/integrations/github-model.md.
+       *     connection.
        * @example inherit
        */
       as_helper: string;
