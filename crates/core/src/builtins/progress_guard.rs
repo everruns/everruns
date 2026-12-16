@@ -542,10 +542,17 @@ impl SessionProgress {
                 evidence.stale = true;
             }
         } else if enabled && let ToolClass::Validation(command) = class {
+            // A stopped shell wrapper can exit zero without completing its
+            // validation. Its explicit failure flag is not passing evidence.
             let exit_code = result
                 .error
                 .is_none()
-                .then(|| result.result.as_ref()?.get("exit_code")?.as_i64())
+                .then(|| {
+                    let value = result.result.as_ref()?;
+                    value.get("exit_code")?.as_i64().filter(|code| {
+                        *code != 0 || value.get("success").and_then(Value::as_bool) != Some(false)
+                    })
+                })
                 .flatten();
             self.validation_evidence = Some(ValidationEvidence {
                 // Keep only the latest command, with bounded context overhead.

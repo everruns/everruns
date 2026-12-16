@@ -923,7 +923,7 @@ async fn configured_validation_evidence_tracks_exit_status_and_write_staleness()
     let hook = &hooks[0];
     let context = ToolContext::new(SessionId::new());
     let validation = call("bash", json!({"commands": "cargo test -p example"}));
-    let mut checked = result_value(json!({"exit_code": 0, "stdout": "passed"}));
+    let mut checked = result_value(json!({"exit_code": 0, "success": true, "stdout": "passed"}));
     hook.after_exec(&validation, &tool_def("bash"), &mut checked, &context)
         .await;
     assert_eq!(
@@ -953,7 +953,7 @@ async fn configured_validation_evidence_tracks_exit_status_and_write_staleness()
         true
     );
 
-    let mut failed = result_value(json!({"exit_code": 7}));
+    let mut failed = result_value(json!({"exit_code": 7, "success": false}));
     hook.after_exec(&validation, &tool_def("bash"), &mut failed, &context)
         .await;
     let evidence = &failed.result.as_ref().unwrap()["progress_guard_validation"];
@@ -1034,7 +1034,7 @@ async fn validation_evidence_is_opt_in_and_session_scoped() {
 }
 
 #[tokio::test]
-async fn validation_evidence_never_infers_success_without_an_exit_code() {
+async fn validation_evidence_does_not_claim_success_for_incomplete_results() {
     let capability = ProgressGuardCapability::new();
     let hooks =
         capability.post_tool_exec_hooks_with_config(&json!({"track_validation_evidence": true}));
@@ -1043,6 +1043,7 @@ async fn validation_evidence_never_infers_success_without_an_exit_code() {
         (json!({"success": true}), None),
         (json!({"exit_code": "0"}), None),
         (json!({"exit_code": null}), None),
+        (json!({"exit_code": 0, "success": false}), None),
         (
             json!({"exit_code": 0}),
             Some("execution rejected".to_string()),
