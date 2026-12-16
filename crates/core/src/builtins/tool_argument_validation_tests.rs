@@ -10,6 +10,18 @@ fn schema() -> Value {
     })
 }
 
+#[test]
+fn hosts_register_validation_explicitly_without_changing_default_catalogs() {
+    let mut portable = crate::builtins::portable_capability_registry().unwrap();
+    let mut runtime = crate::CapabilityRegistry::new();
+    crate::builtins::register_runtime_capabilities(&mut runtime).unwrap();
+    for registry in [&mut portable, &mut runtime] {
+        assert!(!registry.has(TOOL_ARGUMENT_VALIDATION_CAPABILITY_ID));
+        registry.register(ToolArgumentValidationCapability);
+        assert!(registry.has(TOOL_ARGUMENT_VALIDATION_CAPABILITY_ID));
+    }
+}
+
 fn definition(schema: Value) -> ToolDefinition {
     ToolDefinition::Builtin(BuiltinTool {
         name: "count_items".into(),

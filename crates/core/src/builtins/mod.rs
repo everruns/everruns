@@ -370,7 +370,6 @@ fn capabilities_with_ask_user(ask_user: AskUserCapability) -> Vec<Arc<dyn Capabi
         Arc::new(LoopDetectionCapability),
         Arc::new(ProgressGuardCapability::new()),
         Arc::new(ToolCallRepairCapability),
-        Arc::new(ToolArgumentValidationCapability),
         Arc::new(PromptCanaryGuardrailCapability),
         Arc::new(GuardrailsCapability),
         Arc::new(RolesCapability),
@@ -383,7 +382,7 @@ fn capabilities_with_ask_user(ask_user: AskUserCapability) -> Vec<Arc<dyn Capabi
 mod bundle_tests {
     use super::*;
 
-    const RUNTIME_IDS: [&str; 39] = [
+    const RUNTIME_IDS: [&str; 38] = [
         "human_intent",
         "ask_user",
         "infinity_context",
@@ -417,7 +416,6 @@ mod bundle_tests {
         "loop_detection",
         "progress_guard",
         "tool_call_repair",
-        "tool_argument_validation",
         "prompt_canary_guardrail",
         "guardrails",
         "roles",

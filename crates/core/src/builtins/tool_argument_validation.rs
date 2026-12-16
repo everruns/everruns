@@ -20,8 +20,10 @@ use crate::tool_types::{ToolCall, ToolDefinition};
 pub const TOOL_ARGUMENT_VALIDATION_CAPABILITY_ID: &str = "tool_argument_validation";
 const VALIDATOR_CACHE_LIMIT: usize = 128;
 
-/// Validates final tool arguments when explicitly enabled by the host.
-/// Registration alone does not enable this capability.
+/// Host-installed validation of final tool arguments.
+///
+/// This execution policy is outside the default capability bundles. The host
+/// registers it, then activates its ID; registration alone does not enable it.
 pub struct ToolArgumentValidationCapability;
 
 #[async_trait]

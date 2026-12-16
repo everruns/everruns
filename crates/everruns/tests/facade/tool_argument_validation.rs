@@ -6,9 +6,10 @@ use std::sync::{
 };
 
 use everruns::approval::{ApprovalDecision, ToolApprover, async_trait};
+use everruns::hosting::services::HostServices;
 use everruns::{
     Agent, CapabilityRef, FunctionTool, InMemoryEngine, LlmSimConfig, Model, SessionEventKind,
-    ToolCall,
+    ToolArgumentValidation, ToolCall,
 };
 use serde_json::{Value, json};
 
@@ -67,6 +68,7 @@ async fn run_with_repair(
             ]),
         ))
         .tool(tool)
+        .host_services(HostServices::new().register(ToolArgumentValidation))
         .capability(CapabilityRef::new("tool_search").config(json!({"threshold": 1})))
         .approver(Reject);
     if enabled {
