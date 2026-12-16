@@ -5,23 +5,27 @@ pub async fn execute_act_activity<A: RuntimeHostAdapter>(
     adapter: &A,
     input: ActInput,
 ) -> everruns_contracts::error::Result<ActResult> {
-    execute_act_activity_with_steering(adapter, input, None).await
+    dispatch_act(adapter, input, None, ActDispatch::default()).await
 }
 
-pub(crate) async fn execute_act_activity_with_steering<A: RuntimeHostAdapter>(
+#[derive(Default)]
+pub(crate) struct ActDispatch {
+    pub scheduler: Option<Arc<crate::engine::ToolScheduler>>,
+    pub detacher: Option<Arc<dyn crate::engine::tool_detach::ToolDetacher>>,
+    pub emitter: Option<Arc<dyn crate::event_emitter::EventEmitter>>,
+}
+
+pub(crate) async fn dispatch_act<A: RuntimeHostAdapter>(
     adapter: &A,
     input: ActInput,
     steering: Option<Arc<dyn crate::engine::tool_steering::ToolBatchSteering>>,
+    dispatch: ActDispatch,
 ) -> everruns_contracts::error::Result<ActResult> {
-    execute_act_activity_with_emitter(adapter, input, steering, None).await
-}
-
-pub(crate) async fn execute_act_activity_with_emitter<A: RuntimeHostAdapter>(
-    adapter: &A,
-    input: ActInput,
-    steering: Option<Arc<dyn crate::engine::tool_steering::ToolBatchSteering>>,
-    emitter: Option<Arc<dyn crate::event_emitter::EventEmitter>>,
-) -> everruns_contracts::error::Result<ActResult> {
+    let ActDispatch {
+        scheduler,
+        detacher,
+        emitter,
+    } = dispatch;
     let org_id = input.org_id.ok_or_else(|| {
         everruns_contracts::error::AgentLoopError::config(
             "ActInput.org_id must be set for runtime host execution",
@@ -51,16 +55,6 @@ pub(crate) async fn execute_act_activity_with_emitter<A: RuntimeHostAdapter>(
         });
     }
 
-    let mut execution_capabilities = load_execution_capabilities(
-        adapter,
-        org_id,
-        input.context.session_id,
-        input.harness_id,
-        input.agent_id,
-        input.locale.clone(),
-        input.blueprint_id.as_deref(),
-    )
-    .await?;
     // This is runtime authority, independent of discovery and injected hook
     // availability. Check the persisted session even for blueprint execution.
     let session = adapter
@@ -70,6 +64,13 @@ pub(crate) async fn execute_act_activity_with_emitter<A: RuntimeHostAdapter>(
         .ok_or_else(|| {
             everruns_contracts::error::AgentLoopError::session_not_found(input.context.session_id)
         })?;
+    let phase = PhaseServices::resolve(adapter, org_id, input.context.session_id, input.agent_id);
+    let mut execution_capabilities = load_execution_capabilities(
+        adapter,
+        &phase,
+        execution_capabilities::Surface::Act(&input, &session),
+    )
+    .await?;
     if session
         .tags
         .iter()
@@ -88,12 +89,12 @@ pub(crate) async fn execute_act_activity_with_emitter<A: RuntimeHostAdapter>(
     }
     let mut tool_registry = execution_capabilities.tool_registry;
 
-    if let Some(augmentor) = adapter.tool_augmentor() {
+    if let Some(augmentor) = &phase.session.augmentor {
         augmentor
             .augment_act_tools(
                 input.context.session_id,
                 adapter.session_store(org_id),
-                adapter.session_task_registry(org_id),
+                phase.session.tasks.clone(),
                 adapter.file_store(org_id),
                 &input.tool_definitions,
                 &mut tool_registry,
@@ -131,9 +132,7 @@ pub(crate) async fn execute_act_activity_with_emitter<A: RuntimeHostAdapter>(
     let builtin_tool_registry = Arc::new(tool_registry.clone());
     let mut context_services = runtime_tool_context_services(
         adapter,
-        org_id,
-        input.context.session_id,
-        input.agent_id,
+        &phase,
         Some(builtin_tool_registry),
         mcp_invoker,
         RuntimeToolCapabilityContext {
@@ -149,6 +148,7 @@ pub(crate) async fn execute_act_activity_with_emitter<A: RuntimeHostAdapter>(
 
     let mut atom = ActAtom::new(executor, emitter.unwrap_or_else(|| adapter.event_emitter()))
         .with_tool_batch_steering(steering)
+        .with_tool_detacher(detacher)
         .with_thread_cpu_clock(crate::host::thread_cpu::clock())
         .with_context_services(context_services)
         .with_tool_surface_plan(execution_capabilities.tool_surface_plan.clone())
@@ -162,12 +162,13 @@ pub(crate) async fn execute_act_activity_with_emitter<A: RuntimeHostAdapter>(
             atom.with_final_post_tool_hook(Arc::new(crate::builtins::PersistOutputHook::default()));
     }
 
-    if let Some(limiter) = adapter.outbound_tool_rate_limiter(org_id) {
+    if let Some(limiter) = phase.policies.outbound {
         atom = atom.with_outbound_tool_rate_limiter(limiter);
     }
     if let Some(store) = adapter.recovery().durable_tool_result_store {
         atom = atom.with_durable_tool_result_store(store);
     }
 
+    atom.scheduler = scheduler;
     atom.execute(input).await
 }

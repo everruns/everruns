@@ -280,8 +280,29 @@ async fn completion_requirements_validate_a_tool_free_final_and_preserve_questio
 
 #[tokio::test]
 async fn capability_finisher_can_continue_a_tool_free_answer_within_budget() {
-    use everruns::hosting::services::{Capability, FinishAction, HostServices, TurnFinisher};
-    struct RequireEvidence;
+    use everruns::hosting::services::{
+        Capability, FinishAction, HostServices, TurnEndContext, TurnEndListener, TurnFinisher,
+        TurnFinishingContext, async_trait,
+    };
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+    struct RequireEvidence(Arc<AtomicUsize>);
+    #[async_trait]
+    impl TurnEndListener for RequireEvidence {
+        async fn on_turn_end(
+            &self,
+            context: TurnEndContext,
+            _: &Value,
+        ) -> everruns::hosting::services::Result<()> {
+            assert!(context.success);
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Err(everruns::hosting::services::AgentLoopError::config(
+                "advisory failure",
+            ))
+        }
+    }
     impl Capability for RequireEvidence {
         fn id(&self) -> &str {
             "require_evidence"
@@ -292,13 +313,20 @@ async fn capability_finisher_can_continue_a_tool_free_answer_within_budget() {
         fn description(&self) -> &str {
             "Check the answer before completing."
         }
+        fn turn_end_listener(&self) -> Option<&dyn TurnEndListener> {
+            Some(self)
+        }
         fn turn_finisher(&self) -> Option<&dyn TurnFinisher> {
             Some(self)
         }
     }
     impl TurnFinisher for RequireEvidence {
-        fn on_turn_finishing(&self, answer: &str, _: &Value) -> FinishAction {
-            if answer.contains("verified") {
+        fn on_turn_finishing(&self, context: TurnFinishingContext<'_>, _: &Value) -> FinishAction {
+            assert_eq!(
+                context.messages.first().unwrap().id,
+                context.input_message_id
+            );
+            if context.answer.contains("verified") {
                 FinishAction::Complete
             } else {
                 FinishAction::Continue("Include verification.".into())
@@ -306,10 +334,11 @@ async fn capability_finisher_can_continue_a_tool_free_answer_within_budget() {
         }
     }
     for (second, max_turns) in [("Result verified.", 3), ("Still pending.", 1)] {
+        let ends = Arc::new(AtomicUsize::new(0));
         let session = InMemoryEngine::new().create(
             Agent::builder()
                 .instructions("Summarize the result.")
-                .host_services(HostServices::new().capability(RequireEvidence))
+                .host_services(HostServices::new().capability(RequireEvidence(ends.clone())))
                 .continuation_limits(ContinuationLimits {
                     max_turns,
                     max_tokens: 256_000,
@@ -326,5 +355,6 @@ async fn capability_finisher_can_continue_a_tool_free_answer_within_budget() {
         let turn = session.run("Report.").await.unwrap();
         assert!(turn.success, "{:?}", turn.error);
         assert_eq!(turn.response, second);
+        assert_eq!(ends.load(Ordering::SeqCst), 1);
     }
 }

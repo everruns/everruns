@@ -10,7 +10,9 @@ use crate::events::{
     SessionModelChangedData, TurnCompletedData, TurnFailedData, TurnStartedData,
 };
 use crate::host::SessionMutator;
-use crate::host::turn_tool_context::{RuntimeToolCapabilityContext, runtime_tool_context_services};
+use crate::host::turn_tool_context::{
+    PhaseServices, RuntimeToolCapabilityContext, runtime_tool_context_services,
+};
 use crate::message::{ContentPart, RuntimeMessage, RuntimeMessageRole};
 use crate::message_retriever::MessageRetriever;
 use crate::runtime_context::AssembledTurnContext;
@@ -93,6 +95,43 @@ pub struct ToolServices {
     pub subagent_spawn_store: Option<Arc<dyn crate::delegation_services::SubagentSpawnStore>>,
 }
 
+/// Organization-scoped services shared by model preparation and tools.
+#[derive(Clone, Default)]
+pub struct SessionServices {
+    pub storage: Option<Arc<dyn SessionStorageStore>>,
+    pub connections: Option<Arc<dyn UserConnectionResolver>>,
+    pub tasks: Option<Arc<dyn SessionTaskRegistry>>,
+    pub augmentor: Option<Arc<dyn crate::host::HostToolAugmentor>>,
+}
+
+/// Admission authorities resolved for the current organization and agent.
+/// An embedded host without metering may use the default.
+#[derive(Clone, Default)]
+pub struct TurnPolicies {
+    pub budget: Option<Arc<dyn BudgetChecker>>,
+    pub outbound: Option<Arc<dyn crate::tool_execution::OutboundToolRateLimiter>>,
+}
+
+/// Keep explicit cancellation distinct from loss of durable ownership.
+#[derive(Clone, Default)]
+pub struct TurnCancellation {
+    pub ownership_or_cancel: Option<tokio::sync::watch::Receiver<bool>>,
+    pub requested: Option<tokio::sync::watch::Receiver<bool>>,
+}
+
+/// The live handle is shared by model and tools. Reset it only at fresh entry.
+#[derive(Clone, Default)]
+pub struct ReasoningControl {
+    pub live: Option<crate::tool_context::ReasoningEffortHandle>,
+    pub initial: Option<everruns_contracts::ReasoningEffort>,
+}
+
+/// Background events must use an emitter outside the foreground lease.
+pub struct BackgroundServices {
+    pub dreaming: Option<Arc<dyn crate::dreaming::DreamingStore>>,
+    pub events: Arc<dyn EventEmitter>,
+}
+
 /// Public adapter contract for server-backed or durable runtime hosts.
 ///
 /// `everruns_core::host` owns shared orchestration for embedded and durable execution:
@@ -102,14 +141,10 @@ pub struct ToolServices {
 /// delivery, and their own orchestration backend. The durable engine stays outside this crate.
 #[async_trait]
 pub trait RuntimeHostAdapter: Send + Sync + Clone + 'static {
-    /// Durable task cancellation/ownership loss, scoped to this execution.
-    fn turn_cancellation(&self) -> Option<tokio::sync::watch::Receiver<bool>> {
-        None
+    fn cancellation(&self) -> TurnCancellation {
+        TurnCancellation::default()
     }
-    /// Explicit turn cancellation only, never ownership loss: stops provider work.
-    fn turn_cancel_requested(&self) -> Option<tokio::sync::watch::Receiver<bool>> {
-        None
-    }
+
     /// Session status mutation is a host effect, separate from execution
     /// inputs: it exposes no stored Session record to the engine.
     async fn set_session_status(
@@ -162,14 +197,12 @@ pub trait RuntimeHostAdapter: Send + Sync + Clone + 'static {
     }
     fn message_store(&self) -> Arc<dyn MessageRetriever>;
 
-    fn dreaming_store(&self) -> Option<Arc<dyn crate::dreaming::DreamingStore>> {
-        None
-    }
-
     fn event_emitter(&self) -> Arc<dyn EventEmitter>;
-    /// Background metadata is not a foreground-turn effect and carries no turn fence.
-    fn dreaming_event_emitter(&self) -> Arc<dyn EventEmitter> {
-        self.event_emitter()
+    fn background_services(&self) -> BackgroundServices {
+        BackgroundServices {
+            dreaming: None,
+            events: self.event_emitter(),
+        }
     }
 
     fn file_store(&self, org_id: i64) -> Arc<dyn SessionFileSystem>;
@@ -182,17 +215,16 @@ pub trait RuntimeHostAdapter: Send + Sync + Clone + 'static {
         Arc::new(crate::host::DisabledBashHookDispatcher)
     }
 
-    /// The session key/value and secret store, scoped to the caller's org.
-    ///
-    /// Org-scoped like `image_artifact_store`: the store backs both the agent's
-    /// own runtime tools and the org-scoped command surface, so the two cannot
-    /// agree on what a session is without it.
-    fn storage_store(&self, _org_id: i64) -> Option<Arc<dyn SessionStorageStore>> {
-        None
+    fn session_services(&self, _org_id: i64) -> SessionServices {
+        SessionServices::default()
     }
 
-    fn connection_resolver(&self, _org_id: i64) -> Option<Arc<dyn UserConnectionResolver>> {
-        None
+    fn turn_policies(&self, _org_id: i64, _agent_id: Option<AgentId>) -> TurnPolicies {
+        TurnPolicies::default()
+    }
+
+    fn reasoning_control(&self, _session_id: SessionId) -> ReasoningControl {
+        ReasoningControl::default()
     }
 
     /// Type-erased tool services supplied by layers above the host.
@@ -201,55 +233,6 @@ pub trait RuntimeHostAdapter: Send + Sync + Clone + 'static {
         _request: ToolContextRequest<'_>,
     ) -> crate::tool_context::ToolContextExtensions {
         Default::default()
-    }
-
-    /// Turn-dependent tools supplied by layers above the host.
-    fn tool_augmentor(&self) -> Option<Arc<dyn crate::host::HostToolAugmentor>> {
-        None
-    }
-
-    fn session_task_registry(&self, _org_id: i64) -> Option<Arc<dyn SessionTaskRegistry>> {
-        None
-    }
-
-    fn budget_checker(
-        &self,
-        _org_id: i64,
-        _agent_id: Option<AgentId>,
-    ) -> Option<Arc<dyn BudgetChecker>> {
-        None
-    }
-
-    /// Per-org outbound tool-call rate limiter (TM-TOOL-009).
-    /// Default: `None` (no rate limiting — suitable for in-process / test environments).
-    fn outbound_tool_rate_limiter(
-        &self,
-        _org_id: i64,
-    ) -> Option<Arc<dyn crate::tool_execution::OutboundToolRateLimiter>> {
-        None
-    }
-
-    /// Live, turn-scoped reasoning-effort handle for the given session (EVE-595).
-    ///
-    /// When a host returns a handle, the Reason activity re-reads it on every
-    /// LLM step and the Act activity hands the same instance to each tool's
-    /// `ToolContext`. A tool can then change effort mid-turn and have subsequent
-    /// LLM steps in the same turn observe it. Hosts MUST return the *same*
-    /// handle instance for a session across reason/act activities of one turn.
-    /// Default: `None` (effort is resolved solely from message controls).
-    fn reasoning_effort_handle(
-        &self,
-        _session_id: SessionId,
-    ) -> Option<crate::tool_context::ReasoningEffortHandle> {
-        None
-    }
-
-    /// Effort each turn's live handle starts from (EVE-1297); `None` lets message controls decide.
-    fn session_reasoning_effort(
-        &self,
-        _session_id: SessionId,
-    ) -> Option<everruns_contracts::ReasoningEffort> {
-        None
     }
 
     /// MCP executor routing `mcp_*` tool calls for this session, if the host
@@ -364,20 +347,13 @@ fn finalize_specs_from_configs(
     crate::hook_adapter::finalize_hook_specs(hook_contributions, &disabled_contributions)
 }
 
-/// Resolve a session's capability configs and collect finalized hook specs.
-/// Used by the lifecycle firing points, which need specs outside the act path.
-/// Returns `(specs, dispatcher)`; `specs` is empty when the session has no
-/// hook-contributing capabilities.
-async fn collect_lifecycle_hook_specs<A: RuntimeHostAdapter>(
+async fn lifecycle_configs<A: RuntimeHostAdapter>(
     adapter: &A,
     org_id: i64,
     session_id: SessionId,
     harness_id: HarnessId,
     agent_id: Option<AgentId>,
-) -> everruns_contracts::error::Result<(
-    Vec<crate::user_hook_types::UserHookSpec>,
-    Arc<dyn crate::hook_executor::BashHookDispatcher>,
-)> {
+) -> everruns_contracts::error::Result<Vec<everruns_contracts::CapabilityRef>> {
     let capability_registry = adapter.capability_registry();
     let harness = adapter
         .harness_store(org_id)
@@ -395,15 +371,11 @@ async fn collect_lifecycle_hook_specs<A: RuntimeHostAdapter>(
     };
     let resolved =
         resolve_runtime_capabilities(&harness, agent.as_ref(), &session, &capability_registry);
-    let tool_augmentor = adapter.tool_augmentor();
-    let specs = finalize_specs_from_configs(
-        &resolved.resolved_capability_configs,
-        &capability_registry,
-        tool_augmentor.as_deref(),
-    );
-    let dispatcher = adapter.bash_hook_dispatcher(org_id);
-    Ok((specs, dispatcher))
+    Ok(resolved.resolved_capability_configs)
 }
+
+#[path = "host/turn_end.rs"]
+mod turn_end;
 
 /// Shared lifecycle helper for runtime-backed hosts.
 /// Agent identity snapshot carried on `turn.started`.
@@ -418,6 +390,7 @@ pub struct RuntimeSessionLifecycle<A: RuntimeHostAdapter> {
     pub(crate) adapter: A,
     pub(super) org_id: i64,
     pub(crate) session_id: SessionId,
+    end_configs: Option<Vec<everruns_contracts::CapabilityRef>>,
 }
 
 impl<A: RuntimeHostAdapter> RuntimeSessionLifecycle<A> {
@@ -426,6 +399,7 @@ impl<A: RuntimeHostAdapter> RuntimeSessionLifecycle<A> {
             adapter,
             org_id,
             session_id,
+            end_configs: None,
         }
     }
 
@@ -446,15 +420,7 @@ impl<A: RuntimeHostAdapter> RuntimeSessionLifecycle<A> {
     /// Agent identity for the turn root event, resolved best-effort: a store
     /// miss or failure yields `None` fields rather than failing the turn, since
     /// the identity only labels traces.
-    async fn agent_identity(&self) -> TurnAgentIdentity {
-        let agent_id = self
-            .adapter
-            .session_store(self.org_id)
-            .get_session(self.session_id)
-            .await
-            .ok()
-            .flatten()
-            .and_then(|session| session.agent_id);
+    async fn agent_identity(&self, agent_id: Option<AgentId>) -> TurnAgentIdentity {
         let Some(agent_id) = agent_id else {
             return TurnAgentIdentity::default();
         };
@@ -571,30 +537,6 @@ impl<A: RuntimeHostAdapter> RuntimeSessionLifecycle<A> {
             .await
     }
 
-    /// Ordered advisory listeners run only after terminal effects commit.
-    pub(super) async fn on_turn_end(
-        &self,
-        harness_id: HarnessId,
-        agent_id: Option<AgentId>,
-        turn_id: TurnId,
-        success: bool,
-    ) {
-        self.fire_turn_end_hooks(harness_id, agent_id, turn_id, success)
-            .await;
-        #[cfg(feature = "builtins")]
-        if success
-            && let Err(error) = super::dreaming::after_turn(
-                self.adapter.clone(),
-                self.org_id,
-                self.session_id,
-                turn_id,
-            )
-            .await
-        {
-            tracing::debug!(%error,"dreaming not scheduled");
-        }
-    }
-
     pub(super) async fn on_turn_finishing(
         &self,
         drive: &super::TurnDrive,
@@ -603,57 +545,6 @@ impl<A: RuntimeHostAdapter> RuntimeSessionLifecycle<A> {
     ) -> everruns_contracts::error::Result<Option<MessageId>> {
         super::turn_completion_check::check_finishing_turn(&self.adapter, drive, state, result)
             .await
-    }
-
-    /// Fire `turn_end` lifecycle hooks (advisory). Collects the session's hook
-    /// specs and runs every `turn_end` hook; failures are logged, never fatal.
-    /// `harness_id`/`agent_id` are required to resolve the capability chain.
-    pub async fn fire_turn_end_hooks(
-        &self,
-        harness_id: HarnessId,
-        agent_id: Option<AgentId>,
-        turn_id: TurnId,
-        success: bool,
-    ) {
-        let (specs, dispatcher) = match collect_lifecycle_hook_specs(
-            &self.adapter,
-            self.org_id,
-            self.session_id,
-            harness_id,
-            agent_id,
-        )
-        .await
-        {
-            Ok(pair) => pair,
-            Err(error) => {
-                warn!(
-                    session_id = %self.session_id,
-                    %error,
-                    "failed to collect turn_end hook specs; skipping"
-                );
-                return;
-            }
-        };
-        let hooks = crate::lifecycle_hooks::build_turn_lifecycle_hooks(
-            &specs,
-            crate::user_hook_types::HookEvent::TurnEnd,
-            dispatcher,
-        );
-        if hooks.is_empty() {
-            return;
-        }
-        let ctx = crate::lifecycle_hooks::TurnHookContext {
-            session_id: self.session_id,
-            turn_id: Some(turn_id),
-            org_id: org_public_id_from_internal(self.org_id).parse().ok(),
-            agent_id: agent_id.map(|a| a.to_string()),
-        };
-        crate::lifecycle_hooks::run_turn_end_hooks(
-            &hooks,
-            &ctx,
-            serde_json::json!({ "success": success }),
-        )
-        .await;
     }
 
     /// Abort a turn because a `user_prompt_submit` hook returned `Block`.
@@ -818,80 +709,72 @@ pub async fn detect_dependency_blocker<A: RuntimeHostAdapter>(
     Ok(None)
 }
 
-/// Collect `user_prompt_submit` hooks for this turn and run them against the
-/// inbound user message text. Returns `None` when the session has no such
-/// hooks (the common case — no overhead beyond the spec collection, which is
-/// skipped early). Errors loading specs are logged and treated as "no hooks"
-/// so a hook-collection failure never blocks a turn that wasn't asking to be
-/// hooked.
-pub(crate) struct UserPromptHookResult {
-    pub(crate) decision: crate::lifecycle_hooks::UserPromptDecision,
-    pub(crate) original_message: String,
+/// One prompt-policy chain per admission batch. Resolve before loading any
+/// provider context or automatic knowledge, and read text only for active hooks.
+pub(super) struct PromptHooks {
+    hooks: Vec<Arc<dyn crate::lifecycle_hooks::TurnLifecycleHook>>,
+    context: crate::lifecycle_hooks::TurnHookContext,
 }
 
-pub(crate) async fn run_user_prompt_submit_for_message<A: RuntimeHostAdapter>(
-    adapter: &A,
-    org_id: i64,
-    input: &ReasonInput,
-    message_text: String,
-) -> everruns_contracts::error::Result<Option<UserPromptHookResult>> {
-    let (specs, dispatcher) = match collect_lifecycle_hook_specs(
-        adapter,
-        org_id,
-        input.context.session_id,
-        input.harness_id,
-        input.agent_id,
-    )
-    .await
-    {
-        Ok(pair) => pair,
-        Err(error) => {
-            warn!(
-                session_id = %input.context.session_id,
-                %error,
-                "failed to collect user_prompt_submit hook specs; continuing without them"
-            );
-            return Ok(None);
-        }
-    };
-    let hooks = crate::lifecycle_hooks::build_turn_lifecycle_hooks(
-        &specs,
-        crate::user_hook_types::HookEvent::UserPromptSubmit,
-        dispatcher,
-    );
-    if hooks.is_empty() {
-        return Ok(None);
+impl PromptHooks {
+    async fn for_reason(
+        adapter: &impl RuntimeHostAdapter,
+        phase: &PhaseServices,
+        input: &ReasonInput,
+    ) -> Option<Self> {
+        let configs = lifecycle_configs(adapter, phase.org_id, phase.session_id, input.harness_id, input.agent_id)
+            .await.inspect_err(|error| {
+                warn!(session_id = %phase.session_id, %error, "failed to resolve user_prompt_submit hooks");
+            }).ok()?;
+        Self::new(
+            adapter,
+            phase.org_id,
+            phase.session_id,
+            input.context.turn_id,
+            input.agent_id,
+            &configs,
+            &phase.session,
+        )
     }
 
-    let ctx = crate::lifecycle_hooks::TurnHookContext {
-        session_id: input.context.session_id,
-        turn_id: Some(input.context.turn_id),
-        org_id: org_public_id_from_internal(org_id).parse().ok(),
-        agent_id: input.agent_id.map(|a| a.to_string()),
-    };
-    let original_message = message_text.clone();
-    let decision =
-        crate::lifecycle_hooks::run_user_prompt_submit_hooks(&hooks, &ctx, message_text).await;
-    Ok(Some(UserPromptHookResult {
-        decision,
-        original_message,
-    }))
-}
+    pub(super) fn new(
+        adapter: &impl RuntimeHostAdapter,
+        org_id: i64,
+        session_id: SessionId,
+        turn_id: TurnId,
+        agent_id: Option<AgentId>,
+        configs: &[everruns_contracts::CapabilityRef],
+        session: &SessionServices,
+    ) -> Option<Self> {
+        let specs = finalize_specs_from_configs(
+            configs,
+            &adapter.capability_registry(),
+            session.augmentor.as_deref(),
+        );
+        let hooks = crate::lifecycle_hooks::build_turn_lifecycle_hooks(
+            &specs,
+            crate::user_hook_types::HookEvent::UserPromptSubmit,
+            adapter.bash_hook_dispatcher(org_id),
+        );
+        (!hooks.is_empty()).then(|| Self {
+            hooks,
+            context: crate::lifecycle_hooks::TurnHookContext {
+                session_id,
+                turn_id: Some(turn_id),
+                org_id: org_public_id_from_internal(org_id).parse().ok(),
+                agent_id: agent_id.map(|a| a.to_string()),
+            },
+        })
+    }
 
-async fn run_user_prompt_submit_for_turn<A: RuntimeHostAdapter>(
-    adapter: &A,
-    org_id: i64,
-    input: &ReasonInput,
-) -> everruns_contracts::error::Result<Option<UserPromptHookResult>> {
-    let message_text = adapter
-        .message_store()
-        .get(input.context.session_id, input.context.input_message_id)
+    pub(super) async fn check(&self, text: &str) -> crate::lifecycle_hooks::UserPromptDecision {
+        crate::lifecycle_hooks::run_user_prompt_submit_hooks(
+            &self.hooks,
+            &self.context,
+            text.to_owned(),
+        )
         .await
-        .ok()
-        .flatten()
-        .map(|m| m.content_to_llm_string())
-        .unwrap_or_default();
-    run_user_prompt_submit_for_message(adapter, org_id, input, message_text).await
+    }
 }
 
 pub async fn execute_reason_activity<A: RuntimeHostAdapter>(
@@ -927,8 +810,7 @@ pub async fn execute_reason_activity_with_prompt_messages<A: RuntimeHostAdapter>
     prompt_message_ids: Vec<MessageId>,
 ) -> everruns_contracts::error::Result<ReasonResult> {
     run_reason(
-        adapter,
-        org_id,
+        &mut RuntimeSessionLifecycle::new(adapter.clone(), org_id, input.context.session_id),
         input,
         prompt_message_ids,
         #[cfg(not(target_arch = "wasm32"))]
@@ -938,16 +820,17 @@ pub async fn execute_reason_activity_with_prompt_messages<A: RuntimeHostAdapter>
 }
 
 pub(super) async fn run_reason<A: RuntimeHostAdapter>(
-    adapter: &A,
-    org_id: i64,
+    lifecycle: &mut RuntimeSessionLifecycle<A>,
     input: ReasonInput,
     prompt_message_ids: Vec<MessageId>,
     #[cfg(not(target_arch = "wasm32"))] step: Option<super::async_results::Step<'_>>,
 ) -> everruns_contracts::error::Result<ReasonResult> {
+    let adapter = &lifecycle.adapter;
+    let org_id = lifecycle.org_id;
     if let Some(blocker) =
         detect_dependency_blocker(adapter, org_id, input.harness_id, input.agent_id).await?
     {
-        RuntimeSessionLifecycle::new(adapter.clone(), org_id, input.context.session_id)
+        lifecycle
             .dependency_blocked(
                 input.context.turn_id,
                 input.context.input_message_id,
@@ -960,47 +843,52 @@ pub(super) async fn run_reason<A: RuntimeHostAdapter>(
         ));
     }
 
-    if let Some(stopped) = crate::host::budget_gate::before_reason(adapter, org_id, &input).await? {
+    let phase = PhaseServices::resolve(adapter, org_id, input.context.session_id, input.agent_id);
+    if let Some(stopped) =
+        crate::host::budget_gate::before_reason(adapter, &phase.policies, &input).await?
+    {
         return Ok(stopped);
     }
 
     // A `Block` aborts the turn via the `dependency_blocked` failure path. Hosts pass the
     // original input and later synthetic user messages, so every one crosses this boundary.
     let mut user_prompt_message_overrides = Vec::new();
-    for message_id in prompt_message_ids {
-        let mut hook_input = input.clone();
-        hook_input.context.input_message_id = message_id;
-        let Some(hook_result) =
-            run_user_prompt_submit_for_turn(adapter, org_id, &hook_input).await?
-        else {
-            continue;
-        };
-        match hook_result.decision {
-            crate::lifecycle_hooks::UserPromptDecision::Block {
-                reason,
-                user_message,
-            } => {
-                RuntimeSessionLifecycle::new(adapter.clone(), org_id, input.context.session_id)
-                    .user_prompt_blocked(
-                        input.context.turn_id,
-                        input.context.input_message_id,
-                        &reason,
-                        user_message.as_deref(),
-                    )
-                    .await?;
-                return Ok(blocked_reason_result(
-                    user_message.unwrap_or_else(|| reason.clone()),
-                    "blocked_by_user_prompt_hook",
-                ));
-            }
-            crate::lifecycle_hooks::UserPromptDecision::Continue { message } => {
-                if message != hook_result.original_message {
-                    user_prompt_message_overrides.push((message_id, message));
+    if !prompt_message_ids.is_empty()
+        && let Some(hooks) = PromptHooks::for_reason(adapter, &phase, &input).await
+    {
+        for message_id in prompt_message_ids {
+            let original = adapter
+                .message_store()
+                .get(phase.session_id, message_id)
+                .await?
+                .map(|m| m.content_to_llm_string())
+                .unwrap_or_default();
+            match hooks.check(&original).await {
+                crate::lifecycle_hooks::UserPromptDecision::Block {
+                    reason,
+                    user_message,
+                } => {
+                    lifecycle
+                        .user_prompt_blocked(
+                            input.context.turn_id,
+                            input.context.input_message_id,
+                            &reason,
+                            user_message.as_deref(),
+                        )
+                        .await?;
+                    return Ok(blocked_reason_result(
+                        user_message.unwrap_or(reason),
+                        "blocked_by_user_prompt_hook",
+                    ));
+                }
+                crate::lifecycle_hooks::UserPromptDecision::Continue { message } => {
+                    if message != original {
+                        user_prompt_message_overrides.push((message_id, message));
+                    }
                 }
             }
         }
     }
-
     // Validate the executor-side registry before ReasonAtom exposes its tool
     // definitions to the model. This catches host wiring errors as
     // configuration failures instead of late tool-call failures.
@@ -1013,23 +901,22 @@ pub(super) async fn run_reason<A: RuntimeHostAdapter>(
         .await?;
     let validation_capabilities = load_execution_capabilities(
         adapter,
-        org_id,
-        input.context.session_id,
-        input.harness_id,
-        input.agent_id,
-        turn_inputs.snapshot.locale.clone(),
-        turn_inputs.snapshot.blueprint_id.as_deref(),
+        &phase,
+        execution_capabilities::Surface::Model(&turn_inputs.snapshot),
     )
     .await?;
+    // Blueprint validation builds only a tool registry. It cannot supply
+    // lifecycle hooks, so use the ordinary recovery lookup for that path.
+    if turn_inputs.snapshot.blueprint_id.is_none() {
+        lifecycle.end_configs = Some(validation_capabilities.resolved_capabilities.clone());
+    }
     let query_history_allowed = validation_capabilities
         .tool_registry
         .get("query_history")
         .is_some();
     let validation_services = runtime_tool_context_services(
         adapter,
-        org_id,
-        input.context.session_id,
-        input.agent_id,
+        &phase,
         Some(Arc::new(validation_capabilities.tool_registry.clone())),
         None,
         RuntimeToolCapabilityContext {
@@ -1041,16 +928,9 @@ pub(super) async fn run_reason<A: RuntimeHostAdapter>(
         .tool_registry
         .validate_context_services(&validation_services)?;
 
-    reason_surface::augment_reason_tools(
-        adapter,
-        org_id,
-        input.context.session_id,
-        &mut turn_inputs.mcp_tool_definitions,
-    )
-    .await?;
-    let hidden =
-        reason_surface::hidden_reason_capabilities(adapter, org_id, input.context.session_id)
-            .await?;
+    reason_surface::augment_reason_tools(adapter, &phase, &mut turn_inputs.mcp_tool_definitions)
+        .await?;
+    let hidden = reason_surface::hidden_reason_capabilities(adapter, &phase).await?;
     let reason_capability_registry =
         reason_surface::reason_capability_registry(adapter, query_history_allowed, &hidden);
     let context_resolver = crate::host::runtime_context::StoreTurnContextResolver::new(
@@ -1069,8 +949,8 @@ pub(super) async fn run_reason<A: RuntimeHostAdapter>(
         input.agent_id,
         input.context.input_message_id,
     ))
-    .with_web_search_settings(adapter.connection_resolver(org_id));
-    let context_resolver = match adapter.storage_store(org_id) {
+    .with_web_search_settings(phase.session.connections.clone());
+    let context_resolver = match phase.session.storage.clone() {
         Some(store) => context_resolver.with_session_storage(store),
         None => context_resolver,
     };
@@ -1112,13 +992,13 @@ pub(super) async fn run_reason<A: RuntimeHostAdapter>(
     if let Some(store) = recovery.durable_tool_result_store {
         atom = atom.with_durable_tool_result_store(store);
     }
-    if let Some(registry) = adapter.session_task_registry(org_id) {
+    if let Some(registry) = phase.session.tasks.clone() {
         atom = atom.with_session_task_registry(registry);
     }
     if let Some(store) = recovery.compaction_checkpoint_store.clone() {
         atom = atom.with_compaction_checkpoint_store(store);
     }
-    if let Some(handle) = adapter.reasoning_effort_handle(input.context.session_id) {
+    if let Some(handle) = phase.effort.live {
         atom = atom.with_reasoning_effort_handle(handle);
     }
     if let Some(utility_llm_service) = validation_services.utility_llm_service.clone() {
@@ -1170,7 +1050,7 @@ pub(super) async fn run_reason<A: RuntimeHostAdapter>(
         // Lets `channel_context` read the session's persisted ThreadContext at
         // prompt-assembly time (EVE-977). `None` when the adapter has no store;
         // the capability then contributes nothing.
-        adapter.storage_store(org_id),
+        phase.session.storage.clone(),
         floor,
     )
     .await?;
@@ -1224,9 +1104,7 @@ pub(super) async fn run_reason<A: RuntimeHostAdapter>(
 #[path = "host/act_backend.rs"]
 mod act_backend;
 pub use act_backend::execute_act_activity;
-pub(crate) use act_backend::{
-    execute_act_activity_with_emitter, execute_act_activity_with_steering,
-};
+pub(crate) use act_backend::{ActDispatch, dispatch_act};
 
 #[path = "host/email_policy.rs"]
 mod email_policy;

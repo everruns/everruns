@@ -12,8 +12,8 @@ use crate::worker_runtime::core::{
     session_files::SessionFileSystem,
 };
 use crate::worker_runtime::host::{
-    ModelServices, RecoveryStores, ResolvedTurnInputs, RuntimeHostAdapter, ToolContextRequest,
-    ToolServices,
+    BackgroundServices, ModelServices, RecoveryStores, ResolvedTurnInputs, RuntimeHostAdapter,
+    SessionServices, ToolContextRequest, ToolServices, TurnCancellation, TurnPolicies,
 };
 use crate::worker_runtime::mcp::{
     McpClient, McpConnection, McpConnectionResolver, McpEndpoint, McpExecutor, NoAuthProvider,
@@ -438,11 +438,11 @@ impl<A: WorkerAdapters> WorkerRuntimeHost<A> {
 
 #[async_trait]
 impl<A: WorkerAdapters> RuntimeHostAdapter for WorkerRuntimeHost<A> {
-    fn turn_cancellation(&self) -> Option<tokio::sync::watch::Receiver<bool>> {
-        self.cancellation.clone()
-    }
-    fn turn_cancel_requested(&self) -> Option<tokio::sync::watch::Receiver<bool>> {
-        self.cancel_requested.clone()
+    fn cancellation(&self) -> TurnCancellation {
+        TurnCancellation {
+            ownership_or_cancel: self.cancellation.clone(),
+            requested: self.cancel_requested.clone(),
+        }
     }
     async fn set_session_status(
         &self,
@@ -616,14 +616,11 @@ impl<A: WorkerAdapters> RuntimeHostAdapter for WorkerRuntimeHost<A> {
         Arc::new(SessionAdapter::new(self.adapters.clone()))
     }
 
-    fn dreaming_store(
-        &self,
-    ) -> Option<Arc<dyn crate::worker_runtime::core::dreaming::DreamingStore>> {
-        self.adapters.dreaming_store()
-    }
-
-    fn dreaming_event_emitter(&self) -> Arc<dyn EventEmitter> {
-        Arc::new(SessionAdapter::new(self.adapters.clone()))
+    fn background_services(&self) -> BackgroundServices {
+        BackgroundServices {
+            dreaming: self.adapters.dreaming_store(),
+            events: Arc::new(SessionAdapter::new(self.adapters.clone())),
+        }
     }
 
     fn event_emitter(&self) -> Arc<dyn EventEmitter> {
@@ -658,26 +655,20 @@ impl<A: WorkerAdapters> RuntimeHostAdapter for WorkerRuntimeHost<A> {
         Arc::new(SessionAdapter::new(self.adapters.clone()).for_org(org_id))
     }
 
-    fn storage_store(
-        &self,
-        org_id: i64,
-    ) -> Option<Arc<dyn crate::worker_runtime::core::session_services::SessionStorageStore>> {
-        // A deferred MCP server revealed by a tool loads on the turn's next step.
-        Some(Arc::new(
-            crate::worker_runtime::reveal_storage::RevealAwareStorage {
-                inner: self.adapters.storage_store(org_id),
-                reads: self.reads.clone(),
-                org_id,
-            },
-        ))
-    }
-
-    fn connection_resolver(
-        &self,
-        org_id: i64,
-    ) -> Option<Arc<dyn crate::worker_runtime::core::connection_services::UserConnectionResolver>>
-    {
-        Some(self.adapters.connection_resolver(org_id))
+    fn session_services(&self, org_id: i64) -> SessionServices {
+        SessionServices {
+            // Deferred MCP servers revealed by tools load on the next step.
+            storage: Some(Arc::new(
+                crate::worker_runtime::reveal_storage::RevealAwareStorage {
+                    inner: self.adapters.storage_store(org_id),
+                    reads: self.reads.clone(),
+                    org_id,
+                },
+            )),
+            connections: Some(self.adapters.connection_resolver(org_id)),
+            tasks: self.adapters.session_task_registry(org_id),
+            augmentor: Some(Arc::new(PlatformToolAugmentor)),
+        }
     }
 
     fn tool_context_extensions(&self, request: ToolContextRequest<'_>) -> ToolContextExtensions {
@@ -836,30 +827,11 @@ impl<A: WorkerAdapters> RuntimeHostAdapter for WorkerRuntimeHost<A> {
         extensions
     }
 
-    fn tool_augmentor(&self) -> Option<Arc<dyn crate::worker_runtime::host::HostToolAugmentor>> {
-        Some(Arc::new(PlatformToolAugmentor))
-    }
-
-    fn session_task_registry(
-        &self,
-        org_id: i64,
-    ) -> Option<Arc<dyn crate::worker_runtime::core::session_task::SessionTaskRegistry>> {
-        self.adapters.session_task_registry(org_id)
-    }
-
-    fn budget_checker(
-        &self,
-        org_id: i64,
-        agent_id: Option<AgentId>,
-    ) -> Option<Arc<dyn crate::worker_runtime::core::tool_execution::BudgetChecker>> {
-        self.adapters.budget_checker(org_id, agent_id)
-    }
-
-    fn outbound_tool_rate_limiter(
-        &self,
-        org_id: i64,
-    ) -> Option<Arc<dyn crate::worker_runtime::core::tool_execution::OutboundToolRateLimiter>> {
-        self.adapters.outbound_tool_rate_limiter(org_id)
+    fn turn_policies(&self, org_id: i64, agent_id: Option<AgentId>) -> TurnPolicies {
+        TurnPolicies {
+            budget: self.adapters.budget_checker(org_id, agent_id),
+            outbound: self.adapters.outbound_tool_rate_limiter(org_id),
+        }
     }
 
     /// Execute `mcp_*` tool calls by resolving server connections over gRPC and
@@ -876,12 +848,12 @@ impl<A: WorkerAdapters> RuntimeHostAdapter for WorkerRuntimeHost<A> {
         // A session has a user who can be shown a URL and asked about it, so
         // this host declares URL mode elicitation. It never opens anything and
         // never invents consent: the first call stands the elicitation down and
-        // the turn pauses on a consent card (`UrlElicitationHook`); the run that
+        // the turn pauses on a consent card (`url_consent`); the run that
         // follows the user's consent finds it recorded here and answers the
         // server `accept`.
         //
         // Form mode rides the same store: the turn pauses on an `ask_user` card
-        // (`FormElicitationHook`), and the retry sends the recorded answer. Only
+        // (`add_forms`), and the retry sends the recorded answer. Only
         // servers whose policy allows it are told this client does forms.
         let answers = Arc::new(
             crate::worker_runtime::mcp_elicitation_consent::SessionElicitationConsents::new(

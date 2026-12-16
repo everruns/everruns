@@ -158,8 +158,11 @@ impl RuntimeHostAdapter for MockHostAdapter {
         self.file_store.clone()
     }
 
-    fn session_task_registry(&self, _org_id: i64) -> Option<Arc<dyn SessionTaskRegistry>> {
-        self.session_task_registry.clone()
+    fn session_services(&self, _org_id: i64) -> everruns_core::host::SessionServices {
+        everruns_core::host::SessionServices {
+            tasks: self.session_task_registry.clone(),
+            ..Default::default()
+        }
     }
 }
 

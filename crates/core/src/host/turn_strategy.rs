@@ -17,7 +17,11 @@ pub async fn apply_transition<A: RuntimeHostAdapter>(
     transition: ExecutionTransition,
 ) -> Result<TurnPlan> {
     let state = execution.state();
-    perform_effects(adapter, state.org_id, state.session_id, transition.effects).await?;
+    perform_effects(
+        &RuntimeSessionLifecycle::new(adapter.clone(), state.org_id, state.session_id),
+        transition.effects,
+    )
+    .await?;
     Ok(transition.plan)
 }
 
@@ -68,15 +72,9 @@ async fn resolve_pause_hints<A: RuntimeHostAdapter>(
 /// this is the single place the runtime host translates a planning decision
 /// into event/status/hook I/O, preserving the exact stream and ordering.
 pub(crate) async fn perform_effects<A: RuntimeHostAdapter>(
-    adapter: &A,
-    org_id: i64,
-    session_id: SessionId,
+    lifecycle: &RuntimeSessionLifecycle<A>,
     effects: Vec<TurnLifecycleEffect>,
 ) -> Result<()> {
-    if effects.is_empty() {
-        return Ok(());
-    }
-    let lifecycle = RuntimeSessionLifecycle::new(adapter.clone(), org_id, session_id);
     for effect in effects {
         match effect {
             TurnLifecycleEffect::TurnCompleted {
@@ -121,7 +119,7 @@ pub(crate) async fn perform_effects<A: RuntimeHostAdapter>(
                 success,
             } => {
                 lifecycle
-                    .on_turn_end(harness_id, agent_id, turn_id, success)
+                    .fire_turn_end_hooks(harness_id, agent_id, turn_id, success)
                     .await;
             }
             TurnLifecycleEffect::WaitingForToolResults => {

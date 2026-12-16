@@ -21,7 +21,7 @@ use crate::engine::{ReasonInput, ReasonResult};
 use crate::events::{BUDGET_EXHAUSTED, BUDGET_PAUSED, BUDGET_WARNING, BudgetEventData, EventData};
 use crate::events::{EventContext, EventRequest, OutputMessageCompletedData};
 use crate::message::RuntimeMessage;
-use everruns_contracts::typed_id::{AgentId, SessionId};
+use everruns_contracts::typed_id::SessionId;
 use everruns_contracts::user_facing_error::{UserFacingError, codes};
 
 /// What the gate decided for one budget reading.
@@ -61,13 +61,11 @@ impl BudgetStop {
 
 /// Read the session's budgets through the host's checker. `None` when the
 /// host has no checker, or the checker failed (fail open).
-pub(crate) async fn read_budgets<A: crate::host::RuntimeHostAdapter>(
-    adapter: &A,
-    org_id: i64,
-    agent_id: Option<AgentId>,
+async fn read_budgets(
+    policies: &crate::host::TurnPolicies,
     session_id: SessionId,
 ) -> Option<BudgetToolResponse> {
-    let checker = adapter.budget_checker(org_id, agent_id)?;
+    let checker = policies.budget.as_ref()?;
     let session_id = session_id.to_string();
     match checker.check_budgets(&session_id).await {
         Ok(response) => Some(response),
@@ -173,12 +171,10 @@ fn event_data(summary: Option<&BudgetSummary>, message: String) -> BudgetEventDa
 /// budget event and the user-visible message have been emitted.
 pub(crate) async fn before_reason<A: crate::host::RuntimeHostAdapter>(
     adapter: &A,
-    org_id: i64,
+    policies: &crate::host::TurnPolicies,
     input: &ReasonInput,
 ) -> everruns_contracts::error::Result<Option<ReasonResult>> {
-    let Some(response) =
-        read_budgets(adapter, org_id, input.agent_id, input.context.session_id).await
-    else {
+    let Some(response) = read_budgets(policies, input.context.session_id).await else {
         return Ok(None);
     };
     let context = EventContext::turn(input.context.turn_id, input.context.input_message_id);

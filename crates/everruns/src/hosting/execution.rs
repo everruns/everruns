@@ -163,7 +163,7 @@ pub(crate) async fn run(
             framework: activation.binding.framework,
         },
     });
-    let mut driver = SessionActorDriver::new(hosts, store, config);
+    let mut driver = SessionActorDriver::new(hosts, store, config).with_tool_detacher(detacher);
     if let Some(poke) = renew_poke {
         driver = driver.with_renew_poke(poke);
     }
@@ -177,12 +177,7 @@ pub(crate) async fn run(
         retries,
         Box::pin(driver.run_actor(activation.actor)),
     );
-    // A trusted host that runs long tool calls itself takes them from the
-    // turn, as the worker does.
-    match detacher {
-        Some(detacher) => everruns_core::engine::tool_detach::provide(detacher, run).await,
-        None => run.await,
-    }
+    run.await;
     // Held events left by an epoch that ended between barriers. A lost lease
     // refuses them, which is what a crash at the same point would do.
     if let Err(error) = emitter.flush().await {

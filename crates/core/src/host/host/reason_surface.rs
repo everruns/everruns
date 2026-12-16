@@ -16,16 +16,15 @@ use super::*;
 /// exposes, as every reason on this host does.
 pub(super) async fn augment_reason_tools<A: RuntimeHostAdapter>(
     adapter: &A,
-    org_id: i64,
-    session_id: SessionId,
+    phase: &PhaseServices,
     mcp_tool_definitions: &mut Vec<ToolDefinition>,
 ) -> everruns_contracts::error::Result<()> {
-    if let Some(augmentor) = adapter.tool_augmentor() {
+    if let Some(augmentor) = &phase.session.augmentor {
         augmentor
             .augment_reason_tools(
-                session_id,
-                adapter.session_store(org_id),
-                adapter.session_task_registry(org_id),
+                phase.session_id,
+                adapter.session_store(phase.org_id),
+                phase.session.tasks.clone(),
                 mcp_tool_definitions,
             )
             .await?;
@@ -39,13 +38,12 @@ pub(super) async fn augment_reason_tools<A: RuntimeHostAdapter>(
 /// Capabilities the host's augmentor hides from `session_id`'s reasons.
 pub(super) async fn hidden_reason_capabilities<A: RuntimeHostAdapter>(
     adapter: &A,
-    org_id: i64,
-    session_id: SessionId,
+    phase: &PhaseServices,
 ) -> everruns_contracts::error::Result<Vec<&'static str>> {
-    match adapter.tool_augmentor() {
+    match &phase.session.augmentor {
         Some(augmentor) => {
             augmentor
-                .hidden_reason_capabilities(session_id, adapter.session_store(org_id))
+                .hidden_reason_capabilities(phase.session_id, adapter.session_store(phase.org_id))
                 .await
         }
         None => Ok(Vec::new()),
@@ -100,33 +98,19 @@ pub(crate) async fn reason_turn_context<A: RuntimeHostAdapter>(
     session_id: SessionId,
     input_message_id: MessageId,
 ) -> everruns_contracts::error::Result<AssembledTurnContext> {
-    let session = adapter
-        .session_store(org_id)
-        .get_session(session_id)
-        .await?
-        .ok_or_else(|| everruns_contracts::error::AgentLoopError::session_not_found(session_id))?;
     let mut turn_inputs = adapter
         .load_resolved_turn_for_execution(org_id, session_id, input_message_id)
         .await?;
+    let phase = PhaseServices::resolve(adapter, org_id, session_id, turn_inputs.snapshot.agent_id);
     let executor = load_execution_capabilities(
         adapter,
-        org_id,
-        session_id,
-        turn_inputs.snapshot.harness_id,
-        turn_inputs.snapshot.agent_id,
-        session.locale.clone(),
-        session.blueprint_id.as_deref(),
+        &phase,
+        execution_capabilities::Surface::Model(&turn_inputs.snapshot),
     )
     .await?;
     let query_history_allowed = executor.tool_registry.get("query_history").is_some();
-    augment_reason_tools(
-        adapter,
-        org_id,
-        session_id,
-        &mut turn_inputs.mcp_tool_definitions,
-    )
-    .await?;
-    let hidden = hidden_reason_capabilities(adapter, org_id, session_id).await?;
+    augment_reason_tools(adapter, &phase, &mut turn_inputs.mcp_tool_definitions).await?;
+    let hidden = hidden_reason_capabilities(adapter, &phase).await?;
     let registry = reason_capability_registry(adapter, query_history_allowed, &hidden);
     crate::host::runtime_context::assemble_turn_context_from_snapshot(
         turn_inputs.snapshot,
@@ -136,7 +120,7 @@ pub(crate) async fn reason_turn_context<A: RuntimeHostAdapter>(
         &adapter.driver_registry(),
         &turn_inputs.mcp_tool_definitions,
         Some(adapter.file_store(org_id)),
-        adapter.storage_store(org_id),
+        phase.session.storage,
     )
     .await
 }

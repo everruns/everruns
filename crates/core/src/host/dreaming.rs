@@ -23,7 +23,8 @@ pub struct RuntimeDreamingHost<A: RuntimeHostAdapter> {
 impl<A: RuntimeHostAdapter> RuntimeDreamingHost<A> {
     pub async fn new(adapter: A, org: i64, session: SessionId) -> Result<Self> {
         let store = adapter
-            .dreaming_store()
+            .background_services()
+            .dreaming
             .ok_or_else(|| AgentLoopError::config("host does not support dreaming persistence"))?;
         let assembled = super::runtime_context::inspect_turn_context_for_session(
             adapter.harness_store(org).as_ref(),
@@ -36,7 +37,7 @@ impl<A: RuntimeHostAdapter> RuntimeDreamingHost<A> {
             session,
             &[],
             Some(adapter.file_store(org)),
-            adapter.storage_store(org),
+            adapter.session_services(org).storage,
         )
         .await?;
         Ok(Self {
@@ -122,7 +123,7 @@ impl<A: RuntimeHostAdapter> RuntimeDreamingHost<A> {
 #[async_trait]
 impl<A: RuntimeHostAdapter> DreamingHost for RuntimeDreamingHost<A> {
     async fn cancelled(&self, job: &DreamJob) -> Result<bool> {
-        let Some(registry) = self.adapter.session_task_registry(self.org) else {
+        let Some(registry) = self.adapter.session_services(self.org).tasks else {
             return Ok(false);
         };
         let task_id = format!("task_dream_{}", job.operation_id.replace('-', ""));
@@ -220,7 +221,8 @@ impl<A: RuntimeHostAdapter> DreamingHost for RuntimeDreamingHost<A> {
     async fn generate(&self, job: &DreamJob, existing: &str) -> Result<DreamOutput> {
         if let Some(checker) = self
             .adapter
-            .budget_checker(self.org, self.assembled.snapshot.agent_id)
+            .turn_policies(self.org, self.assembled.snapshot.agent_id)
+            .budget
         {
             let budget = checker.check_budgets(&job.session_id.to_string()).await?;
             if ["paused", "exhausted"].contains(&budget.status.as_str()) {
@@ -308,7 +310,8 @@ impl<A: RuntimeHostAdapter> DreamingHost for RuntimeDreamingHost<A> {
         generation.metadata.provider_id =
             provider_id.starts_with("provider_").then_some(provider_id);
         self.adapter
-            .dreaming_event_emitter()
+            .background_services()
+            .events
             .emit(
                 crate::events::EventRequest::new(job.session_id, Default::default(), generation)
                     .with_metadata(serde_json::json!({"dreaming_operation_id":job.operation_id})),
@@ -316,7 +319,8 @@ impl<A: RuntimeHostAdapter> DreamingHost for RuntimeDreamingHost<A> {
             .await?;
         let _ = self
             .adapter
-            .dreaming_event_emitter()
+            .background_services()
+            .events
             .emit(crate::events::EventRequest::new(
                 job.session_id,
                 Default::default(),
@@ -392,7 +396,7 @@ impl<A: RuntimeHostAdapter> DreamingHost for RuntimeDreamingHost<A> {
     }
     async fn activity(&self, session: SessionId, a: DreamActivity) -> Result<()> {
         if a.operation_id != "maintenance"
-            && let Some(registry) = self.adapter.session_task_registry(self.org)
+            && let Some(registry) = self.adapter.session_services(self.org).tasks
         {
             use crate::session_task::{
                 CreateSessionTask, SessionTaskState, SessionTaskUpdate, TaskWakePolicy,
@@ -432,7 +436,8 @@ impl<A: RuntimeHostAdapter> DreamingHost for RuntimeDreamingHost<A> {
 
         // Only bounded metadata: memory text, destinations and evidence are never copied into session events.
         self.adapter
-            .dreaming_event_emitter()
+            .background_services()
+            .events
             .emit(crate::events::EventRequest::new(
                 session,
                 Default::default(),
@@ -453,7 +458,7 @@ impl<A: RuntimeHostAdapter> DreamingHost for RuntimeDreamingHost<A> {
 /// Sweep due jobs using an adapter that can load every returned session.
 /// Session-scoped hosts dispatch `Engine::maintain_dreaming(session)` instead.
 pub async fn run_due<A: RuntimeHostAdapter>(adapter: A) -> Result<usize> {
-    let Some(store) = adapter.dreaming_store() else {
+    let Some(store) = adapter.background_services().dreaming else {
         return Ok(0);
     };
     use futures::{StreamExt, TryStreamExt};
@@ -500,30 +505,31 @@ async fn run_one<A: RuntimeHostAdapter>(
     }
     Ok(false)
 }
-/// Called after a successful turn. The foreground pays only the durable enqueue.
-pub fn after_turn<A: RuntimeHostAdapter>(
-    adapter: A,
+
+struct AfterTurn<A>(A, i64);
+
+pub(super) fn listener<A: RuntimeHostAdapter>(
+    id: &str,
+    adapter: &A,
     org: i64,
-    session: SessionId,
-    turn: crate::typed_id::TurnId,
-) -> futures::future::BoxFuture<'static, Result<()>> {
-    // Keep the maintenance context/model future out of the foreground lifecycle's
-    // state-machine layout. Scheduling still durably enqueues before returning.
-    Box::pin(async move {
-        let snapshot = super::execution_snapshot::load_execution_snapshot(
-            adapter.harness_store(org).as_ref(),
-            adapter.agent_store(org).as_ref(),
-            adapter.session_store(org).as_ref(),
-            session,
-        )
-        .await?;
-        if !snapshot
-            .capabilities
-            .iter()
-            .any(|c| c.capability_id() == DREAMING_CAPABILITY_ID)
-        {
+) -> Option<impl crate::capabilities::TurnEndListener> {
+    (id == DREAMING_CAPABILITY_ID).then(|| AfterTurn(adapter.clone(), org))
+}
+
+#[async_trait]
+impl<A: RuntimeHostAdapter> crate::capabilities::TurnEndListener for AfterTurn<A> {
+    async fn on_turn_end(
+        &self,
+        context: crate::capabilities::TurnEndContext,
+        _: &serde_json::Value,
+    ) -> Result<()> {
+        if !context.success {
             return Ok(());
         }
+        let adapter = self.0.clone();
+        let org = self.1;
+        let session = context.session_id;
+        let turn = context.turn_id;
         let host = RuntimeDreamingHost::new(adapter.clone(), org, session).await?;
         record_turn(host.store.as_ref(), org, session, turn.to_string()).await?;
         if !host.enqueue(false).await? {
@@ -547,7 +553,7 @@ pub fn after_turn<A: RuntimeHostAdapter>(
             let _ = run_one(adapter, store, org, session).await;
         });
         Ok(())
-    })
+    }
 }
 
 #[async_trait]
@@ -597,7 +603,7 @@ impl<A: RuntimeHostAdapter> DreamingCommand for RuntimeDreamingCommand<A> {
             let org = self.org;
             let session = self.session;
             everruns_contracts::rt::spawn(async move {
-                if let Some(store) = adapter.dreaming_store() {
+                if let Some(store) = adapter.background_services().dreaming {
                     let _ = run_one(adapter, store, org, session).await;
                 }
             });

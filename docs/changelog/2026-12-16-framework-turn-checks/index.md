@@ -13,7 +13,7 @@ links:
 A Framework capability can now ask an agent for another step when its answer misses a requirement. For example, a reporting agent can require a source link. With the default Cargo features and `serde_json`, register this check through [host services](/framework/host-services/#check-a-candidate-answer).
 
 ```rust
-use everruns::hosting::services::{Capability, FinishAction, HostServices, TurnFinisher};
+use everruns::hosting::services::{Capability, FinishAction, HostServices, TurnFinisher, TurnFinishingContext};
 
 struct Source;
 
@@ -25,8 +25,8 @@ impl Capability for Source {
 }
 
 impl TurnFinisher for Source {
-    fn on_turn_finishing(&self, answer: &str, _: &serde_json::Value) -> FinishAction {
-        if answer.contains("https://") {
+    fn on_turn_finishing(&self, context: TurnFinishingContext<'_>, _: &serde_json::Value) -> FinishAction {
+        if context.answer.contains("https://") {
             FinishAction::Complete
         } else {
             FinishAction::Continue("Include a source link.".into())
@@ -36,5 +36,7 @@ impl TurnFinisher for Source {
 
 let services = HostServices::new().capability(Source);
 ```
+
+The check receives the answer and current turn’s message history. For a callback after the outcome is recorded, a capability can also provide a [turn-end listener](/framework/host-services/#observe-a-finished-turn).
 
 Pass `services` to `Agent::builder().host_services(services)`. The agent’s continuation limits still apply. If you maintain a [custom backend](/framework/custom-backends/), migrate from the experimental activity dispatcher to typed turn transitions.

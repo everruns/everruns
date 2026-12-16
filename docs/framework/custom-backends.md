@@ -77,6 +77,19 @@ by implementing the canonical `EventLog`/`EventReader` SPI and passing it to
 behavior is specified in
 [Implementing a custom event log](/framework/events-and-cancellation/#implementing-a-custom-event-log).
 
+## Low-level runtime adapters
+
+If you implement `RuntimeHostAdapter` directly, supply storage, connections,
+tasks and tool augmentation through `session_services`. Return the budget and
+outbound limits together from `turn_policies`. Use `reasoning_control` for
+initial and live effort, `cancellation` for the two cancellation signals, and
+`background_services` for work outside the foreground lease. Keep these
+authorities scoped to the requested tenant and session.
+
+The event log records conversation history. A durable host must also preserve
+the ownership checks on tool claims and settlement, stream recovery and
+provider delivery. Keep those guarantees when implementing `RecoveryStores`.
+
 ## Security boundary
 
 Backend replacement does not relax tenant, credential, filesystem, or tool

@@ -188,7 +188,7 @@ already consented, and otherwise stands the elicitation down:
    `server`, `tool`, and `retry_tool`) — an expected, user-actionable state
    alongside the existing `credential_required` / `connection_required`
    affordances, never a transport failure.
-2. **Pause.** `UrlElicitationHook`
+2. **Pause.** `url_consent`
    (`crates/core/src/engine/execution/act_hooks.rs`) recognises that payload, sets
    `waiting_for_url_elicitation`, and emits a synthetic
    `confirm_url_elicitation` client-side tool call. The session parks in

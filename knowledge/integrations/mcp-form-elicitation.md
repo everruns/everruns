@@ -192,7 +192,7 @@ answer and a model cannot answer a server's form in the person's name
   refusals, never trims (16 properties, 32 enum members, and limits on names,
   titles and text). `ask_user`'s own caps for model-authored calls (four
   questions, six options) do not apply here; the form bounds replace them.
-- **The pause**: `FormElicitationHook` (`crates/core/src/engine/execution/act_hooks.rs`)
+- **The pause**: `add_forms` (`crates/core/src/engine/execution/act_hooks.rs`)
   turns `form_elicitation_required` into an engine-authored `ask_user` call whose
   id carries `mcp_form_elicitation_` and whose arguments carry `mcp_elicitation`
   (server, tool, retry tool, message, schema fingerprint). It rides the existing

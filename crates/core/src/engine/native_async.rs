@@ -1,6 +1,7 @@
 //! Opt-in native-call coordinator for streaming hosts. Normal Reason/Act hosts
 //! keep synchronous execution unless they install this coordinator explicitly.
 
+use super::ToolScheduler;
 use async_trait::async_trait;
 use everruns_contracts::{
     LlmResponseStream, LlmStreamEvent,
@@ -8,8 +9,9 @@ use everruns_contracts::{
     native_async::{Delivery, NativeAsyncCheckpoint, NativeToolCall, PendingCallState},
 };
 use futures::{StreamExt, stream::FuturesUnordered};
-use std::{collections::HashMap, sync::Arc};
-use tokio::sync::{Mutex, Semaphore};
+use std::sync::Arc;
+#[cfg(test)]
+use tokio::sync::Mutex;
 
 /// An exclusive, durable conversation journal. Keep the ownership fence for the
 /// lifetime of the coordinator, including provider requests between pump calls.
@@ -75,8 +77,7 @@ pub struct NativeAsyncCoordinator {
     executor: Arc<dyn NativeAsyncExecutor>,
     checkpoint: NativeAsyncCheckpoint,
     jobs: FuturesUnordered<OwnedJob>,
-    permits: Arc<Semaphore>,
-    classes: HashMap<String, Arc<Mutex<()>>>,
+    scheduler: ToolScheduler,
     serialize_all: bool,
     poisoned: bool,
     last_heartbeat: tokio::time::Instant,
@@ -100,8 +101,7 @@ impl NativeAsyncCoordinator {
             executor,
             checkpoint,
             jobs: FuturesUnordered::new(),
-            permits: Arc::new(Semaphore::new(max_concurrency.max(1))),
-            classes: HashMap::new(),
+            scheduler: ToolScheduler::new(max_concurrency),
             serialize_all: !parallel_tool_calls,
             poisoned: false,
             last_heartbeat: tokio::time::Instant::now(),
@@ -198,36 +198,13 @@ impl NativeAsyncCoordinator {
         }
         self.checkpoint.start(call.id())?;
         self.save().await?;
-        let class = if self.serialize_all {
-            Some(String::new())
-        } else {
-            policy.concurrency_class
-        };
-        let lock = class.map(|class| {
-            self.classes
-                .entry(class)
-                .or_insert_with(|| Arc::new(Mutex::new(())))
-                .clone()
-        });
-        let permits = self.permits.clone();
+        let admission = self
+            .scheduler
+            .reserve(policy.concurrency_class.as_deref(), self.serialize_all);
         let executor = self.executor.clone();
         let call_id = call.id().to_owned();
         let handle = tokio::spawn(async move {
-            let _class_guard = match lock {
-                Some(lock) => Some(lock.lock_owned().await),
-                None => None,
-            };
-            // Unreachable: the coordinator owns these permits and never
-            // closes them. Kept as a panic so a closed semaphore cannot
-            // silently lift the native-tool concurrency cap.
-            #[expect(
-                clippy::expect_used,
-                reason = "fail closed rather than lose the concurrency bound"
-            )]
-            let _permit = permits
-                .acquire()
-                .await
-                .expect("coordinator never closes permits");
+            let _permit = admission.await;
             let id = call.id().to_owned();
             (id, executor.execute(call).await)
         });

@@ -20,10 +20,9 @@ impl ModelPolicy {
     ) -> Self {
         let review = snapshot.completion_check.reviews_tool_free_answers()
             || snapshot.capabilities.iter().any(|config| {
-                config.capability_id() == "completion_requirements"
-                    || registry
-                        .get(config.capability_id())
-                        .is_some_and(|cap| cap.turn_finisher().is_some())
+                registry
+                    .get(config.capability_id())
+                    .is_some_and(|cap| cap.turn_finisher().is_some())
             });
         Self {
             truncation: truncation_gate::Gate::new(configs, messages),
@@ -39,12 +38,19 @@ impl ModelPolicy {
     pub fn after_model(
         &self,
         truncation: &truncation_gate::Decision,
+        provider: &str,
+        model: &str,
         explicit: bool,
         calls: &[ToolCall],
         metadata: &mut HashMap<String, Value>,
-    ) -> StepContinuation {
+    ) -> super::Result<StepContinuation> {
+        // Record the provider outcome, but never store a terminally cut-off answer.
+        truncation.log(provider, model);
+        if truncation.action == crate::output_truncation::OutputTruncationAction::Fail {
+            return Err(truncation.failure());
+        }
         truncation.stamp(metadata);
-        if truncation.retries() {
+        Ok(if truncation.retries() {
             StepContinuation::Retry
         } else if self.reminder.due(explicit, calls, metadata) {
             StepContinuation::FollowUp
@@ -52,6 +58,6 @@ impl ModelPolicy {
             StepContinuation::Review
         } else {
             StepContinuation::Finish
-        }
+        })
     }
 }

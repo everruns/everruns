@@ -1,15 +1,21 @@
 use super::*;
 
+pub(super) enum Surface<'a> {
+    Model(&'a ResolvedExecutionSnapshot),
+    Act(&'a ActInput, &'a crate::ExecutionSession),
+}
+
 pub(super) async fn load_execution_capabilities<A: RuntimeHostAdapter>(
     adapter: &A,
-    org_id: i64,
-    session_id: SessionId,
-    harness_id: HarnessId,
-    agent_id: Option<AgentId>,
-    locale: Option<String>,
-    blueprint_id: Option<&str>,
+    phase: &PhaseServices,
+    surface: Surface<'_>,
 ) -> everruns_contracts::error::Result<RuntimeExecutionCapabilities> {
+    let (org_id, session_id) = (phase.org_id, phase.session_id);
     let capability_registry = adapter.capability_registry();
+    let blueprint_id = match surface {
+        Surface::Model(snapshot) => snapshot.blueprint_id.as_deref(),
+        Surface::Act(input, _) => input.blueprint_id.as_deref(),
+    };
     if let Some(blueprint_id) = blueprint_id {
         let mut registry = ToolRegistry::with_defaults();
         #[cfg(feature = "builtins")]
@@ -33,29 +39,44 @@ pub(super) async fn load_execution_capabilities<A: RuntimeHostAdapter>(
         });
     }
 
-    let harness = adapter
-        .harness_store(org_id)
-        .get_harness(harness_id)
-        .await?
-        .ok_or_else(|| everruns_contracts::error::AgentLoopError::harness_not_found(harness_id))?;
-
-    let session = adapter
-        .session_store(org_id)
-        .get_session(session_id)
-        .await?
-        .ok_or_else(|| everruns_contracts::error::AgentLoopError::session_not_found(session_id))?;
-
-    let agent_store = adapter.agent_store(org_id);
-    let agent =
-        match agent_id {
-            Some(agent_id) => Some(agent_store.get_agent(agent_id).await?.ok_or_else(|| {
-                everruns_contracts::error::AgentLoopError::agent_not_found(agent_id)
-            })?),
-            None => None,
-        };
-
-    let resolved =
-        resolve_runtime_capabilities(&harness, agent.as_ref(), &session, &capability_registry);
+    let (resolved, locale, workspace_id) = match surface {
+        Surface::Model(snapshot) => (
+            crate::runtime_context::resolve_snapshot_capabilities(snapshot, &capability_registry),
+            snapshot.locale.clone(),
+            snapshot.workspace_id,
+        ),
+        Surface::Act(input, session) => {
+            let harness = adapter
+                .harness_store(org_id)
+                .get_harness(input.harness_id)
+                .await?
+                .ok_or_else(|| {
+                    everruns_contracts::error::AgentLoopError::harness_not_found(input.harness_id)
+                })?;
+            let agent = match input.agent_id {
+                Some(id) => Some(
+                    adapter
+                        .agent_store(org_id)
+                        .get_agent(id)
+                        .await?
+                        .ok_or_else(|| {
+                            everruns_contracts::error::AgentLoopError::agent_not_found(id)
+                        })?,
+                ),
+                None => None,
+            };
+            (
+                resolve_runtime_capabilities(
+                    &harness,
+                    agent.as_ref(),
+                    session,
+                    &capability_registry,
+                ),
+                input.locale.clone().or_else(|| session.locale.clone()),
+                session.workspace_id,
+            )
+        }
+    };
     // Executor (act) path: this builds the worker-side tool registry, not the
     // model-visible tool list. The model is left unset, so a model-adaptive
     // capability like `auto_tool_search` resolves to its provider-agnostic
@@ -65,7 +86,7 @@ pub(super) async fn load_execution_capabilities<A: RuntimeHostAdapter>(
     let prompt_ctx = SystemPromptContext {
         tool_disclosure: Default::default(),
         session_id,
-        locale: locale.or(session.locale.clone()),
+        locale,
         // Pin system-prompt file reads to the session's workspace (the default
         // 1:1 case is a transparent pass-through), then resolve through the
         // mount resolver (EVE-660): `/workspace` is a mount + cwd.
@@ -74,7 +95,7 @@ pub(super) async fn load_execution_capabilities<A: RuntimeHostAdapter>(
         // match the reason path — see its doc); server stores stay on `/workspace`.
         file_store: Some(crate::scoped_prompt_file_store(
             adapter.file_store(org_id),
-            session.workspace_id,
+            workspace_id,
         )),
         model: None,
         session_storage: None,
@@ -124,11 +145,11 @@ pub(super) async fn load_execution_capabilities<A: RuntimeHostAdapter>(
     // `finalize_hook_specs` (namespace stamping, stable ids, `disabled_contributions`
     // muting; TM-HOOK-004). The same helper backs the lifecycle firing points so
     // every event finalizes specs identically.
-    let tool_augmentor = adapter.tool_augmentor();
+
     let user_hook_specs = finalize_specs_from_configs(
         &resolved.resolved_capability_configs,
         &capability_registry,
-        tool_augmentor.as_deref(),
+        phase.session.augmentor.as_deref(),
     );
     // Persisted messages remain the immutable audit record, so they can contain
     // text removed by a provider-bound user_prompt_submit hook. Until there is a

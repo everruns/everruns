@@ -140,20 +140,17 @@ pub(crate) async fn check_finishing_turn<A: RuntimeHostAdapter>(
     }
     let resolved = adapter.load_resolved_turn(org_id, session_id).await?;
     let snapshot = &resolved.snapshot;
-    let requirements = snapshot
-        .capabilities
-        .iter()
-        .find(|c| c.capability_id() == crate::completion_requirements::CAPABILITY_ID);
     let semantic_review = snapshot.completion_check.applies(snapshot.unattended);
     let registry = adapter.capability_registry();
-    if !semantic_review
-        && requirements.is_none()
-        && !snapshot.capabilities.iter().any(|config| {
-            registry
-                .get(config.capability_id())
-                .is_some_and(|c| c.turn_finisher().is_some())
+    let finishers = snapshot
+        .capabilities
+        .iter()
+        .filter_map(|config| {
+            let hook = registry.get(config.capability_id())?.turn_finisher()?;
+            Some((hook, config.config_value()))
         })
-    {
+        .collect::<Vec<_>>();
+    if !semantic_review && finishers.is_empty() {
         return Ok(None);
     }
     if has_pending_background(adapter, org_id, session_id).await {
@@ -185,23 +182,21 @@ pub(crate) async fn check_finishing_turn<A: RuntimeHostAdapter>(
             tokens_now.saturating_sub(spent.tokens_before.unwrap_or(tokens_now)),
             (now - window_started_at).to_std().unwrap_or_default(),
         );
-    let unmet = requirements.and_then(|c| {
-        match crate::completion_requirements::CompletionRequirements::parse(c.config_value()) {
-            Ok(checks) => checks.unmet(messages, input_message_id, candidate),
-            Err(error) => Some(format!("Invalid completion requirements: {error}")),
+    use crate::capabilities::{FinishAction, TurnFinishingContext};
+    let evidence = TurnFinishingContext {
+        answer: candidate,
+        input_message_id,
+        messages: messages
+            .iter()
+            .position(|m| m.id == input_message_id)
+            .map_or(&[], |i| &messages[i..]),
+    };
+    // Completion is unanimous. A passing hook cannot override missing evidence.
+    let unmet = finishers.into_iter().find_map(|(hook, config)| {
+        match hook.on_turn_finishing(evidence, config) {
+            FinishAction::Complete => None,
+            FinishAction::Continue(reason) => Some(bounded(&reason, 2000)),
         }
-    });
-    // A custom continuation uses the same evidence record and budget as
-    // built-in requirements. It cannot override a failing required check.
-    let unmet = unmet.or_else(|| {
-        snapshot.capabilities.iter().find_map(|config| {
-            let hook = registry.get(config.capability_id())?.turn_finisher()?;
-            use crate::capabilities::FinishAction;
-            match hook.on_turn_finishing(candidate, config.config_value()) {
-                FinishAction::Complete => None,
-                FinishAction::Continue(reason) => Some(bounded(&reason, 2000)),
-            }
-        })
     });
     let review = match (unmet, stopped) {
         (Some(reason), _) => Ok((CompletionVerdict::InProgress, reason)),
@@ -353,7 +348,7 @@ async fn has_pending_background<A: RuntimeHostAdapter>(
     session_id: SessionId,
 ) -> bool {
     use crate::session_task::{SessionTaskState, TASK_KIND_MONITOR};
-    let Some(registry) = adapter.session_task_registry(org_id) else {
+    let Some(registry) = adapter.session_services(org_id).tasks else {
         return false;
     };
     match registry.list(session_id, None).await {

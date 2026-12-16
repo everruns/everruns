@@ -72,7 +72,7 @@ pub(crate) fn context<A: crate::host::RuntimeHostAdapter>(
             turn_id,
         }));
     }
-    if let Some(cancel) = adapter.turn_cancel_requested() {
+    if let Some(cancel) = adapter.cancellation().requested {
         context = context.with_cancel(cancel);
     }
     context

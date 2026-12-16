@@ -1,6 +1,5 @@
 // In-process host builder and runner.
 
-use crate::ExecutionContext;
 use crate::agent_definition::AgentDefinition;
 #[cfg(feature = "mcp")]
 use crate::capabilities::collect_capability_mcp_servers;
@@ -8,7 +7,6 @@ use crate::capabilities::{
     Capability, CapabilityRegistry, CapabilityStatus, resolve_capability_configs,
 };
 use crate::config_layer::AgentConfigOverlay;
-use crate::engine::ReasonInput;
 use crate::engine::TurnExecution;
 use crate::engine::{TurnPlan, TurnState};
 use crate::events::{
@@ -23,9 +21,7 @@ use crate::host::events::{
     EventHistory, EventLog, EventReadLimit, EventReadRequest, HostEventEmitter,
 };
 use crate::host::in_memory::{InMemorySessionFileStore, InMemorySessionFileSystemFactory};
-use crate::host::runtime_host::{
-    ResolvedTurnInputs, RuntimeHostAdapter, run_user_prompt_submit_for_message,
-};
+use crate::host::runtime_host::{PromptHooks, ResolvedTurnInputs, RuntimeHostAdapter};
 use crate::host::{HostComposition, SessionFileSystemFactoryContext, SessionMutator};
 use crate::lifecycle_hooks::UserPromptDecision;
 use crate::message::{ContentPart, RuntimeMessage};
@@ -1098,30 +1094,25 @@ impl InProcessRuntime {
 
         let snapshot = self.resolved_execution_snapshot(session_id).await?;
         let org_id = in_process_internal_org_id(&snapshot.organization_id);
+        let resolved = crate::runtime_context::resolve_snapshot_capabilities(
+            &snapshot,
+            &self.capability_registry(),
+        );
+        let hooks = PromptHooks::new(
+            self,
+            org_id,
+            session_id,
+            turn_id,
+            snapshot.agent_id,
+            &resolved.resolved_capability_configs,
+            &self.session_services(org_id),
+        );
         for input in inputs {
             let mut message = input.into_message();
-            let hook_input = ReasonInput {
-                context: ExecutionContext::new(session_id, turn_id, message.id)
-                    .with_workspace_id(snapshot.workspace_id),
-                harness_id: snapshot.harness_id,
-                agent_id: snapshot.agent_id,
-                org_id,
-                mcp_tool_definitions: vec![],
-                previous_response_id: None,
-                iteration: 1,
-            };
-            if let Some(result) = run_user_prompt_submit_for_message(
-                self,
-                org_id,
-                &hook_input,
-                message.content_to_llm_string(),
-            )
-            .await?
-            {
-                let enforced = match result.decision {
-                    UserPromptDecision::Continue { message }
-                        if message != result.original_message =>
-                    {
+            if let Some(hooks) = &hooks {
+                let original = message.content_to_llm_string();
+                let enforced = match hooks.check(&original).await {
+                    UserPromptDecision::Continue { message } if message != original => {
                         Some((message, false))
                     }
                     UserPromptDecision::Block {

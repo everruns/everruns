@@ -20,7 +20,7 @@
 //! - A global concurrency cap bounds the number of simultaneously executing
 //!   calls (configurable via `EVERRUNS_ACT_MAX_TOOL_CONCURRENCY`).
 //! - The model/runtime can force fully sequential execution via
-//!   [`ScheduleConfig::serialize_all`] (wired to the request's
+//!   `serialize_all` (wired to the request's
 //!   `parallel_tool_calls = false`).
 //!
 //! CPU-offload of individual heavy tools is intentionally *not* handled here:
@@ -33,7 +33,7 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::sync::Arc;
 
-use futures::future::join_all;
+use futures::{FutureExt, future::join_all};
 use tokio::sync::Semaphore;
 
 use super::act::ToolCallResult;
@@ -111,133 +111,106 @@ fn split_at_cap(mut tool_calls: Vec<ToolCall>, cap: usize) -> (Vec<ToolCall>, Ve
     (tool_calls, rejected)
 }
 
-/// Configuration for a single scheduling pass.
-#[derive(Debug, Clone, Copy)]
-pub struct ScheduleConfig {
-    /// Maximum number of tool calls executing simultaneously.
-    pub max_concurrency: usize,
-    /// When true, run every call strictly sequentially in arrival order,
-    /// ignoring concurrency classes entirely. Set when the request asked to
-    /// disable parallel tool use.
-    pub serialize_all: bool,
+type ClassWait = futures::future::Shared<futures::future::BoxFuture<'static, ()>>;
+
+/// A turn that has outstanding provider jobs shares their permits and
+/// concurrency classes with subsequent Act batches. The protocol still owns
+/// delivery, deadlines and its private journal.
+pub(crate) struct ToolScheduler {
+    permits: Arc<Semaphore>,
+    classes: std::sync::Mutex<HashMap<String, ClassWait>>,
 }
 
-impl Default for ScheduleConfig {
+impl Default for ToolScheduler {
     fn default() -> Self {
-        Self {
-            max_concurrency: configured_max_tool_concurrency(),
-            serialize_all: false,
-        }
+        Self::new(configured_max_tool_concurrency())
     }
 }
 
-/// Execute `n` tool calls according to `config` and per-call conflict classes.
-///
-/// - `classes[i]` is the conflict key for call `i`: `None`, empty, or a missing
-///   entry (a `classes` slice shorter than `n`) means the call has no conflicts
-///   and may run concurrently with anything; calls sharing the same
-///   `Some(class)` run sequentially in arrival order. `classes` should normally
-///   have exactly `n` entries; extra entries are ignored.
-/// - `run(i)` produces the future that executes call `i`. It is invoked lazily,
-///   only once the scheduler is ready to start that call (after acquiring a
-///   concurrency permit and, for a serialized class, after the previous call in
-///   the class has finished).
-///
-/// Results are returned in the original `0..n` order regardless of completion
-/// order. `run` is never invoked more than once per index.
-pub async fn schedule<R, MkFut, Fut>(
-    n: usize,
-    classes: &[Option<String>],
-    config: ScheduleConfig,
-    run: MkFut,
-) -> Vec<R>
-where
-    MkFut: Fn(usize) -> Fut,
-    Fut: Future<Output = R>,
-{
-    if n == 0 {
-        return Vec::new();
-    }
-
-    // Fully sequential mode: simplest correct behavior, used when the request
-    // disabled parallel tool use.
-    if config.serialize_all || n == 1 {
-        let mut results = Vec::with_capacity(n);
-        for i in 0..n {
-            results.push(run(i).await);
-        }
-        return results;
-    }
-
-    // Build serialized groups: each named class collects its call indices in
-    // arrival order; class-less calls each form their own singleton group so
-    // they run with full parallelism. `groups` preserves first-seen order for
-    // deterministic, arrival-ordered scheduling.
-    //
-    // Iterate `0..n` (not `classes.iter()`) and treat any missing/empty entry
-    // as "no class": every call index is scheduled exactly once regardless of
-    // the `classes` slice length, so a short slice can never silently drop a
-    // call in release builds (where the `debug_assert_eq!` above is gone).
-    let mut groups: Vec<Vec<usize>> = Vec::new();
-    let mut class_index: HashMap<&str, usize> = HashMap::new();
-    for i in 0..n {
-        match classes
-            .get(i)
-            .and_then(|class| class.as_deref())
-            .filter(|class| !class.is_empty())
-        {
-            Some(key) => {
-                if let Some(&g) = class_index.get(key) {
-                    groups[g].push(i);
-                } else {
-                    class_index.insert(key, groups.len());
-                    groups.push(vec![i]);
-                }
-            }
-            None => groups.push(vec![i]),
+impl ToolScheduler {
+    pub(crate) fn new(limit: usize) -> Self {
+        Self {
+            permits: Arc::new(Semaphore::new(limit.max(1))),
+            classes: Default::default(),
         }
     }
 
-    let semaphore = Arc::new(Semaphore::new(config.max_concurrency.max(1)));
-    let run = &run;
-
-    // THREAT[TM-DOS-015]: the semaphore bounds global act-batch fan-out.
-    // Each group runs its members sequentially; groups run concurrently. A
-    // permit is held only for the duration of an individual call, so the cap
-    // bounds total in-flight executions across all groups.
-    let group_futures = groups.into_iter().map(|group| {
-        let semaphore = semaphore.clone();
+    /// Reserve class order before spawning. Dropping even an unpolled
+    /// reservation closes its sender without bypassing earlier calls.
+    pub(crate) fn reserve(
+        &self,
+        class: Option<&str>,
+        serial: bool,
+    ) -> impl Future<Output = Admission> + Send + use<> {
+        let key = if serial {
+            Some("")
+        } else {
+            class.filter(|k| !k.is_empty())
+        };
+        let order = key.map(|key| {
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            let mut classes = self.classes.lock().unwrap_or_else(|e| e.into_inner());
+            let previous = classes.get(key).cloned();
+            classes.insert(key.to_owned(), class_tail(previous.clone(), rx));
+            (previous, tx)
+        });
+        let permits = self.permits.clone();
         async move {
-            let mut out: Vec<(usize, R)> = Vec::with_capacity(group.len());
-            for idx in group {
-                // Unreachable: the semaphore is created above and never
-                // closed. Kept as a panic because both alternatives are worse
-                // than a loud failure — running unbounded drops the TM-DOS-015
-                // cap, and skipping the call silently loses a tool result.
-                #[expect(
-                    clippy::expect_used,
-                    reason = "TM-DOS-015: fail closed rather than lose the concurrency bound"
-                )]
-                let permit = semaphore
-                    .acquire()
-                    .await
-                    .expect("tool scheduler semaphore is never closed");
-                let result = run(idx).await;
-                drop(permit);
-                out.push((idx, result));
+            if let Some((Some(previous), _)) = &order {
+                previous.clone().await;
             }
-            out
+            // THREAT[TM-DOS-015]: wait for the class before taking capacity.
+            #[expect(
+                clippy::expect_used,
+                reason = "the private scheduler semaphore is never closed"
+            )]
+            let permit = permits.acquire_owned().await.expect("scheduler closed");
+            Admission {
+                _permit: permit,
+                _order: order.map(|(_, tx)| tx),
+            }
         }
-    });
+    }
 
-    // Flatten and restore original ordering.
-    let mut indexed: Vec<(usize, R)> = join_all(group_futures)
+    pub(super) async fn schedule<R, F: Future<Output = R>>(
+        &self,
+        n: usize,
+        classes: &[Option<String>],
+        serial: bool,
+        run: impl Fn(usize) -> F,
+    ) -> Vec<R> {
+        // join_all preserves the original call order, including missing classes.
+        let run = &run;
+        join_all((0..n).map(|index| {
+            let admission = self.reserve(classes.get(index).and_then(Option::as_deref), serial);
+            async move {
+                let _permit = admission.await;
+                run(index).await
+            }
+        }))
         .await
-        .into_iter()
-        .flatten()
-        .collect();
-    indexed.sort_by_key(|(idx, _)| *idx);
-    indexed.into_iter().map(|(_, r)| r).collect()
+    }
+}
+
+pub(crate) struct Admission {
+    _permit: tokio::sync::OwnedSemaphorePermit,
+    _order: Option<tokio::sync::oneshot::Sender<()>>,
+}
+
+// A cancelled middle member still waits for its predecessor before releasing
+// successors. Cancelling a queued call cannot open a gap in class ordering.
+fn class_tail(
+    previous: Option<ClassWait>,
+    receiver: tokio::sync::oneshot::Receiver<()>,
+) -> ClassWait {
+    async move {
+        if let Some(previous) = previous {
+            previous.await;
+        }
+        let _ = receiver.await;
+    }
+    .boxed()
+    .shared()
 }
 
 #[cfg(test)]
@@ -245,6 +218,20 @@ mod tests {
     use super::*;
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[tokio::test]
+    async fn cancelled_reservation_keeps_class_order_across_batches() {
+        let scheduler = ToolScheduler::new(2);
+        let first = scheduler.reserve(Some("fs"), false).await;
+        let middle = scheduler.reserve(Some("fs"), false);
+        drop(middle);
+        let classes = [Some("fs".to_string())];
+        let batch = scheduler.schedule(1, &classes, false, |_| async {});
+        futures::pin_mut!(batch);
+        assert!(futures::poll!(&mut batch).is_pending());
+        drop(first);
+        batch.await;
+    }
 
     fn calls(n: usize) -> Vec<ToolCall> {
         (0..n)
@@ -305,13 +292,9 @@ mod tests {
     #[tokio::test]
     async fn preserves_input_order() {
         let classes = vec![None, None, None];
-        let results = schedule(
-            3,
-            &classes,
-            ScheduleConfig::default(),
-            |i| async move { i * 10 },
-        )
-        .await;
+        let results = ToolScheduler::default()
+            .schedule(3, &classes, false, |i| async move { i * 10 })
+            .await;
         assert_eq!(results, vec![0, 10, 20]);
     }
 
@@ -321,15 +304,16 @@ mod tests {
         // Three class-less calls => three singleton groups => full parallelism.
         let classes = vec![None, None, None];
         let t = tracker.clone();
-        schedule(3, &classes, ScheduleConfig::default(), |i| {
-            let t = t.clone();
-            async move {
-                t.enter(&i.to_string());
-                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-                t.exit(&i.to_string());
-            }
-        })
-        .await;
+        ToolScheduler::default()
+            .schedule(3, &classes, false, |i| {
+                let t = t.clone();
+                async move {
+                    t.enter(&i.to_string());
+                    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                    t.exit(&i.to_string());
+                }
+            })
+            .await;
         assert_eq!(tracker.max_in_flight.load(Ordering::SeqCst), 3);
     }
 
@@ -343,15 +327,16 @@ mod tests {
             Some("fs".to_string()),
         ];
         let t = tracker.clone();
-        schedule(3, &classes, ScheduleConfig::default(), |i| {
-            let t = t.clone();
-            async move {
-                t.enter(&i.to_string());
-                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-                t.exit(&i.to_string());
-            }
-        })
-        .await;
+        ToolScheduler::default()
+            .schedule(3, &classes, false, |i| {
+                let t = t.clone();
+                async move {
+                    t.enter(&i.to_string());
+                    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+                    t.exit(&i.to_string());
+                }
+            })
+            .await;
         assert_eq!(tracker.max_in_flight.load(Ordering::SeqCst), 1);
         let events = tracker.events.lock().unwrap().clone();
         assert_eq!(
@@ -367,15 +352,16 @@ mod tests {
         // Peak concurrency should be 3: one fs + two free.
         let classes = vec![Some("fs".to_string()), None, Some("fs".to_string()), None];
         let t = tracker.clone();
-        schedule(4, &classes, ScheduleConfig::default(), |i| {
-            let t = t.clone();
-            async move {
-                t.enter(&i.to_string());
-                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-                t.exit(&i.to_string());
-            }
-        })
-        .await;
+        ToolScheduler::default()
+            .schedule(4, &classes, false, |i| {
+                let t = t.clone();
+                async move {
+                    t.enter(&i.to_string());
+                    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                    t.exit(&i.to_string());
+                }
+            })
+            .await;
         assert_eq!(tracker.max_in_flight.load(Ordering::SeqCst), 3);
     }
 
@@ -383,20 +369,17 @@ mod tests {
     async fn global_cap_bounds_concurrency() {
         let tracker = Arc::new(Tracker::default());
         let classes = vec![None; 10];
-        let cfg = ScheduleConfig {
-            max_concurrency: 2,
-            serialize_all: false,
-        };
         let t = tracker.clone();
-        schedule(10, &classes, cfg, |i| {
-            let t = t.clone();
-            async move {
-                t.enter(&i.to_string());
-                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-                t.exit(&i.to_string());
-            }
-        })
-        .await;
+        ToolScheduler::new(2)
+            .schedule(10, &classes, false, |i| {
+                let t = t.clone();
+                async move {
+                    t.enter(&i.to_string());
+                    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                    t.exit(&i.to_string());
+                }
+            })
+            .await;
         assert!(tracker.max_in_flight.load(Ordering::SeqCst) <= 2);
     }
 
@@ -405,7 +388,9 @@ mod tests {
         // A `classes` slice shorter than `n` must not drop calls: missing
         // entries are treated as "no class" and every index still runs.
         let classes = vec![Some("ws".to_string())]; // len 1, but n = 3
-        let results = schedule(3, &classes, ScheduleConfig::default(), |i| async move { i }).await;
+        let results = ToolScheduler::default()
+            .schedule(3, &classes, false, |i| async move { i })
+            .await;
         assert_eq!(results, vec![0, 1, 2]);
     }
 
@@ -413,21 +398,18 @@ mod tests {
     async fn serialize_all_ignores_classes() {
         let tracker = Arc::new(Tracker::default());
         let classes = vec![None, None, None];
-        let cfg = ScheduleConfig {
-            max_concurrency: 8,
-            serialize_all: true,
-        };
         let t = tracker.clone();
-        let results = schedule(3, &classes, cfg, |i| {
-            let t = t.clone();
-            async move {
-                t.enter(&i.to_string());
-                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-                t.exit(&i.to_string());
-                i
-            }
-        })
-        .await;
+        let results = ToolScheduler::new(8)
+            .schedule(3, &classes, true, |i| {
+                let t = t.clone();
+                async move {
+                    t.enter(&i.to_string());
+                    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+                    t.exit(&i.to_string());
+                    i
+                }
+            })
+            .await;
         assert_eq!(results, vec![0, 1, 2]);
         assert_eq!(tracker.max_in_flight.load(Ordering::SeqCst), 1);
     }

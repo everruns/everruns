@@ -701,7 +701,7 @@ impl LocalSessionRunner for EngineSessionRunner {
 /// Outcome of the session's latest turn, read from its canonical journal:
 /// `completed`, `failed`, `cancelled` or `sealed`, matching what hosted
 /// platform stores report for a settled child. `None` when no turn has
-/// finished, or when a later turn started and has not finished yet, so an idle
+/// finished, or when a later input or start has no terminal outcome yet, so a
 /// session never reads as a success it did not have.
 pub(crate) async fn latest_terminal_turn_status(
     event_log: Arc<dyn everruns_core::host::EventLog>,
@@ -718,7 +718,7 @@ pub(crate) async fn latest_terminal_turn_status(
             .map_err(|error| AgentLoopError::store(error.to_string()))?;
         for event in &page.events {
             status = match event.event_type.as_str() {
-                everruns_core::TURN_STARTED => None,
+                everruns_core::events::INPUT_MESSAGE | everruns_core::TURN_STARTED => None,
                 everruns_core::TURN_COMPLETED => Some("completed"),
                 everruns_core::TURN_FAILED => Some("failed"),
                 everruns_core::TURN_CANCELLED => Some("cancelled"),

@@ -82,7 +82,7 @@ async fn runtime(extensions: HostExtensions) -> Result<InProcessRuntime> {
 #[tokio::test]
 async fn an_empty_bundle_leaves_the_runtime_as_it_was() {
     let runtime = runtime(HostExtensions::default()).await.unwrap();
-    assert!(runtime.budget_checker(1, None).is_none());
+    assert!(runtime.turn_policies(1, None).budget.is_none());
     assert!(
         runtime
             .tool_services(1, SessionId::new())
@@ -120,7 +120,8 @@ async fn each_slot_reaches_the_turn_through_its_adapter_method() {
 
     let agent = AgentId::new();
     let budgets = runtime
-        .budget_checker(1, Some(agent))
+        .turn_policies(1, Some(agent))
+        .budget
         .unwrap()
         .check_budgets("s")
         .await

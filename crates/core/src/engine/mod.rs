@@ -71,15 +71,15 @@ pub(crate) mod tool_call_integrity {
     };
 }
 
+pub(crate) use execution::ToolScheduler;
 pub use execution::capability_usage_records;
 pub use execution::tool_cancel;
 pub use execution::tool_detach;
 pub use execution::tool_steering;
 pub use execution::{
-    ActAtom, ActInput, ActResult, ClientSideToolHook, ConnectionSetupHook, ExecutionContext,
-    NativeExecutionCounts, OutputHardLimitHook, PostActAction, PostActHook, ReasonAtom,
-    ReasonInput, ReasonResult, StepContinuation, ThreadCpuClock, ToolApprovalPauseHook,
-    ToolCallResult, answer_continues_turn, has_pending_tool_approval,
+    ActAtom, ActInput, ActResult, ExecutionContext, NativeExecutionCounts, OutputHardLimitHook,
+    PostActAction, PostActHook, ReasonAtom, ReasonInput, ReasonResult, StepContinuation,
+    ThreadCpuClock, ToolCallResult, answer_continues_turn, has_pending_tool_approval,
 };
 pub use machine::{ExecutionTransition, TurnExecution};
 pub use phase_effects::{PhaseEffect, PhaseEffectSink};

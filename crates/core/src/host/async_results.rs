@@ -14,7 +14,6 @@ use everruns_contracts::{
     tool_types::{ToolCall, ToolDefinition, ToolPolicy, ToolResult},
     typed_id::MessageId,
 };
-use futures::FutureExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -26,14 +25,13 @@ use std::{
     },
     time::Duration,
 };
-use tokio::sync::{Mutex, Semaphore};
+use tokio::sync::Mutex;
 
 const TURN_MARKER: &str = "everruns.async_tools_turn";
 const WAIT_DESCRIPTION: &str = "Wait for a running asynchronous tool result.";
 const MAX_PENDING: usize = 64;
 const JOB_TIMEOUT: Duration = Duration::from_secs(1800);
 
-type ClassWait = futures::future::Shared<futures::future::BoxFuture<'static, ()>>;
 type Steering = Option<Arc<dyn crate::engine::tool_steering::ToolBatchSteering>>;
 /// One coordinator per drive. A plain turn never allocates a timer or opens a journal.
 #[derive(Default)]
@@ -116,8 +114,7 @@ pub(crate) struct AsyncTurn {
     journal: SharedNativeAsyncJournal,
     state: Mutex<(NativeAsyncCheckpoint, Protocol)>,
     jobs: Mutex<HashMap<String, OwnedJob>>,
-    permits: Arc<Semaphore>,
-    classes: Mutex<HashMap<String, ClassWait>>,
+    pub(super) scheduler: Arc<crate::engine::ToolScheduler>,
     closing: Arc<AtomicBool>,
     pending: AtomicBool,
     progress: Arc<std::sync::Mutex<HashMap<String, String>>>,
@@ -345,10 +342,7 @@ impl AsyncTurn {
             journal,
             state: Mutex::new((envelope, protocol)),
             jobs: Mutex::new(HashMap::new()),
-            permits: Arc::new(Semaphore::new(
-                crate::engine::configured_max_tool_concurrency(),
-            )),
-            classes: Mutex::new(HashMap::new()),
+            scheduler: Default::default(),
             closing: Arc::new(AtomicBool::new(false)),
             pending: AtomicBool::new(pending),
             progress: Default::default(),
@@ -534,11 +528,8 @@ impl AsyncTurn {
             .iter()
             .find(|d| d.name() == call.name)
             .ok_or_else(|| AgentLoopError::config("tool is outside the authorized tool set"))?;
-        let class = if assembled.turn_agent.parallel_tool_calls == Some(false) {
-            Some(String::new())
-        } else {
-            definition.hints().concurrency_class.clone()
-        };
+        let class = definition.concurrency_class();
+        let serial = assembled.turn_agent.parallel_tool_calls == Some(false);
         let mut act = ActInput {
             org_id: Some(input.org_id),
             context: input.context.clone().next_exec(),
@@ -593,18 +584,7 @@ impl AsyncTurn {
             self.pending.store(true, Ordering::SeqCst);
             self.save(&mut state).await?;
         }
-        let (predecessor, finished) = match class {
-            Some(class) => {
-                let (tx, rx) = tokio::sync::oneshot::channel();
-                let mut classes = self.classes.lock().await;
-                let previous = classes.get(&class).cloned();
-                classes.insert(class, class_tail(previous.clone(), rx));
-                (previous, Some(tx))
-            }
-            None => (None, None),
-        };
-        let finished = ClassDone(finished);
-        let permits = self.permits.clone();
+        let admission = self.scheduler.reserve(class, serial);
         let emitter = Arc::new(ProgressEmitter {
             inner: adapter.event_emitter(),
             progress: self.progress.clone(),
@@ -614,22 +594,18 @@ impl AsyncTurn {
         let closing = self.closing.clone();
         let job = tokio::spawn(async move {
             let execute = async move {
-                let _finished = finished;
-                if let Some(previous) = predecessor {
-                    previous.await;
-                }
-                let _permit = permits
-                    .acquire()
-                    .await
-                    .map_err(|_| AgentLoopError::Cancelled)?;
+                let _permit = admission.await;
                 if closing.load(Ordering::SeqCst) {
                     return Err(AgentLoopError::Cancelled);
                 }
-                let result = super::runtime_host::execute_act_activity_with_emitter(
+                let result = super::runtime_host::dispatch_act(
                     &adapter,
                     act,
                     steering,
-                    Some(emitter),
+                    super::runtime_host::ActDispatch {
+                        emitter: Some(emitter),
+                        ..Default::default()
+                    },
                 )
                 .await?;
                 if result.blocked || result.waiting_for_tool_results {
@@ -1352,33 +1328,6 @@ impl crate::event_emitter::EventEmitter for ProgressEmitter {
     }
 }
 
-// A cancelled middle member still waits for its predecessor before releasing
-// successors. Cancelling a queued call cannot open a gap in class ordering.
-fn class_tail(
-    previous: Option<ClassWait>,
-    receiver: tokio::sync::oneshot::Receiver<()>,
-) -> ClassWait {
-    async move {
-        if let Some(previous) = previous {
-            previous.await;
-        }
-        let _ = receiver.await;
-    }
-    .boxed()
-    .shared()
-}
-
-// Installed before spawning: even cancellation before a task's first poll
-// releases its successor without changing the class's admission order.
-struct ClassDone(Option<tokio::sync::oneshot::Sender<()>>);
-impl Drop for ClassDone {
-    fn drop(&mut self) {
-        if let Some(done) = self.0.take() {
-            let _ = done.send(());
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1399,18 +1348,6 @@ mod tests {
             message.metadata.unwrap()[ASYNC_RESULT_STATUS],
             json!("failed")
         );
-    }
-
-    #[tokio::test]
-    async fn cancelled_middle_class_member_cannot_overtake_a_running_predecessor() {
-        let (first, a) = tokio::sync::oneshot::channel();
-        let (middle, b) = tokio::sync::oneshot::channel();
-        let tail = class_tail(Some(class_tail(None, a)), b);
-        drop(middle);
-        futures::pin_mut!(tail);
-        assert!(futures::poll!(&mut tail).is_pending());
-        drop(first);
-        assert!(futures::poll!(&mut tail).is_ready());
     }
 
     #[test]
