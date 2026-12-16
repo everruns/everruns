@@ -2,6 +2,8 @@
 
 ## 2026-12-16
 
+- [Progress guard](execution/capabilities.md#progressguard) can opt in to session-local validation exit status and staleness after observed workspace writes, without changing tool gates.
+
 - Lifted the publication holds for Dreaming and [Engine-owned durable
   execution](framework/engine-durable-sessions.md), including Cloudflare
   Durable Objects and celld. Both now follow the regular
@@ -16,8 +18,6 @@
 - [Tool execution](execution/tool-execution.md) defines opt-in validation of final
   arguments against full tool schemas, with value-free diagnostics and offline
   schema resolution.
-
-- [Progress guard](execution/capabilities.md#progressguard) can opt in to session-local validation exit status and staleness after observed workspace writes, without changing tool gates.
 
 - [Turn state](foundations/sans-io-turn-state.md) describes typed transitions,
   shared replay accounting and turn-owned async jobs. [Tool execution](execution/tool-execution.md)
