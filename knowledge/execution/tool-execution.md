@@ -388,7 +388,7 @@ Two sources feed the chain, in this order:
 1. **Capability hooks**: from active capabilities via `Capability::pre_tool_use_hooks()`. This is the boundary for in-process, cross-cutting policy such as approval gating (consult an approval gate, honoring each tool's `ToolHints`).
 2. **User-hook specs**: `pre_tool_use` hooks dispatched per `knowledge/runtime-resources/user-hooks.md`.
 
-Policy gates decide on the call that executes, not the call the model wrote (EVE-1184). A hook marked as a policy gate (`PolicyGate` in `crates/contracts/src/runtime/tool_hooks.rs`; tool approval and `tool_use` guardrails) runs after every transforming hook regardless of declaration order, so a later hook cannot rewrite an approved call into one nobody approved. Approval requests therefore show, and fingerprint, the rewritten arguments. If a gate itself rewrites the call, every gate decides again on the new arguments; a chain that does not settle fails closed. See `run_pre_tool_use_hooks` in `crates/core/src/engine/execution/act_hooks.rs`.
+Policy gates decide on the call that executes, not the call the model wrote (EVE-1184). A hook marked as a policy gate (`PolicyGate` in `crates/contracts/src/runtime/tool_hooks.rs`; tool approval and `tool_use` guardrails) runs after every transforming hook regardless of declaration order, so a later hook cannot rewrite an approved call into one nobody approved. Approval requests therefore show, and fingerprint, the rewritten arguments. A gate can allow, block or defer the final call. The engine rejects any gate that attempts to replace it. Earlier approvals never run twice. See `run_pre_tool_use_hooks` in `crates/core/src/engine/execution/act_hooks.rs`.
 
 The event log records what ran as well as what the model asked for (EVE-1209). `tool.started` carries the model-authored call. When pre-tool hooks rewrote the arguments of a call that then ran, `tool.completed` also carries the executed arguments, bounded by the same preview budget as the approval card (`preview_tool_arguments` in `crates/contracts/src/tool_approval_types.rs`), with credential-named fields withheld because a hook may inject a credential the model never saw. Calls nobody rewrote, and blocked or deferred calls, leave the event unchanged. See `ToolCompletedData` in `crates/contracts/src/runtime/events/tool_data.rs`.
 
@@ -408,9 +408,10 @@ after each individual tool execution, before the engine Act phase emits events.
 Capabilities contribute hooks via `Capability::post_tool_exec_hooks()`; the
 engine owns hook ordering and execution.
 
-Two hook slots run in sequence:
-1. **Capability hooks** (`post_tool_hooks`), from active capabilities (e.g. `tool_output_persistence`)
-2. **Final hooks** (`final_post_tool_hooks`), always-on infrastructure (e.g. EVE-225 hard limit)
+The act batch, nested calls and detached completions share one `ToolPipeline`.
+Capability hooks process each result. For results entering model context,
+runtime infrastructure hooks run next and `OutputHardLimitHook` always runs
+last. Nested background calls keep their own artifacts outside model context.
 
 Current hooks:
 - **PersistOutputHook** (`tool_output_persistence` capability; also installed as an always-on final hook): When a tool declares `persist_output: true` in hints, writes stdout to `/outputs/{tool_call_id}.stdout` and stderr to `/outputs/{tool_call_id}.stderr` in session VFS. It injects `full_output`, `total_lines`, and `output_files` only for persisted content absent from the inline result, keeping complete-output retention internal. It skips cleanly if no session file store is present, and skips if another hook already injected `output_files`. See `crates/core/src/builtins/tool_output_persistence.rs`.

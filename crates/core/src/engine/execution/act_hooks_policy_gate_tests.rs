@@ -150,7 +150,7 @@ async fn a_transform_block_stops_the_chain_before_any_gate() {
 }
 
 #[tokio::test]
-async fn gates_decide_again_when_a_gate_rewrites_the_call() {
+async fn a_gate_rewrite_is_blocked_without_repeating_earlier_authorizations() {
     let first = Arc::new(DenyRm::default());
     let decision = run(
         vec![
@@ -165,10 +165,7 @@ async fn gates_decide_again_when_a_gate_rewrites_the_call() {
         matches!(decision, PreToolUseDecision::Block { .. }),
         "{decision:?}"
     );
-    assert_eq!(
-        *first.seen.lock().unwrap(),
-        vec!["ls".to_string(), "rm -rf /".to_string()]
-    );
+    assert_eq!(*first.seen.lock().unwrap(), vec!["ls".to_string()]);
 }
 
 /// Rewrites to a different value on every call, so gates never settle.
@@ -197,5 +194,5 @@ async fn gates_that_never_settle_fail_closed() {
     let PreToolUseDecision::Block { reason, .. } = decision else {
         panic!("expected Block, got {decision:?}");
     };
-    assert!(reason.contains("did not settle"), "{reason}");
+    assert!(reason.contains("attempted to rewrite"), "{reason}");
 }

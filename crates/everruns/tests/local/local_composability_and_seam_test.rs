@@ -154,7 +154,10 @@ async fn embedder_bus_and_fs_factory_are_used() {
         "injected task registry must be visible via the adapter"
     );
     assert!(
-        runtime.schedule_store(local.org_id()).is_some(),
+        runtime
+            .tool_services(local.org_id(), session_id)
+            .schedule_store
+            .is_some(),
         "injected schedule store must be visible via the adapter"
     );
 
@@ -241,7 +244,8 @@ async fn seam_task_lifecycle_round_trips_through_injected_registry() {
 
     // The schedule store from the adapter is the same SQLite-backed store.
     let schedule_store = runtime
-        .schedule_store(local.org_id())
+        .tool_services(local.org_id(), session_id)
+        .schedule_store
         .expect("schedule store");
     schedule_store
         .create_schedule(

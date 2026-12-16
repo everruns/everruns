@@ -1,11 +1,13 @@
 use super::compaction::materially_reduced;
 use super::observability::build_request_options;
+use super::output_hooks::client_visible_guardrail_text;
 use super::*;
 use crate::engine::driver_registry::{
     LlmCallConfig, LlmCompletionMetadata, PromptCacheConfig, PromptCacheRetention,
     PromptCacheStrategy,
 };
 use crate::engine::events::CapabilityUsageKind;
+use crate::engine::output_guardrail::ArmedGuardrail;
 use everruns_contracts::reasoning::{ReasoningContentPart, ReasoningText};
 use serde_json::json;
 

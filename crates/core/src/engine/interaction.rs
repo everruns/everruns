@@ -11,45 +11,44 @@ pub(super) enum ActDecision {
     Continue,
 }
 
-impl ActDecision {
-    pub(super) fn decide(
-        outcome: ActOutcome,
-        setup_connection: bool,
-        url_elicitation: bool,
-        ask_user: bool,
-    ) -> Self {
-        if outcome.blocked {
-            Self::Blocked
-        } else if outcome.soft_approval_requested && !outcome.waiting_for_tool_results {
-            // The request itself ends the turn. Another model call can duplicate it.
-            Self::Complete
-        } else if act_pauses_turn(outcome, setup_connection, url_elicitation, ask_user) {
-            Self::Park
-        } else if outcome.waiting_for_ask_user {
-            // Unlike a URL result, an unanswered question needs an explicit reply.
-            Self::AnswerDefaults
-        } else {
-            Self::Continue
-        }
-    }
+/// The client interactions the host can resolve for this tool batch.
+#[derive(Debug, Clone, Default)]
+pub struct InteractionPolicy {
+    pub setup_connection_hint_enabled: bool,
+    pub url_elicitation_hint_enabled: bool,
+    pub ask_user_hint_enabled: bool,
+    /// The `ask_user` calls the act left pending, as `(tool_call_id,
+    /// arguments)`. Carried here rather than on [`ActOutcome`], which is `Copy`
+    /// and cannot hold them. Empty unless the act paused on `ask_user`.
+    pub ask_user_calls: Vec<(String, serde_json::Value)>,
 }
 
-/// Whether an act outcome parks the turn, given the session's pause hints.
-///
-/// One definition, so every caller pauses on exactly the same conditions.
-pub fn act_pauses_turn(
-    outcome: ActOutcome,
-    setup_connection_hint_enabled: bool,
-    url_elicitation_hint_enabled: bool,
-    ask_user_hint_enabled: bool,
-) -> bool {
-    outcome.waiting_for_tool_results
-        && if outcome.waiting_for_tool_approval {
-            true
+impl InteractionPolicy {
+    pub(super) fn decide(&self, outcome: ActOutcome) -> ActDecision {
+        if outcome.blocked {
+            ActDecision::Blocked
+        } else if outcome.soft_approval_requested && !outcome.waiting_for_tool_results {
+            // The request itself ends the turn. Another model call can duplicate it.
+            ActDecision::Complete
+        } else if self.pauses(outcome) {
+            ActDecision::Park
         } else if outcome.waiting_for_ask_user {
-            ask_user_hint_enabled
+            // Unlike a URL result, an unanswered question needs an explicit reply.
+            ActDecision::AnswerDefaults
         } else {
-            setup_connection_hint_enabled
-                || (outcome.waiting_for_url_elicitation && url_elicitation_hint_enabled)
+            ActDecision::Continue
         }
+    }
+    /// A mixed batch with a hard approval always parks, even without hints.
+    pub fn pauses(&self, outcome: ActOutcome) -> bool {
+        outcome.waiting_for_tool_results
+            && if outcome.waiting_for_tool_approval {
+                true
+            } else if outcome.waiting_for_ask_user {
+                self.ask_user_hint_enabled
+            } else {
+                self.setup_connection_hint_enabled
+                    || (outcome.waiting_for_url_elicitation && self.url_elicitation_hint_enabled)
+            }
+    }
 }

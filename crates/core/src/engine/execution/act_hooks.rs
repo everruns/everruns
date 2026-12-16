@@ -27,150 +27,149 @@ use uuid::Uuid;
 use super::ExecutionContext;
 use super::act::ActResult;
 
-/// Upper bound on full gate passes when a policy gate itself rewrites the call.
-/// Real gates never rewrite, so a second pass is already the exceptional path.
-const MAX_POLICY_GATE_PASSES: usize = 3;
+/// One immutable pipeline shared by the batch, detached tails and nested calls.
+/// Synthetic calls from form elicitation and approval must precede client dispatch.
+#[derive(Clone)]
+pub(super) struct ToolPipeline {
+    pub calls: Vec<Arc<dyn crate::engine::capabilities::ToolCallHook>>,
+    pub before: Vec<Arc<dyn PreToolUseHook>>,
+    pub after: Vec<Arc<dyn PostToolExecHook>>,
+    pub infrastructure: Vec<Arc<dyn PostToolExecHook>>,
+    pub batch: Vec<Arc<dyn PostActHook>>,
+}
 
-/// Run every registered `PreToolUseHook` against `tool_call`. Hooks chain
-/// sequentially; the first `Block` or `Defer` aborts the chain and is returned. If
-/// every hook returns `Continue`, the final (potentially mutated)
-/// `ToolCall` is returned.
-///
-/// THREAT[TM-HOOK-007]: policy gates (tool approval, guardrails) authorize the
-/// exact call they see, so they run after every transforming hook, whatever
-/// the declaration order. Before EVE-1184 a gate declared first approved the
-/// model's arguments and a later user hook could rewrite them into a call no
-/// gate decided on. If a gate itself rewrites the call, the gates that already
-/// ran decided on stale arguments, so all gates run again; a chain that does
-/// not settle fails closed.
+impl Default for ToolPipeline {
+    fn default() -> Self {
+        Self {
+            calls: Vec::new(),
+            before: Vec::new(),
+            after: Vec::new(),
+            infrastructure: Vec::new(),
+            batch: vec![
+                Arc::new(ConnectionSetupHook),
+                Arc::new(UrlElicitationHook),
+                Arc::new(FormElicitationHook),
+                Arc::new(ToolApprovalPauseHook),
+                Arc::new(ClientSideToolHook),
+            ],
+        }
+    }
+}
+
+/// THREAT[TM-HOOK-007]: run transforms in declaration order, then authorize
+/// the final call exactly once. A gate has no way to replace its arguments.
 pub(super) async fn run_pre_tool_use_hooks(
     hooks: &[Arc<dyn PreToolUseHook>],
     mut tool_call: ToolCall,
     tool_def: &ToolDefinition,
     context: &ToolContext,
 ) -> PreToolUseDecision {
-    let (gates, transforms): (Vec<_>, Vec<_>) =
-        hooks.iter().partition(|hook| hook.is_policy_gate());
-    tool_call = match run_hooks_in_order(&transforms, tool_call, tool_def, context).await {
-        PreToolUseDecision::Continue(updated) => updated,
-        stop => return stop,
-    };
-    if gates.is_empty() {
-        return PreToolUseDecision::Continue(tool_call);
-    }
-    for _ in 0..MAX_POLICY_GATE_PASSES {
-        let decided = tool_call.clone();
-        tool_call = match run_hooks_in_order(&gates, tool_call, tool_def, context).await {
-            PreToolUseDecision::Continue(updated) => updated,
-            stop => return stop,
-        };
-        if tool_call == decided {
-            return PreToolUseDecision::Continue(tool_call);
+    use crate::tool_hooks::GateDecision;
+    let mut gates = Vec::new();
+    for hook in hooks {
+        if let Some(gate) = hook.policy_gate() {
+            gates.push(gate);
+        } else {
+            tool_call = match hook.before_exec(tool_call, tool_def, context).await {
+                PreToolUseDecision::Continue(updated) => updated,
+                stop => return stop,
+            };
         }
     }
-    tracing::warn!(
-        session_id = %context.session_id,
-        tool_call_id = %tool_call.id,
-        tool_name = %tool_call.name,
-        "ActAtom: policy gates kept rewriting the call; blocking it"
-    );
-    PreToolUseDecision::Block {
-        tool_call,
-        reason: "policy hooks did not settle on the arguments to run".to_string(),
-        user_message: None,
-    }
-}
-
-async fn run_hooks_in_order(
-    hooks: &[&Arc<dyn PreToolUseHook>],
-    mut tool_call: ToolCall,
-    tool_def: &ToolDefinition,
-    context: &ToolContext,
-) -> PreToolUseDecision {
-    for hook in hooks {
-        match hook.before_exec(tool_call.clone(), tool_def, context).await {
-            PreToolUseDecision::Continue(updated) => {
-                tool_call = updated;
-            }
-            stop @ (PreToolUseDecision::Block { .. } | PreToolUseDecision::Defer { .. }) => {
-                return stop;
-            }
+    for gate in gates {
+        match gate.authorize(&tool_call, tool_def, context).await {
+            GateDecision::Allow => {}
+            stop => return stop.apply(tool_call),
         }
     }
     PreToolUseDecision::Continue(tool_call)
 }
 
-/// Run the pre-tool-use chain and turn its decision into what ActAtom needs:
-/// the (possibly transformed) call, plus the result to record instead of
-/// running it when a hook blocked or deferred the call.
-///
-/// A deferral (hosted tool approval, EVE-1140) carries its own structured
-/// result, so post-act hooks can turn it into a pause and a replayed act
-/// settles to the same outcome.
-pub(super) async fn pre_tool_use_outcome(
-    hooks: &[Arc<dyn PreToolUseHook>],
-    tool_call: ToolCall,
-    tool_def: &ToolDefinition,
-    context: &ToolContext,
-) -> (ToolCall, Option<ToolResult>) {
-    if hooks.is_empty() {
-        return (tool_call, None);
-    }
-    match run_pre_tool_use_hooks(hooks, tool_call, tool_def, context).await {
-        PreToolUseDecision::Continue(updated) => (updated, None),
-        PreToolUseDecision::Block {
-            tool_call, reason, ..
-        } => {
-            tracing::warn!(
-                session_id = %context.session_id,
-                tool_call_id = %tool_call.id,
-                tool_name = %tool_call.name,
-                reason = %reason,
-                "ActAtom: pre_tool_use hook blocked execution"
-            );
-            let result = ToolResult {
-                details: None,
-                tool_call_id: tool_call.id.clone(),
-                result: None,
-                images: None,
-                error: Some(format!("blocked by pre_tool_use hook: {reason}")),
-                connection_required: None,
-                raw_output: None,
-            };
-            (tool_call, Some(result))
+impl ToolPipeline {
+    /// Run the pre-tool-use chain and turn its decision into what ActAtom needs:
+    /// the (possibly transformed) call, plus the result to record instead of
+    /// running it when a hook blocked or deferred the call.
+    ///
+    /// A deferral (hosted tool approval, EVE-1140) carries its own structured
+    /// result, so post-act hooks can turn it into a pause and a replayed act
+    /// settles to the same outcome.
+    pub(super) async fn before_tool(
+        &self,
+        tool_call: ToolCall,
+        tool_def: &ToolDefinition,
+        context: &ToolContext,
+    ) -> (ToolCall, Option<ToolResult>) {
+        if self.before.is_empty() {
+            return (tool_call, None);
         }
-        PreToolUseDecision::Defer {
-            tool_call,
-            mut result,
-        } => {
-            tracing::info!(
-                session_id = %context.session_id,
-                tool_call_id = %tool_call.id,
-                tool_name = %tool_call.name,
-                "ActAtom: pre_tool_use hook deferred execution"
-            );
-            result.tool_call_id = tool_call.id.clone();
-            (tool_call, Some(result))
+        match run_pre_tool_use_hooks(&self.before, tool_call, tool_def, context).await {
+            PreToolUseDecision::Continue(updated) => (updated, None),
+            PreToolUseDecision::Block {
+                tool_call, reason, ..
+            } => {
+                tracing::warn!(
+                    session_id = %context.session_id,
+                    tool_call_id = %tool_call.id,
+                    tool_name = %tool_call.name,
+                    reason = %reason,
+                    "ActAtom: pre_tool_use hook blocked execution"
+                );
+                let result = ToolResult {
+                    details: None,
+                    tool_call_id: tool_call.id.clone(),
+                    result: None,
+                    images: None,
+                    error: Some(format!("blocked by pre_tool_use hook: {reason}")),
+                    connection_required: None,
+                    raw_output: None,
+                };
+                (tool_call, Some(result))
+            }
+            PreToolUseDecision::Defer {
+                tool_call,
+                mut result,
+            } => {
+                tracing::info!(
+                    session_id = %context.session_id,
+                    tool_call_id = %tool_call.id,
+                    tool_name = %tool_call.name,
+                    "ActAtom: pre_tool_use hook deferred execution"
+                );
+                result.tool_call_id = tool_call.id.clone();
+                (tool_call, Some(result))
+            }
         }
     }
-}
 
-/// Execute post-tool-exec hooks on a single tool result.
-///
-/// Runs capability-contributed hooks first, then final (infrastructure) hooks.
-pub(super) async fn run_post_tool_exec_hooks(
-    hooks: &[Arc<dyn PostToolExecHook>],
-    final_hooks: &[Arc<dyn PostToolExecHook>],
-    tool_call: &ToolCall,
-    tool_def: &ToolDefinition,
-    result: &mut ToolResult,
-    context: &ToolContext,
-) {
-    for hook in hooks {
-        hook.after_exec(tool_call, tool_def, result, context).await;
+    /// Background artifacts get capability processing only.
+    pub(super) async fn after_nested_tool(
+        &self,
+        tool_call: &ToolCall,
+        tool_def: &ToolDefinition,
+        result: &mut ToolResult,
+        context: &ToolContext,
+    ) {
+        for hook in &self.after {
+            hook.after_exec(tool_call, tool_def, result, context).await;
+        }
     }
-    for hook in final_hooks {
-        hook.after_exec(tool_call, tool_def, result, context).await;
+
+    /// Model-visible results also get persistence and a mandatory final ceiling.
+    pub(super) async fn after_tool(
+        &self,
+        tool_call: &ToolCall,
+        tool_def: &ToolDefinition,
+        result: &mut ToolResult,
+        context: &ToolContext,
+    ) {
+        self.after_nested_tool(tool_call, tool_def, result, context)
+            .await;
+        for hook in &self.infrastructure {
+            hook.after_exec(tool_call, tool_def, result, context).await;
+        }
+        OutputHardLimitHook
+            .after_exec(tool_call, tool_def, result, context)
+            .await;
     }
 }
 
@@ -198,7 +197,7 @@ const MAX_TOOL_IMAGE_BYTES: usize = 5 * 1024 * 1024;
 
 /// Infrastructure hook that enforces a hard 64 KiB ceiling on tool result text.
 ///
-/// Always registered as a `final_post_tool_hook` in ActAtom — cannot be removed
+/// Always applied by `ToolPipeline::after_tool` and cannot be removed
 /// by capabilities. Runs after all capability-contributed hooks so that
 /// persistence hooks (EVE-222) can capture full output before truncation.
 ///
@@ -695,7 +694,7 @@ impl PostActHook for ClientSideToolHook {
 /// 1. Runs each hook to collect actions
 /// 2. Emits events for each action
 pub(super) async fn run_post_act_hooks<E: EventEmitter>(
-    hooks: &[Box<dyn PostActHook>],
+    hooks: &[Arc<dyn PostActHook>],
     context: &ExecutionContext,
     result: &mut ActResult,
     tool_definitions: &[ToolDefinition],
@@ -1136,9 +1135,12 @@ mod tests {
             raw_output: None,
         };
 
-        run_post_tool_exec_hooks(
-            &capability_hooks,
-            &final_hooks,
+        ToolPipeline {
+            after: capability_hooks,
+            infrastructure: final_hooks,
+            ..Default::default()
+        }
+        .after_tool(
             &make_tool_call(),
             &make_tool_def(),
             &mut result,

@@ -6,6 +6,7 @@ pub(crate) async fn execute_reason<A: crate::host::RuntimeHostAdapter>(
     input: crate::engine::ReasonInput,
     assembled: crate::AssembledTurnContext,
     atom: crate::engine::ReasonAtom,
+    #[cfg(not(target_arch = "wasm32"))] step: Option<super::async_results::Step<'_>>,
 ) -> everruns_contracts::error::Result<crate::engine::ReasonResult> {
     // Background provider calls re-attach after a restart and stop on an
     // explicit turn cancel (EVE-1134).
@@ -57,7 +58,7 @@ pub(crate) async fn execute_reason<A: crate::host::RuntimeHostAdapter>(
         }
         #[cfg(not(target_arch = "wasm32"))]
         return Box::pin(crate::host::async_results::reason(
-            adapter, input, assembled, atom,
+            step, adapter, input, assembled, atom,
         ))
         .await;
     }

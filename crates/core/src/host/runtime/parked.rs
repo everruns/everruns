@@ -99,7 +99,7 @@ impl InProcessRuntime {
             workspace_id: snapshot.workspace_id,
         };
         let plan = TurnPlan::ScheduleReason(resume.clone());
-        self.drive_turn_plan(drive, InProcessExecution::new(resume), plan, steering)
+        self.drive_turn_plan(drive, TurnExecution::new(resume), plan, steering)
             .await
     }
 

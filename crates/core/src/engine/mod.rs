@@ -1,11 +1,10 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used))]
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
-//! Shared turn planning and Input/Reason/Act execution for hosts in the
+//! Shared turn planning and Reason/Act execution for hosts in the
 //! [Everruns](https://everruns.com) ecosystem.
 //!
 //! [`TurnExecution`](crate::engine::TurnExecution) owns the serializable state machine shared by every
-//! execution driver. Given a parsed [`ActivityOutcome`](crate::engine::ActivityOutcome) and host-resolved
-//! [`HostFacts`](crate::engine::HostFacts), it returns the next [`TurnPlan`](crate::engine::TurnPlan) and ordered
+//! execution driver. It returns a turn plan and ordered
 //! [`TurnLifecycleEffect`](crate::engine::TurnLifecycleEffect)s. Framework applications use `everruns`; this
 //! optional `engine` module lets in-process, durable, and custom hosts share
 //! one turn model.
@@ -16,8 +15,7 @@
 //! [`crate::EventEmitter`], and [`crate::ToolExecutor`]. The
 //! module does not select stores, transports, processes, or deployment services.
 //! Both the embedded runtime and the session actor drive [`TurnExecution`].
-//! The actor resumes by folding the session log. Custom schedulers can
-//! implement [`Execution`] to use a different checkpoint store.
+//! The actor resumes by folding the session log.
 //!
 //! # Example
 //!
@@ -36,7 +34,7 @@ mod execution;
 pub use execution::{configured_max_tool_calls_per_act, configured_max_tool_concurrency};
 pub(crate) mod async_results;
 mod interaction;
-pub use interaction::act_pauses_turn;
+pub use interaction::InteractionPolicy;
 mod machine;
 pub mod native_async;
 mod phase_effects;
@@ -79,16 +77,15 @@ pub use execution::tool_detach;
 pub use execution::tool_steering;
 pub use execution::{
     ActAtom, ActInput, ActResult, ClientSideToolHook, ConnectionSetupHook, ExecutionContext,
-    InputAtom, InputAtomInput, InputAtomResult, NativeExecutionCounts, OutputHardLimitHook,
-    PostActAction, PostActHook, ReasonAtom, ReasonInput, ReasonResult, ThreadCpuClock,
-    ToolApprovalPauseHook, ToolCallResult, answer_continues_turn, has_pending_tool_approval,
+    NativeExecutionCounts, OutputHardLimitHook, PostActAction, PostActHook, ReasonAtom,
+    ReasonInput, ReasonResult, StepContinuation, ThreadCpuClock, ToolApprovalPauseHook,
+    ToolCallResult, answer_continues_turn, has_pending_tool_approval,
 };
-pub use machine::{Execution, ExecutionTransition, TurnExecution};
+pub use machine::{ExecutionTransition, TurnExecution};
 pub use phase_effects::{PhaseEffect, PhaseEffectSink};
 #[cfg(any(feature = "host", feature = "execution-host"))]
 pub(crate) use turn::ReasonDecision;
 pub use turn::{
-    ActOutcome, ActPlan, ActSchedulingFacts, ActivityOutcome, HostFacts, MAX_TURN_DURATION,
-    TurnLifecycleEffect, TurnPlan, TurnState, plan_after_act, plan_after_process_input,
-    plan_after_reason, plan_next_turn, reason_schedules_act, state_turn_limits,
+    ActOutcome, ActPlan, MAX_TURN_DURATION, TurnLifecycleEffect, TurnPlan, TurnProjection,
+    TurnState, plan_after_act, plan_after_reason, state_turn_limits,
 };

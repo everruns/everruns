@@ -26,10 +26,6 @@ fn permitted(name: &str, arguments: &serde_json::Value) -> bool {
 
 #[async_trait::async_trait]
 impl PreToolUseHook for EmailReplyPolicy {
-    fn is_policy_gate(&self) -> bool {
-        true
-    }
-
     async fn before_exec(
         &self,
         call: ToolCall,

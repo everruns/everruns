@@ -118,8 +118,8 @@ pub use everruns_contracts::runtime_provider::ProviderKey as HostProviderKey;
 pub use everruns_contracts::tool_types::{ToolCall, ToolDefinition, ToolResult};
 pub use everruns_contracts::typed_id::ModelId as HostModelId;
 pub use everruns_core::capabilities::{
-    Capability, CapabilityStatus, ModelViewContext, ModelViewProvider, RiskLevel,
-    SystemPromptContext, ToolCallHook, ToolDefinitionHook,
+    Capability, CapabilityStatus, FinishAction, ModelViewContext, ModelViewProvider, RiskLevel,
+    SystemPromptContext, ToolCallHook, ToolDefinitionHook, TurnFinisher,
 };
 pub use everruns_core::command::{
     CommandArg, CommandDescriptor, CommandExecutionContext, CommandResult, CommandSource,
@@ -128,10 +128,15 @@ pub use everruns_core::command::{
 pub use everruns_core::events::Event as HostEvent;
 #[cfg(feature = "mcp")]
 pub use everruns_core::mcp::{McpAuthProvider, McpAuthRequest, McpCredential};
+pub use everruns_core::output_guardrail::{
+    GuardrailDecision, OutputGuardrail, OutputGuardrailContext, OutputGuardrailRun,
+    PostGenerationOutputContext, PostGenerationOutputGuardrail,
+};
 pub use everruns_core::provider_resolution::ProviderStore;
 pub use everruns_core::tool_context::ToolContext;
 pub use everruns_core::tool_hooks::{
-    PolicyGate, PostToolExecHook, PostToolExecHookPriority, PreToolUseDecision, PreToolUseHook,
+    GateDecision, PolicyGate, PostToolExecHook, PostToolExecHookPriority, PreToolUseDecision,
+    PreToolUseHook, ToolPolicyGate,
 };
 pub use everruns_core::tools::{Tool, ToolExecutionResult};
 pub use everruns_core::{EventListener as HostEventListener, RuntimeMessage, RuntimeMessageRole};

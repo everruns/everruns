@@ -382,7 +382,7 @@ pub(crate) async fn execute_reason<A: crate::host::RuntimeHostAdapter>(
     let supported = original_driver
         .native_async_driver(&assembled.turn_agent.model, tools.clone(), None)
         .is_some();
-    let Some(store) = adapter.native_async_store() else {
+    let Some(store) = adapter.recovery().native_async_store else {
         if !supported {
             return atom.execute_with_assembled_context(input, assembled).await;
         }

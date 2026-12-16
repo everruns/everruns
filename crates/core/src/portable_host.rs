@@ -95,8 +95,6 @@ mod thread_cpu {
     }
 }
 
-/// The in-process host uses the engine checkpoint directly.
-pub use crate::engine::TurnExecution as InProcessExecution;
 pub use actor::{
     ActorRunner, DEFAULT_SESSION_LEASE_TTL, InMemorySessionLeases, SessionLease, SessionLeases,
 };
@@ -134,8 +132,8 @@ pub use runtime_context::{
     assemble_turn_context, assemble_turn_context_from_snapshot, inspect_turn_context,
 };
 pub use runtime_host::{
-    ResolvedTurnInputs, RuntimeHostAdapter, RuntimeSessionLifecycle, ToolContextRequest,
-    execute_act_activity, execute_input_activity, execute_reason_activity,
+    ModelServices, RecoveryStores, ResolvedTurnInputs, RuntimeHostAdapter, RuntimeSessionLifecycle,
+    ToolContextRequest, ToolServices, execute_act_activity, execute_reason_activity,
     execute_reason_activity_with_prompt_messages,
 };
 pub use session_file_system_factory::{
@@ -164,7 +162,7 @@ pub use turn_resume::{
     InterruptedToolCalls, OpenTurn, TurnLogFold, WaitsOnPerson, WaitsOnPersonFn,
     interrupted_tool_calls, resume_entry_plan, resume_open_turn, resume_plan_from_log,
 };
-pub use turn_strategy::advance_host_execution;
+pub use turn_strategy::{advance_after_act, apply_transition};
 
 pub use compute::{
     Compute, ComputeCapabilities, ComputeError, ComputeKind, ComputeSession, Containment,

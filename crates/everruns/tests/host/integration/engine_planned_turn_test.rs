@@ -15,7 +15,7 @@ use everruns_contracts::driver_registry::DriverRegistry;
 use everruns_contracts::model_spec::ModelSpec;
 use everruns_contracts::provider::DriverId;
 use everruns_core::engine::{
-    ActOutcome, TurnPlan, TurnState, plan_after_act, plan_after_process_input, plan_after_reason,
+    ActOutcome, InteractionPolicy, TurnPlan, TurnState, plan_after_act, plan_after_reason,
 };
 use everruns_core::host::HostComposition;
 use everruns_core::host::{
@@ -460,32 +460,16 @@ fn planner_state_survives_a_restart_between_every_step() {
     let turn_id = everruns_contracts::typed_id::TurnId::from_seed(907);
     let now = chrono::Utc::now();
 
-    let initial = TurnState {
-        org_id: 1,
+    let initial = TurnState::started(
+        1,
         session_id,
         harness_id,
-        agent_id: None,
+        None,
         input_message_id,
-        turn_id: None,
-        previous_response_id: None,
-        iteration: 1,
-        request_id: None,
-        started_at: None,
-        cumulative_usage: None,
-        tool_call_count: 0,
-        llm_call_count: 0,
-        issue_count: 0,
-        time_to_first_token_ms: None,
-        final_message_id: None,
-        final_answer_preview: None,
-    };
-
-    // process_input -> reason
-    let TurnPlan::ScheduleReason(state) =
-        plan_after_process_input(&round_trip(&initial), Some(turn_id), now)
-    else {
-        panic!("process_input must schedule a reason");
-    };
+        turn_id,
+        now,
+    );
+    let state = round_trip(&initial);
     assert_eq!(state.turn_id, Some(turn_id));
     assert_eq!(state.iteration, 1);
 
@@ -505,13 +489,7 @@ fn planner_state_survives_a_restart_between_every_step() {
         ..Default::default()
     };
 
-    let (plan, effects) = plan_after_reason(
-        &round_trip(&state),
-        with_tools,
-        0,
-        now,
-        Some(Default::default()),
-    );
+    let (plan, effects) = plan_after_reason(&round_trip(&state), with_tools, 0, now);
     assert!(
         effects.is_empty(),
         "a continuing turn emits no lifecycle effects"
@@ -525,18 +503,15 @@ fn planner_state_survives_a_restart_between_every_step() {
     assert_eq!(resumed.iteration, act_plan.iteration);
     assert_eq!(resumed.previous_response_id, act_plan.previous_response_id);
     assert_eq!(resumed.previous_response_id.as_deref(), Some("resp_1"));
-    assert_eq!(resumed.tool_call_count, 1);
-    assert_eq!(resumed.llm_call_count, 1);
+    assert_eq!(resumed.projection.tool_call_count, 1);
+    assert_eq!(resumed.projection.llm_call_count, 1);
 
     // act -> reason
     let (plan, effects) = plan_after_act(
         &round_trip(&resumed),
         now,
         ActOutcome::default(),
-        false,
-        false,
-        false,
-        Vec::new(),
+        InteractionPolicy::default(),
     );
     assert!(effects.is_empty());
     let TurnPlan::ScheduleReason(state) = plan else {
@@ -554,7 +529,7 @@ fn planner_state_survives_a_restart_between_every_step() {
         ..Default::default()
     };
 
-    let (plan, effects) = plan_after_reason(&round_trip(&state), final_reason, 0, now, None);
+    let (plan, effects) = plan_after_reason(&round_trip(&state), final_reason, 0, now);
     let TurnPlan::Complete { stop_reason, error } = plan else {
         panic!("a reason with no tool calls must complete the turn");
     };

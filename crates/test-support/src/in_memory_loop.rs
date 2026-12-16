@@ -24,15 +24,14 @@ use everruns_core::ExecutionContext;
 use everruns_core::agent_definition::AgentDefinition;
 use everruns_core::capabilities::{Capability, CapabilityRegistry};
 use everruns_core::engine::{
-    ActAtom, ActOutcome, ActivityOutcome, Execution, HostFacts, InputAtom, InputAtomInput,
-    ReasonAtom, ReasonInput, TurnPlan, TurnState,
+    ActAtom, ActOutcome, ReasonAtom, ReasonInput, TurnExecution, TurnPlan, TurnState,
 };
 use everruns_core::event_emitter::EventEmitter;
 use everruns_core::events::{Event, EventContext, EventData, EventRequest, InputMessageData};
 use everruns_core::host::{
     EventHistory, EventReadLimit, EventReadRequest, EventReader, HostEventEmitter,
     InMemoryAgentStore, InMemoryEventLog, InMemoryHarnessStore, InMemoryProviderStore,
-    InMemorySessionStore, InProcessExecution, NoopEventSink, StoreTurnContextResolver,
+    InMemorySessionStore, NoopEventSink, StoreTurnContextResolver,
 };
 use everruns_core::message::RuntimeMessage;
 use everruns_core::message_retriever::{InputMessage, MessageRetriever};
@@ -423,7 +422,6 @@ impl InMemoryAgenticLoopBuilder {
             capability_registry.register_boxed(capability);
         }
 
-        let input_atom = InputAtom::new(message_retriever.clone());
         let context_resolver = StoreTurnContextResolver::new(
             Arc::new(harness_store.clone()),
             Arc::new(agent_store.clone()),
@@ -458,7 +456,7 @@ impl InMemoryAgenticLoopBuilder {
             provider_store,
             event_emitter,
             tool_registry,
-            input_atom: Arc::new(input_atom),
+
             reason_atom: Arc::new(reason_atom),
             act_atom: Arc::new(act_atom),
             reasoning_effort_handle: self.reasoning_effort_handle,
@@ -514,7 +512,7 @@ pub struct InMemoryAgenticLoop {
     provider_store: InMemoryProviderStore,
     event_emitter: HostEventEmitter,
     tool_registry: ToolRegistry,
-    input_atom: Arc<InputAtom<EventHistory>>,
+
     reason_atom: Arc<ReasonAtom>,
     act_atom: Arc<ActAtom<ToolRegistry, HostEventEmitter>>,
     reasoning_effort_handle: Option<everruns_core::tool_context::ReasoningEffortHandle>,
@@ -543,7 +541,7 @@ impl InMemoryAgenticLoop {
     ///
     /// This executes the full agentic loop using the shared engine execution:
     /// 1. Add user message
-    /// 2. Record input (InputAtom)
+    /// 2. Start the turn
     /// 3. Reason loop (ReasonAtom → ActAtom → repeat until done)
     ///
     /// The engine execution ensures consistent orchestration logic,
@@ -602,45 +600,17 @@ impl InMemoryAgenticLoop {
         self.event_emitter.emit(request).await?;
 
         let turn_id = TurnId::new();
-        let mut execution = InProcessExecution::new(TurnState {
-            org_id: 0,
-            session_id: self.session_id,
-            harness_id: self.harness_id,
-            agent_id: Some(self.agent_id),
-            input_message_id: message.id,
-            turn_id: None,
-            previous_response_id: None,
-            iteration: 1,
-            request_id: None,
-            started_at: None,
-            cumulative_usage: None,
-            tool_call_count: 0,
-            llm_call_count: 0,
-            issue_count: 0,
-            time_to_first_token_ms: None,
-            final_message_id: None,
-            final_answer_preview: None,
-        });
-        let base_context = |exec: bool| {
-            let context = ExecutionContext::new(self.session_id, turn_id, message.id);
-            if exec { context.next_exec() } else { context }
-        };
-
-        self.input_atom
-            .execute(InputAtomInput {
-                context: base_context(false),
-            })
-            .await?;
-        let mut plan = execution
-            .advance(
-                ActivityOutcome::ProcessInput {
-                    turn_id: Some(turn_id),
-                },
-                0,
-                Utc::now(),
-                HostFacts::default(),
-            )
-            .plan;
+        let state = TurnState::started(
+            0,
+            self.session_id,
+            self.harness_id,
+            Some(self.agent_id),
+            message.id,
+            turn_id,
+            Utc::now(),
+        );
+        let mut execution = TurnExecution::new(state.clone());
+        let mut plan = TurnPlan::ScheduleReason(state);
         let mut response = String::new();
 
         loop {
@@ -649,7 +619,8 @@ impl InMemoryAgenticLoop {
                     let reason_result = self
                         .reason_atom
                         .execute(ReasonInput {
-                            context: base_context(true),
+                            context: ExecutionContext::new(self.session_id, turn_id, message.id)
+                                .next_exec(),
                             harness_id: self.harness_id,
                             agent_id: Some(self.agent_id),
                             org_id: 0,
@@ -661,20 +632,13 @@ impl InMemoryAgenticLoop {
                     if !reason_result.text.is_empty() {
                         response = reason_result.text.clone();
                     }
-                    plan = execution
-                        .advance(
-                            ActivityOutcome::Reason(Box::new(reason_result)),
-                            0,
-                            Utc::now(),
-                            HostFacts::default(),
-                        )
-                        .plan;
+                    plan = execution.after_reason(reason_result, 0, Utc::now()).plan;
                 }
                 TurnPlan::ScheduleAct(act_plan) => {
                     let act_result = self.act_atom.execute(act_plan.input).await?;
                     plan = execution
-                        .advance(
-                            ActivityOutcome::Act(ActOutcome {
+                        .after_act(
+                            ActOutcome {
                                 blocked: act_result.blocked,
                                 soft_approval_requested: act_result.results.iter().any(|entry| {
                                     entry.success && entry.tool_call.name == "request_approval"
@@ -689,10 +653,9 @@ impl InMemoryAgenticLoop {
                                     everruns_core::engine::has_pending_tool_approval(
                                         &act_result.client_tool_calls,
                                     ),
-                            }),
-                            0,
+                            },
                             Utc::now(),
-                            HostFacts::default(),
+                            Default::default(),
                         )
                         .plan;
                 }
@@ -700,8 +663,8 @@ impl InMemoryAgenticLoop {
                     let state = execution.state();
                     let mut result = TurnResult {
                         response,
-                        iterations: state.llm_call_count as usize,
-                        tool_calls_count: state.tool_call_count as usize,
+                        iterations: state.projection.llm_call_count as usize,
+                        tool_calls_count: state.projection.tool_call_count as usize,
                         success: error.is_none(),
                         error,
                         stop_reason,
@@ -734,8 +697,8 @@ impl InMemoryAgenticLoop {
                 TurnPlan::WaitForToolResults { .. } => {
                     return Ok(TurnResult {
                         response,
-                        iterations: execution.state().llm_call_count as usize,
-                        tool_calls_count: execution.state().tool_call_count as usize,
+                        iterations: execution.state().projection.llm_call_count as usize,
+                        tool_calls_count: execution.state().projection.tool_call_count as usize,
                         success: true,
                         error: None,
                         stop_reason: TurnStopReason::EndTurn,

@@ -109,8 +109,8 @@ implement `SessionHosting` using `hosting::spi` and supply a coherent authority
 plus epoch-scoped storage ports. The Framework owns lifecycle execution and outcome projection;
 plugins never implement another agent loop. Providers implement `ChatDriver`.
 
-Advanced core hosts can still compose the experimental `Execution` and internal
-turn-backend contracts. Framework applications should use the session hosting
+Advanced core hosts can still compose the experimental `TurnExecution` state machine
+with the internal turn backend. Framework applications should use the session hosting
 boundary, which also covers creation, admission, callbacks, reads and wakeups.
 Workspaces, compute, secrets, channels and schedules require explicit services
 with their own lifetime and isolation guarantees. A durable journal does not

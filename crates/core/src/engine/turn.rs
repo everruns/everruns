@@ -6,20 +6,18 @@
 // never touches a store, socket, process, event bus, or `Utc::now()` — the host
 // resolves those facts, passes `now` in, and performs the returned effects.
 
-use super::interaction::ActDecision;
+use super::interaction::{ActDecision, InteractionPolicy};
 use crate::engine::{ActInput, ExecutionContext, ReasonResult};
 use crate::events::{TokenUsage, TurnCompletedData};
 use chrono::{DateTime, Utc};
 use everruns_contracts::turn::TurnStopReason;
-use everruns_contracts::typed_id::{
-    AgentId, ExecId, HarnessId, MessageId, SessionId, TurnId, WorkspaceId,
-};
+use everruns_contracts::typed_id::{AgentId, ExecId, HarnessId, MessageId, SessionId, TurnId};
 use everruns_contracts::user_facing_error::codes as user_facing_error_codes;
 use everruns_contracts::user_facing_error::{
     ErrorDisclosure, UserFacingError, UserFacingErrorContext, classify_runtime_error_message,
 };
 use serde::{Deserialize, Serialize};
-use tracing::{debug, info};
+use tracing::info;
 
 /// Host-owned state carried across turn phases.
 ///
@@ -45,6 +43,20 @@ pub struct TurnState {
     pub request_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub started_at: Option<DateTime<Utc>>,
+    #[serde(flatten)]
+    pub projection: TurnProjection,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub time_to_first_token_ms: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub final_message_id: Option<MessageId>,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub final_answer_preview: Option<String>,
+}
+
+/// Work accounted by the live driver or reconstructed from committed events.
+/// Flattened into TurnState so checkpoints retain their wire shape.
+#[derive(Default, Debug, Clone, Serialize, Deserialize)]
+pub struct TurnProjection {
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub cumulative_usage: Option<TokenUsage>,
     #[serde(default)]
@@ -55,12 +67,22 @@ pub struct TurnState {
     /// `turn.completed.issue_count`.
     #[serde(default)]
     pub issue_count: u32,
-    #[serde(skip_serializing_if = "Option::is_none", default)]
-    pub time_to_first_token_ms: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none", default)]
-    pub final_message_id: Option<MessageId>,
-    #[serde(skip_serializing_if = "Option::is_none", default)]
-    pub final_answer_preview: Option<String>,
+}
+
+impl TurnProjection {
+    pub(crate) fn record_work(&mut self, models: u32, tools: u32, usage: Option<&TokenUsage>) {
+        self.llm_call_count = self.llm_call_count.saturating_add(models);
+        self.tool_call_count = self.tool_call_count.saturating_add(tools);
+        if let Some(usage) = usage {
+            match &mut self.cumulative_usage {
+                Some(total) => total.add(usage),
+                None => self.cumulative_usage = Some(usage.clone()),
+            }
+        }
+    }
+    pub(crate) fn record_issues(&mut self, count: u32) {
+        self.issue_count = self.issue_count.saturating_add(count);
+    }
 }
 
 fn default_iteration() -> u32 {
@@ -176,49 +198,6 @@ pub struct ActOutcome {
     pub waiting_for_tool_approval: bool,
 }
 
-/// Session facts the host pre-resolves for the reason→act scheduling case.
-///
-/// The host fetches these (from its session store) only when
-/// [`reason_schedules_act`] is true, mirroring the original conditional fetch:
-/// `blueprint_id` scopes blueprint tool resolution, and `workspace_id` points
-/// tool file I/O at the (possibly shared) workspace rather than the session's
-/// own keyspace.
-#[derive(Debug, Clone, Default)]
-pub struct ActSchedulingFacts {
-    pub blueprint_id: Option<String>,
-    pub workspace_id: Option<WorkspaceId>,
-}
-
-/// Typed, parsed activity output the engine plans the next step from.
-///
-/// The host parses the raw serialized activity output into this before calling
-/// [`plan_next_turn`]; unknown activity kinds are rejected by the host, so the
-/// engine stays total.
-pub enum ActivityOutcome {
-    ProcessInput { turn_id: Option<TurnId> },
-    // Boxed: `ReasonResult` dwarfs the other variants (clippy::large_enum_variant).
-    Reason(Box<ReasonResult>),
-    Act(ActOutcome),
-}
-
-/// Host-resolved facts the engine needs but cannot fetch itself.
-///
-/// The host populates only the field relevant to the completed activity, doing
-/// I/O in exactly the same conditions as the original planner:
-/// `act_scheduling` only when [`reason_schedules_act`] is true, and
-/// `setup_connection_hint_enabled` only when the act paused for tool results.
-#[derive(Debug, Clone, Default)]
-pub struct HostFacts {
-    pub act_scheduling: Option<ActSchedulingFacts>,
-    pub setup_connection_hint_enabled: bool,
-    pub url_elicitation_hint_enabled: bool,
-    pub ask_user_hint_enabled: bool,
-    /// The `ask_user` calls the act left pending, as `(tool_call_id,
-    /// arguments)`. Carried here rather than on [`ActOutcome`], which is `Copy`
-    /// and cannot hold them. Empty unless the act paused on `ask_user`.
-    pub ask_user_calls: Vec<(String, serde_json::Value)>,
-}
-
 fn preview_final_answer(text: &str) -> Option<String> {
     if text.is_empty() {
         return None;
@@ -227,29 +206,18 @@ fn preview_final_answer(text: &str) -> Option<String> {
     Some(text.chars().take(2000).collect())
 }
 
-fn add_usage(current: &mut Option<TokenUsage>, next: &TokenUsage) {
-    match current {
-        Some(current) => current.add(next),
-        None => *current = Some(next.clone()),
-    }
-}
-
 impl TurnState {
     fn record_reason(&mut self, reason_result: &ReasonResult) {
-        self.llm_call_count = self
-            .llm_call_count
-            .saturating_add(reason_result.model_calls());
-        self.tool_call_count = self.tool_call_count.saturating_add(
+        self.projection.record_work(
+            reason_result.model_calls(),
             reason_result
                 .native_counts
                 .as_ref()
                 .map_or(reason_result.tool_calls.len() as u32, |counts| {
                     counts.tool_calls
                 }),
+            reason_result.usage.as_ref(),
         );
-        if let Some(usage) = &reason_result.usage {
-            add_usage(&mut self.cumulative_usage, usage);
-        }
         if self.time_to_first_token_ms.is_none() {
             self.time_to_first_token_ms = reason_result.time_to_first_token_ms;
         }
@@ -260,7 +228,7 @@ impl TurnState {
         }
         // Replaying a cached native receipt costs no provider request.
         if reason_result.native_counts.is_some() {
-            self.iteration = self.llm_call_count.max(1);
+            self.iteration = self.projection.llm_call_count.max(1);
         }
     }
 
@@ -318,31 +286,25 @@ pub(crate) enum ReasonDecision {
 
 impl ReasonDecision {
     pub(crate) fn decide(state: &TurnState, result: &ReasonResult, now: DateTime<Utc>) -> Self {
-        Self::classify(state, result, turn_out_of_time(state, now))
-    }
-
-    fn classify(state: &TurnState, result: &ReasonResult, timed_out: bool) -> Self {
         if !result.success {
             Self::Failed
         } else if result.waiting_for_tool_results {
             // A remote provider still holds its call open, even at the limit.
             Self::Park
-        } else if timed_out || turn_requests_exhausted(state, result) {
+        } else if turn_out_of_time(state, now) || turn_requests_exhausted(state, result) {
             Self::Limit
         } else if result.has_tool_calls {
             Self::Act
-        } else if result.truncation_retry || result.send_reminder || result.async_tools_pending {
+        } else if matches!(
+            result.continuation,
+            super::StepContinuation::Retry | super::StepContinuation::FollowUp
+        ) || result.async_tools_pending
+        {
             Self::Continue
         } else {
             Self::CheckCompletion
         }
     }
-}
-
-/// Clock-free eligibility for hosts that prefetch act facts. The planner
-/// additionally checks the deadline at the reason boundary.
-pub fn reason_schedules_act(state: &TurnState, reason_result: &ReasonResult) -> bool {
-    ReasonDecision::classify(state, reason_result, false) == ReasonDecision::Act
 }
 
 /// Longest a turn keeps scheduling model calls. A turn that reaches it ends
@@ -381,12 +343,12 @@ fn turn_limits_block(max_calls: usize) -> String {
 
 /// The turn used its model-request budget: `max_iterations` counts reason
 /// steps and, since one step can make several provider calls (native tool
-/// loops), every model call too. Clock-free, so hosts can evaluate it before
-/// resolving act facts; [`plan_after_reason`] adds [`MAX_TURN_DURATION`].
+/// loops), every model call too. [`plan_after_reason`] adds [`MAX_TURN_DURATION`].
 fn turn_requests_exhausted(state: &TurnState, reason_result: &ReasonResult) -> bool {
     let max = reason_result.max_iterations as u32;
     (reason_result.native_counts.is_none() && state.iteration >= max)
         || state
+            .projection
             .llm_call_count
             .saturating_add(reason_result.model_calls())
             >= max
@@ -398,55 +360,42 @@ fn turn_out_of_time(state: &TurnState, now: DateTime<Utc>) -> bool {
         .is_some_and(|started_at| now.signed_duration_since(started_at) >= MAX_TURN_DURATION)
 }
 
-/// Plan the next host step after an activity finishes.
-///
-/// The authoritative, deterministic turn-planning entry point. Given the carried
-/// [`TurnState`], the parsed [`ActivityOutcome`], the count of queued steering
-/// messages, the host-supplied `now`, and any [`HostFacts`] the host pre-resolved,
-/// it returns the [`TurnPlan`] together with the [`TurnLifecycleEffect`]s the
-/// host must perform (in order). It performs no I/O of its own.
-pub fn plan_next_turn(
-    state: &TurnState,
-    outcome: ActivityOutcome,
-    pending_user_message_count: usize,
-    now: DateTime<Utc>,
-    facts: HostFacts,
-) -> (TurnPlan, Vec<TurnLifecycleEffect>) {
-    use super::{Execution, TurnExecution};
-    let transition =
-        TurnExecution::new(state.clone()).advance(outcome, pending_user_message_count, now, facts);
-    (transition.plan, transition.effects)
+impl TurnState {
+    /// Begin a fresh turn after the host has recorded and verified its input.
+    pub fn started(
+        org_id: i64,
+        session_id: SessionId,
+        harness_id: HarnessId,
+        agent_id: Option<AgentId>,
+        input_message_id: MessageId,
+        turn_id: TurnId,
+        now: DateTime<Utc>,
+    ) -> Self {
+        Self {
+            org_id,
+            session_id,
+            harness_id,
+            agent_id,
+            input_message_id,
+            turn_id: Some(turn_id),
+            previous_response_id: None,
+            iteration: 1,
+            request_id: None,
+            started_at: Some(now),
+            projection: Default::default(),
+            time_to_first_token_ms: None,
+            final_message_id: None,
+            final_answer_preview: None,
+        }
+    }
 }
 
-/// Plan the reason step that follows a completed `process_input` activity.
-pub fn plan_after_process_input(
-    state: &TurnState,
-    turn_id: Option<TurnId>,
-    now: DateTime<Utc>,
-) -> TurnPlan {
-    let next = TurnState {
-        turn_id,
-        previous_response_id: None,
-        iteration: 1,
-        started_at: state.started_at.or(Some(now)),
-        ..state.clone()
-    };
-    debug!(session_id = %state.session_id, turn_id = ?turn_id, "planned reason step");
-    TurnPlan::ScheduleReason(next)
-}
-
-/// Plan the next step after a `reason` activity finishes.
-///
-/// When [`reason_schedules_act`] holds, `act_scheduling` supplies the session
-/// facts the host resolved for the act phase; it is ignored otherwise. A
-/// terminal reason outcome returns the lifecycle effects the host must perform;
-/// the continuing outcomes return an empty effect list.
+/// Compute a reason transition without modifying the caller's checkpoint.
 pub fn plan_after_reason(
     state: &TurnState,
     reason_result: ReasonResult,
     pending_user_message_count: usize,
     now: DateTime<Utc>,
-    act_scheduling: Option<ActSchedulingFacts>,
 ) -> (TurnPlan, Vec<TurnLifecycleEffect>) {
     let decision = ReasonDecision::decide(state, &reason_result, now);
     advance_reason(
@@ -455,7 +404,6 @@ pub fn plan_after_reason(
         decision,
         pending_user_message_count,
         now,
-        act_scheduling,
     )
 }
 
@@ -466,9 +414,8 @@ pub(super) fn advance_reason(
     decision: ReasonDecision,
     pending_user_message_count: usize,
     now: DateTime<Utc>,
-    act_scheduling: Option<ActSchedulingFacts>,
 ) -> (TurnPlan, Vec<TurnLifecycleEffect>) {
-    // Completion review or a session read may have crossed the deadline.
+    // Completion review or inbox delivery may have crossed the deadline.
     // No new work can start then, but an open provider call must still park.
     let decision = match decision {
         ReasonDecision::Act | ReasonDecision::Continue | ReasonDecision::CheckCompletion
@@ -492,7 +439,6 @@ pub(super) fn advance_reason(
         }
         ReasonDecision::Act => {
             state.previous_response_id = reason_result.response_id;
-            let facts = act_scheduling.unwrap_or_default();
             let plan = ActPlan {
                 input: ActInput {
                     org_id: Some(state.org_id),
@@ -501,7 +447,7 @@ pub(super) fn advance_reason(
                         turn_id: state.turn_id.unwrap_or_default(),
                         input_message_id: state.input_message_id,
                         exec_id: ExecId::new(),
-                        workspace_id: facts.workspace_id,
+                        workspace_id: reason_result.workspace_id,
                         tool_calls_message_id: reason_result.output_message_id,
                     },
                     harness_id: state.harness_id,
@@ -509,7 +455,7 @@ pub(super) fn advance_reason(
                     tool_calls: reason_result.tool_calls,
                     tool_definitions: reason_result.tool_definitions,
                     locale: reason_result.locale,
-                    blueprint_id: facts.blueprint_id,
+                    blueprint_id: reason_result.blueprint_id,
                     network_access: reason_result.network_access,
                     // Request-level parallel tool calling preference, carried
                     // from agent config through the reason path (EVE-598).
@@ -548,7 +494,7 @@ pub(super) fn advance_reason(
     } else if decision == ReasonDecision::Limit
         && (reason_result.has_tool_calls
             || pending_user_message_count > 0
-            || reason_result.truncation_retry
+            || reason_result.continuation == super::StepContinuation::Retry
             || reason_result.async_tools_pending)
     {
         TurnStopReason::MaxTurnRequests
@@ -610,14 +556,14 @@ fn completion_effects(
                 turn_id,
                 iterations: state.iteration,
                 duration_ms: state.duration_ms(now),
-                usage: state.cumulative_usage.clone(),
+                usage: state.projection.cumulative_usage.clone(),
                 input_content: None,
                 final_message_id: state.final_message_id,
                 final_answer_preview: state.final_answer_preview.clone(),
                 time_to_first_token_ms: state.time_to_first_token_ms,
-                tool_call_count: Some(state.tool_call_count),
-                llm_call_count: Some(state.llm_call_count),
-                issue_count: Some(state.issue_count),
+                tool_call_count: Some(state.projection.tool_call_count),
+                llm_call_count: Some(state.projection.llm_call_count),
+                issue_count: Some(state.projection.issue_count),
                 status: Some("completed".to_string()),
                 stop_reason: finish_reason,
             },
@@ -626,7 +572,7 @@ fn completion_effects(
             turn_id,
             input_message_id: state.input_message_id,
             iterations: Some(state.iteration),
-            usage: state.cumulative_usage.clone(),
+            usage: state.projection.cumulative_usage.clone(),
         },
         TurnLifecycleEffect::FireTurnEndHooks {
             harness_id: state.harness_id,
@@ -637,27 +583,14 @@ fn completion_effects(
     ]
 }
 
-/// Plan the next step after an `act` activity finishes.
-///
-/// `setup_connection_hint_enabled` and `url_elicitation_hint_enabled` are the
-/// resolved session hints; the host reads them only when the act reported
-/// `waiting_for_tool_results`, so passing `false` otherwise matches the original
-/// short-circuit exactly.
+/// Plan the next step from one decision for the whole batch.
 pub fn plan_after_act(
     state: &TurnState,
     now: DateTime<Utc>,
     outcome: ActOutcome,
-    setup_connection_hint_enabled: bool,
-    url_elicitation_hint_enabled: bool,
-    ask_user_hint_enabled: bool,
-    ask_user_calls: Vec<(String, serde_json::Value)>,
+    policy: InteractionPolicy,
 ) -> (TurnPlan, Vec<TurnLifecycleEffect>) {
-    let decision = ActDecision::decide(
-        outcome,
-        setup_connection_hint_enabled,
-        url_elicitation_hint_enabled,
-        ask_user_hint_enabled,
-    );
+    let decision = policy.decide(outcome);
     if matches!(decision, ActDecision::Blocked | ActDecision::Complete) {
         let stop_reason = TurnStopReason::EndTurn;
         let effects = if decision == ActDecision::Complete {
@@ -680,11 +613,9 @@ pub fn plan_after_act(
         );
     }
 
-    let next = TurnState {
-        iteration: state.iteration.saturating_add(1),
-        issue_count: state.issue_count.saturating_add(outcome.issue_count),
-        ..state.clone()
-    };
+    let mut next = state.clone();
+    next.iteration = next.iteration.saturating_add(1);
+    next.projection.record_issues(outcome.issue_count);
 
     if decision == ActDecision::Park {
         return (
@@ -693,11 +624,11 @@ pub fn plan_after_act(
         );
     }
 
-    let effects = if decision == ActDecision::AnswerDefaults && !ask_user_calls.is_empty() {
+    let effects = if decision == ActDecision::AnswerDefaults && !policy.ask_user_calls.is_empty() {
         vec![TurnLifecycleEffect::ResolveAskUserUnattended {
             turn_id: state.turn_id,
             input_message_id: state.input_message_id,
-            calls: ask_user_calls,
+            calls: policy.ask_user_calls,
         }]
     } else {
         Vec::new()

@@ -13,7 +13,7 @@ use everruns_core::{Controls, EventData, InputMessage, SessionExecutionState};
 use serde_json::json;
 use uuid::Uuid;
 
-use super::runtime_host_test::{advance_from_state, mock_host, session, turn_state};
+use super::runtime_host_test::{mock_host, session, turn_state, waiting_act};
 
 #[tokio::test]
 async fn durable_ask_user_pause_honors_the_session_hint() {
@@ -34,9 +34,13 @@ async fn durable_ask_user_pause_honors_the_session_hint() {
         }]
     });
 
-    let plan = advance_from_state(&adapter, "act", &input, &output, 0)
-        .await
-        .unwrap();
+    let plan = waiting_act(
+        &adapter,
+        &input,
+        serde_json::from_value(output["client_tool_calls"].clone()).unwrap(),
+    )
+    .await
+    .unwrap();
 
     assert!(matches!(plan, TurnPlan::WaitForToolResults { .. }));
     let stored = adapter
@@ -97,9 +101,13 @@ async fn durable_ask_user_pause_honors_current_message_overrides() {
             }]
         });
 
-        let plan = advance_from_state(&adapter, "act", &input, &output, 0)
-            .await
-            .unwrap();
+        let plan = waiting_act(
+            &adapter,
+            &input,
+            serde_json::from_value(output["client_tool_calls"].clone()).unwrap(),
+        )
+        .await
+        .unwrap();
         assert_eq!(
             matches!(plan, TurnPlan::WaitForToolResults { .. }),
             should_wait
@@ -127,9 +135,13 @@ async fn durable_ask_user_pause_without_hint_emits_unattended_completion() {
         }]
     });
 
-    let plan = advance_from_state(&adapter, "act", &input, &output, 0)
-        .await
-        .unwrap();
+    let plan = waiting_act(
+        &adapter,
+        &input,
+        serde_json::from_value(output["client_tool_calls"].clone()).unwrap(),
+    )
+    .await
+    .unwrap();
 
     assert!(matches!(plan, TurnPlan::ScheduleReason(_)));
     let completion = adapter

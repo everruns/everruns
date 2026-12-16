@@ -127,7 +127,7 @@ server-backed execution:
 
 - `RuntimeHostAdapter`
 - `RuntimeSessionLifecycle`
-- `execute_input_activity(...)`
+- `turn_entry_plan(...)`
 - `execute_reason_activity(...)`
 - `execute_act_activity(...)`
 
@@ -156,8 +156,9 @@ gated by the model profile). This lets a tool change reasoning effort
 mid-`run_turn` and have subsequent steps in the same turn observe it, instead of
 only on the next turn. Hosts that do not override the boundary are unaffected.
 
-`InProcessRuntime` implements `RuntimeHostAdapter` and drives its own turn
-loop by calling these activity functions directly. Atom construction lives
+`InProcessRuntime` implements `RuntimeHostAdapter` and uses the shared whole-turn driver.
+Hosts supply model, tool and recovery services in typed groups. The host resolves
+organization and session scope before tools receive these services. Atom construction lives
 in one place, host-side, so any improvement (tool-registry caching,
 error semantics, hook ordering) flows to both embedded and durable hosts
 automatically.
@@ -178,12 +179,12 @@ the workspace-scoping adapter used by turn execution.
 
 Host planning APIs:
 
-- `Execution` / `TurnExecution`
+- `TurnExecution`
 - `ExecutionTransition`
 - `TurnState`
 - `ActPlan`
 - `TurnPlan`
-- `advance_host_execution(...)`
+- `advance_after_act(...)`
 
 There is no stateless compatibility planner. Every host retains an explicit
 execution driver, so state advancement has one owner.
@@ -202,7 +203,7 @@ engine-owned phase executors.
 
 Required behavior:
 
-1. Store the input message in runtime message history before `InputAtom` runs.
+1. Store the input message in runtime message history before turn entry.
 2. Emit `input.message` when a turn starts.
 3. Resolve effective configuration by folding harness chain, agent, and session
    overlays via `AgentConfigOverlay`.

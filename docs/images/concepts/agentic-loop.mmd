@@ -1,5 +1,5 @@
 graph TD
-    Start([Message received]) --> Input[InputAtom<br/>Load user message]
+    Start([Message received]) --> Input[Turn entry<br/>Verify user message]
     Input --> Reason[ReasonAtom<br/>Call LLM with context]
     Reason --> Decision{Tool calls<br/>in response?}
     Decision -->|Yes| Act[ActAtom<br/>Execute tools in parallel]

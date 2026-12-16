@@ -83,15 +83,23 @@ async fn runtime(extensions: HostExtensions) -> Result<InProcessRuntime> {
 async fn an_empty_bundle_leaves_the_runtime_as_it_was() {
     let runtime = runtime(HostExtensions::default()).await.unwrap();
     assert!(runtime.budget_checker(1, None).is_none());
-    assert!(runtime.leased_resource_store(1).is_none());
-    assert!(runtime.durable_tool_result_store().is_none());
+    assert!(
+        runtime
+            .tool_services(1, SessionId::new())
+            .leased_resource_store
+            .is_none()
+    );
+    assert!(runtime.recovery().durable_tool_result_store.is_none());
     assert!(
         runtime
             .hosted_mcp_resolver(1, SessionId::new(), None, MessageId::new())
             .is_none()
     );
     assert!(
-        runtime.egress_service().is_some(),
+        runtime
+            .tool_services(1, SessionId::new())
+            .egress_service
+            .is_some(),
         "the composition's egress"
     );
 }
@@ -119,7 +127,13 @@ async fn each_slot_reaches_the_turn_through_its_adapter_method() {
         .unwrap();
     assert_eq!(budgets.status, "exhausted");
     assert_eq!(*asked.lock().unwrap(), [Some(agent)], "chosen per agent");
-    assert!(Arc::ptr_eq(&runtime.egress_service().unwrap(), &egress));
+    assert!(Arc::ptr_eq(
+        &runtime
+            .tool_services(1, SessionId::new())
+            .egress_service
+            .unwrap(),
+        &egress
+    ));
     assert!(runtime.host_extensions().hooks.knowledge.is_some());
 }
 

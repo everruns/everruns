@@ -35,33 +35,47 @@ const JOB_TIMEOUT: Duration = Duration::from_secs(1800);
 
 type ClassWait = futures::future::Shared<futures::future::BoxFuture<'static, ()>>;
 type Steering = Option<Arc<dyn crate::engine::tool_steering::ToolBatchSteering>>;
-pub(crate) struct AsyncSlot {
-    pub(crate) turn: Mutex<Option<Arc<AsyncTurn>>>,
-    count: std::sync::atomic::AtomicU32,
-    steering: std::sync::Mutex<Steering>,
+/// One coordinator per drive. A plain turn never allocates a timer or opens a journal.
+#[derive(Default)]
+pub(super) struct Jobs {
+    turn: tokio::sync::OnceCell<Arc<AsyncTurn>>,
+    opened: tokio::sync::Notify,
 }
-type Slot = Arc<AsyncSlot>;
-tokio::task_local! { pub(crate) static CURRENT: Slot; }
 
-pub(crate) fn slot(count: u32, steering: Steering) -> Slot {
-    Arc::new(AsyncSlot {
-        turn: Mutex::new(None),
-        count: std::sync::atomic::AtomicU32::new(count),
-        steering: std::sync::Mutex::new(steering),
-    })
+impl Jobs {
+    pub(super) fn current(&self) -> Option<&AsyncTurn> {
+        self.turn.get().map(Arc::as_ref)
+    }
+
+    /// Renewal must progress while a provider or a tool is stalled.
+    pub(super) async fn maintain<T>(
+        &self,
+        work: std::pin::Pin<Box<impl Future<Output = Result<T>>>>,
+    ) -> Result<T> {
+        let renew = async {
+            self.opened.notified().await;
+            loop {
+                tokio::time::sleep(Duration::from_secs(10)).await;
+                if let Some(turn) = self.current()
+                    && let Err(error) = turn.heartbeat().await
+                {
+                    return error;
+                }
+            }
+        };
+        tokio::select! { result = work => result, error = renew => Err(error) }
+    }
 }
-pub(crate) fn set_count(count: u32) {
-    let _ = CURRENT.try_with(|slot| slot.count.store(count, Ordering::SeqCst));
+
+pub(super) struct Step<'a> {
+    pub jobs: &'a Jobs,
+    pub count: u32,
+    pub steering: Steering,
 }
-pub(crate) fn set_steering(steering: Steering) {
-    let _ = CURRENT.try_with(|slot| {
-        *slot.steering.lock().unwrap_or_else(|p| p.into_inner()) = steering;
-    });
-}
-fn count() -> u32 {
-    CURRENT
-        .try_with(|slot| slot.count.load(Ordering::SeqCst))
-        .unwrap_or_default()
+
+struct ResponseSink {
+    turn: Arc<AsyncTurn>,
+    count: u32,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -159,7 +173,7 @@ impl AsyncTurn {
         input: &ReasonInput,
         assembled: &AssembledTurnContext,
     ) -> Result<Arc<Self>> {
-        let store = adapter.native_async_store().ok_or_else(|| {
+        let store = adapter.recovery().native_async_store.ok_or_else(|| {
             AgentLoopError::config("async tool results require a fenced session journal")
         })?;
         // One lineage checkpoint avoids copying the full transcript for each turn.
@@ -512,6 +526,7 @@ impl AsyncTurn {
         assembled: &AssembledTurnContext,
         call: ToolCall,
         asynchronous: bool,
+        steering: Steering,
     ) -> Result<()> {
         let definition = assembled
             .turn_agent
@@ -595,15 +610,6 @@ impl AsyncTurn {
             progress: self.progress.clone(),
             call_id: call.id.clone(),
         });
-        let steering = CURRENT
-            .try_with(|slot| {
-                slot.steering
-                    .lock()
-                    .unwrap_or_else(|p| p.into_inner())
-                    .clone()
-            })
-            .ok()
-            .flatten();
         let adapter = adapter.clone();
         let closing = self.closing.clone();
         let job = tokio::spawn(async move {
@@ -650,6 +656,7 @@ impl AsyncTurn {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn accept<A: RuntimeHostAdapter>(
         &self,
         adapter: &A,
@@ -657,12 +664,13 @@ impl AsyncTurn {
         assembled: &AssembledTurnContext,
         result: &mut ReasonResult,
         selected: &BTreeMap<String, Option<Value>>,
+        step: &Step<'_>,
         already_counted: bool,
     ) -> Result<()> {
         if !result.success {
             return Ok(());
         }
-        let response_count = count().saturating_add(u32::from(!already_counted)) as usize;
+        let response_count = step.count.saturating_add(u32::from(!already_counted)) as usize;
         let calls = std::mem::take(&mut result.tool_calls);
         let only_wait = !calls.is_empty() && calls.iter().all(|c| c.name == "wait");
         // A canonical result may have committed before a crash saved this
@@ -715,6 +723,7 @@ impl AsyncTurn {
                         assembled,
                         call.clone(),
                         selected.contains_key(&call.name),
+                        step.steering.clone(),
                     )
                     .await?;
                 }
@@ -778,6 +787,7 @@ impl AsyncTurn {
                     assembled,
                     call.clone(),
                     selected.contains_key(&call.name),
+                    step.steering.clone(),
                 )
                 .await?;
             }
@@ -934,15 +944,15 @@ impl AsyncTurn {
 }
 
 #[async_trait]
-impl crate::engine::async_results::AsyncToolResponseSink for AsyncTurn {
+impl crate::engine::async_results::AsyncToolResponseSink for ResponseSink {
     fn has_pending(&self) -> bool {
-        self.pending.load(Ordering::SeqCst)
+        self.turn.pending.load(Ordering::SeqCst)
     }
     fn journal_turn(&self) -> everruns_contracts::typed_id::TurnId {
-        self.anchor
+        self.turn.anchor
     }
     async fn stage(&self, message: &RuntimeMessage, result: &ReasonResult) -> Result<()> {
-        let mut state = self.state.lock().await;
+        let mut state = self.turn.state.lock().await;
         validate_new_calls(&state.1.transcript, message)?;
         state
             .1
@@ -950,24 +960,19 @@ impl crate::engine::async_results::AsyncToolResponseSink for AsyncTurn {
             .insert(message.id, source_fingerprint(message)?);
         state.1.transcript.push(message.clone());
         state.1.last_result = Some(serde_json::to_value(result).map_err(fault)?);
-        state.1.counted_at = count().saturating_add(1);
+        state.1.counted_at = self.count.saturating_add(1);
         state.1.staged_message = Some(message.clone());
-        self.save(&mut state).await
+        self.turn.save(&mut state).await
     }
     async fn committed(&self, _message_id: MessageId) -> Result<()> {
-        let mut state = self.state.lock().await;
+        let mut state = self.turn.state.lock().await;
         state.1.staged_message = None;
-        self.save(&mut state).await
+        self.turn.save(&mut state).await
     }
 }
 
-pub(crate) async fn current() -> Option<Arc<AsyncTurn>> {
-    let slot = CURRENT.try_with(Clone::clone).ok()?;
-
-    slot.turn.lock().await.clone()
-}
-
-pub(crate) async fn reason<A: RuntimeHostAdapter>(
+pub(super) async fn reason<A: RuntimeHostAdapter>(
+    step: Option<Step<'_>>,
     adapter: &A,
     input: ReasonInput,
     mut assembled: AssembledTurnContext,
@@ -1056,19 +1061,17 @@ pub(crate) async fn reason<A: RuntimeHostAdapter>(
             ));
         }
     }
-    let slot = CURRENT
-        .try_with(Clone::clone)
-        .map_err(|_| AgentLoopError::config("async results require the shared turn loop"))?;
-    let mut guard = slot.turn.lock().await;
-    let turn = match guard.as_ref() {
-        Some(turn) => turn.clone(),
-        None => {
+    let step =
+        step.ok_or_else(|| AgentLoopError::config("async results require the shared turn loop"))?;
+    let turn = step
+        .jobs
+        .turn
+        .get_or_try_init(|| async {
             let turn = AsyncTurn::open(adapter, &input, &assembled).await?;
-            *guard = Some(turn.clone());
-            turn
-        }
-    };
-    drop(guard);
+            step.jobs.opened.notify_one();
+            Ok::<_, AgentLoopError>(turn)
+        })
+        .await?;
     assembled.model.driver = driver;
     assembled.turn_agent.tools.push(wait_definition());
     let recovering: Vec<_> = {
@@ -1106,8 +1109,15 @@ pub(crate) async fn reason<A: RuntimeHostAdapter>(
                 )
             });
         if call.replay_safe && allowed && !redirected {
-            turn.launch(adapter, &input, &assembled, call.call, call.asynchronous)
-                .await?;
+            turn.launch(
+                adapter,
+                &input,
+                &assembled,
+                call.call,
+                call.asynchronous,
+                step.steering.clone(),
+            )
+            .await?;
         } else {
             turn.settle(adapter, &input, &call.call.id, Err(AgentLoopError::tool("Interrupted tool call; execution outcome is unknown; do not retry automatically"))).await?;
         }
@@ -1171,13 +1181,16 @@ pub(crate) async fn reason<A: RuntimeHostAdapter>(
         turn.save(&mut state).await?;
         state.1.last_result.clone()
     };
-    let already_counted = cached.is_some() && count() >= turn.state.lock().await.1.counted_at;
+    let already_counted = cached.is_some() && step.count >= turn.state.lock().await.1.counted_at;
     let mut result = match cached {
         Some(value) => serde_json::from_value(value).map_err(fault)?,
         None => {
-            atom.with_async_result_sink(turn.clone())
-                .execute_with_assembled_context(input.clone(), assembled.clone())
-                .await?
+            atom.with_async_result_sink(Arc::new(ResponseSink {
+                turn: turn.clone(),
+                count: step.count,
+            }))
+            .execute_with_assembled_context(input.clone(), assembled.clone())
+            .await?
         }
     };
     turn.accept(
@@ -1186,6 +1199,7 @@ pub(crate) async fn reason<A: RuntimeHostAdapter>(
         &assembled,
         &mut result,
         &selected,
+        &step,
         already_counted,
     )
     .await?;

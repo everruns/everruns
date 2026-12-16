@@ -151,7 +151,7 @@ where
             client_tool_definitions: vec![],
         };
         super::act_hooks::run_post_act_hooks(
-            &self.hooks,
+            &self.pipeline.batch,
             context,
             &mut finished,
             tool_definitions,

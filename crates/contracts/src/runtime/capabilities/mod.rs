@@ -346,8 +346,26 @@ pub fn resolve_localized_field<T>(
     None
 }
 
+/// A capability may request another step for a candidate answer. The runtime
+/// owns admission, recording the input and enforcing the continuation budget.
+pub enum FinishAction {
+    Complete,
+    Continue(String),
+}
+
+/// A local check of a candidate answer. Runs only while the turn can still
+/// accept input. Implementations must be side-effect free for replay.
+pub trait TurnFinisher: Send + Sync {
+    fn on_turn_finishing(&self, answer: &str, config: &serde_json::Value) -> FinishAction;
+}
+
 #[async_trait]
 pub trait Capability: Send + Sync {
+    /// An optional completion condition contributed by this capability.
+    fn turn_finisher(&self) -> Option<&dyn TurnFinisher> {
+        None
+    }
+
     /// Explicit native asynchronous tool selection. Providers without support
     /// retain the ordinary synchronous definitions and scheduler.
     fn native_async_tools(

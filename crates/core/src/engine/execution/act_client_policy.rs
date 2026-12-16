@@ -45,7 +45,7 @@ where
     T: ToolExecutor + Send + Sync + 'static,
     E: EventEmitter + Send + Sync + 'static,
 {
-    if calls.is_empty() || atom.pre_tool_hooks.is_empty() {
+    if calls.is_empty() || atom.pipeline.before.is_empty() {
         let definitions = client_definitions(&calls, tool_definitions);
         return (calls, definitions, Vec::new());
     }
@@ -77,24 +77,15 @@ where
             &visible_tool_names,
         );
         let _cancel_on_call_end = cancellation.drop_guard();
-        let (updated, outcome) = super::act_hooks::pre_tool_use_outcome(
-            &atom.pre_tool_hooks,
-            call,
-            tool_def,
-            &tool_context,
-        )
-        .await;
+        let (updated, outcome) = atom
+            .pipeline
+            .before_tool(call, tool_def, &tool_context)
+            .await;
 
         if let Some(mut tool_result) = outcome {
-            super::act_hooks::run_post_tool_exec_hooks(
-                &atom.post_tool_hooks,
-                &atom.final_post_tool_hooks,
-                &updated,
-                tool_def,
-                &mut tool_result,
-                &tool_context,
-            )
-            .await;
+            atom.pipeline
+                .after_tool(&updated, tool_def, &mut tool_result, &tool_context)
+                .await;
             settled.push(
                 record_settled_call(atom, context, &updated, tool_def, tool_result, locale).await,
             );

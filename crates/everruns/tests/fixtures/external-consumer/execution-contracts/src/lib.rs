@@ -57,7 +57,7 @@ impl TurnContextResolver for ExternalTurnContextResolver {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use everruns_core::engine::{ExecutionContext, InputAtomInput};
+    use everruns_core::engine::ExecutionContext;
 
     fn assert_event_contract<T: EventEmitter>() {}
     fn assert_factory_contract<T: SessionFileSystemFactory>() {}
@@ -73,8 +73,7 @@ mod tests {
             everruns_contracts::typed_id::TurnId::new(),
             everruns_contracts::typed_id::MessageId::new(),
         );
-        let input = InputAtomInput { context };
-        assert!(!input.context.exec_id.uuid().is_nil());
+        assert!(!context.exec_id.uuid().is_nil());
         assert_eq!(ExternalSessionFileSystemFactory.name(), "external");
         assert!(
             std::any::type_name::<everruns_core::host::StoreCommandHost>()

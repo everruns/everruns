@@ -64,7 +64,7 @@ pub(crate) fn context<A: crate::host::RuntimeHostAdapter>(
     turn_id: TurnId,
 ) -> BackgroundCallContext {
     let mut context = BackgroundCallContext::default();
-    if let Some(store) = adapter.native_async_store() {
+    if let Some(store) = adapter.recovery().native_async_store {
         context = context.with_journal(Arc::new(CheckpointBackgroundJournal {
             store,
             org_id,

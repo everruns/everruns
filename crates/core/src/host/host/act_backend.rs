@@ -82,7 +82,9 @@ pub(crate) async fn execute_act_activity_with_emitter<A: RuntimeHostAdapter>(
     {
         execution_capabilities
             .pre_tool_hooks
-            .push(Arc::new(email_policy::EmailReplyPolicy));
+            .push(Arc::new(crate::tool_hooks::PolicyGate(
+                email_policy::EmailReplyPolicy,
+            )));
     }
     let mut tool_registry = execution_capabilities.tool_registry;
 
@@ -163,7 +165,7 @@ pub(crate) async fn execute_act_activity_with_emitter<A: RuntimeHostAdapter>(
     if let Some(limiter) = adapter.outbound_tool_rate_limiter(org_id) {
         atom = atom.with_outbound_tool_rate_limiter(limiter);
     }
-    if let Some(store) = adapter.durable_tool_result_store() {
+    if let Some(store) = adapter.recovery().durable_tool_result_store {
         atom = atom.with_durable_tool_result_store(store);
     }
 

@@ -92,12 +92,8 @@ pub struct OpenTurn {
     turn_id: TurnId,
     input_message_id: MessageId,
     started_at: DateTime<Utc>,
-    reasons: u32,
+    projection: crate::engine::TurnProjection,
     latest_reason_completed: bool,
-    tool_call_count: u32,
-    /// Failed `tool.completed` calls so far: issues the turn carries on from.
-    issue_count: u32,
-    usage: Option<TokenUsage>,
     final_message_id: Option<MessageId>,
     /// Text of the turn's latest agent message: the answer once `answered`.
     final_text: String,
@@ -144,12 +140,12 @@ impl OpenTurn {
 
     /// Completed reasons, including accepted async responses whose trailing phase event was lost.
     pub fn reasons(&self) -> u32 {
-        self.reasons
+        self.projection.llm_call_count
     }
 
     /// The token usage the turn's reasons recorded, summed.
     pub fn usage(&self) -> Option<&TokenUsage> {
-        self.usage.as_ref()
+        self.projection.cumulative_usage.as_ref()
     }
 
     /// Complete a saved answer without discarding its identity and work summary.
@@ -158,7 +154,8 @@ impl OpenTurn {
         // that final phase ran, but its missing usage must not become a partial
         // total presented as the complete turn's usage.
         let calls = self
-            .reasons
+            .projection
+            .llm_call_count
             .saturating_add(u32::from(!self.latest_reason_completed));
         TurnCompletedData {
             turn_id: self.turn_id,
@@ -171,14 +168,14 @@ impl OpenTurn {
                 .unwrap_or_default(),
             ),
             usage: if self.latest_reason_completed {
-                self.usage.clone()
+                self.projection.cumulative_usage.clone()
             } else {
                 None
             },
             final_message_id: self.final_message_id,
-            tool_call_count: Some(self.tool_call_count),
+            tool_call_count: Some(self.projection.tool_call_count),
             llm_call_count: Some(calls),
-            issue_count: Some(self.issue_count),
+            issue_count: Some(self.projection.issue_count),
             status: Some("completed".to_string()),
             ..Default::default()
         }
@@ -191,7 +188,7 @@ impl OpenTurn {
 
     /// Tool calls the turn made so far.
     pub fn tool_call_count(&self) -> u32 {
-        self.tool_call_count
+        self.projection.tool_call_count
     }
 
     /// Whether the turn's latest agent message made no tool calls and was
@@ -262,11 +259,8 @@ impl TurnLogFold {
                     turn_id: data.turn_id,
                     input_message_id: data.input_message_id,
                     started_at: event.ts,
-                    reasons: 0,
+                    projection: Default::default(),
                     latest_reason_completed: false,
-                    tool_call_count: 0,
-                    issue_count: 0,
-                    usage: None,
                     final_message_id: None,
                     final_text: String::new(),
                     calls: Vec::new(),
@@ -325,15 +319,8 @@ impl TurnLogFold {
             }
             EventData::ReasonCompleted(data) => {
                 if !turn.async_response_accounted {
-                    turn.reasons = turn.reasons.saturating_add(1);
-                    turn.tool_call_count =
-                        turn.tool_call_count.saturating_add(data.tool_call_count);
-                    if let Some(usage) = &data.usage {
-                        match &mut turn.usage {
-                            Some(total) => total.add(usage),
-                            None => turn.usage = Some(usage.clone()),
-                        }
-                    }
+                    turn.projection
+                        .record_work(1, data.tool_call_count, data.usage.as_ref());
                 }
                 turn.latest_reason_completed = true;
             }
@@ -359,15 +346,8 @@ impl TurnLogFold {
                     // The canonical accepted response owns its usage even when a
                     // crash prevents the trailing reason.completed from committing.
                     if turn.counted_async_messages.insert(data.message.id) {
-                        turn.reasons = turn.reasons.saturating_add(1);
-                        turn.tool_call_count =
-                            turn.tool_call_count.saturating_add(calls.len() as u32);
-                        if let Some(usage) = &data.usage {
-                            match &mut turn.usage {
-                                Some(total) => total.add(usage),
-                                None => turn.usage = Some(usage.clone()),
-                            }
-                        }
+                        turn.projection
+                            .record_work(1, calls.len() as u32, data.usage.as_ref());
                     }
                     turn.async_response_accounted = true;
                     turn.latest_reason_completed = true;
@@ -406,7 +386,7 @@ impl TurnLogFold {
             }
             EventData::ToolCompleted(data) => {
                 if !data.success {
-                    turn.issue_count = turn.issue_count.saturating_add(1);
+                    turn.projection.record_issues(1);
                 }
                 turn.settled.insert(data.tool_call_id);
             }
@@ -515,7 +495,7 @@ pub async fn resume_open_turn<A: RuntimeHostAdapter>(
         return Ok(None);
     };
     let mut recovered_issues = 0_u32;
-    let store = adapter.durable_tool_result_store();
+    let store = adapter.recovery().durable_tool_result_store;
     for call in &not_rerun {
         let completed = interrupted_completion(store.as_deref(), turn.turn_id, call).await?;
         recovered_issues = recovered_issues.saturating_add(u32::from(!completed.success));
@@ -538,13 +518,14 @@ pub async fn resume_open_turn<A: RuntimeHostAdapter>(
         turn_id: Some(turn.turn_id),
         // A resumed turn holds no provider-side conversation.
         previous_response_id: None,
-        iteration: turn.reasons.max(1),
+        iteration: turn.projection.llm_call_count.max(1),
         request_id: None,
         started_at: Some(turn.started_at),
-        cumulative_usage: turn.usage.clone(),
-        tool_call_count: turn.tool_call_count,
-        llm_call_count: turn.reasons,
-        issue_count: turn.issue_count.saturating_add(recovered_issues),
+        projection: {
+            let mut projection = turn.projection.clone();
+            projection.record_issues(recovered_issues);
+            projection
+        },
         time_to_first_token_ms: None,
         final_message_id: turn.final_message_id,
         final_answer_preview: None,
@@ -609,7 +590,7 @@ pub async fn resume_plan_from_log<A: RuntimeHostAdapter>(
 /// Any other turn finishes its act, which may have nothing left to run and
 /// only moves the turn to its next reason.
 pub fn resume_entry_plan(state: &TurnState, act: ActPlan) -> TurnPlan {
-    if state.llm_call_count == 0 {
+    if state.projection.llm_call_count == 0 {
         TurnPlan::ScheduleReason(state.clone())
     } else {
         TurnPlan::ScheduleAct(act)

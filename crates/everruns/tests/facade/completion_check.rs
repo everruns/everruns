@@ -277,3 +277,54 @@ async fn completion_requirements_validate_a_tool_free_final_and_preserve_questio
     let result = session.run("Inspect the repository.").await.unwrap();
     assert_eq!(result.response, "Which repository should I use?");
 }
+
+#[tokio::test]
+async fn capability_finisher_can_continue_a_tool_free_answer_within_budget() {
+    use everruns::hosting::services::{Capability, FinishAction, HostServices, TurnFinisher};
+    struct RequireEvidence;
+    impl Capability for RequireEvidence {
+        fn id(&self) -> &str {
+            "require_evidence"
+        }
+        fn name(&self) -> &str {
+            "Require evidence"
+        }
+        fn description(&self) -> &str {
+            "Check the answer before completing."
+        }
+        fn turn_finisher(&self) -> Option<&dyn TurnFinisher> {
+            Some(self)
+        }
+    }
+    impl TurnFinisher for RequireEvidence {
+        fn on_turn_finishing(&self, answer: &str, _: &Value) -> FinishAction {
+            if answer.contains("verified") {
+                FinishAction::Complete
+            } else {
+                FinishAction::Continue("Include verification.".into())
+            }
+        }
+    }
+    for (second, max_turns) in [("Result verified.", 3), ("Still pending.", 1)] {
+        let session = InMemoryEngine::new().create(
+            Agent::builder()
+                .instructions("Summarize the result.")
+                .host_services(HostServices::new().capability(RequireEvidence))
+                .continuation_limits(ContinuationLimits {
+                    max_turns,
+                    max_tokens: 256_000,
+                    max_elapsed_secs: 600,
+                })
+                .model(Model::simulated_with_config(LlmSimConfig::scripted(vec![
+                    SimTurn::Assistant("First draft.".into()),
+                    SimTurn::Assistant(second.into()),
+                    SimTurn::Assistant("Exceeded budget.".into()),
+                ])))
+                .build()
+                .unwrap(),
+        );
+        let turn = session.run("Report.").await.unwrap();
+        assert!(turn.success, "{:?}", turn.error);
+        assert_eq!(turn.response, second);
+    }
+}

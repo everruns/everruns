@@ -210,7 +210,7 @@ impl SessionActor {
             // A plain client-side call parks the turn only when the session
             // declares its client can answer a pause, which the runtime
             // reads from the `setup_connection` hint (see
-            // `everruns_core::engine::act_pauses_turn`). Declare it while the
+            // `everruns_core::engine::InteractionPolicy::pauses`). Declare it while the
             // session has client-side tools; without them nothing would
             // answer the pause.
             let hints = record.hints.get_or_insert_with(Default::default);

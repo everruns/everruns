@@ -1,5 +1,11 @@
 # Everruns Knowledge Update Log
 
+## 2026-12-16
+
+- [Turn state](foundations/sans-io-turn-state.md) describes typed transitions,
+  shared replay accounting and turn-owned async jobs. [Tool execution](execution/tool-execution.md)
+  explains why a policy gate cannot change the authorized call.
+
 ## 2026-12-15
 
 - [Turn state](foundations/sans-io-turn-state.md) explains when steering can close,

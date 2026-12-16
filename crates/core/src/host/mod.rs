@@ -165,8 +165,6 @@ pub use trusted_extensions::{
 #[cfg(feature = "direct-egress")]
 pub use web_bot_auth::WebBotAuth;
 
-/// The in-process host uses the engine checkpoint directly.
-pub use crate::engine::TurnExecution as InProcessExecution;
 pub use capabilities::{
     compose_runtime_capability_registry, runtime_capability_registry, runtime_egress_service,
 };
@@ -188,8 +186,8 @@ pub use runtime_context::{
     inspect_turn_context,
 };
 pub use runtime_host::{
-    ResolvedTurnInputs, RuntimeHostAdapter, RuntimeSessionLifecycle, ToolContextRequest,
-    detect_dependency_blocker, execute_act_activity, execute_input_activity,
+    ModelServices, RecoveryStores, ResolvedTurnInputs, RuntimeHostAdapter, RuntimeSessionLifecycle,
+    ToolContextRequest, ToolServices, detect_dependency_blocker, execute_act_activity,
     execute_reason_activity, execute_reason_activity_with_prompt_messages,
 };
 pub use session_file_system_factory::{
@@ -215,7 +213,7 @@ pub use turn_resume::{
     InterruptedToolCalls, OpenTurn, TurnLogFold, WaitsOnPerson, WaitsOnPersonFn,
     interrupted_tool_calls, resume_entry_plan, resume_open_turn, resume_plan_from_log,
 };
-pub use turn_strategy::advance_host_execution;
+pub use turn_strategy::{advance_after_act, apply_transition};
 #[deprecated(note = "use WorkspaceBackend")]
 pub use workspace::WorkspaceBackend as WorkspaceProvider;
 #[deprecated(note = "use WorkspaceBackendId")]

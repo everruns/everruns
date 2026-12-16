@@ -309,7 +309,7 @@ fn failed_calls_count_as_issues_the_resumed_turn_carries() {
     ));
     let turn = TurnLogFold::from_events(events).expect("open turn");
     assert_eq!(turn.turn_id(), turn_id);
-    assert_eq!(turn.issue_count, 1);
+    assert_eq!(turn.projection.issue_count, 1);
     assert_eq!(turn.unfinished_calls(), vec![call("c")]);
 }
 

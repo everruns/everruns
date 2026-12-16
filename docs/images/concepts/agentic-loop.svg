@@ -16,19 +16,19 @@
   <rect x="280" y="15" width="240" height="36" fill="#F5F5F5" stroke="#0A1636" stroke-width="2"/>
   <text x="400" y="38" text-anchor="middle" class="label">Message received</text>
 
-  <!-- Arrow: Message received -> InputAtom -->
+  <!-- Arrow: Message received -> Turn entry -->
   <line x1="400" y1="51" x2="400" y2="73" stroke="#0A1636" stroke-width="1.5"/>
   <polygon points="400,81 396,73 404,73" fill="#0A1636"/>
   <!-- Step badge 1 -->
   <rect x="406" y="57" width="18" height="18" fill="#0A1636"/>
   <text x="415" y="70" text-anchor="middle" class="step-num">1</text>
 
-  <!-- InputAtom box -->
+  <!-- Turn entry box -->
   <rect x="280" y="81" width="240" height="44" fill="#F5F5F5" stroke="#0A0A0A" stroke-width="1"/>
-  <text x="400" y="101" text-anchor="middle" class="label">InputAtom</text>
-  <text x="400" y="116" text-anchor="middle" class="sublabel">Load user message</text>
+  <text x="400" y="101" text-anchor="middle" class="label">Turn entry</text>
+  <text x="400" y="116" text-anchor="middle" class="sublabel">Verify user message</text>
 
-  <!-- Arrow: InputAtom -> ReasonAtom -->
+  <!-- Arrow: Turn entry -> ReasonAtom -->
   <line x1="400" y1="125" x2="400" y2="147" stroke="#0A1636" stroke-width="1.5"/>
   <polygon points="400,155 396,147 404,147" fill="#0A1636"/>
 

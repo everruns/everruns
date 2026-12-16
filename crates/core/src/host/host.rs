@@ -4,10 +4,7 @@
 // depending on the application facade.
 
 use crate::capabilities::{SystemPromptContext, collect_capability_tools_with_configs};
-use crate::engine::{
-    ActAtom, ActInput, ActResult, InputAtom, InputAtomInput, InputAtomResult, ReasonAtom,
-    ReasonInput, ReasonResult,
-};
+use crate::engine::{ActAtom, ActInput, ActResult, ReasonAtom, ReasonInput, ReasonResult};
 use crate::events::{
     EventContext, EventRequest, OutputMessageCompletedData, SessionActivatedData, SessionIdledData,
     SessionModelChangedData, TurnCompletedData, TurnFailedData, TurnStartedData,
@@ -62,6 +59,38 @@ pub struct ResolvedTurnInputs {
     pub messages: Vec<RuntimeMessage>,
     /// MCP tool definitions discovered for the session's scoped servers.
     pub mcp_tool_definitions: Vec<ToolDefinition>,
+}
+
+/// Host-provided recovery.
+#[derive(Clone, Default)]
+pub struct RecoveryStores {
+    pub native_async_store: Option<Arc<dyn NativeAsyncStore>>,
+    pub compaction_checkpoint_store: Option<Arc<dyn CompactionCheckpointStore>>,
+    pub durable_tool_result_store: Option<Arc<dyn DurableToolResultStore>>,
+    pub partial_stream_store: Option<Arc<dyn PartialStreamStore>>,
+}
+/// Host-provided model services.
+#[derive(Clone, Default)]
+pub struct ModelServices {
+    pub image_resolver: Option<Arc<dyn ImageResolver>>,
+    pub file_resolver: Option<Arc<dyn FileResolver>>,
+    pub provider_stall_timeout: Option<std::time::Duration>,
+    pub provider_retry_config: Option<everruns_contracts::llm_retry::LlmRetryConfig>,
+}
+/// Host-provided tool services.
+#[derive(Clone, Default)]
+pub struct ToolServices {
+    pub image_artifact_store: Option<Arc<dyn ImageArtifactStore>>,
+    pub provider_credential_store: Option<Arc<dyn ProviderCredentialStore>>,
+    pub utility_llm_service: Option<Arc<dyn UtilityLlmService>>,
+    pub decisions: Option<Arc<dyn DecisionsService>>,
+    pub egress_service: Option<Arc<dyn EgressService>>,
+    pub subagent_delegate: Option<Arc<dyn crate::subagent_delegation::SubagentSessionDelegate>>,
+    pub leased_resource_store: Option<Arc<dyn LeasedResourceStore>>,
+    pub session_resource_registry: Option<Arc<dyn SessionResourceRegistry>>,
+    pub schedule_store: Option<Arc<dyn SessionScheduleStore>>,
+    pub session_creation_authority: Option<Arc<dyn SessionCreationAuthority>>,
+    pub subagent_spawn_store: Option<Arc<dyn crate::delegation_services::SubagentSpawnStore>>,
 }
 
 /// Public adapter contract for server-backed or durable runtime hosts.
@@ -122,17 +151,18 @@ pub trait RuntimeHostAdapter: Send + Sync + Clone + 'static {
     fn session_mutator(&self, org_id: i64) -> Arc<dyn SessionMutator>;
     fn provider_store(&self, org_id: i64) -> Arc<dyn ProviderStore>;
 
+    fn recovery(&self) -> RecoveryStores {
+        Default::default()
+    }
+    fn model_services(&self, _org_id: i64) -> ModelServices {
+        Default::default()
+    }
+    fn tool_services(&self, _org_id: i64, _session_id: SessionId) -> ToolServices {
+        Default::default()
+    }
     fn message_store(&self) -> Arc<dyn MessageRetriever>;
 
-    fn native_async_store(&self) -> Option<Arc<dyn NativeAsyncStore>> {
-        None
-    }
-
     fn dreaming_store(&self) -> Option<Arc<dyn crate::dreaming::DreamingStore>> {
-        None
-    }
-
-    fn compaction_checkpoint_store(&self) -> Option<Arc<dyn CompactionCheckpointStore>> {
         None
     }
 
@@ -150,35 +180,6 @@ pub trait RuntimeHostAdapter: Send + Sync + Clone + 'static {
         _org_id: i64,
     ) -> Arc<dyn crate::hook_executor::BashHookDispatcher> {
         Arc::new(crate::host::DisabledBashHookDispatcher)
-    }
-
-    fn image_resolver(&self, _org_id: i64) -> Option<Arc<dyn ImageResolver>> {
-        None
-    }
-
-    fn file_resolver(&self, _org_id: i64) -> Option<Arc<dyn FileResolver>> {
-        None
-    }
-
-    fn image_artifact_store(&self, _org_id: i64) -> Option<Arc<dyn ImageArtifactStore>> {
-        None
-    }
-
-    fn provider_credential_store(&self, _org_id: i64) -> Option<Arc<dyn ProviderCredentialStore>> {
-        None
-    }
-
-    fn utility_llm_service(&self) -> Option<Arc<dyn UtilityLlmService>> {
-        None
-    }
-
-    /// Decision service for capability internals that ask typed questions.
-    fn decisions(&self) -> Option<Arc<dyn DecisionsService>> {
-        None
-    }
-
-    fn egress_service(&self) -> Option<Arc<dyn EgressService>> {
-        None
     }
 
     /// The session key/value and secret store, scoped to the caller's org.
@@ -202,33 +203,12 @@ pub trait RuntimeHostAdapter: Send + Sync + Clone + 'static {
         Default::default()
     }
 
-    /// Neutral subagent delegation supplied by layers above the host.
-    fn subagent_delegate(
-        &self,
-        _org_id: i64,
-        _session_id: SessionId,
-    ) -> Option<Arc<dyn crate::subagent_delegation::SubagentSessionDelegate>> {
-        None
-    }
-
     /// Turn-dependent tools supplied by layers above the host.
     fn tool_augmentor(&self) -> Option<Arc<dyn crate::host::HostToolAugmentor>> {
         None
     }
 
-    fn leased_resource_store(&self, _org_id: i64) -> Option<Arc<dyn LeasedResourceStore>> {
-        None
-    }
-
-    fn session_resource_registry(&self, _org_id: i64) -> Option<Arc<dyn SessionResourceRegistry>> {
-        None
-    }
-
     fn session_task_registry(&self, _org_id: i64) -> Option<Arc<dyn SessionTaskRegistry>> {
-        None
-    }
-
-    fn schedule_store(&self, _org_id: i64) -> Option<Arc<dyn SessionScheduleStore>> {
         None
     }
 
@@ -240,40 +220,12 @@ pub trait RuntimeHostAdapter: Send + Sync + Clone + 'static {
         None
     }
 
-    fn session_creation_authority(
-        &self,
-        _org_id: i64,
-        _session_id: SessionId,
-    ) -> Option<Arc<dyn SessionCreationAuthority>> {
-        None
-    }
-
     /// Per-org outbound tool-call rate limiter (TM-TOOL-009).
     /// Default: `None` (no rate limiting — suitable for in-process / test environments).
     fn outbound_tool_rate_limiter(
         &self,
         _org_id: i64,
     ) -> Option<Arc<dyn crate::tool_execution::OutboundToolRateLimiter>> {
-        None
-    }
-
-    /// Per-turn durable tool result store for act-activity idempotency (EVE-530).
-    /// Default: `None` (no durable claim/settle — every execution runs tools fresh).
-    fn durable_tool_result_store(&self) -> Option<Arc<dyn DurableToolResultStore>> {
-        None
-    }
-
-    /// Durable subagent spawn handle store for reattach on reclaim (EVE-535).
-    /// Default: `None` (no spawn dedup — dev/test mode or hosts without durable execution).
-    fn subagent_spawn_store(
-        &self,
-    ) -> Option<Arc<dyn crate::delegation_services::SubagentSpawnStore>> {
-        None
-    }
-
-    /// Partial-stream store for ContinuePartial recovery (EVE-532).
-    /// Default: `None` (no recovery; in-memory and dev hosts use this default).
-    fn partial_stream_store(&self) -> Option<Arc<dyn PartialStreamStore>> {
         None
     }
 
@@ -297,18 +249,6 @@ pub trait RuntimeHostAdapter: Send + Sync + Clone + 'static {
         &self,
         _session_id: SessionId,
     ) -> Option<everruns_contracts::ReasoningEffort> {
-        None
-    }
-
-    /// Provider stall timeout for the Reason activity (EVE-531).
-    /// Default: `None` (use built-in 120s default).
-    fn provider_stall_timeout(&self) -> Option<std::time::Duration> {
-        None
-    }
-
-    /// Bounded automatic-recovery policy for provider failures.
-    /// Default: `None` (use the provider policy defaults).
-    fn provider_retry_config(&self) -> Option<everruns_contracts::llm_retry::LlmRetryConfig> {
         None
     }
 
@@ -631,6 +571,40 @@ impl<A: RuntimeHostAdapter> RuntimeSessionLifecycle<A> {
             .await
     }
 
+    /// Ordered advisory listeners run only after terminal effects commit.
+    pub(super) async fn on_turn_end(
+        &self,
+        harness_id: HarnessId,
+        agent_id: Option<AgentId>,
+        turn_id: TurnId,
+        success: bool,
+    ) {
+        self.fire_turn_end_hooks(harness_id, agent_id, turn_id, success)
+            .await;
+        #[cfg(feature = "builtins")]
+        if success
+            && let Err(error) = super::dreaming::after_turn(
+                self.adapter.clone(),
+                self.org_id,
+                self.session_id,
+                turn_id,
+            )
+            .await
+        {
+            tracing::debug!(%error,"dreaming not scheduled");
+        }
+    }
+
+    pub(super) async fn on_turn_finishing(
+        &self,
+        drive: &super::TurnDrive,
+        state: &crate::engine::TurnState,
+        result: &ReasonResult,
+    ) -> everruns_contracts::error::Result<Option<MessageId>> {
+        super::turn_completion_check::check_finishing_turn(&self.adapter, drive, state, result)
+            .await
+    }
+
     /// Fire `turn_end` lifecycle hooks (advisory). Collects the session's hook
     /// specs and runs every `turn_end` hook; failures are logged, never fatal.
     /// `harness_id`/`agent_id` are required to resolve the capability chain.
@@ -844,25 +818,6 @@ pub async fn detect_dependency_blocker<A: RuntimeHostAdapter>(
     Ok(None)
 }
 
-pub async fn execute_input_activity<A: RuntimeHostAdapter>(
-    adapter: &A,
-    org_id: i64,
-    input: InputAtomInput,
-) -> everruns_contracts::error::Result<InputAtomResult> {
-    // The live effort override is turn-scoped: reset what the previous turn
-    // left to the session's selection before ReasonAtom prefers it.
-    if let Some(handle) = adapter.reasoning_effort_handle(input.context.session_id) {
-        handle.set(adapter.session_reasoning_effort(input.context.session_id));
-    }
-
-    RuntimeSessionLifecycle::new(adapter.clone(), org_id, input.context.session_id)
-        .turn_started(input.context.turn_id, input.context.input_message_id)
-        .await?;
-
-    let atom = InputAtom::new(adapter.message_store());
-    atom.execute(input).await
-}
-
 /// Collect `user_prompt_submit` hooks for this turn and run them against the
 /// inbound user message text. Returns `None` when the session has no such
 /// hooks (the common case — no overhead beyond the spec collection, which is
@@ -971,6 +926,24 @@ pub async fn execute_reason_activity_with_prompt_messages<A: RuntimeHostAdapter>
     input: ReasonInput,
     prompt_message_ids: Vec<MessageId>,
 ) -> everruns_contracts::error::Result<ReasonResult> {
+    run_reason(
+        adapter,
+        org_id,
+        input,
+        prompt_message_ids,
+        #[cfg(not(target_arch = "wasm32"))]
+        None,
+    )
+    .await
+}
+
+pub(super) async fn run_reason<A: RuntimeHostAdapter>(
+    adapter: &A,
+    org_id: i64,
+    input: ReasonInput,
+    prompt_message_ids: Vec<MessageId>,
+    #[cfg(not(target_arch = "wasm32"))] step: Option<super::async_results::Step<'_>>,
+) -> everruns_contracts::error::Result<ReasonResult> {
     if let Some(blocker) =
         detect_dependency_blocker(adapter, org_id, input.harness_id, input.agent_id).await?
     {
@@ -1031,21 +1004,21 @@ pub async fn execute_reason_activity_with_prompt_messages<A: RuntimeHostAdapter>
     // Validate the executor-side registry before ReasonAtom exposes its tool
     // definitions to the model. This catches host wiring errors as
     // configuration failures instead of late tool-call failures.
-    let validation_session = adapter
-        .session_store(org_id)
-        .get_session(input.context.session_id)
-        .await?
-        .ok_or_else(|| {
-            everruns_contracts::error::AgentLoopError::session_not_found(input.context.session_id)
-        })?;
+    let mut turn_inputs = adapter
+        .load_resolved_turn_for_execution(
+            org_id,
+            input.context.session_id,
+            input.context.input_message_id,
+        )
+        .await?;
     let validation_capabilities = load_execution_capabilities(
         adapter,
         org_id,
         input.context.session_id,
         input.harness_id,
         input.agent_id,
-        validation_session.locale.clone(),
-        validation_session.blueprint_id.as_deref(),
+        turn_inputs.snapshot.locale.clone(),
+        turn_inputs.snapshot.blueprint_id.as_deref(),
     )
     .await?;
     let query_history_allowed = validation_capabilities
@@ -1068,13 +1041,6 @@ pub async fn execute_reason_activity_with_prompt_messages<A: RuntimeHostAdapter>
         .tool_registry
         .validate_context_services(&validation_services)?;
 
-    let mut turn_inputs = adapter
-        .load_resolved_turn_for_execution(
-            org_id,
-            input.context.session_id,
-            input.context.input_message_id,
-        )
-        .await?;
     reason_surface::augment_reason_tools(
         adapter,
         org_id,
@@ -1124,36 +1090,38 @@ pub async fn execute_reason_activity_with_prompt_messages<A: RuntimeHostAdapter>
             &input.context,
         ))
     };
-    atom = match adapter.image_resolver(org_id) {
+    let model_services = adapter.model_services(org_id);
+    let recovery = adapter.recovery();
+    atom = match model_services.image_resolver {
         Some(image_resolver) => atom.with_image_resolver(image_resolver),
         None => atom.with_image_resolver(session_attachments()),
     };
-    atom = match adapter.file_resolver(org_id) {
+    atom = match model_services.file_resolver {
         Some(file_resolver) => atom.with_file_resolver(file_resolver),
         None => atom.with_file_resolver(session_attachments()),
     };
-    if let Some(timeout) = adapter.provider_stall_timeout() {
+    if let Some(timeout) = model_services.provider_stall_timeout {
         atom = atom.with_provider_stall_timeout(timeout);
     }
-    if let Some(config) = adapter.provider_retry_config() {
+    if let Some(config) = model_services.provider_retry_config {
         atom = atom.with_provider_retry_config(config);
     }
-    if let Some(store) = adapter.partial_stream_store() {
+    if let Some(store) = recovery.partial_stream_store {
         atom = atom.with_partial_stream_store(store);
     }
-    if let Some(store) = adapter.durable_tool_result_store() {
+    if let Some(store) = recovery.durable_tool_result_store {
         atom = atom.with_durable_tool_result_store(store);
     }
     if let Some(registry) = adapter.session_task_registry(org_id) {
         atom = atom.with_session_task_registry(registry);
     }
-    if let Some(store) = adapter.compaction_checkpoint_store() {
+    if let Some(store) = recovery.compaction_checkpoint_store.clone() {
         atom = atom.with_compaction_checkpoint_store(store);
     }
     if let Some(handle) = adapter.reasoning_effort_handle(input.context.session_id) {
         atom = atom.with_reasoning_effort_handle(handle);
     }
-    if let Some(utility_llm_service) = adapter.utility_llm_service() {
+    if let Some(utility_llm_service) = validation_services.utility_llm_service.clone() {
         atom = atom.with_utility_llm_service(utility_llm_service);
     }
     // Output-stage jev checks ask the source the org picked (system_decisions).
@@ -1175,13 +1143,13 @@ pub async fn execute_reason_activity_with_prompt_messages<A: RuntimeHostAdapter>
     }
     // Schedule store powers the `usage_limit_auto_continue` capability, which
     // schedules a continuation after a provider usage limit resets.
-    if let Some(schedule_store) = adapter.schedule_store(org_id) {
+    if let Some(schedule_store) = validation_services.schedule_store.clone() {
         atom = atom.with_schedule_store(schedule_store);
     }
 
     // A host whose checkpoint store knows its newest checkpoint lets the
     // turn load only the history after it.
-    let floor = match adapter.compaction_checkpoint_store() {
+    let floor = match recovery.compaction_checkpoint_store {
         Some(store) => store
             .latest_source_sequence(input.context.session_id)
             .await?
@@ -1241,7 +1209,16 @@ pub async fn execute_reason_activity_with_prompt_messages<A: RuntimeHostAdapter>
         emit_model_change_if_switched(adapter, org_id, &input, &assembled).await;
     }
 
-    crate::host::reason_backend::execute_reason(adapter, org_id, input, assembled, atom).await
+    crate::host::reason_backend::execute_reason(
+        adapter,
+        org_id,
+        input,
+        assembled,
+        atom,
+        #[cfg(not(target_arch = "wasm32"))]
+        step,
+    )
+    .await
 }
 
 #[path = "host/act_backend.rs"]

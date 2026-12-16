@@ -50,7 +50,7 @@ if core_kernel_source_files | grep -v '^crates/core/src/engine/' | xargs grep -n
   fail "everruns-core must expose contracts, not concrete atom executors"
 fi
 
-for engine_source in input.rs reason.rs act.rs act_hooks.rs tool_scheduler.rs; do
+for engine_source in reason.rs act.rs act_hooks.rs tool_scheduler.rs; do
   if [ ! -f "crates/core/src/engine/execution/$engine_source" ]; then
     fail "core engine is missing execution kernel source: $engine_source"
   fi
