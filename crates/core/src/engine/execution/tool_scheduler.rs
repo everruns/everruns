@@ -29,12 +29,11 @@
 //! Keeping that concern out of the scheduler lets the scheduler operate on
 //! borrowed, non-`'static` futures.
 
-use std::collections::HashMap;
 use std::future::Future;
 use std::sync::Arc;
 
-use futures::{FutureExt, future::join_all};
-use tokio::sync::Semaphore;
+use futures::future::join_all;
+use tokio::sync::{Semaphore, watch};
 
 use super::act::ToolCallResult;
 use crate::engine::tool_types::{ToolCall, ToolResult};
@@ -111,14 +110,27 @@ fn split_at_cap(mut tool_calls: Vec<ToolCall>, cap: usize) -> (Vec<ToolCall>, Ve
     (tool_calls, rejected)
 }
 
-type ClassWait = futures::future::Shared<futures::future::BoxFuture<'static, ()>>;
+// Every reservation participates, including unclassified jobs. The single
+// receiver lives in the admission future and then its guard. Dropping either
+// closes this slot, even if the job was cancelled before it was first polled.
+struct Reservation {
+    class: Option<String>,
+    serial: bool,
+    done: watch::Sender<()>,
+}
+
+impl Reservation {
+    fn conflicts(&self, earlier: &Self) -> bool {
+        self.serial || earlier.serial || (self.class.is_some() && self.class == earlier.class)
+    }
+}
 
 /// A turn that has outstanding provider jobs shares their permits and
 /// concurrency classes with subsequent Act batches. The protocol still owns
 /// delivery, deadlines and its private journal.
 pub(crate) struct ToolScheduler {
     permits: Arc<Semaphore>,
-    classes: std::sync::Mutex<HashMap<String, ClassWait>>,
+    queue: Arc<std::sync::Mutex<Vec<Arc<Reservation>>>>,
 }
 
 impl Default for ToolScheduler {
@@ -131,33 +143,43 @@ impl ToolScheduler {
     pub(crate) fn new(limit: usize) -> Self {
         Self {
             permits: Arc::new(Semaphore::new(limit.max(1))),
-            classes: Default::default(),
+            queue: Default::default(),
         }
     }
 
     /// Reserve class order before spawning. Dropping even an unpolled
-    /// reservation closes its sender without bypassing earlier calls.
+    /// reservation releases its slot without bypassing earlier calls.
     pub(crate) fn reserve(
         &self,
         class: Option<&str>,
         serial: bool,
     ) -> impl Future<Output = Admission> + Send + use<> {
-        let key = if serial {
-            Some("")
-        } else {
-            class.filter(|k| !k.is_empty())
-        };
-        let order = key.map(|key| {
-            let (tx, rx) = tokio::sync::oneshot::channel();
-            let mut classes = self.classes.lock().unwrap_or_else(|e| e.into_inner());
-            let previous = classes.get(key).cloned();
-            classes.insert(key.to_owned(), class_tail(previous.clone(), rx));
-            (previous, tx)
+        let (done, alive) = watch::channel(());
+        let slot = Arc::new(Reservation {
+            class: class.filter(|name| !name.is_empty()).map(str::to_owned),
+            serial,
+            done,
         });
+        let queue = self.queue.clone();
+        {
+            let mut pending = queue.lock().unwrap_or_else(|e| e.into_inner());
+            pending.retain(|job| !job.done.is_closed());
+            pending.push(slot.clone());
+        }
         let permits = self.permits.clone();
         async move {
-            if let Some((Some(previous), _)) = &order {
-                previous.clone().await;
+            // Wait on one predecessor at a time. This keeps the queue linear
+            // in the batch size and does not hold a lock while waiting.
+            loop {
+                let prior = queue
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .iter()
+                    .take_while(|job| !Arc::ptr_eq(job, &slot))
+                    .find(|job| slot.conflicts(job) && !job.done.is_closed())
+                    .cloned();
+                let Some(prior) = prior else { break };
+                prior.done.closed().await;
             }
             // THREAT[TM-DOS-015]: wait for the class before taking capacity.
             #[expect(
@@ -167,7 +189,7 @@ impl ToolScheduler {
             let permit = permits.acquire_owned().await.expect("scheduler closed");
             Admission {
                 _permit: permit,
-                _order: order.map(|(_, tx)| tx),
+                _alive: alive,
             }
         }
     }
@@ -194,23 +216,7 @@ impl ToolScheduler {
 
 pub(crate) struct Admission {
     _permit: tokio::sync::OwnedSemaphorePermit,
-    _order: Option<tokio::sync::oneshot::Sender<()>>,
-}
-
-// A cancelled middle member still waits for its predecessor before releasing
-// successors. Cancelling a queued call cannot open a gap in class ordering.
-fn class_tail(
-    previous: Option<ClassWait>,
-    receiver: tokio::sync::oneshot::Receiver<()>,
-) -> ClassWait {
-    async move {
-        if let Some(previous) = previous {
-            previous.await;
-        }
-        let _ = receiver.await;
-    }
-    .boxed()
-    .shared()
+    _alive: watch::Receiver<()>,
 }
 
 #[cfg(test)]
@@ -231,6 +237,28 @@ mod tests {
         assert!(futures::poll!(&mut batch).is_pending());
         drop(first);
         batch.await;
+    }
+
+    #[tokio::test]
+    async fn serial_mode_is_a_barrier_across_batches_and_native_jobs() {
+        let scheduler = ToolScheduler::new(8);
+        let named = scheduler.reserve(Some("fs"), false).await;
+        let unclassified = scheduler.reserve(None, false).await;
+        let barrier = scheduler.reserve(Some("sql"), true);
+        let later_named = scheduler.reserve(Some("net"), false);
+        let later_unclassified = scheduler.reserve(None, false);
+        futures::pin_mut!(barrier, later_named, later_unclassified);
+        // A later job may be polled before the serial job even starts.
+        assert!(futures::poll!(&mut later_named).is_pending());
+        assert!(futures::poll!(&mut barrier).is_pending());
+        drop(named);
+        assert!(futures::poll!(&mut barrier).is_pending());
+        drop(unclassified);
+        let exclusive = barrier.await;
+        assert!(futures::poll!(&mut later_unclassified).is_pending());
+        assert!(futures::poll!(&mut later_named).is_pending());
+        drop(exclusive);
+        let _both = futures::join!(later_named, later_unclassified);
     }
 
     fn calls(n: usize) -> Vec<ToolCall> {

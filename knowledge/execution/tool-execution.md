@@ -506,6 +506,8 @@ Ordinary batches and native async jobs use `ToolScheduler`. A turn with
 outstanding jobs passes their scheduler to subsequent batches. Reservations
 are made in arrival order before spawning, and class waits precede permit
 acquisition. Dropping a queued call preserves its predecessor's position.
+A serial reservation waits for every earlier job, including unclassified
+jobs. Later calls wait for it even if the parallelism setting changes.
 An admitted single job enters Act without acquiring a second permit.
 The native protocol retains independent renewal and delivery receipts even
 when the host has no actor heartbeat.

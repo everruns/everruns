@@ -477,7 +477,7 @@ where
         } = input;
 
         // Partition tool calls: server-side tools get executed, client-side tools
-        // are stored on ActResult for the the batch classifier to emit.
+        // are stored on ActResult for the batch classifier to emit.
         let (server_tool_calls, client_tool_calls): (Vec<_>, Vec<_>) = tool_calls
             .into_iter()
             .partition(|tc| act_hooks::runs_on_server(tc, &tool_definitions));
