@@ -161,11 +161,11 @@ impl EventListener for UsageTrackingListener {
         let session = match self.db.get_session_unscoped(event.session_id).await {
             Ok(Some(s)) => s,
             Ok(None) => {
-                error!("Session not found for usage tracking: {}", event.session_id);
+                error!(session_id = %event.session_id, "Session not found for usage tracking");
                 return;
             }
             Err(e) => {
-                error!("Failed to get session for usage tracking: {}", e);
+                error!(error = %e, "Failed to get session for usage tracking");
                 return;
             }
         };
@@ -202,7 +202,7 @@ impl EventListener for UsageTrackingListener {
             )
             .await
         {
-            error!("Failed to insert llm_generation: {}", e);
+            error!(error = %e, "Failed to insert llm_generation");
             return;
         }
 
@@ -221,7 +221,7 @@ impl EventListener for UsageTrackingListener {
             )
             .await
         {
-            error!("Failed to update session usage: {}", e);
+            error!(error = %e, "Failed to update session usage");
         }
 
         // Agent totals (skip if no agent), written by the next flush.

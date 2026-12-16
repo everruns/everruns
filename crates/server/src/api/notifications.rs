@@ -260,7 +260,7 @@ pub async fn stream_notifications_sse(
                             ))
                         }
                         Err(e) => {
-                            tracing::error!("Failed to stream notifications: {}", e);
+                            tracing::error!(error = %e, "Failed to stream notifications");
                             None
                         }
                     }

@@ -589,7 +589,7 @@ pub async fn login(
 
     // Find user by email
     let user = state.db.get_user_by_email(&req.email).await.map_err(|e| {
-        tracing::error!("Database error during login: {}", e);
+        tracing::error!(error = %e, "Database error during login");
         AuthError::unauthorized("Login failed")
     })?;
 
@@ -625,7 +625,7 @@ pub async fn login(
     };
 
     let valid = verify_password(&req.password, password_hash).map_err(|e| {
-        tracing::error!("Password verification error: {}", e);
+        tracing::error!(error = %e, "Password verification error");
         AuthError::unauthorized("Login failed")
     })?;
 
@@ -775,13 +775,13 @@ pub async fn register(
     // Hash password first to make timing consistent whether or not the email exists.
     // This prevents account enumeration via response-time differences (TM-AUTH-014).
     let password_hash = hash_password(&req.password).map_err(|e| {
-        tracing::error!("Password hashing error: {}", e);
+        tracing::error!(error = %e, "Password hashing error");
         AuthError::unauthorized(GENERIC_REGISTRATION_FAILED)
     })?;
 
     // Check if user already exists — generic error to prevent account enumeration
     let existing = state.db.get_user_by_email(&req.email).await.map_err(|e| {
-        tracing::error!("Database error during registration: {}", e);
+        tracing::error!(error = %e, "Database error during registration");
         AuthError::unauthorized(GENERIC_REGISTRATION_FAILED)
     })?;
 
@@ -836,7 +836,7 @@ pub async fn register(
         })
         .await
         .map_err(|e| {
-            tracing::error!("User creation error: {}", e);
+            tracing::error!(error = %e, "User creation error");
             AuthError::unauthorized(GENERIC_REGISTRATION_FAILED)
         })?;
 
@@ -851,7 +851,7 @@ pub async fn register(
             .add_organization_member(DEFAULT_ORG_ID, user.id, "member")
             .await
             .map_err(|e| {
-                tracing::error!("Failed to add user to default org: {}", e);
+                tracing::error!(error = %e, "Failed to add user to default org");
                 // Continue anyway - user is created, they just might not have org membership
             });
 
@@ -963,7 +963,7 @@ pub async fn refresh_token(
         .consume_refresh_token_by_hash(&token_hash)
         .await
         .map_err(|e| {
-            tracing::error!("Database error during refresh: {}", e);
+            tracing::error!(error = %e, "Database error during refresh");
             AuthError::unauthorized("Refresh failed")
         })?
         .ok_or_else(|| AuthError::unauthorized("Invalid refresh token"))?;
@@ -977,7 +977,7 @@ pub async fn refresh_token(
         .get_user(user_id)
         .await
         .map_err(|e| {
-            tracing::error!("Database error during refresh: {}", e);
+            tracing::error!(error = %e, "Database error during refresh");
             AuthError::unauthorized("Refresh failed")
         })?
         .ok_or_else(|| AuthError::unauthorized("User not found"))?;
@@ -1134,7 +1134,7 @@ async fn generate_token_response(
         .jwt_service
         .generate_token_pair(user.id, &user.email, &user.name, &user.roles)
         .map_err(|e| {
-            tracing::error!("Token generation error: {}", e);
+            tracing::error!(error = %e, "Token generation error");
             AuthError::unauthorized("Login failed")
         })?;
 
@@ -1153,7 +1153,7 @@ async fn generate_token_response(
         })
         .await
         .map_err(|e| {
-            tracing::error!("Failed to store refresh token: {}", e);
+            tracing::error!(error = %e, "Failed to store refresh token");
             AuthError::unauthorized("Login failed")
         })?;
 
@@ -1220,7 +1220,7 @@ async fn get_or_create_admin_user(
         .get_user_by_email(&admin.email)
         .await
         .map_err(|e| {
-            tracing::error!("Database error: {}", e);
+            tracing::error!(error = %e, "Database error");
             AuthError::unauthorized("Login failed")
         })?;
 
@@ -1238,7 +1238,7 @@ async fn get_or_create_admin_user(
     } else {
         // Create admin user
         let password_hash = hash_password(&admin.password).map_err(|e| {
-            tracing::error!("Password hashing error: {}", e);
+            tracing::error!(error = %e, "Password hashing error");
             AuthError::unauthorized("Login failed")
         })?;
 
@@ -1257,7 +1257,7 @@ async fn get_or_create_admin_user(
             })
             .await
             .map_err(|e| {
-                tracing::error!("User creation error: {}", e);
+                tracing::error!(error = %e, "User creation error");
                 AuthError::unauthorized("Login failed")
             })?;
 
@@ -1267,7 +1267,7 @@ async fn get_or_create_admin_user(
             .add_organization_member(DEFAULT_ORG_ID, created_user.id, "owner")
             .await
             .map_err(|e| {
-                tracing::error!("Failed to add admin user to default org: {}", e);
+                tracing::error!(error = %e, "Failed to add admin user to default org");
                 // Continue anyway
             });
 

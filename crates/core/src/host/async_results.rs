@@ -837,7 +837,7 @@ impl AsyncTurn {
         adapter: &A,
         inbox: &dyn TurnInbox,
         input: &ReasonInput,
-    ) -> Result<()> {
+    ) -> Result<std::ops::ControlFlow<()>> {
         let mut limit = Duration::from_secs(600);
         {
             let state = self.state.lock().await;
@@ -854,7 +854,7 @@ impl AsyncTurn {
         let mut changed = self.collect(adapter, input, false).await?;
         while !changed && self.pending.load(Ordering::SeqCst) && start.elapsed() < limit {
             if inbox.should_hand_off() {
-                return Err(super::handed_off());
+                return Ok(std::ops::ControlFlow::Break(()));
             }
             if inbox.pending_input(input.context.session_id).await? {
                 break;
@@ -895,7 +895,7 @@ impl AsyncTurn {
             ));
             self.save(&mut state).await?;
         }
-        Ok(())
+        Ok(std::ops::ControlFlow::Continue(()))
     }
 
     /// Handoff abandons owned futures while retaining their replay decisions.

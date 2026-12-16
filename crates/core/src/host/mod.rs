@@ -51,7 +51,6 @@ mod extensions;
 mod file_store_decorators;
 mod grep_limits;
 mod in_memory;
-mod in_process_execution;
 #[cfg(feature = "mcp")]
 mod mcp;
 #[cfg(feature = "mcp")]
@@ -166,6 +165,8 @@ pub use trusted_extensions::{
 #[cfg(feature = "direct-egress")]
 pub use web_bot_auth::WebBotAuth;
 
+/// The in-process host uses the engine checkpoint directly.
+pub use crate::engine::TurnExecution as InProcessExecution;
 pub use capabilities::{
     compose_runtime_capability_registry, runtime_capability_registry, runtime_egress_service,
 };
@@ -175,7 +176,6 @@ pub use in_memory::{
     InMemoryProviderStore, InMemorySessionFileStore, InMemorySessionFileSystemFactory,
     InMemorySessionStorageStore, InMemorySessionStore,
 };
-pub use in_process_execution::InProcessExecution;
 #[cfg(feature = "process")]
 pub use process_command::ProcessCommandExecutor;
 pub use real_disk::{RealDiskFileStore, RealDiskSessionFileSystemFactory, multi_root_file_system};

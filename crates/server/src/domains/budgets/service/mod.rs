@@ -414,7 +414,7 @@ impl BudgetService {
                 return;
             }
             Err(e) => {
-                error!("Failed to get session for budget tracking: {}", e);
+                error!(error = %e, "Failed to get session for budget tracking");
                 return;
             }
         };

@@ -92,6 +92,20 @@ pub fn text_only(parts: &[ContentPart]) -> Option<String> {
     Some(text.join("\n"))
 }
 
+/// The message id a `client_message_id` names in `session`: the same
+/// derivation as the edge's command transport (`edge::commands`), so a
+/// retried send is admitted once whichever way it came.
+pub fn client_message_id(
+    session: everruns_contracts::typed_id::SessionId,
+    key: uuid::Uuid,
+) -> everruns_contracts::typed_id::MessageId {
+    let uuid = uuid::Uuid::new_v5(
+        &uuid::Uuid::NAMESPACE_OID,
+        format!("message:{session}:{key}").as_bytes(),
+    );
+    everruns_contracts::typed_id::MessageId::from_uuid(uuid)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

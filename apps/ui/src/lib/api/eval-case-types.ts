@@ -1,7 +1,7 @@
 // Eval cases, their graders, and the multistep parts: a simulated user and
 // tool fixtures. Hand-maintained, matching the server's eval case contract.
 
-import type { EvalTarget } from "./legacy-api-types";
+import type { EvalTarget } from "./schema-types";
 
 export interface EvalCase {
   id: string;

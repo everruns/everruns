@@ -53,7 +53,7 @@ pub fn retention_job(pool: Option<PgPool>, retention_days: u64) -> ClusterJob {
                         info!(archived = count, retention_days, "Archived old events");
                     }
                     Ok(_) => debug!("No events to archive"),
-                    Err(e) => error!("Event retention job failed: {}", e),
+                    Err(e) => error!(error = %e, "Event retention job failed"),
                 }
             })
         },

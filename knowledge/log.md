@@ -2,6 +2,9 @@
 
 ## 2026-12-15
 
+- [Turn state](foundations/sans-io-turn-state.md) explains when steering can close,
+  how retries keep the turn open and which exits consume the lease cursor.
+
 - [Data plane file system](execution/data-plane-v2/fs.md) records mount generation
   checks, protected paths, atomic replacement, bounded caching and recovery,
   and how sandbox tools search local checkouts. The [threat model](security/threat-model.md)
@@ -750,6 +753,8 @@
 
 - [Compaction](runtime-resources/compaction.md#active-worker-continuity): rebuild active worker identity from the session task registry during recovery; preserve fixed context and the latest correction at zero ordinary carryover. Scripted recovery evidence does not establish model judgment.
 - [Compaction](runtime-resources/compaction.md): same-model local summaries preserve typed data-handling policy through the configured driver, with offline wire evidence and explicit model/provider isolation.
+- Bound org signing-key cache lifetime and add emergency revocation. See
+  [Control plane and data plane protocol](execution/data-plane-v2/cp-dp-protocol.md#org-tokens).
 
 ## 2026-12-01
 

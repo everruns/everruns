@@ -107,6 +107,8 @@ async fn copy_body(
 /// retryable resource pressure, not a protocol event-size ceiling. The inode is
 /// unlinked and is removed on every error/cancellation path.
 fn reserve(file: &std::fs::File, length: u64) -> io::Result<()> {
+    #[cfg(not(target_os = "linux"))]
+    let _ = (file, length);
     #[cfg(target_os = "linux")]
     {
         use std::os::fd::AsRawFd;
