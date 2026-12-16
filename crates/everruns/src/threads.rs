@@ -717,17 +717,29 @@ pub(crate) async fn latest_terminal_turn_status(
             .await
             .map_err(|error| AgentLoopError::store(error.to_string()))?;
         for event in &page.events {
-            status = match event.event_type.as_str() {
-                everruns_core::events::INPUT_MESSAGE | everruns_core::TURN_STARTED => None,
-                everruns_core::TURN_COMPLETED => Some("completed"),
-                everruns_core::TURN_FAILED => Some("failed"),
-                everruns_core::TURN_CANCELLED => Some("cancelled"),
-                everruns_core::TURN_SEALED => Some("sealed"),
+            let outcome = match event.event_type.as_str() {
+                // The actor records cancellation as a terminal event followed
+                // by an input message belonging to that same turn.
+                everruns_core::events::INPUT_MESSAGE
+                    if event.context.turn_id.is_some()
+                        && status.is_some_and(|(turn, _)| turn == event.context.turn_id) =>
+                {
+                    continue;
+                }
+                everruns_core::events::INPUT_MESSAGE | everruns_core::TURN_STARTED => {
+                    status = None;
+                    continue;
+                }
+                everruns_core::TURN_COMPLETED => "completed",
+                everruns_core::TURN_FAILED => "failed",
+                everruns_core::TURN_CANCELLED => "cancelled",
+                everruns_core::TURN_SEALED => "sealed",
                 _ => continue,
             };
+            status = Some((event.context.turn_id, outcome));
         }
         let Some(cursor) = page.next_cursor else {
-            return Ok(status.map(str::to_string));
+            return Ok(status.map(|(_, outcome)| outcome.to_owned()));
         };
         request = EventReadRequest::from_cursor(cursor, limit);
     }
