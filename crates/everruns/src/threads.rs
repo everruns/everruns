@@ -59,11 +59,15 @@
 // A turn the application starts on a thread directly is not settled: the
 // person talks to the parent, and it routes (user decision, 2026-10-08).
 
-use std::sync::{Arc, Mutex};
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex, Weak};
+pub(crate) mod lifecycle;
+pub(crate) mod work;
+use work::{Delivery, ThreadWork};
 
 use async_trait::async_trait;
 use everruns_capabilities::capabilities::threads::{
-    THREAD_RESOLVED_DETAIL, ThreadTurn, settle_thread_turn,
+    THREAD_RESOLVED_DETAIL, ThreadTurn, settle_thread_assignment, settle_thread_turn,
 };
 use everruns_capabilities::{PlatformCreateSessionRequest, PlatformMessage};
 use everruns_contracts::error::{AgentLoopError, Result};
@@ -121,6 +125,8 @@ pub trait ThreadWorkspaceProvider: Send + Sync {
         request: ThreadWorkspaceRequest,
     ) -> std::result::Result<crate::WorkspaceHead, crate::WorkspaceError>;
 }
+pub(crate) const DELIVERY_TURN: &str = "everruns.thread_delivery_turn";
+pub(crate) const RECOVERY_NOTE: &str = "Automatic thread recovery: the local host restarted during this assignment. Tracked host-shell commands owned by this thread were stopped and cancellation was requested for its still-running background work. Check what survived, then continue the same assignment or call finish. External effects may have completed; inspect their state before repeating them.";
 
 /// Capability id of [`Threads`].
 pub const CAPABILITY_ID: &str = everruns_contracts::capability::delegation::THREADS_CAPABILITY_ID;
@@ -327,6 +333,8 @@ fn thread_status(task: &SessionTask) -> ThreadStatus {
 #[derive(Default)]
 pub(crate) struct EngineHub {
     engines: Mutex<Vec<WeakEngine>>,
+    runner: Mutex<Option<Weak<EngineSessionRunner>>>,
+    recovering: Mutex<HashSet<SessionId>>,
 }
 
 impl EngineHub {
@@ -335,6 +343,50 @@ impl EngineHub {
         engines.retain(|weak| weak.upgrade().is_some());
         if !engines.iter().any(|weak| weak.is(engine)) {
             engines.push(engine.downgrade());
+        }
+    }
+
+    pub(crate) fn bind_runner(&self, runner: &Arc<EngineSessionRunner>) {
+        *self.runner.lock().unwrap_or_else(|p| p.into_inner()) = Some(Arc::downgrade(runner));
+    }
+
+    pub(crate) fn recover(&self, engine: &Engine) {
+        let runner = self
+            .runner
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .as_ref()
+            .and_then(Weak::upgrade);
+        let Some(runner) = runner else {
+            return;
+        };
+        for parent in engine.local_session_ids() {
+            if !self
+                .recovering
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .insert(parent)
+            {
+                continue;
+            }
+            let runner = runner.clone();
+            tokio::spawn(async move {
+                loop {
+                    if runner.hub.owner(parent).is_none() {
+                        break;
+                    }
+                    if let Err(error) = runner.recover_parent(parent).await {
+                        tracing::warn!(%parent,%error,"thread recovery failed");
+                    }
+                    everruns_contracts::rt::sleep(std::time::Duration::from_secs(2)).await;
+                }
+                runner
+                    .hub
+                    .recovering
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .remove(&parent);
+            });
         }
     }
 
@@ -368,6 +420,27 @@ impl TaskTransitionObserver for CoordinatorWaker {
         task: &SessionTask,
         transition: TaskTransition,
     ) -> anyhow::Result<()> {
+        if task.kind == TASK_KIND_ASSIGNMENT
+            && task.state_detail.as_deref() == Some(THREAD_RESOLVED_DETAIL)
+        {
+            let runner = self
+                .hub
+                .runner
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .as_ref()
+                .and_then(Weak::upgrade);
+            if let (Some(runner), Some(thread)) = (runner, task.links.child_session_id)
+                && runner.work.owned(thread, task.session_id)?
+                && runner
+                    .sessions
+                    .get_session(thread)
+                    .await?
+                    .is_some_and(|record| record.parent_session_id == Some(task.session_id))
+            {
+                runner.cancel_thread(thread).await?;
+            }
+        }
         // Resolution is the parent's own act; it needs no update about it.
         if task.kind != TASK_KIND_ASSIGNMENT
             || task.state_detail.as_deref() == Some(THREAD_RESOLVED_DETAIL)
@@ -439,13 +512,23 @@ pub(crate) async fn validate_resumed_workspace(
     Ok(())
 }
 
+#[derive(Clone)]
+struct ActiveThreadTurn {
+    session: Session,
+    handle: crate::TurnHandle,
+    assignment: String,
+}
+
 /// Runs threads as sessions of the engine that owns their parent.
+#[derive(Clone)]
 pub(crate) struct EngineSessionRunner {
     hub: Arc<EngineHub>,
     sessions: Arc<dyn RuntimeSessionStore>,
     registry: Arc<dyn SessionTaskRegistry>,
     /// Legacy deliveries (schedules, wakes) never reach a cut-over session.
     cutover: Arc<dyn crate::engine::LegacyCutoverStore>,
+    work: Arc<ThreadWork>,
+    active: Arc<Mutex<std::collections::HashMap<SessionId, ActiveThreadTurn>>>,
 }
 
 impl EngineSessionRunner {
@@ -454,13 +537,507 @@ impl EngineSessionRunner {
         sessions: Arc<dyn RuntimeSessionStore>,
         registry: Arc<dyn SessionTaskRegistry>,
         cutover: Arc<dyn crate::engine::LegacyCutoverStore>,
-    ) -> Self {
-        Self {
+        db: crate::local::SqliteDb,
+    ) -> Result<Self> {
+        Ok(Self {
             hub,
             sessions,
             registry,
             cutover,
+            work: Arc::new(ThreadWork::new(db)?),
+            active: Arc::default(),
+        })
+    }
+
+    async fn recover_parent(&self, parent: SessionId) -> Result<()> {
+        if self.cutover.load_cutover(parent).await?.is_some() {
+            return Ok(());
         }
+        let tasks = self
+            .registry
+            .list(
+                parent,
+                Some(&SessionTaskFilter {
+                    kind: Some(TASK_KIND_ASSIGNMENT.into()),
+                    state: None,
+                }),
+            )
+            .await?;
+        let mut latest = std::collections::HashMap::new();
+        for task in tasks {
+            let Some(thread) = task.links.child_session_id else {
+                continue;
+            };
+            let previous: Option<&SessionTask> = latest.get(&thread);
+            if previous.is_none_or(|p| p.created_at < task.created_at) {
+                latest.insert(thread, task);
+            }
+        }
+        for (thread, task) in latest {
+            if !self.work.owned(thread, parent)? {
+                continue;
+            }
+            let Some(record) = self.sessions.get_session(thread).await? else {
+                continue;
+            };
+            if record.parent_session_id != Some(parent) {
+                continue;
+            }
+            if task.state_detail.as_deref() == Some(THREAD_RESOLVED_DETAIL) {
+                self.cancel_thread(thread).await?;
+                continue;
+            }
+            if task.state.is_terminal() {
+                self.cleanup_terminal_assignment(parent, thread, &task.id)
+                    .await?;
+                continue;
+            }
+            if task.state == SessionTaskState::AwaitingInput && !self.work.pending_task(&task.id)? {
+                let mut undelivered = false;
+                for message in self
+                    .registry
+                    .list_messages(parent, &task.id, None, None)
+                    .await?
+                {
+                    if message.direction
+                        == everruns_core::session_task::TaskMessageDirection::Inbound
+                        && !self.work.has_input(&message.id)?
+                    {
+                        undelivered = true;
+                        break;
+                    }
+                }
+                if !undelivered {
+                    continue;
+                }
+            }
+            if !self.work.has_task(&task.id)?
+                && (!self.work.owner_lost(thread)? || self.work.live_lease(thread)?)
+            {
+                continue;
+            }
+            let engine = self.owner(parent)?;
+            let Some(lead) = engine.agent(parent) else {
+                continue;
+            };
+            let child = match record.agent_id {
+                Some(id) if task.spec.get("worker").and_then(|v| v.as_str()) != Some("self") => {
+                    let Some(member) = lead.member_on_host(id) else {
+                        continue;
+                    };
+                    member
+                }
+                _ => lead,
+            };
+            // Register trusted behavior; the delivery first claims its work,
+            // cleans interrupted commands, then resume validates the old head.
+            engine.attach_child(thread, child);
+            let causes = everruns_core::causal::task_causal_context(&task);
+            let brief = everruns_capabilities::capabilities::threads::frame_brief(
+                &task.display_name,
+                task.spec
+                    .get("brief")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or(""),
+            );
+            self.enqueue(
+                thread,
+                &task.id,
+                &format!("brief:{}", task.id),
+                &brief,
+                &causes,
+            )
+            .await?;
+            let messages = self
+                .registry
+                .list_messages(parent, &task.id, None, None)
+                .await?;
+            for message in messages {
+                if message.direction != everruns_core::session_task::TaskMessageDirection::Inbound {
+                    continue;
+                }
+                let text = everruns_core::session_task::task_message_text(&message.content);
+                self.enqueue(
+                    thread,
+                    &task.id,
+                    &message.id,
+                    &everruns_capabilities::capabilities::threads::frame_relay(&text),
+                    &causes,
+                )
+                .await?;
+            }
+            self.spawn_delivery(thread);
+        }
+        Ok(())
+    }
+
+    async fn cleanup_interrupted_commands_locked(
+        &self,
+        parent: SessionId,
+        thread: SessionId,
+    ) -> Result<()> {
+        let lost = self.work.recovering_ids(thread)?;
+        if lost.is_empty() {
+            return Ok(());
+        }
+        let engine = self.owner(parent)?;
+        let agent = engine
+            .agent(parent)
+            .ok_or_else(|| AgentLoopError::session_not_found(parent))?;
+        let backends = engine
+            .backends_for(&agent)
+            .await
+            .map_err(crate::agent::BackendInitError::into_agent_loop)?;
+        for id in lost {
+            let message = everruns_contracts::typed_id::MessageId::from_uuid(uuid::Uuid::new_v5(
+                &uuid::Uuid::NAMESPACE_OID,
+                id.as_bytes(),
+            ));
+            let (_, started, terminal) =
+                delivery_state(backends.host.event_log.clone(), thread, message).await?;
+            if started && terminal.is_none() {
+                self.stop_commands(thread).await?;
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    async fn enqueue(
+        &self,
+        thread: SessionId,
+        task: &str,
+        id: &str,
+        content: &str,
+        causes: &crate::CausalContext,
+    ) -> Result<()> {
+        let parent = self
+            .sessions
+            .get_session(thread)
+            .await?
+            .and_then(|r| r.parent_session_id)
+            .ok_or_else(|| AgentLoopError::tool("thread has no owned parent"))?;
+        self.owner(parent)?;
+        if !self.work.owned(thread, parent)? {
+            return Err(AgentLoopError::tool("thread is not owned by this host"));
+        }
+        let assignment = self
+            .registry
+            .get(parent, task)
+            .await?
+            .ok_or_else(|| AgentLoopError::tool("unknown assignment"))?;
+        if assignment.links.child_session_id != Some(thread) {
+            return Err(AgentLoopError::tool("assignment belongs to another thread"));
+        }
+        self.work.enqueue(&Delivery {
+            id: id.into(),
+            task: task.into(),
+            parent,
+            thread,
+            content: content.into(),
+            causes: causes.clone(),
+            interrupted: false,
+        })
+    }
+
+    fn spawn_delivery(&self, thread: SessionId) {
+        let runner = self.clone();
+        tokio::spawn(async move {
+            if let Err(error) = runner.drain(thread).await {
+                tracing::warn!(%thread,%error,"thread input remains pending");
+            }
+        });
+    }
+
+    async fn stop_turn(&self, thread: SessionId, closed: bool) -> Result<()> {
+        #[cfg(feature = "host-shell")]
+        if closed {
+            everruns_core::host::capabilities::shell::close_session_commands(thread)
+                .map_err(|e| AgentLoopError::tool(e.to_string()))?;
+        }
+        #[cfg(not(feature = "host-shell"))]
+        let _ = closed;
+        let active = self
+            .active
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(&thread)
+            .cloned();
+        if let Some(active) = active {
+            let _ = active.handle.cancel().await;
+        }
+        self.stop_commands(thread).await
+    }
+
+    async fn stop_commands(&self, thread: SessionId) -> Result<()> {
+        #[cfg(feature = "host-shell")]
+        everruns_core::host::capabilities::shell::stop_session_commands(thread)
+            .map_err(|e| AgentLoopError::tool(e.to_string()))?;
+        // Cancellation precedes orphan reconciliation, which otherwise could
+        // terminalize the record before cancellation intent is recorded.
+        let registry = crate::local::LocalSessionTaskRegistry::new(self.work.db.clone())?;
+        for task in registry.list(thread, None).await? {
+            if task.kind == everruns_core::session_task::TASK_KIND_BACKGROUND_TOOL
+                && !task.state.is_terminal()
+            {
+                registry.request_cancel(thread, &task.id).await?;
+            }
+        }
+        Ok(())
+    }
+
+    async fn drain(&self, thread: SessionId) -> Result<()> {
+        loop {
+            let active = self
+                .active
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .contains_key(&thread);
+            let delivery = if active {
+                self.work.claim_steering(thread)?
+            } else {
+                self.work.claim(thread)?
+            };
+            let Some(delivery) = delivery else {
+                break;
+            };
+            let result = self.deliver(&delivery).await;
+            if result.is_err() {
+                self.work.release(&delivery.id)?;
+                return result;
+            }
+            self.work.finish(&delivery.id)?;
+        }
+        Ok(())
+    }
+
+    async fn flush_queued_inputs(
+        &self,
+        d: &Delivery,
+        session: &Session,
+        log: Arc<dyn everruns_core::host::EventLog>,
+    ) -> Result<()> {
+        while let Some(next) = self.work.claim_steering(d.thread)? {
+            if next.task != d.task {
+                self.work.release(&next.id)?;
+                break;
+            }
+            let id = everruns_contracts::typed_id::MessageId::from_uuid(uuid::Uuid::new_v5(
+                &uuid::Uuid::NAMESPACE_OID,
+                next.id.as_bytes(),
+            ));
+            if !delivery_state(log.clone(), d.thread, id).await?.0 {
+                let mut input = everruns_core::host::AcceptedTurnInput::with_id(
+                    id,
+                    InputMessage::user(&next.content).with_causal_context(&next.causes),
+                )
+                .into_message();
+                input
+                    .metadata
+                    .get_or_insert_with(Default::default)
+                    .insert("everruns.thread_queued_relay".into(), true.into());
+                if let Err(error) = session.record_thread_input(input).await {
+                    self.work.release(&next.id)?;
+                    return Err(AgentLoopError::tool(error.to_string()));
+                }
+            }
+            // Receipt means the input is in canonical history, before the
+            // resumed model can finish without seeing its queued corrections.
+            self.work.finish(&next.id)?;
+        }
+        Ok(())
+    }
+
+    async fn deliver(&self, d: &Delivery) -> Result<()> {
+        let task = self.registry.get(d.parent, &d.task).await?;
+        let Some(task) = task else {
+            return Ok(());
+        };
+        if task.state.is_terminal() || task.state_detail.as_deref() == Some(THREAD_RESOLVED_DETAIL)
+        {
+            self.cleanup_finished_delivery(d).await?;
+            return Ok(());
+        }
+        if self.cutover.load_cutover(d.thread).await?.is_some() {
+            return Ok(());
+        }
+        if d.interrupted {
+            let _guard = self.work.lifecycle(d.thread).await?;
+            let Some(latest) =
+                lifecycle::latest_assignment(self.registry.as_ref(), d.parent, d.thread).await?
+            else {
+                return Ok(());
+            };
+            if latest.id != d.task {
+                return Ok(());
+            }
+            self.cleanup_interrupted_commands_locked(d.parent, d.thread)
+                .await?;
+            self.work.commands_cleaned(d.thread)?;
+            if latest.state.is_terminal() {
+                for id in self.work.pending_assignment_ids(d.thread, &d.task)? {
+                    self.work.finish(&id)?;
+                }
+                return Ok(());
+            }
+        }
+        let engine = self.owner(d.thread)?;
+        let session = engine
+            .resume(d.thread)
+            .await
+            .map_err(|e| AgentLoopError::tool(e.to_string()))?;
+        let agent = engine
+            .agent(d.thread)
+            .ok_or_else(|| AgentLoopError::session_not_found(d.thread))?;
+        let backends = engine
+            .backends_for(&agent)
+            .await
+            .map_err(crate::agent::BackendInitError::into_agent_loop)?;
+        let log = backends.host.event_log.clone();
+        let message_id = everruns_contracts::typed_id::MessageId::from_uuid(uuid::Uuid::new_v5(
+            &uuid::Uuid::NAMESPACE_OID,
+            d.id.as_bytes(),
+        ));
+        let (stored, turn, terminal) = delivery_state(log.clone(), d.thread, message_id).await?;
+        if let Some(terminal) = terminal {
+            settle_thread_assignment(
+                self.registry.as_ref(),
+                d.parent,
+                d.thread,
+                &d.task,
+                terminal,
+            )
+            .await?;
+            return Ok(());
+        }
+        let active = self
+            .active
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(&d.thread)
+            .filter(|active| active.assignment == d.task)
+            .cloned();
+        if active.is_none() && turn {
+            if session
+                .interrupted_turn()
+                .await
+                .map_err(|e| AgentLoopError::tool(e.to_string()))?
+                .is_none()
+            {
+                return Err(AgentLoopError::store(
+                    "thread turn is still running or changed during recovery",
+                ));
+            }
+            let note_id = everruns_contracts::typed_id::MessageId::from_uuid(uuid::Uuid::new_v5(
+                &uuid::Uuid::NAMESPACE_OID,
+                format!("recovery:{}", d.id).as_bytes(),
+            ));
+            if !delivery_state(log.clone(), d.thread, note_id).await?.0 {
+                let note = InputMessage::user(RECOVERY_NOTE);
+                let mut message = everruns_core::host::AcceptedTurnInput::new(note).into_message();
+                message.id = note_id;
+                session
+                    .record_thread_input(message)
+                    .await
+                    .map_err(|e| AgentLoopError::tool(e.to_string()))?;
+            }
+        }
+        settle_thread_assignment(
+            self.registry.as_ref(),
+            d.parent,
+            d.thread,
+            &d.task,
+            ThreadTurn::Started,
+        )
+        .await?;
+        let input = InputMessage::user(&d.content).with_causal_context(&d.causes);
+        let handle = if let Some(active) = active {
+            if stored {
+                active.handle
+            } else {
+                active
+                    .session
+                    .send_thread_relay(message_id, input)
+                    .await
+                    .map_err(|e| AgentLoopError::tool(e.to_string()))?
+                    .turn()
+            }
+        } else {
+            if !stored {
+                session
+                    .record_thread_input(
+                        everruns_core::host::AcceptedTurnInput::with_id(message_id, input.clone())
+                            .into_message(),
+                    )
+                    .await
+                    .map_err(|e| AgentLoopError::tool(e.to_string()))?;
+            }
+            self.flush_queued_inputs(d, &session, log.clone()).await?;
+            if turn {
+                session
+                    .resume_interrupted_turn()
+                    .await
+                    .map_err(|e| AgentLoopError::tool(e.to_string()))?
+                    .ok_or_else(|| AgentLoopError::store("thread turn changed before recovery"))?
+            } else {
+                session
+                    .send_stored_thread_input(message_id, input)
+                    .await
+                    .map_err(|e| AgentLoopError::tool(e.to_string()))?
+                    .turn()
+            }
+        };
+        self.active
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(
+                d.thread,
+                ActiveThreadTurn {
+                    session: session.clone(),
+                    handle: handle.clone(),
+                    assignment: d.task.clone(),
+                },
+            );
+        self.spawn_delivery(d.thread);
+        match self.registry.get(d.parent, &d.task).await? {
+            Some(task) if task.state_detail.as_deref() == Some(THREAD_RESOLVED_DETAIL) => {
+                self.cancel_thread(d.thread).await?
+            }
+            Some(task)
+                if task.state == SessionTaskState::Canceled
+                    || task.state == SessionTaskState::Failed =>
+            {
+                self.stop_turn(d.thread, false).await?
+            }
+            None => self.stop_turn(d.thread, false).await?,
+            _ => {}
+        }
+        let result = handle.wait().await;
+        {
+            let mut active = self.active.lock().unwrap_or_else(|p| p.into_inner());
+            if active
+                .get(&d.thread)
+                .is_some_and(|current| current.handle.id() == handle.id())
+            {
+                active.remove(&d.thread);
+            }
+        }
+        let turn = match &result {
+            Ok(turn) if turn.success => ThreadTurn::Completed,
+            Ok(turn) if turn.stop_reason == TurnStopReason::Cancelled => ThreadTurn::Cancelled,
+            _ => ThreadTurn::Failed,
+        };
+        if self
+            .registry
+            .get(d.parent, &d.task)
+            .await?
+            .is_some_and(|task| !task.state.is_terminal())
+        {
+            settle_thread_assignment(self.registry.as_ref(), d.parent, d.thread, &d.task, turn)
+                .await?;
+        }
+        // The assignment now durably reports the outcome, including failure.
+        Ok(())
     }
 
     fn owner(&self, session_id: SessionId) -> Result<Engine> {
@@ -491,6 +1068,32 @@ impl EngineSessionRunner {
             ));
         }
         let engine = self.owner(session_id)?;
+        if let Some(parent) = self
+            .sessions
+            .get_session(session_id)
+            .await?
+            .and_then(|r| r.parent_session_id)
+        {
+            let tasks = self
+                .registry
+                .list(
+                    parent,
+                    Some(&SessionTaskFilter {
+                        kind: Some(TASK_KIND_ASSIGNMENT.into()),
+                        state: None,
+                    }),
+                )
+                .await?;
+            if tasks
+                .into_iter()
+                .filter(|t| t.links.child_session_id == Some(session_id))
+                .max_by_key(|t| t.created_at)
+                .is_some_and(|t| t.state_detail.as_deref() == Some(THREAD_RESOLVED_DETAIL))
+            {
+                return Ok(());
+            }
+        }
+
         let session = engine
             .resume(session_id)
             .await
@@ -590,6 +1193,7 @@ impl LocalSessionRunner for EngineSessionRunner {
         }
         // Preserve the child metadata before the runtime builds its session.
         self.sessions.add_session(session.clone()).await?;
+        self.work.register_thread(session.id, parent)?;
         engine.attach_child(session.id, agent);
         Ok(session)
     }
@@ -613,6 +1217,38 @@ impl LocalSessionRunner for EngineSessionRunner {
             self.sessions.add_session(session.clone()).await?;
         }
         Ok(session)
+    }
+
+    async fn set_session_archived(
+        &self,
+        thread: SessionId,
+        archived: bool,
+        _reason: &str,
+    ) -> Result<()> {
+        let parent = self
+            .sessions
+            .get_session(thread)
+            .await?
+            .and_then(|record| record.parent_session_id)
+            .ok_or_else(|| AgentLoopError::tool("thread has no parent"))?;
+        if !self.work.owned(thread, parent)? {
+            return Err(AgentLoopError::tool("thread is not owned by this host"));
+        }
+        self.owner(thread)?;
+        self.set_thread_archived(parent, thread, archived).await
+    }
+
+    async fn queue_thread_message(
+        &self,
+        thread: SessionId,
+        task: &str,
+        id: &str,
+        content: &str,
+        causes: &crate::CausalContext,
+    ) -> Result<bool> {
+        self.enqueue(thread, task, id, content, causes).await?;
+        self.spawn_delivery(thread);
+        Ok(true)
     }
 
     async fn send_message(&self, session_id: SessionId, content: &str) -> Result<()> {
@@ -785,3 +1421,62 @@ pub(crate) async fn platform_messages(
 
 #[cfg(test)]
 mod workspace_tests;
+pub(crate) async fn delivery_state(
+    log: Arc<dyn everruns_core::host::EventLog>,
+    session: SessionId,
+    message: everruns_contracts::typed_id::MessageId,
+) -> Result<(bool, bool, Option<ThreadTurn>)> {
+    let limit = EventReadLimit::new(256).map_err(|e| AgentLoopError::store(e.to_string()))?;
+    let mut request = EventReadRequest::new(session, limit);
+    let mut stored = false;
+    let mut turn = None;
+    let mut terminal = None;
+    loop {
+        let page = log
+            .read_page(request)
+            .await
+            .map_err(|e| AgentLoopError::store(e.to_string()))?;
+        for event in page.events {
+            match &event.data {
+                everruns_core::events::EventData::InputMessage(data)
+                    if data.message.id == message =>
+                {
+                    stored = true;
+                    if let Some(id) = data
+                        .message
+                        .metadata
+                        .as_ref()
+                        .and_then(|m| m.get(DELIVERY_TURN))
+                        .and_then(|id| id.as_str())
+                        .and_then(|id| id.parse().ok())
+                    {
+                        turn = Some(id);
+                    }
+                }
+                everruns_core::events::EventData::TurnStarted(data)
+                    if data.input_message_id == message =>
+                {
+                    turn = Some(data.turn_id)
+                }
+                _ => {}
+            }
+            if turn.is_some() && event.context.turn_id == turn {
+                terminal = match event.event_type.as_str() {
+                    everruns_core::TURN_COMPLETED => Some(ThreadTurn::Completed),
+                    everruns_core::TURN_CANCELLED => Some(ThreadTurn::Cancelled),
+                    everruns_core::TURN_FAILED | everruns_core::TURN_SEALED => {
+                        Some(ThreadTurn::Failed)
+                    }
+                    _ => terminal,
+                };
+            }
+        }
+        let Some(cursor) = page.next_cursor else {
+            return Ok((stored, turn.is_some(), terminal));
+        };
+        request = EventReadRequest::from_cursor(cursor, limit);
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests;

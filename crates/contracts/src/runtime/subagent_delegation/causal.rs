@@ -50,6 +50,18 @@ impl SubagentSessionDelegate for CausalDelegate {
             .send_message_with_causal_context(session, content, causes)
             .await
     }
+    async fn queue_thread_message(
+        &self,
+        session: SessionId,
+        assignment: &str,
+        message: &str,
+        content: &str,
+        _causes: &CausalContext,
+    ) -> Result<bool> {
+        self.inner
+            .queue_thread_message(session, assignment, message, content, &self.causes)
+            .await
+    }
     async fn get_messages(
         &self,
         session: SessionId,

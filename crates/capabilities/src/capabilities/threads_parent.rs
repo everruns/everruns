@@ -581,6 +581,35 @@ pub async fn settle_thread_turn(
         return Ok(());
     };
 
+    settle_assignment(registry, parent, assignment, turn).await
+}
+
+/// Apply the shared settlement policy to the assignment that owns a durable
+/// delivery. A concurrent follow-up must never receive an older turn's outcome.
+pub async fn settle_thread_assignment(
+    registry: &dyn SessionTaskRegistry,
+    parent: SessionId,
+    thread: SessionId,
+    assignment_id: &str,
+    turn: ThreadTurn,
+) -> everruns_contracts::error::Result<()> {
+    let Some(assignment) = registry.get(parent, assignment_id).await? else {
+        return Ok(());
+    };
+    if assignment.kind != TASK_KIND_ASSIGNMENT
+        || assignment.links.child_session_id != Some(thread)
+        || assignment.state.is_terminal()
+    {
+        return Ok(());
+    }
+    settle_assignment(registry, parent, assignment, turn).await
+}
+async fn settle_assignment(
+    registry: &dyn SessionTaskRegistry,
+    parent: SessionId,
+    assignment: SessionTask,
+    turn: ThreadTurn,
+) -> everruns_contracts::error::Result<()> {
     let update = match (turn, assignment.state) {
         (ThreadTurn::Started, SessionTaskState::AwaitingInput) => SessionTaskUpdate {
             state: Some(SessionTaskState::Running),

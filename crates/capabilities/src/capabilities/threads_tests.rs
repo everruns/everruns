@@ -642,3 +642,40 @@ fn config_validation() {
         .collect::<Vec<_>>();
     assert_eq!(names, THREAD_TOOL_NAMES.map(str::to_string));
 }
+
+#[tokio::test]
+async fn reopen_failure_refuses_follow_up_without_creating_another_assignment() {
+    let mut store = MockPlatformStore::new();
+    store.archive_failure = true;
+    let fixture = Fixture::with_store(store);
+    let (thread, old) = fixture.start_ok("Closed").await;
+    let context = fixture.context(fixture.coordinator());
+    let closed = run(
+        &CloseThreadTool,
+        json!({"thread_id":thread.to_string(),"cancel":true}),
+        &context,
+    )
+    .await;
+    assert!(matches!(closed, ToolExecutionResult::Success(_)));
+    let followup = run(
+        &MessageThreadTool,
+        json!({"thread_id":thread.to_string(),"message":"more work"}),
+        &context,
+    )
+    .await;
+    assert!(error_text(&followup).contains("Could not reopen thread"));
+    let retry = run(
+        &MessageThreadTool,
+        json!({"thread_id":thread.to_string(),"message":"retry work"}),
+        &context,
+    )
+    .await;
+    assert!(error_text(&retry).contains("Could not reopen thread"));
+    let tasks = fixture
+        .registry
+        .list(fixture.coordinator(), None)
+        .await
+        .unwrap();
+    assert_eq!(tasks.len(), 1);
+    assert_eq!(tasks[0].id, old);
+}

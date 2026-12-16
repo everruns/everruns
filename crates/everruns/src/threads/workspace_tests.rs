@@ -9,10 +9,10 @@ use serde_json::json;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-struct GitThreadWorkspaces {
+pub(super) struct GitThreadWorkspaces {
     workspace: Workspace,
     backend: Arc<dyn WorkspaceBackend>,
-    calls: AtomicUsize,
+    pub(super) calls: AtomicUsize,
     ids: Mutex<Vec<SessionId>>,
     shared: bool,
 }
@@ -41,7 +41,7 @@ impl ThreadWorkspaceProvider for GitThreadWorkspaces {
     }
 }
 
-async fn git_provider(root: &Path, shared: bool) -> Arc<GitThreadWorkspaces> {
+pub(super) async fn git_provider(root: &Path, shared: bool) -> Arc<GitThreadWorkspaces> {
     let repo = root.join("repo");
     let initialize = !repo.exists();
     std::fs::create_dir_all(&repo).unwrap();
@@ -124,20 +124,22 @@ fn agent(root: &Path, provider: Option<Arc<GitThreadWorkspaces>>, model: Model) 
     builder.build().unwrap()
 }
 
-async fn runner(engine: &Engine, agent: &Agent) -> EngineSessionRunner {
-    let backends = engine
+async fn runner(engine: &Engine, agent: &Agent) -> Arc<EngineSessionRunner> {
+    engine
         .backends_for(agent)
         .await
         .map_err(crate::agent::BackendInitError::into_agent_loop)
-        .unwrap();
-    let hub = Arc::new(EngineHub::default());
-    hub.register(engine);
-    EngineSessionRunner::new(
-        hub,
-        backends.host.session_store.clone(),
-        backends.host.session_task_registry.clone().unwrap(),
-        backends.cutover.clone(),
-    )
+        .unwrap()
+        .hub
+        .as_ref()
+        .unwrap()
+        .runner
+        .lock()
+        .unwrap()
+        .as_ref()
+        .unwrap()
+        .upgrade()
+        .unwrap()
 }
 
 async fn child(

@@ -13,7 +13,6 @@ use everruns_contracts::error::AgentLoopError;
 use everruns_contracts::turn::TurnStopReason;
 use everruns_contracts::typed_id::{MessageId, SessionId, TurnId};
 use everruns_core::InputMessage;
-use everruns_core::event_emitter::EventEmitter;
 use everruns_core::host::{
     AcceptedTurnInput, InProcessRuntime, TurnBackend, TurnInput, TurnRequest, TurnResult,
     TurnSteering, TurnSteeringPushError, TurnTicket,
@@ -41,6 +40,8 @@ pub(crate) use controls::{HostedQuery, LiveControls, register_engine_capability}
 mod backend_tests;
 mod interrupted;
 mod steering;
+#[cfg(feature = "local")]
+mod thread_inputs;
 use steering::ordinary_input;
 
 pub use attach::AttachError;
@@ -1007,6 +1008,18 @@ impl Session {
 }
 
 enum Command {
+    #[cfg(feature = "local")]
+    ThreadInput {
+        message_id: MessageId,
+        input: Box<InputMessage>,
+        response: oneshot::Sender<Result<ActorSentMessage, RunError>>,
+    },
+    #[cfg(feature = "local")]
+    ThreadRelay {
+        message_id: MessageId,
+        input: Box<InputMessage>,
+        response: oneshot::Sender<Result<ActorSentMessage, RunError>>,
+    },
     Send {
         input: Box<AcceptedTurnInput>,
         cancel: Option<crate::CancellationToken>,
@@ -1055,6 +1068,8 @@ enum Command {
 enum TurnEntry {
     /// A new input starts it.
     Input(Box<AcceptedTurnInput>),
+    #[cfg(feature = "local")]
+    StoredThreadInput(MessageId),
     /// A turn a process exit cut off runs its unfinished tool calls again.
     Interrupted,
     /// Client-side tool results continue a parked one.

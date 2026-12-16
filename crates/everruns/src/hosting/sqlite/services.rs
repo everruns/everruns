@@ -17,13 +17,19 @@
 //!   re-attached when their executor supports it, otherwise failed
 //!   conservatively with a wake. Uncertain effects are never replayed: an
 //!   executor re-attaches only work it declares safe to run again.
+#[cfg(test)]
+mod interrupted_thread_tests;
+#[cfg(test)]
+mod thread_recovery_tests;
+mod threads;
+
 use super::*;
 use crate::local::{
     LocalPlatformStore, LocalScheduleRunner, LocalScheduleRunnerHandle, LocalScheduleStore,
     LocalSessionRunner, LocalSessionTaskRegistry, LocalTaskRecovery, SqliteDb,
 };
 use everruns_capabilities::capabilities::threads::{
-    THREAD_RESOLVED_DETAIL, ThreadTurn, settle_thread_turn,
+    THREAD_RESOLVED_DETAIL, ThreadTurn, settle_thread_assignment, settle_thread_turn,
 };
 use everruns_capabilities::{PlatformHostBackendsExt, PlatformMessage, PlatformStore};
 use everruns_contracts::turn::TurnStopReason;
@@ -52,6 +58,7 @@ fn schedule_owner() -> everruns_contracts::typed_id::PrincipalId {
 /// Task and schedule services sharing the authority database file.
 pub(super) struct AuthorityServices {
     db: SqliteDb,
+    pub(super) thread_work: Arc<crate::threads::work::ThreadWork>,
     pub(super) registry: Arc<LocalSessionTaskRegistry>,
     pub(super) recovery: Arc<LocalTaskRecovery>,
 }
@@ -63,8 +70,10 @@ impl AuthorityServices {
         let recovery = Arc::new(LocalTaskRecovery::new(db.clone(), registry.clone()));
         // Creates the schedule tables, so a cutover can write rows into them.
         LocalScheduleStore::new(db.clone(), AUTHORITY_ORG, schedule_owner())?;
+        let thread_work = Arc::new(crate::threads::work::ThreadWork::new(db.clone())?);
         Ok(Self {
             db,
+            thread_work,
             registry,
             recovery,
         })
@@ -146,6 +155,7 @@ impl SqliteHosting {
             registry: registry.clone(),
         });
         let store: Arc<dyn PlatformStore> = Arc::new(LocalPlatformStore::new(runner));
+        self.recover_thread_turn(engine, session, &backends).await?;
         self.reattach(session, environment, registry.clone(), store.clone())
             .await?;
         self.services.recovery.recover_session(session).await?;
@@ -197,6 +207,9 @@ impl SqliteHosting {
             )
             .await?;
         for task in running {
+            if task.cancel_requested_at.is_some() {
+                continue;
+            }
             if !matches!(
                 ownership(&task),
                 TaskOwnership::Lost | TaskOwnership::OwnerLost
@@ -326,6 +339,24 @@ impl TaskTransitionObserver for HostedWaker {
         task: &SessionTask,
         transition: TaskTransition,
     ) -> anyhow::Result<()> {
+        if task.kind == TASK_KIND_ASSIGNMENT
+            && task.state_detail.as_deref() == Some(THREAD_RESOLVED_DETAIL)
+            && let Some(thread) = task.links.child_session_id
+            && self
+                .hosting
+                .for_session(task.session_id)?
+                .services
+                .thread_work
+                .owned(thread, task.session_id)?
+        {
+            HostedSessionRunner {
+                engine: self.engine.clone(),
+                hosting: self.hosting.clone(),
+                registry: self.hosting.task_registry(),
+            }
+            .close_thread(task.session_id, thread)
+            .await?;
+        }
         if (!self.all_kinds && task.kind != TASK_KIND_ASSIGNMENT)
             || task.state_detail.as_deref() == Some(THREAD_RESOLVED_DETAIL)
         {
@@ -356,6 +387,7 @@ impl TaskTransitionObserver for HostedWaker {
 }
 
 /// Runs child sessions and wakes through the hosting Engine.
+#[derive(Clone)]
 struct HostedSessionRunner {
     engine: crate::engine::WeakEngine,
     hosting: SqliteHosting,
@@ -438,7 +470,60 @@ impl LocalSessionRunner for HostedSessionRunner {
         record.locale = locale.map(str::to_string);
         record.parent_session_id = Some(parent);
         self.hosting.seed_record(child, &record)?;
+        self.hosting
+            .for_session(parent)?
+            .services
+            .thread_work
+            .register_thread(child, parent)?;
         Ok(record)
+    }
+
+    async fn set_session_archived(
+        &self,
+        thread: SessionId,
+        archived: bool,
+        _reason: &str,
+    ) -> Result<()> {
+        let parent = self
+            .parent(thread)
+            .await?
+            .ok_or_else(|| error("thread has no parent"))?;
+        if !self
+            .hosting
+            .for_session(parent)?
+            .services
+            .thread_work
+            .owned(thread, parent)?
+        {
+            return Err(error("thread is not owned by this host"));
+        }
+        if archived {
+            self.close_thread(parent, thread).await?;
+        } else {
+            let work = self
+                .hosting
+                .for_session(parent)?
+                .services
+                .thread_work
+                .clone();
+            let _guard = work.lifecycle(thread).await?;
+            #[cfg(feature = "host-shell")]
+            everruns_core::host::capabilities::shell::reopen_session_commands(thread)
+                .map_err(error)?;
+        }
+        Ok(())
+    }
+    async fn queue_thread_message(
+        &self,
+        thread: SessionId,
+        assignment: &str,
+        id: &str,
+        content: &str,
+        causes: &crate::CausalContext,
+    ) -> Result<bool> {
+        self.queue_input(thread, assignment, id, content, causes)
+            .await?;
+        Ok(true)
     }
 
     async fn send_message(&self, session_id: SessionId, content: &str) -> Result<()> {
@@ -452,6 +537,9 @@ impl LocalSessionRunner for HostedSessionRunner {
         content: &str,
         causes: &crate::CausalContext,
     ) -> Result<()> {
+        if self.thread_closed(session_id).await? {
+            return Ok(());
+        }
         let session = self
             .engine()?
             .resume(session_id)

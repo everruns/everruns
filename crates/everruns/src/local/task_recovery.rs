@@ -202,6 +202,18 @@ pub(crate) fn process_ownership(pid: u32) -> TaskOwnership {
     if pid <= 0 {
         return TaskOwnership::Unknown;
     }
+    #[cfg(target_os = "linux")]
+    if std::fs::read_to_string(format!("/proc/{pid}/stat"))
+        .ok()
+        .and_then(|stat| {
+            stat.rsplit_once(')')
+                .map(|(_, tail)| tail.split_whitespace().next() == Some("Z"))
+        })
+        == Some(true)
+    {
+        // A launcher may not have reaped it yet, but no code can execute.
+        return TaskOwnership::OwnerLost;
+    }
     // SAFETY: signal zero does not send a signal, and the PID is positive.
     if unsafe { libc::kill(pid, 0) } == -1
         && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
@@ -294,3 +306,28 @@ impl SessionTaskRegistry for LocalTaskRecovery {
 #[cfg(test)]
 #[path = "task_recovery_tests.rs"]
 mod tests;
+
+/// Credential-free identity of one local process incarnation. PID reuse and a
+/// reboot cannot turn a dead delivery owner into a live owner of that input.
+#[cfg(target_os = "linux")]
+pub(crate) fn process_identity(pid: u32) -> Option<String> {
+    let boot = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").ok()?;
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let start = stat
+        .rsplit_once(')')?
+        .1
+        .split_whitespace()
+        .nth(19)?
+        .parse::<u64>()
+        .ok()?;
+    Some(format!("{}:{start}", boot.trim()))
+}
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn process_identity(pid: u32) -> Option<String> {
+    static INSTANCE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    (pid == std::process::id()).then(|| {
+        INSTANCE
+            .get_or_init(|| uuid::Uuid::new_v4().to_string())
+            .clone()
+    })
+}
