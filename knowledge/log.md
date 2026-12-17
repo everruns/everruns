@@ -2,6 +2,10 @@
 
 ## 2026-12-17
 
+- [Native async tools](execution/native-async-tools.md) can use local Messages
+  compaction between completed turns. Fenced epoch admission, tool-free summary
+  requests and terminal tombstones preserve pending-work and replay boundaries.
+
 - [Plugins](integrations/plugins.md) accept Agent Plugins 1.1.0 manifests, per-server
   `mcp.json` extensions and `hooks.json`. [User hooks](runtime-resources/user-hooks.md#portable-plugin-hooks-agent-plugins-11)
   documents how portable hooks map onto Everruns hook points; TM-PLUGIN-011 in the

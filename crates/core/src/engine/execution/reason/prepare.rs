@@ -40,6 +40,18 @@ impl ReasonAtom {
             iteration,
             ..
         } = call;
+        if let Some(sink) = &self.async_results {
+            let replacement = if sink.compaction_ready().await {
+                self.compact_async_history(call, assembled).await?
+            } else {
+                None
+            };
+            assembled.messages = sink.begin_response(replacement).await?;
+            // The fenced epoch owns reduction. Never mask or cut an active
+            // exchange, including retries and a recovered held wait.
+            assembled.compaction_policy = None;
+            assembled.message_floor = None;
+        }
         let prior_usage = assembled.cumulative_usage();
         let output_streaming =
             request_controls::output_streaming(assembled, context.input_message_id);
@@ -301,8 +313,17 @@ impl ReasonAtom {
 
         // 9b. Let enabled capabilities build a prompt-facing model view from
         // lossless stored messages. Storage remains unchanged.
+        let async_configs: Option<Vec<_>> = self.async_results.as_ref().map(|_| {
+            resolved_capability_configs
+                .iter()
+                .filter(|config| config.id() != "compaction")
+                .cloned()
+                .collect()
+        });
         let model_input_transforms = crate::engine::capabilities::collect_model_input_transforms(
-            resolved_capability_configs,
+            async_configs
+                .as_deref()
+                .unwrap_or(resolved_capability_configs),
             &self.capability_registry,
             Some(model_with_provider.model.as_str()),
         );

@@ -40,6 +40,7 @@ use everruns_contracts::durable_retry;
 use everruns_contracts::reasoning::{ReasoningContentPart, ReasoningText};
 
 mod active_workers;
+mod async_compaction;
 mod background_call;
 mod builder;
 mod causal;
@@ -103,6 +104,7 @@ use transcript::repair_dangling_tool_calls;
 /// commit its output. Provider recovery stays inside the same model step.
 pub struct ReasonAtom {
     async_results: Option<Arc<dyn crate::engine::async_results::AsyncToolResponseSink>>,
+    async_summary_driver: Option<Arc<dyn crate::engine::driver_registry::ChatDriver>>,
     causal_context: crate::causal::CausalContext,
     native_async:
         Option<Arc<tokio::sync::Mutex<crate::engine::native_async::NativeAsyncCoordinator>>>,
