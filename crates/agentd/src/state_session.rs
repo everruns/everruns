@@ -3,6 +3,10 @@
 
 use super::*;
 
+/// Events a compaction may rewrite into one segment
+/// ([`SessionState::compaction_range`]).
+pub const SEGMENT_MAX_EVENTS: i64 = 2048;
+
 impl SessionState {
     pub fn last_sequence(&self) -> Option<i32> {
         self.events
@@ -62,6 +66,14 @@ impl SessionState {
     /// geometric: an event is rewritten about log(n) times, and a session
     /// holds about COMPACT_AT segments. The run covers stored segments only;
     /// the unstored tail is a flush's.
+    ///
+    /// Decision (2026-12-17): a run never grows past [`SEGMENT_MAX_EVENTS`].
+    /// Geometric sizes cascade: once the small segments add up, every older
+    /// one joins the run in turn, so a long session's newest segment became
+    /// nearly its whole history, and reading its latest turn meant fetching
+    /// that one object (about 200 MB for 36,000 events). Full segments are
+    /// left as they are; a session then holds about one segment per
+    /// [`SEGMENT_MAX_EVENTS`] events, and a rewrite stays that size.
     pub fn compaction_range(&self) -> Option<(i32, i32)> {
         let segments = &self.segments;
         let len = |s: &crate::store::SegRef| i64::from(s.to - s.from + 1);
@@ -72,7 +84,10 @@ impl SessionState {
         // `session.started`) is never merged: reads near the session's start
         // then parse a few events, not half its history.
         let floor = usize::from(segments.first().is_some_and(|s| s.from == 1));
-        while at > floor && len(&segments[at - 1]) <= 2 * size {
+        while at > floor
+            && len(&segments[at - 1]) <= 2 * size
+            && size + len(&segments[at - 1]) <= SEGMENT_MAX_EVENTS
+        {
             at -= 1;
             size += len(&segments[at]);
         }

@@ -269,7 +269,22 @@ fn compaction_keeps_tiers_whatever_the_flush_sizes() {
             writes += i64::from(to - from + 1);
             s.record(SegRef::legacy(from, to, 0));
         }
-        assert!(s.segments.len() <= 20, "flush {flush}: {:?}", s.segments);
+        // Tiers below the cap, then segments of at least half the cap (a
+        // run stops when its next one would pass it): no segment grows
+        // with the session.
+        let full = 2 * i64::from(s.flushed()) / crate::state::SEGMENT_MAX_EVENTS;
+        assert!(
+            s.segments.len() as i64 <= 20 + full,
+            "flush {flush}: {:?}",
+            s.segments
+        );
+        assert!(
+            s.segments
+                .iter()
+                .all(|seg| i64::from(seg.to - seg.from + 1) <= crate::state::SEGMENT_MAX_EVENTS),
+            "flush {flush}: {:?}",
+            s.segments
+        );
         // Contiguous from 1; the first segment is the first flush.
         assert_eq!(s.segments[0].from, 1);
         assert!(s.segments[0].to <= 77);
