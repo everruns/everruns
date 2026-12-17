@@ -1,7 +1,4 @@
 use super::queue::*;
-use crate::domains::organizations::record::generate_org_public_id;
-use crate::storage::{CreateOrganizationConnectionRow, CreateOrganizationRow, StorageBackend};
-use channelkit_agentmail::{EmailEvent, EmailMessage};
 use uuid::Uuid;
 
 use super::test_support::{event, fixture};
