@@ -1512,7 +1512,7 @@
           "description": "How a bound secret is put on an outbound request.\n\nOnly the declared header or named, structured form field may carry a value.",
           "oneOf": [
             {
-              "description": "`Authorization: Bearer <value>`",
+              "description": "`Authorization: Bearer <value>`.",
               "properties": {
                 "type": {
                   "enum": [
@@ -9732,7 +9732,7 @@
           "description": "How a bound secret is put on an outbound request.\n\nOnly the declared header or named, structured form field may carry a value.",
           "oneOf": [
             {
-              "description": "`Authorization: Bearer <value>`",
+              "description": "`Authorization: Bearer <value>`.",
               "properties": {
                 "type": {
                   "enum": [
