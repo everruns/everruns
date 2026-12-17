@@ -56,9 +56,10 @@ Use an async-capable Claude model through the Anthropic Messages driver. An unsu
 ordinary synchronous behavior. Existing async history requires its original
 provider and model.
 
-On the platform, use a harness without compaction, deferred tool search or
-client-side tools. Base and Worker presets include compaction; create a harness
-with the capabilities needed for this mode instead of enabling it on those presets.
+Use a harness without deferred tool search, approval/client tools or other
+history reducers. Claude can explicitly combine this mode with local compaction
+using `auto` or `summarization`. Other async providers retain their existing
+compaction restrictions.
 
 ## Execution and recovery
 
@@ -85,10 +86,15 @@ not prove that a remote service stopped an already accepted action.
   computer/bash tools and provider-hosted tools are different protocols.
 - Approval-gated and client-side tool configurations are rejected before the
   model runs. Do not remove an approval requirement to enable async execution.
-- Compaction, deferred tool search, message threads, hosted toolsets and
-  history reducers and finalized-output hooks cannot currently be combined with this mode.
-- The Framework omits its implicit compaction capability when native async is
-  selected. Explicit compaction remains an invalid combination.
+- Deferred tool search, message threads, hosted toolsets, other history reducers
+  and finalized-output hooks cannot currently be combined with this mode.
+- Claude supports explicit local compaction with `auto` or `summarization`.
+  Reduction runs before the next turn's first model request, after the preceding
+  async results and final answer have been committed. Running jobs, held waits
+  and staged answers keep their complete protocol history. Native/provider-managed
+  compaction and observation-masking-only strategies remain unsupported.
+- The Framework still omits implicit compaction when native async is selected.
+  Add `compaction` explicitly to enable this between-turn behavior.
 - Keep tool definitions stable and retain the capability while the conversation
   contains async exchanges. Editing or removing retained history, changing
   models or forking without matching protocol state requires fresh context.

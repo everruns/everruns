@@ -305,6 +305,7 @@ async fn slow_call_allows_independent_tool_and_user_question_before_final_delive
 
 mod budget;
 mod checkpoint;
+mod compaction;
 mod lifecycle;
 mod recovery_order;
 mod redirect;
