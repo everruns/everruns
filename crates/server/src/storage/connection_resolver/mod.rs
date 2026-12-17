@@ -48,6 +48,7 @@ enum OAuthScope {
 mod dp_grants;
 mod github;
 pub mod grant_health;
+mod helper_lending;
 pub use dp_grants::DataPlaneGrant;
 pub(crate) use github::{AsHelper, GitHubIdentityKind};
 pub use grant_health::GrantHealth;
@@ -232,39 +233,6 @@ impl DbConnectionResolver {
         self.lent_mcp_connection(&row, provider).await
     }
 
-    /// An MCP sign-in a helper borrows from an agent that started it
-    /// (`helper_connections`, kind `mcp`, default `inherit`): the nearest
-    /// starter whose agent signed in to the same server as itself. Only an
-    /// agent's own service grant is lent, never a person's, and only within
-    /// the org; the helper still reaches only the servers attached to it.
-    async fn lent_mcp_connection(
-        &self,
-        session: &SessionRow,
-        provider: &str,
-    ) -> Result<Option<ActorConnectionRow>> {
-        use crate::domains::agents::helper_connections::{HelperConnectionKind, lenders};
-        let store = |e: anyhow::Error| AgentLoopError::store(e.to_string());
-        for lender in lenders(&self.db, session, HelperConnectionKind::Mcp)
-            .await
-            .map_err(store)?
-        {
-            let Some(agent) = lender.agent_id else {
-                continue;
-            };
-            let Some(actor) = self.agent_service_actor(lender.org_id, agent).await? else {
-                continue;
-            };
-            if let Some(row) = self
-                .db
-                .get_actor_connection(actor, provider)
-                .await
-                .map_err(store)?
-            {
-                return Ok(Some(row));
-            }
-        }
-        Ok(None)
-    }
     /// The agent answering this input and its active service account, with
     /// the session it answers in.
     async fn service_actor(
@@ -843,30 +811,6 @@ impl DbConnectionResolver {
         as_lender
             .authorize_own_connection(OAuthScope::Session(lender), row, None)
             .await
-    }
-
-    /// The starter session whose agent lends `row` to the helper `session`.
-    async fn mcp_lender_of(
-        &self,
-        session: SessionId,
-        row: &ActorConnectionRow,
-    ) -> Result<Option<SessionId>> {
-        use crate::domains::agents::helper_connections::{HelperConnectionKind, lenders};
-        let Some((helper, _, _)) = self.service_actor(session).await? else {
-            return Ok(None);
-        };
-        for lender in lenders(&self.db, &helper, HelperConnectionKind::Mcp)
-            .await
-            .map_err(|e| AgentLoopError::store(e.to_string()))?
-        {
-            let Some(agent) = lender.agent_id else {
-                continue;
-            };
-            if self.agent_service_actor(lender.org_id, agent).await? == Some(row.actor_id) {
-                return Ok(Some(lender.id));
-            }
-        }
-        Ok(None)
     }
 
     async fn authorize_own_connection(
