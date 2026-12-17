@@ -5,7 +5,6 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use everruns_core::events::{TURN_CANCELLED, TURN_COMPLETED, TURN_FAILED};
 
 use super::agent_api;
 use crate::api::channel_auth::ChannelAuthVerifier;

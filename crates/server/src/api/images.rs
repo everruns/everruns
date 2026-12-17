@@ -18,11 +18,8 @@ use axum::{
     routing::{get, post},
 };
 use axum_extra::extract::Multipart;
-use chrono::{DateTime, Utc};
 use everruns_contracts::typed_id::{ImageId, SessionId};
-use image::ImageFormat;
-use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
+use serde::Deserialize;
 
 // ============================================
 // Constants

@@ -12,7 +12,6 @@ use crate::domains::common::{Command, Ctx};
 use crate::domains::harnesses::record::BuiltInHarnessRole;
 use crate::domains::sessions::record::{Session, SessionParticipant};
 pub use crate::domains::sessions::types::CreateSessionRequest;
-pub(crate) use crate::domains::sessions::types::filter_or_reject_client_side_tools;
 pub use crate::domains::sessions::types::{
     AddSessionParticipantRequest, CancelStatus, CancelTurnResponse, ForkSessionRequest,
     ListSessionsQuery, SessionFacetCount, SessionFacetsResponse, SessionStatsResponse,

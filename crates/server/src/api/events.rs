@@ -14,7 +14,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
     response::{
         IntoResponse, Response,
-        sse::{Event as SseEvent, KeepAlive, Sse},
+        sse::{Event as SseEvent, Sse},
     },
     routing::get,
 };
@@ -28,17 +28,12 @@ use serde::Deserialize;
 
 use super::command_http::CommandRouterExt;
 use super::common::{ErrorResponse, ListResponse, impl_auth_state};
-use super::sse::{DisconnectReason, SseConnectionTracker, SseStreamConfig};
+use super::sse::SseConnectionTracker;
 use crate::live_updates::session_sse::{SessionEventStream, canonical_sse, session_event_sse};
 use crate::services::EventService;
 
-use futures::{
-    StreamExt,
-    stream::{self, Stream},
-};
-use std::{convert::Infallible, sync::Arc, time::Duration};
-use tokio::time::Instant;
-use uuid::Uuid;
+use futures::stream::Stream;
+use std::{convert::Infallible, sync::Arc};
 
 use crate::domains::sessions::SessionService;
 use utoipa::{IntoParams, ToSchema};
