@@ -200,3 +200,23 @@ pub(in crate::integration) fn turn_state(
         final_answer_preview: None,
     }
 }
+
+pub(in crate::integration) fn mock_host() -> MockHostAdapter {
+    let mut capability_registry = CapabilityRegistry::new();
+    capability_registry.register(TestMathCapability);
+    let mut driver_registry = DriverRegistry::new();
+    register_driver(&mut driver_registry);
+    MockHostAdapter {
+        capability_registry,
+        driver_registry,
+        harness_store: Arc::new(InMemoryHarnessStore::new()),
+        agent_store: Arc::new(InMemoryAgentStore::new()),
+        session_store: Arc::new(TestSessionStore::default()),
+        message_store: Arc::new(InMemoryMessageRetriever::new()),
+        provider_store: Arc::new(InMemoryProviderStore::new()),
+        event_emitter: Arc::new(InMemoryEventEmitter::new()),
+        file_store: Arc::new(InMemorySessionFileStore::new()),
+        session_task_registry: None,
+        session_gate: None,
+    }
+}
