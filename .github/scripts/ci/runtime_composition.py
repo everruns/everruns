@@ -211,7 +211,8 @@ def check_product_image(root):
     # ThinLTO link) then builds with the same features, uncapped.
     observed_server = r'''if [ "$pkg" = everruns-server ]; then
   lib_args=(-p "$pkg" --lib --features all-in-one)
-  python3 .github/scripts/ci/observe_build.py -- cargo build --locked --release -j 2 "${lib_args[@]}" \
+  python3 .github/scripts/ci/observe_build.py -- cargo build --locked --release -j "$lib_jobs" "${lib_args[@]}" \
+    || python3 .github/scripts/ci/observe_build.py -- cargo build --locked --release -j 2 "${lib_args[@]}" \
     || python3 .github/scripts/ci/observe_build.py -- cargo build --locked --release -j 1 "${lib_args[@]}"
   python3 .github/scripts/ci/observe_build.py -- cargo build --locked --release "${args[@]}"
 else
