@@ -219,14 +219,15 @@ jobs:
           # cores. The second command reuses the library: the same features
           # and profile give the same artifacts (`--lib` still emits the
           # bitcode the binary's LTO needs).
+          #
+          # On a runner with 30+ GiB (the larger runner above) the library
+          # fits with no cap; the capped counts stay the fallbacks.
+          mem_kb=$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)
+          lib_jobs=2
+          if [ "$mem_kb" -ge 30000000 ]; then lib_jobs=$(nproc); fi
+          echo "MemTotal ${mem_kb} kB: server library at -j ${lib_jobs}"
           if [ "$pkg" = everruns-server ]; then
             lib_args=(-p "$pkg" --lib --features all-in-one)
-            # On a runner with 30+ GiB (the larger runner above) the library
-            # fits with no cap; the capped path below stays the fallback.
-            mem_kb=$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)
-            lib_jobs=2
-            if [ "$mem_kb" -ge 30000000 ]; then lib_jobs=$(nproc); fi
-            echo "MemTotal ${mem_kb} kB: building the server library at -j ${lib_jobs}"
             python3 .github/scripts/ci/observe_build.py -- cargo build --locked --release -j "$lib_jobs" "${lib_args[@]}" \
               || python3 .github/scripts/ci/observe_build.py -- cargo build --locked --release -j 2 "${lib_args[@]}" \
               || python3 .github/scripts/ci/observe_build.py -- cargo build --locked --release -j 1 "${lib_args[@]}"
