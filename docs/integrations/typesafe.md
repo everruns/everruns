@@ -28,16 +28,22 @@ no JSON to parse out of a paragraph.
 ## Use an existing OpenRouter account
 
 In **Models**, add or enable a **Decisions** model under your OpenRouter provider. Choose the
-**Jev 1.14** profile and the provider's model ID `typesafe/jev-1.14`. The same saved OpenRouter
-credential serves both chat and decisions. Direct TypeSafe uses `jev-1.14.0`.
-Sync the provider to discover the new profile, or add it manually. Jev 1.13 remains
-available for existing integrations. The rolling `jev-latest` alias maps to
+**Jev 1.16** profile and the provider's model ID `typesafe/jev-1.16`. The same saved OpenRouter
+credential serves both chat and decisions. Direct TypeSafe uses `jev-1.16.0`.
+Sync the provider to discover the new profile, or add it manually. Jev 1.14 and 1.13 remain
+available for existing integrations.
+
+Jev 1.16 is TypeSafe's first long-term support (LTSafe) model: it stays available
+through at least December 16, 2028, and TypeSafe gives 12 months' notice before
+retiring it. Pin `jev-1.16.0` for thresholds you calibrate once and keep; re-check
+calibrated thresholds against your own data when you move from 1.14. The rolling `jev-latest` alias maps to
 `~typesafe/jev-latest` on OpenRouter.
 
 Everruns supports text **Noul**, **Choice**, and **Score** decisions. The shared
 profile retains TypeSafe's default limits: 32,000 tokens for state plus any one
 question and 64,000 for the whole request. [TypeSafe's model reference](https://docs.typesafe.ai/models)
-lists input at $0.042 per million tokens and free output. OpenRouter advertises
+lists input at $0.042 per million tokens and free output (Jev 1.16 is $0.021 through
+December 31, 2026). OpenRouter advertises
 [a larger context](https://openrouter.ai/docs/guides/community/jev), but the
 shared profile does not promise that limit on direct TypeSafe. Experimental
 image inputs, Box questions, and direct long-context headers are not enabled by
@@ -164,7 +170,7 @@ And gets back numbers, not a review:
 
 ```json
 {
-  "model": "jev-1.14.0",
+  "model": "jev-1.16.0",
   "answers": {
     "is_funny": { "type": "noul", "probability_yes": 0.43 },
     "humor": {

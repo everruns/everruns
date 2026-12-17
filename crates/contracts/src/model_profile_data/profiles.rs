@@ -293,7 +293,15 @@ const META_MUSE: &[&str] = &["meta", "openai", "openrouter", "openai_completions
 const MISTRAL: &[&str] = &["mistral", "openrouter", "openai_completions"];
 
 static REGISTRY: &[ModelDescriptor] = &[
-    // https://docs.typesafe.ai/models and https://openrouter.ai/typesafe/jev-1.14
+    // https://docs.typesafe.ai/models and https://openrouter.ai/typesafe/jev-1.16
+    // Jev 1.16 is TypeSafe's first LTSafe model: supported through at least
+    // 2026-12-16 + 24 months, with 12 months' notice before retirement.
+    md_service(
+        &["jev-1.16.0", "jev-1.16", "typesafe/jev-1.16"],
+        ModelVendor::TypeSafe,
+        &["typesafe", "openrouter"],
+        ServiceKind::Decisions,
+    ),
     md_service(
         &["jev-1.14.0", "jev-1.14", "typesafe/jev-1.14"],
         ModelVendor::TypeSafe,
@@ -1152,6 +1160,7 @@ fn jev_profile_data(canonical: &str) -> Option<ModelProfile> {
         return Some(gemini_decision_profile("Gemini Decision 1", "2026-11-11"));
     }
     let mut profile = jev_profile(match canonical {
+        "jev-1.16.0" => "Jev 1.16",
         "jev-1.14.0" => "Jev 1.14",
         "jev-1.13.0" => "Jev 1.13",
         "jev-latest" => "Jev Latest",
@@ -1159,6 +1168,16 @@ fn jev_profile_data(canonical: &str) -> Option<ModelProfile> {
     });
     if canonical == "jev-1.14.0" {
         profile.release_date = Some("2026-10-14".into());
+    }
+    if canonical == "jev-1.16.0" {
+        profile.release_date = Some("2026-12-16".into());
+        profile.description = Some(
+            "Typed calibrated decisions over text state. Long-term support (LTSafe) \
+             through at least 2028-12-16."
+                .into(),
+        );
+        // The profile keeps the standard $0.042/M rate: TypeSafe's $0.021/M
+        // introductory price ends 2026-12-31 and the profile outlives it.
     }
     Some(profile)
 }
