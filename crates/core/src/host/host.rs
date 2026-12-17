@@ -1235,10 +1235,7 @@ pub(super) async fn run_reason<A: RuntimeHostAdapter>(
     if let Some(hooks) = &prompt_hooks
         && input.iteration <= 1
         && !hooks.session_start.is_empty()
-        && !assembled
-            .messages
-            .iter()
-            .any(|message| message.role == crate::message::RuntimeMessageRole::Agent)
+        && !crate::lifecycle_hooks::has_reply(&assembled.messages)
     {
         let context = hooks.session_start_context().await;
         if !context.is_empty() {
