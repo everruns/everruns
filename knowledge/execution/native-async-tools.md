@@ -191,7 +191,8 @@ transcript only after installing a portable checkpoint. A failed epoch save can
 reuse that checkpoint on recovery. Canonical metadata retains journal lineage
 when the assembly floor hides earlier markers; terminal call tombstones survive
 reduction. Summary requests use the ordinary bound driver, without async tool
-selection. Active-turn masking and reduction stay disabled, including during
+selection. Its budget counts unmasked history rather than discounting masking
+that the async request cannot apply. Active-turn masking and reduction stay disabled, including during
 held waits and staged final responses. The [mocked host regressions](../../crates/everruns/tests/host/integration/native_async_http/claude/compaction.rs)
 cover these cuts, recovery, wire results and bounded transcript history; they do
 not establish live-provider or signed-thinking compatibility.

@@ -14,20 +14,43 @@ async fn runtime(
     harness: HarnessId,
     proactive: bool,
 ) -> everruns_core::host::InProcessRuntime {
+    let strategy = if fixture.auto_compaction.load(Ordering::SeqCst) {
+        "auto"
+    } else {
+        "summarization"
+    };
     let mut registry = everruns::batteries::runtime_capability_registry();
     registry.register(Tools(fixture));
     everruns::batteries::runtime_builder()
         .host_composition(HostComposition::new(registry, DriverRegistry::new()))
         .backends(backends)
-        .provider(Provider::new("claude", everruns_drivers::anthropic::AnthropicChatDriver::new())
-            .base_url(format!("{}/v1", server.uri())).auth(BearerAuth::new("fixture")))
+        .provider(
+            Provider::new(
+                "claude",
+                everruns_drivers::anthropic::AnthropicChatDriver::new(),
+            )
+            .base_url(format!("{}/v1", server.uri()))
+            .auth(BearerAuth::new("fixture")),
+        )
         .default_model(ModelSpec::on("claude", "claude-opus-5-5"))
-        .harness(HarnessBuilder::new("async", "Use lookups and preserve continuity.").id(harness)
-            .capability("async_fixture")
-            .capability(CapabilityRef::with_config("native_async_tools", json!({"tools":{"fast_lookup":null,"slow_lookup":null}})))
-            .capability(CapabilityRef::with_config("compaction", json!({"strategy":"summarization","context_budget_tokens":4096,"proactive":proactive})))
-            .build())
-        .session(SessionBuilder::new(harness).id(session).build()).build().await.unwrap()
+        .harness(
+            HarnessBuilder::new("async", "Use lookups and preserve continuity.")
+                .id(harness)
+                .capability("async_fixture")
+                .capability(CapabilityRef::with_config(
+                    "native_async_tools",
+                    json!({"tools":{"fast_lookup":null,"slow_lookup":null}}),
+                ))
+                .capability(CapabilityRef::with_config(
+                    "compaction",
+                    json!({"strategy":strategy,"context_budget_tokens":4096,"proactive":proactive}),
+                ))
+                .build(),
+        )
+        .session(SessionBuilder::new(harness).id(session).build())
+        .build()
+        .await
+        .unwrap()
 }
 async fn pressure(backends: &HostBackends, session: SessionId, prefix: &str) {
     use everruns_core::{
@@ -784,4 +807,108 @@ async fn a_checkpoint_floor_cannot_hide_the_requirement_to_keep_async_mode_enabl
     );
     assert_eq!(server.received_requests().await.unwrap().len(), before);
     assert_eq!(fixture.fast_calls.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn auto_compaction_does_not_count_masking_that_async_history_cannot_apply() {
+    let server = MockServer::start().await;
+    let peer = peer();
+    let responder = peer.clone();
+    let compacted = Arc::new(AtomicBool::new(false));
+    let observed = compacted.clone();
+    Mock::given(method("POST"))
+        .and(path("/v1/messages"))
+        .respond_with(move |request: &wiremock::Request| {
+            let body: Value = request.body_json().unwrap();
+            let main = body
+                .get("tools")
+                .is_some_and(|v| v.as_array().is_some_and(|a| !a.is_empty()));
+            if main && body.to_string().contains("Continue auto compaction") {
+                let wire = body.to_string();
+                observed.store(
+                    wire.contains("COMPACTED_PREFIX") && !wire.contains("large-result-evidence"),
+                    Ordering::SeqCst,
+                );
+                responder.requests.fetch_add(1, Ordering::SeqCst);
+                return response(
+                    99,
+                    vec![json!({"type":"text","text":"Continued after the large result."})],
+                );
+            }
+            responder.respond(request)
+        })
+        .mount(&server)
+        .await;
+    let fixture = Arc::new(Fixture::default());
+    fixture.auto_compaction.store(true, Ordering::SeqCst);
+    fixture.large_result_bytes.store(128_000, Ordering::SeqCst);
+    let journal = Arc::new(RuntimeJournal::default());
+    let backends = HostBackends::in_memory().with_native_async_store(journal.clone());
+    let session = SessionId::new();
+    let harness = HarnessId::new();
+    let host = runtime(
+        fixture.clone(),
+        backends.clone(),
+        &server,
+        session,
+        harness,
+        false,
+    )
+    .await;
+    assert!(
+        host.run_text_turn(session, "Run the lookup")
+            .await
+            .unwrap()
+            .success
+    );
+    drop(host);
+    let reopened = runtime(
+        fixture.clone(),
+        backends.clone(),
+        &server,
+        session,
+        harness,
+        true,
+    )
+    .await;
+    let result = reopened
+        .run_text_turn(session, "Continue auto compaction")
+        .await
+        .unwrap();
+    assert!(result.success, "{result:?}");
+    assert!(
+        compacted.load(Ordering::SeqCst),
+        "the actual request must use the compacted prefix, not an unmasked large result"
+    );
+    assert!(peer.summaries.load(Ordering::SeqCst) > 0);
+    let entries = journal.0.lock().await;
+    assert_eq!(entries.len(), 1);
+    assert!(
+        entries
+            .values()
+            .all(|(owner, s)| owner.is_none() && s.can_complete())
+    );
+    assert!(
+        !entries
+            .values()
+            .next()
+            .unwrap()
+            .1
+            .tool_results
+            .as_ref()
+            .unwrap()["transcript"]
+            .to_string()
+            .contains("large-result-evidence")
+    );
+    assert_eq!(fixture.fast_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        reopened
+            .messages(session)
+            .await
+            .unwrap()
+            .iter()
+            .filter(|m| m.tool_call_id() == Some("original_fast"))
+            .count(),
+        1
+    );
 }

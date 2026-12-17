@@ -60,7 +60,7 @@ impl ReasonAtom {
                 budget,
                 fallback_summary_window: window,
             }
-            .run()
+            .run_unmasked()
             .await?;
         }
         let Some(checkpoint) = store

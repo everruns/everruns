@@ -17,6 +17,8 @@ struct Fixture {
     async_fast: AtomicBool,
     conflict: AtomicBool,
     effectful: AtomicBool,
+    auto_compaction: AtomicBool,
+    large_result_bytes: AtomicUsize,
     started: Notify,
     release: Notify,
     waiting: Notify,
@@ -96,7 +98,12 @@ impl Tool for Lookup {
         } else {
             self.0.fast_calls.fetch_add(1, Ordering::SeqCst);
         }
-        ToolExecutionResult::success(json!({"answer": if self.1 {42} else {7}}))
+        let mut result = json!({"answer": if self.1 {42} else {7}});
+        let bytes = self.0.large_result_bytes.load(Ordering::SeqCst);
+        if bytes > 0 {
+            result["evidence"] = json!("large-result-evidence ".repeat(bytes / 22 + 1));
+        }
+        ToolExecutionResult::success(result)
     }
 }
 
