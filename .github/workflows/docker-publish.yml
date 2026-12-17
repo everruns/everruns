@@ -208,9 +208,19 @@ jobs:
           # So build at -j 2, and if that fails, finish at -j 1: the
           # dependencies are done by then and only the big crate is rebuilt
           # (about 95 minutes on its own).
+          #
+          # Only the library needs the cap. The binary's ThinLTO link over
+          # every crate peaks at 2.5-5.8 GiB, yet at -j 2 the jobserver held it
+          # to two CPUs for 27 minutes (44% of the job, build 153240055290).
+          # So compile the library capped, then link the binary with all
+          # cores. The second command reuses the library: the same features
+          # and profile give the same artifacts (`--lib` still emits the
+          # bitcode the binary's LTO needs).
           if [ "$pkg" = everruns-server ]; then
-            python3 .github/scripts/ci/observe_build.py -- cargo build --locked --release -j 2 "${args[@]}" \
-              || python3 .github/scripts/ci/observe_build.py -- cargo build --locked --release -j 1 "${args[@]}"
+            lib_args=(-p "$pkg" --lib --features all-in-one)
+            python3 .github/scripts/ci/observe_build.py -- cargo build --locked --release -j 2 "${lib_args[@]}" \
+              || python3 .github/scripts/ci/observe_build.py -- cargo build --locked --release -j 1 "${lib_args[@]}"
+            python3 .github/scripts/ci/observe_build.py -- cargo build --locked --release "${args[@]}"
           else
             cargo build --locked --release "${args[@]}"
           fi

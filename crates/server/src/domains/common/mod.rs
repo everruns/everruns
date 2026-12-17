@@ -1,3 +1,4 @@
+pub mod command_schemas;
 mod context_services;
 pub mod public_error;
 
@@ -874,17 +875,31 @@ where
 
 pub fn delegated_param_schema<T>() -> Value
 where
-    T: ToSchema,
+    T: SchemaSource,
 {
     json_schema_for::<T>()
 }
 
 pub fn output_schema_for<T>() -> Value
 where
-    T: ToSchema,
+    T: SchemaSource,
 {
     json_schema_for::<T>()
 }
+
+/// A type whose JSON Schema a command reports: utoipa's `ToSchema` with the
+/// `openapi` feature. Without it nothing reads these schemas (descriptors
+/// serve `command_schemas`), and types from everruns-core/-contracts carry no
+/// `ToSchema` at all, so every type qualifies.
+#[cfg(feature = "openapi")]
+pub trait SchemaSource: ToSchema {}
+#[cfg(feature = "openapi")]
+impl<T: ToSchema> SchemaSource for T {}
+/// See the `openapi` variant.
+#[cfg(not(feature = "openapi"))]
+pub trait SchemaSource {}
+#[cfg(not(feature = "openapi"))]
+impl<T: ?Sized> SchemaSource for T {}
 
 pub fn array_output_schema(item_schema: Value) -> Value {
     serde_json::json!({
@@ -910,6 +925,18 @@ pub fn paginated_output_schema(item_schema: Value) -> Value {
     })
 }
 
+// Without `openapi`, `ToSchema` is a stand-in with no schema to read, and
+// nothing calls this: descriptors serve the committed command schemas
+// (`command_schemas`).
+#[cfg(not(feature = "openapi"))]
+fn json_schema_for<T>() -> Value
+where
+    T: SchemaSource,
+{
+    open_object_schema()
+}
+
+#[cfg(feature = "openapi")]
 fn json_schema_for<T>() -> Value
 where
     T: ToSchema,
@@ -964,6 +991,7 @@ fn open_object_schema() -> Value {
     })
 }
 
+#[cfg(feature = "openapi")]
 fn rewrite_schema_refs(value: &mut Value) {
     match value {
         Value::Object(map) => {
@@ -1036,8 +1064,8 @@ impl CommandDescriptor {
             read_only: C::read_only,
             positional_arg: C::positional_arg,
             cli: C::cli,
-            param_schema: <C as Command>::param_schema,
-            output_schema: C::output_schema,
+            param_schema: command_schemas::param_schema::<C>,
+            output_schema: command_schemas::output_schema::<C>,
             output_shape: C::output_shape,
             policy: C::policy,
             change: C::change,

@@ -45,12 +45,15 @@ live-tests = []
 # On for every shipped binary; off for the server's own test builds, where it
 # only added compile memory (`all_in_one/mod.rs`).
 all-in-one = ["dep:everruns-agentd", "dep:everruns-agentd-hosted", "dep:everruns-edge"]
-# Builds the OpenAPI document: utoipa's schema derives and path operations
-# (`utoipa` is everruns-openapi-switch, whose no-op macros stand in when this
-# is off). On only for `export-openapi` and the tests that read the document;
-# the running server serves the committed docs/api/openapi.json
-# (`openapi::document`), which the OpenAPI freshness check keeps equal to it.
-openapi = ["utoipa/openapi"]
+# Builds the OpenAPI document and the command schemas: utoipa's schema
+# derives (here and in everruns-core/-capabilities/-contracts) and path
+# operations (`utoipa` is everruns-openapi-switch, whose no-op macros stand in
+# when this is off). On only for `export-openapi` and the tests that read the
+# document; the running server serves the committed docs/api/openapi.json
+# (`openapi::document`) and crates/server/command-schemas.json
+# (`domains::common::command_schemas`), which the OpenAPI freshness check
+# keeps equal to what this feature generates.
+openapi = ["utoipa/openapi", "everruns-core/openapi", "everruns-capabilities/openapi"]
 
 [dependencies]
 channelkit.workspace = true
@@ -138,7 +141,7 @@ everruns-contracts = { workspace = true, default-features = false, features = ["
 # sqlx Postgres encode/decode for TypedId lives on everruns-contracts (EVE-888).
 # The kernel never used sqlx, so the server asks the crate that owns the impls.
 # Backend identity entities (Organization, Principal) — moved out of core in EVE-837.
-everruns-capabilities = { path = "../capabilities", features = ["openapi", "embedded-platform-docs", "environment-capabilities", "hosted-integration-catalog", "portable-builtins", "a2a", "ag-ui", "container-sandbox", "poppy-client"] }
+everruns-capabilities = { path = "../capabilities", features = ["embedded-platform-docs", "environment-capabilities", "hosted-integration-catalog", "portable-builtins", "a2a", "ag-ui", "container-sandbox", "poppy-client"] }
 # Observability exporters are enabled through everruns-host below; core retains
 # neutral event-listener contracts only.
 everruns-cli-contract.workspace = true
@@ -176,7 +179,7 @@ prost.workspace = true
 serde_urlencoded.workspace = true
 url.workspace = true
 
-everruns-core = { path = "../core", features = ["agent-package", "ag-ui", "ag-ui-projection", "builtins", "channel-auth", "channels", "direct-egress", "host", "mcp", "mcp-wag", "observability", "openapi", "session-token", "tree-sitter-outlines", "ui-capabilities", "voice", "engine", "actor-runtime"], default-features = false }
+everruns-core = { path = "../core", features = ["agent-package", "ag-ui", "ag-ui-projection", "builtins", "channel-auth", "channels", "direct-egress", "host", "mcp", "mcp-wag", "observability", "session-token", "tree-sitter-outlines", "ui-capabilities", "voice", "engine", "actor-runtime"], default-features = false }
 everruns = { workspace = true, default-features = false, features = ["utility-llm", "sql-database", "bashkit"] }
 [dev-dependencies]
 # The OpenAI provider for the gated real-model Poppy test.
