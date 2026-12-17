@@ -1430,6 +1430,7 @@ async fn playground_and_delegated_runs_never_resolve_private_user_grants() {
 }
 
 mod github;
+mod helper_connections;
 mod marked_grants;
 mod user_or_service;
 

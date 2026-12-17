@@ -66,6 +66,7 @@ pub use channel_host::{
     WorkChatShareEventRow,
 };
 mod agent_avatars;
+mod agent_helper_connections;
 mod agent_trigger_mcp_subscriptions;
 mod command_idempotency;
 mod declarative_capabilities;

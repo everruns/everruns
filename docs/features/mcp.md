@@ -232,6 +232,13 @@ renew expires. Until someone signs in again, the server lists a single
 `sign_in_required` tool in place of its tools, so the agent can say what is
 missing instead of silently skipping that part of its work.
 
+When another agent starts this one as a subagent or thread, a server that
+acts as the agent and that this agent never signed in to uses the starting
+agent's own sign-in to the same server, so a helper needs no sign-in of its
+own. It still reaches only the servers attached to it. A person's sign-in is
+never lent. To keep the agent to its own sign-ins whoever starts it, run
+`everruns agents helper-connections set --agent-id <agent> --kind mcp --mode own`.
+
 The same states are available outside the console, so a script or Platform
 Chat can check and fix them:
 

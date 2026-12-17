@@ -17,18 +17,6 @@ use everruns_contracts::runtime::{GitHubAccess, McpResolvedCredential};
 use everruns_core::McpServerActsAs;
 
 const PROVIDER: &str = "github";
-/// How far up a chain of helpers an App is looked for.
-const MAX_LENDING_HOPS: usize = 4;
-
-/// An agent App and the session it belongs to, found walking up helpers.
-type LentApp<'a> = std::pin::Pin<
-    Box<
-        dyn std::future::Future<Output = Result<Option<(SessionId, ActorConnectionRow)>>>
-            + Send
-            + 'a,
-    >,
->;
-
 /// An agent's GitHub behaviour when another agent starts it (D9).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AsHelper {
@@ -252,68 +240,33 @@ impl DbConnectionResolver {
         &self,
         session: SessionId,
     ) -> Result<Option<(SessionId, ActorConnectionRow)>> {
-        let Some((child, agent_id, _)) = self.service_actor(session).await? else {
+        use crate::domains::agents::helper_connections::{HelperConnectionKind, lenders};
+        let Some((child, _, _)) = self.service_actor(session).await? else {
             return Ok(None);
         };
-        if self.as_helper(child.org_id, agent_id).await? == AsHelper::Own {
-            return Ok(None);
-        }
-        let Some(parent) = child.parent_session_id else {
-            return Ok(None);
-        };
-        self.effective_agent_app(parent, child.org_id, MAX_LENDING_HOPS)
+        let chain = lenders(&self.db, &child, HelperConnectionKind::Github)
             .await
-    }
-
-    /// The agent App `session`'s own agent acts through: an ancestor's when
-    /// it inherits and one exists, else its own agent App.
-    fn effective_agent_app(&self, session: SessionId, org_id: i64, hops: usize) -> LentApp<'_> {
-        Box::pin(async move {
-            let Some(s) = self
-                .db
-                .get_session_unscoped(session)
-                .await
-                .map_err(|e| AgentLoopError::store(e.to_string()))?
-            else {
-                return Ok(None);
+            .map_err(|e| AgentLoopError::store(e.to_string()))?;
+        // A starter that inherits acts through its own starter's App, so the
+        // farthest App on the chain wins, falling back towards the helper.
+        for lender in chain.into_iter().rev() {
+            let Some(agent_id) = lender.agent_id else {
+                continue;
             };
-            if s.org_id != org_id {
-                return Ok(None);
-            }
-            let Some(agent_id) = s.agent_id else {
-                return Ok(None);
+            let Some(actor) = self.agent_service_actor(lender.org_id, agent_id).await? else {
+                continue;
             };
-            let Some(actor) = self.agent_service_actor(org_id, agent_id).await? else {
-                return Ok(None);
-            };
-            if hops > 1
-                && let Some(parent) = s.parent_session_id
-                && self.as_helper(org_id, agent_id).await? == AsHelper::Inherit
-                && let Some(lent) = self.effective_agent_app(parent, org_id, hops - 1).await?
-            {
-                return Ok(Some(lent));
-            }
-            Ok(self
+            if let Some(row) = self
                 .db
                 .get_actor_connection(actor, PROVIDER)
                 .await
                 .map_err(|e| AgentLoopError::store(e.to_string()))?
                 .filter(|row| GitHubIdentityKind::of(row) == GitHubIdentityKind::AgentApp)
-                .map(|row| (session, row)))
-        })
-    }
-
-    async fn as_helper(
-        &self,
-        org_id: i64,
-        agent_id: everruns_contracts::typed_id::AgentId,
-    ) -> Result<AsHelper> {
-        let mode = self
-            .db
-            .agent_github_as_helper(org_id, agent_id.uuid())
-            .await
-            .map_err(|e| AgentLoopError::store(e.to_string()))?;
-        Ok(AsHelper::parse(&mode))
+            {
+                return Ok(Some((lender.id, row)));
+            }
+        }
+        Ok(None)
     }
 
     /// Resolve a GitHub token acting as `owner`; see
