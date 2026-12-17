@@ -4,7 +4,6 @@
 Only descendant process names and validated crate labels are logged, never full
 arguments or environment. RSS is a process sum; sampled CPU is a lower bound,
 not an exact per-crate accounting or evidence of a particular LTO pass.
-TEMP-MEASURE
 """
 import argparse
 import ctypes
