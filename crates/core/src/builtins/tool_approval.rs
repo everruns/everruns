@@ -340,6 +340,7 @@ impl ToolApprovalCapability {
         self
     }
 
+    #[cfg(test)]
     pub(crate) fn hook(&self, mode: ApprovalMode) -> Arc<dyn BeforeToolHook> {
         self.hook_with(GateConfig {
             mode,
@@ -548,14 +549,7 @@ impl Capability for ToolApprovalCapability {
         Ok(())
     }
 
-    fn before_tool_hooks(&self) -> Vec<Arc<dyn BeforeToolHook>> {
-        vec![self.hook(ApprovalMode::default())]
-    }
-
-    fn before_tool_hooks_with_config(
-        &self,
-        config: &serde_json::Value,
-    ) -> Vec<Arc<dyn BeforeToolHook>> {
+    fn before_tool_hooks(&self, config: &serde_json::Value) -> Vec<Arc<dyn BeforeToolHook>> {
         vec![self.hook_with(GateConfig::from_config(config))]
     }
 }

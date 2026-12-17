@@ -104,7 +104,7 @@ impl Capability for ToolOutputDistillationCapability {
         vec!["session_file_system"]
     }
 
-    fn after_tool_hooks(&self) -> Vec<Arc<dyn AfterToolHook>> {
+    fn after_tool_hooks(&self, _config: &serde_json::Value) -> Vec<Arc<dyn AfterToolHook>> {
         vec![Arc::new(DistillOutputHook)]
     }
 }

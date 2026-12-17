@@ -603,7 +603,7 @@ impl Capability for RolesCapability {
         RolesConfig::from_value(config).map(|_| ())
     }
 
-    fn before_tool_hooks_with_config(&self, config: &Value) -> Vec<Arc<dyn BeforeToolHook>> {
+    fn before_tool_hooks(&self, config: &Value) -> Vec<Arc<dyn BeforeToolHook>> {
         match config_or_warn(config) {
             Some(config) if !config.restrict.is_empty() => {
                 vec![Arc::new(PolicyGate(RolesGate { config }))]

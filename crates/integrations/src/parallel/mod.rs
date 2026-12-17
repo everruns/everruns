@@ -294,7 +294,7 @@ For Parallel tool calls, generate one stable `session_id` for the conversation a
         ]
     }
 
-    fn mcp_servers_with_config(&self, config: &serde_json::Value) -> CapabilityMcpServers {
+    fn mcp_servers(&self, config: &serde_json::Value) -> CapabilityMcpServers {
         let mut servers = CapabilityMcpServers::default();
         let use_connection = Self::use_connection(config);
         servers.insert(
@@ -331,7 +331,7 @@ mod tests {
     #[test]
     fn contributes_free_mcp_server_by_default() {
         let cap = ParallelCapability;
-        let servers = cap.mcp_servers_with_config(&json!({}));
+        let servers = cap.mcp_servers(&json!({}));
         let server = servers.get(PARALLEL_SERVER_NAME).unwrap();
         assert_eq!(server.url, PARALLEL_MCP_URL);
         assert_eq!(server.auth_mode, McpServerAuthMode::None);
@@ -342,7 +342,7 @@ mod tests {
     #[test]
     fn config_can_use_connection_on_default_endpoint() {
         let cap = ParallelCapability;
-        let servers = cap.mcp_servers_with_config(&json!({ "auth": "connection" }));
+        let servers = cap.mcp_servers(&json!({ "auth": "connection" }));
         let server = servers.get(PARALLEL_SERVER_NAME).unwrap();
         assert_eq!(server.url, PARALLEL_MCP_URL);
         assert_eq!(server.auth_mode, McpServerAuthMode::OAuth);
@@ -356,8 +356,7 @@ mod tests {
     #[test]
     fn config_can_use_oauth_endpoint() {
         let cap = ParallelCapability;
-        let servers =
-            cap.mcp_servers_with_config(&json!({ "auth": "connection", "endpoint": "oauth" }));
+        let servers = cap.mcp_servers(&json!({ "auth": "connection", "endpoint": "oauth" }));
         let server = servers.get(PARALLEL_SERVER_NAME).unwrap();
         assert_eq!(server.url, PARALLEL_MCP_OAUTH_URL);
         assert_eq!(server.auth_mode, McpServerAuthMode::OAuth);

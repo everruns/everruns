@@ -115,11 +115,7 @@ impl Capability for ProgressGuardCapability {
         Ok(())
     }
 
-    fn after_tool_hooks(&self) -> Vec<Arc<dyn AfterToolHook>> {
-        self.after_tool_hooks_with_config(&Value::Null)
-    }
-
-    fn after_tool_hooks_with_config(&self, config: &Value) -> Vec<Arc<dyn AfterToolHook>> {
+    fn after_tool_hooks(&self, config: &Value) -> Vec<Arc<dyn AfterToolHook>> {
         vec![Arc::new(ProgressGuardHook {
             state: self.state.clone(),
             track_validation_evidence: config

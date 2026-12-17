@@ -313,7 +313,7 @@ impl Capability for ThreadsCapability {
 
     /// One way to start work per agent: Threads wins over a harness default
     /// of Spawn agents (validation refuses both set on the agent itself).
-    fn supersedes(&self) -> Vec<&'static str> {
+    fn supersedes(&self, _config: &serde_json::Value) -> Vec<&'static str> {
         vec![everruns_contracts::capability::delegation::SPAWN_AGENTS_CAPABILITY_ID]
     }
 

@@ -514,7 +514,7 @@ pub fn check_superseded_capabilities(
         let Some(winner) = registry.get(config.capability_id()) else {
             continue;
         };
-        for superseded in winner.supersedes() {
+        for superseded in winner.supersedes(config.config_value()) {
             if !enabled.contains(superseded) {
                 continue;
             }
@@ -1159,7 +1159,7 @@ mod tests {
         fn description(&self) -> &str {
             "stub"
         }
-        fn supersedes(&self) -> Vec<&'static str> {
+        fn supersedes(&self, _config: &serde_json::Value) -> Vec<&'static str> {
             self.2.clone()
         }
     }

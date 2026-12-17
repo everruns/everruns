@@ -52,7 +52,7 @@ impl Capability for ToolArgumentValidationCapability {
         true
     }
 
-    fn before_tool_hooks(&self) -> Vec<Arc<dyn BeforeToolHook>> {
+    fn before_tool_hooks(&self, _config: &serde_json::Value) -> Vec<Arc<dyn BeforeToolHook>> {
         // Like approval, validation must see the arguments after all rewrites.
         vec![Arc::new(PolicyGate(ToolArgumentValidationHook::default()))]
     }

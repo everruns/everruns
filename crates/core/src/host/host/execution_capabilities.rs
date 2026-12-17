@@ -129,7 +129,7 @@ pub(super) async fn load_execution_capabilities<A: RuntimeHostAdapter>(
             capability_registry
                 .get(config.capability_id())
                 .filter(|capability| capability.status().is_active())
-                .map(|capability| capability.after_tool_hooks_with_config(config.config_value()))
+                .map(|capability| capability.after_tool_hooks(config.config_value()))
                 .unwrap_or_default()
         })
         .collect();
@@ -168,7 +168,7 @@ pub(super) async fn load_execution_capabilities<A: RuntimeHostAdapter>(
             capability_registry
                 .get(config.capability_id())
                 .filter(|capability| capability.status().is_active())
-                .map(|capability| capability.before_tool_hooks_with_config(config.config_value()))
+                .map(|capability| capability.before_tool_hooks(config.config_value()))
                 .unwrap_or_default()
         })
         .collect();

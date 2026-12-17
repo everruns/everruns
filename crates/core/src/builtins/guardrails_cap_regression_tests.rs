@@ -59,7 +59,7 @@
     #[tokio::test]
     async fn utility_tool_use_cap_does_not_skip_later_jev_check() {
         let config = utility_checks_before_jev("tool_use", "llm_judge");
-        let hooks = GuardrailsCapability.before_tool_hooks_with_config(&config);
+        let hooks = GuardrailsCapability.before_tool_hooks(&config);
         let ctx = ToolContext::new(SessionId::new())
             .with_utility_llm_service(StubJudge::allow())
             .with_decisions(StubJudgment::noul(1.0));
@@ -73,7 +73,7 @@
     #[tokio::test]
     async fn utility_tool_output_cap_does_not_skip_later_jev_check() {
         let config = utility_checks_before_jev("tool_output", "llm_judge");
-        let hooks = GuardrailsCapability.after_tool_hooks_with_config(&config);
+        let hooks = GuardrailsCapability.after_tool_hooks(&config);
         let ctx = ToolContext::new(SessionId::new())
             .with_utility_llm_service(StubJudge::allow())
             .with_decisions(StubJudgment::noul(1.0));

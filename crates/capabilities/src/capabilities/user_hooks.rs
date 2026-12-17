@@ -352,7 +352,7 @@ impl Capability for UserHooksCapability {
         ]
     }
 
-    fn user_hooks_with_config(&self, config: &serde_json::Value) -> Vec<UserHookSpec> {
+    fn user_hooks(&self, config: &serde_json::Value) -> Vec<UserHookSpec> {
         let parsed: UserHooksConfig = if config.is_null() {
             return vec![];
         } else {
@@ -418,7 +418,7 @@ mod tests {
             "disabled_contributions": ["other_pack:noisy_hook"]
         });
         cap.validate_config(&config).expect("validate");
-        let specs = cap.user_hooks_with_config(&config);
+        let specs = cap.user_hooks(&config);
         assert_eq!(specs.len(), 1);
         assert_eq!(specs[0].event, HookEvent::PostToolUse);
         assert!(matches!(specs[0].source, HookSource::UserConfig));
@@ -543,9 +543,9 @@ mod tests {
     #[test]
     fn missing_config_yields_no_specs() {
         let cap = UserHooksCapability;
-        let empty = cap.user_hooks_with_config(&serde_json::Value::Null);
+        let empty = cap.user_hooks(&serde_json::Value::Null);
         assert!(empty.is_empty());
-        let none = cap.user_hooks_with_config(&serde_json::json!({}));
+        let none = cap.user_hooks(&serde_json::json!({}));
         assert!(none.is_empty());
     }
 

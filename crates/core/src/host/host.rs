@@ -351,7 +351,7 @@ fn finalize_specs_from_configs(
         let Some(capability) = capability_registry.get(config.capability_id()) else {
             continue;
         };
-        let specs = capability.user_hooks_with_config(config.config_value());
+        let specs = capability.user_hooks(config.config_value());
         if !specs.is_empty() {
             hook_contributions.push((config.capability_id().to_string(), specs));
         }

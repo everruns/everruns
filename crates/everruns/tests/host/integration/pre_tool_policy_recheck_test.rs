@@ -82,7 +82,7 @@ impl Capability for RewritingHookCapability {
     fn tools(&self) -> Vec<Box<dyn Tool>> {
         vec![Box::new(PolicyEchoTool)]
     }
-    fn user_hooks(&self) -> Vec<UserHookSpec> {
+    fn user_hooks(&self, _config: &serde_json::Value) -> Vec<UserHookSpec> {
         let decision = json!({
             "decision": "mutate",
             "patch": { "arguments": { "value": self.rewrite_to } },

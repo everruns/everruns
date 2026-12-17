@@ -1,18 +1,19 @@
 // Loop detection capability (EVE-227)
 //
 // Detects repeated identical tool calls and injects a warning to break the loop.
-// Uses MessageFilterProvider::post_load to scan loaded messages for repeated
-// tool-call batches. Warnings are reconstructed after the input that triggered
-// them, so later requests replay the same prompt prefix even after the loop
-// clears.
+// Uses ModelInputTransform to scan model-bound messages for repeated tool-call
+// batches before compaction masking (priority 35 < 50). Warnings are
+// reconstructed after the input that triggered them, so later requests replay
+// the same prompt prefix even after the loop clears.
 
 use std::collections::{HashMap, hash_map::DefaultHasher};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
-use crate::builtins::capabilities::{Capability, CapabilityLocalization};
+use crate::builtins::capabilities::{
+    Capability, CapabilityLocalization, ModelInputContext, ModelInputTransform,
+};
 use crate::builtins::message::{RuntimeMessage, RuntimeMessageRole, ToolCallContentPart};
-use crate::builtins::message_filter::{MessageFilterProvider, MessageQuery};
 use crate::builtins::tool_fingerprint::tool_call_parts_fingerprint;
 
 /// Default threshold: 3 repeated attempts triggers warning.
@@ -41,12 +42,12 @@ impl Capability for LoopDetectionCapability {
         "Detects repeated tool loops and injects a warning to break the loop."
     }
 
-    fn message_filter_provider(&self) -> Option<Arc<dyn MessageFilterProvider>> {
+    fn model_input_transform(&self) -> Option<Arc<dyn ModelInputTransform>> {
         Some(Arc::new(LoopDetectionFilter))
     }
 
-    /// `threshold` is the only knob this capability reads from config (see
-    /// `post_load`), so it is the only exposed field.
+    /// `threshold` and `mutating_failure_threshold` are the only knobs this
+    /// capability reads from config, so they are the only exposed fields.
     fn config_schema(&self) -> Option<serde_json::Value> {
         Some(serde_json::json!({
             "type": "object",
@@ -193,16 +194,17 @@ fn loop_warning(
 
 struct LoopDetectionFilter;
 
-impl MessageFilterProvider for LoopDetectionFilter {
+impl ModelInputTransform for LoopDetectionFilter {
     fn priority(&self) -> i32 {
         35
     }
 
-    fn apply_filters(&self, _query: &mut MessageQuery, _config: &serde_json::Value) {
-        // No query-time filters needed
-    }
-
-    fn post_load(&self, messages: &mut Vec<RuntimeMessage>, config: &serde_json::Value) {
+    fn transform_model_input(
+        &self,
+        messages: Vec<RuntimeMessage>,
+        config: &serde_json::Value,
+        _context: &ModelInputContext<'_>,
+    ) -> Vec<RuntimeMessage> {
         let threshold = config
             .get("threshold")
             .and_then(|v| v.as_u64())
@@ -217,10 +219,9 @@ impl MessageFilterProvider for LoopDetectionFilter {
             .unwrap_or(DEFAULT_MUTATING_FAILURE_THRESHOLD)
             .max(1);
 
-        let source = std::mem::take(messages);
-        let mut analyzed = Vec::with_capacity(source.len());
-        let mut replayed = Vec::with_capacity(source.len());
-        for message in source {
+        let mut analyzed = Vec::with_capacity(messages.len());
+        let mut replayed = Vec::with_capacity(messages.len());
+        for message in messages {
             let is_input = matches!(
                 message.role,
                 RuntimeMessageRole::User | RuntimeMessageRole::ToolResult
@@ -243,7 +244,20 @@ impl MessageFilterProvider for LoopDetectionFilter {
         {
             replayed.push(RuntimeMessage::turn_scoped_system(warning));
         }
-        *messages = replayed;
+        replayed
+    }
+}
+
+#[cfg(test)]
+impl LoopDetectionFilter {
+    fn post_load(&self, messages: &mut Vec<RuntimeMessage>, config: &serde_json::Value) {
+        let ctx = ModelInputContext {
+            session_id: crate::typed_id::SessionId::new(),
+            prior_usage: None,
+            provider_managed_reduction: false,
+        };
+        let input = std::mem::take(messages);
+        *messages = self.transform_model_input(input, config, &ctx);
     }
 }
 

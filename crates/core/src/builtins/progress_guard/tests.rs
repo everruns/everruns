@@ -917,7 +917,7 @@ async fn repeated_git_status_warns() {
 #[tokio::test]
 async fn configured_validation_evidence_tracks_exit_status_and_write_staleness() {
     let capability = ProgressGuardCapability::new();
-    let hooks = capability.after_tool_hooks_with_config(&json!({
+    let hooks = capability.after_tool_hooks(&json!({
         "track_validation_evidence": true
     }));
     let hook = &hooks[0];
@@ -972,7 +972,7 @@ async fn validation_evidence_is_opt_in_and_session_scoped() {
         json!({"track_validation_evidence": false}),
     ] {
         capability.validate_config(&config).unwrap();
-        let hooks = capability.after_tool_hooks_with_config(&config);
+        let hooks = capability.after_tool_hooks(&config);
         let mut checked = result_value(json!({"exit_code": 0}));
         let expected = checked.clone();
         hooks[0]
@@ -996,7 +996,7 @@ async fn validation_evidence_is_opt_in_and_session_scoped() {
         &capability.config_schema().unwrap(),
         &config
     ));
-    let hooks = capability.after_tool_hooks_with_config(&config);
+    let hooks = capability.after_tool_hooks(&config);
     let mut checked = result_value(json!({"exit_code": 0}));
     hooks[0]
         .after_exec(
@@ -1026,14 +1026,13 @@ async fn validation_evidence_is_opt_in_and_session_scoped() {
             .get("progress_guard_validation")
             .is_none()
     );
-    assert!(capability.before_tool_hooks_with_config(&config).is_empty());
+    assert!(capability.before_tool_hooks(&config).is_empty());
 }
 
 #[tokio::test]
 async fn validation_evidence_does_not_claim_success_for_incomplete_results() {
     let capability = ProgressGuardCapability::new();
-    let hooks =
-        capability.after_tool_hooks_with_config(&json!({"track_validation_evidence": true}));
+    let hooks = capability.after_tool_hooks(&json!({"track_validation_evidence": true}));
     let context = ToolContext::new(SessionId::new());
     for (value, error) in [
         (json!({"success": true}), None),
@@ -1065,8 +1064,7 @@ async fn validation_evidence_does_not_claim_success_for_incomplete_results() {
 #[tokio::test]
 async fn validation_evidence_invalidates_only_applied_file_edits_and_possible_shell_writes() {
     let capability = ProgressGuardCapability::new();
-    let hooks =
-        capability.after_tool_hooks_with_config(&json!({"track_validation_evidence": true}));
+    let hooks = capability.after_tool_hooks(&json!({"track_validation_evidence": true}));
     let context = ToolContext::new(SessionId::new());
     for (tool, arguments, value, error, stale) in [
         (
@@ -1182,9 +1180,8 @@ async fn validation_evidence_invalidates_only_applied_file_edits_and_possible_sh
 #[tokio::test]
 async fn disabling_evidence_keeps_output_unchanged_and_still_invalidates_retained_evidence() {
     let capability = ProgressGuardCapability::new();
-    let enabled =
-        capability.after_tool_hooks_with_config(&json!({"track_validation_evidence": true}));
-    let disabled = capability.after_tool_hooks();
+    let enabled = capability.after_tool_hooks(&json!({"track_validation_evidence": true}));
+    let disabled = capability.after_tool_hooks(&json!({}));
     let context = ToolContext::new(SessionId::new());
     let mut checked = result_value(json!({"exit_code": 0}));
     enabled[0]

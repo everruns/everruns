@@ -96,12 +96,9 @@ round-trips, structured results.
         vec!["lua"]
     }
 
-    fn tool_definition_hooks(&self) -> Vec<Arc<dyn ToolDefinitionHook>> {
-        vec![Arc::new(HideCodeModeToolsHook::default())]
-    }
-
-    fn tool_definition_hooks_with_config(
+    fn tool_definition_hooks(
         &self,
+        _ctx: &everruns_contracts::runtime::capabilities::SystemPromptContext,
         config: &Value,
     ) -> Vec<Arc<dyn ToolDefinitionHook>> {
         let opts = parse_options(config);
@@ -717,7 +714,12 @@ mod tests {
     fn config_aware_hook_reads_keep_visible() {
         let cap = LuaCodeModeCapability;
         let hook = cap
-            .tool_definition_hooks_with_config(&json!({ "keep_visible": ["multiply"] }))
+            .tool_definition_hooks(
+                &everruns_contracts::runtime::capabilities::SystemPromptContext::without_file_store(
+                    everruns_contracts::typed_id::SessionId::new(),
+                ),
+                &json!({ "keep_visible": ["multiply"] }),
+            )
             .pop()
             .unwrap();
         let defs = vec![
