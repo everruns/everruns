@@ -25,6 +25,12 @@ fn declared_handlers() -> BTreeSet<String> {
     walk(
         &workspace_root().join("crates/server/src/api"),
         &mut |path| {
+            // The email inbox routes lived under `channels/` (outside this
+            // scan) until the server crate split moved them into `api/`;
+            // they have never been part of the public spec.
+            if path.ends_with("api/email_inbox.rs") {
+                return;
+            }
             let Ok(text) = std::fs::read_to_string(path) else {
                 return;
             };
