@@ -330,7 +330,7 @@ impl Capability for RepositoriesCapability {
         tools
     }
 
-    async fn system_prompt_contribution_with_config(
+    async fn system_prompt_contribution(
         &self,
         ctx: &SystemPromptContext,
         config: &Value,

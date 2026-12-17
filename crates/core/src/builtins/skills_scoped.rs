@@ -265,16 +265,6 @@ impl Capability for ScopedSkillsCapability {
         self.configured(config).tools()
     }
 
-    async fn conversation_context_update_contribution_with_config(
-        &self,
-        ctx: &SystemPromptContext,
-        config: &Value,
-    ) -> Option<String> {
-        self.configured(config)
-            .conversation_context_update_contribution(ctx)
-            .await
-    }
-
     fn localizations(&self) -> Vec<crate::capabilities::CapabilityLocalization> {
         vec![crate::capabilities::CapabilityLocalization::text(
             "uk",
@@ -315,16 +305,18 @@ impl Capability for ScopedSkillsCapability {
     async fn conversation_context_update_contribution(
         &self,
         ctx: &SystemPromptContext,
+        config: &Value,
     ) -> Option<String> {
+        let effective = self.configured(config);
         let file_store = ctx.file_store.as_ref()?;
         let mut prompt = String::new();
 
         let discovered = discover_skills(
-            &self.config,
+            &effective.config,
             file_store.as_ref(),
             ctx.session_id,
             Some(MAX_SKILLS_SCAN_PER_SCOPE),
-            self.report_only_inspection,
+            effective.report_only_inspection,
         )
         .await;
         let visible: Vec<&DiscoveredSkill> = discovered

@@ -172,7 +172,10 @@ mod tests {
             everruns_contracts::runtime::capabilities::SystemPromptContext::without_file_store(
                 everruns_contracts::typed_id::SessionId::new(),
             );
-        let prompt = cap.system_prompt_contribution(&ctx).await.unwrap();
+        let prompt = cap
+            .system_prompt_contribution(&ctx, &serde_json::Value::Null)
+            .await
+            .unwrap();
         // Bumped 1000 → 1300: EVE-778 grew the shared EXEC_OUTPUT_HINT with the
         // single-read/contextual-search policy (+438 bytes), taking this
         // contribution to 1255 bytes.

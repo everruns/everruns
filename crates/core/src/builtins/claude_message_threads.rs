@@ -33,7 +33,11 @@ impl Capability for ClaudeMessageThreadsCapability {
     fn driver_options(&self, _config: &Value) -> Vec<(String, Value)> {
         vec![("anthropic/message_threads".into(), json!(true))]
     }
-    async fn system_prompt_contribution(&self, _ctx: &SystemPromptContext) -> Option<String> {
+    async fn system_prompt_contribution(
+        &self,
+        _ctx: &SystemPromptContext,
+        _config: &serde_json::Value,
+    ) -> Option<String> {
         None
     }
 }

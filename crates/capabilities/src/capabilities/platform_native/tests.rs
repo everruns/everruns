@@ -149,7 +149,7 @@ async fn native_function_dispatches_one_canonical_operation_without_shell_interp
 #[tokio::test]
 async fn native_prompt_describes_the_selected_interface() {
     let prompt = PlatformCapability
-        .system_prompt_contribution_with_config(
+        .system_prompt_contribution(
             &SystemPromptContext::without_file_store(SessionId::new()),
             &json!({"surface":"native"}),
         )

@@ -371,12 +371,7 @@ impl Capability for AgentInstructionsCapability {
     /// Resolves the AGENTS.md hierarchy (filesystem root to working directory)
     /// as user-visible conversation context (see `resolve_instruction_files`
     /// below).
-    async fn conversation_context_contribution(&self, ctx: &SystemPromptContext) -> Option<String> {
-        self.conversation_context_contribution_with_config(ctx, &Value::Null)
-            .await
-    }
-
-    async fn conversation_context_contribution_with_config(
+    async fn conversation_context_contribution(
         &self,
         ctx: &SystemPromptContext,
         config: &Value,
@@ -769,7 +764,10 @@ mod tests {
             ..SystemPromptContext::without_file_store(test_session_id())
         };
 
-        let result = cap.conversation_context_contribution(&ctx).await.unwrap();
+        let result = cap
+            .conversation_context_contribution(&ctx, &serde_json::Value::Null)
+            .await
+            .unwrap();
         assert!(
             result.starts_with("Project instructions from workspace AGENTS.md files"),
             "block opens with the trust framing header"
@@ -789,7 +787,11 @@ mod tests {
             ..SystemPromptContext::without_file_store(test_session_id())
         };
 
-        assert!(cap.conversation_context_contribution(&ctx).await.is_none());
+        assert!(
+            cap.conversation_context_contribution(&ctx, &serde_json::Value::Null)
+                .await
+                .is_none()
+        );
     }
 
     #[tokio::test]
@@ -797,7 +799,11 @@ mod tests {
         let cap = AgentInstructionsCapability;
         let ctx = SystemPromptContext::without_file_store(test_session_id());
 
-        assert!(cap.conversation_context_contribution(&ctx).await.is_none());
+        assert!(
+            cap.conversation_context_contribution(&ctx, &serde_json::Value::Null)
+                .await
+                .is_none()
+        );
     }
 
     #[tokio::test]
@@ -809,7 +815,11 @@ mod tests {
             ..SystemPromptContext::without_file_store(test_session_id())
         };
 
-        assert!(cap.conversation_context_contribution(&ctx).await.is_none());
+        assert!(
+            cap.conversation_context_contribution(&ctx, &serde_json::Value::Null)
+                .await
+                .is_none()
+        );
     }
 
     #[test]
@@ -860,17 +870,19 @@ mod tests {
         let cap = AgentInstructionsCapability;
 
         assert!(
-            cap.system_prompt_contribution(&ctx).await.is_none(),
+            cap.system_prompt_contribution(&ctx, &serde_json::Value::Null)
+                .await
+                .is_none(),
             "base system hook must stay empty"
         );
         assert!(
-            cap.system_prompt_contribution_with_config(&ctx, &Value::Null)
+            cap.system_prompt_contribution(&ctx, &Value::Null)
                 .await
                 .is_none(),
             "config-aware system hook must stay empty"
         );
         let context = cap
-            .conversation_context_contribution(&ctx)
+            .conversation_context_contribution(&ctx, &serde_json::Value::Null)
             .await
             .expect("content routes through conversation context");
         assert!(context.contains("PLACEMENT-MARKER"));
@@ -894,7 +906,7 @@ mod tests {
         let cap = AgentInstructionsCapability;
 
         let context = cap
-            .conversation_context_contribution(&ctx)
+            .conversation_context_contribution(&ctx, &serde_json::Value::Null)
             .await
             .expect("hierarchy should resolve");
         let root_pos = context.find("ROOT-MARKER").expect("root applies");
@@ -929,7 +941,7 @@ mod tests {
         let cap = AgentInstructionsCapability;
 
         let context = cap
-            .conversation_context_contribution(&ctx)
+            .conversation_context_contribution(&ctx, &serde_json::Value::Null)
             .await
             .expect("root still applies");
         assert!(context.contains("ROOT-MARKER"));
@@ -954,7 +966,7 @@ mod tests {
         let cap = AgentInstructionsCapability;
 
         let context = cap
-            .conversation_context_contribution(&ctx)
+            .conversation_context_contribution(&ctx, &serde_json::Value::Null)
             .await
             .expect("parent scope still applies");
         assert!(context.contains("ROOT-MARKER"));
@@ -995,7 +1007,7 @@ mod tests {
         let cap = AgentInstructionsCapability;
 
         let context = cap
-            .conversation_context_contribution(&ctx)
+            .conversation_context_contribution(&ctx, &serde_json::Value::Null)
             .await
             .expect("partial hierarchy should resolve");
         assert!(context.contains("M1:"));
@@ -1072,7 +1084,7 @@ mod tests {
         };
 
         let result = cap
-            .conversation_context_contribution_with_config(
+            .conversation_context_contribution(
                 &ctx,
                 &serde_json::json!({ "files": ["AGENTS.md", "CLAUDE.md"] }),
             )

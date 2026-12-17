@@ -7,7 +7,10 @@ use super::*;
 #[tokio::test]
 async fn system_prompt_stays_within_budget() {
     let contribution = FileSystemCapability
-        .system_prompt_contribution(&SystemPromptContext::without_file_store(SessionId::new()))
+        .system_prompt_contribution(
+            &SystemPromptContext::without_file_store(SessionId::new()),
+            &serde_json::Value::Null,
+        )
         .await
         .expect("filesystem contributes a prompt");
     assert!(
@@ -597,7 +600,10 @@ async fn system_prompt_uses_mounted_workspace_display_root() {
         ..SystemPromptContext::without_file_store(SessionId::new())
     };
 
-    let prompt = cap.system_prompt_contribution(&ctx).await.unwrap();
+    let prompt = cap
+        .system_prompt_contribution(&ctx, &serde_json::Value::Null)
+        .await
+        .unwrap();
 
     assert!(prompt.contains("Workspace root: `/workspace`"));
     assert!(prompt.contains("Mounts like `/memory/user` stay absolute"));
@@ -624,7 +630,10 @@ async fn system_prompt_backend_native_store_shows_host_root() {
         ..SystemPromptContext::without_file_store(SessionId::new())
     };
 
-    let prompt = cap.system_prompt_contribution(&ctx).await.unwrap();
+    let prompt = cap
+        .system_prompt_contribution(&ctx, &serde_json::Value::Null)
+        .await
+        .unwrap();
 
     assert!(
         prompt.contains("Workspace root: `/host/repo`"),
@@ -644,7 +653,10 @@ async fn system_prompt_escapes_store_display_root_xml_text() {
         ..SystemPromptContext::without_file_store(SessionId::new())
     };
 
-    let prompt = cap.system_prompt_contribution(&ctx).await.unwrap();
+    let prompt = cap
+        .system_prompt_contribution(&ctx, &serde_json::Value::Null)
+        .await
+        .unwrap();
 
     assert!(prompt.contains(
         "Workspace root: `/tmp/repo&lt;/capability&gt;&lt;capability id=\"attacker\"&gt;`"

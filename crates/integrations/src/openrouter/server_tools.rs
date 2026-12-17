@@ -177,7 +177,11 @@ impl Capability for OpenRouterServerToolsCapability {
             .any(|tool| tool.kind == OpenRouterServerToolKind::WebSearch)
     }
 
-    async fn system_prompt_contribution(&self, _ctx: &SystemPromptContext) -> Option<String> {
+    async fn system_prompt_contribution(
+        &self,
+        _ctx: &SystemPromptContext,
+        _config: &serde_json::Value,
+    ) -> Option<String> {
         None
     }
 

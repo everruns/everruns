@@ -465,7 +465,7 @@ owns the continuation authorization boundary; prompt text is not that boundary.
 
 - **`system_prompt_addition()`**: Sync, returns static `&str`. Used by sync collection path.
 - **`system_prompt_contribution(ctx)`**: Async, receives `SystemPromptContext` with session filesystem access. Default wraps `system_prompt_addition()` in XML tags. Capabilities needing dynamic content (e.g., `agent_instructions`, `skills`) override to read from session filesystem.
-- **`system_prompt_contribution_with_config(ctx, config)`**: Async, receives per-capability config JSON. Default delegates to `system_prompt_contribution(ctx)`. Used by `collect_capabilities_with_configs()`.
+- **`system_prompt_contribution(ctx, config)`**: Async, receives per-capability config JSON. Default delegates to `system_prompt_contribution(ctx)`. Used by `collect_capabilities_with_configs()`.
 
 ##### Facts (Cache-Friendly Dynamic Context)
 
@@ -513,7 +513,7 @@ the smallest stable behavior contract:
 
 Prompt-size tests should measure the **actual assembled contribution** using
 `system_prompt_contribution(ctx)` or
-`system_prompt_contribution_with_config(ctx, config)`, including the
+`system_prompt_contribution(ctx, config)`, including the
 `<capability id="…">` wrapper and config-specific branches. Any capability that
 adds or materially changes a runtime prompt should add or update a byte-budget
 ratchet test in the same PR. Lowering a budget is always acceptable; raising a
@@ -583,7 +583,7 @@ See [egress.md](../operations/egress.md) and [network-access.md](../operations/n
 
 - **`collect_capabilities()`**: Sync. Collects tools, mounts, static prompts.
 - **`collect_capabilities_async(ctx)`**: Async. Calls `system_prompt_contribution()` for dynamic prompts.
-- **`collect_capabilities_with_configs(ctx, configs)`**: Async. Calls config-aware methods (`tools_with_config`, `system_prompt_contribution_with_config`) for capabilities with per-agent config.
+- **`collect_capabilities_with_configs(ctx, configs)`**: Async. Calls config-aware methods (`tools_with_config`, `system_prompt_contribution`) for capabilities with per-agent config.
 - **`TurnAgentBuilder::with_capabilities_async(ctx)`**: Async builder method.
 
 **Note**: `message_filter_provider()` returns an optional filter that modifies message retrieval. See [Message Filters](#message-filters).

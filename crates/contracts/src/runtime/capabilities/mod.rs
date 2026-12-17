@@ -579,7 +579,11 @@ pub trait Capability: Send + Sync {
     /// `<capability id="...">` XML tags. Capabilities with dynamic content
     /// (e.g., `agent_instructions`, `skills`) override this to read from the
     /// session filesystem.
-    async fn system_prompt_contribution(&self, _ctx: &SystemPromptContext) -> Option<String> {
+    async fn system_prompt_contribution(
+        &self,
+        _ctx: &SystemPromptContext,
+        _config: &serde_json::Value,
+    ) -> Option<String> {
         self.system_prompt_addition().map(|addition| {
             format!(
                 "<capability id=\"{}\">\n{}\n</capability>",
@@ -633,20 +637,6 @@ pub trait Capability: Send + Sync {
         false
     }
 
-    /// Returns system prompt contribution adapted to per-capability config.
-    ///
-    /// Called during capability collection. Capabilities whose system prompt
-    /// content depends on config override this method.
-    ///
-    /// Default delegates to `system_prompt_contribution(ctx)`.
-    async fn system_prompt_contribution_with_config(
-        &self,
-        ctx: &SystemPromptContext,
-        _config: &serde_json::Value,
-    ) -> Option<String> {
-        self.system_prompt_contribution(ctx).await
-    }
-
     /// User-visible conversation context contributed by this capability.
     ///
     /// Content returned here renders as the leading user-role message of every
@@ -660,20 +650,9 @@ pub trait Capability: Send + Sync {
     async fn conversation_context_contribution(
         &self,
         _ctx: &SystemPromptContext,
-    ) -> Option<String> {
-        None
-    }
-
-    /// Called during capability collection. Capabilities whose conversation
-    /// context depends on config override this method.
-    ///
-    /// Default delegates to `conversation_context_contribution(ctx)`.
-    async fn conversation_context_contribution_with_config(
-        &self,
-        ctx: &SystemPromptContext,
         _config: &serde_json::Value,
     ) -> Option<String> {
-        self.conversation_context_contribution(ctx).await
+        None
     }
 
     /// Current capability reference data, delivered as a user-role update only
@@ -683,17 +662,9 @@ pub trait Capability: Send + Sync {
     async fn conversation_context_update_contribution(
         &self,
         _ctx: &SystemPromptContext,
-    ) -> Option<String> {
-        None
-    }
-
-    /// Config-aware counterpart of `conversation_context_update_contribution`.
-    async fn conversation_context_update_contribution_with_config(
-        &self,
-        ctx: &SystemPromptContext,
         _config: &serde_json::Value,
     ) -> Option<String> {
-        self.conversation_context_update_contribution(ctx).await
+        None
     }
 
     /// Returns tool definitions for the agent config
