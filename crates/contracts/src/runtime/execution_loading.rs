@@ -127,12 +127,28 @@ impl<T: HarnessStore + ?Sized> HarnessStore for std::sync::Arc<T> {
 pub trait SessionStore: Send + Sync {
     /// Get the portable execution view for a session by ID.
     async fn get_session(&self, session_id: SessionId) -> Result<Option<ExecutionSession>>;
+
+    /// The session's ancestors, nearest first (its parent, then the parent's
+    /// parent, up to the root), when this store knows them without reading
+    /// each one. `None` means callers walk [`Self::get_session`] instead.
+    ///
+    /// A store that holds only its own session (the data plane's shard ports)
+    /// cannot read a parent on another shard, so it answers from the lineage
+    /// the child was created with; a walk there would report the parent
+    /// missing and refuse every nested spawn.
+    async fn session_lineage(&self, _session_id: SessionId) -> Result<Option<Vec<SessionId>>> {
+        Ok(None)
+    }
 }
 
 #[async_trait]
 impl<T: SessionStore + ?Sized> SessionStore for std::sync::Arc<T> {
     async fn get_session(&self, session_id: SessionId) -> Result<Option<ExecutionSession>> {
         (**self).get_session(session_id).await
+    }
+
+    async fn session_lineage(&self, session_id: SessionId) -> Result<Option<Vec<SessionId>>> {
+        (**self).session_lineage(session_id).await
     }
 }
 

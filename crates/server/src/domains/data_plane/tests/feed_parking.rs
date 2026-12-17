@@ -20,6 +20,7 @@ fn unstorable(index: u64) -> FeedRecord {
                 agent_id: None,
                 title: None,
                 locale: None,
+                parent_ancestors: None,
             },
         },
     )
