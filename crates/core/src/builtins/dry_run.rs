@@ -77,7 +77,7 @@ impl Capability for DryRunCapability {
         )
     }
 
-    fn before_tool_hooks(&self) -> Vec<Arc<dyn BeforeToolHook>> {
+    fn before_tool_hooks(&self, _config: &serde_json::Value) -> Vec<Arc<dyn BeforeToolHook>> {
         vec![Arc::new(PolicyGate(DryRunHook))]
     }
 }
@@ -156,7 +156,7 @@ mod tests {
     }
 
     async fn decide(tool: &ToolDefinition) -> BeforeToolDecision {
-        DryRunCapability.before_tool_hooks()[0]
+        DryRunCapability.before_tool_hooks(&serde_json::json!({}))[0]
             .before_exec(call(), tool, &ToolContext::new(SessionId::new_random()))
             .await
     }

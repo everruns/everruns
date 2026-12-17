@@ -44,7 +44,7 @@ impl Capability for IdentityContribution {
         RiskLevel::Low
     }
 
-    fn mcp_servers(&self) -> CapabilityMcpServers {
+    fn mcp_servers(&self, _config: &serde_json::Value) -> CapabilityMcpServers {
         [(
             "shared".to_string(),
             CapabilityMcpServer::new(

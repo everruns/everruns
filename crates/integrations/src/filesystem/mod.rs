@@ -886,7 +886,7 @@ impl Capability for FileSystemCapability {
         Some(FilePathPresentation::vfs().system_prompt_preview())
     }
 
-    fn tool_definition_hooks_with_context(
+    fn tool_definition_hooks(
         &self,
         ctx: &SystemPromptContext,
         _config: &serde_json::Value,

@@ -67,13 +67,10 @@ fn context_with(
     image_model: Option<ImageModelBinding>,
 ) -> ToolContext {
     let session_id = SessionId::new();
-    ToolContext {
-        provider_credential_store: Some(Arc::new(MockStore {
-            providers,
-            image_model,
-        })),
-        ..ToolContext::new(session_id)
-    }
+    ToolContext::new(session_id).with_provider_credential_store(Arc::new(MockStore {
+        providers,
+        image_model,
+    }))
 }
 
 fn binding(provider_type: &str, model: &str) -> ImageModelBinding {

@@ -1,12 +1,11 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
 
 use super::params_from_request;
-use crate::domains::common::{Command, CommandError, CommandMeta, Ctx};
+use crate::domains::common::{Command, CommandError, CommandMeta, CommandSchema, Ctx};
 
-#[derive(Debug, Deserialize, Serialize, ToSchema, PartialEq)]
+#[derive(Debug, Deserialize, Serialize, PartialEq)]
 struct Probe {
     id: String,
     #[serde(default)]
@@ -15,6 +14,23 @@ struct Probe {
     archived: bool,
     #[serde(default)]
     name: Option<String>,
+}
+
+// Written out rather than derived: the probe is no registered command, so a
+// build without `openapi` has no committed schema for it.
+impl CommandSchema for Probe {
+    fn param_schema() -> serde_json::Value {
+        serde_json::json!({
+            "type": "object",
+            "properties": {
+                "id": { "type": "string" },
+                "limit": { "type": ["integer", "null"], "format": "int32", "minimum": 0 },
+                "archived": { "type": "boolean" },
+                "name": { "type": ["string", "null"] }
+            },
+            "required": ["id"]
+        })
+    }
 }
 
 impl Command for Probe {

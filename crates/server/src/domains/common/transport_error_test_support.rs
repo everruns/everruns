@@ -48,9 +48,21 @@ impl sqlx::error::DatabaseError for TestUniqueViolation {
     }
 }
 
-#[derive(Debug, serde::Deserialize, utoipa::ToSchema, serde::Serialize)]
+#[derive(Debug, serde::Deserialize, serde::Serialize)]
 pub(crate) struct TransportConflictCommand {
     pub(crate) kind: String,
+}
+
+// Written out rather than derived: a test-only command has no entry in the
+// committed command schemas, and a build without `openapi` derives none.
+impl CommandSchema for TransportConflictCommand {
+    fn param_schema() -> serde_json::Value {
+        serde_json::json!({
+            "type": "object",
+            "properties": { "kind": { "type": "string" } },
+            "required": ["kind"]
+        })
+    }
 }
 
 impl Command for TransportConflictCommand {

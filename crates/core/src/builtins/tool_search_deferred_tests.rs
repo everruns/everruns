@@ -82,7 +82,7 @@ async fn search_matching_a_deferred_server_reveals_it_and_its_tools() {
         call,
         RuntimeMessage::tool_result("call_1", Some(value), None),
     ]);
-    let hooks = cap.tool_definition_hooks_with_context(&prompt_ctx, &json!({}));
+    let hooks = cap.tool_definition_hooks(&prompt_ctx, &json!({}));
     let next = hooks[0].transform(vec![
         mcp_tool("mcp_linear__create_issue"),
         mcp_tool("mcp_github__create_issue"),

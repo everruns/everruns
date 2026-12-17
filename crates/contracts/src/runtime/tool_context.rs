@@ -302,74 +302,6 @@ pub struct ToolContext {
     /// attached workspace's files.
     pub workspace_id: WorkspaceId,
 
-    /// Optional file store for filesystem operations
-    pub file_store: Option<Arc<dyn SessionFileSystem>>,
-
-    /// Optional storage store for key/value and secret storage
-    pub storage_store: Option<Arc<dyn SessionStorageStore>>,
-
-    /// Optional durable image artifact store for tool-side media persistence.
-    pub image_store: Option<Arc<dyn ImageArtifactStore>>,
-
-    /// Optional provider credential store for tool-side API clients.
-    pub provider_credential_store: Option<Arc<dyn ProviderCredentialStore>>,
-
-    /// Optional system utility LLM service for capability internals.
-    pub utility_llm_service: Option<Arc<dyn crate::runtime::UtilityLlmService>>,
-
-    /// Optional system decisions for capability internals that need a
-    /// typed decision (a probability, a selection, a graded level) rather than
-    /// text to parse. Host-owned and deployment-configured, like the utility
-    /// LLM service.
-    pub decisions: Option<Arc<dyn crate::runtime::DecisionsService>>,
-
-    /// Optional scoped-MCP tool invoker for capability internals that need to
-    /// call an MCP server out-of-band (e.g. the guardrails `mcp` check
-    /// delegating a decision to an external guardrail endpoint). The invoker
-    /// resolves connections and credentials per the current session/org, so
-    /// tenant scoping is enforced by the host that supplies it.
-    pub mcp_invoker: Option<Arc<dyn crate::runtime::McpToolInvoker>>,
-
-    /// Optional outbound egress service for HTTP/API traffic.
-    pub egress_service: Option<Arc<dyn crate::runtime::EgressService>>,
-
-    /// Optional message retriever for tools that need conversation history access
-    pub message_retriever: Option<Arc<dyn crate::runtime::message_retriever::MessageRetriever>>,
-
-    /// Optional session store for tools that need session metadata access.
-    pub session_store: Option<Arc<dyn SessionStore>>,
-
-    /// Optional agent store for tools that need agent metadata access.
-    pub agent_store: Option<Arc<dyn AgentStore>>,
-
-    /// Optional resolver for user connection tokens (lazy GitHub token lookup, etc.)
-    pub connection_resolver: Option<Arc<dyn UserConnectionResolver>>,
-
-    /// Optional session schedule store for scheduling tools.
-    pub schedule_store: Option<Arc<dyn SessionScheduleStore>>,
-
-    /// Optional narrow child-session delegate for host-provided orchestration.
-    /// The hosted `PlatformStore` seam itself is not named by core; a host
-    /// adapter implements this contract and platform tools use typed extensions.
-    pub subagent_delegate:
-        Option<Arc<dyn crate::runtime::subagent_delegation::SubagentSessionDelegate>>,
-    /// Type-erased, host-supplied extensions keyed by concrete type. Lets crates
-    /// layered above core (e.g. `everruns-capabilities`) hang typed services on the
-    /// tool context without core naming them (EVE-839).
-    pub extensions: ToolContextExtensions,
-    /// Optional leased resource store for lifecycle-managed provider resources.
-    pub leased_resource_store: Option<Arc<dyn LeasedResourceStore>>,
-
-    /// Optional session resource registry — generic registry of active resources.
-    pub session_resource_registry: Option<Arc<dyn SessionResourceRegistry>>,
-
-    /// Optional session task registry — background work owned by the session.
-    pub session_task_registry: Option<Arc<dyn crate::runtime::session_task::SessionTaskRegistry>>,
-
-    /// Optional event emitter for tools that need to stream progress updates.
-    /// When set, tools can emit `tool.progress` events during execution.
-    pub event_emitter: Option<Arc<dyn EventEmitter>>,
-
     /// Event context for correlating progress events with the current tool call.
     /// Set by ActAtom when constructing the ToolContext.
     pub event_context: Option<crate::runtime::events::EventContext>,
@@ -382,12 +314,6 @@ pub struct ToolContext {
     /// Stable across a resume, so a tool that forwards it lets the far side
     /// drop a repeat of a call it already ran.
     pub idempotency_key: Option<String>,
-    /// Optional capability registry for blueprint lookups.
-    pub capability_registry: Option<crate::runtime::capabilities::CapabilityRegistry>,
-
-    /// Optional registry of active built-in tools for meta-tools such as
-    /// `spawn_background` that need to inspect or delegate to sibling tools.
-    pub tool_registry: Option<Arc<crate::runtime::tools::ToolRegistry>>,
 
     /// Optional allowlist of operations authorized for this turn, including
     /// schemas hidden by native search or a CLI/Lua routing projection.
@@ -399,36 +325,10 @@ pub struct ToolContext {
     /// this plan for routing; the canonical executor still owns authorization.
     pub tool_surface_plan: crate::runtime::tool_surface::ToolSurfacePlan,
 
-    /// Optional org ID for org-scoped operations.
-    pub org_id: Option<crate::runtime::typed_id::OrgId>,
-
-    /// Merged network access list (harness ∩ agent ∩ session).
-    /// When set, tools that make HTTP requests must check URLs against this list.
-    pub network_access: Option<crate::runtime::network_access::NetworkAccessList>,
-
     /// Resolved locale for localized tool behavior (BCP 47, e.g. `uk-UA`).
     /// When set, tools that support localization use this to produce
     /// locale-appropriate descriptions, error messages, and prompts.
     pub locale: Option<String>,
-
-    /// Optional budget checker for the check_budget tool.
-    pub budget_checker: Option<Arc<dyn BudgetChecker>>,
-
-    /// Optional host authority for detached peer-session creation.
-    pub session_creation_authority: Option<Arc<dyn SessionCreationAuthority>>,
-
-    /// Optional durable spawn handle store for subagent reattach (EVE-535).
-    /// When set, subagent delegation uses claim/settle to prevent duplicate spawning
-    /// on parent worker reclaim.
-    pub subagent_spawn_store: Option<Arc<dyn SubagentSpawnStore>>,
-
-    /// Resolved subagent nesting policy for this turn.
-    pub subagent_nesting_policy: SubagentNestingPolicy,
-
-    /// Optional live reasoning-effort handle (EVE-595). When set, a tool can
-    /// change the reasoning effort mid-turn; subsequent LLM steps in the same
-    /// `run_turn` re-read it and use the new effort.
-    pub reasoning_effort_handle: Option<ReasoningEffortHandle>,
 
     /// Cooperative cancellation for this tool call.
     ///
@@ -447,6 +347,24 @@ pub struct ToolContext {
     /// without it so a nested call can never skip the target tool's policy
     /// (EVE-1186, EVE-1210).
     pub nested_tool_policy: Option<Arc<dyn crate::runtime::tool_hooks::NestedToolPolicy>>,
+
+    /// Runtime-owned services shared across tool calls in a phase, dereferenced
+    /// directly onto `ToolContext` (copy-on-write via `DerefMut`).
+    pub services: Arc<ToolContextServices>,
+}
+
+impl std::ops::Deref for ToolContext {
+    type Target = ToolContextServices;
+
+    fn deref(&self) -> &Self::Target {
+        &self.services
+    }
+}
+
+impl std::ops::DerefMut for ToolContext {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        Arc::make_mut(&mut self.services)
+    }
 }
 
 impl ToolContext {
@@ -475,98 +393,36 @@ impl ToolContext {
 
     /// Create a new tool context with just a session ID
     pub fn new(session_id: SessionId) -> Self {
+        Self::from_shared_services(session_id, Arc::default())
+    }
+
+    /// Construct a production tool context sharing a validated runtime service snapshot.
+    pub fn from_shared_services(session_id: SessionId, services: Arc<ToolContextServices>) -> Self {
         Self {
             session_id,
             workspace_id: WorkspaceId::from_uuid(session_id.uuid()),
-            file_store: None,
-            storage_store: None,
-            image_store: None,
-            provider_credential_store: None,
-            utility_llm_service: None,
-            decisions: None,
-            mcp_invoker: None,
-            egress_service: None,
-            message_retriever: None,
-            session_store: None,
-            agent_store: None,
-            connection_resolver: None,
-            schedule_store: None,
-            subagent_delegate: None,
-            extensions: ToolContextExtensions::default(),
-            leased_resource_store: None,
-            session_resource_registry: None,
-            session_task_registry: None,
-            event_emitter: None,
             event_context: None,
             tool_call_id: None,
             idempotency_key: None,
-            capability_registry: None,
-            tool_registry: None,
             visible_tool_names: None,
             tool_surface_plan: crate::runtime::tool_surface::ToolSurfacePlan::default(),
-            org_id: None,
-            network_access: None,
             locale: None,
-            budget_checker: None,
-            session_creation_authority: None,
-            subagent_spawn_store: None,
-            subagent_nesting_policy: SubagentNestingPolicy::default(),
-            reasoning_effort_handle: None,
             cancellation: None,
             nested_tool_policy: None,
+            services,
         }
     }
 
     /// Construct a production tool context from a validated runtime service snapshot.
     pub fn from_services(session_id: SessionId, services: &ToolContextServices) -> Self {
-        Self {
-            session_id,
-            workspace_id: WorkspaceId::from_uuid(session_id.uuid()),
-            file_store: services.file_store.clone(),
-            storage_store: services.storage_store.clone(),
-            image_store: services.image_store.clone(),
-            provider_credential_store: services.provider_credential_store.clone(),
-            utility_llm_service: services.utility_llm_service.clone(),
-            decisions: services.decisions.clone(),
-            mcp_invoker: services.mcp_invoker.clone(),
-            egress_service: services.egress_service.clone(),
-            message_retriever: services.message_retriever.clone(),
-            session_store: services.session_store.clone(),
-            agent_store: services.agent_store.clone(),
-            connection_resolver: services.connection_resolver.clone(),
-            schedule_store: services.schedule_store.clone(),
-            subagent_delegate: services.subagent_delegate.clone(),
-            extensions: services.extensions.clone(),
-            leased_resource_store: services.leased_resource_store.clone(),
-            session_resource_registry: services.session_resource_registry.clone(),
-            session_task_registry: services.session_task_registry.clone(),
-            event_emitter: services.event_emitter.clone(),
-            event_context: None,
-            tool_call_id: None,
-            idempotency_key: None,
-            capability_registry: services.capability_registry.clone(),
-            tool_registry: services.tool_registry.clone(),
-            visible_tool_names: None,
-            tool_surface_plan: crate::runtime::tool_surface::ToolSurfacePlan::default(),
-            org_id: services.org_id,
-            network_access: services.network_access.clone(),
-            locale: None,
-            budget_checker: services.budget_checker.clone(),
-            session_creation_authority: services.session_creation_authority.clone(),
-            subagent_spawn_store: services.subagent_spawn_store.clone(),
-            subagent_nesting_policy: services.subagent_nesting_policy,
-            reasoning_effort_handle: services.reasoning_effort_handle.clone(),
-            cancellation: None,
-            nested_tool_policy: None,
-        }
+        Self::from_shared_services(session_id, Arc::new(services.clone()))
     }
 
     /// Create a context with a file store
     pub fn with_file_store(session_id: SessionId, file_store: Arc<dyn SessionFileSystem>) -> Self {
-        Self {
-            file_store: Some(file_store),
-            ..Self::new(session_id)
-        }
+        let mut ctx = Self::new(session_id);
+        ctx.file_store = Some(file_store);
+        ctx
     }
 
     /// Create a context with a storage store
@@ -574,10 +430,9 @@ impl ToolContext {
         session_id: SessionId,
         storage_store: Arc<dyn SessionStorageStore>,
     ) -> Self {
-        Self {
-            storage_store: Some(storage_store),
-            ..Self::new(session_id)
-        }
+        let mut ctx = Self::new(session_id);
+        ctx.storage_store = Some(storage_store);
+        ctx
     }
 
     /// Create a context with both file store and storage store
@@ -586,11 +441,10 @@ impl ToolContext {
         file_store: Arc<dyn SessionFileSystem>,
         storage_store: Arc<dyn SessionStorageStore>,
     ) -> Self {
-        Self {
-            file_store: Some(file_store),
-            storage_store: Some(storage_store),
-            ..Self::new(session_id)
-        }
+        let mut ctx = Self::new(session_id);
+        ctx.file_store = Some(file_store);
+        ctx.storage_store = Some(storage_store);
+        ctx
     }
 
     /// Add a message retriever to this context
@@ -648,10 +502,9 @@ impl ToolContext {
         session_id: SessionId,
         image_store: Arc<dyn ImageArtifactStore>,
     ) -> Self {
-        Self {
-            image_store: Some(image_store),
-            ..Self::new(session_id)
-        }
+        let mut ctx = Self::new(session_id);
+        ctx.image_store = Some(image_store);
+        ctx
     }
 
     /// Set the provider credential store on this context.
@@ -924,3 +777,32 @@ impl std::fmt::Debug for ToolContext {
 #[path = "tool_context_wiring.rs"]
 mod wiring;
 use wiring::{short_type_name, wiring};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::runtime::typed_id::{OrgId, SessionId};
+
+    #[test]
+    fn from_shared_services_shares_arc_and_copy_on_writes_on_mutation() {
+        let base = ToolContextServices {
+            org_id: Some(OrgId::from_seed(1)),
+            ..Default::default()
+        };
+        let shared = Arc::new(base);
+
+        let ctx_a = ToolContext::from_shared_services(SessionId::new(), Arc::clone(&shared));
+        let mut ctx_b = ToolContext::from_shared_services(SessionId::new(), Arc::clone(&shared));
+
+        assert!(Arc::ptr_eq(&ctx_a.services, &shared));
+        assert!(Arc::ptr_eq(&ctx_b.services, &shared));
+        assert_eq!(ctx_a.org_id, Some(OrgId::from_seed(1)));
+
+        // Mutating a service field through DerefMut clones on write without affecting siblings.
+        ctx_b.org_id = Some(OrgId::from_seed(2));
+        assert!(Arc::ptr_eq(&ctx_a.services, &shared));
+        assert!(!Arc::ptr_eq(&ctx_b.services, &shared));
+        assert_eq!(ctx_a.org_id, Some(OrgId::from_seed(1)));
+        assert_eq!(ctx_b.org_id, Some(OrgId::from_seed(2)));
+    }
+}

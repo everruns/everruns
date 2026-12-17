@@ -210,7 +210,7 @@ fn verify_seal(seal: Option<(u64, String)>, len: u64, hash: sha2::Sha256) -> io:
 ///
 /// Decision: a node starts by streaming its snapshot into the state, never
 /// by reading the file into memory first. The buffer was as large as the
-/// file and lived beside the state it decoded into: dataplane-live's cell
+/// file and lived beside the state it decoded into: the production data plane's cell
 /// (2.5 GB snapshot, mostly workspace files) peaked at 15.4 GB starting
 /// and was killed at 8 GiB on every start (2026-12-08). The body is checked
 /// after it decodes; a state that fails the check is dropped unused.

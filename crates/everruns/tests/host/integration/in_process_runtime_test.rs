@@ -45,7 +45,10 @@ impl Capability for BlockingPromptCapability {
     fn status(&self) -> CapabilityStatus {
         CapabilityStatus::Available
     }
-    fn user_hooks(&self) -> Vec<everruns_core::user_hook_types::UserHookSpec> {
+    fn user_hooks(
+        &self,
+        _config: &serde_json::Value,
+    ) -> Vec<everruns_core::user_hook_types::UserHookSpec> {
         use everruns_core::user_hook_types::{
             ExecutorSpec, HookEvent, HookMatcher, HookSource, OnError, UserHookSpec,
         };

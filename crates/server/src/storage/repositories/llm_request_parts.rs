@@ -210,8 +210,8 @@ pub struct PromptMoveBatch {
 const PROMPT_MOVE_SETTING: &str = "SELECT set_config('app.prompt_move', 'true', true)";
 
 impl Database {
-    /// Move the inline prompts of up to `limit` `llm.generation` events
-    /// after `cursor` (by event id) to the session's request store, as new
+    /// Move the inline prompts among the next `limit` `llm.generation`
+    /// events after `cursor` (by event id) to the session's request store, as new
     /// events are stored (knowledge/execution/llm-request-store.md, "Old
     /// events").
     ///
@@ -230,17 +230,30 @@ impl Database {
         limit: i64,
         dry_run: bool,
     ) -> Result<PromptMoveBatch> {
-        let rows: Vec<(Uuid, Uuid, serde_json::Value)> = sqlx::query_as(
+        // One window of `limit` `llm.generation` events after `cursor`, read
+        // off idx_events_llm_generation in id order, then filtered. Filtering
+        // inside the window (not with LIMIT over the filtered set) keeps the
+        // planner off a plan that collects and sorts every `llm.generation`
+        // row per batch: it estimated the `data` filters to match one row,
+        // and on prod each batch took minutes (2026-12-17). A run now reads
+        // each row once, and the cursor moves past rows that do not match.
+        let rows: Vec<(Uuid, Uuid, Option<serde_json::Value>)> = sqlx::query_as(
             r#"
-            SELECT id, session_id, data FROM events
-            WHERE event_type = 'llm.generation'
-              AND ($1::uuid IS NULL OR id > $1)
-              AND (data->'request' IS NULL OR data->'request' = 'null'::jsonb)
-              AND ((jsonb_typeof(data->'messages') = 'array'
-                    AND jsonb_array_length(data->'messages') > 0)
-                   OR data ? 'tools' OR data ? 'request_body')
-            ORDER BY id
-            LIMIT $2
+            WITH window_ids AS (
+                SELECT id FROM events
+                WHERE event_type = 'llm.generation'
+                  AND id > COALESCE($1, '00000000-0000-0000-0000-000000000000'::uuid)
+                ORDER BY id
+                LIMIT $2
+            )
+            SELECT e.id, e.session_id,
+                   CASE WHEN (e.data->'request' IS NULL OR e.data->'request' = 'null'::jsonb)
+                         AND ((jsonb_typeof(e.data->'messages') = 'array'
+                               AND jsonb_array_length(e.data->'messages') > 0)
+                              OR e.data ? 'tools' OR e.data ? 'request_body')
+                        THEN e.data END
+            FROM window_ids w JOIN events e ON e.id = w.id
+            ORDER BY e.id
             "#,
         )
         .bind(cursor)
@@ -251,6 +264,9 @@ impl Database {
             cursor: rows.last().map(|(id, ..)| *id),
             ..Default::default()
         };
+        let rows = rows
+            .into_iter()
+            .filter_map(|(id, session_id, data)| Some((id, session_id, data?)));
         for (id, session_id, data) in rows {
             let Some((slim, parts)) = slim_with_parts(&data) else {
                 batch.kept += 1;

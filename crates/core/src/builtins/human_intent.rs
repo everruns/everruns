@@ -37,11 +37,18 @@ impl Capability for HumanIntentCapability {
         Some("Core")
     }
 
-    fn tool_definition_hooks(&self) -> Vec<Arc<dyn ToolDefinitionHook>> {
+    fn tool_definition_hooks(
+        &self,
+        _ctx: &crate::capabilities::SystemPromptContext,
+        _config: &serde_json::Value,
+    ) -> Vec<Arc<dyn ToolDefinitionHook>> {
         vec![Arc::new(HumanIntentToolDefinitionHook)]
     }
 
-    fn before_tool_hooks(&self) -> Vec<Arc<dyn crate::tool_hooks::BeforeToolHook>> {
+    fn before_tool_hooks(
+        &self,
+        _config: &serde_json::Value,
+    ) -> Vec<Arc<dyn crate::tool_hooks::BeforeToolHook>> {
         vec![Arc::new(StripHumanIntent)]
     }
 
@@ -112,7 +119,13 @@ mod tests {
     #[test]
     fn human_intent_capability_adds_optional_schema_argument() {
         let capability = HumanIntentCapability;
-        let hook = capability.tool_definition_hooks().pop().unwrap();
+        let ctx = crate::capabilities::SystemPromptContext::without_file_store(
+            crate::typed_id::SessionId::new(),
+        );
+        let hook = capability
+            .tool_definition_hooks(&ctx, &json!({}))
+            .pop()
+            .unwrap();
         let tool = ToolDefinition::Builtin(BuiltinTool {
             name: "manage_harnesses".to_string(),
             display_name: Some("Manage Harnesses".to_string()),
@@ -157,7 +170,10 @@ mod tests {
 
     #[tokio::test]
     async fn narration_trims_unicode_boundaries_and_execution_preserves_original_call() {
-        let normalize = HumanIntentCapability.before_tool_hooks().pop().unwrap();
+        let normalize = HumanIntentCapability
+            .before_tool_hooks(&json!({}))
+            .pop()
+            .unwrap();
         let context = crate::ToolContext::new(crate::typed_id::SessionId::new());
         let definition = ToolDefinition::function("plain", "Plain", json!({}));
         let hook = HumanIntentCapability.tool_narration_hooks().pop().unwrap();

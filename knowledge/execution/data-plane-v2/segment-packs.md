@@ -91,7 +91,11 @@ about $5/h at 1.34.
   `FLUSH_IDLE_AFTER` (60 s) of quiet. That makes about two flushes per turn,
   and so about four objects.
 - Compaction (`COMPACT_AT` = 16 segments, tiered) adds a rewrite pair now and
-  then. Under memory pressure the store loop passes `idle_for = 0`, which
+  then. A run stops at `SEGMENT_MAX_EVENTS` (2,048) events: uncapped tiers
+  cascade, so a long session's newest segment grew to nearly its whole
+  history, and a read of its latest turn fetched and decoded all of it (a
+  36,000-event session took executors past 1 GiB, 2026-12-17). Range reads
+  decode only the events they return (`store::decode_range`). Under memory pressure the store loop passes `idle_for = 0`, which
   flushes every session with a tail on each 500 ms pass and adds segments.
 
 ### The per-turn `retired` write

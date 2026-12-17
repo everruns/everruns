@@ -178,7 +178,7 @@ impl Store {
     /// Decision: a leader copies its snapshot from the file. Holding the
     /// bytes kept a second copy of the shard state's size in memory for as
     /// long as the upload took, at every snapshot and on every start
-    /// (dataplane-live, 2026-12-08: a 2.5 GB snapshot).
+    /// (the production data plane, 2026-12-08: a 2.5 GB snapshot).
     #[allow(clippy::too_many_arguments)]
     pub(crate) async fn put_snapshot_file(
         &self,

@@ -268,7 +268,7 @@ pub fn build_post_tool_use_hooks(
 /// Finalize contributed hook specs before they become adapters.
 ///
 /// Each entry in `contributions` is `(capability_id, specs)` as returned by a
-/// single capability's `user_hooks_with_config`. This function:
+/// single capability's `user_hooks`. This function:
 ///
 /// 1. **Stamps the source namespace.** Specs from any capability other than
 ///    the user-facing `user_hooks` capability are stamped

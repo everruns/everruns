@@ -4,6 +4,8 @@
 
 use super::{AgentChannel, ChannelType};
 
+// Schema names exist only where utoipa derives them.
+#[cfg(feature = "openapi")]
 #[test]
 fn renamed_endpoint_types_use_channel_openapi_names() {
     use super::{

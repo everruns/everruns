@@ -780,14 +780,8 @@ pub trait Capability: Send + Sync {
     /// the tools it would defer are no longer in the model's tool list.
     ///
     /// By default, returns an empty vector (supersedes nothing).
-    fn supersedes(&self) -> Vec<&'static str> {
+    fn supersedes(&self, _config: &serde_json::Value) -> Vec<&'static str> {
         vec![]
-    }
-
-    /// Config-aware supersession for capabilities with a selectable surface.
-    /// Defaults to the legacy static declaration.
-    fn supersedes_with_config(&self, _config: &serde_json::Value) -> Vec<&'static str> {
-        self.supersedes()
     }
 
     /// Whether this capability, with `config`, gives the model a way to
@@ -851,13 +845,8 @@ pub trait Capability: Send + Sync {
     /// These are merged into harness/agent/session scoped MCP config at runtime.
     /// Explicit scoped MCP config overrides capability-contributed defaults by
     /// logical server name.
-    fn mcp_servers(&self) -> CapabilityMcpServers {
+    fn mcp_servers(&self, _config: &serde_json::Value) -> CapabilityMcpServers {
         CapabilityMcpServers::default()
-    }
-
-    /// Returns config-aware remote MCP server contributions.
-    fn mcp_servers_with_config(&self, _config: &serde_json::Value) -> CapabilityMcpServers {
-        self.mcp_servers()
     }
 
     /// Returns a message filter provider if this capability modifies message retrieval.
@@ -898,7 +887,7 @@ pub trait Capability: Send + Sync {
     /// serialization. Provider-managed replay is disabled in that case because
     /// rebuilding from raw audit history could resend removed content.
     fn requires_provider_history_rewrite(&self, config: &serde_json::Value) -> bool {
-        self.user_hooks_with_config(config)
+        self.user_hooks(config)
             .iter()
             .any(|hook| hook.event == crate::runtime::user_hook_types::HookEvent::UserPromptSubmit)
     }
@@ -1013,19 +1002,11 @@ pub trait Capability: Send + Sync {
     /// The first hook to block wins.
     ///
     /// By default, returns an empty vector (no hooks).
-    fn before_tool_hooks(&self) -> Vec<Arc<dyn crate::runtime::tool_hooks::BeforeToolHook>> {
-        vec![]
-    }
-
-    /// Returns pre-tool execution hooks adapted to per-capability config.
-    ///
-    /// Default delegates to `before_tool_hooks()`. Capabilities whose hook
-    /// behavior depends on config (e.g. `guardrails`) override this.
-    fn before_tool_hooks_with_config(
+    fn before_tool_hooks(
         &self,
         _config: &serde_json::Value,
     ) -> Vec<Arc<dyn crate::runtime::tool_hooks::BeforeToolHook>> {
-        self.before_tool_hooks()
+        vec![]
     }
 
     /// Returns post-tool execution hooks provided by this capability.
@@ -1035,22 +1016,15 @@ pub trait Capability: Send + Sync {
     /// Capability-contributed hooks run before infrastructure (final) hooks.
     ///
     /// By default, returns an empty vector (no hooks).
-    fn after_tool_hooks(&self) -> Vec<Arc<dyn crate::runtime::tool_hooks::AfterToolHook>> {
-        vec![]
-    }
-
-    /// Returns post-tool execution hooks adapted to per-capability config.
-    ///
-    /// Default delegates to `after_tool_hooks()`. Capabilities whose hook
-    /// behavior depends on config (e.g. `guardrails`) override this.
-    fn after_tool_hooks_with_config(
+    fn after_tool_hooks(
         &self,
         _config: &serde_json::Value,
     ) -> Vec<Arc<dyn crate::runtime::tool_hooks::AfterToolHook>> {
-        self.after_tool_hooks()
+        vec![]
     }
 
-    /// Returns tool definition hooks provided by this capability.
+    /// Returns tool definition hooks provided by this capability, adapted to
+    /// the collection context (session id, model, ...) and per-capability config.
     ///
     /// These hooks run after the runtime agent has merged and deduplicated its
     /// final tool list, before the tool schemas are sent to the LLM. They let
@@ -1058,36 +1032,12 @@ pub trait Capability: Send + Sync {
     /// including tools contributed by other capabilities, MCP, or clients.
     ///
     /// By default, returns an empty vector (no tool definition transforms).
-    fn tool_definition_hooks(&self) -> Vec<Arc<dyn ToolDefinitionHook>> {
-        vec![]
-    }
-
-    /// Returns tool definition hooks adapted to per-capability config.
-    ///
-    /// Default delegates to `tool_definition_hooks()`. Capabilities whose
-    /// schema transforms depend on config override this method.
-    fn tool_definition_hooks_with_config(
-        &self,
-        _config: &serde_json::Value,
-    ) -> Vec<Arc<dyn ToolDefinitionHook>> {
-        self.tool_definition_hooks()
-    }
-
-    /// Returns tool definition hooks adapted to per-capability config and the
-    /// collection context (session id, model, ...).
-    ///
-    /// Default delegates to [`Self::tool_definition_hooks_with_config`], which
-    /// ignores the context. Capabilities whose hooks carry session-scoped state
-    /// override this to capture `ctx` — e.g. `tool_search` keys its
-    /// progressive-disclosure reveal set by `ctx.session_id`, since the
-    /// capability is a process-global singleton shared across sessions and a
-    /// `ToolDefinitionHook::transform` has no session context of its own.
-    fn tool_definition_hooks_with_context(
+    fn tool_definition_hooks(
         &self,
         _ctx: &SystemPromptContext,
-        config: &serde_json::Value,
+        _config: &serde_json::Value,
     ) -> Vec<Arc<dyn ToolDefinitionHook>> {
-        self.tool_definition_hooks_with_config(config)
+        vec![]
     }
 
     /// Read model-authored metadata for display without modifying execution.
@@ -1147,20 +1097,11 @@ pub trait Capability: Send + Sync {
     /// be bypassed.
     ///
     /// By default, returns an empty vector (no contributed hooks).
-    fn user_hooks(&self) -> Vec<crate::runtime::user_hook_types::UserHookSpec> {
-        vec![]
-    }
-
-    /// Returns user-defined hook specifications adapted to per-capability
-    /// config.
-    ///
-    /// Default delegates to `user_hooks()`. The `user_hooks` capability
-    /// overrides this to parse hook entries out of its config.
-    fn user_hooks_with_config(
+    fn user_hooks(
         &self,
         _config: &serde_json::Value,
     ) -> Vec<crate::runtime::user_hook_types::UserHookSpec> {
-        self.user_hooks()
+        vec![]
     }
 
     /// Returns the risk level of this capability.

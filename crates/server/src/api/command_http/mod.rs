@@ -169,7 +169,7 @@ pub(crate) fn params_from_request<C: Command>(
     }
     let mut text = serde_json::Value::Object(text);
     super::mcp_endpoint::catalog::coerce_json_text_params(
-        &<C as Command>::param_schema(),
+        &crate::domains::common::command_schemas::param_schema::<C>(),
         &mut text,
     )
     .map_err(CommandError::bad_request)?;

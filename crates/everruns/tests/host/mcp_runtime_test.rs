@@ -209,11 +209,17 @@ impl Capability for LiveCapability {
         vec![Box::new(LiveTool)]
     }
 
-    fn before_tool_hooks(&self) -> Vec<Arc<dyn everruns_core::tool_hooks::BeforeToolHook>> {
+    fn before_tool_hooks(
+        &self,
+        _config: &serde_json::Value,
+    ) -> Vec<Arc<dyn everruns_core::tool_hooks::BeforeToolHook>> {
         vec![Arc::new(CountingPreHook(self.hooks.clone()))]
     }
 
-    fn after_tool_hooks(&self) -> Vec<Arc<dyn everruns_core::tool_hooks::AfterToolHook>> {
+    fn after_tool_hooks(
+        &self,
+        _config: &serde_json::Value,
+    ) -> Vec<Arc<dyn everruns_core::tool_hooks::AfterToolHook>> {
         vec![Arc::new(CountingPostHook(self.hooks.clone()))]
     }
 
@@ -226,7 +232,7 @@ impl Capability for LiveCapability {
         }]
     }
 
-    fn mcp_servers(&self) -> CapabilityMcpServers {
+    fn mcp_servers(&self, _config: &serde_json::Value) -> CapabilityMcpServers {
         scoped_servers()
             .into_iter()
             .map(|(name, server)| {

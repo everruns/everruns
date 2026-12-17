@@ -499,11 +499,7 @@ fn connect_setting_offers_only_the_connect_tool() {
         .map(|tool| tool.name().to_string())
         .collect();
     assert_eq!(names, ["connect_mcp_server"]);
-    assert!(
-        UserMcpCapability
-            .before_tool_hooks_with_config(&config)
-            .is_empty()
-    );
+    assert!(UserMcpCapability.before_tool_hooks(&config).is_empty());
 }
 
 #[tokio::test]
@@ -609,11 +605,11 @@ async fn add_and_enable_follow_shared_approval_modes() {
                     asked: AtomicUsize::new(0),
                 });
                 let config = json!({"manage": true});
-                let mut hooks = UserMcpCapability.before_tool_hooks_with_config(&config);
+                let mut hooks = UserMcpCapability.before_tool_hooks(&config);
                 if let Some(mode) = mode {
                     hooks.extend(
                         ToolApprovalCapability::new(approver.clone())
-                            .before_tool_hooks_with_config(&json!({"mode": mode})),
+                            .before_tool_hooks(&json!({"mode": mode})),
                     );
                 }
                 let store = Arc::new(MemoryStore::default());

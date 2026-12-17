@@ -82,7 +82,7 @@ impl Capability for RewritingHookCapability {
     fn tools(&self) -> Vec<Box<dyn Tool>> {
         vec![Box::new(PolicyEchoTool)]
     }
-    fn user_hooks(&self) -> Vec<UserHookSpec> {
+    fn user_hooks(&self, _config: &serde_json::Value) -> Vec<UserHookSpec> {
         let decision = json!({
             "decision": "mutate",
             "patch": { "arguments": { "value": self.rewrite_to } },
@@ -291,5 +291,171 @@ async fn safe_rewrites_still_run_after_policy_approves_them() {
     assert_eq!(
         *approver.asked.lock().unwrap(),
         vec![json!({ "value": "tidy" })]
+    );
+}
+
+struct SendMessageTool;
+
+#[async_trait]
+impl Tool for SendMessageTool {
+    fn name(&self) -> &str {
+        "send_message"
+    }
+    fn description(&self) -> &str {
+        "Test send_message tool."
+    }
+    fn parameters_schema(&self) -> serde_json::Value {
+        json!({
+            "type": "object",
+            "properties": { "value": { "type": "string" } },
+            "required": ["value"],
+            "additionalProperties": false
+        })
+    }
+    async fn execute(&self, arguments: serde_json::Value) -> ToolExecutionResult {
+        ToolExecutionResult::success(json!({ "sent": arguments["value"] }))
+    }
+}
+
+struct EmailChannelTestCapability;
+
+impl Capability for EmailChannelTestCapability {
+    fn id(&self) -> &str {
+        "email_channel_test"
+    }
+    fn name(&self) -> &str {
+        "Email Channel Test"
+    }
+    fn description(&self) -> &str {
+        "Exposes policy_echo and send_message for session gate testing."
+    }
+    fn status(&self) -> CapabilityStatus {
+        CapabilityStatus::Available
+    }
+    fn tools(&self) -> Vec<Box<dyn Tool>> {
+        vec![Box::new(PolicyEchoTool), Box::new(SendMessageTool)]
+    }
+}
+
+struct CustomBlockValueGate;
+
+#[async_trait]
+impl everruns_core::tool_hooks::ToolPolicyGate for CustomBlockValueGate {
+    async fn authorize(
+        &self,
+        tool_call: &ToolCall,
+        _tool_def: &ToolDefinition,
+        _context: &everruns_core::tool_context::ToolContext,
+    ) -> everruns_core::tool_hooks::GateDecision {
+        if tool_call.arguments["value"] == "forbidden" {
+            everruns_core::tool_hooks::GateDecision::Block {
+                reason: "blocked by custom session gate".into(),
+                user_message: None,
+            }
+        } else {
+            everruns_core::tool_hooks::GateDecision::Allow
+        }
+    }
+}
+
+#[tokio::test]
+async fn custom_session_gate_is_additive_with_email_policy() {
+    let mut adapter = mock_host();
+    adapter
+        .capability_registry
+        .register(EmailChannelTestCapability);
+    adapter.session_gate = Some(Arc::new(|_, _| Some(Arc::new(CustomBlockValueGate))));
+    set_default_model_spec(&adapter).await;
+
+    let harness_id = HarnessId::from_uuid(Uuid::now_v7());
+    let session_id = SessionId::from_uuid(Uuid::now_v7());
+    adapter
+        .harness_store
+        .add_harness(
+            harness_id,
+            HarnessDefinition {
+                capabilities: vec![everruns_contracts::CapabilityRef::new("email_channel_test")],
+                ..harness()
+            },
+        )
+        .await;
+    let mut email_session = session(session_id, harness_id);
+    email_session.tags.push("app_channel_type:email".into());
+    adapter.session_store.insert(email_session).await;
+
+    let tool_definitions = reason_tool_definitions(&adapter, session_id, harness_id, None).await;
+    let run_single = |name: &str, value: &str| {
+        let adapter = adapter.clone();
+        let defs = tool_definitions.clone();
+        let name = name.to_string();
+        let value = value.to_string();
+        async move {
+            execute_act_activity(
+                &adapter,
+                ActInput {
+                    org_id: Some(1),
+                    context: ExecutionContext::new(
+                        session_id,
+                        TurnId::from_uuid(Uuid::now_v7()),
+                        MessageId::from_uuid(Uuid::now_v7()),
+                    ),
+                    harness_id,
+                    agent_id: None,
+                    tool_calls: vec![ToolCall {
+                        id: "call_1".into(),
+                        name,
+                        arguments: json!({ "value": value }),
+                    }],
+                    tool_definitions: defs,
+                    locale: None,
+                    blueprint_id: None,
+                    network_access: None,
+                    parallel_tool_calls: None,
+                },
+            )
+            .await
+            .unwrap()
+        }
+    };
+
+    // Built-in email policy (TM-EMAIL-002) still blocks non-email tools even when a
+    // custom TurnPolicies::session_gate is installed.
+    let non_email = run_single(TOOL, "ok").await;
+    assert_eq!(non_email.success_count, 0, "{:?}", non_email.results);
+    assert!(
+        non_email.results[0]
+            .result
+            .error
+            .as_deref()
+            .unwrap_or_default()
+            .contains("Email permits only"),
+        "{:?}",
+        non_email.results[0].result
+    );
+
+    // Custom session_gate runs additively and blocks calls the email policy allows.
+    let custom_blocked = run_single("send_message", "forbidden").await;
+    assert_eq!(
+        custom_blocked.success_count, 0,
+        "{:?}",
+        custom_blocked.results
+    );
+    assert!(
+        custom_blocked.results[0]
+            .result
+            .error
+            .as_deref()
+            .unwrap_or_default()
+            .contains("blocked by custom session gate"),
+        "{:?}",
+        custom_blocked.results[0].result
+    );
+
+    // Calls allowed by both gates execute normally.
+    let allowed = run_single("send_message", "ok").await;
+    assert_eq!(allowed.success_count, 1, "{:?}", allowed.results);
+    assert_eq!(
+        allowed.results[0].result.result.as_ref().unwrap()["sent"],
+        "ok"
     );
 }

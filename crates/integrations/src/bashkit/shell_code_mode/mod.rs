@@ -236,11 +236,7 @@ one turn instead of a chain of tool calls.
         vec!["bashkit_shell"]
     }
 
-    fn supersedes(&self) -> Vec<&'static str> {
-        SUPERSEDED.to_vec()
-    }
-
-    fn supersedes_with_config(&self, config: &Value) -> Vec<&'static str> {
+    fn supersedes(&self, config: &Value) -> Vec<&'static str> {
         if surface_mode(config) == ToolSurfaceMode::Hybrid {
             vec![]
         } else {
@@ -287,21 +283,7 @@ one turn instead of a chain of tool calls.
         vec![Box::new(ToolsMarkerTool)]
     }
 
-    fn tool_definition_hooks(&self) -> Vec<Arc<dyn ToolDefinitionHook>> {
-        vec![Arc::new(HideBehindToolsHook::default())]
-    }
-
-    fn tool_definition_hooks_with_config(
-        &self,
-        config: &Value,
-    ) -> Vec<Arc<dyn ToolDefinitionHook>> {
-        vec![Arc::new(HideBehindToolsHook {
-            keep_visible: keep_visible(config),
-            mode: surface_mode(config),
-        })]
-    }
-
-    fn tool_definition_hooks_with_context(
+    fn tool_definition_hooks(
         &self,
         ctx: &SystemPromptContext,
         config: &Value,

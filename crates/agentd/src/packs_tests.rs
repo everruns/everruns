@@ -413,3 +413,42 @@ async fn custody_pins_protect_history_before_any_archived_snapshot_exists() {
     assert!(store.load(session, &[retained], 1, 5).await.is_ok());
     assert!(store.load(session, &[orphan], 1, 5).await.is_err());
 }
+
+/// A read of a few events from a large segment builds only those: an
+/// element outside the range is never decoded as an event (here it is not
+/// one), so a long session's big segment costs its bytes, not its events.
+#[tokio::test]
+async fn a_range_read_decodes_only_the_events_it_returns() {
+    let store = Store::open("memory://").unwrap();
+    let session = SessionId::new();
+    let all = events(session, 1, 9);
+    let mut elements: Vec<serde_json::Value> = all
+        .iter()
+        .map(|event| serde_json::to_value(event).unwrap())
+        .collect();
+    // Out of range and no event: a whole decode fails on it.
+    elements[1] = serde_json::json!({ "sequence": 2, "not": "an event" });
+    let bytes = serde_json::to_vec(&elements).unwrap();
+    assert!(serde_json::from_slice::<Vec<Event>>(&bytes).is_err());
+    assert_eq!(
+        ids(&crate::store::decode_range(&bytes, 4, 6).unwrap()),
+        ids(&all[3..6])
+    );
+    // Through a stored segment and the range reads that use it.
+    let mut pack = PackBuilder::new(PackId::new(0, 0, 1));
+    let seg = pack.add(&all, 0).unwrap();
+    store.put_pack(pack).await.unwrap();
+    assert_eq!(
+        ids(&store.load(session, &[seg], 7, 9).await.unwrap()),
+        ids(&all[6..])
+    );
+    let context: Vec<Event> = all[2..6]
+        .iter()
+        .filter(|e| crate::store::is_context(&e.event_type))
+        .cloned()
+        .collect();
+    assert_eq!(
+        ids(&store.load_context(session, &[seg], 3, 6).await.unwrap()),
+        ids(&context)
+    );
+}

@@ -4,6 +4,8 @@
 use crate::domains::common::CommandDescriptor;
 use serde_json::{Value, json};
 
+// Schema names exist only where utoipa derives them.
+#[cfg(feature = "openapi")]
 #[test]
 fn platform_capability_search_context_is_documented_in_tool_hints() {
     let schema = serde_json::to_value(

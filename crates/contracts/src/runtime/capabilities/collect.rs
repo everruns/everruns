@@ -448,7 +448,7 @@ pub fn collect_capability_mcp_servers(
             if !capability.status().is_active() {
                 continue;
             }
-            let contributed = capability.mcp_servers_with_config(cap_config.config_value());
+            let contributed = capability.mcp_servers(cap_config.config_value());
             servers = merge_scoped_mcp_servers(
                 &servers,
                 &capability_mcp_servers_to_scoped_with_context(
@@ -477,7 +477,7 @@ pub fn superseded_capability_ids(
             capability
                 .status()
                 .is_active()
-                .then(|| capability.supersedes_with_config(config.config_value()))
+                .then(|| capability.supersedes(config.config_value()))
         })
         .flatten()
         .map(str::to_string)
@@ -974,9 +974,8 @@ async fn collect(
                 delegation_targets.push(target);
             }
             if !all_tools_yielded {
-                tool_definition_hooks.extend(
-                    effective.tool_definition_hooks_with_context(ctx, cap_config.config_value()),
-                );
+                tool_definition_hooks
+                    .extend(effective.tool_definition_hooks(ctx, cap_config.config_value()));
             }
             tool_narration_hooks.extend(effective.tool_narration_hooks());
             // Route this capability's `narrate()` through the hook channel.
@@ -1012,7 +1011,7 @@ async fn collect(
             // Collect mount points
             mounts.extend(effective.mounts());
 
-            let contributed = effective.mcp_servers_with_config(cap_config.config_value());
+            let contributed = effective.mcp_servers(cap_config.config_value());
             mcp_servers = merge_scoped_mcp_servers(
                 &mcp_servers,
                 &capability_mcp_servers_to_scoped_with_context(

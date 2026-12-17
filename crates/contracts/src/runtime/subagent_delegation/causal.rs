@@ -150,6 +150,7 @@ mod tests {
         context.bind_to_turn_with_causal_context(EventContext::empty(), causes.clone());
         context
             .subagent_delegate
+            .as_ref()
             .unwrap()
             .send_message(SessionId::new(), "reattached")
             .await

@@ -207,9 +207,13 @@ def check_product_image(root):
     command = next(step['run'] for step in release['steps'] if step.get('name') == 'Build release binaries')
     if release.get('timeout-minutes') != 180:
         raise RuntimeError('release binary groups must retain the bounded 180-minute deadline')
+    # The library compiles under the bounded job counts; the binary (its
+    # ThinLTO link) then builds with the same features, uncapped.
     observed_server = r'''if [ "$pkg" = everruns-server ]; then
-  python3 .github/scripts/ci/observe_build.py -- cargo build --locked --release -j 2 "${args[@]}" \
-    || python3 .github/scripts/ci/observe_build.py -- cargo build --locked --release -j 1 "${args[@]}"
+  lib_args=(-p "$pkg" --lib --features all-in-one)
+  python3 .github/scripts/ci/observe_build.py -- cargo build --locked --release -j 2 "${lib_args[@]}" \
+    || python3 .github/scripts/ci/observe_build.py -- cargo build --locked --release -j 1 "${lib_args[@]}"
+  python3 .github/scripts/ci/observe_build.py -- cargo build --locked --release "${args[@]}"
 else
   cargo build --locked --release "${args[@]}"
 fi'''

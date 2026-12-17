@@ -15,7 +15,6 @@ use super::{
 };
 use crate::builtins::events::TokenUsage;
 use crate::builtins::message::{ContentPart, RuntimeMessage, RuntimeMessageRole};
-use crate::builtins::message_filter::MessageFilterProvider;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -340,10 +339,6 @@ Choose between native provider compaction (e.g., OpenAI /responses/compact), obs
         Some("Optimization")
     }
 
-    fn message_filter_provider(&self) -> Option<Arc<dyn MessageFilterProvider>> {
-        Some(Arc::new(CompactionFilterProvider))
-    }
-
     fn model_input_transform(&self) -> Option<Arc<dyn ModelInputTransform>> {
         Some(Arc::new(CompactionModelInputTransform))
     }
@@ -497,37 +492,6 @@ impl ModelInputTransform for CompactionModelInputTransform {
 
     fn priority(&self) -> i32 {
         50
-    }
-}
-
-// ============================================================================
-// Message Filter Provider (proactive observation masking at message load time)
-// ============================================================================
-
-/// Applies observation masking as a message filter during message loading.
-///
-/// This runs *before* the LLM call, proactively reducing context size
-/// by masking old tool outputs. Lower priority than infinity context (50 vs 100)
-/// so it runs first — masking happens before trimming.
-struct CompactionFilterProvider;
-
-impl MessageFilterProvider for CompactionFilterProvider {
-    fn apply_filters(
-        &self,
-        _query: &mut crate::builtins::message_filter::MessageQuery,
-        _config: &serde_json::Value,
-    ) {
-        // The filter provider signals that compaction is active on this session.
-        // Actual observation masking is applied at LLM message construction time
-        // (in ReasonAtom) rather than at message query time, because masking
-        // operates on the provider `Message` format, not the storage `RuntimeMessage` format.
-        //
-        // The proactive compaction check in ReasonAtom reads the compaction config
-        // and applies masking + budget checks before the LLM call.
-    }
-
-    fn priority(&self) -> i32 {
-        50 // Before infinity context (100)
     }
 }
 

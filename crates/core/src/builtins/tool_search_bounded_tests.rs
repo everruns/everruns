@@ -852,7 +852,11 @@ impl Capability for RestrictingCapability {
     fn description(&self) -> &str {
         "Restrict one operation"
     }
-    fn tool_definition_hooks(&self) -> Vec<Arc<dyn ToolDefinitionHook>> {
+    fn tool_definition_hooks(
+        &self,
+        _ctx: &SystemPromptContext,
+        _config: &serde_json::Value,
+    ) -> Vec<Arc<dyn ToolDefinitionHook>> {
         vec![Arc::new(RestrictingHook)]
     }
 }
@@ -905,7 +909,11 @@ async fn count_dependent_restriction_runs_once_over_the_complete_scope() {
         fn description(&self) -> &str {
             "Limit the complete scope"
         }
-        fn tool_definition_hooks(&self) -> Vec<Arc<dyn ToolDefinitionHook>> {
+        fn tool_definition_hooks(
+            &self,
+            _ctx: &SystemPromptContext,
+            _config: &serde_json::Value,
+        ) -> Vec<Arc<dyn ToolDefinitionHook>> {
             vec![Arc::new(LimitHook(self.0.clone()))]
         }
     }

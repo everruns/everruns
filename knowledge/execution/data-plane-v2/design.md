@@ -1225,7 +1225,7 @@ the storage decision below requires. What it checks and what it found:
   snapshot buffers. A copy streams from the snapshot file in parts and a
   new leader skips a snapshot the store already holds; a node decodes its
   snapshot straight from the file on start. Each used to hold a buffer the
-  size of the file beside the state: dataplane-live's single cell (a
+  size of the file beside the state: the production data plane's single cell (a
   2.5 GB snapshot, 2.1 GB of it inline workspace files) peaked at 15.4 GB
   starting and was killed at 8 GiB on every start (2026-12-08).
   In EKS run 43827766384 every

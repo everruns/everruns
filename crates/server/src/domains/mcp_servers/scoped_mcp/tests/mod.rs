@@ -585,7 +585,7 @@ fn explicit_entries_replace_capability_entries_including_acts_as() {
             RiskLevel::Low
         }
 
-        fn mcp_servers(&self) -> CapabilityMcpServers {
+        fn mcp_servers(&self, _config: &serde_json::Value) -> CapabilityMcpServers {
             ["shared", "capability_only"]
                 .into_iter()
                 .map(|name| {

@@ -313,13 +313,10 @@ async fn the_model_is_told_who_it_works_for_and_what_is_restricted() {
     let tools = RolesCapability.tools_with_config(&config);
     assert_eq!(tools.len(), 1);
     assert_eq!(tools[0].name(), "roles_current");
-    assert_eq!(
-        RolesCapability.before_tool_hooks_with_config(&config).len(),
-        1
-    );
+    assert_eq!(RolesCapability.before_tool_hooks(&config).len(), 1);
     assert!(
         RolesCapability
-            .before_tool_hooks_with_config(&json!({"role_set": "R"}))
+            .before_tool_hooks(&json!({"role_set": "R"}))
             .is_empty()
     );
 }
