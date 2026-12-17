@@ -453,7 +453,7 @@ pub async fn run_stop_hooks(
 
 /// Whether the conversation already holds a reply from the agent. Portable
 /// `SessionStart` hooks run only before the first one.
-#[cfg(feature = "host")]
+#[cfg(any(feature = "host", feature = "execution-host"))]
 pub(crate) fn has_reply(messages: &[crate::message::RuntimeMessage]) -> bool {
     messages
         .iter()
