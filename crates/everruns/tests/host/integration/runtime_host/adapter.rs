@@ -64,6 +64,7 @@ pub(in crate::integration) struct MockHostAdapter {
     pub(in crate::integration) event_emitter: Arc<InMemoryEventEmitter>,
     pub(in crate::integration) file_store: Arc<InMemorySessionFileStore>,
     pub(in crate::integration) session_task_registry: Option<Arc<dyn SessionTaskRegistry>>,
+    pub(in crate::integration) session_gate: Option<everruns_core::host::SessionGate>,
 }
 
 #[async_trait]
@@ -164,6 +165,17 @@ impl RuntimeHostAdapter for MockHostAdapter {
             ..Default::default()
         }
     }
+
+    fn turn_policies(
+        &self,
+        _org_id: i64,
+        _agent_id: Option<everruns_contracts::typed_id::AgentId>,
+    ) -> everruns_core::host::TurnPolicies {
+        everruns_core::host::TurnPolicies {
+            session_gate: self.session_gate.clone(),
+            ..Default::default()
+        }
+    }
 }
 
 /// Fresh first-iteration turn state for a session.
@@ -186,5 +198,25 @@ pub(in crate::integration) fn turn_state(
         time_to_first_token_ms: None,
         final_message_id: None,
         final_answer_preview: None,
+    }
+}
+
+pub(in crate::integration) fn mock_host() -> MockHostAdapter {
+    let mut capability_registry = CapabilityRegistry::new();
+    capability_registry.register(TestMathCapability);
+    let mut driver_registry = DriverRegistry::new();
+    register_driver(&mut driver_registry);
+    MockHostAdapter {
+        capability_registry,
+        driver_registry,
+        harness_store: Arc::new(InMemoryHarnessStore::new()),
+        agent_store: Arc::new(InMemoryAgentStore::new()),
+        session_store: Arc::new(TestSessionStore::default()),
+        message_store: Arc::new(InMemoryMessageRetriever::new()),
+        provider_store: Arc::new(InMemoryProviderStore::new()),
+        event_emitter: Arc::new(InMemoryEventEmitter::new()),
+        file_store: Arc::new(InMemorySessionFileStore::new()),
+        session_task_registry: None,
+        session_gate: None,
     }
 }

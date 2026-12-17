@@ -150,11 +150,10 @@ where
             client_tool_calls: vec![],
             client_tool_definitions: vec![],
         };
-        super::act_hooks::run_post_act_hooks(
-            &self.pipeline.batch,
+        let _ = tool_definitions;
+        super::act_hooks::emit_interactions(
             context,
             &mut finished,
-            tool_definitions,
             &self.event_emitter,
             |calls, defs| super::client_policy::request_data(self, context, calls, defs, locale),
         )

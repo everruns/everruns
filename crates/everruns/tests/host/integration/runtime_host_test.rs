@@ -46,7 +46,7 @@ use uuid::Uuid;
 
 #[path = "runtime_host/adapter.rs"]
 mod adapter;
-pub(super) use adapter::{MockHostAdapter, TestSessionStore, turn_state};
+pub(super) use adapter::{MockHostAdapter, mock_host, turn_state};
 
 #[derive(Default)]
 struct TestTaskRegistry {
@@ -645,25 +645,6 @@ pub(super) async fn waiting_act(
         client_tool_definitions: vec![],
     };
     advance_after_act(adapter, &mut execution, &result).await
-}
-
-pub(super) fn mock_host() -> MockHostAdapter {
-    let mut capability_registry = CapabilityRegistry::new();
-    capability_registry.register(TestMathCapability);
-    let mut driver_registry = DriverRegistry::new();
-    register_driver(&mut driver_registry);
-    MockHostAdapter {
-        capability_registry,
-        driver_registry,
-        harness_store: Arc::new(InMemoryHarnessStore::new()),
-        agent_store: Arc::new(InMemoryAgentStore::new()),
-        session_store: Arc::new(TestSessionStore::default()),
-        message_store: Arc::new(InMemoryMessageRetriever::new()),
-        provider_store: Arc::new(InMemoryProviderStore::new()),
-        event_emitter: Arc::new(InMemoryEventEmitter::new()),
-        file_store: Arc::new(InMemorySessionFileStore::new()),
-        session_task_registry: None,
-    }
 }
 
 pub(super) async fn set_default_model_spec(adapter: &MockHostAdapter) {

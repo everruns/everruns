@@ -35,10 +35,10 @@ use `StreamGuardrailContext` and `StreamGuardrailRun`. Buffered checks use
 `BeforeToolHook::before_exec`. Narration only reads the call.
 
 Low-level hosts pass one `ToolContextServices` value to
-`ActAtom::with_context_services`. When constructing `TurnPolicies`, inherit
-the default session gate with `..Default::default()` to retain email restrictions.
-Hosts supporting dreaming register `everruns_core::host::dreaming::turn_end_listener(self)`
-on `BackgroundServices`.
+`ActAtom::with_context_services`. `TurnPolicies::session_gate` is an optional
+additive `ToolPolicyGate` factory that runs alongside the built-in email
+restrictions. Hosts supporting dreaming register
+`everruns_core::host::dreaming::turn_end_listener(self)` on `BackgroundServices`.
 
 ## 0.54
 

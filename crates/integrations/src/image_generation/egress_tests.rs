@@ -40,10 +40,9 @@ impl ProviderCredentialStore for MutableProviderStore {
 
 fn context_with(store: Arc<MutableProviderStore>, egress: Arc<dyn EgressService>) -> ToolContext {
     let session_id = SessionId::new();
-    ToolContext {
-        provider_credential_store: Some(store),
-        ..ToolContext::new(session_id).with_egress_service(egress)
-    }
+    ToolContext::new(session_id)
+        .with_egress_service(egress)
+        .with_provider_credential_store(store)
 }
 
 fn store(base_url: String) -> Arc<MutableProviderStore> {
@@ -155,10 +154,8 @@ async fn changed_base_url_with_retained_key_is_revalidated_per_call() {
 #[tokio::test]
 async fn missing_egress_service_fails_closed() {
     let server = silent_server().await;
-    let context = ToolContext {
-        provider_credential_store: Some(store(format!("{}/v1", server.uri()))),
-        ..ToolContext::new(SessionId::new())
-    };
+    let context = ToolContext::new(SessionId::new())
+        .with_provider_credential_store(store(format!("{}/v1", server.uri())));
     let result = generate(&context, false).await;
     assert!(
         matches!(&result, ToolExecutionResult::ToolError(message) if message.contains("egress")),

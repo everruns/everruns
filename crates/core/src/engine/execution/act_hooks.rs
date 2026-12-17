@@ -1,15 +1,10 @@
-// Post-act hooks for ActAtom
-//
-// Decision: Hooks are pure functions that inspect ActResult and return
-// declarative PostActActions. ActAtom interprets them (event emission, etc).
-// This keeps hooks testable without mocking EventEmitter.
-//
-// Decision: Hooks set `waiting_for_tool_results` on ActResult so workers
-// see a single generic flag — they never need to know WHY the act paused.
-//
-// AfterToolHook (EVE-222): async hooks that run after each individual tool
-// execution. Unlike PostActHook (runs once after all tools), these run per-tool
-// and can mutate the result (e.g. persist output to VFS, inject metadata).
+//! Per-tool hook pipeline and batch interaction classification for `ActAtom`.
+//!
+//! `AfterToolHook` (EVE-222) runs after each individual tool execution and can
+//! mutate the result (e.g. persist output to VFS, inject metadata). After the
+//! batch finishes, [`emit_interactions`] classifies pause conditions (connection
+//! setup, URL/form elicitation, hard approvals, client-side tools), sets
+//! `waiting_for_tool_results`, and emits `tool.call_requested` events.
 
 use crate::engine::events::{EventContext, EventRequest, ToolCallRequestedData};
 use crate::engine::tool_types::{
@@ -35,7 +30,6 @@ pub(super) struct ToolPipeline {
     pub before: Vec<Arc<dyn BeforeToolHook>>,
     pub after: Vec<Arc<dyn AfterToolHook>>,
     pub infrastructure: Vec<Arc<dyn AfterToolHook>>,
-    pub batch: Vec<Arc<dyn PostActHook>>,
 }
 
 /// THREAT[TM-HOOK-007]: run transforms in declaration order, then authorize
@@ -351,34 +345,17 @@ impl AfterToolHook for OutputHardLimitHook {
 }
 
 // ============================================================================
-// PostActHook trait
+// Batch interaction classification
 // ============================================================================
 
-/// Action a post-act hook wants ActAtom to perform.
+/// Action produced by batch interaction classification.
 #[derive(Debug, Clone)]
-pub enum PostActAction {
+enum PostActAction {
     /// Emit a `tool.call_requested` event with synthetic client-side tool calls.
     EmitToolCallRequested {
         tool_calls: Vec<ToolCall>,
         tool_definitions: Vec<ToolDefinition>,
     },
-}
-
-/// Hook that runs after ActAtom finishes executing tools.
-///
-/// Hooks inspect the completed results and may:
-/// - Set `waiting_for_tool_results` on `ActResult`
-/// - Return actions for ActAtom to execute (e.g. emit events)
-///
-/// Hooks are pure: they return declarative actions rather than
-/// touching the event emitter directly. This makes them trivially testable.
-pub trait PostActHook: Send + Sync {
-    /// Inspect completed results, optionally mutate the result and return actions.
-    fn on_completed(
-        &self,
-        result: &mut ActResult,
-        tool_definitions: &[ToolDefinition],
-    ) -> Vec<PostActAction>;
 }
 
 /// Connections and URL consent each request a separate card.
@@ -550,8 +527,8 @@ fn client_requests(result: &mut ActResult) -> Vec<PostActAction> {
     }]
 }
 
-/// Classify once, before any custom post-act hooks. Synthetic form and approval
-/// calls must be present when the client batch is rendered.
+/// Classify batch interactions. Synthetic form and approval calls must be
+/// present before the client batch is rendered.
 fn classify_interactions(result: &mut ActResult) -> Vec<PostActAction> {
     let mut actions = connections(result);
     actions.extend(url_consent(result));
@@ -561,37 +538,30 @@ fn classify_interactions(result: &mut ActResult) -> Vec<PostActAction> {
     actions
 }
 
-pub(super) async fn run_post_act_hooks<E: EventEmitter>(
-    hooks: &[Arc<dyn PostActHook>],
+/// Classify batch interactions and emit `tool.call_requested` events for any
+/// pauses (connection setup, URL/form elicitation, hard approvals, client tools).
+pub(super) async fn emit_interactions<E: EventEmitter>(
     context: &ExecutionContext,
     result: &mut ActResult,
-    tool_definitions: &[ToolDefinition],
     event_emitter: &E,
     render_request: impl Fn(&[ToolCall], &[ToolDefinition]) -> ToolCallRequestedData,
 ) {
-    let builtins = classify_interactions(result);
-    for actions in std::iter::once(builtins).chain(
-        hooks
-            .iter()
-            .map(|hook| hook.on_completed(result, tool_definitions)),
-    ) {
-        for action in actions {
-            match action {
-                PostActAction::EmitToolCallRequested {
-                    tool_calls,
-                    tool_definitions: action_defs,
-                } => {
-                    let event = EventRequest::new(
-                        context.session_id,
-                        EventContext::from_execution_context(context),
-                        render_request(&tool_calls, &action_defs),
+    for action in classify_interactions(result) {
+        match action {
+            PostActAction::EmitToolCallRequested {
+                tool_calls,
+                tool_definitions: action_defs,
+            } => {
+                let event = EventRequest::new(
+                    context.session_id,
+                    EventContext::from_execution_context(context),
+                    render_request(&tool_calls, &action_defs),
+                );
+                if let Err(e) = event_emitter.emit(event).await {
+                    tracing::warn!(
+                        error = %e,
+                        "ActAtom: failed to emit tool.call_requested event"
                     );
-                    if let Err(e) = event_emitter.emit(event).await {
-                        tracing::warn!(
-                            error = %e,
-                            "PostActHook: failed to emit tool.call_requested event"
-                        );
-                    }
                 }
             }
         }

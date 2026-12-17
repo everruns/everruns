@@ -13,7 +13,7 @@ where
         mut self,
         services: crate::engine::tool_context::ToolContextServices,
     ) -> Self {
-        self.context_services = services;
+        self.context_services = Arc::new(services);
         self
     }
 

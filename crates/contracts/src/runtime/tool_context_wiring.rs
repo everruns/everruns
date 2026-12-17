@@ -41,46 +41,6 @@ impl ToolContextServices {
     }
 }
 
-impl ToolContext {
-    /// Whether this context carries `service`.
-    pub fn provides(&self, service: ToolContextService) -> bool {
-        match service {
-            ToolContextService::SessionFileSystem => self.file_store.is_some(),
-            ToolContextService::SessionStorageStore => self.storage_store.is_some(),
-            ToolContextService::ImageArtifactStore => self.image_store.is_some(),
-            ToolContextService::ProviderCredentialStore => self.provider_credential_store.is_some(),
-            ToolContextService::UtilityLlmService => self.utility_llm_service.is_some(),
-            ToolContextService::DecisionsService => self.decisions.is_some(),
-            ToolContextService::McpInvoker => self.mcp_invoker.is_some(),
-            ToolContextService::EgressService => self.egress_service.is_some(),
-            ToolContextService::MessageRetriever => self.message_retriever.is_some(),
-            ToolContextService::SessionStore => self.session_store.is_some(),
-            ToolContextService::AgentStore => self.agent_store.is_some(),
-            ToolContextService::ConnectionResolver => self.connection_resolver.is_some(),
-            ToolContextService::ScheduleStore => self.schedule_store.is_some(),
-            ToolContextService::SubagentSessionDelegate => self.subagent_delegate.is_some(),
-            ToolContextService::LeasedResourceStore => self.leased_resource_store.is_some(),
-            ToolContextService::SessionResourceRegistry => self.session_resource_registry.is_some(),
-            ToolContextService::SessionTaskRegistry => self.session_task_registry.is_some(),
-            ToolContextService::EventEmitter => self.event_emitter.is_some(),
-            ToolContextService::CapabilityRegistry => self.capability_registry.is_some(),
-            ToolContextService::ToolRegistry => self.tool_registry.is_some(),
-            ToolContextService::OrgId => self.org_id.is_some(),
-            ToolContextService::BudgetChecker => self.budget_checker.is_some(),
-            ToolContextService::SessionCreationAuthority => {
-                self.session_creation_authority.is_some()
-            }
-            ToolContextService::SubagentSpawnStore => self.subagent_spawn_store.is_some(),
-            ToolContextService::ReasoningEffortHandle => self.reasoning_effort_handle.is_some(),
-        }
-    }
-
-    /// What this context carries, by name ([`ToolContextServices::installed`]).
-    pub fn installed(&self) -> Vec<String> {
-        wiring(|service| self.provides(service), &self.extensions)
-    }
-}
-
 /// The names of what a tool context carries: `service:<name>` for each
 /// [`ToolContextService`] provided and `extension:<type>` for each extension,
 /// sorted.

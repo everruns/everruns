@@ -105,6 +105,24 @@ pub trait ToolPolicyGate: Send + Sync {
     ) -> GateDecision;
 }
 
+#[async_trait]
+impl BeforeToolHook for std::sync::Arc<dyn ToolPolicyGate> {
+    async fn before_exec(
+        &self,
+        tool_call: ToolCall,
+        tool_def: &ToolDefinition,
+        context: &ToolContext,
+    ) -> BeforeToolDecision {
+        self.authorize(&tool_call, tool_def, context)
+            .await
+            .apply(tool_call)
+    }
+
+    fn policy_gate(&self) -> Option<&dyn ToolPolicyGate> {
+        Some(self.as_ref())
+    }
+}
+
 /// Marks a [`BeforeToolHook`] as a policy gate: its `Continue` is an
 /// authorization for that exact call, so it must see the final arguments.
 ///

@@ -77,8 +77,8 @@ pub use execution::tool_detach;
 pub use execution::tool_steering;
 pub use execution::{
     ActAtom, ActInput, ActResult, ExecutionContext, NativeExecutionCounts, OutputHardLimitHook,
-    PostActAction, PostActHook, ReasonAtom, ReasonInput, ReasonResult, StepContinuation,
-    ThreadCpuClock, ToolCallResult, answer_continues_turn, has_pending_tool_approval,
+    ReasonAtom, ReasonInput, ReasonResult, StepContinuation, ThreadCpuClock, ToolCallResult,
+    answer_continues_turn, has_pending_tool_approval,
 };
 pub use machine::{ExecutionTransition, TurnExecution};
 pub use phase_effects::{PhaseEffect, PhaseEffectSink};
