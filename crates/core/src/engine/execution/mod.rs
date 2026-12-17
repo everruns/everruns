@@ -15,7 +15,7 @@ pub use tool_scheduler::{configured_max_tool_calls_per_act, configured_max_tool_
 
 pub use crate::execution_context::ExecutionContext;
 pub use act::{ActAtom, ActInput, ActResult, ToolCallResult};
-pub use act_hooks::{OutputHardLimitHook, PostActAction, PostActHook, has_pending_tool_approval};
+pub use act_hooks::{OutputHardLimitHook, has_pending_tool_approval};
 pub use reason::send_reminder::answer_continues_turn;
 pub use reason::{
     NativeExecutionCounts, ReasonAtom, ReasonInput, ReasonResult, StepContinuation,

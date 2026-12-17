@@ -72,14 +72,14 @@ pub(crate) async fn dispatch_act<A: RuntimeHostAdapter>(
     )
     .await?;
     if let Some(gate) =
-        (phase.policies.session_gate)(&session, &execution_capabilities.resolved_capabilities)
+        email_policy::session_gate(&session, &execution_capabilities.resolved_capabilities)
     {
-        if gate.policy_gate().is_none() {
-            return Err(everruns_contracts::error::AgentLoopError::config(
-                "session policy must be an authorization gate",
-            ));
-        }
-        execution_capabilities.pre_tool_hooks.push(gate);
+        execution_capabilities.pre_tool_hooks.push(Arc::new(gate));
+    }
+    if let Some(resolve) = &phase.policies.session_gate
+        && let Some(gate) = resolve(&session, &execution_capabilities.resolved_capabilities)
+    {
+        execution_capabilities.pre_tool_hooks.push(Arc::new(gate));
     }
     let mut tool_registry = execution_capabilities.tool_registry;
 

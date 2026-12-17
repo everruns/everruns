@@ -663,6 +663,7 @@ pub(super) fn mock_host() -> MockHostAdapter {
         event_emitter: Arc::new(InMemoryEventEmitter::new()),
         file_store: Arc::new(InMemorySessionFileStore::new()),
         session_task_registry: None,
+        session_gate: None,
     }
 }
 

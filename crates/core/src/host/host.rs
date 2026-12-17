@@ -104,29 +104,24 @@ pub struct SessionServices {
     pub augmentor: Option<Arc<dyn crate::host::HostToolAugmentor>>,
 }
 
-/// Derive a gate from live session authority, including blueprint dispatch.
-pub type SessionGate = fn(
-    &crate::ExecutionSession,
-    &[CapabilityRef],
-) -> Option<Arc<dyn crate::tool_hooks::BeforeToolHook>>;
+/// Derive an additional host authorization gate from live session authority,
+/// including blueprint dispatch. Runs alongside the built-in email policy.
+pub type SessionGate = Arc<
+    dyn Fn(
+            &crate::ExecutionSession,
+            &[CapabilityRef],
+        ) -> Option<Arc<dyn crate::tool_hooks::ToolPolicyGate>>
+        + Send
+        + Sync,
+>;
 
 /// Admission authorities resolved for the current organization and agent.
 /// An embedded host without metering may use the default.
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct TurnPolicies {
-    pub session_gate: SessionGate,
+    pub session_gate: Option<SessionGate>,
     pub budget: Option<Arc<dyn BudgetChecker>>,
     pub outbound: Option<Arc<dyn crate::tool_execution::OutboundToolRateLimiter>>,
-}
-
-impl Default for TurnPolicies {
-    fn default() -> Self {
-        Self {
-            budget: None,
-            outbound: None,
-            session_gate: email_policy::session_gate,
-        }
-    }
 }
 
 /// Keep explicit cancellation distinct from loss of durable ownership.

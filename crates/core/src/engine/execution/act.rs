@@ -10,7 +10,7 @@ use std::sync::Arc;
 use web_time::Instant;
 
 use super::ExecutionContext;
-use super::act_hooks::{self, PostActHook};
+use super::act_hooks;
 use super::{tool_cancel, tool_detach, tool_scheduler};
 use crate::engine::error::Result;
 use crate::engine::events::{
@@ -141,8 +141,8 @@ where
     tool_executor: Arc<T>,
     thread_cpu_clock: Option<Arc<dyn super::cpu_time::ThreadCpuClock>>,
     event_emitter: PhaseEffectEmitter<E>,
-    /// Runtime-owned service snapshot cloned into every per-call ToolContext.
-    context_services: crate::engine::tool_context::ToolContextServices,
+    /// Runtime-owned service snapshot shared across per-call ToolContexts.
+    context_services: Arc<crate::engine::tool_context::ToolContextServices>,
     /// Surface routes assembled for this execution turn.
     tool_surface_plan: everruns_contracts::runtime::tool_surface::ToolSurfacePlan,
     /// Optional per-org outbound tool-call rate limiter (TM-TOOL-009).
@@ -166,13 +166,13 @@ where
     T: ToolExecutor,
     E: PhaseEffectSink,
 {
-    /// Create a new ActAtom with default hooks (ConnectionSetup + ClientSideTool).
+    /// Create a new ActAtom with default batch interaction classification.
     pub fn new(tool_executor: T, event_emitter: E) -> Self {
         Self {
             tool_executor: Arc::new(tool_executor),
             thread_cpu_clock: None,
             event_emitter: PhaseEffectEmitter::new(Arc::new(event_emitter)),
-            context_services: crate::engine::tool_context::ToolContextServices::default(),
+            context_services: Arc::default(),
             tool_surface_plan: Default::default(),
             outbound_tool_rate_limiter: None,
             durable_tool_result_store: None,
@@ -189,12 +189,6 @@ where
         detacher: Option<Arc<dyn tool_detach::ToolDetacher>>,
     ) -> Self {
         self.detacher = detacher;
-        self
-    }
-
-    /// Add a custom post-act hook.
-    pub fn with_hook(mut self, hook: Box<dyn PostActHook>) -> Self {
-        Arc::make_mut(&mut self.pipeline).batch.push(hook.into());
         self
     }
 
@@ -309,8 +303,8 @@ where
             });
         }
 
-        // No server tools. Post-act hooks emit tool.call_requested only for
-        // client calls the pre-tool chain allowed.
+        // No server tools. Emit tool.call_requested only for client calls the
+        // pre-tool chain allowed.
         if server_tool_calls.is_empty() {
             let success_count = client_policy_results
                 .iter()
@@ -328,11 +322,9 @@ where
                 client_tool_calls,
                 client_tool_definitions,
             };
-            act_hooks::run_post_act_hooks(
-                &self.pipeline.batch,
+            act_hooks::emit_interactions(
                 &context,
                 &mut result,
-                &tool_definitions,
                 &self.event_emitter,
                 |calls, defs| {
                     client_policy::request_data(self, &context, calls, defs, locale.as_deref())
@@ -577,12 +569,11 @@ where
             client_tool_definitions,
         };
 
-        // Run post-act hooks (connection setup, client-side tool emission, etc.)
-        act_hooks::run_post_act_hooks(
-            &self.pipeline.batch,
+        // Classify pauses (connection setup, elicitation, approvals, client tools)
+        // and emit tool.call_requested events.
+        act_hooks::emit_interactions(
             &context,
             &mut act_result,
-            &tool_definitions,
             &self.event_emitter,
             |calls, defs| {
                 client_policy::request_data(self, &context, calls, defs, locale.as_deref())

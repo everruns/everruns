@@ -64,6 +64,7 @@ pub(in crate::integration) struct MockHostAdapter {
     pub(in crate::integration) event_emitter: Arc<InMemoryEventEmitter>,
     pub(in crate::integration) file_store: Arc<InMemorySessionFileStore>,
     pub(in crate::integration) session_task_registry: Option<Arc<dyn SessionTaskRegistry>>,
+    pub(in crate::integration) session_gate: Option<everruns_core::host::SessionGate>,
 }
 
 #[async_trait]
@@ -161,6 +162,17 @@ impl RuntimeHostAdapter for MockHostAdapter {
     fn session_services(&self, _org_id: i64) -> everruns_core::host::SessionServices {
         everruns_core::host::SessionServices {
             tasks: self.session_task_registry.clone(),
+            ..Default::default()
+        }
+    }
+
+    fn turn_policies(
+        &self,
+        _org_id: i64,
+        _agent_id: Option<everruns_contracts::typed_id::AgentId>,
+    ) -> everruns_core::host::TurnPolicies {
+        everruns_core::host::TurnPolicies {
+            session_gate: self.session_gate.clone(),
             ..Default::default()
         }
     }

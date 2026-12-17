@@ -137,7 +137,8 @@ where
     T: ToolExecutor,
     E: PhaseEffectSink + 'static,
 {
-    let mut tool_context = ToolContext::from_services(context.session_id, &atom.context_services);
+    let mut tool_context =
+        ToolContext::from_shared_services(context.session_id, Arc::clone(&atom.context_services));
     tool_context.extensions.insert(Arc::new(
         everruns_contracts::runtime::credential_services::CredentialInvocation {
             session_id: context.session_id,
