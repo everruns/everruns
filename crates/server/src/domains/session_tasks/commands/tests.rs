@@ -1032,6 +1032,7 @@ async fn tool_context_for_ctx_populates_network_access() {
 
     let acl = tool_ctx
         .network_access
+        .as_ref()
         .expect("network_access must be populated");
 
     // b.example.com is in both layers → allowed after intersection.
@@ -1066,6 +1067,7 @@ async fn tool_context_for_ctx_uses_base_harness_for_null_session_harness() {
 
     let acl = tool_ctx
         .network_access
+        .as_ref()
         .expect("base harness network_access must be applied");
     assert!(
         acl.is_url_allowed("https://base.example.com/ok"),
