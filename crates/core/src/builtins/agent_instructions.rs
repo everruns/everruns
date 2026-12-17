@@ -855,37 +855,39 @@ mod tests {
     }
 
     /// Placement proof: workspace instruction files must never enter the
-    /// system prompt. The system hooks return `None` while the same session
-    /// resolves content through the conversation-context hook.
+    /// system prompt, including when the host selects another filename.
     #[tokio::test]
     async fn test_system_prompt_contribution_is_none() {
-        let file_store: Arc<dyn SessionFileSystem> = Arc::new(MockFileStore::single(
-            "/AGENTS.md",
-            "PLACEMENT-MARKER: follow the repository checklist.",
-        ));
+        let file_store = Arc::new(MockFileStore::with_files(&[
+            ("/AGENTS.md", "DEFAULT-MARKER"),
+            ("/CLAUDE.md", "CONFIGURED-MARKER"),
+        ]));
         let ctx = SystemPromptContext {
             file_store: Some(file_store),
             ..SystemPromptContext::without_file_store(test_session_id())
         };
         let cap = AgentInstructionsCapability;
 
-        assert!(
-            cap.system_prompt_contribution(&ctx, &serde_json::Value::Null)
+        for (config, expected, excluded) in [
+            (Value::Null, "DEFAULT-MARKER", "CONFIGURED-MARKER"),
+            (
+                serde_json::json!({"files": ["CLAUDE.md"]}),
+                "CONFIGURED-MARKER",
+                "DEFAULT-MARKER",
+            ),
+        ] {
+            assert!(
+                cap.system_prompt_contribution(&ctx, &config)
+                    .await
+                    .is_none()
+            );
+            let context = cap
+                .conversation_context_contribution(&ctx, &config)
                 .await
-                .is_none(),
-            "base system hook must stay empty"
-        );
-        assert!(
-            cap.system_prompt_contribution(&ctx, &Value::Null)
-                .await
-                .is_none(),
-            "config-aware system hook must stay empty"
-        );
-        let context = cap
-            .conversation_context_contribution(&ctx, &serde_json::Value::Null)
-            .await
-            .expect("content routes through conversation context");
-        assert!(context.contains("PLACEMENT-MARKER"));
+                .expect("content routes through conversation context");
+            assert!(context.contains(expected));
+            assert!(!context.contains(excluded));
+        }
     }
 
     /// Hierarchy proof: root and working-directory files both apply,

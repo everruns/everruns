@@ -239,10 +239,10 @@ impl SystemPromptContext {
 ///
 /// # System Prompt Contributions
 ///
-/// Capabilities provide system prompt content via `system_prompt_contribution()`.
-/// This async method receives a `SystemPromptContext` with access to the session
-/// filesystem, allowing capabilities to generate dynamic content (e.g., reading
-/// AGENTS.md or scanning for skills).
+/// `system_prompt_contribution(ctx, config)` receives the session context and
+/// the capability's configuration. Keep workspace instructions in
+/// [`Self::conversation_context_contribution`] and mutable inventories in
+/// [`Self::conversation_context_update_contribution`]. Both use the user role.
 ///
 /// The default implementation wraps the static `system_prompt_addition()` text
 /// in `<capability id="...">` XML tags. Capabilities that need dynamic content
@@ -576,9 +576,8 @@ pub trait Capability: Send + Sync {
     /// is responsible for its own XML wrapping).
     ///
     /// The default implementation wraps `system_prompt_addition()` in
-    /// `<capability id="...">` XML tags. Capabilities with dynamic content
-    /// (e.g., `agent_instructions`, `skills`) override this to read from the
-    /// session filesystem.
+    /// `<capability id="...">` XML tags. Override this method when trusted
+    /// instructions depend on the capability's configuration.
     async fn system_prompt_contribution(
         &self,
         _ctx: &SystemPromptContext,
