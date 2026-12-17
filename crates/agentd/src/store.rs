@@ -697,13 +697,11 @@ impl Store {
         }
         let mut out = Vec::new();
         for seg in segments {
-            let events = self.segment_context(session, *seg).await?;
             let last = out_last(&out);
-            out.extend(
-                events
-                    .into_iter()
-                    .filter(|e| e.sequence.is_some_and(|s| s >= from && s <= to && s > last)),
-            );
+            let events = self
+                .segment_context_in(session, *seg, from.max(last.saturating_add(1)), to)
+                .await?;
+            out.extend(events);
         }
         Ok(out)
     }
@@ -744,13 +742,11 @@ impl Store {
     ) -> anyhow::Result<Vec<Event>> {
         let mut out = Vec::new();
         for seg in segments.iter().filter(|s| s.to >= from && s.from <= to) {
-            let events = self.segment_events(session, *seg).await?;
             let last = out_last(&out);
-            out.extend(
-                events
-                    .into_iter()
-                    .filter(|e| e.sequence.is_some_and(|s| s >= from && s <= to && s > last)),
-            );
+            let events = self
+                .segment_events_in(session, *seg, from.max(last.saturating_add(1)), to)
+                .await?;
+            out.extend(events);
         }
         let expected = (to - from + 1) as usize;
         if out.len() != expected {
@@ -768,6 +764,19 @@ impl Store {
         session: SessionId,
         seg: SegRef,
     ) -> anyhow::Result<Vec<Event>> {
+        self.segment_events_in(session, seg, i32::MIN, i32::MAX)
+            .await
+    }
+
+    /// The events `from..=to` of one segment, decoding only those
+    /// ([`decode_range`]).
+    pub(crate) async fn segment_events_in(
+        &self,
+        session: SessionId,
+        seg: SegRef,
+        from: i32,
+        to: i32,
+    ) -> anyhow::Result<Vec<Event>> {
         let permit = crate::read_cpu::permit().await?;
         let bytes = match seg.pack {
             Some(pack) => {
@@ -780,7 +789,7 @@ impl Store {
             if seg.pack.is_some() {
                 verify_pack_range(seg, seg.events, seg.events_sha256, &bytes, "events")?;
             }
-            Ok(serde_json::from_slice(&bytes)?)
+            decode_range(&bytes, from, to)
         })
         .await
     }
@@ -791,6 +800,18 @@ impl Store {
         session: SessionId,
         seg: SegRef,
     ) -> anyhow::Result<Vec<Event>> {
+        self.segment_context_in(session, seg, i32::MIN, i32::MAX)
+            .await
+    }
+
+    /// The context events `from..=to` of one segment, decoding only those.
+    pub(crate) async fn segment_context_in(
+        &self,
+        session: SessionId,
+        seg: SegRef,
+        from: i32,
+        to: i32,
+    ) -> anyhow::Result<Vec<Event>> {
         let permit = crate::read_cpu::permit().await?;
         if let Some(pack) = seg.pack {
             let bytes = self
@@ -798,18 +819,16 @@ impl Store {
                 .await?;
             return crate::read_cpu::run(permit, move || {
                 verify_pack_range(seg, seg.context, seg.context_sha256, &bytes, "context")?;
-                Ok(serde_json::from_slice(&bytes)?)
+                decode_range(&bytes, from, to)
             })
             .await;
         }
         match self.get_immutable(self.messages_key(session, seg)).await {
-            Ok(bytes) => {
-                crate::read_cpu::run(permit, move || Ok(serde_json::from_slice(&bytes)?)).await
-            }
+            Ok(bytes) => crate::read_cpu::run(permit, move || decode_range(&bytes, from, to)).await,
             Err(error) if is_not_found(&error) => {
                 // Release before calling another operation on the same lane.
                 drop(permit);
-                let events = self.segment_events(session, seg).await?;
+                let events = self.segment_events_in(session, seg, from, to).await?;
                 crate::read_cpu::spawn(move || {
                     Ok(events
                         .into_iter()
@@ -859,6 +878,33 @@ impl Store {
     pub(crate) async fn get(&self, key: Path) -> anyhow::Result<bytes::Bytes> {
         retry(|| async { self.inner.get(&key).await?.bytes().await }).await
     }
+}
+
+/// The events `from..=to` of a stored JSON array of events.
+///
+/// Decision (2026-12-17): a compaction run used to rewrite most of a long
+/// session into one segment (a 36,000-event session held one of about
+/// 200 MB), and decoding a segment whole to read a few of its events took an
+/// executor past its 1 GiB limit before the turn could start. Each element
+/// is borrowed raw and only its `sequence` read; an event outside the range
+/// is never built, so a read costs the segment's bytes plus the events it
+/// returns. An element without a sequence is kept, as a whole decode kept it.
+pub(crate) fn decode_range(bytes: &[u8], from: i32, to: i32) -> anyhow::Result<Vec<Event>> {
+    #[derive(Deserialize)]
+    struct Sequence {
+        #[serde(default)]
+        sequence: Option<i32>,
+    }
+    let raw: Vec<&serde_json::value::RawValue> = serde_json::from_slice(bytes)?;
+    let mut out = Vec::new();
+    for element in raw {
+        let Sequence { sequence } = serde_json::from_str(element.get())?;
+        if sequence.is_some_and(|seq| seq < from || seq > to) {
+            continue;
+        }
+        out.push(serde_json::from_str(element.get())?);
+    }
+    Ok(out)
 }
 
 fn out_last(out: &[Event]) -> i32 {

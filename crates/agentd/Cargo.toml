@@ -39,7 +39,7 @@ futures.workspace = true
 axum.workspace = true
 reqwest.workspace = true
 serde = { workspace = true, features = ["rc"] }
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
 parking_lot.workspace = true
 moka.workspace = true
 lru.workspace = true

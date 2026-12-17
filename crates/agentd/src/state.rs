@@ -1455,6 +1455,7 @@ mod lookup;
 
 #[path = "state_session.rs"]
 mod session;
+pub use session::SEGMENT_MAX_EVENTS;
 
 #[path = "state_spend.rs"]
 mod spend;
