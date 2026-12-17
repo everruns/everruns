@@ -20,7 +20,7 @@ They differ in what listens and speaks, and in where the audio goes.
 | Mode | Listens and speaks | Audio path | Use it for |
 |---|---|---|---|
 | **Delegated** (default) | A speech-to-speech model, `gpt-realtime-2` | Browser to OpenAI over WebRTC; never through your server | Browser calls with the lowest latency |
-| **Cascaded** | A speech-to-text model (`gpt-4o-transcribe`) and a text-to-speech model (`gpt-realtime-2.1-mini`) | Through your process as PCM | Native and mobile apps, your own transport, picking each model separately |
+| **Cascaded** | A speech-to-text model (`gpt-transcribe`) and a text-to-speech model (`gpt-realtime-2.1-mini`) | Through your process as PCM | Native and mobile apps, your own transport, picking each model separately |
 
 ## How a delegated call works
 
@@ -125,7 +125,7 @@ as in delegated mode.
 | Builder | Default | What it does |
 |---|---|---|
 | `model` | `gpt-realtime-2` | Speech-to-speech model of a delegated channel. |
-| `transcription_model` | `gpt-4o-transcribe` | Speech-to-text model for the caller, in both modes. |
+| `transcription_model` | `gpt-transcribe` | Speech-to-text model for the caller, in both modes. |
 | `speech_model` | `gpt-realtime-2.1-mini` | Text-to-speech model of a cascaded channel. |
 | `voice` | `marin` | Provider voice. |
 | `language` | none | Language hint for transcribing the caller, such as `en`. |
@@ -286,7 +286,9 @@ HTTP CONNECT proxies and `NO_PROXY` on proxy-only hosts.
 Explicit `speech_model` overrides are preserved, including stored channel
 configuration and custom provider models. OpenAI Speech API overrides such as
 `gpt-4o-mini-tts`, its dated aliases, `tts-1` and `tts-1-hd` still use
-`/v1/audio/speech`; they must be deliberately updated before their January 6,
-2027 shutdown. No persisted configuration is rewritten automatically. Realtime
-models use the Realtime workflow, not the Speech API. See the
-[OpenAI migration notice](https://developers.openai.com/api/docs/guides/text-to-speech).
+`/v1/audio/speech`. Before the January 6, 2027 shutdown, remove the override
+or set `speech_model` to `gpt-realtime-2.1-mini` and pick a supported
+Realtime voice, such as `marin`. Realtime models do not use the Speech API.
+For OpenAI transcription, remove deprecated `transcription_model` overrides
+or set them to `gpt-transcribe` before February 26, 2027. Everruns does not
+rewrite stored overrides. See [OpenAI deprecations](https://developers.openai.com/api/docs/deprecations).

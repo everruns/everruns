@@ -10,4 +10,4 @@ speaking_style = "Warm and unhurried. Short sentences."
 # Cascaded mode: separate speech-to-text and text-to-speech models, with audio
 # over a WebSocket at /v1/channels/{agent}/voice/ws instead of WebRTC.
 # mode = "cascaded"
-# speech_model = "gpt-4o-mini-tts"
+# speech_model = "gpt-realtime-2.1-mini"

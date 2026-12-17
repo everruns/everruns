@@ -271,7 +271,7 @@ impl VoiceChannel {
         self
     }
 
-    /// Speech-to-text model for the caller, such as `gpt-4o-transcribe`.
+    /// Speech-to-text model for the caller, such as `gpt-transcribe`.
     pub fn transcription_model(mut self, model: impl Into<String>) -> Self {
         self.config.transcription_model = Some(model.into());
         self

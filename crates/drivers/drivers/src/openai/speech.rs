@@ -248,20 +248,30 @@ mod tests {
 
     #[test]
     fn transcription_session_takes_pcm_and_the_channel_settings() {
-        let mut config = TranscriptionConfig::from_channel(&VoiceChannelConfig {
+        let config = TranscriptionConfig::from_channel(&VoiceChannelConfig {
             language: Some("uk".into()),
             turn_detection: TurnDetection::SemanticVad,
+            transcription_model: Some("custom-transcription".into()),
             ..Default::default()
         });
-        config.model = "gpt-4o-mini-transcribe".into();
         let update = transcription_session(&config);
         assert_eq!(update["type"], "session.update");
         let input = &update["session"]["audio"]["input"];
         assert_eq!(update["session"]["type"], "transcription");
         assert_eq!(input["format"], json!({"type": "audio/pcm", "rate": 24000}));
-        assert_eq!(input["transcription"]["model"], "gpt-4o-mini-transcribe");
+        assert_eq!(input["transcription"]["model"], "custom-transcription");
         assert_eq!(input["transcription"]["language"], "uk");
         assert_eq!(input["turn_detection"]["type"], "semantic_vad");
+    }
+
+    #[test]
+    fn transcription_session_uses_the_committed_turn_model_by_default() {
+        let config = TranscriptionConfig::from_channel(&VoiceChannelConfig::default());
+        let input = transcription_session(&config);
+        assert_eq!(
+            input["session"]["audio"]["input"]["transcription"]["model"],
+            "gpt-transcribe"
+        );
     }
 
     #[test]
