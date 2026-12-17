@@ -14,6 +14,116 @@ pub const AGENT_PLUGINS_V1_MCP_SCHEMA: &str =
 pub const AGENT_PLUGINS_V1_MANIFEST_SCHEMA_JSON: &str =
     include_str!("schemas/1.0.0/plugin.schema.json");
 pub const AGENT_PLUGINS_V1_MCP_SCHEMA_JSON: &str = include_str!("schemas/1.0.0/mcp.schema.json");
+pub const AGENT_PLUGINS_V1_1_MANIFEST_SCHEMA: &str =
+    "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json";
+pub const AGENT_PLUGINS_V1_1_MCP_SCHEMA: &str =
+    "https://agent-plugins.org/schemas/1.1.0/mcp.schema.json";
+pub const AGENT_PLUGINS_V1_1_HOOKS_SCHEMA: &str =
+    "https://agent-plugins.org/schemas/1.1.0/hooks.schema.json";
+
+/// An Agent Plugins version this client implements.
+///
+/// Decision: 1.0.0 and 1.1.0 are both recognized, each validated against its
+/// own embedded schemas (the spec forbids fetching a schema at load time and
+/// requires every component file to target the manifest's version). Hooks
+/// exist only from 1.1.0.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AgentPluginsVersion {
+    V1_0,
+    V1_1,
+}
+
+impl AgentPluginsVersion {
+    pub const ALL: [AgentPluginsVersion; 2] =
+        [AgentPluginsVersion::V1_0, AgentPluginsVersion::V1_1];
+
+    /// The human version number, such as `1.1.0`.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::V1_0 => "1.0.0",
+            Self::V1_1 => "1.1.0",
+        }
+    }
+
+    /// The version a `plugin.json` `$schema` value identifies.
+    pub fn from_manifest_schema(schema: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|version| version.manifest_schema() == schema)
+    }
+
+    pub fn manifest_schema(self) -> &'static str {
+        match self {
+            Self::V1_0 => AGENT_PLUGINS_V1_MANIFEST_SCHEMA,
+            Self::V1_1 => AGENT_PLUGINS_V1_1_MANIFEST_SCHEMA,
+        }
+    }
+
+    pub fn manifest_schema_json(self) -> &'static str {
+        match self {
+            Self::V1_0 => AGENT_PLUGINS_V1_MANIFEST_SCHEMA_JSON,
+            Self::V1_1 => include_str!("schemas/1.1.0/plugin.schema.json"),
+        }
+    }
+
+    pub fn mcp_schema(self) -> &'static str {
+        match self {
+            Self::V1_0 => AGENT_PLUGINS_V1_MCP_SCHEMA,
+            Self::V1_1 => AGENT_PLUGINS_V1_1_MCP_SCHEMA,
+        }
+    }
+
+    pub fn mcp_schema_json(self) -> &'static str {
+        match self {
+            Self::V1_0 => AGENT_PLUGINS_V1_MCP_SCHEMA_JSON,
+            Self::V1_1 => include_str!("schemas/1.1.0/mcp.schema.json"),
+        }
+    }
+
+    /// The `hooks.json` schema, for versions that define portable hooks.
+    pub fn hooks_schema(self) -> Option<(&'static str, &'static str)> {
+        match self {
+            Self::V1_0 => None,
+            Self::V1_1 => Some((
+                AGENT_PLUGINS_V1_1_HOOKS_SCHEMA,
+                include_str!("schemas/1.1.0/hooks.schema.json"),
+            )),
+        }
+    }
+
+    /// Top-level `plugin.json` fields this version permits.
+    fn manifest_fields(self) -> &'static [&'static str] {
+        match self {
+            Self::V1_0 => &[
+                "$schema",
+                "name",
+                "version",
+                "description",
+                "author",
+                "homepage",
+                "repository",
+                "license",
+                "keywords",
+                "extensions",
+            ],
+            Self::V1_1 => &[
+                "$schema",
+                "name",
+                "displayName",
+                "version",
+                "description",
+                "author",
+                "homepage",
+                "repository",
+                "license",
+                "privacyPolicyUrl",
+                "termsOfServiceUrl",
+                "keywords",
+                "extensions",
+            ],
+        }
+    }
+}
 
 /// Author metadata in a plugin manifest.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -108,6 +218,14 @@ pub struct PluginManifest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub license: Option<String>,
 
+    /// Publisher privacy policy URL (Agent Plugins 1.1.0).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub privacy_policy_url: Option<String>,
+
+    /// Publisher terms of service URL (Agent Plugins 1.1.0).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terms_of_service_url: Option<String>,
+
     /// Search keywords.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub keywords: Vec<String>,
@@ -150,8 +268,14 @@ pub struct PluginManifest {
 }
 
 impl PluginManifest {
+    /// Whether this is a portable Agent Plugins manifest (any implemented version).
     pub fn is_agent_plugins_v1(&self) -> bool {
-        self.schema.as_deref() == Some(AGENT_PLUGINS_V1_MANIFEST_SCHEMA)
+        self.agent_plugins_version().is_some()
+    }
+
+    /// The implemented Agent Plugins version this manifest targets.
+    pub fn agent_plugins_version(&self) -> Option<AgentPluginsVersion> {
+        AgentPluginsVersion::from_manifest_schema(self.schema.as_deref()?)
     }
 }
 
@@ -165,25 +289,14 @@ pub fn parse_agent_plugins_v1_manifest(
         .ok_or_else(|| "plugin.json must contain a JSON object".to_string())?;
 
     let schema = object.get("$schema").and_then(serde_json::Value::as_str);
-    if schema != Some(AGENT_PLUGINS_V1_MANIFEST_SCHEMA) {
+    let Some(version) = schema.and_then(AgentPluginsVersion::from_manifest_schema) else {
         return Err(format!(
-            "unsupported Agent Plugins schema '{}'; supported schema is {AGENT_PLUGINS_V1_MANIFEST_SCHEMA}",
+            "unsupported Agent Plugins schema '{}'; supported schemas are {AGENT_PLUGINS_V1_MANIFEST_SCHEMA} and {AGENT_PLUGINS_V1_1_MANIFEST_SCHEMA}",
             schema.unwrap_or("<missing>")
         ));
-    }
+    };
 
-    let permitted = [
-        "$schema",
-        "name",
-        "version",
-        "description",
-        "author",
-        "homepage",
-        "repository",
-        "license",
-        "keywords",
-        "extensions",
-    ];
+    let permitted = version.manifest_fields();
     let unknown: Vec<String> = object
         .keys()
         .filter(|key| !permitted.contains(&key.as_str()))
@@ -205,7 +318,7 @@ pub fn parse_agent_plugins_v1_manifest(
         warnings.push("plugin.json: non-object 'extensions' field was ignored".to_string());
     }
 
-    validate_json_schema(AGENT_PLUGINS_V1_MANIFEST_SCHEMA_JSON, &value, "plugin.json")?;
+    validate_json_schema(version.manifest_schema_json(), &value, "plugin.json")?;
     let manifest = serde_json::from_value(value)
         .map_err(|error| format!("failed to parse plugin.json: {error}"))?;
     Ok((manifest, warnings))

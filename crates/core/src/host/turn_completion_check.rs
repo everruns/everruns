@@ -115,10 +115,44 @@ pub(crate) async fn check_finishing_turn<A: RuntimeHostAdapter>(
     // as an `in_progress` verdict would. Working notes (an explicit agent's
     // commentary, a credit check ending quietly) say nothing by design.
     let stopped = stopped_reason(gate, &summary, reason_result);
-    if gate != GateDecision::Evaluate && !tool_free_answer && stopped.is_none() {
+    // Portable plugin `Stop` handlers (Agent Plugins 1.1) may ask a finished
+    // answer to continue. They run on a successful final answer only; their
+    // continuation shares the budget below.
+    let mut resolved = None;
+    let mut plugin_stop = None;
+    if reason_result.success
+        && !reason_result.commentary
+        && let Some((hooks, context)) =
+            super::runtime_host::portable_stop_hooks(adapter, drive).await
+    {
+        let loaded = adapter.load_resolved_turn(org_id, session_id).await?;
+        let active = loaded
+            .messages
+            .iter()
+            .any(|message| is_plugin_stop_continuation(message, turn_id));
+        let reasons = crate::lifecycle_hooks::run_stop_hooks(&hooks, &context, active).await;
+        if !reasons.is_empty() {
+            plugin_stop = Some(bounded(
+                &format!(
+                    "A plugin Stop hook asked to continue: {}",
+                    reasons.join("\n\n")
+                ),
+                2000,
+            ));
+        }
+        resolved = Some(loaded);
+    }
+    if gate != GateDecision::Evaluate
+        && !tool_free_answer
+        && stopped.is_none()
+        && plugin_stop.is_none()
+    {
         return Ok(None);
     }
-    let resolved = adapter.load_resolved_turn(org_id, session_id).await?;
+    let resolved = match resolved {
+        Some(resolved) => resolved,
+        None => adapter.load_resolved_turn(org_id, session_id).await?,
+    };
     let snapshot = &resolved.snapshot;
     let semantic_review = snapshot.completion_check.applies(snapshot.unattended);
     let registry = adapter.capability_registry();
@@ -132,7 +166,7 @@ pub(crate) async fn check_finishing_turn<A: RuntimeHostAdapter>(
             Some((hook, config.config_value()))
         })
         .collect::<Vec<_>>();
-    if !semantic_review && gates.is_empty() {
+    if !semantic_review && gates.is_empty() && plugin_stop.is_none() {
         return Ok(None);
     }
     if has_pending_background(adapter, org_id, session_id).await {
@@ -180,6 +214,8 @@ pub(crate) async fn check_finishing_turn<A: RuntimeHostAdapter>(
             FinishAction::Continue(reason) => Some(bounded(&reason, 2000)),
         }
     });
+    let from_plugin_stop = unmet.is_none() && plugin_stop.is_some();
+    let unmet = unmet.or(plugin_stop);
     let review = match (unmet, stopped) {
         (Some(reason), _) => Ok((CompletionVerdict::InProgress, reason)),
         (_, Some(reason)) => Ok((CompletionVerdict::InProgress, reason.to_string())),
@@ -267,6 +303,7 @@ pub(crate) async fn check_finishing_turn<A: RuntimeHostAdapter>(
             started_at: spent.started_at.unwrap_or(now),
             window_started_at,
             tool_calls,
+            plugin_stop: from_plugin_stop,
         },
     );
     let continuation_id = continuation.id;
@@ -425,6 +462,9 @@ struct Bookkeeping {
     window_started_at: DateTime<Utc>,
     /// Turn tool calls when this continuation was added.
     tool_calls: u64,
+    /// A plugin `Stop` hook asked for this continuation; the next `Stop`
+    /// reports `continuation_active`.
+    plugin_stop: bool,
 }
 
 fn continuation_message(reason: &str, turn_id: TurnId, bookkeeping: Bookkeeping) -> RuntimeMessage {
@@ -443,12 +483,27 @@ fn continuation_message(reason: &str, turn_id: TurnId, bookkeeping: Bookkeeping)
                     "started_at": bookkeeping.started_at.to_rfc3339(),
                     "window_started_at": bookkeeping.window_started_at.to_rfc3339(),
                     "tool_calls": bookkeeping.tool_calls,
+                    "plugin_stop": bookkeeping.plugin_stop,
                 }),
             ),
         ]
         .into(),
     );
     message
+}
+
+/// A continuation of turn `turn_id` that a plugin `Stop` hook asked for.
+fn is_plugin_stop_continuation(message: &RuntimeMessage, turn_id: TurnId) -> bool {
+    let turn = turn_id.to_string();
+    message.is_turn_continuation()
+        && message
+            .metadata
+            .as_ref()
+            .and_then(|metadata| metadata.get(CONTINUATION_METADATA_KEY))
+            .is_some_and(|value| {
+                value.get("turn_id").and_then(|id| id.as_str()) == Some(&turn)
+                    && value.get("plugin_stop") == Some(&serde_json::Value::Bool(true))
+            })
 }
 
 fn continuation_prompt(reason: &str) -> String {
@@ -583,6 +638,7 @@ mod tests {
             started_at,
             window_started_at: started_at,
             tool_calls: 0,
+            plugin_stop: false,
         }
     }
 

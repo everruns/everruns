@@ -77,6 +77,7 @@ use everruns_contracts::tool_types;
 // User-defined hooks (see knowledge/runtime-resources/user-hooks.md)
 pub mod hook_adapter;
 pub use everruns_contracts::runtime::hook_executor;
+pub use everruns_contracts::runtime::portable_hooks;
 pub mod lifecycle_hooks;
 pub use everruns_contracts::runtime::user_hook_types;
 

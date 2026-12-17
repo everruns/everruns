@@ -580,7 +580,7 @@ pub fn is_plugin_turned_off(config: &serde_json::Value) -> bool {
 /// plugin from the agent. A skipped plugin is logged, not an error: "all
 /// approved plugins" must not break an agent because an admin approved one
 /// that needs a sandbox.
-fn without_skipped_plugins(
+pub fn without_skipped_plugins(
     capability_configs: &[AgentCapabilityConfig],
 ) -> Option<Vec<AgentCapabilityConfig>> {
     let turned_off = |config: &AgentCapabilityConfig| {

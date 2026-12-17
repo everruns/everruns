@@ -166,8 +166,8 @@ pub fn row_to_declarative_capability(row: &DeclarativeCapabilityRow) -> Declarat
 /// Replace [`everruns_contracts::ALL_APPROVED_PLUGINS_REF`] with a ref per
 /// approved (active) plugin, and return which refs came from it.
 ///
-/// A plugin whose MCP server still needs an acting identity, or one the
-/// capability list already names, is left out. The environment is not checked
+/// A plugin whose MCP server still needs an acting identity, one with hooks,
+/// or one the capability list already names, is left out. The environment is not checked
 /// here, because this may see one layer (the agent without its harness): the
 /// expanded plugins carry their requirement, undeclared ones the strict
 /// default, and collection drops those the full capability list cannot run.
@@ -199,9 +199,15 @@ async fn expand_all_approved_plugins(
         }
         for install in db.list_active_plugin_installs(org_id).await? {
             let cap_id = everruns_contracts::plugin_capability_id(&install.public_id);
+            // A plugin with hooks runs code on every turn: it joins an agent
+            // only when someone attaches it by name (TM-PLUGIN-011).
             if named.contains(&cap_id)
                 || from_all.contains(&cap_id)
                 || !legacy_mcp_servers_requiring_identity(&install.definition).is_empty()
+                || install
+                    .definition
+                    .get("hooks")
+                    .is_some_and(|hooks| !hooks.is_null())
             {
                 continue;
             }

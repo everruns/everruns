@@ -1,5 +1,13 @@
 # Everruns Knowledge Update Log
 
+## 2026-12-17
+
+- [Plugins](integrations/plugins.md) accept Agent Plugins 1.1.0 manifests, per-server
+  `mcp.json` extensions and `hooks.json`. [User hooks](runtime-resources/user-hooks.md#portable-plugin-hooks-agent-plugins-11)
+  documents how portable hooks map onto Everruns hook points; TM-PLUGIN-011 in the
+  [threat model](security/threat-model.md) covers them. agentd now wires the bashkit hook
+  dispatcher, so user hooks run on data plane v2.
+
 ## 2026-12-16
 
 - [Documentation](ui/documentation.md): the server's OpenAPI document is built only with the

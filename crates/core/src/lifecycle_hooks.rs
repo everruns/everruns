@@ -21,9 +21,9 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use serde_json::json;
 
-use crate::hook_executor::{BashHookExecutor, ExecutorOpts, HookExecutor, HookPayload};
+use crate::hook_executor::{ExecutorOpts, HookExecutor, HookPayload};
 use crate::typed_id::{OrgId, SessionId, TurnId};
-use crate::user_hook_types::{ExecutorSpec, HookEvent, HookId, HookOutcome, OnError, UserHookSpec};
+use crate::user_hook_types::{HookEvent, HookId, HookOutcome, OnError, UserHookSpec};
 
 // ============================================================================
 // Context structs
@@ -57,7 +57,12 @@ pub struct TurnHookContext {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UserPromptDecision {
     /// Continue the turn with the (possibly rewritten) user message text.
-    Continue { message: String },
+    /// `context` holds portable `additional_context` contributions for the
+    /// receiving agent, in hook order.
+    Continue {
+        message: String,
+        context: Vec<String>,
+    },
     /// Reject the inbound message and abort the turn. `reason` is logged /
     /// audited; `user_message` (if any) is surfaced to the caller.
     Block {
@@ -164,11 +169,14 @@ impl SessionLifecycleHook for BashLifecycleHook {
         let outcome = self.executor.run(payload, &self.opts).await;
         match outcome {
             HookOutcome::Allow => {}
-            HookOutcome::Mutate { .. } | HookOutcome::Block { .. } => {
+            HookOutcome::Mutate { .. }
+            | HookOutcome::Block { .. }
+            | HookOutcome::Context { .. }
+            | HookOutcome::Continue { .. } => {
                 tracing::warn!(
                     hook_id = %self.hook_id.as_str(),
                     event = %self.spec.event.as_str(),
-                    "lifecycle hook returned block/mutate on an advisory event; ignoring"
+                    "lifecycle hook returned a result on an advisory event; ignoring"
                 );
             }
             HookOutcome::Error { message } => {
@@ -214,13 +222,7 @@ fn build_bash_executor(
     spec: &UserHookSpec,
     dispatcher: Arc<dyn crate::hook_executor::BashHookDispatcher>,
 ) -> Arc<dyn HookExecutor> {
-    match &spec.executor {
-        ExecutorSpec::Bash { command, env } => Arc::new(BashHookExecutor::with_dispatcher(
-            command.clone(),
-            env.clone(),
-            dispatcher,
-        )),
-    }
+    crate::hook_adapter::build_hook_executor(spec, dispatcher)
 }
 
 /// Build `SessionLifecycleHook` adapters for every spec whose event is
@@ -267,7 +269,10 @@ pub fn build_turn_lifecycle_hooks(
 ) -> Vec<Arc<dyn TurnLifecycleHook>> {
     debug_assert!(matches!(
         event,
-        HookEvent::UserPromptSubmit | HookEvent::TurnEnd
+        HookEvent::UserPromptSubmit
+            | HookEvent::TurnEnd
+            | HookEvent::SessionStart
+            | HookEvent::Stop
     ));
     let mut out: Vec<Arc<dyn TurnLifecycleHook>> = Vec::new();
     for (index, spec) in specs.iter().enumerate() {
@@ -318,10 +323,13 @@ pub async fn run_turn_end_hooks(
     for hook in hooks {
         match hook.run(ctx, data.clone()).await {
             HookOutcome::Allow => {}
-            HookOutcome::Mutate { .. } | HookOutcome::Block { .. } => {
+            HookOutcome::Mutate { .. }
+            | HookOutcome::Block { .. }
+            | HookOutcome::Context { .. }
+            | HookOutcome::Continue { .. } => {
                 tracing::warn!(
                     hook_id = %hook.hook_id().as_str(),
-                    "turn_end hook returned block/mutate on an advisory event; ignoring"
+                    "turn_end hook returned a result on an advisory event; ignoring"
                 );
             }
             HookOutcome::Error { message } => {
@@ -344,10 +352,18 @@ pub async fn run_user_prompt_submit_hooks(
     ctx: &TurnHookContext,
     mut message: String,
 ) -> UserPromptDecision {
+    let mut context = Vec::new();
     for hook in hooks {
         let data = json!({ "message": message });
         match hook.run(ctx, data).await {
             HookOutcome::Allow => {}
+            HookOutcome::Context { additional_context } => context.push(additional_context),
+            HookOutcome::Continue { .. } => {
+                tracing::warn!(
+                    hook_id = %hook.hook_id().as_str(),
+                    "user_prompt_submit hook returned continue; ignoring"
+                );
+            }
             HookOutcome::Mutate { patch, .. } => {
                 if let Some(new_msg) = patch.get("message").and_then(|v| v.as_str()) {
                     message = new_msg.to_string();
@@ -380,14 +396,66 @@ pub async fn run_user_prompt_submit_hooks(
             },
         }
     }
-    UserPromptDecision::Continue { message }
+    UserPromptDecision::Continue { message, context }
+}
+
+/// Run portable `session_start` hooks; returns every successful
+/// `additional_context`, in hook order. Failures add nothing (§7.3.4).
+pub async fn run_session_start_hooks(
+    hooks: &[Arc<dyn TurnLifecycleHook>],
+    ctx: &TurnHookContext,
+) -> Vec<String> {
+    let mut context = Vec::new();
+    for hook in hooks {
+        match hook.run(ctx, json!({})).await {
+            HookOutcome::Context { additional_context } => context.push(additional_context),
+            HookOutcome::Allow => {}
+            HookOutcome::Error { message } => tracing::warn!(
+                hook_id = %hook.hook_id().as_str(),
+                message = %message,
+                "session_start hook failed (no context added)"
+            ),
+            _ => tracing::warn!(
+                hook_id = %hook.hook_id().as_str(),
+                "session_start hook returned a result this event does not accept; ignoring"
+            ),
+        }
+    }
+    context
+}
+
+/// Run portable `stop` hooks; returns every `continue` reason, in hook order.
+/// An empty result means the turn finishes. Failures never continue (§7.3.8).
+pub async fn run_stop_hooks(
+    hooks: &[Arc<dyn TurnLifecycleHook>],
+    ctx: &TurnHookContext,
+    continuation_active: bool,
+) -> Vec<String> {
+    let data = json!({ "continuation_active": continuation_active });
+    let mut reasons = Vec::new();
+    for hook in hooks {
+        match hook.run(ctx, data.clone()).await {
+            HookOutcome::Continue { reason } => reasons.push(reason),
+            HookOutcome::Allow => {}
+            HookOutcome::Error { message } => tracing::warn!(
+                hook_id = %hook.hook_id().as_str(),
+                message = %message,
+                "stop hook failed (no continuation)"
+            ),
+            _ => tracing::warn!(
+                hook_id = %hook.hook_id().as_str(),
+                "stop hook returned a result this event does not accept; ignoring"
+            ),
+        }
+    }
+    reasons
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::hook_executor::{BashExecOutput, BashHookDispatcher};
-    use crate::user_hook_types::{HookMatcher, HookSource};
+    use crate::user_hook_types::{ExecutorSpec, HookMatcher, HookSource};
     use async_trait::async_trait;
     use std::collections::BTreeMap;
 
@@ -465,7 +533,8 @@ mod tests {
         assert_eq!(
             run_user_prompt_submit_hooks(&[], &turn_ctx(), "original".into()).await,
             UserPromptDecision::Continue {
-                message: "original".into()
+                message: "original".into(),
+                context: vec![],
             }
         );
         for (stdout, exit, policy, expected) in [
@@ -475,6 +544,7 @@ mod tests {
                 OnError::Warn,
                 UserPromptDecision::Continue {
                     message: "original".into(),
+                    context: vec![],
                 },
             ),
             (
@@ -483,6 +553,7 @@ mod tests {
                 OnError::Warn,
                 UserPromptDecision::Continue {
                     message: "rewritten α".into(),
+                    context: vec![],
                 },
             ),
             (
@@ -491,6 +562,7 @@ mod tests {
                 OnError::Warn,
                 UserPromptDecision::Continue {
                     message: "original".into(),
+                    context: vec![],
                 },
             ),
             (
@@ -499,6 +571,7 @@ mod tests {
                 OnError::Warn,
                 UserPromptDecision::Continue {
                     message: "original".into(),
+                    context: vec![],
                 },
             ),
             (
@@ -535,6 +608,7 @@ mod tests {
                 OnError::Warn,
                 UserPromptDecision::Continue {
                     message: "original".into(),
+                    context: vec![],
                 },
             ),
             (
@@ -543,6 +617,7 @@ mod tests {
                 OnError::Allow,
                 UserPromptDecision::Continue {
                     message: "original".into(),
+                    context: vec![],
                 },
             ),
         ] {

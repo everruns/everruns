@@ -127,6 +127,16 @@ impl AfterToolHook for PostToolUseHookAdapter {
         match outcome {
             HookOutcome::Allow => {}
             HookOutcome::Mutate { patch, .. } => apply_post_tool_use_patch(result, &patch),
+            HookOutcome::Context { additional_context } => apply_post_tool_use_patch(
+                result,
+                &json!({ "additional_context": additional_context }),
+            ),
+            HookOutcome::Continue { .. } => {
+                tracing::warn!(
+                    hook_id = %hook_id.as_str(),
+                    "post_tool_use hook returned continue, which only stop hooks may; ignoring"
+                );
+            }
             HookOutcome::Block { reason, .. } => {
                 tracing::warn!(
                     hook_id = %hook_id.as_str(),
@@ -176,9 +186,16 @@ fn apply_post_tool_use_patch(result: &mut ToolResult, patch: &serde_json::Value)
     if let Some(ctx) = patch.get("additional_context").and_then(|v| v.as_str()) {
         // Append as `hook_context` so the model sees the hook's narration.
         match result.result.as_mut() {
-            Some(serde_json::Value::Object(map)) => {
-                map.insert("hook_context".to_string(), json!(ctx));
-            }
+            // Several hooks may each add context: keep every contribution.
+            Some(serde_json::Value::Object(map)) => match map.get_mut("hook_context") {
+                Some(serde_json::Value::String(prior)) => {
+                    prior.push_str("\n\n");
+                    prior.push_str(ctx);
+                }
+                _ => {
+                    map.insert("hook_context".to_string(), json!(ctx));
+                }
+            },
             Some(other) => {
                 let prior = other.clone();
                 *other = json!({ "value": prior, "hook_context": ctx });
@@ -187,6 +204,25 @@ fn apply_post_tool_use_patch(result: &mut ToolResult, patch: &serde_json::Value)
                 result.result = Some(json!({ "hook_context": ctx }));
             }
         }
+    }
+}
+
+/// The executor a spec runs on: a user-config shell command or a portable
+/// Agent Plugins handler. Both go through the session's hook dispatcher.
+pub fn build_hook_executor(
+    spec: &UserHookSpec,
+    dispatcher: Arc<dyn BashHookDispatcher>,
+) -> Arc<dyn HookExecutor> {
+    match &spec.executor {
+        ExecutorSpec::Bash { command, env } => Arc::new(BashHookExecutor::with_dispatcher(
+            command.clone(),
+            env.clone(),
+            dispatcher,
+        )),
+        ExecutorSpec::Portable(handler) => Arc::new(crate::portable_hooks::PortableHookExecutor {
+            handler: handler.clone(),
+            dispatcher,
+        }),
     }
 }
 
@@ -219,13 +255,7 @@ pub fn build_post_tool_use_hooks(
             );
             continue;
         }
-        let executor: Arc<dyn HookExecutor> = match &spec.executor {
-            ExecutorSpec::Bash { command, env } => Arc::new(BashHookExecutor::with_dispatcher(
-                command.clone(),
-                env.clone(),
-                dispatcher.clone(),
-            )),
-        };
+        let executor = build_hook_executor(spec, dispatcher.clone());
         out.push(Arc::new(PostToolUseHookAdapter::with_index(
             spec.clone(),
             executor,
@@ -383,6 +413,14 @@ impl BeforeToolHook for PreToolUseHookAdapter {
 
         match outcome {
             HookOutcome::Allow => BeforeToolDecision::Continue(tool_call),
+            HookOutcome::Context { .. } | HookOutcome::Continue { .. } => {
+                tracing::warn!(
+                    hook_id = %hook_id.as_str(),
+                    tool_call_id = %tool_call.id,
+                    "pre_tool_use hook returned a result this event does not accept; ignoring"
+                );
+                BeforeToolDecision::Continue(tool_call)
+            }
             HookOutcome::Mutate { patch, .. } => {
                 let mutated = apply_pre_tool_use_patch(tool_call, &patch);
                 BeforeToolDecision::Continue(mutated)
@@ -459,13 +497,7 @@ pub fn build_pre_tool_use_hooks(
             );
             continue;
         }
-        let executor: Arc<dyn HookExecutor> = match &spec.executor {
-            ExecutorSpec::Bash { command, env } => Arc::new(BashHookExecutor::with_dispatcher(
-                command.clone(),
-                env.clone(),
-                dispatcher.clone(),
-            )),
-        };
+        let executor = build_hook_executor(spec, dispatcher.clone());
         out.push(Arc::new(PreToolUseHookAdapter::with_index(
             spec.clone(),
             executor,

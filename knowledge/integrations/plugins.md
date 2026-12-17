@@ -11,7 +11,7 @@ tags:
 ## Abstract
 
 A Plugin is an installable package. Everruns accepts the portable
-[Agent Plugins v1.0.0](https://agent-plugins.org/specification) format and the
+[Agent Plugins](https://agent-plugins.org/specification) format (1.0.0 and 1.1.0) and the
 legacy cross-host directory formats used by Claude Code, Codex, and Cursor.
 Installing either dialect into an organization produces a capability with
 reference `plugin:{install_public_id}` that agents and harnesses enable like any other
@@ -24,8 +24,10 @@ passed install-time compilation. Older workers remain readable through the
 reference-only compatibility path, but data-backed contributions require the
 full config contract.
 
-Portable packages use root `plugin.json`, fixed `skills/`, and optional root
-`mcp.json`. Legacy packages continue to use their host-specific hidden manifest,
+Portable packages use root `plugin.json`, fixed `skills/`, optional root
+`mcp.json`, and from 1.1.0 an optional root `hooks.json`. Every component file
+targets the manifest's version; a mismatched `$schema` disables that
+component. Legacy packages continue to use their host-specific hidden manifest,
 component path overrides, `commands/`, `agents/`, and `.mcp.json`. A canonical
 root manifest takes precedence when both forms are present; Everruns-only
 behavior belongs under the `com.everruns` extension namespace.
@@ -93,7 +95,9 @@ capability contributions:
 | `commands/*.md`                   | user-invocable skills (`user_invocable: true`); frontmatter `name`/`description` carried over |
 | `mcp.json` or legacy `.mcp.json` / `mcpServers` | scoped MCP servers; portable Streamable HTTP and legacy HTTP entries are SSRF-validated like all scoped MCP config |
 | `userConfig`                      | *(phase 2)* capability `config_schema`                        |
-| `hooks`, `lspServers`, `monitors`, `themes`, `outputStyles` | ignored; surfaced as install warnings |
+| `hooks.json` (Agent Plugins 1.1.0)  | portable hooks: `UserHookSpec`s run by the portable executor; the capability becomes `risk_level: high` ([user-hooks.md](../runtime-resources/user-hooks.md), "Portable plugin hooks") |
+| `displayName`, `privacyPolicyUrl`, `termsOfServiceUrl` (1.1.0) | display name; the two URLs are install provenance metadata |
+| legacy `hooks`, `lspServers`, `monitors`, `themes`, `outputStyles` | ignored; surfaced as install warnings |
 
 Notes:
 
@@ -103,11 +107,14 @@ Notes:
   personas/behaviors"). Mapping them to agent blueprints or subagent
   definitions is a possible later phase; the install pipeline keeps the raw
   files so re-compilation can change the mapping.
-- Hook components are shell commands on the authoring host and cannot run
-  server-side. If a future phase maps them to `user_hooks`
-  ([user-hooks.md](../runtime-resources/user-hooks.md)), the compiled capability must take
-  `risk_level: high` and the admin assignment gate, same as the planned
-  declarative `user_hooks` field.
+- Portable hooks run in the session's virtual shell with the plugin's text
+  files (outside `skills/`, `commands/`, `agents/`, `assets/`; at most 64
+  files and 512 KiB) mounted read-only. Invalid handlers and unknown events
+  are skipped one by one with install warnings. Legacy host hook formats
+  (Claude Code `hooks/hooks.json`, manifest `hooks`) are shell commands for
+  the authoring host and stay ignored.
+- Per-server `extensions["com.everruns"]` in a 1.1.0 `mcp.json` takes
+  precedence over the manifest-level `com.everruns.mcpServers` entry.
 - Portable names follow the Agent Plugins schema; legacy names retain the host
   convention. Names are unique per organization across installed plugins. The
   server capability identity is the install public ID; standalone runtimes
@@ -446,8 +453,10 @@ capability threat model:
 - The compiled definition passes the full declarative validation: size/count
   limits, text-only files, path traversal rejection, skill name validation,
   SSRF-safe scoped-MCP URL validation.
-- No code-execution components are compiled in v1 (hooks/LSP/monitors are
-  dropped with warnings).
+- The only code-execution component compiled is portable hooks
+  (TM-PLUGIN-011): they run in the sandboxed virtual shell, make the plugin
+  high risk (admin-only attach), and are never added by "All approved".
+  LSP servers and monitors are dropped with warnings.
 - MCP servers declared by a plugin use existing scoped-MCP auth (OAuth /
   API key) with per-org consent, analogous to Claude Code's connector
   enablement step.
@@ -475,4 +484,4 @@ capability threat model:
    UI.
 4. **Later**: publishing (export a declarative capability as a plugin
    directory), org-to-org sharing, `agents/*.md` → blueprints/subagents,
-   hooks → `user_hooks` (high-risk gated), npm source.
+   npm source.

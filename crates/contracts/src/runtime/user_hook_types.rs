@@ -19,7 +19,8 @@ use serde::{Deserialize, Serialize};
 
 /// The lifecycle point at which a hook fires.
 ///
-/// Six events.
+/// Seven events. `Stop` is contributed only by portable Agent Plugins hooks
+/// (see [`PortableHookHandler`]); user-config hooks keep the original six.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum HookEvent {
@@ -29,6 +30,7 @@ pub enum HookEvent {
     PostToolUse,
     TurnEnd,
     SessionEnd,
+    Stop,
 }
 
 impl HookEvent {
@@ -51,6 +53,7 @@ impl HookEvent {
             HookEvent::PostToolUse => "post_tool_use",
             HookEvent::TurnEnd => "turn_end",
             HookEvent::SessionEnd => "session_end",
+            HookEvent::Stop => "stop",
         }
     }
 }
@@ -196,6 +199,100 @@ pub enum ExecutorSpec {
         #[serde(default)]
         env: std::collections::BTreeMap<String, String>,
     },
+    /// A portable Agent Plugins 1.1 hook handler (`hooks.json`). Runs in the
+    /// same virtual shell, but with the portable contract: the event object on
+    /// stdin, `PLUGIN_ROOT`/`PLUGIN_DATA` in the environment, the plugin's
+    /// files at the plugin root, and portable output parsing. See
+    /// `knowledge/runtime-resources/user-hooks.md` ("Portable plugin hooks").
+    Portable(PortableHookHandler),
+}
+
+/// One `hooks.json` handler, with the plugin files it may read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PortableHookHandler {
+    /// Plugin name; selects the plugin root and data directory.
+    pub plugin: String,
+    /// One executable token: a bare name or a `./` plugin-relative path.
+    pub command: String,
+    /// Arguments, with `${PLUGIN_ROOT}` / `${PLUGIN_DATA}` still unexpanded.
+    #[serde(default)]
+    pub args: Vec<String>,
+    /// The plugin's text files, mounted read-only at the plugin root.
+    #[serde(default)]
+    pub files: Vec<PortableHookFile>,
+}
+
+/// A plugin file made available to portable hook handlers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PortableHookFile {
+    /// Path relative to the plugin root, `/`-separated.
+    pub path: String,
+    pub content: String,
+}
+
+/// Most arguments one portable handler may pass.
+pub const MAX_PORTABLE_HOOK_ARGS: usize = 64;
+/// Most plugin files mounted for portable handlers.
+pub const MAX_PORTABLE_HOOK_FILES: usize = 64;
+/// Most bytes of plugin files mounted for portable handlers.
+pub const MAX_PORTABLE_HOOK_FILE_BYTES: usize = 512 * 1024;
+
+impl PortableHookHandler {
+    /// Checks the handler against Agent Plugins 1.1 command rules and the mount limits.
+    pub fn validate(&self) -> Result<(), HookSpecError> {
+        if self.command.is_empty() {
+            return Err(HookSpecError::EmptyCommand);
+        }
+        let command_len = self.command.len() + self.args.iter().map(String::len).sum::<usize>();
+        if command_len > MAX_HOOK_COMMAND_BYTES {
+            return Err(HookSpecError::CommandTooLong);
+        }
+        if !is_portable_command_token(&self.command) {
+            return Err(HookSpecError::InvalidPortableCommand(self.command.clone()));
+        }
+        if self.args.len() > MAX_PORTABLE_HOOK_ARGS
+            || self.args.iter().any(|arg| arg.contains('\0'))
+        {
+            return Err(HookSpecError::InvalidPortableArgs);
+        }
+        let bytes: usize = self.files.iter().map(|f| f.content.len()).sum();
+        if self.files.len() > MAX_PORTABLE_HOOK_FILES
+            || bytes > MAX_PORTABLE_HOOK_FILE_BYTES
+            || self
+                .files
+                .iter()
+                .any(|f| !is_contained_relative_path(&f.path))
+        {
+            return Err(HookSpecError::InvalidPortableFiles);
+        }
+        if !is_contained_relative_path(&self.plugin) || self.plugin.contains('/') {
+            return Err(HookSpecError::InvalidPortableCommand(self.plugin.clone()));
+        }
+        Ok(())
+    }
+}
+
+/// Agent Plugins 1.1 §7.3.1: a handler command is one executable token, either
+/// a bare name or a plugin-relative `./` path that stays inside the plugin.
+pub fn is_portable_command_token(command: &str) -> bool {
+    if command.is_empty() || command.contains('\0') {
+        return false;
+    }
+    match command.strip_prefix("./") {
+        Some(relative) => is_contained_relative_path(relative),
+        None => !command.contains('/') && !command.contains('\\'),
+    }
+}
+
+/// A non-empty relative path with no `..`, empty, or absolute segments.
+pub fn is_contained_relative_path(path: &str) -> bool {
+    !path.is_empty()
+        && !path.starts_with('/')
+        && !path.contains('\\')
+        && !path.contains('\0')
+        && path
+            .split('/')
+            .all(|segment| !segment.is_empty() && segment != "." && segment != "..")
 }
 
 pub const MAX_HOOK_ENV_VARS: usize = 16;
@@ -321,6 +418,14 @@ pub enum HookSpecError {
     EmptyCommand,
     #[error("hook tool_name_glob `{0}` contains unsupported syntax")]
     UnsupportedGlob(String),
+    #[error("portable hook command `{0}` must be one bare executable name or a ./ plugin path")]
+    InvalidPortableCommand(String),
+    #[error("portable hook has too many arguments or an argument with a NUL byte")]
+    InvalidPortableArgs,
+    #[error("portable hook plugin files exceed the limits or escape the plugin root")]
+    InvalidPortableFiles,
+    #[error("hook event `{0}` is available to portable plugin hooks only")]
+    PortableOnlyEvent(&'static str),
 }
 
 impl UserHookSpec {
@@ -362,7 +467,12 @@ impl UserHookSpec {
                 if env.len() > MAX_HOOK_ENV_VARS {
                     return Err(HookSpecError::TooManyEnvVars);
                 }
+                // `stop` has only the portable contract (continue + reason).
+                if self.event == HookEvent::Stop {
+                    return Err(HookSpecError::PortableOnlyEvent(self.event.as_str()));
+                }
             }
+            ExecutorSpec::Portable(handler) => handler.validate()?,
         }
 
         validate_optional_matcher_string("tool_name", &self.matcher.tool_name)?;
@@ -445,6 +555,11 @@ pub enum HookOutcome {
     /// Executor failed (timeout, non-JSON output, sandbox error). The
     /// adapter applies the `on_error` policy to decide what to do.
     Error { message: String },
+    /// Portable `additional_context`: text for the receiving agent's context
+    /// (`session_start`, `user_prompt_submit`, `post_tool_use`).
+    Context { additional_context: String },
+    /// Portable `stop` result: ask the root agent for one more pass.
+    Continue { reason: String },
 }
 
 #[cfg(test)]
@@ -758,7 +873,9 @@ mod tests {
         assert!(hook.matcher.matches("anything", &json!({})));
         assert!(hook.id.is_none());
         assert!(hook.description.is_none());
-        let ExecutorSpec::Bash { command, env } = &hook.executor;
+        let ExecutorSpec::Bash { command, env } = &hook.executor else {
+            panic!("expected a bash executor");
+        };
         assert_eq!(command, "true");
         assert!(env.is_empty());
         assert_eq!(hook.resolve_id(2).as_str(), "user:pre_tool_use_2");
@@ -785,7 +902,9 @@ mod tests {
         assert_eq!(hook.on_error, OnError::Block);
         assert_eq!(hook.description.as_deref(), Some("format after edit"));
         assert_eq!(hook.resolve_id(0).as_str(), "quality:fmt");
-        let ExecutorSpec::Bash { command, env } = &hook.executor;
+        let ExecutorSpec::Bash { command, env } = &hook.executor else {
+            panic!("expected a bash executor");
+        };
         assert_eq!(command, "scripts/fmt.sh");
         assert_eq!(
             env,

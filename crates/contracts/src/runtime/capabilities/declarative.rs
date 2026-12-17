@@ -78,6 +78,67 @@ pub struct DeclarativeCapabilityDefinition {
     /// provides less. `None` means no requirement.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub environment: Option<super::PluginEnvironment>,
+    /// Portable Agent Plugins 1.1 hooks (`hooks.json`, plugins only). A
+    /// definition carrying hooks must be `RiskLevel::High`, so attaching it
+    /// passes the admin gate shell hooks have (TM-HOOK-004/006).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hooks: Option<PluginHooks>,
+}
+
+/// Compiled `hooks.json`: the valid handlers and the plugin files they run with.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PluginHooks {
+    pub handlers: Vec<PluginHookHandler>,
+    /// Plugin text files mounted read-only at the plugin root.
+    #[serde(default)]
+    pub files: Vec<crate::runtime::user_hook_types::PortableHookFile>,
+}
+
+/// One handler from `hooks.json`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PluginHookHandler {
+    pub event: crate::runtime::user_hook_types::HookEvent,
+    pub command: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+}
+
+/// Portable handlers time out after this long; a timeout is a handler failure.
+pub const PORTABLE_HOOK_TIMEOUT_MS: u32 = 10_000;
+
+impl PluginHooks {
+    /// The hook specs these handlers contribute for capability `capability_id`.
+    pub fn user_hook_specs(
+        &self,
+        plugin: &str,
+        capability_id: &str,
+    ) -> Vec<crate::runtime::user_hook_types::UserHookSpec> {
+        use crate::runtime::user_hook_types::{
+            ExecutorSpec, HookMatcher, HookSource, OnError, PortableHookHandler, UserHookSpec,
+        };
+        self.handlers
+            .iter()
+            .enumerate()
+            .map(|(index, handler)| UserHookSpec {
+                id: Some(format!("{}_{index}", handler.event.as_str())),
+                event: handler.event,
+                matcher: HookMatcher::default(),
+                executor: ExecutorSpec::Portable(PortableHookHandler {
+                    plugin: plugin.to_string(),
+                    command: handler.command.clone(),
+                    args: handler.args.clone(),
+                    files: self.files.clone(),
+                }),
+                timeout_ms: PORTABLE_HOOK_TIMEOUT_MS,
+                // A failed portable handler is "no result" (Agent Plugins §7.3.2).
+                on_error: OnError::Warn,
+                description: None,
+                source: HookSource::Capability {
+                    capability_id: capability_id.to_string(),
+                },
+            })
+            .collect()
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -137,11 +198,26 @@ impl Default for DeclarativeCapabilityDefinition {
             features: Vec::new(),
             risk_level: RiskLevel::Low,
             environment: None,
+            hooks: None,
         }
     }
 }
 
 impl DeclarativeCapabilityDefinition {
+    /// Hook specs contributed by this definition's portable plugin hooks.
+    pub fn user_hook_specs(
+        &self,
+        capability_id: &str,
+    ) -> Vec<crate::runtime::user_hook_types::UserHookSpec> {
+        if !self.status.is_active() {
+            return Vec::new();
+        }
+        self.hooks
+            .as_ref()
+            .map(|hooks| hooks.user_hook_specs(&self.name, capability_id))
+            .unwrap_or_default()
+    }
+
     pub fn mounts(&self, capability_id: &str) -> Vec<MountPoint> {
         self.files
             .iter()
@@ -277,6 +353,36 @@ pub fn plugin_capability_info(
     }
 }
 
+/// Most handlers one plugin may declare across all events.
+pub const MAX_PLUGIN_HOOK_HANDLERS: usize = 32;
+
+fn validate_plugin_hooks(
+    definition: &DeclarativeCapabilityDefinition,
+    hooks: &PluginHooks,
+) -> Result<(), String> {
+    use crate::runtime::user_hook_types::PortableHookHandler;
+    // Hooks run plugin code on every turn: same admin gate as shell hooks.
+    if definition.risk_level != RiskLevel::High {
+        return Err("a definition with hooks must have risk_level high".to_string());
+    }
+    if hooks.handlers.len() > MAX_PLUGIN_HOOK_HANDLERS {
+        return Err(format!(
+            "hooks cannot contain more than {MAX_PLUGIN_HOOK_HANDLERS} handlers"
+        ));
+    }
+    for handler in &hooks.handlers {
+        PortableHookHandler {
+            plugin: definition.name.clone(),
+            command: handler.command.clone(),
+            args: handler.args.clone(),
+            files: hooks.files.clone(),
+        }
+        .validate()
+        .map_err(|error| format!("hook {}: {error}", handler.event.as_str()))?;
+    }
+    Ok(())
+}
+
 pub fn validate_declarative_capability_definition(
     definition: &DeclarativeCapabilityDefinition,
 ) -> Result<(), String> {
@@ -317,6 +423,10 @@ pub fn validate_declarative_capability_definition(
         return Err(format!(
             "skills cannot contain more than {MAX_SKILLS} entries"
         ));
+    }
+
+    if let Some(hooks) = &definition.hooks {
+        validate_plugin_hooks(definition, hooks)?;
     }
 
     for dependency in &definition.dependencies {
