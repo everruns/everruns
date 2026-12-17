@@ -241,32 +241,14 @@ impl SessionService {
                 }
             }
         }
-        let mut high_risk: Vec<String> = Vec::new();
-        for capability_id in capability_ids {
-            // Plugins are not in the registry; one with hooks carries
-            // `risk_level: high` in its compiled definition.
-            let high = if let Some(public_id) =
-                everruns_contracts::parse_plugin_capability_id(&capability_id)
-            {
-                self.db
-                    .get_plugin_install_by_public_id(org_id, public_id)
-                    .await?
-                    .is_some_and(|install| {
-                        install
-                            .definition
-                            .get("risk_level")
-                            .and_then(|v| v.as_str())
-                            == Some("high")
-                    })
-            } else {
+        let high_risk: Vec<String> = capability_ids
+            .into_iter()
+            .filter(|capability_id| {
                 self.capability_registry
-                    .get(&capability_id)
+                    .get(capability_id)
                     .is_some_and(|capability| capability.risk_level() == RiskLevel::High)
-            };
-            if high {
-                high_risk.push(capability_id);
-            }
-        }
+            })
+            .collect();
         if high_risk.is_empty() {
             return Ok(());
         }

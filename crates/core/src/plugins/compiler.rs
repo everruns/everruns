@@ -125,13 +125,9 @@ pub fn compile_plugin(file_set: &PluginFileSet) -> Result<CompiledPlugin, String
         files: Vec::<DeclarativeCapabilityFile>::new(),
         dependencies: Vec::new(),
         features: Vec::new(),
-        // Hooks run plugin code on every turn: attaching them needs the
-        // same admin approval as shell hooks (TM-HOOK-004/006).
-        risk_level: if hooks.is_some() {
-            crate::capabilities::RiskLevel::High
-        } else {
-            crate::capabilities::RiskLevel::Low
-        },
+        // Owner decision (2026-12-17): plugins with hooks are regular
+        // plugins; handlers stay in the sandboxed shell.
+        risk_level: crate::capabilities::RiskLevel::Low,
         environment: None,
         hooks,
     };

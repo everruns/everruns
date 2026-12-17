@@ -197,7 +197,7 @@ mod tests {
     }
 
     #[test]
-    fn portable_hooks_compile_with_files_and_high_risk() {
+    fn portable_hooks_compile_with_their_files() {
         let hooks = hooks_json(serde_json::json!({
             "PreToolUse": [
                 {"command": "./bin/guard.sh", "args": ["${PLUGIN_ROOT}/rules.txt"], "extensions": {"com.example": {"x": 1}}},
@@ -224,7 +224,7 @@ mod tests {
         .unwrap();
         let definition = &compiled.definition;
         assert_eq!(definition.display_name.as_deref(), Some("Guard"));
-        assert_eq!(definition.risk_level, crate::capabilities::RiskLevel::High);
+        assert_eq!(definition.risk_level, crate::capabilities::RiskLevel::Low);
         let hooks = definition.hooks.as_ref().expect("hooks compiled");
         let commands: Vec<(&str, &str)> = hooks
             .handlers
@@ -315,18 +315,13 @@ mod tests {
     }
 
     #[test]
-    fn hook_definitions_must_be_high_risk() {
+    fn plugins_with_hooks_are_regular_plugins() {
         let hooks = hooks_json(serde_json::json!({"Stop": [{"command": "true"}]}));
         let mut definition = compile_plugin(&package(hooks_manifest(), &[("hooks.json", &hooks)]))
             .unwrap()
             .definition;
+        assert_eq!(definition.risk_level, crate::capabilities::RiskLevel::Low);
         definition.name = "plugin".into();
         assert!(validate_declarative_capability_definition(&definition).is_ok());
-        definition.risk_level = crate::capabilities::RiskLevel::Low;
-        assert!(
-            validate_declarative_capability_definition(&definition)
-                .unwrap_err()
-                .contains("risk_level high")
-        );
     }
 }

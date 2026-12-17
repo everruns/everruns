@@ -78,9 +78,9 @@ pub struct DeclarativeCapabilityDefinition {
     /// provides less. `None` means no requirement.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub environment: Option<super::PluginEnvironment>,
-    /// Portable Agent Plugins 1.1 hooks (`hooks.json`, plugins only). A
-    /// definition carrying hooks must be `RiskLevel::High`, so attaching it
-    /// passes the admin gate shell hooks have (TM-HOOK-004/006).
+    /// Portable Agent Plugins 1.1 hooks (`hooks.json`, plugins only). They
+    /// run in the sandboxed virtual shell, so a plugin with hooks is attached
+    /// like any other plugin.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hooks: Option<PluginHooks>,
 }
@@ -361,10 +361,6 @@ fn validate_plugin_hooks(
     hooks: &PluginHooks,
 ) -> Result<(), String> {
     use crate::runtime::user_hook_types::PortableHookHandler;
-    // Hooks run plugin code on every turn: same admin gate as shell hooks.
-    if definition.risk_level != RiskLevel::High {
-        return Err("a definition with hooks must have risk_level high".to_string());
-    }
     if hooks.handlers.len() > MAX_PLUGIN_HOOK_HANDLERS {
         return Err(format!(
             "hooks cannot contain more than {MAX_PLUGIN_HOOK_HANDLERS} handlers"

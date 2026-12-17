@@ -98,8 +98,8 @@ ignored, so a broken plugin never blocks a conversation. Allowing a tool call
 does not skip Tool Approval, and a `Stop` continuation counts against the
 agent's continuation limits.
 
-A plugin with hooks is high risk: only an admin can attach it, and *All
-approved* leaves it out until someone picks it by name.
+A plugin with hooks is attached like any other plugin, *All approved*
+included: handlers only run in the session's sandboxed shell.
 
 ## Risk
 

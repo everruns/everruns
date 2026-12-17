@@ -550,25 +550,7 @@ impl CapabilityService {
         cap_refs: &[&str],
     ) -> Result<Vec<String>> {
         let mut refs: Vec<String> = cap_refs.iter().map(|id| (*id).to_string()).collect();
-        let mut high_risk_plugins = Vec::new();
         for cap_ref in cap_refs {
-            // A plugin's risk comes from its compiled definition: one with
-            // hooks is high risk, the same gate shell hooks have.
-            if let Some(public_id) = everruns_contracts::parse_plugin_capability_id(cap_ref) {
-                if let Some(install) = self
-                    .db
-                    .get_plugin_install_by_public_id(org_id, public_id)
-                    .await?
-                    && install
-                        .definition
-                        .get("risk_level")
-                        .and_then(|v| v.as_str())
-                        == Some("high")
-                {
-                    high_risk_plugins.push((*cap_ref).to_string());
-                }
-                continue;
-            }
             if !is_declarative_capability(cap_ref) {
                 continue;
             }
@@ -596,9 +578,7 @@ impl CapabilityService {
 
         refs.sort();
         refs.dedup();
-        let mut high = self.high_risk_ids(&refs.iter().map(String::as_str).collect::<Vec<_>>());
-        high.extend(high_risk_plugins);
-        Ok(high)
+        Ok(self.high_risk_ids(&refs.iter().map(String::as_str).collect::<Vec<_>>()))
     }
 
     /// List system commands from all registered capabilities.

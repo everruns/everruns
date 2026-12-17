@@ -20,6 +20,6 @@ if grep -q 'rm -rf'; then
 fi
 ```
 
-Handlers read the event on stdin in the session's sandboxed shell, with the plugin's files read-only. They can add context at the start of a conversation, to a message or to a tool result, deny a prompt or tool call, or ask the agent to keep going when it stops. A failing handler is ignored. Plugins with hooks need an admin to attach them. See [Plugins](/capabilities/plugins/#hooks).
+Handlers read the event on stdin in the session's sandboxed shell, with the plugin's files read-only. They can add context at the start of a conversation, to a message or to a tool result, deny a prompt or tool call, or ask the agent to keep going when it stops. A failing handler is ignored. Plugins with hooks attach like any other plugin. See [Plugins](/capabilities/plugins/#hooks).
 
 Bash hooks from the `user_hooks` capability now also run on data plane v2.

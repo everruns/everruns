@@ -401,9 +401,9 @@ Decisions:
 - Subagent sessions run `PreToolUse`, `PostToolUse` and `UserPromptSubmit`,
   but not `SessionStart` or `Stop`: the parent is the one that starts and
   stops.
-- A plugin with hooks compiles to `risk_level: high`. Attaching it to an
-  agent or session needs an org admin, and "All approved" never includes it:
-  it runs code on every turn, so someone attaches it by name.
+- A plugin with hooks stays a regular plugin (`risk_level: low`, included by
+  "All approved"), owner decision 2026-12-17: handlers only reach the
+  sandboxed shell, unlike agent-authored bash hooks, which stay high risk.
 - The data plane v2 executor (agentd) now wires the bashkit dispatcher, so
   bash user hooks and portable hooks run on cells as on the control plane.
 

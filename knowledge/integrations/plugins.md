@@ -454,8 +454,9 @@ capability threat model:
   limits, text-only files, path traversal rejection, skill name validation,
   SSRF-safe scoped-MCP URL validation.
 - The only code-execution component compiled is portable hooks
-  (TM-PLUGIN-011): they run in the sandboxed virtual shell, make the plugin
-  high risk (admin-only attach), and are never added by "All approved".
+  (TM-PLUGIN-011): they run in the sandboxed virtual shell. Owner decision
+  (2026-12-17): a plugin with hooks is a regular plugin (low risk, included
+  by "All approved").
   LSP servers and monitors are dropped with warnings.
 - MCP servers declared by a plugin use existing scoped-MCP auth (OAuth /
   API key) with per-org consent, analogous to Claude Code's connector
