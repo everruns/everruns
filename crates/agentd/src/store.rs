@@ -795,6 +795,7 @@ impl Store {
     }
 
     /// Context decoding shares the bounded CPU lane, with no state guard.
+    #[cfg(test)]
     pub(crate) async fn segment_context(
         &self,
         session: SessionId,
