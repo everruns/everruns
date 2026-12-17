@@ -881,6 +881,15 @@ impl Store {
     }
 }
 
+/// Events built from stored segments by this process, ever.
+///
+/// Decision (2026-12-17): tests bound a read by what it decodes, not by how
+/// long it took. A long session's turn once decoded its whole history (about
+/// 200 MB for 36,000 events) and was OOM-killed only on prod, where sessions
+/// are long; timings on a laptop-sized log never showed it. One relaxed add
+/// per event built costs nothing next to the decode itself.
+pub static EVENTS_DECODED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 /// The events `from..=to` of a stored JSON array of events.
 ///
 /// Decision (2026-12-17): a compaction run used to rewrite most of a long
@@ -905,6 +914,7 @@ pub(crate) fn decode_range(bytes: &[u8], from: i32, to: i32) -> anyhow::Result<V
         }
         out.push(serde_json::from_str(element.get())?);
     }
+    EVENTS_DECODED.fetch_add(out.len() as u64, std::sync::atomic::Ordering::Relaxed);
     Ok(out)
 }
 

@@ -2,6 +2,10 @@
 
 ## 2026-12-17
 
+- [Segment packs](execution/data-plane-v2/segment-packs.md): a new turn reads whole only the
+  open turn's events, not everything since the last finished turn; a 40,000-event test
+  session bounds what a turn decodes from the store.
+
 - [Decisions service](operations/decisions-service.md): Jev 1.16, TypeSafe's first long-term
   support model, joins the decision catalog with explicit OpenRouter wire aliases; catalog cost
   uses the standard rate rather than the December introductory price.
