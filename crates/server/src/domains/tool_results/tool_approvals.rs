@@ -25,7 +25,6 @@ use std::collections::{HashMap, HashSet};
 use chrono::{DateTime, Utc};
 use everruns_contracts::tool_types::{APPROVE_TOOL_CALL_TOOL, ToolApprovalRequired};
 use everruns_contracts::typed_id::SessionId;
-use everruns_core::Caller;
 use everruns_core::events::{EventRequest, InputMessageData, ToolCompletedData};
 use everruns_core::message::{ContentPart, RuntimeMessage};
 

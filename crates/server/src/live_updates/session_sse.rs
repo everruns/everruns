@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
-use everruns_core::{Event, EventListener};
+use everruns_core::Event;
 use futures::{
     StreamExt,
     stream::{self, Stream},
