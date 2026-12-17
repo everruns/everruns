@@ -12,7 +12,9 @@ overrides:
   cross-spawn: 7.1.2
   dompurify: 3.5.0
   http-cache-semantics: 4.3.0
-  vite: 8.3.3
+  vite: 8.3.7
+  semver@>=7.0.0 <7.8.6: 7.8.6
+  css-what@<8.1.0: 8.1.0
   katex: 0.18.2
   '@astrojs/mdx': 6.0.2
   esbuild: 0.28.1
@@ -314,7 +316,7 @@ packages:
   '@astrojs/vite-plugin-astro@0.1.3':
     resolution: {integrity: sha512-yj+xGnr3HeHUtIdra/tWizJuisBoxAuWlBTElMlf22FpSxinrTwTl/dqftG0D2BsQTcn4/shgCCUwcnkcZ8buA==}
     peerDependencies:
-      vite: 8.3.3
+      vite: 8.3.7
 
   '@astrojs/yaml2ts@0.2.4':
     resolution: {integrity: sha512-8oddpOae35pJsXPQXhTkM0ypfKPskVsh2bCxRtbf7e+/Epw2nReakFYpLKjZMEr75CsoF203PMnCocpfz0s69A==}
@@ -2542,9 +2544,9 @@ packages:
     resolution: {integrity: sha512-X7sjQzceUhu1u7Y/ylrRZFU2FS6LRiFVp6rKLPg23y3x3c3DOKAwuXGDp+PAGjh6CSnCjYeAul8pcT8bAl+lSA==}
     engines: {node: ^10 || ^12.20.0 || ^14.13.0 || >=15.0.0}
 
-  css-what@7.0.0:
-    resolution: {integrity: sha512-wD5oz5xibMOPHzy13CyGmogB3phdvcDaB5t0W/Nr5Z2O/agcB8YwOz6e2Lsp10pNDzBoDO9nVa3RGs/2BttpHQ==}
-    engines: {node: '>= 6'}
+  css-what@8.1.0:
+    resolution: {integrity: sha512-P7VMq265N8+Qgb8o6dPpyGgq4oPa8kLaLKOadQva5Tk+JwPALXRh9TIqN3U4moxXJIUFrMFbgqg9D54FuWpGgQ==}
+    engines: {node: '>=20.19.0'}
 
   cssesc@3.0.0:
     resolution: {integrity: sha512-/Tb/JcjK111nNScGob5MNtsntNM1aCNUDipB/TkwZFhyDrrE47SOx/18wF2bbjgc3ZzCSKW1T5nt5EbFoAz/Vg==}
@@ -4457,8 +4459,8 @@ packages:
   scheduler@0.28.0:
     resolution: {integrity: sha512-juorfCmIkIw8tT+p5BXSm6PJjQF/ycEYmKyzURCIt/RaZIhL+PulbQ9Yu2z1HdOJDdqDTlxA1+xKBmHXJsczAw==}
 
-  semver@7.8.5:
-    resolution: {integrity: sha512-Y7/KDsb8LjooZpwaqGyulO6DQlksgCncchHGk+sZIY4SBvUocMBEFH5Ur1fI4dV+Jvl0w6cjvucaIi40puRioA==}
+  semver@7.8.6:
+    resolution: {integrity: sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw==}
     engines: {node: '>=10'}
     hasBin: true
 
@@ -4978,13 +4980,13 @@ packages:
   victory-vendor@37.3.6:
     resolution: {integrity: sha512-SbPDPdDBYp+5MJHhBCAyI7wKM3d5ivekigc2Dk2s7pgbZ9wIgIBYGVw4zGHBml/qTFbexrofXW6Gu4noGxrOwQ==}
 
-  vite@8.3.3:
-    resolution: {integrity: sha512-cTAldKPImjg6c+gk48U19POPn3GCBzZwpdsN8ZMEEcbpes+6/wvfqUd0C2y3qYY4wsj8PwgFwrZ/1jBPVttMSg==}
+  vite@8.3.7:
+    resolution: {integrity: sha512-oxh0dMxrayBr33ScJvvBJ2HBQ2jc1TBrXKR2NyL/MJ9WPuX19mN2DXWUmywKdyw5RFVQBo8hmtb2FMC0LHrnng==}
     engines: {node: ^20.19.0 || >=22.12.0}
     hasBin: true
     peerDependencies:
       '@types/node': ^20.19.0 || >=22.12.0
-      '@vitejs/devtools': ^0.7.1
+      '@vitejs/devtools': ^0.7.1 || ^0.8.0
       esbuild: 0.28.1
       jiti: '>=1.21.0'
       less: ^4.0.0
@@ -5024,7 +5026,7 @@ packages:
   vitefu@1.1.4:
     resolution: {integrity: sha512-qbEIDswfXH3x3IYRMScl/bf1AVW0dn7Z8qkr7g7nohkusfuC7tcFa7t5EoTOz60AunosLM9sDrDjHxsX+Up+CQ==}
     peerDependencies:
-      vite: 8.3.3
+      vite: 8.3.7
     peerDependenciesMeta:
       vite:
         optional: true
@@ -5512,7 +5514,7 @@ snapshots:
       is-docker: 4.0.0
       package-manager-detector: 1.9.0
 
-  '@astrojs/vite-plugin-astro@0.1.3(vite@8.3.3(@types/node@26.6.6)(esbuild@0.28.1)(yaml@2.8.4))':
+  '@astrojs/vite-plugin-astro@0.1.3(vite@8.3.7(@types/node@26.6.6)(esbuild@0.28.1)(yaml@2.8.4))':
     dependencies:
       '@astrojs/compiler-rs': 0.5.3
       '@astrojs/internal-helpers': 0.13.2
@@ -5522,7 +5524,7 @@ snapshots:
       magic-string: 1.4.5
       rolldown: 1.2.19
       smol-toml: 1.9.0
-      vite: 8.3.3(@types/node@26.6.6)(esbuild@0.28.1)(yaml@2.8.4)
+      vite: 8.3.7(@types/node@26.6.6)(esbuild@0.28.1)(yaml@2.8.4)
       zod: 4.6.7
 
   '@astrojs/yaml2ts@0.2.4':
@@ -5792,7 +5794,7 @@ snapshots:
       lit: 3.3.3
       lucide: 0.525.0
       marked: 12.0.2
-      semver: 7.8.5
+      semver: 7.8.6
     transitivePeerDependencies:
       - '@ag-ui/core'
       - encoding
@@ -7549,7 +7551,7 @@ snapshots:
       '@astrojs/markdown-satteri': 0.4.10
       '@astrojs/runtime': 0.1.2
       '@astrojs/telemetry': 3.4.2
-      '@astrojs/vite-plugin-astro': 0.1.3(vite@8.3.3(@types/node@26.6.6)(esbuild@0.28.1)(yaml@2.8.4))
+      '@astrojs/vite-plugin-astro': 0.1.3(vite@8.3.7(@types/node@26.6.6)(esbuild@0.28.1)(yaml@2.8.4))
       '@capsizecss/unpack': 4.0.1
       '@clack/prompts': 1.9.0
       '@oslojs/encoding': 1.1.0
@@ -7592,8 +7594,8 @@ snapshots:
       unifont: 1.0.3
       unstorage: 1.17.6
       verkit: 0.5.0
-      vite: 8.3.3(@types/node@26.6.6)(esbuild@0.28.1)(yaml@2.8.4)
-      vitefu: 1.1.4(vite@8.3.3(@types/node@26.6.6)(esbuild@0.28.1)(yaml@2.8.4))
+      vite: 8.3.7(@types/node@26.6.6)(esbuild@0.28.1)(yaml@2.8.4)
+      vitefu: 1.1.4(vite@8.3.7(@types/node@26.6.6)(esbuild@0.28.1)(yaml@2.8.4))
       xxhash-wasm: 1.1.0
       zod: 4.6.7
     optionalDependencies:
@@ -7799,7 +7801,7 @@ snapshots:
   css-select@6.0.0:
     dependencies:
       boolbase: 1.0.0
-      css-what: 7.0.0
+      css-what: 8.1.0
       domhandler: 5.0.3
       domutils: 3.2.2
       nth-check: 2.1.1
@@ -7816,7 +7818,7 @@ snapshots:
       mdn-data: 2.27.1
       source-map-js: 1.2.2
 
-  css-what@7.0.0: {}
+  css-what@8.1.0: {}
 
   cssesc@3.0.0: {}
 
@@ -10563,7 +10565,7 @@ snapshots:
 
   scheduler@0.28.0: {}
 
-  semver@7.8.5: {}
+  semver@7.8.6: {}
 
   send@1.2.1:
     dependencies:
@@ -10596,7 +10598,7 @@ snapshots:
     dependencies:
       '@img/colour': 1.1.0
       detect-libc: 2.1.2
-      semver: 7.8.5
+      semver: 7.8.6
     optionalDependencies:
       '@img/sharp-darwin-arm64': 0.35.5
       '@img/sharp-darwin-x64': 0.35.5
@@ -10896,7 +10898,7 @@ snapshots:
       commander: 11.1.0
       css-select: 6.0.0
       css-tree: 3.2.1
-      css-what: 7.0.0
+      css-what: 8.1.0
       csso: 5.0.5
       picocolors: 1.1.1
       sax: 1.6.1
@@ -10959,7 +10961,7 @@ snapshots:
 
   typescript-auto-import-cache@0.3.6:
     dependencies:
-      semver: 7.8.5
+      semver: 7.8.6
 
   typescript@6.0.3: {}
 
@@ -11207,7 +11209,7 @@ snapshots:
       d3-time: 3.1.1
       d3-timer: 3.0.2
 
-  vite@8.3.3(@types/node@26.6.6)(esbuild@0.28.1)(yaml@2.8.4):
+  vite@8.3.7(@types/node@26.6.6)(esbuild@0.28.1)(yaml@2.8.4):
     dependencies:
       lightningcss: 1.33.0
       picomatch: 4.0.7
@@ -11220,9 +11222,9 @@ snapshots:
       fsevents: 2.3.3
       yaml: 2.8.4
 
-  vitefu@1.1.4(vite@8.3.3(@types/node@26.6.6)(esbuild@0.28.1)(yaml@2.8.4)):
+  vitefu@1.1.4(vite@8.3.7(@types/node@26.6.6)(esbuild@0.28.1)(yaml@2.8.4)):
     optionalDependencies:
-      vite: 8.3.3(@types/node@26.6.6)(esbuild@0.28.1)(yaml@2.8.4)
+      vite: 8.3.7(@types/node@26.6.6)(esbuild@0.28.1)(yaml@2.8.4)
 
   volar-service-css@0.0.71(@volar/language-service@2.4.28):
     dependencies:
@@ -11265,7 +11267,7 @@ snapshots:
   volar-service-typescript@0.0.71(@volar/language-service@2.4.28):
     dependencies:
       path-browserify: 1.0.1
-      semver: 7.8.5
+      semver: 7.8.6
       typescript-auto-import-cache: 0.3.6
       vscode-languageserver-textdocument: 1.0.12
       vscode-nls: 5.2.0
