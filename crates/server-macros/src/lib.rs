@@ -65,14 +65,30 @@ pub fn sql(item: TokenStream) -> TokenStream {
         .into()
 }
 
-/// No-op stand-ins for utoipa's document macros, re-exported as `utoipa` by
+/// No-op stand-ins for utoipa's macros, re-exported as `utoipa` by
 /// `everruns-openapi-switch` when the server is built without its `openapi`
 /// feature. They accept utoipa's helper attributes and emit nothing, so the
-/// server's ~500 path operations cost nothing in a build that does not
-/// produce the OpenAPI document.
+/// server's ~500 path operations and ~1,500 schema derives cost nothing in a
+/// build that does not produce the OpenAPI document.
 #[proc_macro_derive(IntoParams, attributes(param, into_params, serde))]
 pub fn noop_into_params(_item: TokenStream) -> TokenStream {
     TokenStream::new()
+}
+
+/// See [`noop_into_params`]. Emits only an empty impl of the stand-in
+/// `utoipa::ToSchema` marker, so `CommandSchema`'s blanket impl still tells
+/// derived types from hand-written ones. Command parameter and output schemas
+/// come from the committed `crates/server/command-schemas.json` in such a
+/// build.
+#[proc_macro_derive(ToSchema, attributes(schema, serde))]
+pub fn noop_to_schema(item: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(item as syn::DeriveInput);
+    let name = &input.ident;
+    let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
+    quote! {
+        impl #impl_generics ::utoipa::ToSchema for #name #ty_generics #where_clause {}
+    }
+    .into()
 }
 
 /// See [`noop_into_params`].

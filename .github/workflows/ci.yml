@@ -295,6 +295,10 @@ jobs:
               - 'crates/server/Cargo.toml'
               - 'crates/server/src/bin/export_openapi.rs'
               - 'docs/api/openapi.json'
+              - 'crates/server/command-schemas.json'
+              # Command schemas also derive from core/capabilities types.
+              - 'crates/core/src/**'
+              - 'crates/capabilities/src/**'
               # The running server serves the committed spec
               # (crates/server/src/openapi/mod.rs), so any server source
               # change re-checks it.
@@ -2745,8 +2749,9 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
           shared-key: openapi-v1
 
-      # `openapi` builds the document (`#[utoipa::path]` operations, `ApiDoc`);
-      # every other server build skips it and serves the committed spec.
+      # `openapi` builds the document (`#[utoipa::path]` operations, `ApiDoc`)
+      # and the command schemas (`ToSchema`); every other server build skips
+      # both and serves the committed files.
       # One compile: building the `openapi` test target also builds the
       # exporter binary with the same (dev-dependency) feature set. A separate
       # `cargo build --bin` resolved features differently and compiled the
@@ -2759,6 +2764,7 @@ jobs:
           node --test scripts/canonicalize-openapi.test.mjs
           ./target/debug/export-openapi > /tmp/openapi-fresh.json
           node scripts/canonicalize-openapi.mjs /tmp/openapi-fresh.json
+          ./target/debug/export-openapi --command-schemas > /tmp/command-schemas-fresh.json
 
       - name: Compare with committed spec
         run: |
@@ -2773,6 +2779,28 @@ jobs:
             exit 1
           fi
           echo "✅ OpenAPI spec is up to date"
+          # The server serves these when built without `openapi`
+          # (crates/server/src/domains/common/command_schemas.rs).
+          if ! diff -q crates/server/command-schemas.json /tmp/command-schemas-fresh.json > /dev/null 2>&1; then
+            echo "❌ crates/server/command-schemas.json is out of date!"
+            echo "Please run: ./scripts/export-openapi.sh"
+            diff crates/server/command-schemas.json /tmp/command-schemas-fresh.json | head -50
+            exit 1
+          fi
+          echo "✅ Command schemas are up to date"
+
+      # The fresh files, to commit when the comparison above fails and the
+      # exporter cannot be built locally.
+      - name: Upload fresh OpenAPI files
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: openapi-fresh
+          path: |
+            /tmp/openapi-fresh.json
+            /tmp/command-schemas-fresh.json
+          if-no-files-found: ignore
+          retention-days: 3
 
       - name: Test the generated document
         run: cargo test --locked -p everruns-server --features openapi --test openapi
