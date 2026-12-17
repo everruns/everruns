@@ -27,7 +27,7 @@ impl Capability for PromptHook {
     fn status(&self) -> CapabilityStatus {
         CapabilityStatus::Available
     }
-    fn user_hooks(&self) -> Vec<UserHookSpec> {
+    fn user_hooks(&self, _config: &serde_json::Value) -> Vec<UserHookSpec> {
         vec![UserHookSpec {
             id: Some("enforcement".into()),
             event: HookEvent::UserPromptSubmit,

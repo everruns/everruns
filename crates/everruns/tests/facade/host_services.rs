@@ -157,7 +157,7 @@ impl Capability for HostPolicy {
         })]
     }
 
-    fn before_tool_hooks(&self) -> Vec<Arc<dyn BeforeToolHook>> {
+    fn before_tool_hooks(&self, _config: &serde_json::Value) -> Vec<Arc<dyn BeforeToolHook>> {
         vec![Arc::new(PolicyGate(WorkOnly))]
     }
 

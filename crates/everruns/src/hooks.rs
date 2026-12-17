@@ -479,7 +479,7 @@ impl Capability for LifecycleHookCapability {
         "Runs typed in-process lifecycle handlers registered by the application."
     }
 
-    fn before_tool_hooks(&self) -> Vec<Arc<dyn BeforeToolHook>> {
+    fn before_tool_hooks(&self, _config: &serde_json::Value) -> Vec<Arc<dyn BeforeToolHook>> {
         if self.state.hooks.tool_start.is_empty() {
             Vec::new()
         } else {
@@ -489,7 +489,7 @@ impl Capability for LifecycleHookCapability {
         }
     }
 
-    fn after_tool_hooks(&self) -> Vec<Arc<dyn AfterToolHook>> {
+    fn after_tool_hooks(&self, _config: &serde_json::Value) -> Vec<Arc<dyn AfterToolHook>> {
         if self.state.hooks.tool_end.is_empty() {
             Vec::new()
         } else {

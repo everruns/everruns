@@ -119,7 +119,7 @@ fn test_deferral_stays_on_when_the_tool_count_drops() {
     );
     let transcript = [RuntimeMessage::user("hi"), answer];
     let cap = ToolSearchCapability::with_threshold(15);
-    let hooks = cap.tool_definition_hooks_with_context(&ctx_for(&transcript), &json!({}));
+    let hooks = cap.tool_definition_hooks(&ctx_for(&transcript), &json!({}));
     let out = hooks[0].transform(many_tools(10));
     assert!(
         out.iter().all(is_stubbed),
@@ -161,7 +161,7 @@ fn test_never_defer_allowlist_keeps_full_schema() {
     // An embedder allowlist keeps a tool full even though its policy is
     // Automatic (i.e. the embedder does not own its definition).
     let cap = ToolSearchCapability::with_threshold(3).with_never_defer(["tool_1"]);
-    let hooks = cap.tool_definition_hooks_with_context(&ctx_for(&[]), &json!({}));
+    let hooks = cap.tool_definition_hooks(&ctx_for(&[]), &json!({}));
     let out = hooks[0].transform(many_tools(5));
 
     let kept = out.iter().find(|t| t.name() == "tool_1").unwrap();
@@ -178,7 +178,7 @@ fn test_config_never_defer_augments_constructor() {
     // Constructor allowlist plus a config-provided one are both honored.
     let cap = ToolSearchCapability::with_threshold(3).with_never_defer(["tool_0"]);
     let config = json!({ "never_defer": ["tool_2"] });
-    let hooks = cap.tool_definition_hooks_with_context(&ctx_for(&[]), &config);
+    let hooks = cap.tool_definition_hooks(&ctx_for(&[]), &config);
     let out = hooks[0].transform(many_tools(5));
 
     assert!(!is_stubbed(
@@ -197,7 +197,7 @@ fn test_config_threshold_override() {
     let cap = ToolSearchCapability::with_threshold(100);
     // Config lowers the threshold so deferral activates.
     let config = json!({ "threshold": 3 });
-    let hooks = cap.tool_definition_hooks_with_context(&ctx_for(&[]), &config);
+    let hooks = cap.tool_definition_hooks(&ctx_for(&[]), &config);
     let out = hooks[0].transform(many_tools(5));
     assert!(out.iter().any(is_stubbed));
 }
@@ -208,16 +208,15 @@ fn test_revealed_tool_regains_full_schema_next_pass() {
     // holds a search that loaded a tool, its *registered* schema (not just
     // the tool_search result text) is restored.
     let cap = ToolSearchCapability::with_threshold(3);
-    let before = cap.tool_definition_hooks_with_context(&ctx_for(&[]), &json!({}))[0]
-        .transform(many_tools(5));
+    let before = cap.tool_definition_hooks(&ctx_for(&[]), &json!({}))[0].transform(many_tools(5));
     assert!(
         is_stubbed(before.iter().find(|t| t.name() == "tool_0").unwrap()),
         "precondition: tool_0 starts deferred"
     );
 
     let transcript = search_turn("call_1", json!({ "loaded": ["tool_0"] }));
-    let after = cap.tool_definition_hooks_with_context(&ctx_for(&transcript), &json!({}))[0]
-        .transform(many_tools(5));
+    let after =
+        cap.tool_definition_hooks(&ctx_for(&transcript), &json!({}))[0].transform(many_tools(5));
     assert!(
         !is_stubbed(after.iter().find(|t| t.name() == "tool_0").unwrap()),
         "revealed tool must regain its full registered schema"
@@ -233,8 +232,8 @@ async fn test_in_result_reveal_keeps_the_stub_and_says_so() {
     let cap = ToolSearchCapability::with_threshold(3);
     let config = json!({ "reveal": "in_result" });
     let transcript = search_turn("call_1", json!({ "loaded": ["tool_0"] }));
-    let after = cap.tool_definition_hooks_with_context(&ctx_for(&transcript), &config)[0]
-        .transform(many_tools(5));
+    let after =
+        cap.tool_definition_hooks(&ctx_for(&transcript), &config)[0].transform(many_tools(5));
     assert!(
         is_stubbed(after.iter().find(|t| t.name() == "tool_0").unwrap()),
         "a found tool keeps its stub, so the tool list never changes"
@@ -517,8 +516,7 @@ async fn test_search_records_reveal_and_restores_registered_schema() {
         "Read the contents of a file",
         DeferrablePolicy::Automatic,
     ));
-    let before = cap.tool_definition_hooks_with_context(&ctx_for(&[]), &json!({}))[0]
-        .transform(surface.clone());
+    let before = cap.tool_definition_hooks(&ctx_for(&[]), &json!({}))[0].transform(surface.clone());
     assert!(is_stubbed(
         before.iter().find(|t| t.name() == "read_file").unwrap()
     ));
@@ -542,8 +540,7 @@ async fn test_search_records_reveal_and_restores_registered_schema() {
     // Next step: the stored result restores read_file's registered schema,
     // on whichever worker assembles the context.
     let transcript = search_turn("call_1", value);
-    let after = cap.tool_definition_hooks_with_context(&ctx_for(&transcript), &json!({}))[0]
-        .transform(surface);
+    let after = cap.tool_definition_hooks(&ctx_for(&transcript), &json!({}))[0].transform(surface);
     assert!(
         !is_stubbed(after.iter().find(|t| t.name() == "read_file").unwrap()),
         "revealed tool's registered schema must be restored after tool_search"
@@ -758,14 +755,14 @@ fn rejected_tool_schema_is_recovered_from_the_durable_transcript() {
     ];
     let cap = ToolSearchCapability::with_threshold(1);
     for config in [json!({}), json!({"reveal": "in_result"})] {
-        let hooks = cap.tool_definition_hooks_with_context(&ctx_for(&transcript), &config);
+        let hooks = cap.tool_definition_hooks(&ctx_for(&transcript), &config);
         let out = hooks[0].transform(many_tools(2));
         assert!(
             !is_stubbed(&out[0]),
             "failed known calls need their authoritative schema"
         );
         assert!(is_stubbed(&out[1]), "other tools remain deferred");
-        let empty = cap.tool_definition_hooks_with_context(&ctx_for(&[]), &config);
+        let empty = cap.tool_definition_hooks(&ctx_for(&[]), &config);
         assert!(
             empty[0].transform(many_tools(2)).iter().all(is_stubbed),
             "other sessions do not inherit the failure"

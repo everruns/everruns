@@ -124,7 +124,7 @@ impl Capability for DeployPolicy {
         })]
     }
 
-    fn before_tool_hooks(&self) -> Vec<Arc<dyn BeforeToolHook>> {
+    fn before_tool_hooks(&self, _config: &Value) -> Vec<Arc<dyn BeforeToolHook>> {
         vec![Arc::new(PolicyGate(NoProduction))]
     }
 

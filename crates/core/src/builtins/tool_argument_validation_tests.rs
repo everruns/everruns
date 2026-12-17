@@ -37,7 +37,7 @@ fn definition(schema: Value) -> ToolDefinition {
 }
 
 async fn decide(arguments: Value, definition: &ToolDefinition) -> BeforeToolDecision {
-    ToolArgumentValidationCapability.before_tool_hooks()[0]
+    ToolArgumentValidationCapability.before_tool_hooks(&json!({}))[0]
         .before_exec(
             ToolCall {
                 id: "call_1".into(),
@@ -131,7 +131,7 @@ async fn diagnostic_uses_schema_path_for_dynamic_property_names() {
 #[tokio::test]
 async fn mismatched_definition_does_not_validate_a_retargeted_call() {
     let BeforeToolDecision::Block { reason, .. } = ToolArgumentValidationCapability
-        .before_tool_hooks()[0]
+        .before_tool_hooks(&json!({}))[0]
         .before_exec(
             ToolCall {
                 id: "call_1".into(),
@@ -180,14 +180,14 @@ async fn registry_argument_upgrades_and_reserved_narration_remain_compatible() {
         name: "count_items".into(),
         arguments: json!({"n": 2, "human_intent": "Counting"}),
     };
-    let BeforeToolDecision::Continue(actual) = ToolArgumentValidationCapability.before_tool_hooks()
-        [0]
-    .before_exec(
-        original.clone(),
-        &definition(schema()),
-        &ToolContext::new(SessionId::new()).with_tool_registry(Arc::new(registry)),
-    )
-    .await
+    let BeforeToolDecision::Continue(actual) = ToolArgumentValidationCapability
+        .before_tool_hooks(&json!({}))[0]
+        .before_exec(
+            original.clone(),
+            &definition(schema()),
+            &ToolContext::new(SessionId::new()).with_tool_registry(Arc::new(registry)),
+        )
+        .await
     else {
         panic!("the registry accepts this execution view")
     };
@@ -271,7 +271,7 @@ async fn act_validates_deferred_schema_after_argument_rewrites() {
             unreachable!()
         };
         deferred.full_parameters = Some(schema());
-        let mut hooks = ToolArgumentValidationCapability.before_tool_hooks();
+        let mut hooks = ToolArgumentValidationCapability.before_tool_hooks(&json!({}));
         // A transform declared after validation must still run before the gate.
         hooks.push(Arc::new(Rewrite(valid)));
         let atom = ActAtom::new(executor, Emitter).with_before_tool_hooks(hooks);

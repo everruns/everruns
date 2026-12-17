@@ -163,7 +163,14 @@ mod tests {
                     assert_eq!(actual.threshold, threshold);
                 }
                 assert!(resolved.tools().is_empty());
-                assert!(resolved.tool_definition_hooks().is_empty());
+                let prompt_ctx = crate::capabilities::SystemPromptContext::without_file_store(
+                    crate::typed_id::SessionId::new(),
+                );
+                assert!(
+                    resolved
+                        .tool_definition_hooks(&prompt_ctx, &json!({}))
+                        .is_empty()
+                );
             } else {
                 assert!(resolved.tool_search_config(&json!({})).is_none());
                 assert_eq!(
@@ -174,7 +181,10 @@ mod tests {
                         .collect::<Vec<_>>(),
                     vec!["tool_search"]
                 );
-                let hooks = resolved.tool_definition_hooks();
+                let prompt_ctx = crate::capabilities::SystemPromptContext::without_file_store(
+                    crate::typed_id::SessionId::new(),
+                );
+                let hooks = resolved.tool_definition_hooks(&prompt_ctx, &json!({}));
                 assert_eq!(hooks.len(), 1);
                 assert!(!hooks[0].applies_with_native_tool_search());
                 let tools:Vec<_>=["keep","defer"].into_iter().map(|name|ToolDefinition::Builtin(BuiltinTool {

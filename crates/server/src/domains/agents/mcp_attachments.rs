@@ -809,7 +809,7 @@ mod tests {
             "Contributes an MCP server for projection tests."
         }
 
-        fn mcp_servers(&self) -> CapabilityMcpServers {
+        fn mcp_servers(&self, _config: &serde_json::Value) -> CapabilityMcpServers {
             CapabilityMcpServers::from([(
                 "dependency-server".to_string(),
                 CapabilityMcpServer::new(

@@ -239,7 +239,7 @@ To mute a bundled hook, list its `HookId` under
 ## Hook bundles from other capabilities
 
 Any built-in capability can contribute hook specs to your agent by
-overriding `Capability::user_hooks_with_config` and returning a list of
+overriding `Capability::user_hooks` and returning a list of
 `UserHookSpec`s. The `guarded-bash-demo` seed agent is a live example:
 its `user_hooks` capability config ships a `pre_tool_use` hook that refuses destructive `rm -rf`
 invocations before the bash tool ever runs, with no extra setup.

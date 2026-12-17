@@ -46,6 +46,7 @@ use uuid::Uuid;
 
 #[path = "runtime_host/adapter.rs"]
 mod adapter;
+use adapter::BlockEchoHook;
 pub(super) use adapter::{MockHostAdapter, mock_host, turn_state};
 
 #[derive(Default)]
@@ -349,7 +350,10 @@ impl Capability for GateCapability {
         CapabilityStatus::Available
     }
 
-    fn before_tool_hooks(&self) -> Vec<Arc<dyn everruns_core::tool_hooks::BeforeToolHook>> {
+    fn before_tool_hooks(
+        &self,
+        _: &serde_json::Value,
+    ) -> Vec<Arc<dyn everruns_core::tool_hooks::BeforeToolHook>> {
         vec![Arc::new(BlockEchoHook)]
     }
 }
@@ -376,30 +380,11 @@ impl Capability for ComingSoonGateCapability {
         CapabilityStatus::ComingSoon
     }
 
-    fn before_tool_hooks(&self) -> Vec<Arc<dyn everruns_core::tool_hooks::BeforeToolHook>> {
-        vec![Arc::new(BlockEchoHook)]
-    }
-}
-
-struct BlockEchoHook;
-
-#[async_trait]
-impl everruns_core::tool_hooks::BeforeToolHook for BlockEchoHook {
-    async fn before_exec(
+    fn before_tool_hooks(
         &self,
-        tool_call: ToolCall,
-        _tool_def: &everruns_contracts::tool_types::ToolDefinition,
-        _context: &ToolContext,
-    ) -> everruns_core::tool_hooks::BeforeToolDecision {
-        if tool_call.name == "overlay_echo" {
-            everruns_core::tool_hooks::BeforeToolDecision::Block {
-                tool_call,
-                reason: "denied by test policy".into(),
-                user_message: None,
-            }
-        } else {
-            everruns_core::tool_hooks::BeforeToolDecision::Continue(tool_call)
-        }
+        _: &serde_json::Value,
+    ) -> Vec<Arc<dyn everruns_core::tool_hooks::BeforeToolHook>> {
+        vec![Arc::new(BlockEchoHook)]
     }
 }
 
@@ -426,7 +411,10 @@ impl Capability for OverlayEchoCapability {
         vec![Box::new(OverlayEchoTool)]
     }
 
-    fn after_tool_hooks(&self) -> Vec<Arc<dyn everruns_core::tool_hooks::AfterToolHook>> {
+    fn after_tool_hooks(
+        &self,
+        _: &serde_json::Value,
+    ) -> Vec<Arc<dyn everruns_core::tool_hooks::AfterToolHook>> {
         vec![Arc::new(OverlayHook)]
     }
 }
@@ -2027,7 +2015,10 @@ impl Capability for LifecycleHookCapability {
     fn status(&self) -> CapabilityStatus {
         CapabilityStatus::Available
     }
-    fn user_hooks(&self) -> Vec<everruns_core::user_hook_types::UserHookSpec> {
+    fn user_hooks(
+        &self,
+        _: &serde_json::Value,
+    ) -> Vec<everruns_core::user_hook_types::UserHookSpec> {
         use everruns_core::user_hook_types::{
             ExecutorSpec, HookMatcher, HookSource, OnError, UserHookSpec,
         };

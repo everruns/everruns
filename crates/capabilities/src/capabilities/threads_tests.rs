@@ -607,7 +607,10 @@ async fn list_threads_names_the_agents_that_may_work_threads() {
 
 #[test]
 fn threads_supersede_a_harness_default_of_spawn_agents() {
-    assert_eq!(ThreadsCapability.supersedes(), vec!["spawn_agents"]);
+    assert_eq!(
+        ThreadsCapability.supersedes(&serde_json::Value::Null),
+        vec!["spawn_agents"]
+    );
     assert_eq!(CoordinatorCapability.dependencies(), vec!["threads"]);
     assert!(CoordinatorCapability.tools().is_empty());
     assert!(CoordinatorCapability.system_prompt_addition().is_some());

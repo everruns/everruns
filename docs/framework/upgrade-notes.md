@@ -23,8 +23,8 @@ use `StreamGuardrail`.
 | `ModelViewProvider` | `ModelInputTransform` | `model_input_transform()` |
 | `OutputGuardrail` | `StreamGuardrail` | `stream_guardrails()` |
 | `PostGenerationOutputGuardrail` | `OutputGuardrail` | `output_guardrails_with_config()` |
-| `PreToolUseHook` | `BeforeToolHook` | `before_tool_hooks()` |
-| `PostToolExecHook` | `AfterToolHook` | `after_tool_hooks()` |
+| `PreToolUseHook` | `BeforeToolHook` | `before_tool_hooks(config)` |
+| `PostToolExecHook` | `AfterToolHook` | `after_tool_hooks(config)` |
 | `ToolCallHook` | `ToolNarrationHook` | `tool_narration_hooks()` |
 | `TurnFinisher` | `TurnCompletionGate` | `turn_completion_gate()` |
 
@@ -33,6 +33,11 @@ use `StreamGuardrailContext` and `StreamGuardrailRun`. Buffered checks use
 `OutputGuardrailContext`. Tool hooks now use `BeforeToolDecision` and
 `AfterToolHookPriority`. Move any `transform_for_execution` logic to
 `BeforeToolHook::before_exec`. Narration only reads the call.
+
+Duplicate `*_with_config` / `*_with_context` methods on `Capability` are
+collapsed into their primary methods: `supersedes(config)`, `mcp_servers(config)`,
+`before_tool_hooks(config)`, `after_tool_hooks(config)`,
+`tool_definition_hooks(ctx, config)`, and `user_hooks(config)`.
 
 Low-level hosts pass one `ToolContextServices` value to
 `ActAtom::with_context_services`. `TurnPolicies::session_gate` is an optional

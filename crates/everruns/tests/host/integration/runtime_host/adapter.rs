@@ -220,3 +220,25 @@ pub(in crate::integration) fn mock_host() -> MockHostAdapter {
         session_gate: None,
     }
 }
+
+pub(super) struct BlockEchoHook;
+
+#[async_trait]
+impl everruns_core::tool_hooks::BeforeToolHook for BlockEchoHook {
+    async fn before_exec(
+        &self,
+        tool_call: ToolCall,
+        _tool_def: &everruns_contracts::tool_types::ToolDefinition,
+        _context: &ToolContext,
+    ) -> everruns_core::tool_hooks::BeforeToolDecision {
+        if tool_call.name == "overlay_echo" {
+            everruns_core::tool_hooks::BeforeToolDecision::Block {
+                tool_call,
+                reason: "denied by test policy".into(),
+                user_message: None,
+            }
+        } else {
+            everruns_core::tool_hooks::BeforeToolDecision::Continue(tool_call)
+        }
+    }
+}

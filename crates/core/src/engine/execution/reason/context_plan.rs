@@ -40,7 +40,7 @@ pub(super) fn raw_history_allowed(
                 .get(config.capability_id())
                 .is_some_and(|capability| {
                     capability
-                        .user_hooks_with_config(config.config_value())
+                        .user_hooks(config.config_value())
                         .iter()
                         .any(|hook| {
                             hook.event == crate::user_hook_types::HookEvent::UserPromptSubmit

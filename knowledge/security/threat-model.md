@@ -1924,7 +1924,7 @@ action on the agent.
 in-tree contributor surface is the built-in `user_hooks` capability,
 which carries `RiskLevel::High` and is gated on admin assignment via
 `check_high_risk_caps`. Capability authors that override
-`Capability::user_hooks` / `user_hooks_with_config` to ship hook bundles
+`Capability::user_hooks` to ship hook bundles
 also ride the trust gate of having their capability assigned to an agent.
 The runtime collection path (`finalize_hook_specs`) stamps every
 non-`user_hooks` contribution into the `{capability_id}:` `HookId`

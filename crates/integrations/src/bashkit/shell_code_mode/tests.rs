@@ -715,7 +715,7 @@ fn shell_search_loads_at_most_eight_matching_deferred_servers() {
 fn capability_contract() {
     let capability = ShellCodeModeCapability;
     assert_eq!(capability.dependencies(), vec!["bashkit_shell"]);
-    assert!(capability.supersedes().contains(&"tool_search"));
+    assert!(capability.supersedes(&json!({})).contains(&"tool_search"));
     assert_eq!(capability.tools()[0].name(), TOOLS_COMMAND);
     assert!(capability.validate_config(&Value::Null).is_ok());
     assert_eq!(surface_mode(&json!({})), ToolSurfaceMode::Cli);
@@ -733,11 +733,7 @@ fn capability_contract() {
             .validate_config(&json!({"mode": "native"}))
             .is_err()
     );
-    assert!(
-        capability
-            .supersedes_with_config(&json!({"mode": "hybrid"}))
-            .is_empty()
-    );
+    assert!(capability.supersedes(&json!({"mode": "hybrid"})).is_empty());
     assert_eq!(
         capability.tool_surface_mode_with_config(&json!({"mode": "hybrid"})),
         ToolSurfaceMode::Hybrid

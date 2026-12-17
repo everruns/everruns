@@ -251,22 +251,6 @@ impl ToolSearchCapability {
         };
         (threshold, never_defer)
     }
-
-    /// Build a `DeferSchemaHook` for a session whose transcript says `disclosure`.
-    fn hook(
-        threshold: usize,
-        never_defer: Arc<HashSet<String>>,
-        disclosure: ToolDisclosure,
-        reveal: Reveal,
-    ) -> Arc<dyn ToolDefinitionHook> {
-        Arc::new(DeferSchemaHook {
-            threshold,
-            never_defer,
-            disclosure,
-            reveal,
-            limits: None,
-        })
-    }
 }
 
 impl Default for ToolSearchCapability {
@@ -307,7 +291,7 @@ impl Capability for ToolSearchCapability {
         Some("Optimization")
     }
 
-    fn supersedes_with_config(&self, config: &Value) -> Vec<&'static str> {
+    fn supersedes(&self, config: &Value) -> Vec<&'static str> {
         if CatalogLimits::from_config(config).is_some() {
             // An explicit disclosure ceiling must win over inherited hosted
             // search, which otherwise skips the bounded definition hook.
@@ -382,32 +366,7 @@ impl Capability for ToolSearchCapability {
         })]
     }
 
-    fn tool_definition_hooks(&self) -> Vec<Arc<dyn ToolDefinitionHook>> {
-        // No collection context, so no transcript: deferral still works, nothing
-        // is revealed. Production goes through `tool_definition_hooks_with_context`.
-        vec![Self::hook(
-            self.threshold,
-            self.never_defer.clone(),
-            ToolDisclosure::default(),
-            self.reveal,
-        )]
-    }
-
-    fn tool_definition_hooks_with_config(
-        &self,
-        config: &Value,
-    ) -> Vec<Arc<dyn ToolDefinitionHook>> {
-        let (threshold, never_defer) = self.resolve_config(config);
-        vec![Arc::new(DeferSchemaHook {
-            threshold,
-            never_defer,
-            disclosure: ToolDisclosure::default(),
-            reveal: self.reveal(config),
-            limits: CatalogLimits::from_config(config),
-        })]
-    }
-
-    fn tool_definition_hooks_with_context(
+    fn tool_definition_hooks(
         &self,
         ctx: &SystemPromptContext,
         config: &Value,

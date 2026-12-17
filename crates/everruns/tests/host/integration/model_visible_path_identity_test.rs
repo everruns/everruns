@@ -313,8 +313,7 @@ async fn filesystem_root_rewrite_precedes_deferred_schema_capture() {
         ..SystemPromptContext::without_file_store(SessionId::from_seed(7508))
     };
 
-    let filesystem_hooks =
-        FileSystemCapability.tool_definition_hooks_with_context(&ctx, &json!({}));
+    let filesystem_hooks = FileSystemCapability.tool_definition_hooks(&ctx, &json!({}));
     assert_eq!(filesystem_hooks.len(), 1);
     let read_file = ToolDefinition::Builtin(BuiltinTool {
         name: "read_file".to_string(),
@@ -336,8 +335,7 @@ async fn filesystem_root_rewrite_precedes_deferred_schema_capture() {
     );
 
     let tool_search = ToolSearchCapability::with_threshold(1);
-    let tool_search_hooks =
-        tool_search.tool_definition_hooks_with_context(&ctx, &json!({ "threshold": 1 }));
+    let tool_search_hooks = tool_search.tool_definition_hooks(&ctx, &json!({ "threshold": 1 }));
     let deferred = tool_search_hooks[0].transform(filesystem_hooks[0].transform(vec![
         read_file,
         ToolDefinition::Builtin(BuiltinTool {
