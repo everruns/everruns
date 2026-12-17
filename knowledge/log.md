@@ -2,6 +2,10 @@
 
 ## 2026-12-17
 
+- [Segment packs](execution/data-plane-v2/segment-packs.md): a new turn reads whole only the
+  open turn's events, not everything since the last finished turn; a 40,000-event test
+  session bounds what a turn decodes from the store.
+
 - [Native async tools](execution/native-async-tools.md) can use local Messages
   compaction between completed turns. Fenced epoch admission, tool-free summary
   requests and terminal tombstones preserve pending-work and replay boundaries.

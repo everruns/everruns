@@ -94,12 +94,19 @@ impl SessionState {
         (at < last && at >= floor).then(|| (segments[at].from, segments[last].to))
     }
 
-    /// Where the current (or last) turn's events begin: its input or its
+    /// Where the current turn's events begin: its input or its
     /// `turn.started`, whichever is earlier. A turn resumes from the events
     /// after it; before it, only messages matter.
+    ///
+    /// Decision (2026-12-17): a finished turn's start no longer counts. It
+    /// kept every event since the last turn whole, so the first read of a
+    /// session whose last turn was long ago (reactions, records and
+    /// bookkeeping since) decoded all of them: 40,000 events for one turn of
+    /// a prod-sized session (`agentd-testkit/tests/big_session.rs`). A new
+    /// turn resumes nothing; its input is named below.
     pub fn turn_from(&self) -> i32 {
         let mut from = self.last_sequence().unwrap_or(0) + 1;
-        if self.turn_start > 0 {
+        if self.turn_start > 0 && self.authority.in_turn() {
             from = from.min(self.turn_start);
         }
         // Admitted input no turn has consumed yet is read whole too.
@@ -228,6 +235,25 @@ mod tests {
         );
         event.sequence = Some(sequence);
         (event, id)
+    }
+
+    #[test]
+    fn only_an_open_turn_keeps_its_events_whole() {
+        let session = SessionId::new();
+        let (event, _) = input(session, 40_013);
+        let mut s = SessionState {
+            offloaded: 40_012,
+            events: vec![event],
+            turn_start: 4,
+            ..Default::default()
+        };
+        s.authority.pending_inputs = [40_013].into();
+        // The last turn ended long ago: the new input starts the window.
+        assert_eq!(s.turn_from(), 40_013);
+
+        // A turn still open resumes from its own start.
+        s.authority.open = Some(everruns_contracts::typed_id::TurnId::new());
+        assert_eq!(s.turn_from(), 4);
     }
 
     #[test]
