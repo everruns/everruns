@@ -27,14 +27,6 @@ pub(crate) enum AsHelper {
 }
 
 impl AsHelper {
-    pub(crate) fn parse(mode: &str) -> Self {
-        if mode == "own" {
-            Self::Own
-        } else {
-            Self::Inherit
-        }
-    }
-
     pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Inherit => "inherit",

@@ -820,6 +820,61 @@ impl DbConnectionResolver {
         row: &ActorConnectionRow,
         github: Option<&everruns_contracts::runtime::GitHubAccess>,
     ) -> Result<bool> {
+        if self.authorize_own_connection(scope, row, github).await? {
+            return Ok(true);
+        }
+        // An MCP sign-in lent by a starting agent (`lent_mcp_connection`) is
+        // authorized as the lender's session, with no input of its own: the
+        // helper's turn proves itself in `mcp_lender_of`. GitHub handles its
+        // lender in `scoped_github_credential`.
+        let OAuthScope::Session(session) = scope else {
+            return Ok(false);
+        };
+        if github.is_some() || Self::parse_mcp_oauth_provider(&row.provider).is_none() {
+            return Ok(false);
+        }
+        let Some(lender) = self.mcp_lender_of(session, row).await? else {
+            return Ok(false);
+        };
+        let as_lender = Self {
+            input_message_id: None,
+            ..self.clone()
+        };
+        as_lender
+            .authorize_own_connection(OAuthScope::Session(lender), row, None)
+            .await
+    }
+
+    /// The starter session whose agent lends `row` to the helper `session`.
+    async fn mcp_lender_of(
+        &self,
+        session: SessionId,
+        row: &ActorConnectionRow,
+    ) -> Result<Option<SessionId>> {
+        use crate::domains::agents::helper_connections::{HelperConnectionKind, lenders};
+        let Some((helper, _, _)) = self.service_actor(session).await? else {
+            return Ok(None);
+        };
+        for lender in lenders(&self.db, &helper, HelperConnectionKind::Mcp)
+            .await
+            .map_err(|e| AgentLoopError::store(e.to_string()))?
+        {
+            let Some(agent) = lender.agent_id else {
+                continue;
+            };
+            if self.agent_service_actor(lender.org_id, agent).await? == Some(row.actor_id) {
+                return Ok(Some(lender.id));
+            }
+        }
+        Ok(None)
+    }
+
+    async fn authorize_own_connection(
+        &self,
+        scope: OAuthScope,
+        row: &ActorConnectionRow,
+        github: Option<&everruns_contracts::runtime::GitHubAccess>,
+    ) -> Result<bool> {
         use crate::domains::resource_access as access;
         use everruns_contracts::runtime::resource_access::*;
         let org_id = self.scope_org_id(scope).await?;

@@ -14607,6 +14607,26 @@
       "type": "object"
     }
   },
+  "get_agent_helper_connections": {
+    "param_schema": {
+      "description": "Show how an agent uses each kind of connection when another agent starts it.",
+      "properties": {
+        "agent_id": {
+          "description": "Agent's prefixed public identifier.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "agent_id"
+      ],
+      "type": "object"
+    },
+    "output_schema": {
+      "additionalProperties": true,
+      "description": "Output schema is not declared for this command yet.",
+      "type": "object"
+    }
+  },
   "get_agent_script": {
     "param_schema": {
       "description": "Get a single saved script by id.",
@@ -31461,6 +31481,55 @@
         }
       ],
       "description": "Choose how an agent acts on GitHub when another agent starts it."
+    },
+    "output_schema": {
+      "additionalProperties": true,
+      "description": "Output schema is not declared for this command yet.",
+      "type": "object"
+    }
+  },
+  "set_agent_helper_connection": {
+    "param_schema": {
+      "$defs": {
+        "HelperConnectionRequest": {
+          "description": "One kind's mode.",
+          "properties": {
+            "kind": {
+              "description": "`github`, `slack` or `mcp`.",
+              "example": "slack",
+              "type": "string"
+            },
+            "mode": {
+              "description": "`inherit`: act through the starting agent's connection. `own`: act\nthrough this agent's own.",
+              "example": "inherit",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "mode"
+          ],
+          "type": "object"
+        }
+      },
+      "allOf": [
+        {
+          "$ref": "#/$defs/HelperConnectionRequest"
+        },
+        {
+          "properties": {
+            "agent_id": {
+              "description": "Agent's prefixed public identifier.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "agent_id"
+          ],
+          "type": "object"
+        }
+      ],
+      "description": "Choose how an agent uses one kind of connection when another agent starts it."
     },
     "output_schema": {
       "additionalProperties": true,

@@ -1,5 +1,5 @@
 ---
-title: Helper agents borrow MCP sign-ins and Slack threads from the agent that starts them
+title: Helper agents borrow their starter's MCP sign-ins and Slack thread
 description: One per-agent setting now decides, for GitHub, MCP sign-ins and Slack, whether a helper uses the starting agent's connection or its own.
 date: 2026-12-17
 kind: feature

@@ -22,7 +22,6 @@ use utoipa::ToSchema;
 
 use super::{AGENT_MANAGE, AGENT_VIEW};
 use crate::domains::common::*;
-use crate::kernel_imports::contracts::typed_id::SessionId;
 use crate::storage::{AgentRow, SessionRow, StorageBackend};
 
 /// How many starters a helper may borrow through, counting its own parent.
