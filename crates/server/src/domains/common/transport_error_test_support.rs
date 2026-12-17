@@ -89,6 +89,10 @@ impl Command for TransportConflictCommand {
     }
 }
 
+// Registered only in server-core's own tests: with the `test-support`
+// feature (everruns-server's tests) it would leak into the exported command
+// schemas, and the API tests call it directly.
+#[cfg(test)]
 inventory::submit! {
     CommandDescriptor::of::<TransportConflictCommand>()
 }
