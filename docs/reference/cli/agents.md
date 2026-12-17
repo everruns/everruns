@@ -65,6 +65,8 @@ Agent definitions and their configuration.
 | [`agents health-checks list`](#agents-health-checks-list) | List recent health check runs for an agent. |
 | [`agents health-checks trigger`](#agents-health-checks-trigger) | Run a behavioral health check (generated smoke tests) against an agent. |
 | [`agents health-checks latest get`](#agents-health-checks-latest-get) | Get the latest health check run for an agent, with a stale-config flag. |
+| [`agents helper-connections get`](#agents-helper-connections-get) | Show, for GitHub, Slack and MCP sign-ins, whether an agent acts through the starting agent's connection (`inherit`) or its own (`own`) when another agent starts it as a helper (a subagent or thread). |
+| [`agents helper-connections set`](#agents-helper-connections-set) | Choose whether an agent acts through the starting agent's connection (`inherit`) or its own (`own`) for one kind of connection (`github`, `slack` or `mcp`) when another agent starts it as a helper. |
 | [`agents mcp list`](#agents-mcp-list) | List an agent's MCP servers after capability, harness and agent layers are merged, with each server's sign-in state for the caller: whether it works, renews, expires or needs a person to sign in again. |
 | [`agents mcp revoke`](#agents-mcp-revoke) | Revoke the caller's own sign-in for an agent's MCP server, or the agent's shared sign-in when the caller has none (needs MCP server management). |
 | [`agents scripts create`](#agents-scripts-create) | Create a saved shell script an agent owns. |
@@ -1277,6 +1279,53 @@ Example:
 ```bash
 # See the newest run and whether the agent changed since it
 everruns agents health-checks latest get --agent-id agent_01h9
+```
+
+## agents helper-connections get
+
+Show, for GitHub, Slack and MCP sign-ins, whether an agent acts through the starting agent's connection (`inherit`) or its own (`own`) when another agent starts it as a helper (a subagent or thread). GitHub and MCP default to `inherit`, Slack to `own`.
+
+```bash
+everruns agents helper-connections get [OPTIONS] --agent-id <agent_id>
+```
+
+| Flag | Description |
+|---|---|
+| `--agent-id <AGENT_ID>` | Required. Agent's prefixed public identifier. |
+
+Output: one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field.
+
+Example:
+
+```bash
+# See which connections a helper borrows from the agent that starts it
+everruns agents helper-connections get --agent-id agent_01h9
+```
+
+## agents helper-connections set
+
+Choose whether an agent acts through the starting agent's connection (`inherit`) or its own (`own`) for one kind of connection (`github`, `slack` or `mcp`) when another agent starts it as a helper. A helper that inherits Slack posts its messages into the starting agent's current Slack thread, as that agent's bot; one that inherits MCP uses the MCP servers the starting agent signed in to as itself. Lent connections are narrowed to what this agent may do.
+
+```bash
+everruns agents helper-connections set [OPTIONS] --agent-id <agent_id> --kind <kind> --mode <mode>
+```
+
+| Flag | Description |
+|---|---|
+| `--agent-id <AGENT_ID>` | Required. Agent's prefixed public identifier. |
+| `--kind <KIND>` | Required. `github`, `slack` or `mcp`. |
+| `--mode <MODE>` | Required. `inherit`: act through the starting agent's connection. |
+
+Output: one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field.
+
+Example:
+
+```bash
+# Let a helper post in the Slack thread of the agent that starts it
+everruns agents helper-connections set --agent-id agent_01h9 --kind slack --mode inherit --reason 'Developer reports progress in Housekeeping threads'
+
+# Keep a reviewer's own GitHub App when another agent starts it
+everruns agents helper-connections set --agent-id agent_01h9 --kind github --mode own --reason 'Reviews should show as the reviewer bot'
 ```
 
 ## agents mcp list

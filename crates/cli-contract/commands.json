@@ -2225,6 +2225,78 @@
     "output": "one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field."
   },
   {
+    "wire_name": "get_agent_helper_connections",
+    "path": [
+      "agents",
+      "helper-connections"
+    ],
+    "verb": "get",
+    "description": "Show, for GitHub, Slack and MCP sign-ins, whether an agent acts through the starting agent's connection (`inherit`) or its own (`own`) when another agent starts it as a helper (a subagent or thread). GitHub and MCP default to `inherit`, Slack to `own`.",
+    "method": "GET",
+    "http_path": "/v1/platform/agents/{agent_id}/helper-connections",
+    "args": [
+      {
+        "field": "agent_id",
+        "long": "agent-id",
+        "kind": "string",
+        "required": true,
+        "help": "Agent's prefixed public identifier."
+      }
+    ],
+    "examples": [
+      {
+        "intent": "See which connections a helper borrows from the agent that starts it",
+        "command": "everruns agents helper-connections get --agent-id agent_01h9"
+      }
+    ],
+    "output": "one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field."
+  },
+  {
+    "wire_name": "set_agent_helper_connection",
+    "path": [
+      "agents",
+      "helper-connections"
+    ],
+    "verb": "set",
+    "description": "Choose whether an agent acts through the starting agent's connection (`inherit`) or its own (`own`) for one kind of connection (`github`, `slack` or `mcp`) when another agent starts it as a helper. A helper that inherits Slack posts its messages into the starting agent's current Slack thread, as that agent's bot; one that inherits MCP uses the MCP servers the starting agent signed in to as itself. Lent connections are narrowed to what this agent may do.",
+    "method": "PUT",
+    "http_path": "/v1/platform/agents/{agent_id}/helper-connections",
+    "args": [
+      {
+        "field": "agent_id",
+        "long": "agent-id",
+        "kind": "string",
+        "required": true,
+        "help": "Agent's prefixed public identifier."
+      },
+      {
+        "field": "kind",
+        "long": "kind",
+        "kind": "string",
+        "required": true,
+        "help": "`github`, `slack` or `mcp`."
+      },
+      {
+        "field": "mode",
+        "long": "mode",
+        "kind": "string",
+        "required": true,
+        "help": "`inherit`: act through the starting agent's connection."
+      }
+    ],
+    "examples": [
+      {
+        "intent": "Let a helper post in the Slack thread of the agent that starts it",
+        "command": "everruns agents helper-connections set --agent-id agent_01h9 --kind slack --mode inherit --reason 'Developer reports progress in Housekeeping threads'"
+      },
+      {
+        "intent": "Keep a reviewer's own GitHub App when another agent starts it",
+        "command": "everruns agents helper-connections set --agent-id agent_01h9 --kind github --mode own --reason 'Reviews should show as the reviewer bot'"
+      }
+    ],
+    "output": "one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field."
+  },
+  {
     "wire_name": "import_agent",
     "path": [
       "agents"
