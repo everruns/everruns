@@ -677,6 +677,9 @@ async fn old_inline_prompts_move_and_read_back_the_same() {
         .await
         .unwrap();
     assert_eq!(again.moved, 0);
+    // The walk advances over events with nothing to move, so a run reads
+    // each event once instead of searching past them every batch.
+    assert!(again.cursor.is_some());
     step_detail_and_request(&db, session).await;
 
     // Append-only otherwise: a plain update, and a prompt move that would
