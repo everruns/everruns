@@ -71,7 +71,7 @@ The full original is written to `/outputs/{tool_call_id}.stdout` in the session 
 
 ## Configuration
 
-Distillation is a capability with **no per-agent config in v1**: `AfterToolHook` has no config-bearing channel (unlike `tool_definition_hooks_with_config`), matching the sibling `tool_output_persistence`. Tunable thresholds are a noted follow-up (would require a config-bearing hook variant). It depends on `session_file_system`.
+Distillation is a capability with **no per-agent config in v1** (matching the default behavior of sibling `tool_output_persistence`). Tunable thresholds are a noted follow-up via `after_tool_hooks(&self, config)`. It depends on `session_file_system`.
 
 It is included by default in Worker and the workers built on it, alongside output persistence and compaction; deprecated Generic retains it. See the [shared presets](../../crates/contracts/src/capability/presets.rs).
 

@@ -838,7 +838,7 @@ async fn superseded_capability_contributes_nothing() {
         fn system_prompt_addition(&self) -> Option<&str> {
             Some(self.0)
         }
-        fn supersedes(&self) -> Vec<&'static str> {
+        fn supersedes(&self, _config: &serde_json::Value) -> Vec<&'static str> {
             self.1.clone()
         }
     }
@@ -1016,7 +1016,7 @@ async fn registered_mcp_owner_context_tracks_current_capability_and_explicit_ser
         fn description(&self) -> &str {
             self.0
         }
-        fn mcp_servers(&self) -> crate::runtime::CapabilityMcpServers {
+        fn mcp_servers(&self, _config: &serde_json::Value) -> crate::runtime::CapabilityMcpServers {
             serde_json::from_value(serde_json::json!({"gateway": {
                 "url":"https://example.com/mcp", "actsAs":"none", "description":"Server context"
             }}))

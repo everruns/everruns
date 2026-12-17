@@ -117,7 +117,11 @@ mod tests {
         fn system_prompt_addition(&self) -> Option<&str> {
             Some("Use grep_files on the VFS.")
         }
-        fn tool_definition_hooks(&self) -> Vec<Arc<dyn ToolDefinitionHook>> {
+        fn tool_definition_hooks(
+            &self,
+            _ctx: &crate::runtime::SystemPromptContext,
+            _config: &serde_json::Value,
+        ) -> Vec<Arc<dyn ToolDefinitionHook>> {
             vec![Arc::new(RewriteFileSchemas)]
         }
         fn features(&self) -> Vec<&'static str> {

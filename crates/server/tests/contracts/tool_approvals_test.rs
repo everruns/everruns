@@ -188,7 +188,7 @@ fn send_email(id: &str, to: &str) -> ToolCall {
 /// Run a call through a freshly built gate, as a newly started worker would.
 async fn gate(server: &TestServer, session_id: SessionId, call: ToolCall) -> BeforeToolDecision {
     let capability = ToolApprovalCapability::new(Arc::new(DurableToolApprover));
-    let hooks = capability.before_tool_hooks_with_config(&json!({ "mode": "normal" }));
+    let hooks = capability.before_tool_hooks(&json!({ "mode": "normal" }));
     let context = ToolContext::new(session_id).with_storage_store_arc(storage(server));
     hooks[0]
         .before_exec(call, &open_world_tool(), &context)

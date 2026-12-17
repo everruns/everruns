@@ -40,7 +40,6 @@ use everruns_contracts::runtime::computer_use::{
     zoom_factor,
 };
 use everruns_contracts::runtime::tool_context::ToolContext;
-use everruns_contracts::runtime::tool_hooks::BeforeToolHook;
 use everruns_contracts::runtime::tools::{Tool, ToolExecutionResult};
 use tracing::warn;
 
@@ -764,16 +763,9 @@ impl everruns_contracts::runtime::capabilities::Capability for BrowserlessComput
         ComputerUseConfig::from_value_or_default(config).driver_options()
     }
 
-    fn before_tool_hooks(&self) -> Vec<Arc<dyn BeforeToolHook>> {
-        self.before_tool_hooks_with_config(&Value::Null)
-    }
-
-    fn before_tool_hooks_with_config(&self, _config: &Value) -> Vec<Arc<dyn BeforeToolHook>> {
-        // Computer use relies on soft approval (the stop-and-ask prompt
-        // rule): no per-call hard gate (EVE-1133 decision; EVE-1140 found
-        // hosted sessions have no hard gate at all).
-        vec![]
-    }
+    // Computer use relies on soft approval (the stop-and-ask prompt rule):
+    // no per-call hard gate (EVE-1133 decision; EVE-1140 found hosted sessions
+    // have no hard gate at all), so `before_tool_hooks` uses the empty default.
 
     fn dependencies(&self) -> Vec<&'static str> {
         vec!["session_storage"]

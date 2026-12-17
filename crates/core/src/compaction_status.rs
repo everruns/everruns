@@ -213,11 +213,9 @@ impl CompactionStatus {
             .any(|c| c.capability_id() == "infinity_context")
             && !configs.iter().any(|config| {
                 registry.get(config.capability_id()).is_some_and(|cap| {
-                    cap.user_hooks_with_config(config.config_value())
-                        .iter()
-                        .any(|hook| {
-                            hook.event == crate::user_hook_types::HookEvent::UserPromptSubmit
-                        })
+                    cap.user_hooks(config.config_value()).iter().any(|hook| {
+                        hook.event == crate::user_hook_types::HookEvent::UserPromptSubmit
+                    })
                 })
             });
         Self {

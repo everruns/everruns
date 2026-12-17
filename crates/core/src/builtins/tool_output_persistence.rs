@@ -380,10 +380,6 @@ impl Capability for ToolOutputPersistenceCapability {
         vec!["session_file_system"]
     }
 
-    fn after_tool_hooks(&self) -> Vec<Arc<dyn AfterToolHook>> {
-        vec![Arc::new(PersistOutputHook::default())]
-    }
-
     fn config_schema(&self) -> Option<serde_json::Value> {
         Some(ToolOutputPersistenceConfig::json_schema())
     }
@@ -404,10 +400,7 @@ impl Capability for ToolOutputPersistenceCapability {
         }
     }
 
-    fn after_tool_hooks_with_config(
-        &self,
-        config: &serde_json::Value,
-    ) -> Vec<Arc<dyn AfterToolHook>> {
+    fn after_tool_hooks(&self, config: &serde_json::Value) -> Vec<Arc<dyn AfterToolHook>> {
         let parsed = ToolOutputPersistenceConfig::from_value(config);
         vec![Arc::new(PersistOutputHook {
             auto_success_budget: parsed.auto_success_budget,

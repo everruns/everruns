@@ -89,7 +89,7 @@ impl Capability for ProbeCapability {
         vec![Box::new(Probe(self.0.clone()))]
     }
 
-    fn before_tool_hooks(&self) -> Vec<Arc<dyn BeforeToolHook>> {
+    fn before_tool_hooks(&self, _config: &serde_json::Value) -> Vec<Arc<dyn BeforeToolHook>> {
         vec![Arc::new(PolicyGate(SafeOnly))]
     }
 

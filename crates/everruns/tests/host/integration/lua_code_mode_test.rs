@@ -188,7 +188,7 @@ impl Capability for DenyMultiplyCapability {
     fn description(&self) -> &str {
         "Test capability: blocks the multiply tool."
     }
-    fn before_tool_hooks(&self) -> Vec<Arc<dyn BeforeToolHook>> {
+    fn before_tool_hooks(&self, _config: &serde_json::Value) -> Vec<Arc<dyn BeforeToolHook>> {
         vec![Arc::new(DenyMultiplyHook)]
     }
 }

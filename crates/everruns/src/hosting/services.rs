@@ -79,7 +79,7 @@
 //!     fn system_prompt_addition(&self) -> Option<&str> {
 //!         Some("Never delete files.")
 //!     }
-//!     fn before_tool_hooks(&self) -> Vec<Arc<dyn BeforeToolHook>> {
+//!     fn before_tool_hooks(&self, _config: &serde_json::Value) -> Vec<Arc<dyn BeforeToolHook>> {
 //!         vec![Arc::new(PolicyGate(NoDeletes))]
 //!     }
 //! }

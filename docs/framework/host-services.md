@@ -95,7 +95,7 @@ impl Capability for RepoPolicy {
     fn system_prompt_addition(&self) -> Option<&str> {
         Some("Never rewrite published history.")
     }
-    fn before_tool_hooks(&self) -> Vec<Arc<dyn BeforeToolHook>> {
+    fn before_tool_hooks(&self, _config: &serde_json::Value) -> Vec<Arc<dyn BeforeToolHook>> {
         vec![Arc::new(PolicyGate(NoForcePush))]
     }
     fn model_input_transform(&self) -> Option<Arc<dyn ModelInputTransform>> {

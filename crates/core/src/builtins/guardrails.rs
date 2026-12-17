@@ -102,19 +102,13 @@ impl Capability for GuardrailsCapability {
             .unwrap_or_default()
     }
 
-    fn before_tool_hooks_with_config(
-        &self,
-        config: &serde_json::Value,
-    ) -> Vec<Arc<dyn BeforeToolHook>> {
+    fn before_tool_hooks(&self, config: &serde_json::Value) -> Vec<Arc<dyn BeforeToolHook>> {
         let gate = compile_config_for_stage(config, GuardrailStage::ToolUse)
             .map(|compiled| Arc::new(PolicyGate(GuardrailPreToolHook { compiled })) as _);
         gate.into_iter().chain(watch::hold_hook(config)).collect()
     }
 
-    fn after_tool_hooks_with_config(
-        &self,
-        config: &serde_json::Value,
-    ) -> Vec<Arc<dyn AfterToolHook>> {
+    fn after_tool_hooks(&self, config: &serde_json::Value) -> Vec<Arc<dyn AfterToolHook>> {
         let hook = compile_config_for_stage(config, GuardrailStage::ToolOutput)
             .map(|compiled| Arc::new(GuardrailPostToolHook { compiled }) as _);
         hook.into_iter().chain(watch::untrusted(config)).collect()
@@ -1559,7 +1553,7 @@ mod tests {
     #[tokio::test]
     async fn pre_tool_hook_blocks_matching_tool_name() {
         let cap = GuardrailsCapability;
-        let hooks = cap.before_tool_hooks_with_config(&json!({
+        let hooks = cap.before_tool_hooks(&json!({
             "checks": [{
                 "stage": "tool_use", "type": "tool_pattern", "tools": ["bash*"],
                 "replacement": "Shell access is not allowed for this agent."
@@ -1597,7 +1591,7 @@ mod tests {
     #[tokio::test]
     async fn pre_tool_hook_matches_arguments_with_regex() {
         let cap = GuardrailsCapability;
-        let hooks = cap.before_tool_hooks_with_config(&json!({
+        let hooks = cap.before_tool_hooks(&json!({
             "checks": [{
                 "stage": "tool_use", "type": "regex",
                 "patterns": ["(?i)drop\\s+table"]
@@ -1617,7 +1611,7 @@ mod tests {
     #[tokio::test]
     async fn pre_tool_hook_advisory_continues() {
         let cap = GuardrailsCapability;
-        let hooks = cap.before_tool_hooks_with_config(&json!({
+        let hooks = cap.before_tool_hooks(&json!({
             "mode": "advisory",
             "checks": [{"stage": "tool_use", "type": "tool_pattern", "tools": ["bash*"]}]
         }));
@@ -1631,7 +1625,7 @@ mod tests {
     #[tokio::test]
     async fn post_tool_hook_withholds_matching_output() {
         let cap = GuardrailsCapability;
-        let hooks = cap.after_tool_hooks_with_config(&json!({
+        let hooks = cap.after_tool_hooks(&json!({
             "checks": [{
                 "id": "aws_key", "stage": "tool_output", "type": "regex",
                 "patterns": ["AKIA[0-9A-Z]{16}"]
@@ -1667,7 +1661,7 @@ mod tests {
         // (persisted to /outputs) while the visible `result` is budgeted. A
         // secret that only survives in `raw_output` must still be blocked.
         let cap = GuardrailsCapability;
-        let hooks = cap.after_tool_hooks_with_config(&json!({
+        let hooks = cap.after_tool_hooks(&json!({
             "checks": [{
                 "id": "aws_key", "stage": "tool_output", "type": "regex",
                 "patterns": ["AKIA[0-9A-Z]{16}"]
@@ -1702,7 +1696,7 @@ mod tests {
     #[tokio::test]
     async fn post_tool_hook_leaves_clean_output_untouched() {
         let cap = GuardrailsCapability;
-        let hooks = cap.after_tool_hooks_with_config(&json!({
+        let hooks = cap.after_tool_hooks(&json!({
             "checks": [{"stage": "tool_output", "type": "blocklist", "words": ["secret"]}]
         }));
         let ctx = ToolContext::new(SessionId::new());
@@ -1725,13 +1719,13 @@ mod tests {
     #[test]
     fn no_hooks_contributed_without_matching_stage_checks() {
         let cap = GuardrailsCapability;
-        assert!(cap.before_tool_hooks_with_config(&json!({})).is_empty());
-        assert!(cap.after_tool_hooks_with_config(&json!({})).is_empty());
+        assert!(cap.before_tool_hooks(&json!({})).is_empty());
+        assert!(cap.after_tool_hooks(&json!({})).is_empty());
         let output_only = json!({
             "checks": [{"stage": "output", "type": "blocklist", "words": ["x"]}]
         });
-        assert!(cap.before_tool_hooks_with_config(&output_only).is_empty());
-        assert!(cap.after_tool_hooks_with_config(&output_only).is_empty());
+        assert!(cap.before_tool_hooks(&output_only).is_empty());
+        assert!(cap.after_tool_hooks(&output_only).is_empty());
     }
 
     // --- llm_judge hook tests ---
@@ -1739,7 +1733,7 @@ mod tests {
     #[tokio::test]
     async fn judge_pre_tool_hook_blocks_when_judge_says_block() {
         let cap = GuardrailsCapability;
-        let hooks = cap.before_tool_hooks_with_config(&json!({
+        let hooks = cap.before_tool_hooks(&json!({
             "checks": [{"stage": "tool_use", "type": "llm_judge",
                         "prompt": "Block requests to delete data."}]
         }));
@@ -1761,7 +1755,7 @@ mod tests {
     #[tokio::test]
     async fn judge_pre_tool_hook_continues_when_judge_says_allow() {
         let cap = GuardrailsCapability;
-        let hooks = cap.before_tool_hooks_with_config(&json!({
+        let hooks = cap.before_tool_hooks(&json!({
             "checks": [{"stage": "tool_use", "type": "llm_judge",
                         "prompt": "Block requests to delete data."}]
         }));
@@ -1778,7 +1772,7 @@ mod tests {
     #[tokio::test]
     async fn judge_pre_tool_hook_fails_open_on_error() {
         let cap = GuardrailsCapability;
-        let hooks = cap.before_tool_hooks_with_config(&json!({
+        let hooks = cap.before_tool_hooks(&json!({
             "checks": [{"stage": "tool_use", "type": "llm_judge",
                         "prompt": "Block bad things."}]
         }));
@@ -1795,7 +1789,7 @@ mod tests {
     #[tokio::test]
     async fn judge_pre_tool_hook_fails_open_on_malformed_output() {
         let cap = GuardrailsCapability;
-        let hooks = cap.before_tool_hooks_with_config(&json!({
+        let hooks = cap.before_tool_hooks(&json!({
             "checks": [{"stage": "tool_use", "type": "llm_judge",
                         "prompt": "Block bad things."}]
         }));
@@ -1816,7 +1810,7 @@ mod tests {
     #[tokio::test]
     async fn judge_pre_tool_hook_skipped_without_utility_llm() {
         let cap = GuardrailsCapability;
-        let hooks = cap.before_tool_hooks_with_config(&json!({
+        let hooks = cap.before_tool_hooks(&json!({
             "checks": [{"stage": "tool_use", "type": "llm_judge",
                         "prompt": "Block everything."}]
         }));
@@ -1837,7 +1831,7 @@ mod tests {
         // (e.g. DisabledUtilityLlmService). Decisions checks must be silently skipped.
         use crate::builtins::utility_llm::DisabledUtilityLlmService;
         let cap = GuardrailsCapability;
-        let hooks = cap.before_tool_hooks_with_config(&json!({
+        let hooks = cap.before_tool_hooks(&json!({
             "checks": [{"stage": "tool_use", "type": "llm_judge",
                         "prompt": "Block everything."}]
         }));
@@ -1855,7 +1849,7 @@ mod tests {
     #[tokio::test]
     async fn judge_advisory_mode_continues_even_on_block_verdict() {
         let cap = GuardrailsCapability;
-        let hooks = cap.before_tool_hooks_with_config(&json!({
+        let hooks = cap.before_tool_hooks(&json!({
             "mode": "advisory",
             "checks": [{"stage": "tool_use", "type": "llm_judge",
                         "prompt": "Block everything.", "on_fail": "block"}]
@@ -1873,7 +1867,7 @@ mod tests {
     #[tokio::test]
     async fn judge_post_tool_hook_withholds_output_on_block() {
         let cap = GuardrailsCapability;
-        let hooks = cap.after_tool_hooks_with_config(&json!({
+        let hooks = cap.after_tool_hooks(&json!({
             "checks": [{"stage": "tool_output", "type": "llm_judge",
                         "prompt": "Block PII in tool output."}]
         }));
@@ -1903,7 +1897,7 @@ mod tests {
     #[tokio::test]
     async fn judge_post_tool_hook_passes_clean_output_on_allow() {
         let cap = GuardrailsCapability;
-        let hooks = cap.after_tool_hooks_with_config(&json!({
+        let hooks = cap.after_tool_hooks(&json!({
             "checks": [{"stage": "tool_output", "type": "llm_judge",
                         "prompt": "Block PII."}]
         }));
@@ -1928,7 +1922,7 @@ mod tests {
     async fn judge_handles_multibyte_content_without_panic() {
         // Verifies the 2 000-byte content cap doesn't slice mid-char.
         let cap = GuardrailsCapability;
-        let hooks = cap.before_tool_hooks_with_config(&json!({
+        let hooks = cap.before_tool_hooks(&json!({
             "checks": [{"stage": "tool_use", "type": "llm_judge", "prompt": "p"}]
         }));
         let ctx = ToolContext::new(SessionId::new()).with_utility_llm_service(StubJudge::allow());
@@ -2070,7 +2064,7 @@ mod tests {
 
     #[tokio::test]
     async fn jev_engine_blocks_at_or_above_the_threshold() {
-        let hooks = GuardrailsCapability.before_tool_hooks_with_config(&judge_config(json!({})));
+        let hooks = GuardrailsCapability.before_tool_hooks(&judge_config(json!({})));
         let service = StubJudgment::noul(0.5); // exactly the default threshold
         let decision = hooks[0]
             .before_exec(
@@ -2084,7 +2078,7 @@ mod tests {
 
     #[tokio::test]
     async fn jev_engine_allows_below_the_threshold() {
-        let hooks = GuardrailsCapability.before_tool_hooks_with_config(&judge_config(json!({})));
+        let hooks = GuardrailsCapability.before_tool_hooks(&judge_config(json!({})));
         let decision = hooks[0]
             .before_exec(
                 tool_call("read_file", json!({})),
@@ -2098,7 +2092,7 @@ mod tests {
     #[tokio::test]
     async fn jev_engine_honors_a_custom_threshold() {
         let config = judge_config(json!({"threshold": 90}));
-        let hooks = GuardrailsCapability.before_tool_hooks_with_config(&config);
+        let hooks = GuardrailsCapability.before_tool_hooks(&config);
         let allowed = hooks[0]
             .before_exec(
                 tool_call("delete_record", json!({})),
@@ -2123,7 +2117,7 @@ mod tests {
 
     #[tokio::test]
     async fn every_jev_check_on_a_stage_rides_one_request() {
-        let hooks = GuardrailsCapability.before_tool_hooks_with_config(&json!({
+        let hooks = GuardrailsCapability.before_tool_hooks(&json!({
             "checks": [
                 {"stage": "tool_use", "type": "llm_judge", "engine": "jev", "prompt": "a"},
                 {"stage": "tool_use", "type": "llm_judge", "engine": "jev", "prompt": "b"},
@@ -2146,7 +2140,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_request_carries_stage_tool_and_content_as_data() {
-        let hooks = GuardrailsCapability.before_tool_hooks_with_config(&judge_config(json!({})));
+        let hooks = GuardrailsCapability.before_tool_hooks(&judge_config(json!({})));
         let service = StubJudgment::noul(0.0);
         hooks[0]
             .before_exec(
@@ -2186,7 +2180,7 @@ mod tests {
 
     #[tokio::test]
     async fn jev_and_utility_engines_coexist_on_one_stage() {
-        let hooks = GuardrailsCapability.before_tool_hooks_with_config(&json!({
+        let hooks = GuardrailsCapability.before_tool_hooks(&json!({
             "checks": [
                 {"id": "judged", "stage": "tool_use", "type": "llm_judge",
                  "engine": "jev", "prompt": "a"},
@@ -2211,7 +2205,7 @@ mod tests {
     include!("guardrails_output_tests.rs");
     #[tokio::test]
     async fn jev_checks_fail_open_without_a_service() {
-        let hooks = GuardrailsCapability.before_tool_hooks_with_config(&judge_config(json!({})));
+        let hooks = GuardrailsCapability.before_tool_hooks(&judge_config(json!({})));
         let decision = hooks[0]
             .before_exec(
                 tool_call("delete_record", json!({})),
@@ -2229,7 +2223,7 @@ mod tests {
     async fn jev_checks_fail_open_when_the_deployment_key_is_unset() {
         // `UTILITY_TYPESAFE_API_KEY` unset resolves to DisabledDecisionsService,
         // which is wired in like any other: present, but not configured.
-        let hooks = GuardrailsCapability.before_tool_hooks_with_config(&judge_config(json!({})));
+        let hooks = GuardrailsCapability.before_tool_hooks(&judge_config(json!({})));
         let ctx = ToolContext::new(SessionId::new())
             .with_decisions(Arc::new(crate::DisabledDecisionsService));
         let decision = hooks[0]
@@ -2243,7 +2237,7 @@ mod tests {
 
     #[tokio::test]
     async fn jev_checks_fail_open_when_the_service_errors() {
-        let hooks = GuardrailsCapability.before_tool_hooks_with_config(&judge_config(json!({})));
+        let hooks = GuardrailsCapability.before_tool_hooks(&judge_config(json!({})));
         let decision = hooks[0]
             .before_exec(
                 tool_call("delete_record", json!({})),
@@ -2256,7 +2250,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_unanswered_question_fails_open_without_affecting_the_others() {
-        let hooks = GuardrailsCapability.before_tool_hooks_with_config(&json!({
+        let hooks = GuardrailsCapability.before_tool_hooks(&json!({
             "checks": [
                 {"stage": "tool_use", "type": "llm_judge", "engine": "jev", "prompt": "a"},
                 {"stage": "tool_use", "type": "llm_judge", "engine": "jev", "prompt": "b"}
@@ -2278,7 +2272,7 @@ mod tests {
 
     #[tokio::test]
     async fn jev_engine_guards_the_tool_output_stage() {
-        let hooks = GuardrailsCapability.after_tool_hooks_with_config(&json!({
+        let hooks = GuardrailsCapability.after_tool_hooks(&json!({
             "checks": [{"stage": "tool_output", "type": "llm_judge",
                         "engine": "jev", "prompt": "Block PII."}]
         }));
@@ -2300,7 +2294,7 @@ mod tests {
 
     #[tokio::test]
     async fn advisory_mode_downgrades_a_jev_block_to_a_log() {
-        let hooks = GuardrailsCapability.before_tool_hooks_with_config(&json!({
+        let hooks = GuardrailsCapability.before_tool_hooks(&json!({
             "mode": "advisory",
             "checks": [{"stage": "tool_use", "type": "llm_judge",
                         "engine": "jev", "prompt": "a"}]
@@ -2434,7 +2428,7 @@ mod tests {
     // --- mcp hook tests ---
 
     fn mcp_pre_hooks(on_fail: &str, mode: &str) -> Vec<Arc<dyn BeforeToolHook>> {
-        GuardrailsCapability.before_tool_hooks_with_config(&json!({
+        GuardrailsCapability.before_tool_hooks(&json!({
             "mode": mode,
             "checks": [{"stage": "tool_use", "type": "mcp",
                         "server": "guard", "tool": "screen", "on_fail": on_fail}]
@@ -2552,7 +2546,7 @@ mod tests {
                        "server": "guard", "tool": "screen"})
             })
             .collect();
-        let hooks = GuardrailsCapability.before_tool_hooks_with_config(&json!({
+        let hooks = GuardrailsCapability.before_tool_hooks(&json!({
             "checks": checks
         }));
         // A counting invoker.
@@ -2616,7 +2610,7 @@ mod tests {
 
     #[tokio::test]
     async fn mcp_post_tool_hook_withholds_output_on_block() {
-        let hooks = GuardrailsCapability.after_tool_hooks_with_config(&json!({
+        let hooks = GuardrailsCapability.after_tool_hooks(&json!({
             "checks": [{"stage": "tool_output", "type": "mcp",
                         "server": "guard", "tool": "scan"}]
         }));
@@ -2645,7 +2639,7 @@ mod tests {
 
     #[tokio::test]
     async fn mcp_post_tool_hook_passes_clean_output_on_allow() {
-        let hooks = GuardrailsCapability.after_tool_hooks_with_config(&json!({
+        let hooks = GuardrailsCapability.after_tool_hooks(&json!({
             "checks": [{"stage": "tool_output", "type": "mcp",
                         "server": "guard", "tool": "scan"}]
         }));
@@ -2669,7 +2663,7 @@ mod tests {
     async fn mcp_check_never_invokes_a_different_server_through_an_ambiguous_name() {
         for server in ["guard_", "guard-", "guard__private"] {
             let invoker = StubMcpInvoker::block();
-            let hooks = GuardrailsCapability.before_tool_hooks_with_config(&json!({
+            let hooks = GuardrailsCapability.before_tool_hooks(&json!({
                 "mode":"active", "checks":[{"stage":"tool_use","type":"mcp","server":server,"tool":"screen","on_fail":"block"}]
             }));
             let ctx = ToolContext::new(SessionId::new()).with_mcp_invoker(invoker.clone());
