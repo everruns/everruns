@@ -103,7 +103,8 @@ jobs:
     # Experiment (owner OK 2026-12-17): the amd64 server build runs on the
     # 8-core / 32 GB larger runner, where the library fits uncapped. Paid per
     # minute; revert to ubuntu-latest if it does not clearly pay off.
-    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || (matrix.group == 'server' && 'saas-8core-ubuntu-2404' || 'ubuntu-latest') }}
+    # Fork pull requests never get the paid runner (the repository is public).
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || ((matrix.group == 'server' && !github.event.pull_request.head.repo.fork) && 'saas-8core-ubuntu-2404' || 'ubuntu-latest') }}
     if: github.event_name != 'pull_request' || (((github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:skip-docker') && !contains(github.event.pull_request.labels.*.name, 'ci:skip-docker'))
     # everruns_server alone takes about 95 minutes when it has to finish at
     # -j 1 (below).
