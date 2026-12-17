@@ -919,7 +919,7 @@ mod tests {
 
     /// A mirror's workspace crosses the wire once, not with every reply.
     ///
-    /// Prod dp-live, 2026-12-06: executor-1 took 690 GB from its shard
+    /// Prod data plane, 2026-12-06: executor-1 took 690 GB from its shard
     /// leader in 7 h (27 MB/s, cross-zone) while running one coding session.
     /// Every propose reply and every watch carried the session's whole
     /// workspace (inline files up to `files::QUOTA`), though only its new

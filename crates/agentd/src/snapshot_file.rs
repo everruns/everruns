@@ -7,7 +7,7 @@
 //! megabytes of dirty pages ahead of the log's next fsync, which waited for
 //! all of them: on a gp3 volume (125 MB/s) a follower missed the leader's
 //! 300 ms append deadline for 0.3 to 2 seconds at every snapshot it built
-//! (prod `dataplane-live`, 2026-12-05: about 150 stalls a day per follower,
+//! (the production data plane, 2026-12-05: about 150 stalls a day per follower,
 //! one snapshot interval apart). Flushed every [`FLUSH_EVERY`] bytes, the
 //! log waits behind at most that much.
 
