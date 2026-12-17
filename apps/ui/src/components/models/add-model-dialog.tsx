@@ -195,6 +195,7 @@ export function AddModelDialog({
                   setModelId(
                     modelType === "decisions" && selectedProvider?.provider_type === "openrouter"
                       ? ({
+                          "jev-1.16.0": "typesafe/jev-1.16",
                           "jev-1.14.0": "typesafe/jev-1.14",
                           "jev-1.13.0": "typesafe/jev-1.13",
                           "jev-latest": "~typesafe/jev-latest",
