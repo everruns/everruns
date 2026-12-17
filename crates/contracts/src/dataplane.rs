@@ -940,6 +940,12 @@ pub struct SubagentOrigin {
     pub title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub locale: Option<String>,
+    /// The parent's own ancestors, nearest first (empty when the parent is a
+    /// root). With `parent_session_id` it is the child's whole lineage, which
+    /// its shard cannot read from the parent's: depth and descendant caps
+    /// need it. `None` on a child created before it was recorded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_ancestors: Option<Vec<String>>,
 }
 
 /// Where a task's webhook goes ([`Record::TaskTransition`]).
