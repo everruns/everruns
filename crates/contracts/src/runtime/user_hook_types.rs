@@ -202,8 +202,7 @@ pub enum ExecutorSpec {
     /// A portable Agent Plugins 1.1 hook handler (`hooks.json`). Runs in the
     /// same virtual shell, but with the portable contract: the event object on
     /// stdin, `PLUGIN_ROOT`/`PLUGIN_DATA` in the environment, the plugin's
-    /// files at the plugin root, and portable output parsing. See
-    /// `knowledge/runtime-resources/user-hooks.md` ("Portable plugin hooks").
+    /// files at the plugin root, and portable output parsing.
     Portable(PortableHookHandler),
 }
 
