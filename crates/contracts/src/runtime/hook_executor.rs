@@ -223,6 +223,18 @@ pub trait BashHookDispatcher: Send + Sync {
         extra_env: &std::collections::BTreeMap<String, String>,
         opts: &ExecutorOpts,
     ) -> Result<BashExecOutput, String>;
+
+    /// Run one portable Agent Plugins handler: `run.stdin` on standard input,
+    /// the plugin's files at `run.root`, `PLUGIN_ROOT`/`PLUGIN_DATA` set, and
+    /// `run.root` as the working directory. Hosts without a portable runner
+    /// report a handler failure, which portable hooks treat as no result.
+    async fn dispatch_portable(
+        &self,
+        _run: &crate::runtime::portable_hooks::PortableHookRun<'_>,
+        _opts: &ExecutorOpts,
+    ) -> Result<BashExecOutput, String> {
+        Err("this host does not run portable plugin hooks".to_string())
+    }
 }
 
 #[derive(Debug, Clone)]

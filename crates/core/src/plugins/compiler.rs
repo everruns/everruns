@@ -16,11 +16,7 @@ use crate::mcp_server::{
 };
 
 use super::file_set::PluginFileSet;
-use super::manifest::{
-    AGENT_PLUGINS_V1_MCP_SCHEMA, AGENT_PLUGINS_V1_MCP_SCHEMA_JSON, McpServersField, PluginManifest,
-    validate_json_schema,
-};
-use base64::Engine;
+use super::manifest::{McpServersField, PluginManifest, validate_json_schema};
 
 // Legacy host plugin names retain the original 43-byte compatibility limit.
 const PLUGIN_CAPABILITY_PREFIX: &str = "plugin:";
@@ -101,6 +97,9 @@ pub fn compile_plugin(file_set: &PluginFileSet) -> Result<CompiledPlugin, String
     let mut auth_probe = Vec::new();
     let mcp_servers = compile_mcp_servers(file_set, &manifest, &mut warnings, &mut auth_probe)?;
 
+    // --- portable hooks (Agent Plugins 1.1 `hooks.json`) ---
+    let hooks = super::hooks::compile_agent_plugins_hooks(file_set, &manifest, &mut warnings);
+
     // Warn about unsupported component fields in the manifest.
     for ignored_field in &["hooks", "lspServers", "monitors", "themes", "outputStyles"] {
         if manifest.extra.contains_key(*ignored_field) {
@@ -110,7 +109,7 @@ pub fn compile_plugin(file_set: &PluginFileSet) -> Result<CompiledPlugin, String
         }
     }
 
-    let icon = compile_icon(file_set, &manifest, &mut warnings);
+    let icon = super::icon::compile_icon(file_set, &manifest, &mut warnings);
 
     let definition = DeclarativeCapabilityDefinition {
         name: name.clone(),
@@ -126,8 +125,11 @@ pub fn compile_plugin(file_set: &PluginFileSet) -> Result<CompiledPlugin, String
         files: Vec::<DeclarativeCapabilityFile>::new(),
         dependencies: Vec::new(),
         features: Vec::new(),
+        // Owner decision (2026-12-17): plugins with hooks are regular
+        // plugins; handlers stay in the sandboxed shell.
         risk_level: crate::capabilities::RiskLevel::Low,
         environment: None,
+        hooks,
     };
 
     // Run through declarative validation to catch size/count violations.
@@ -147,81 +149,6 @@ pub fn compile_plugin(file_set: &PluginFileSet) -> Result<CompiledPlugin, String
         warnings,
         auth_probe,
     })
-}
-
-fn compile_icon(
-    file_set: &PluginFileSet,
-    manifest: &PluginManifest,
-    warnings: &mut Vec<String>,
-) -> Option<String> {
-    let Some(path) = manifest.icon.as_deref() else {
-        return Some("puzzle".to_string());
-    };
-    let path = path.trim().trim_start_matches("./");
-    if path.is_empty()
-        || path.starts_with('/')
-        || path.contains("..")
-        || path.contains("://")
-        || path.starts_with("data:")
-        || !path.to_ascii_lowercase().ends_with(".svg")
-    {
-        warnings.push(format!(
-            "plugin manifest: icon '{path}' must be a relative path to a bundled SVG; using the plugin fallback"
-        ));
-        return Some("puzzle".to_string());
-    }
-
-    let Some(svg) = file_set.text_file(path) else {
-        warnings.push(format!(
-            "plugin manifest: icon '{path}' is missing or is not UTF-8; using the plugin fallback"
-        ));
-        return Some("puzzle".to_string());
-    };
-    if let Err(reason) = validate_plugin_svg(&svg) {
-        warnings.push(format!(
-            "plugin manifest: icon '{path}' is unsafe or malformed ({reason}); using the plugin fallback"
-        ));
-        return Some("puzzle".to_string());
-    }
-
-    let encoded = base64::engine::general_purpose::STANDARD.encode(svg.as_bytes());
-    Some(format!("data:image/svg+xml;base64,{encoded}"))
-}
-
-fn validate_plugin_svg(svg: &str) -> Result<(), &'static str> {
-    let trimmed = svg.trim();
-    let lower = trimmed.to_ascii_lowercase();
-    if !lower.starts_with("<svg") || !lower.ends_with("</svg>") {
-        return Err("expected an SVG root element");
-    }
-
-    // SVG is rendered in an <img>, but reject active/external content before
-    // persisting it as a second defense against browser behavior changes.
-    const FORBIDDEN: &[&str] = &[
-        "<script",
-        "<style",
-        "<foreignobject",
-        "<iframe",
-        "<object",
-        "<embed",
-        "<image",
-        "<use",
-        "<!doctype",
-        "<?xml",
-        "href=",
-        "src=",
-        "url(",
-        "javascript:",
-        "data:",
-        "@import",
-    ];
-    if FORBIDDEN.iter().any(|needle| lower.contains(needle)) {
-        return Err("active or external content is not allowed");
-    }
-    if lower.contains(" on") || lower.contains("\non") || lower.contains("\ton") {
-        return Err("event handler attributes are not allowed");
-    }
-    Ok(())
 }
 
 /// Validate and normalize a plugin name into the format accepted by the
@@ -650,6 +577,7 @@ fn compile_agent_plugins_v1_mcp(
     warnings: &mut Vec<String>,
     auth_probe: &mut Vec<String>,
 ) -> Option<CapabilityMcpServers> {
+    let version = manifest.agent_plugins_version()?;
     let content = file_set.text_file("mcp.json")?;
     let value: serde_json::Value = match serde_json::from_str(&content) {
         Ok(value) => value,
@@ -664,11 +592,10 @@ fn compile_agent_plugins_v1_mcp(
         warnings.push("mcp.json must contain a JSON object; MCP was disabled".to_string());
         return None;
     };
-    if object.get("$schema").and_then(serde_json::Value::as_str)
-        != Some(AGENT_PLUGINS_V1_MCP_SCHEMA)
-    {
+    if object.get("$schema").and_then(serde_json::Value::as_str) != Some(version.mcp_schema()) {
         warnings.push(format!(
-            "mcp.json uses an unsupported or mismatched schema; expected {AGENT_PLUGINS_V1_MCP_SCHEMA}"
+            "mcp.json uses an unsupported or mismatched schema; expected {}",
+            version.mcp_schema()
         ));
         return None;
     }
@@ -682,9 +609,7 @@ fn compile_agent_plugins_v1_mcp(
 
     let mut top_level = value.clone();
     top_level["mcpServers"] = serde_json::json!({});
-    if let Err(error) =
-        validate_json_schema(AGENT_PLUGINS_V1_MCP_SCHEMA_JSON, &top_level, "mcp.json")
-    {
+    if let Err(error) = validate_json_schema(version.mcp_schema_json(), &top_level, "mcp.json") {
         warnings.push(format!("{error}; MCP was disabled"));
         return None;
     }
@@ -698,11 +623,11 @@ fn compile_agent_plugins_v1_mcp(
 
     for (server_name, server_config) in raw_servers {
         let entry_document = serde_json::json!({
-            "$schema": AGENT_PLUGINS_V1_MCP_SCHEMA,
+            "$schema": version.mcp_schema(),
             "mcpServers": { server_name: server_config }
         });
         if let Err(error) = validate_json_schema(
-            AGENT_PLUGINS_V1_MCP_SCHEMA_JSON,
+            version.mcp_schema_json(),
             &entry_document,
             "MCP server entry",
         ) {
@@ -753,7 +678,12 @@ fn compile_agent_plugins_v1_mcp(
                     .collect()
             })
             .unwrap_or_default();
-        let extension = extension_servers.and_then(|entries| entries.get(server_name));
+        // 1.1.0 lets a server entry carry its own extension data; it takes
+        // precedence over the manifest-level `com.everruns.mcpServers` map.
+        let extension = server_config
+            .get("extensions")
+            .and_then(|extensions| extensions.get(super::EVERRUNS_EXTENSION))
+            .or_else(|| extension_servers.and_then(|entries| entries.get(server_name)));
         let auth_mode = extension
             .and_then(|entry| entry.get("auth"))
             .and_then(serde_json::Value::as_str)
@@ -1261,7 +1191,7 @@ mod tests {
         manifest["$schema"] = "https://agent-plugins.org/schemas/2.0.0/plugin.schema.json".into();
         assert_eq!(
             compile_plugin(&package(true, manifest, &[])).unwrap_err(),
-            "unsupported Agent Plugins schema 'https://agent-plugins.org/schemas/2.0.0/plugin.schema.json'; supported schema is https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"
+            "unsupported Agent Plugins schema 'https://agent-plugins.org/schemas/2.0.0/plugin.schema.json'; supported schemas are https://agent-plugins.org/schemas/1.0.0/plugin.schema.json and https://agent-plugins.org/schemas/1.1.0/plugin.schema.json"
         );
     }
 

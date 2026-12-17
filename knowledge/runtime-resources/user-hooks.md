@@ -361,6 +361,52 @@ Config schema (validated at write):
 Empty config is legal — the capability is then a no-op pass-through that
 exists only to apply `disabled_contributions` to other capabilities' hooks.
 
+## Portable plugin hooks (Agent Plugins 1.1)
+
+A plugin in [Agent Plugins 1.1.0](https://agent-plugins.org/specification)
+format may ship a root `hooks.json`. Its handlers become `UserHookSpec`s with
+`ExecutorSpec::Portable`, contributed by the plugin's capability. The portable
+contract differs from the bash one, so it has its own executor
+(`PortableHookExecutor`, `crates/contracts/src/runtime/portable_hooks.rs`).
+
+| Portable event | Everruns hook point | Result |
+|---|---|---|
+| `SessionStart` | first model request of a root session | `additional_context` added to that request |
+| `UserPromptSubmit` | `user_prompt_submit` | `additional_context`, or `deny` with a `reason` (the turn is blocked) |
+| `PreToolUse` | `pre_tool_use` | `deny` with a `reason` blocks the call; `allow` is no opinion |
+| `PostToolUse` | `post_tool_use` | `additional_context` added to the tool result as `hook_context` |
+| `Stop` | the completion check, on a successful final answer of a root session | `continue` with a `reason` adds a continuation input |
+
+Decisions:
+
+- Handlers run in the session's virtual shell (bashkit), the same sandbox
+  and limits as bash user hooks. The plugin's text files are an in-memory,
+  read-only tree at `PLUGIN_ROOT` (`/.plugins/<name>`, mode 0555 so `./`
+  scripts run through their `#!` line); `python3` is the sandboxed CPython.
+  `PLUGIN_DATA` is `/.plugin-data/<name>` in the session's files, so state
+  lasts as long as the session's files. There is no `node`.
+- The event object is written to stdin and follows the 1.1.0 producer
+  schemas exactly. Tool profiles (`mcp`, `shell`, `file.read`,
+  `file.modify`, `web.fetch`, `web.search`) are sent only for tools known
+  to match them.
+- Every failure is "no result": launch error, nonzero exit, invalid output,
+  timeout (10 s). A broken plugin never denies a prompt or a tool call.
+- `allow` never skips an approval prompt: approval is agent policy.
+- Context from `SessionStart` and `UserPromptSubmit` goes into the provider
+  request only, wrapped in `<plugin_hook_context event="...">`. Stored
+  history keeps what the person wrote.
+- A `Stop` continuation shares the completion check's continuation budget
+  and is recorded as a `turn.completion_checked` with the hook's reason.
+  `continuation_active` is true once a `Stop` hook has continued the turn.
+- Subagent sessions run `PreToolUse`, `PostToolUse` and `UserPromptSubmit`,
+  but not `SessionStart` or `Stop`: the parent is the one that starts and
+  stops.
+- A plugin with hooks stays a regular plugin (`risk_level: low`, included by
+  "All approved"), owner decision 2026-12-17: handlers only reach the
+  sandboxed shell, unlike agent-authored bash hooks, which stay high risk.
+- The data plane v2 executor (agentd) now wires the bashkit dispatcher, so
+  bash user hooks and portable hooks run on cells as on the control plane.
+
 ## Audit + observability
 
 **Delivered (v1):** hook decisions and errors are recorded via `tracing`.
