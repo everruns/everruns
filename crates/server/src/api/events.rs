@@ -416,9 +416,7 @@ pub async fn events_summary(
 mod tests {
     use super::*;
     use crate::domains::events::types::MAX_EVENT_TYPE_FILTER_SIZE;
-    use everruns_contracts::typed_id::{MessageId, TurnId};
     use everruns_core::VALID_EVENT_TYPES;
-    use everruns_core::events::{EventData, OutputMessageDeltaData};
 
     /// Test that EventId correctly parses prefixed event IDs.
     /// This was a bug where since_id was typed as Uuid instead of EventId,
