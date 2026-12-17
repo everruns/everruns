@@ -12,21 +12,24 @@ use crate::turns::ActorTurnBackend;
 use everruns_core::host::TurnBackend;
 use everruns_durable::PostgresWorkflowEventStore;
 
-use crate::app_builder::MigrationFn;
 use crate::server::ServerConfig;
 
-pub(crate) struct StorageInit {
-    pub(crate) db: Arc<StorageBackend>,
-    pub(crate) runner: Arc<dyn TurnBackend>,
-    pub(crate) background_runner: Arc<dyn TurnBackend>,
-    pub(crate) shared_durable_store: Option<Arc<PostgresWorkflowEventStore>>,
-    pub(crate) database_url: Option<String>,
-    pub(crate) database_unpooled_url: Option<String>,
-    pub(crate) task_broadcaster:
-        Option<Arc<crate::live_updates::task_notifications::TaskBroadcaster>>,
+/// A wrapper's extra migration step, run after the OSS migrations.
+pub type MigrationFn = Box<
+    dyn FnOnce(sqlx::PgPool) -> std::pin::Pin<Box<dyn Future<Output = Result<()>> + Send>> + Send,
+>;
+
+pub struct StorageInit {
+    pub db: Arc<StorageBackend>,
+    pub runner: Arc<dyn TurnBackend>,
+    pub background_runner: Arc<dyn TurnBackend>,
+    pub shared_durable_store: Option<Arc<PostgresWorkflowEventStore>>,
+    pub database_url: Option<String>,
+    pub database_unpooled_url: Option<String>,
+    pub task_broadcaster: Option<Arc<crate::live_updates::task_notifications::TaskBroadcaster>>,
 }
 
-pub(crate) async fn init_storage(
+pub async fn init_storage(
     config: &ServerConfig,
     migrations: Vec<MigrationFn>,
 ) -> Result<StorageInit> {

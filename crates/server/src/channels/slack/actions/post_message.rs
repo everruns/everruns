@@ -65,7 +65,7 @@ impl DbSlackActionInvoker {
         session: &crate::storage::SessionRow,
     ) -> Result<(everruns_contracts::typed_id::AgentChannelId, AgentChannel), SlackActionError>
     {
-        use crate::api::channel_ingress::{channel_liveness, resolve_channel};
+        use crate::domains::agent_channels::ingress::{channel_liveness, resolve_channel};
 
         // The structural channel FK is authoritative.
         let public_id = match session.channel_id {

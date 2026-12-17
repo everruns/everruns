@@ -37,7 +37,7 @@ uses the entrypoint's resolved organization and the shared API policy path.
   associate tool results with MCP Apps resources.
 - [Entity views](../../apps/ui/src/components/mcp-app/entity-view.tsx) reuse the
   shared product cards and hooks.
-- [Agent adapter](../../crates/server/src/api/mcp_endpoint/cards.rs) retains the
+- [Agent adapter](../../crates/server/src/domains/agents/cards.rs) retains the
   existing structured agent summary and size bound for nonvisual clients.
 - [Workspace integration tests](../../crates/server/tests/domain/mcp_apps_test/workspace.rs)
   cover entrypoints and scoped API access; [agent card regression tests](../../crates/server/tests/domain/mcp_endpoint_test/cards.rs)

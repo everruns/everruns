@@ -31,6 +31,6 @@ pub(super) fn update_to_json(value: UpdateField<SandboxPolicy>) -> Option<Option
     }
 }
 
-pub(crate) fn selection_update(value: Option<SandboxPolicy>) -> UpdateField<SandboxPolicy> {
+pub fn selection_update(value: Option<SandboxPolicy>) -> UpdateField<SandboxPolicy> {
     value.map_or(UpdateField::Unchanged, UpdateField::Set)
 }

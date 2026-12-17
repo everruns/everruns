@@ -40,7 +40,7 @@ use std::sync::Arc;
 use super::manager_connect::{begin_manager_connect, finish_manager_connect};
 
 use super::events::SlackState;
-use crate::api::common::ErrorResponse;
+use crate::api_common::ErrorResponse;
 use crate::auth::{AuthState, ResolvedOrg};
 use crate::channels::slack::provisioning::{SlackApiProvisioner, SlackProvisioningSetup};
 use crate::storage::OrgSlackConnectionRow;
@@ -402,14 +402,14 @@ async fn resolve_install_channel(
     channel_id: &str,
 ) -> Result<
     (
-        crate::api::channel_ingress::IngressContext,
-        crate::api::channel_ingress::IngressChannel,
+        crate::domains::agent_channels::ingress::IngressContext,
+        crate::domains::agent_channels::ingress::IngressChannel,
     ),
     (StatusCode, Json<ErrorResponse>),
 > {
     // Setup precedes publication. Ingress keeps its liveness gate; setup is
     // protected by the caller's organization or the callback's install nonce.
-    let endpoint = crate::api::channel_ingress::resolve_channel(
+    let endpoint = crate::domains::agent_channels::ingress::resolve_channel(
         &state.db,
         state.encryption.as_ref(),
         channel_id,
@@ -697,7 +697,7 @@ pub(crate) async fn begin_reconsent(
     return_issue: uuid::Uuid,
 ) -> Result<ReconsentStart, ReconsentError> {
     let resolve = || async {
-        crate::api::channel_ingress::resolve_channel(db, encryption, channel_public_id)
+        crate::domains::agent_channels::ingress::resolve_channel(db, encryption, channel_public_id)
             .await
             .map_err(ReconsentError::Internal)?
             .filter(|(context, endpoint)| {
@@ -925,7 +925,7 @@ async fn finish_install(
 
 async fn finish_install_inner(
     state: &SlackInstallState,
-    endpoint: &crate::api::channel_ingress::IngressChannel,
+    endpoint: &crate::domains::agent_channels::ingress::IngressChannel,
     mut config: SlackChannelConfig,
     provisioned: ProvisionedSlackApp,
     query: CallbackQuery,

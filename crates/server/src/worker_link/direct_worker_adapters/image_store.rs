@@ -11,7 +11,7 @@ pub(super) struct DirectImageArtifactStore {
 impl ImageArtifactStore for DirectImageArtifactStore {
     async fn create_image(&self, input: CreateStoredImage) -> Result<StoredImageInfo> {
         let (thumbnail_data, thumbnail_content_type) =
-            crate::api::images::generate_thumbnail(&input.data, &input.content_type)
+            crate::domains::images::bytes::generate_thumbnail(&input.data, &input.content_type)
                 .map(|(data, content_type)| (Some(data), Some(content_type)))
                 .unwrap_or((None, None));
 

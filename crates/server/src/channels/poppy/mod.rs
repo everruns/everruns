@@ -39,12 +39,12 @@ use axum::{
 };
 use serde_json::{Value, json};
 
-use crate::api::channel_auth::ChannelAuthVerifier;
-use crate::api::channel_ingress::{IngressChannel, IngressContext, channel_liveness};
-use crate::api::channel_rate_limit::ChannelRateLimiter;
 use crate::auth::rate_limit::extract_client_ip_from_parts;
 use crate::channels::a2a::signing::A2aReplayStore;
+use crate::channels::channel_auth::ChannelAuthVerifier;
+use crate::channels::channel_rate_limit::ChannelRateLimiter;
 use crate::channels::host::ServerChannelPort;
+use crate::domains::agent_channels::ingress::{IngressChannel, IngressContext, channel_liveness};
 use crate::domains::agent_channels::record::poppy::PoppyChannelConfig;
 use crate::domains::messages::MessageService;
 use crate::domains::sessions::SessionService;
@@ -165,7 +165,7 @@ pub(super) struct Channel {
 
 /// The live Poppy channel `channel_id`, or the finished `404`.
 pub(super) async fn channel(state: &PoppyState, channel_id: &str) -> Result<Channel, Response> {
-    let resolved = crate::api::channel_ingress::resolve_channel(
+    let resolved = crate::domains::agent_channels::ingress::resolve_channel(
         &state.db,
         state.encryption.as_ref(),
         channel_id,

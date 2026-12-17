@@ -90,8 +90,8 @@ pub(crate) const DECLINE_ACTION_ID: &str = "everruns_decline";
 
 /// What the agent stopped in front of, read out of its `tool.completed` by the
 /// shared channel runtime.
-pub(crate) use everruns_core::channel::ApprovalPrompt;
-pub(crate) use everruns_core::channel_runtime::approval_prompt;
+pub use everruns_core::channel::ApprovalPrompt;
+pub use everruns_core::channel_runtime::approval_prompt;
 
 /// The binding a click is checked against, round-tripped through Slack.
 ///
@@ -200,7 +200,7 @@ impl ApprovalPolicy {
 
 /// A decision a click carries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ApprovalDecision {
+pub enum ApprovalDecision {
     Approved,
     Declined,
 }

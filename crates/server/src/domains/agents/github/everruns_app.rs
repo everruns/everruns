@@ -45,7 +45,7 @@ pub struct EverrunsAppInstallation {
 }
 
 impl EverrunsAppInstallation {
-    pub(crate) fn from_link(row: &ActorConnectionRow) -> Self {
+    pub fn from_link(row: &ActorConnectionRow) -> Self {
         let metadata = |key: &str| {
             row.provider_metadata
                 .as_ref()

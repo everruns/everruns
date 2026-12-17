@@ -707,7 +707,7 @@ able to drain an app's quota or LLM budget while it is unattended.
   caller cannot grow the limiter cache or learn whether a channel exists
   from rate-limit signals.
 - Implementation: shared `ChannelRateLimiter` primitive
-  (`crates/server/src/api/channel_rate_limit.rs`) with two backends,
+  (`crates/server/src/channels/channel_rate_limit.rs`) with two backends,
   in-memory (governor) for single-instance/dev, Valkey for distributed.
   The same primitive backs the AG-UI channel; namespace strings (`agui`
   vs `a2a`) keep Valkey keys disjoint and separate `ChannelRateLimiter`

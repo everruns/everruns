@@ -86,7 +86,7 @@ pub struct RunRequestsResponse {
 }
 
 /// A session in the run that waits, with what it waits on.
-pub(crate) struct WaitingAgent {
+pub struct WaitingAgent {
     pub(crate) session_id: SessionId,
     pub(crate) agent: Option<RequestingAgent>,
     pub(crate) requested: EventRow,
@@ -108,7 +108,7 @@ impl WaitingAgent {
 
 /// Sessions under the first session `session_id` that wait, oldest first.
 /// Empty for a session that is not a run's first session.
-pub(crate) async fn waiting_agents(
+pub async fn waiting_agents(
     db: &std::sync::Arc<StorageBackend>,
     org_id: i64,
     session_id: SessionId,
@@ -188,7 +188,7 @@ pub(crate) async fn count_person_requests(
 }
 
 /// The person-facing requests of the other agents in the run.
-pub(crate) fn run_requests(waiting: &[WaitingAgent]) -> Vec<RunRequest> {
+pub fn run_requests(waiting: &[WaitingAgent]) -> Vec<RunRequest> {
     let mut requests = Vec::new();
     for agent in waiting {
         for call in agent.tool_calls() {
@@ -219,7 +219,7 @@ pub(crate) fn run_requests(waiting: &[WaitingAgent]) -> Vec<RunRequest> {
 
 /// Why an answer cannot be routed.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum AnswerTargetError {
+pub enum AnswerTargetError {
     /// The answers name requests of two different agents.
     SpansAgents,
     Internal(String),
@@ -228,7 +228,7 @@ pub(crate) enum AnswerTargetError {
 /// The session that waits on `tool_call_ids`: `session_id` itself, or the
 /// agent in its run that asked. Falls back to `session_id`, so a request
 /// nobody waits on gets that session's own "not found".
-pub(crate) async fn answer_target(
+pub async fn answer_target(
     db: &std::sync::Arc<StorageBackend>,
     org_id: i64,
     session_id: SessionId,

@@ -104,8 +104,8 @@ mod tests {
 
 /// AgentID-shaped ES256 test keys, generated per test so no private key lives
 /// in the repo.
-#[cfg(test)]
-pub(crate) mod test_keys {
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_keys {
     use aws_lc_rs::rand::SystemRandom;
     use aws_lc_rs::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair as _};
     use base64::Engine;
@@ -113,12 +113,12 @@ pub(crate) mod test_keys {
     use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
     use serde_json::Value;
 
-    pub(crate) struct Signer {
+    pub struct Signer {
         encoding: EncodingKey,
-        pub(crate) jwks: JwkSet,
+        pub jwks: JwkSet,
     }
 
-    pub(crate) fn signer() -> Signer {
+    pub fn signer() -> Signer {
         let rng = SystemRandom::new();
         let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &rng).unwrap();
         let pair =
@@ -138,7 +138,7 @@ pub(crate) mod test_keys {
         }
     }
 
-    pub(crate) fn token(signer: &Signer, claims: Value) -> String {
+    pub fn token(signer: &Signer, claims: Value) -> String {
         let mut header = Header::new(Algorithm::ES256);
         header.kid = Some("k1".to_string());
         encode(&header, &claims, &signer.encoding).unwrap()

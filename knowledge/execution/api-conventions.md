@@ -110,7 +110,7 @@ vocabulary differs by surface.
 Adding a new `rel` is a spec change. Reuse existing rels before
 inventing new ones. Per-resource implementations live alongside the
 resource (see e.g. `session_allowed_actions` in
-`crates/server/src/api/common/mod.rs`).
+`crates/server/src/api_common/mod.rs`).
 
 ## State-aware membership
 
@@ -149,7 +149,7 @@ are already terminal-state tombstones).
 
 Each resolver is a pure function over `(id, status, …, api_base)`,
 unit-tested alongside `session_allowed_actions` in
-`crates/server/src/api/common/mod.rs`.
+`crates/server/src/api_common/mod.rs`.
 
 ## Out of scope (tracked separately)
 

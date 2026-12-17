@@ -7,9 +7,9 @@
 use super::*;
 use std::borrow::Cow;
 
-pub(crate) const COMMAND_NAME: &str = "test_transport_conflict";
-pub(crate) const RAW_DATABASE_DETAIL: &str = "duplicate key value violates unique constraint \"idx_transport_org_name\" at sqlx-postgres/src/connection.rs:666";
-pub(crate) const SAFE_DOMAIN_DETAIL: &str = "Agent already exists";
+pub const COMMAND_NAME: &str = "test_transport_conflict";
+pub const RAW_DATABASE_DETAIL: &str = "duplicate key value violates unique constraint \"idx_transport_org_name\" at sqlx-postgres/src/connection.rs:666";
+pub const SAFE_DOMAIN_DETAIL: &str = "Agent already exists";
 
 #[derive(Debug)]
 struct TestUniqueViolation;
@@ -49,8 +49,8 @@ impl sqlx::error::DatabaseError for TestUniqueViolation {
 }
 
 #[derive(Debug, serde::Deserialize, serde::Serialize)]
-pub(crate) struct TransportConflictCommand {
-    pub(crate) kind: String,
+pub struct TransportConflictCommand {
+    pub kind: String,
 }
 
 // Written out rather than derived: a test-only command has no entry in the

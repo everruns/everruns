@@ -1107,3 +1107,5 @@ pub async fn get_latest_health_check(
 // domain commands (`check_high_risk_caps`), which every route runs through.
 #[cfg(test)]
 mod high_risk_admin_gate_tests;
+#[cfg(test)]
+mod slack_branding_tests;

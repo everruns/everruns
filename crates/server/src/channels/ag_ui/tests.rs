@@ -237,8 +237,8 @@ fn run_error(run: &TestRun) -> &AgUiRunErrorEvent {
     }
 }
 
-fn test_channel() -> crate::api::channel_ingress::IngressContext {
-    crate::api::channel_ingress::IngressContext::for_test("Test App", None)
+fn test_channel() -> crate::domains::agent_channels::ingress::IngressContext {
+    crate::domains::agent_channels::ingress::IngressContext::for_test("Test App", None)
 }
 
 #[test]

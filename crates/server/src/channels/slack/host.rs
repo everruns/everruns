@@ -271,7 +271,7 @@ impl SlackHostDriver {
         // Link unfurls and app attachments have no attachment kind of their
         // own; their summaries read as part of what was posted.
         for part in build_attachment_content_parts(&event.attachments) {
-            if let crate::api::messages::InputContentPart::Text(part) = part {
+            if let everruns_core::InputContentPart::Text(part) = part {
                 inbound.text.push_str("\n\n");
                 inbound.text.push_str(&part.text);
             }

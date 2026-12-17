@@ -9,7 +9,8 @@ import sys
 
 # The `everruns` facade owns embedded SQLite construction (`everruns::sqlite`)
 # for its `local` feature and the serve hosts.
-OWNERS = {"everruns-server", "everruns-durable", "everruns"}
+# `everruns-server-core` holds the server's storage below the HTTP API.
+OWNERS = {"everruns-server", "everruns-server-core", "everruns-durable", "everruns"}
 TRACE_STORE_ROOT = Path(__file__).resolve().parents[2] / "crates/trace-store"
 CUSTOM_DATA_EXAMPLE_ROOT = Path(__file__).resolve().parents[2] / "examples/custom-data-agent"
 

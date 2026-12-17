@@ -20,7 +20,7 @@ use std::sync::Arc;
 const SECRET: &str = "shared-app-secret";
 const LINKED: i64 = 9100;
 
-struct NoopRunner;
+pub(crate) struct NoopRunner;
 
 #[async_trait]
 impl TurnBackend for NoopRunner {

@@ -1,8 +1,8 @@
 //! Tests: routing.
 
 use super::*;
-use crate::api::messages::InputContentPart;
 use crate::domains::harnesses::record::ConversationStarter;
+use everruns_core::InputContentPart;
 
 use super::tests_support::*;
 

@@ -178,4 +178,4 @@ pub(super) async fn receive(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

@@ -525,7 +525,7 @@ fn origin_of(url: &Url) -> String {
 /// The org a background MCP request is made for. No session: these run for
 /// a list page, a server add, an event delivery or an OAuth sign-in, not a
 /// turn.
-pub(crate) fn org_scope(org_id: i64) -> EgressScope {
+pub fn org_scope(org_id: i64) -> EgressScope {
     EgressScope {
         org_id: everruns_core::org_public_id_from_internal(org_id)
             .parse::<OrgId>()

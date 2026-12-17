@@ -23,7 +23,7 @@ pub mod types;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use checks::readiness;
+pub use checks::readiness;
 pub use env::DoctorEnv;
 pub use extension::{DoctorExtension, DoctorExtensions, DoctorFindings};
 pub use types::{CheckArea, CheckStatus, DoctorCheck, DoctorReport};

@@ -448,7 +448,7 @@ async fn password_reset_token_create_consume_is_single_use() {
         .unwrap();
 
     // Happy path: first consume returns the owner.
-    let hash_again = crate::api::org_invitations::hash_invite_token(&raw);
+    let hash_again = crate::security::hash_invite_token(&raw);
     assert_eq!(
         db.consume_password_reset_token(&hash_again).await.unwrap(),
         Some(user_id)
@@ -469,7 +469,7 @@ async fn password_reset_token_expired_and_unknown_return_none() {
     db.create_password_reset_token(user_id, &hash, Utc::now() - Duration::minutes(1))
         .await
         .unwrap();
-    let hash_again = crate::api::org_invitations::hash_invite_token(&raw);
+    let hash_again = crate::security::hash_invite_token(&raw);
     assert_eq!(
         db.consume_password_reset_token(&hash_again).await.unwrap(),
         None
@@ -489,7 +489,7 @@ async fn email_verification_token_create_consume_is_single_use() {
     db.create_email_verification_token(user_id, &hash, Utc::now() + Duration::hours(1))
         .await
         .unwrap();
-    let hash_again = crate::api::org_invitations::hash_invite_token(&raw);
+    let hash_again = crate::security::hash_invite_token(&raw);
     assert_eq!(
         db.consume_email_verification_token(&hash_again)
             .await

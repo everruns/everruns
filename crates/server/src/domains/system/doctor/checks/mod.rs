@@ -12,7 +12,7 @@ pub(super) mod slack;
 pub(super) mod storage;
 pub(super) mod workers;
 
-pub(crate) use database::readiness;
+pub use database::readiness;
 
 use super::{SystemDoctor, extension};
 

@@ -7,7 +7,7 @@ use super::{
 use axum::http::request::Parts;
 
 #[derive(Clone)]
-pub(crate) struct AppCaller(pub AuthUser, pub ResolvedOrg);
+pub struct AppCaller(pub AuthUser, pub ResolvedOrg);
 
 pub(crate) fn user(parts: &mut Parts) -> Option<Result<AuthUser, AuthError>> {
     let caller = parts.extensions.get::<AppCaller>()?.clone();

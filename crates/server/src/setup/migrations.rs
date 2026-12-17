@@ -33,13 +33,13 @@ const ADOPTION_LOCK_KEY: i64 = 0x6576_6572_5f62_6173; // "ever_bas"
 
 /// The current migrations: the baseline and every timestamped migration.
 pub fn migrator() -> Migrator {
-    sqlx::migrate!("./migrations")
+    sqlx::migrate!("../server/migrations")
 }
 
 /// The legacy sequential history, 001..222. Only adoption and tests of the
 /// historical data conversions use it.
 pub fn legacy_migrator() -> Migrator {
-    let mut migrator = sqlx::migrate!("./migrations/legacy");
+    let mut migrator = sqlx::migrate!("../server/migrations/legacy");
     // An adopted database also carries timestamped versions it does not know.
     migrator.set_ignore_missing(true);
     migrator

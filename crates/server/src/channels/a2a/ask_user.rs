@@ -38,7 +38,10 @@ use crate::storage::StorageBackend;
 /// out describes exactly this shape.
 pub(super) fn parse_ask_user_answer_part(
     parts: &[Value],
-) -> Result<Option<crate::api::question_answers::QuestionAnswersRequest>, serde_json::Error> {
+) -> Result<
+    Option<crate::domains::tool_results::question_answers::QuestionAnswersRequest>,
+    serde_json::Error,
+> {
     for part in parts {
         // The same kind/type/duck-typing tolerance `parse_message_params`
         // applies to text parts.
@@ -87,7 +90,7 @@ pub(super) struct AskUserProjection {
 pub(super) async fn pending_ask_user(
     db: &Arc<StorageBackend>,
     session: &crate::storage::SessionRow,
-) -> anyhow::Result<Option<crate::api::question_answers::PendingQuestions>> {
+) -> anyhow::Result<Option<crate::domains::tool_results::question_answers::PendingQuestions>> {
     if crate::domains::sessions::record::SessionStatus::from(session.status.as_str())
         != crate::domains::sessions::record::SessionStatus::WaitingForToolResults
     {
@@ -101,12 +104,10 @@ pub(super) async fn pending_ask_user(
         &["tool.call_requested".to_string()],
         &[],
         None,
-        Some(crate::api::question_answers::QUESTION_LOOKBACK_EVENTS),
+        Some(crate::domains::tool_results::question_answers::QUESTION_LOOKBACK_EVENTS),
     )
     .await?;
-    Ok(crate::api::question_answers::pending_from_events(
-        &events, None,
-    ))
+    Ok(crate::domains::tool_results::question_answers::pending_from_events(&events, None))
 }
 
 /// The `ask_user` call inside a streamed `tool.call_requested`, if there is one.
@@ -115,7 +116,7 @@ pub(super) async fn pending_ask_user(
 /// out of a stored row.
 pub(crate) fn pending_ask_user_from_request(
     requested: &everruns_core::events::ToolCallRequestedData,
-) -> Option<crate::api::question_answers::PendingQuestions> {
+) -> Option<crate::domains::tool_results::question_answers::PendingQuestions> {
     let call = requested
         .tool_calls
         .iter()
@@ -127,15 +128,18 @@ pub(crate) fn pending_ask_user_from_request(
         .and_then(Value::as_str)
         .and_then(|value| chrono::DateTime::parse_from_rfc3339(value).ok())
         .map(|value| value.with_timezone(&chrono::Utc));
-    Some(crate::api::question_answers::PendingQuestions {
-        tool_call_id: call.id.clone(),
-        elicitation: crate::api::question_answers::PendingFormElicitation::from_call(
-            &call.id,
-            &call.arguments,
-        ),
-        questions,
-        expires_at,
-    })
+    Some(
+        crate::domains::tool_results::question_answers::PendingQuestions {
+            tool_call_id: call.id.clone(),
+            elicitation:
+                crate::domains::tool_results::question_answers::PendingFormElicitation::from_call(
+                    &call.id,
+                    &call.arguments,
+                ),
+            questions,
+            expires_at,
+        },
+    )
 }
 
 /// Where a person completes a `secret` question, when a UI origin is configured.
@@ -146,7 +150,7 @@ fn session_human_url(frontend_url: &str, task_id: &str) -> Option<String> {
 
 /// Project a parked question set onto an A2A task status.
 pub(super) fn project_ask_user(
-    pending: &crate::api::question_answers::PendingQuestions,
+    pending: &crate::domains::tool_results::question_answers::PendingQuestions,
     task_id: &str,
     frontend_url: &str,
 ) -> AskUserProjection {
@@ -236,7 +240,7 @@ fn a2a_status_message(task_id: &str, parts: Vec<Value>) -> Value {
 /// primitive A2A does not have: the caller is told the exact object to send
 /// back, down to the option labels it is allowed to select.
 pub(crate) fn ask_user_answer_schema(
-    pending: &crate::api::question_answers::PendingQuestions,
+    pending: &crate::domains::tool_results::question_answers::PendingQuestions,
 ) -> Value {
     let answers: Vec<Value> = pending
         .questions
@@ -324,7 +328,7 @@ pub(crate) fn ask_user_answer_schema(
 
 /// The question set in prose, for the caller that reads only text.
 fn render_questions_prose(
-    pending: &crate::api::question_answers::PendingQuestions,
+    pending: &crate::domains::tool_results::question_answers::PendingQuestions,
     task_id: &str,
 ) -> String {
     let mut out =
@@ -434,11 +438,13 @@ pub(super) async fn handle_ask_user_answer(
     state: &ChannelA2aState,
     auth: &AuthorizedA2a,
     task_id: Option<&str>,
-    submission: crate::api::question_answers::QuestionAnswersRequest,
+    submission: crate::domains::tool_results::question_answers::QuestionAnswersRequest,
     rpc_id: Value,
     version: WireVersion,
 ) -> Response {
-    use crate::api::question_answers::{QuestionResolver, ResolveError, SubmittedStatus};
+    use crate::domains::tool_results::question_answers::{
+        QuestionResolver, ResolveError, SubmittedStatus,
+    };
     use everruns_core::builtins::ask_user::{AskUserAnswer, AskUserQuestionKind, AskUserStatus};
 
     let invalid = |rpc_id: Value, detail: &str| -> Response {
@@ -520,7 +526,7 @@ pub(super) async fn handle_ask_user_answer(
     // Attribution is the channel's, never the payload's: the answer came from
     // an API-key holder, which is exactly what `Caller::internal` records.
     let caller = everruns_core::Caller::internal(auth.org_id);
-    if let Err(error) = crate::api::question_answers::resolve_question_answers(
+    if let Err(error) = crate::domains::tool_results::question_answers::resolve_question_answers(
         &resolver,
         &caller,
         session_id,
@@ -626,8 +632,8 @@ mod tests {
 
     fn pending(
         questions: Vec<everruns_core::builtins::ask_user::AskUserQuestion>,
-    ) -> crate::api::question_answers::PendingQuestions {
-        crate::api::question_answers::PendingQuestions {
+    ) -> crate::domains::tool_results::question_answers::PendingQuestions {
+        crate::domains::tool_results::question_answers::PendingQuestions {
             tool_call_id: "call_1".to_string(),
             questions,
             expires_at: None,

@@ -254,4 +254,4 @@ mod tests_routing;
 #[cfg(test)]
 mod tests_signature;
 #[cfg(test)]
-pub(crate) mod tests_support;
+pub mod tests_support;

@@ -2,7 +2,7 @@
 
 use everruns_contracts::url_validation::validate_safe_url;
 
-use crate::api::messages::InputContentPart;
+use everruns_core::InputContentPart;
 
 use super::*;
 

@@ -66,7 +66,7 @@ pub struct AgentViewPreference {
     pub layout: Option<AgentViewLayout>,
 }
 
-pub(crate) async fn read(
+pub async fn read(
     db: &StorageBackend,
     org_id: i64,
     agent: AgentId,
@@ -106,7 +106,7 @@ pub(crate) async fn read(
     }))
 }
 
-pub(crate) async fn save_preference(
+pub async fn save_preference(
     db: &StorageBackend,
     agent: AgentId,
     audience: &str,
@@ -303,7 +303,7 @@ fn validate_publication(definition: Value, draft: Value) -> Option<Value> {
     serde_json::to_value(publication).ok()
 }
 
-pub(crate) struct AgentViewPublication {
+pub struct AgentViewPublication {
     db: Arc<StorageBackend>,
 }
 

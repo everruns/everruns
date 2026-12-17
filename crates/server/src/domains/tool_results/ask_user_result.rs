@@ -17,7 +17,7 @@ pub(crate) fn build_result(status: AskUserStatus, answers: Vec<AskUserAnswer>) -
     build_result_with_source(status, default_answered_by(status), answers)
 }
 
-pub(crate) fn default_answered_by(status: AskUserStatus) -> AskUserAnsweredBy {
+pub fn default_answered_by(status: AskUserStatus) -> AskUserAnsweredBy {
     match status {
         AskUserStatus::Answered | AskUserStatus::Declined => AskUserAnsweredBy::User,
         AskUserStatus::TimedOut => AskUserAnsweredBy::Timeout,
@@ -27,7 +27,7 @@ pub(crate) fn default_answered_by(status: AskUserStatus) -> AskUserAnsweredBy {
 
 /// Build a result for a trusted resolution surface whose source cannot be
 /// inferred from the status, such as a timeout that declines a secret.
-pub(crate) fn build_result_with_source(
+pub fn build_result_with_source(
     status: AskUserStatus,
     answered_by: AskUserAnsweredBy,
     answers: Vec<AskUserAnswer>,

@@ -26,7 +26,7 @@ use super::{
     A2A_AGENT_VERSION, A2A_PROTOCOL_BINDING_HTTP_JSON, A2A_PROTOCOL_BINDING_JSONRPC,
     ChannelA2aState, channel_ingress_id, internal_error, not_found,
 };
-use crate::api::common::ErrorResponse;
+use crate::api_common::ErrorResponse;
 use crate::channels::a2a::signing::A2A_SIGNATURE_HEADER;
 
 #[utoipa::path(
@@ -57,7 +57,7 @@ async fn agent_card(
     channel_id: String,
     headers: HeaderMap,
 ) -> Result<Json<Value>, (StatusCode, Json<ErrorResponse>)> {
-    let (ingress, channel) = crate::api::channel_ingress::resolve_channel(
+    let (ingress, channel) = crate::domains::agent_channels::ingress::resolve_channel(
         &state.db,
         state.encryption.as_ref(),
         &channel_id,
@@ -71,7 +71,7 @@ async fn agent_card(
     // The Agent Card is only served for a live endpoint: it advertises the
     // invocation URL and security scheme, so publishing it for a draft or
     // suspended endpoint would leak a surface that refuses traffic.
-    if crate::api::channel_ingress::channel_liveness(&ingress, &channel).is_err() {
+    if crate::domains::agent_channels::ingress::channel_liveness(&ingress, &channel).is_err() {
         return Err(not_found());
     }
     let config = channel.a2a_config().ok_or_else(not_found)?;

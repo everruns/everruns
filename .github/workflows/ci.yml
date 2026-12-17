@@ -293,6 +293,7 @@ jobs:
               - 'docker/Dockerfile.prebuilt'
             sdk_compat:
               - 'crates/server/Cargo.toml'
+              - 'crates/server-core/Cargo.toml'
               - 'crates/server/src/bin/export_openapi.rs'
               - 'docs/api/openapi.json'
               - 'crates/server/command-schemas.json'
@@ -445,6 +446,7 @@ jobs:
               # Skill metadata and manifests are validated by server suites.
               - 'skills/**'
               - 'crates/server/**'
+              - 'crates/server-core/**'
               - 'crates/capabilities/**'
               - 'crates/durable/**'
               - 'crates/core/**'
@@ -494,6 +496,7 @@ jobs:
               - 'crates/capabilities/src/capabilities/mod.rs'
               - 'crates/agentd/Cargo.toml'
               - 'crates/server/Cargo.toml'
+              - 'crates/server-core/Cargo.toml'
               - 'crates/integrations/Cargo.toml'
               - 'Cargo.toml'
               - 'rust-toolchain.toml'
@@ -1646,7 +1649,7 @@ jobs:
         if: ${{ matrix.shard == 'server' }}
         run: |
           python3 .github/scripts/ci/libtest.py compile "$RUNNER_TEMP/server-tests.jsonl" -- \
-            cargo test --locked -p everruns-server --lib --test contracts \
+            cargo test --locked -p everruns-server-core --lib -p everruns-server --lib --test contracts \
             --test server_integration --test worker_runtime_test --no-run --message-format=json
           python3 .github/scripts/ci/libtest.py run "$RUNNER_TEMP/server-tests.jsonl" --serial server_integration --batch server_integration
 

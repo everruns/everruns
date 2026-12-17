@@ -12,7 +12,7 @@ use crate::channels;
 // and keeps `about:srcdoc` previews (SVG/HTML/MCP cards) working under 'self'.
 // `form-action` must remain the LAST directive: the MCP OAuth consent page
 // removes it while retaining every other directive.
-pub(crate) const BASE_CONTENT_SECURITY_POLICY: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; frame-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+pub const BASE_CONTENT_SECURITY_POLICY: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; frame-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
 
 /// CSP for the MCP OAuth consent page, whose confirm POST redirects to the client.
 ///
@@ -30,7 +30,7 @@ pub(crate) fn oauth_consent_page_csp() -> &'static str {
 /// `tools=(self)` lets a browser agent use the WebMCP tools the authenticated
 /// UI registers, and only those: other origins and frames get none. WebMCP has
 /// no feature flag; every tool that changes something asks the person first.
-pub(crate) fn permissions_policy_header_value(voice_enabled: bool) -> axum::http::HeaderValue {
+pub fn permissions_policy_header_value(voice_enabled: bool) -> axum::http::HeaderValue {
     let value = format!(
         "camera=(), {}, geolocation=(), tools=(self)",
         channels::voice::microphone_permissions_policy_directive(voice_enabled),

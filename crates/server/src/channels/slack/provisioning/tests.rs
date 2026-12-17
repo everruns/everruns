@@ -4,38 +4,7 @@ use base64::Engine;
 use wiremock::matchers::{body_string, header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-fn encryption() -> Arc<EncryptionService> {
-    Arc::new(
-        EncryptionService::new("test:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", &[])
-            .expect("test encryption"),
-    )
-}
-
-pub(crate) fn provisioner(server: &MockServer) -> (SlackApiProvisioner, Arc<StorageBackend>) {
-    let db = Arc::new(StorageBackend::test_database());
-    (
-        SlackApiProvisioner::with_api_base(db.clone(), encryption(), &server.uri())
-            .expect("provisioner"),
-        db,
-    )
-}
-
-pub(crate) fn stored(
-    org_id: i64,
-    team_id: &str,
-    expires_in: chrono::Duration,
-) -> UpsertOrgSlackConnection {
-    let encryption = encryption();
-    UpsertOrgSlackConnection {
-        org_id,
-        team_id: team_id.to_string(),
-        team_name: None,
-        access_token_encrypted: encryption.encrypt_string("access").unwrap(),
-        refresh_token_encrypted: encryption.encrypt_string("refresh").unwrap(),
-        access_token_expires_at: chrono::Utc::now() + expires_in,
-        grant_kind: SlackGrantKind::ConfigToken,
-    }
-}
+use super::test_support::{encryption, provisioner, stored};
 
 async fn mount_rotate(server: &MockServer, team_id: &str) {
     Mock::given(method("POST"))

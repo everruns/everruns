@@ -30,13 +30,13 @@ const SYSTEM_PROMPT: &str = "You name conversations. Return exactly one JSON obj
 const MAX_INPUT_BYTES: usize = 12_000;
 const MAX_MESSAGE_BYTES: usize = 2_000;
 
-pub(crate) struct GeneratedTitle {
+pub struct GeneratedTitle {
     text: String,
     generation: Option<LlmGenerationData>,
 }
 
 #[async_trait]
-pub(crate) trait TitleGenerator: Send + Sync {
+pub trait TitleGenerator: Send + Sync {
     async fn generate(
         &self,
         org_id: i64,
@@ -47,7 +47,7 @@ pub(crate) trait TitleGenerator: Send + Sync {
     ) -> Result<GeneratedTitle>;
 }
 
-pub(crate) struct LlmTitleGenerator {
+pub struct LlmTitleGenerator {
     pub resolver: Arc<ProviderResolverService>,
     pub drivers: Arc<DriverRegistry>,
     pub db: Arc<StorageBackend>,
@@ -161,7 +161,7 @@ impl TitleGenerator for LlmTitleGenerator {
 }
 
 #[derive(Clone)]
-pub(crate) struct AutomaticSessionTitlesListener {
+pub struct AutomaticSessionTitlesListener {
     db: Arc<StorageBackend>,
     sessions: Arc<SessionService>,
     generator: Arc<dyn TitleGenerator>,
@@ -170,7 +170,7 @@ pub(crate) struct AutomaticSessionTitlesListener {
 }
 
 impl AutomaticSessionTitlesListener {
-    pub(crate) fn new(
+    pub fn new(
         db: Arc<StorageBackend>,
         sessions: SessionService,
         generator: Arc<dyn TitleGenerator>,
@@ -184,7 +184,7 @@ impl AutomaticSessionTitlesListener {
         }
     }
 
-    pub(crate) fn bind_events(&self, events: &Arc<EventService>) {
+    pub fn bind_events(&self, events: &Arc<EventService>) {
         let _ = self.events.set(Arc::downgrade(events));
     }
 

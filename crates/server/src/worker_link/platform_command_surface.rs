@@ -569,7 +569,7 @@ pub async fn data_plane_call(
             ..internal.clone()
         }
         .with_change_intent(intent),
-        link_builder: crate::api::common::UrlBuilder::new(&ui_base, &ui_base),
+        link_builder: crate::resource_links::UrlBuilder::new(&ui_base, &ui_base),
     };
     invoke(operation, &arguments, context)
         .await

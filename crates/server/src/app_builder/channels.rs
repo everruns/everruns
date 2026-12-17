@@ -175,7 +175,7 @@ impl ChannelStates {
             .merge(crate::channels::a2a::routes(self.a2a))
             .merge(api::channel_api::routes(self.api))
             .merge(crate::channels::ag_ui::routes(self.ag_ui))
-            .merge(crate::channels::public_chat::routes(self.public_chat))
+            .merge(crate::api::public_chat::routes(self.public_chat))
             .merge(crate::channels::fcp::routes(self.fcp))
             .merge(crate::channels::poppy::routes(self.poppy.clone()))
             .merge(crate::injected::routes(self.injected, "/v1"));

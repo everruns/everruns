@@ -44,10 +44,10 @@ use serde::Deserialize;
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::api::channel_rate_limit::ChannelRateLimiter;
-use crate::api::public::{PublicError, PublicErrorCode};
 use crate::auth::rate_limit::extract_client_ip_from_parts;
+use crate::channels::channel_rate_limit::ChannelRateLimiter;
 use crate::channels::host::{ServerChannelScope, ServerChannels};
+use crate::domains::common::public_error::{PublicError, PublicErrorCode};
 use crate::domains::messages::MessageService;
 use crate::domains::sessions::SessionService;
 use crate::live_updates::event_delivery::EventDelivery;
@@ -128,8 +128,8 @@ enum FcpTarget {
 /// Resolved channel context, used by both `GET` and `POST`. The lookup is
 /// shared so we apply the same "exists at all?" sanitization in one place.
 struct FcpContext {
-    ingress: crate::api::channel_ingress::IngressContext,
-    channel: crate::api::channel_ingress::IngressChannel,
+    ingress: crate::domains::agent_channels::ingress::IngressContext,
+    channel: crate::domains::agent_channels::ingress::IngressChannel,
     config: FcpChannelConfig,
 }
 
@@ -142,7 +142,7 @@ async fn resolve_context(state: &FcpState, target: FcpTarget) -> Result<FcpConte
     //   - whether a channel exists but is disabled
     let (ingress, channel) = match target {
         FcpTarget::Channel(channel_id) => {
-            match crate::api::channel_ingress::resolve_channel(
+            match crate::domains::agent_channels::ingress::resolve_channel(
                 &state.db,
                 state.encryption.as_ref(),
                 &channel_id,
@@ -161,7 +161,9 @@ async fn resolve_context(state: &FcpState, target: FcpTarget) -> Result<FcpConte
     if channel.channel_type != ChannelType::Fcp {
         return Err(not_found_response());
     }
-    if let Err(reason) = crate::api::channel_ingress::channel_liveness(&ingress, &channel) {
+    if let Err(reason) =
+        crate::domains::agent_channels::ingress::channel_liveness(&ingress, &channel)
+    {
         tracing::debug!(
             ingress_id = %ingress.public_id,
             channel_id = %channel.public_id,
@@ -219,8 +221,8 @@ async fn check_rate_limit(
     state: &FcpState,
     headers: &HeaderMap,
     peer_addr: Option<std::net::SocketAddr>,
-    ingress: &crate::api::channel_ingress::IngressContext,
-    channel: &crate::api::channel_ingress::IngressChannel,
+    ingress: &crate::domains::agent_channels::ingress::IngressContext,
+    channel: &crate::domains::agent_channels::ingress::IngressChannel,
     config: &FcpChannelConfig,
 ) -> Result<(), Response> {
     let Some(limit) = config.rate_limit_per_minute else {
@@ -475,7 +477,7 @@ async fn message(
 // ----------------------------------------------------------------------------
 
 fn render_handshake(
-    ingress: &crate::api::channel_ingress::IngressContext,
+    ingress: &crate::domains::agent_channels::ingress::IngressContext,
     config: &FcpChannelConfig,
 ) -> String {
     if let Some(handshake) = config.handshake.as_deref() {
@@ -606,7 +608,7 @@ struct ResolvedConversation {
 async fn resolve_conversation(
     state: &FcpState,
     channel: &ResolvedChannel,
-    ingress: &crate::api::channel_ingress::IngressContext,
+    ingress: &crate::domains::agent_channels::ingress::IngressContext,
     config: &FcpChannelConfig,
     cookie: Option<Uuid>,
 ) -> Result<ResolvedConversation, Response> {
@@ -711,8 +713,8 @@ fn expired_age_seconds(
 }
 
 fn fcp_message_metadata(
-    ingress: &crate::api::channel_ingress::IngressContext,
-    channel: &crate::api::channel_ingress::IngressChannel,
+    ingress: &crate::domains::agent_channels::ingress::IngressContext,
+    channel: &crate::domains::agent_channels::ingress::IngressChannel,
 ) -> HashMap<String, Value> {
     let mut map = HashMap::new();
     map.insert(
@@ -868,8 +870,8 @@ mod tests {
     fn test_app(
         name: &str,
         description: Option<&str>,
-    ) -> crate::api::channel_ingress::IngressContext {
-        crate::api::channel_ingress::IngressContext::for_test(name, description)
+    ) -> crate::domains::agent_channels::ingress::IngressContext {
+        crate::domains::agent_channels::ingress::IngressContext::for_test(name, description)
     }
 
     fn default_config() -> FcpChannelConfig {

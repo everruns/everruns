@@ -23,7 +23,7 @@
 
 pub mod capability;
 pub(crate) mod capability_localizations;
-pub(crate) mod command_catalog;
+pub mod command_catalog;
 pub mod event;
 pub mod org_feature_flags;
 pub mod provider_resolver;

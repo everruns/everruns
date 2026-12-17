@@ -11,7 +11,7 @@ pub(crate) const DATABASE_POOL_EXHAUSTED_DETAIL: &str =
     "Database capacity is temporarily unavailable";
 pub(crate) const DATABASE_POOL_RETRY_AFTER_SECONDS: u32 = 1;
 
-pub(crate) fn is_database_unique_violation(error: &anyhow::Error) -> bool {
+pub fn is_database_unique_violation(error: &anyhow::Error) -> bool {
     if error.chain().any(|source| {
         source
             .downcast_ref::<sqlx::Error>()

@@ -10,7 +10,7 @@ use crate::domains::agent_channels::record::slack_channel::{
 use crate::services::relevance::{HISTORY_LIMIT, RelevanceQuestion, bounded, question_state};
 use serde_json::{Value, json};
 
-use crate::api::channel_ingress::{IngressChannel, IngressContext};
+use crate::domains::agent_channels::ingress::{IngressChannel, IngressContext};
 use crate::storage::{AgentRow, EventRow, SessionRow};
 
 use super::{SlackEvent, SlackState};

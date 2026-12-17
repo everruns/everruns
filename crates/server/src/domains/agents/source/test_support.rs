@@ -7,7 +7,7 @@ use std::sync::Arc;
 use wiremock::matchers::{header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-pub(crate) async fn run(ctx: &Ctx, name: &str, params: Value) -> Result<Value, CommandError> {
+pub async fn run(ctx: &Ctx, name: &str, params: Value) -> Result<Value, CommandError> {
     dispatch(name, params, ctx)
         .await
         .map(|json| serde_json::from_str(&json).unwrap())
@@ -48,7 +48,7 @@ impl UserConnectionResolver for Tokens {
         self.get_github_token_for_owner(org, owner, access).await
     }
 }
-pub(crate) async fn setup() -> (Ctx, MockServer, String) {
+pub async fn setup() -> (Ctx, MockServer, String) {
     let db = Arc::new(StorageBackend::test_database());
     crate::setup::org_init::initialize_org_harnesses(&db, DEFAULT_ORG_ID)
         .await
@@ -94,14 +94,14 @@ pub(crate) async fn setup() -> (Ctx, MockServer, String) {
         .unwrap();
     (ctx, remote, agent.public_id.to_string())
 }
-pub(crate) fn location() -> SourceLocation {
+pub fn location() -> SourceLocation {
     SourceLocation {
         repository: "acme/agents".into(),
         branch: "main".into(),
         path: String::new(),
     }
 }
-pub(crate) async fn get(remote: &MockServer, p: &str, value: Value) {
+pub async fn get(remote: &MockServer, p: &str, value: Value) {
     Mock::given(method("GET"))
         .and(path(p))
         .and(header("authorization", "Bearer source-test-token"))
@@ -109,7 +109,7 @@ pub(crate) async fn get(remote: &MockServer, p: &str, value: Value) {
         .mount(remote)
         .await;
 }
-pub(crate) async fn package(
+pub async fn package(
     remote: &MockServer,
     revision: char,
     instructions: &str,
@@ -117,7 +117,7 @@ pub(crate) async fn package(
 ) {
     package_with_skills(remote, revision, instructions, capability, true).await;
 }
-pub(crate) async fn package_with_skills(
+pub async fn package_with_skills(
     remote: &MockServer,
     revision: char,
     instructions: &str,
@@ -135,12 +135,7 @@ pub(crate) async fn package_with_skills(
     .await;
 }
 /// A package whose manifest ends with `extra` TOML (triggers, more channels).
-pub(crate) async fn package_toml(
-    remote: &MockServer,
-    revision: char,
-    instructions: &str,
-    extra: &str,
-) {
+pub async fn package_toml(remote: &MockServer, revision: char, instructions: &str, extra: &str) {
     package_inner(remote, revision, instructions, None, false, extra).await;
 }
 async fn package_inner(
@@ -209,7 +204,7 @@ async fn package_inner(
         .await;
     }
 }
-pub(crate) async fn connect(ctx: &Ctx, id: &str) -> AgentSourceStatus {
+pub async fn connect(ctx: &Ctx, id: &str) -> AgentSourceStatus {
     let preview = PreviewAgentSource {
         agent_id: id.into(),
         req: location(),

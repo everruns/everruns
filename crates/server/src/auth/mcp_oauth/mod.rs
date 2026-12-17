@@ -67,7 +67,7 @@ fn verify_pkce_s256(verifier: &str, challenge: &str) -> bool {
 
 mod grants;
 mod redirect_uri;
-pub(crate) mod resource;
+pub mod resource;
 mod rotation;
 use redirect_uri::{
     is_loopback_http_uri, redirect_uri_matches, redirect_uri_registered, validate_redirect_uri,

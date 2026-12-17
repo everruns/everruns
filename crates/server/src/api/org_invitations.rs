@@ -33,7 +33,6 @@ use axum::{
 use everruns_core::OrgRole;
 use rand::RngExt;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::net::SocketAddr;
 use std::sync::Arc;
 use utoipa::ToSchema;
@@ -112,10 +111,7 @@ pub fn generate_invite_token() -> (String, String) {
     (token, hash)
 }
 
-/// SHA-256 hash of an invite token for storage/lookup.
-pub fn hash_invite_token(token: &str) -> String {
-    hex::encode(Sha256::digest(token.as_bytes()))
-}
+pub use crate::security::hash_invite_token;
 
 fn generate_invite_public_id() -> String {
     format!("orginv_{}", Uuid::new_v4().simple())

@@ -34,8 +34,8 @@ async fn nats_subscription_filters_other_sessions_and_preserves_order() {
 
 #[tokio::test]
 async fn nats_sse_reconnect_filters_spoofed_payloads_and_delivers_completion() {
-    use crate::api::events::{SessionEventStream, session_event_sse, sse_frame};
-    use crate::api::sse::{SseConnectionLimits, SseConnectionTracker};
+    use crate::live_updates::session_sse::{SessionEventStream, session_event_sse, sse_frame};
+    use crate::live_updates::sse::{SseConnectionLimits, SseConnectionTracker};
     use crate::services::EventService;
     use crate::storage::StorageBackend;
     use axum::response::IntoResponse;

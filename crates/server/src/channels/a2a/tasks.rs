@@ -36,7 +36,7 @@ use super::{
     AuthorizedA2a, ChannelA2aState, JsonRpcRequest, RpcRejection, bound_task_session,
     internal_error, rpc_error, rpc_success, session_belongs_to_a2a_channel, stream, task_view,
 };
-use crate::api::common::ErrorResponse;
+use crate::api_common::ErrorResponse;
 
 const DEFAULT_PAGE_SIZE: u32 = 50;
 const MAX_PAGE_SIZE: u32 = 100;

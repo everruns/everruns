@@ -35,7 +35,7 @@ const IMAGE_TYPES: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/w
 
 /// Store `attachment` as an upload of `org_id` and return the part that
 /// refers to it.
-pub(crate) async fn store_received_attachment(
+pub async fn store_received_attachment(
     db: &Arc<StorageBackend>,
     org_id: i64,
     attachment: ReceivedAttachment,
@@ -121,7 +121,7 @@ pub(crate) fn org_egress(egress: Arc<dyn EgressService>, org_id: i64) -> Arc<dyn
 /// Input parts for `files` sent by a caller of org `org_id`, in order: each
 /// stored as an upload of the org, or a text note saying why not. `source`
 /// names the surface in logs.
-pub(crate) async fn receive_files(
+pub async fn receive_files(
     db: &Arc<StorageBackend>,
     egress: Option<&Arc<dyn EgressService>>,
     org_id: i64,

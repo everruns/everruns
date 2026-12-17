@@ -291,9 +291,9 @@ async fn sweep_with_live_keys(
     }
 
     if total_deleted > 0 {
-        metrics::counter!(crate::api::prometheus::names::BLOB_GC_ORPHANS_DELETED_TOTAL)
+        metrics::counter!(crate::metrics_names::BLOB_GC_ORPHANS_DELETED_TOTAL)
             .increment(total_deleted as u64);
-        metrics::counter!(crate::api::prometheus::names::BLOB_GC_BYTES_RECLAIMED_TOTAL)
+        metrics::counter!(crate::metrics_names::BLOB_GC_BYTES_RECLAIMED_TOTAL)
             .increment(total_bytes);
         info!(
             backend = blob_store.backend_name(),

@@ -13,10 +13,21 @@ import time
 import test_batches
 
 
+# The server is two crates built from crates/server/src: everruns-server-core
+# (storage, domains, channels, workers) and everruns-server (the HTTP API).
+SERVER_PACKAGES = ('everruns-server', 'everruns-server-core')
+
+
 def server_package():
     metadata = json.loads(subprocess.check_output(
         ['cargo', 'metadata', '--no-deps', '--format-version', '1'], text=True))
     return next(p for p in metadata['packages'] if p['name'] == 'everruns-server')
+
+
+def server_package_ids(metadata=None):
+    metadata = metadata or json.loads(subprocess.check_output(
+        ['cargo', 'metadata', '--no-deps', '--format-version', '1'], text=True))
+    return {p['id'] for p in metadata['packages'] if p['name'] in SERVER_PACKAGES}
 
 
 def discover(lines, package):
@@ -26,7 +37,7 @@ def discover(lines, package):
         if artifact.get('reason') == 'compiler-message':
             print(artifact['message'].get('rendered', ''), end='', file=sys.stderr)
         if (artifact.get('reason') != 'compiler-artifact'
-                or artifact.get('package_id') != package['id']
+                or artifact.get('package_id') not in package['ids']
                 or not artifact.get('executable') or not artifact['profile']['test']):
             continue
         target = artifact['target']
@@ -105,7 +116,7 @@ def main():
         execute_tests(Path('crates/server/Cargo.toml'), {('workflow_test', 'test'): str(executable)},
                       {('workflow_test', 'test'): arguments})
         return
-    package = server_package()
+    package = dict(server_package(), ids=server_package_ids())
     if args.command == 'compile':
         with args.artifacts.open('w') as output:
             compile_tests(args.arguments[1:] if args.arguments[:1] == ['--'] else args.arguments, package, artifacts=output)

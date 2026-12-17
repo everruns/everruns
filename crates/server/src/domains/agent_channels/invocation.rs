@@ -189,7 +189,7 @@ pub(crate) fn channel_invocation_message_metadata(
     .collect()
 }
 
-pub(crate) fn emit_channel_invocation_audit_event(
+pub fn emit_channel_invocation_audit_event(
     db: Arc<crate::storage::StorageBackend>,
     ingress: &crate::domains::agent_channels::ingress::IngressContext,
     channel: &crate::domains::agent_channels::ingress::IngressChannel,

@@ -14,7 +14,7 @@ use everruns_core::channel::{InboundAttachment, InboundChannelEvent};
 
 use std::collections::HashMap;
 
-use crate::api::common::ErrorResponse;
+use crate::api_common::ErrorResponse;
 use crate::channels::host::ServerChannelScope;
 use crate::middleware::RequestId;
 
@@ -110,31 +110,35 @@ pub(crate) async fn resolve_slack_channel(
     target: SlackTarget,
 ) -> Result<
     (
-        crate::api::channel_ingress::IngressContext,
-        crate::api::channel_ingress::IngressChannel,
+        crate::domains::agent_channels::ingress::IngressContext,
+        crate::domains::agent_channels::ingress::IngressChannel,
     ),
     (StatusCode, Json<ErrorResponse>),
 > {
     let (ingress, channel) = match target {
-        SlackTarget::Channel(channel_id) => crate::api::channel_ingress::resolve_channel(
-            &state.db,
-            state.encryption.as_ref(),
-            &channel_id,
-        )
-        .await
-        .map_err(|error| {
-            tracing::error!(channel_id, %error, "Failed to lookup Slack endpoint");
-            ErrorResponse::new("Internal server error")
-                .into_response(StatusCode::INTERNAL_SERVER_ERROR)
-        })?
-        .ok_or_else(|| {
-            ErrorResponse::new("Channel not found").into_response(StatusCode::NOT_FOUND)
-        })?,
+        SlackTarget::Channel(channel_id) => {
+            crate::domains::agent_channels::ingress::resolve_channel(
+                &state.db,
+                state.encryption.as_ref(),
+                &channel_id,
+            )
+            .await
+            .map_err(|error| {
+                tracing::error!(channel_id, %error, "Failed to lookup Slack endpoint");
+                ErrorResponse::new("Internal server error")
+                    .into_response(StatusCode::INTERNAL_SERVER_ERROR)
+            })?
+            .ok_or_else(|| {
+                ErrorResponse::new("Channel not found").into_response(StatusCode::NOT_FOUND)
+            })?
+        }
     };
     if channel.channel_type != ChannelType::Slack {
         return Err(ErrorResponse::new("Channel not found").into_response(StatusCode::NOT_FOUND));
     }
-    if let Err(reason) = crate::api::channel_ingress::channel_liveness(&ingress, &channel) {
+    if let Err(reason) =
+        crate::domains::agent_channels::ingress::channel_liveness(&ingress, &channel)
+    {
         tracing::debug!(
             ingress_id = %ingress.public_id,
             channel_id = %channel.public_id,
@@ -300,8 +304,8 @@ pub(crate) fn is_supported_slack_message_subtype(subtype: Option<&str>) -> bool 
 }
 
 pub(crate) fn slack_message_metadata(
-    ingress: &crate::api::channel_ingress::IngressContext,
-    slack_channel: &crate::api::channel_ingress::IngressChannel,
+    ingress: &crate::domains::agent_channels::ingress::IngressContext,
+    slack_channel: &crate::domains::agent_channels::ingress::IngressChannel,
     event: &SlackEvent,
 ) -> HashMap<String, serde_json::Value> {
     [

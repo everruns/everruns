@@ -352,7 +352,7 @@ pub async fn stream_durable_sse(
     let keep_alive = KeepAlive::new()
         .interval(config.heartbeat_interval())
         .text("heartbeat");
-    Ok(Sse::new(super::super::sse::end_on_shutdown(stream, &config)).keep_alive(keep_alive))
+    Ok(Sse::new(crate::live_updates::sse::end_on_shutdown(stream, &config)).keep_alive(keep_alive))
 }
 
 /// GET /v1/platform/durable/workflows/:workflow_id/sse - Stream workflow state (SSE)
@@ -611,7 +611,7 @@ pub async fn stream_workflow_sse(
     let keep_alive = KeepAlive::new()
         .interval(config.heartbeat_interval())
         .text("heartbeat");
-    Ok(Sse::new(super::super::sse::end_on_shutdown(stream, &config)).keep_alive(keep_alive))
+    Ok(Sse::new(crate::live_updates::sse::end_on_shutdown(stream, &config)).keep_alive(keep_alive))
 }
 
 pub(super) fn disconnecting_event(reason: DisconnectReason, config: &SseStreamConfig) -> SseEvent {

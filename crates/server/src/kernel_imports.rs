@@ -5,48 +5,48 @@
 //! execution contracts come from `everruns-core`, capability identity/config
 //! and provider/model/ID types come from `everruns-contracts`.
 
-pub(crate) use ::everruns_contracts::{
+pub use ::everruns_contracts::{
     CapabilityId, CapabilityRef as AgentCapabilityConfig, is_plugin_capability,
     parse_plugin_capability_id, plugin_capability_id,
 };
 
-#[cfg(test)]
-pub(crate) use ::everruns_contracts::compact::CompactOutputItem;
-#[cfg(test)]
-pub(crate) use ::everruns_contracts::driver_registry::{
+#[cfg(any(test, feature = "test-support"))]
+pub use ::everruns_contracts::compact::CompactOutputItem;
+#[cfg(any(test, feature = "test-support"))]
+pub use ::everruns_contracts::driver_registry::{
     LlmCompletionMetadata, LlmResponse, LlmResponseStream, ProviderOpaqueContext,
 };
-#[cfg(test)]
-pub(crate) use ::everruns_contracts::error::{AgentLoopError, Result};
-#[cfg(test)]
-pub(crate) use ::everruns_contracts::provider::{DriverId, ProviderTraceConfig};
-#[cfg(test)]
-pub(crate) use ::everruns_contracts::tool_types::ToolCall;
-#[cfg(test)]
-pub(crate) use ::everruns_contracts::typed_id;
-#[cfg(test)]
-pub(crate) use ::everruns_contracts::typed_id::{
+#[cfg(any(test, feature = "test-support"))]
+pub use ::everruns_contracts::error::{AgentLoopError, Result};
+#[cfg(any(test, feature = "test-support"))]
+pub use ::everruns_contracts::provider::{DriverId, ProviderTraceConfig};
+#[cfg(any(test, feature = "test-support"))]
+pub use ::everruns_contracts::tool_types::ToolCall;
+#[cfg(any(test, feature = "test-support"))]
+pub use ::everruns_contracts::typed_id;
+#[cfg(any(test, feature = "test-support"))]
+pub use ::everruns_contracts::typed_id::{
     ActorId, HarnessId, MessageId, ModelId, PrincipalId, SessionId, TurnId,
 };
-pub(crate) use everruns_core::*;
+pub use everruns_core::*;
 
-pub(crate) mod contracts {
+pub mod contracts {
     // Persistence values are projected only at this private server boundary.
-    pub(crate) mod model {
-        pub(crate) use crate::domains::models::record::{Model, ModelSource, ModelWithProvider};
-        pub(crate) use everruns_contracts::model::*;
+    pub mod model {
+        pub use crate::domains::models::record::{Model, ModelSource, ModelWithProvider};
+        pub use everruns_contracts::model::*;
     }
-    pub(crate) mod provider {
-        pub(crate) use crate::domains::providers::record::ProviderStatus;
-        pub(crate) use everruns_contracts::provider::*;
+    pub mod provider {
+        pub use crate::domains::providers::record::ProviderStatus;
+        pub use everruns_contracts::provider::*;
     }
 
-    pub(crate) use ::everruns_contracts::{
+    pub use ::everruns_contracts::{
         driver_registry, error, model_profiles, model_spec, openresponses_types, tool_types,
         typed_id, url_validation, user_facing_error,
     };
 }
 
-pub(crate) use crate::domains::actors::record::{Actor, ActorStatus};
-pub(crate) use crate::domains::mcp_servers::record::{McpServer, McpServerStatus};
-pub(crate) use crate::domains::skills::record::{Skill, SkillSourceType, SkillStatus, SkillUsage};
+pub use crate::domains::actors::record::{Actor, ActorStatus};
+pub use crate::domains::mcp_servers::record::{McpServer, McpServerStatus};
+pub use crate::domains::skills::record::{Skill, SkillSourceType, SkillStatus, SkillUsage};

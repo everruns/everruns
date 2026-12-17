@@ -80,8 +80,8 @@ impl RecoveringEventDelivery {
 mod tests {
     use super::super::{EventDelivery, tests::TestNatsServer};
     use super::*;
-    use crate::api::events::{SessionEventStream, session_event_sse, sse_frame};
-    use crate::api::sse::{SseConnectionLimits, SseConnectionTracker};
+    use crate::live_updates::session_sse::{SessionEventStream, session_event_sse, sse_frame};
+    use crate::live_updates::sse::{SseConnectionLimits, SseConnectionTracker};
     use crate::services::EventService;
     use axum::response::IntoResponse;
     use everruns_core::{EventContext, EventRequest, OutputMessageCompletedData, RuntimeMessage};

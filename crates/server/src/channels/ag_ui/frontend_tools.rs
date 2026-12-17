@@ -26,8 +26,8 @@ use everruns_core::ag_ui::{Message as AgUiMessage, Tool as AgUiTool, ToolCall as
 use everruns_core::events::ToolCallRequestedData;
 use serde_json::Value;
 
-use crate::api::question_answers::QUESTION_LOOKBACK_EVENTS;
 use crate::channels::ag_ui::interrupts::{ParkedCalls, ResumeError, ResumeOutcome, ResumeServices};
+use crate::domains::tool_results::question_answers::QUESTION_LOOKBACK_EVENTS;
 use crate::domains::tool_results::types::ClientToolResult;
 use crate::storage::ClaimWaitingTurnResult;
 
@@ -73,7 +73,8 @@ pub(crate) fn definitions(tools: &[AgUiTool]) -> Result<Vec<ToolDefinition>, Str
             )))
         })
         .collect::<Result<Vec<_>, _>>()?;
-    crate::api::sessions::filter_or_reject_client_side_tools(definitions).map_err(str::to_string)
+    crate::domains::sessions::types::filter_or_reject_client_side_tools(definitions)
+        .map_err(str::to_string)
 }
 
 /// Whether a run's frontend tools differ from the session's stored set.

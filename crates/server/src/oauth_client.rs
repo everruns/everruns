@@ -12,7 +12,7 @@ use std::sync::Arc;
 /// The refresh secret and its original audience travel in one encrypted value.
 /// Plain legacy refresh tokens cannot prove a binding and require reauthorization.
 #[derive(Clone, Serialize, Deserialize)]
-pub(crate) struct McpRefreshGrant {
+pub struct McpRefreshGrant {
     pub refresh_token: String,
     pub resource: String,
     pub config_hash: String,
@@ -20,7 +20,7 @@ pub(crate) struct McpRefreshGrant {
 
 /// Binds pending authorization and persisted refresh grants to the same server
 /// and OAuth configuration, without putting client secrets in browser cookies.
-pub(crate) fn mcp_oauth_config_hash(
+pub fn mcp_oauth_config_hash(
     server_url: &str,
     oauth: &crate::domains::mcp_servers::McpServerOAuthSettings,
 ) -> String {
@@ -70,7 +70,7 @@ pub(crate) struct OAuthRefreshRequest {
     pub org_id: i64,
 }
 
-pub(crate) struct OAuthCodeExchangeRequest<'a> {
+pub struct OAuthCodeExchangeRequest<'a> {
     pub token_endpoint: &'a str,
     pub client_id: &'a str,
     pub client_secret: Option<&'a str>,
@@ -128,10 +128,7 @@ impl OAuthRefreshExchange for EgressOAuthRefreshExchange {
 /// its requests. Without one, the tenant egress proxy and the audit log see
 /// discovery, client registration and token traffic as nobody's: no
 /// per-org limits, allowlist or kill switch apply to it.
-pub(crate) fn org_scoped_egress(
-    egress: Arc<dyn EgressService>,
-    org_id: i64,
-) -> Arc<dyn EgressService> {
+pub fn org_scoped_egress(egress: Arc<dyn EgressService>, org_id: i64) -> Arc<dyn EgressService> {
     Arc::new(ScopedEgressService::new(
         egress,
         crate::domains::mcp_servers::presentation::org_scope(org_id),
@@ -140,7 +137,7 @@ pub(crate) fn org_scoped_egress(
 
 /// Server-only network policy: reject private destinations and pin the validated DNS result.
 /// Protocol request construction and parsing live in core.
-pub(crate) struct ServerOAuthEgress<'a>(pub &'a dyn EgressService);
+pub struct ServerOAuthEgress<'a>(pub &'a dyn EgressService);
 
 #[async_trait]
 impl EgressService for ServerOAuthEgress<'_> {
@@ -167,7 +164,7 @@ impl EgressService for ServerOAuthEgress<'_> {
 }
 
 /// Translate safe protocol classifications into the Server's browser error contract.
-pub(crate) fn oauth_error(error: everruns_core::mcp::oauth::OAuthError) -> (StatusCode, String) {
+pub fn oauth_error(error: everruns_core::mcp::oauth::OAuthError) -> (StatusCode, String) {
     use everruns_core::mcp::oauth::OAuthError;
     let status = match &error {
         OAuthError::Egress { message, .. } if message == "blocked_by_network_policy" => {
@@ -187,7 +184,7 @@ pub(crate) fn oauth_error(error: everruns_core::mcp::oauth::OAuthError) -> (Stat
     (status, error.to_string())
 }
 
-pub(crate) async fn exchange_oauth_code(
+pub async fn exchange_oauth_code(
     egress: &dyn EgressService,
     request: OAuthCodeExchangeRequest<'_>,
 ) -> Result<OAuthTokenResponse, (StatusCode, String)> {
@@ -242,7 +239,7 @@ async fn exchange_oauth_refresh_token(
 
 /// Error message for an OAuth request the egress network policy refused.
 /// Browser OAuth handlers match on it to choose `blocked_by_network_policy`.
-pub(crate) const OAUTH_BLOCKED_BY_NETWORK_POLICY: &str =
+pub const OAUTH_BLOCKED_BY_NETWORK_POLICY: &str =
     "The sign-in service's host is not on the organization's allowed network list";
 
 impl std::fmt::Debug for OAuthRefreshRequest {

@@ -138,7 +138,7 @@ impl IntoResponse for AuthError {
     fn into_response(self) -> Response {
         // Render through the shared RFC 9457 ErrorResponse so the auth surface
         // matches every other API endpoint's wire format.
-        let mut body = crate::api::common::ErrorResponse::new(self.error);
+        let mut body = crate::common_dto::ErrorResponse::new(self.error);
         if let Some(code) = self.code {
             body = body.with_code(code);
         }
@@ -764,7 +764,7 @@ where
 /// `McpResolvedOrg`, so an MCP-scoped token (validated on the `/mcp` path) gets
 /// the same org-resolution semantics as a session JWT without going back
 /// through `validate_token`.
-pub(crate) async fn resolve_org_for_user(
+pub async fn resolve_org_for_user(
     user: AuthUser,
     parts: &mut Parts,
     auth_state: &AuthState,

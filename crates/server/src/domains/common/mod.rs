@@ -1,5 +1,6 @@
 pub mod command_schemas;
 mod context_services;
+pub mod http_command;
 pub mod public_error;
 
 // Domain command infrastructure.
@@ -16,7 +17,7 @@ use crate::storage::StorageBackend;
 use axum::Json;
 use axum::http::StatusCode;
 use everruns_contracts::typed_id::SessionId;
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 use everruns_core::DefaultPermissionResolver;
 use everruns_durable::WorkflowEventStore;
 use serde::{Serialize, de::DeserializeOwned};
@@ -54,8 +55,8 @@ pub enum CommandErrorKind {
     Internal(#[from] anyhow::Error),
 }
 
-#[cfg(test)]
-pub(crate) mod transport_error_test_support;
+#[cfg(any(test, feature = "test-support"))]
+pub mod transport_error_test_support;
 
 /// Command failure with optional agent-actionable extensions.
 ///
@@ -400,8 +401,8 @@ pub(crate) fn default_driver_registry() -> Arc<DriverRegistry> {
     DEFAULT_DRIVER_REGISTRY.clone()
 }
 
-#[cfg(test)]
-pub(crate) fn all_feature_flags_for_test() -> FeatureFlags {
+#[cfg(any(test, feature = "test-support"))]
+pub fn all_feature_flags_for_test() -> FeatureFlags {
     // Built from the flag map so a new flag is covered without editing this helper.
     let all_on: serde_json::Map<String, serde_json::Value> = FeatureFlags::default()
         .to_map()
@@ -585,7 +586,7 @@ impl Ctx {
     /// behavior must override `feature_flags` explicitly. Production code must never use this — route
     /// `AuthState.permission_resolver` through `Ctx::new` instead so SaaS
     /// overrides take effect.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn minimal_for_test(
         caller: Caller,
         db: Arc<StorageBackend>,

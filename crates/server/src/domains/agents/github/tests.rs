@@ -115,7 +115,7 @@ pub(super) async fn agent_with_app(ctx: &Ctx) -> (String, ActorId) {
         .parse()
         .unwrap();
     let pem = std::fs::read_to_string(format!(
-        "{}/tests/fixtures/test-server-key.pem",
+        "{}/../server/tests/fixtures/test-server-key.pem",
         env!("CARGO_MANIFEST_DIR")
     ))
     .unwrap();

@@ -4,6 +4,8 @@
 
 // Event delivery abstraction (InMemory / NATS)
 pub mod event_delivery;
+pub mod session_sse;
+pub mod sse;
 
 // Shared NATS client connection and the NATS-backed task broadcaster
 pub mod nats;

@@ -1,0 +1,575 @@
+// Answering a hard tool-approval request (EVE-1140).
+//
+// Spec: knowledge/execution/tool-approval.md.
+//
+// The `tool_approval` gate deferred a call it had no decision for, the engine
+// parked the turn on a synthetic `approve_tool_call` call, and this endpoint
+// carries what a person decided back into the run. Same pause-and-resume
+// surface as `mcp_url_consent` and `question_answers`, and it follows the URL
+// consent shape because the request is engine-authored:
+//
+//  1. The decision is recorded in session storage under the reserved
+//     `tool_approval/` prefix, because the call it unlocks runs later and
+//     possibly in another worker process: an "always" rule per (session, tool),
+//     or a one-off answer bound to the exact call's fingerprint.
+//  2. The synthetic call is completed (closing the card) and the decision goes
+//     in as a user turn, which is what reaches the model, and the turn resumes.
+//
+// Everything that says *what* was approved — tool, fingerprint, deadline — is
+// read back out of the emitted `tool.call_requested` event, never taken from
+// the request body: the browser posting the decision does not get to say what
+// it approved.
+
+use std::collections::{HashMap, HashSet};
+
+use chrono::{DateTime, Utc};
+use everruns_contracts::tool_types::{APPROVE_TOOL_CALL_TOOL, ToolApprovalRequired};
+use everruns_contracts::typed_id::SessionId;
+use everruns_core::Caller;
+use everruns_core::events::{EventRequest, InputMessageData, ToolCompletedData};
+use everruns_core::message::{ContentPart, RuntimeMessage};
+
+use crate::domains::tool_results::waiting_turn_resolution::execute_waiting_turn_resolution;
+use crate::services::EventService;
+use crate::storage::StorageBackend;
+use crate::storage::{
+    ClaimWaitingTurnResult, EventRow, WaitingTurnResolutionPlan, WaitingTurnSessionValue,
+};
+
+/// How far back to look for the request being answered. Matches the sibling
+/// answer surfaces: the card is emitted by the act that just paused.
+const APPROVAL_LOOKBACK_EVENTS: i32 = 200;
+
+/// Upper bound on decisions in one submission. One act cannot gate more calls
+/// than it ran, and the scheduler caps those far below this.
+const MAX_DECISIONS: usize = 64;
+
+// The wire types are the Agent Execution API's, shared with serve.
+pub use everruns_contracts::execution_api::{
+    SubmitToolApprovalsRequest, SubmitToolApprovalsResponse, ToolApprovalAnswer,
+    ToolApprovalDecision, ToolApprovalResolution,
+};
+
+/// A pending request, recovered from the event that raised it.
+#[derive(Debug, Clone)]
+pub struct PendingApproval {
+    /// Id of the synthetic `approve_tool_call` call.
+    pub request_call_id: String,
+    pub request: ToolApprovalRequired,
+    pub expires_at: Option<DateTime<Utc>>,
+}
+
+/// Every approval request in the current `tool.call_requested` batch.
+///
+/// THREAT[TM-TOOL-008]: only engine-authored calls count — the name, the id
+/// prefix and the payload discriminator must all match — so a model-authored
+/// client tool that happens to be called `approve_tool_call` is never answered
+/// as an approval.
+pub fn pending_approvals_from_events(events: &[EventRow]) -> Vec<PendingApproval> {
+    let Some(event) = events.last() else {
+        return Vec::new();
+    };
+    let Some(tool_calls) = event.data.get("tool_calls").and_then(|v| v.as_array()) else {
+        return Vec::new();
+    };
+    tool_calls
+        .iter()
+        .filter_map(|call| {
+            let id = call.get("id")?.as_str()?;
+            let name = call.get("name")?.as_str()?;
+            let request =
+                ToolApprovalRequired::from_request_call(id, name, call.get("arguments")?)?;
+            let expires_at = DateTime::parse_from_rfc3339(&request.expires_at)
+                .ok()
+                .map(|value| value.with_timezone(&Utc));
+            Some(PendingApproval {
+                request_call_id: id.to_string(),
+                request,
+                expires_at,
+            })
+        })
+        .collect()
+}
+
+/// Read the approval requests the session is currently parked on.
+pub async fn pending_tool_approvals(
+    db: &std::sync::Arc<StorageBackend>,
+    session_id: SessionId,
+) -> anyhow::Result<Vec<PendingApproval>> {
+    let requested = crate::domains::sessions::events::list(
+        db,
+        session_id,
+        None,
+        None,
+        &["tool.call_requested".to_string()],
+        &[],
+        None,
+        Some(1),
+    )
+    .await?;
+    Ok(pending_approvals_from_events(&requested))
+}
+
+pub use everruns_core::session_commands::ApprovalOutcome;
+
+/// Why a resolution did not happen.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ApprovalResolveError {
+    /// The session is not parked on a tool call at all.
+    NotWaiting(String),
+    /// No pending approval request matches.
+    NotFound(String),
+    /// Something already answered this batch. First writer wins.
+    AlreadyResolved,
+    /// The request's deadline passed; the sweep owns it now.
+    Expired,
+    /// The submission is malformed.
+    Invalid(String),
+    /// Persistence or durable resume failed.
+    Internal(String),
+}
+
+/// What resolving a batch writes through: storage, the event log, and the
+/// durable runner that resumes the turn.
+pub struct ApprovalServices<'a> {
+    pub db: &'a std::sync::Arc<StorageBackend>,
+    pub event_service: &'a EventService,
+    pub runner: &'a std::sync::Arc<dyn everruns_core::host::TurnBackend>,
+    pub credential_authorizer: Option<&'a crate::domains::common::Ctx>,
+}
+
+/// Settle every pending approval request on a parked session and resume it.
+///
+/// The one operation the API and the deadline sweep share, so validation,
+/// recording and the single-claim resume cannot drift between them.
+/// `outcomes` maps request call ids to how they end; any pending request it
+/// does not name ends as `fallback`.
+pub async fn resolve_tool_approvals(
+    services: &ApprovalServices<'_>,
+    org_id: i64,
+    session_id: SessionId,
+    pending: &[PendingApproval],
+    outcomes: &HashMap<String, ApprovalOutcome>,
+    fallback: ApprovalOutcome,
+    kind: &str,
+) -> Result<Vec<ToolApprovalResolution>, ApprovalResolveError> {
+    let ApprovalServices {
+        db,
+        event_service,
+        runner,
+        credential_authorizer,
+    } = services;
+    if pending.is_empty() {
+        return Err(ApprovalResolveError::NotFound(
+            "No pending tool approval request".to_string(),
+        ));
+    }
+    let now = Utc::now();
+    // Recorded under the waiting turn, which the worker resumes; the spoken
+    // decision is part of that turn, not input that starts or steers one.
+    let context = crate::turns::open_turn_context(db, session_id)
+        .await
+        .map_err(|error| ApprovalResolveError::Internal(error.to_string()))?;
+
+    let mut session_values = Vec::new();
+    let mut completions = Vec::new();
+    let mut spoken = Vec::new();
+    let mut resolved = Vec::new();
+    for approval in pending {
+        let outcome = outcomes
+            .get(&approval.request_call_id)
+            .copied()
+            .unwrap_or(fallback);
+        let request = &approval.request;
+        if let Some(ticket) = request.risk.strip_prefix("credential:") {
+            use everruns_contracts::execution_api::ToolApprovalDecision;
+            if matches!(
+                outcome,
+                ApprovalOutcome::Decided(
+                    ToolApprovalDecision::AllowAlways | ToolApprovalDecision::RejectAlways
+                )
+            ) {
+                return Err(ApprovalResolveError::Invalid(
+                    "Credential capture requires a decision for this exact request".into(),
+                ));
+            }
+            if outcome.allows() {
+                let authorizer = credential_authorizer.ok_or_else(|| {
+                    ApprovalResolveError::Invalid(
+                        "Approve credential storage from the authenticated session UI".into(),
+                    )
+                })?;
+                let ticket = ticket.parse().map_err(|_| {
+                    ApprovalResolveError::Invalid("Invalid credential request".into())
+                })?;
+                if request.fingerprint != request.risk || request.tool != "web_fetch" {
+                    return Err(ApprovalResolveError::Invalid(
+                        "Invalid credential approval".into(),
+                    ));
+                }
+                crate::domains::credentials::service::authorize_capture_answer(
+                    authorizer, session_id, ticket,
+                )
+                .await
+                .map_err(|_| {
+                    ApprovalResolveError::Invalid(
+                        "You cannot authorize this credential owner or the request expired".into(),
+                    )
+                })?;
+            }
+        }
+        let role_held = request
+            .risk
+            .starts_with(everruns_contracts::roles::ROLE_HOLD_RISK_PREFIX);
+        if role_held
+            && matches!(
+                outcome,
+                ApprovalOutcome::Decided(
+                    everruns_contracts::execution_api::ToolApprovalDecision::AllowAlways
+                        | everruns_contracts::execution_api::ToolApprovalDecision::RejectAlways
+                )
+            )
+        {
+            return Err(ApprovalResolveError::Invalid(
+                "A call held for a role needs a decision for this exact request".into(),
+            ));
+        }
+        if let Some((key, mut record)) = outcome.stored_record(request, now) {
+            // Who answered: the credential flow and the roles gate both check
+            // the answering person when the held call runs.
+            if request.risk.starts_with("credential:") || (role_held && record.allow) {
+                record.authorizer_user_id = credential_authorizer.and_then(|c| c.caller.user_id);
+            }
+            session_values.push(WaitingTurnSessionValue {
+                key,
+                value: serde_json::to_string(&record)
+                    .map_err(|error| ApprovalResolveError::Internal(error.to_string()))?,
+            });
+        }
+        spoken.push(outcome.spoken(&request.tool));
+        let summary = serde_json::json!({
+            "outcome": outcome.label(),
+            "approved": outcome.allows(),
+            "tool": request.tool,
+            "tool_call_id": request.tool_call_id,
+        });
+        completions.push(EventRequest::new(
+            session_id,
+            context.clone(),
+            ToolCompletedData::success(
+                approval.request_call_id.clone(),
+                APPROVE_TOOL_CALL_TOOL.to_string(),
+                vec![ContentPart::tool_result_text(&summary)],
+                None,
+            ),
+        ));
+        resolved.push(ToolApprovalResolution {
+            tool_call_id: approval.request_call_id.clone(),
+            tool: request.tool.clone(),
+            outcome: outcome.label().to_string(),
+        });
+    }
+
+    // Inherit the run's controls so the resumed turn stays on the model the
+    // person was talking to (same reasoning as `mcp_url_consent`).
+    let mut message = RuntimeMessage::user(spoken.join("\n"));
+    message.controls = latest_user_controls(db, session_id).await;
+    let mut events = vec![EventRequest::new(
+        session_id,
+        context,
+        InputMessageData::new(message),
+    )];
+    events.extend(completions);
+
+    let plan = WaitingTurnResolutionPlan {
+        kind: kind.to_string(),
+        events,
+        session_values,
+        response: serde_json::to_value(
+            resolved
+                .iter()
+                .map(|r| (r.tool_call_id.clone(), r.outcome.clone()))
+                .collect::<Vec<_>>(),
+        )
+        .unwrap_or_default(),
+    };
+    let claim = match db
+        .claim_waiting_turn(org_id, session_id, plan)
+        .await
+        .map_err(|error| ApprovalResolveError::Internal(error.to_string()))?
+    {
+        ClaimWaitingTurnResult::Claimed(claim) => claim,
+        ClaimWaitingTurnResult::Conflict { current_status } => {
+            let completed = crate::domains::sessions::events::list(
+                db,
+                session_id,
+                None,
+                None,
+                &["tool.completed".to_string()],
+                &[],
+                None,
+                Some(APPROVAL_LOOKBACK_EVENTS),
+            )
+            .await
+            .map_err(|error| ApprovalResolveError::Internal(error.to_string()))?;
+            if completed.iter().any(|event| {
+                event.data.get("tool_call_id").and_then(|v| v.as_str())
+                    == Some(pending[0].request_call_id.as_str())
+            }) {
+                return Err(ApprovalResolveError::AlreadyResolved);
+            }
+            return Err(ApprovalResolveError::NotWaiting(current_status));
+        }
+        ClaimWaitingTurnResult::SessionNotFound => {
+            return Err(ApprovalResolveError::NotFound("Session".to_string()));
+        }
+    };
+    execute_waiting_turn_resolution(db, event_service, runner, org_id, session_id, &claim)
+        .await
+        .map_err(|error| ApprovalResolveError::Internal(error.to_string()))?;
+
+    // A recovered claim replays a plan another request already stored; report
+    // what that plan settled rather than what this caller asked for.
+    if claim.recovered
+        && let Ok(stored) =
+            serde_json::from_value::<Vec<(String, String)>>(claim.plan.response.clone())
+    {
+        for resolution in &mut resolved {
+            if let Some((_, outcome)) = stored.iter().find(|(id, _)| *id == resolution.tool_call_id)
+            {
+                resolution.outcome = outcome.clone();
+            }
+        }
+    }
+
+    tracing::info!(
+        session_id = %session_id,
+        resolution_kind = kind,
+        requests = resolved.len(),
+        outcomes = ?resolved.iter().map(|r| r.outcome.as_str()).collect::<Vec<_>>(),
+        "tool approval requests resolved"
+    );
+    Ok(resolved)
+}
+
+/// Controls from the most recent user message in this session, if any.
+async fn latest_user_controls(
+    db: &std::sync::Arc<StorageBackend>,
+    session_id: SessionId,
+) -> Option<everruns_core::message::Controls> {
+    let events = crate::domains::sessions::events::list(
+        db,
+        session_id,
+        None,
+        None,
+        &["input.message".to_string()],
+        &[],
+        None,
+        Some(APPROVAL_LOOKBACK_EVENTS),
+    )
+    .await
+    .ok()?;
+    events.iter().rev().find_map(|event| {
+        serde_json::from_value::<everruns_core::message::Controls>(
+            event.data.get("message")?.get("controls")?.clone(),
+        )
+        .ok()
+    })
+}
+
+/// Check a submission against what is pending and turn it into outcomes.
+pub fn validate_decisions(
+    pending: &[PendingApproval],
+    decisions: &[ToolApprovalAnswer],
+    now: DateTime<Utc>,
+) -> Result<HashMap<String, ApprovalOutcome>, ApprovalResolveError> {
+    if decisions.is_empty() {
+        return Err(ApprovalResolveError::Invalid(
+            "decisions must not be empty".to_string(),
+        ));
+    }
+    if decisions.len() > MAX_DECISIONS {
+        return Err(ApprovalResolveError::Invalid(format!(
+            "at most {MAX_DECISIONS} decisions per submission"
+        )));
+    }
+    let mut seen = HashSet::new();
+    let mut outcomes = HashMap::new();
+    for answer in decisions {
+        if !seen.insert(answer.tool_call_id.as_str()) {
+            return Err(ApprovalResolveError::Invalid(format!(
+                "tool call {:?} is answered more than once",
+                answer.tool_call_id
+            )));
+        }
+        let Some(approval) = pending
+            .iter()
+            .find(|approval| approval.request_call_id == answer.tool_call_id)
+        else {
+            return Err(ApprovalResolveError::NotFound(format!(
+                "No pending tool approval request {:?}",
+                answer.tool_call_id
+            )));
+        };
+        // An answer after the deadline would approve a call the model has
+        // already been told to treat as rejected. The sweep resolves it.
+        if approval.expires_at.is_some_and(|expires| now >= expires) {
+            return Err(ApprovalResolveError::Expired);
+        }
+        outcomes.insert(
+            answer.tool_call_id.clone(),
+            ApprovalOutcome::Decided(answer.decision),
+        );
+    }
+    Ok(outcomes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use everruns_contracts::tool_approval_types::{
+        always_decision_storage_key, one_off_decision_storage_key,
+    };
+    use serde_json::json;
+
+    fn pending(id: &str, expires_at: &str) -> PendingApproval {
+        let request: ToolApprovalRequired = serde_json::from_value(json!({
+            "code": "tool_approval_required", "error": "Waiting", "tool_call_id": id,
+            "tool": "send_email", "arguments": {"to": "a@example.com"},
+            "fingerprint": "sha256:ab", "risk": "open_world", "mode": "normal",
+            "asked_at": "2026-10-01T00:00:00Z", "expires_at": expires_at,
+        }))
+        .unwrap();
+        PendingApproval {
+            request_call_id: format!("tool_approval_{id}"),
+            expires_at: DateTime::parse_from_rfc3339(expires_at)
+                .ok()
+                .map(|v| v.with_timezone(&Utc)),
+            request,
+        }
+    }
+
+    fn answer(id: &str, decision: ToolApprovalDecision) -> ToolApprovalAnswer {
+        ToolApprovalAnswer {
+            tool_call_id: id.to_string(),
+            decision,
+        }
+    }
+
+    fn now() -> DateTime<Utc> {
+        DateTime::parse_from_rfc3339("2026-10-01T00:05:00Z")
+            .unwrap()
+            .with_timezone(&Utc)
+    }
+
+    #[test]
+    fn decisions_must_name_pending_requests_once() {
+        let pending = vec![pending("call_1", "2026-10-01T00:15:00Z")];
+        assert!(matches!(
+            validate_decisions(&pending, &[], now()),
+            Err(ApprovalResolveError::Invalid(_))
+        ));
+        assert!(matches!(
+            validate_decisions(
+                &pending,
+                &[answer("tool_approval_other", ToolApprovalDecision::Allow)],
+                now()
+            ),
+            Err(ApprovalResolveError::NotFound(_))
+        ));
+        assert!(matches!(
+            validate_decisions(
+                &pending,
+                &[
+                    answer("tool_approval_call_1", ToolApprovalDecision::Allow),
+                    answer("tool_approval_call_1", ToolApprovalDecision::Reject),
+                ],
+                now()
+            ),
+            Err(ApprovalResolveError::Invalid(_))
+        ));
+        let outcomes = validate_decisions(
+            &pending,
+            &[answer("tool_approval_call_1", ToolApprovalDecision::Allow)],
+            now(),
+        )
+        .unwrap();
+        assert_eq!(
+            outcomes["tool_approval_call_1"],
+            ApprovalOutcome::Decided(ToolApprovalDecision::Allow)
+        );
+    }
+
+    #[test]
+    fn an_expired_request_cannot_be_approved() {
+        let pending = vec![pending("call_1", "2026-10-01T00:01:00Z")];
+        assert_eq!(
+            validate_decisions(
+                &pending,
+                &[answer("tool_approval_call_1", ToolApprovalDecision::Allow)],
+                now()
+            ),
+            Err(ApprovalResolveError::Expired)
+        );
+    }
+
+    #[test]
+    fn only_decisions_are_recorded_and_silence_never_approves() {
+        let request = pending("call_1", "2026-10-01T00:15:00Z").request;
+        let (key, record) = ApprovalOutcome::Decided(ToolApprovalDecision::Allow)
+            .stored_record(&request, now())
+            .unwrap();
+        assert_eq!(key, one_off_decision_storage_key("sha256:ab"));
+        assert!(record.allow);
+        assert_eq!(record.fingerprint.as_deref(), Some("sha256:ab"));
+
+        let (key, record) = ApprovalOutcome::Decided(ToolApprovalDecision::RejectAlways)
+            .stored_record(&request, now())
+            .unwrap();
+        assert_eq!(key, always_decision_storage_key("send_email"));
+        assert!(!record.allow);
+        assert!(record.fingerprint.is_none());
+
+        assert!(
+            ApprovalOutcome::NotApproved
+                .stored_record(&request, now())
+                .is_none()
+        );
+        assert!(
+            ApprovalOutcome::Expired
+                .stored_record(&request, now())
+                .is_none()
+        );
+        assert!(!ApprovalOutcome::NotApproved.allows());
+        assert!(!ApprovalOutcome::Expired.allows());
+    }
+
+    #[test]
+    fn only_engine_authored_requests_are_pending() {
+        let request = pending("call_1", "2026-10-01T00:15:00Z").request;
+        let engine = request.request_call();
+        let row = |calls: serde_json::Value| {
+            let now = Utc::now();
+            EventRow {
+                id: everruns_contracts::typed_id::EventId::new(),
+                session_id: SessionId::new(),
+                sequence: 1,
+                event_type: "tool.call_requested".to_string(),
+                ts: now,
+                context: json!({}),
+                data: json!({ "tool_calls": calls }),
+                metadata: None,
+                tags: None,
+                created_at: now,
+            }
+        };
+        let found = pending_approvals_from_events(&[row(json!([engine]))]);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].request.tool, "send_email");
+
+        // Same name, model-authored id: not an approval request.
+        let forged = json!([{ "id": "call_9", "name": "approve_tool_call",
+            "arguments": engine.arguments }]);
+        assert!(pending_approvals_from_events(&[row(forged)]).is_empty());
+    }
+}

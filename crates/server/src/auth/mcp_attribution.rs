@@ -17,7 +17,7 @@ tokio::task_local! {
 
 /// Only the authenticated MCP adapter may install request provenance. It is
 /// deliberately not inherited by spawned work or derived from session state.
-pub(crate) fn scope<F: std::future::Future>(
+pub fn scope<F: std::future::Future>(
     user: &super::AuthUser,
     future: F,
 ) -> impl std::future::Future<Output = F::Output> {

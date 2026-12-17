@@ -138,7 +138,7 @@ pub struct AgentApiChannelConfig {
     /// next save.
     #[serde(default, skip_serializing)]
     #[schema(ignore)]
-    pub(crate) tool_approvals: Option<serde_json::Value>,
+    pub tool_approvals: Option<serde_json::Value>,
     /// Optional per-IP rate limit, requests per minute. `None` or `0` turns
     /// the per-channel limit off (the global API limit still applies).
     #[serde(default, skip_serializing_if = "Option::is_none")]

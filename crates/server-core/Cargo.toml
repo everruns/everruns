@@ -1,0 +1,167 @@
+[package]
+name = "everruns-server-core"
+publish = false
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Everruns control plane below the HTTP API: storage, domains, auth, channels, workers"
+build = "build.rs"
+
+# Decision (2026-12-17): everything `everruns-server` builds its HTTP API on,
+# compiled as its own crate so neither needs the old single crate's ~13.6 GiB
+# and an API edit does not rebuild this one (`../server/src/server_core.rs`).
+# The sources stay under crates/server/src.
+[lib]
+path = "../server/src/server_core.rs"
+
+[features]
+monty = ["everruns-capabilities/monty", "everruns/monty"]
+lua = ["everruns-capabilities/lua", "everruns/lua"]
+# Tests that need an outside service (see everruns-server's `live-tests`).
+live-tests = []
+# Schema derives and command schemas generated from them (see everruns-server's `openapi`).
+openapi = ["utoipa/openapi", "everruns-core/openapi", "everruns-capabilities/openapi"]
+# Fixtures (`test_database`, `Ctx::minimal_for_test`, channel fixtures) for
+# everruns-server's own tests; its dev-dependency turns this on.
+test-support = ["dep:wiremock"]
+
+[dependencies]
+wiremock = { workspace = true, optional = true }
+channelkit.workspace = true
+channelkit-slack.workspace = true
+everruns-integrations = { workspace = true, features = ["event-webhooks", "typesafe", "bashkit", "web-fetch", "web-search", "github", "slack-channel", "discord-channel", "browserless", "daytona", "e2b", "openai-decisions"] }
+
+axum.workspace = true
+axum-extra.workspace = true
+tokio.workspace = true
+tokio-stream.workspace = true
+tokio-util.workspace = true
+futures.workspace = true
+tower.workspace = true
+tower-http.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde-saphyr.workspace = true
+uuid.workspace = true
+anyhow.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+utoipa = { package = "everruns-openapi-switch", path = "../openapi-switch" }
+sqlx.workspace = true
+const_format.workspace = true
+sqlx-core.workspace = true
+chrono.workspace = true
+chrono-tz = "0.10"
+dotenvy.workspace = true
+clap = { workspace = true, features = ["string"] }
+jsonwebtoken.workspace = true
+# Validates `json_schema` eval scorers (already linked through everruns-core).
+jsonschema = { version = "0.64.1", default-features = false }
+rand.workspace = true
+sha2.workspace = true
+hmac.workspace = true
+hex.workspace = true
+object_store.workspace = true
+base64.workspace = true
+bytes.workspace = true
+reqwest = { workspace = true, features = ["multipart"] }
+time.workspace = true
+regex.workspace = true
+async-trait.workspace = true
+aes-gcm.workspace = true
+argon2.workspace = true
+governor.workspace = true
+fred.workspace = true
+async-nats.workspace = true
+parking_lot.workspace = true
+metrics.workspace = true
+cron = "0.17"
+inventory.workspace = true
+everruns-server-macros = { path = "../server-macros" }
+libc.workspace = true
+postgresql_embedded = { version = "0.22", default-features = false, features = ["tokio", "zonky", "tls-rustls-aws-lc-rs"] }
+moka.workspace = true
+zip = { version = "9", default-features = false, features = ["deflate"] }
+urlencoding.workspace = true
+git2.workspace = true
+tempfile.workspace = true
+mime_guess = "2"
+markkit = { version = "=0.3.4", default-features = false, features = ["html", "docx", "spreadsheet", "email-body"] }
+channelkit-agentmail = "=0.1.0-alpha.8"
+ammonia = "4"
+tokio-tungstenite.workspace = true
+futures-util.workspace = true
+http-body-util = "0.1"
+# Names this server replica in the system doctor (same crate the worker uses).
+hostname = "0.4"
+flate2.workspace = true
+tar.workspace = true
+# Mints ES256 personal-agent keys for the PACT tests (already linked via rustls).
+aws-lc-rs = "1"
+
+# `default-features = false` drops bashkit's default `ring`; the rest of its
+# default set is restored explicitly so only the crypto backend changes (EVE-924).
+bashkit = { version = "0.23.0", default-features = false, features = ["jq", "tzdata", "aws-lc-rs"] }
+bashkit-scripted-tool = { version = "0.23.0", default-features = false, features = ["jq"] }
+
+everruns-contracts = { workspace = true, default-features = false, features = ["http", "sqlx", "dataplane-seal"] }
+# sqlx Postgres encode/decode for TypedId lives on everruns-contracts (EVE-888).
+# The kernel never used sqlx, so the server asks the crate that owns the impls.
+# Backend identity entities (Organization, Principal) — moved out of core in EVE-837.
+everruns-capabilities = { path = "../capabilities", features = ["embedded-platform-docs", "environment-capabilities", "hosted-integration-catalog", "portable-builtins", "a2a", "ag-ui", "container-sandbox", "poppy-client"] }
+# Observability exporters are enabled through everruns-host below; core retains
+# neutral event-listener contracts only.
+everruns-cli-contract.workspace = true
+# Sandbox Templates validate Modal egress with the provider's own rules.
+rusqlite = { version = "0.43.0", features = ["bundled", "serialize", "column_decltype", "hooks"] }
+# Production-safe deterministic `llmsim` provider (seeded LlmSim models and
+# LLMSIM_DEMO scenarios) for the control plane's driver registry
+# (`worker_runtime::adapters`).
+everruns-llmsim.workspace = true
+everruns-drivers = { workspace = true, features = [
+    "chatgpt",
+    "anthropic",
+    "bedrock",
+    "cloudflare",
+    "fireworks",
+    "gemini",
+    "mai",
+    "meta",
+    "mistral",
+    "openai",
+    "openrouter",
+    "vercel",
+] }
+everruns-turbopuffer = { path = "../turbopuffer" }  # Opt-in vector-store backend
+everruns-internal-protocol = { path = "../internal-protocol" }
+everruns-durable.workspace = true  # For durable execution gRPC service
+image.workspace = true  # For image thumbnail generation
+
+# gRPC
+tonic.workspace = true
+prost.workspace = true
+serde_urlencoded.workspace = true
+url.workspace = true
+
+everruns-core = { path = "../core", features = ["agent-package", "ag-ui", "ag-ui-projection", "builtins", "channel-auth", "channels", "direct-egress", "host", "mcp", "mcp-wag", "observability", "session-token", "tree-sitter-outlines", "ui-capabilities", "voice", "engine", "actor-runtime"], default-features = false }
+everruns = { workspace = true, default-features = false, features = ["utility-llm", "sql-database", "bashkit"] }
+[dev-dependencies]
+# The OpenAI provider for the gated real-model Poppy test.
+everruns = { workspace = true, default-features = false, features = ["utility-llm", "openai", "sql-database"] }
+a2a.workspace = true
+a2a-client.workspace = true
+reqwest = { workspace = true, default-features = false, features = ["json", "stream", "rustls", "blocking", "http2"] }
+futures.workspace = true
+serde_html_form = "0.4"  # Same deserializer axum-extra::extract::Query uses
+everruns-sdk.workspace = true
+everruns-test-support = { path = "../test-support", default-features = false }
+# Template tests check the `github` capability enforces template settings.
+wiremock.workspace = true
+flate2.workspace = true
+tar.workspace = true
+# Mints ES256 personal-agent keys for the PACT tests (already linked via rustls).
+aws-lc-rs = "1"
+

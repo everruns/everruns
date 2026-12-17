@@ -28,20 +28,20 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::api::channel_auth::{ChannelAuthError, ChannelAuthVerifier, LegacyChannelAuth};
-use crate::api::channel_ingress;
-use crate::api::channel_rate_limit::ChannelRateLimiter;
-use crate::api::common::ErrorResponse;
-use crate::api::sse::SseConnectionTracker;
+use crate::api_common::ErrorResponse;
 use crate::auth::rate_limit::extract_client_ip_from_parts;
 use crate::channels::a2a::signing::{
     A2A_SIGNATURE_HEADER, A2A_TIMESTAMP_HEADER, A2aReplayStore, SignatureCheckError,
     now_unix_seconds, verify_signature,
 };
+use crate::channels::channel_auth::{ChannelAuthError, ChannelAuthVerifier, LegacyChannelAuth};
+use crate::channels::channel_rate_limit::ChannelRateLimiter;
 use crate::domains::agent_channels::hash_a2a_api_key;
+use crate::domains::agent_channels::ingress as channel_ingress;
 use crate::domains::messages::MessageService;
 use crate::domains::sessions::SessionService;
 use crate::live_updates::event_delivery::EventDelivery;
+use crate::live_updates::sse::SseConnectionTracker;
 use crate::middleware::RequestId;
 use crate::security::constant_time_eq;
 use crate::storage::{EncryptionService, StorageBackend};
@@ -626,7 +626,7 @@ async fn authenticate_request(
 /// which `verify_principal` has already checked against the allow list.
 fn verified_caller_tag(
     auth: &crate::domains::agent_channels::record::ChannelAuthConfig,
-    principal: Option<&crate::api::channel_auth::ChannelAuthPrincipal>,
+    principal: Option<&crate::channels::channel_auth::ChannelAuthPrincipal>,
     headers: &HeaderMap,
 ) -> Option<String> {
     if let Some(principal) = principal {
@@ -699,7 +699,7 @@ struct ParsedMessage {
     /// A typed answer to the question set this task is parked on (EVE-1062),
     /// carried as a `DataPart`. `None` for every message that is just a
     /// message, which is what keeps text-only callers unchanged.
-    answer: Option<crate::api::question_answers::QuestionAnswersRequest>,
+    answer: Option<crate::domains::tool_results::question_answers::QuestionAnswersRequest>,
     /// A reaction on a message of this task (reactions extension). Only a
     /// message with nothing else to say carries one.
     reaction: Option<reactions::ReactionPart>,

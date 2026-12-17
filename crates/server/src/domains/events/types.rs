@@ -41,7 +41,7 @@ pub struct EventsQuery {
 impl EventsQuery {
     /// Validate types and exclude parameters.
     /// Rejects unknown event types and limits array size to prevent abuse.
-    pub(crate) fn validate(&self) -> Result<(), (StatusCode, Json<ErrorResponse>)> {
+    pub fn validate(&self) -> Result<(), (StatusCode, Json<ErrorResponse>)> {
         validate_event_type_list(&self.types, "types")?;
         validate_event_type_list(&self.exclude, "exclude")?;
         if self.since_id.is_some() && self.after_sequence.is_some() {
@@ -62,10 +62,10 @@ impl EventsQuery {
 
 /// Max event types per filter parameter. Kept above the known event set so
 /// clients can explicitly request every supported event type.
-pub(crate) const MAX_EVENT_TYPE_FILTER_SIZE: usize = 80;
+pub const MAX_EVENT_TYPE_FILTER_SIZE: usize = 80;
 
 /// Validate a list of event type strings: checks size limit and known types.
-pub(crate) fn validate_event_type_list(
+pub fn validate_event_type_list(
     types: &[String],
     param_name: &str,
 ) -> Result<(), (StatusCode, Json<ErrorResponse>)> {

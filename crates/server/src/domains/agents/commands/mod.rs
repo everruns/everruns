@@ -665,7 +665,7 @@ impl Command for DeleteAgent {
 pub struct UpsertAgent {
     /// Internal replacement mode used by complete portable manifests.
     #[serde(skip)]
-    pub(crate) replace_capabilities: bool,
+    pub replace_capabilities: bool,
     /// Prefixed public identifier. See [ID Schema](https://everruns.com/docs/advanced/id-schema/).
     pub id: String,
     #[serde(flatten)]

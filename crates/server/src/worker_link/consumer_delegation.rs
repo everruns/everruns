@@ -312,7 +312,8 @@ async fn work_chat_scope(
         return Ok(None);
     };
     let Some((context, channel)) =
-        crate::api::channel_ingress::resolve_channel(db, encryption, &channel_id).await?
+        crate::domains::agent_channels::ingress::resolve_channel(db, encryption, &channel_id)
+            .await?
     else {
         return Ok(None);
     };
@@ -322,7 +323,7 @@ async fn work_chat_scope(
         return channel_conversation_scope(db, org, current, message, session, &context, &channel)
             .await;
     }
-    if crate::api::channel_ingress::channel_liveness(&context, &channel).is_err() {
+    if crate::domains::agent_channels::ingress::channel_liveness(&context, &channel).is_err() {
         return Err(CommandError::forbidden("Channel unavailable"));
     }
     // THREAT[TM-AUTHZ-025]: use the recorded consumer invocation, never management authority.
@@ -476,7 +477,7 @@ async fn channel_conversation_scope(
             None
         }
     };
-    if crate::api::channel_ingress::channel_liveness(context, channel).is_err() {
+    if crate::domains::agent_channels::ingress::channel_liveness(context, channel).is_err() {
         return Err(CommandError::forbidden("Channel unavailable"));
     }
     let root_id = session.root_session_id.unwrap_or(current);

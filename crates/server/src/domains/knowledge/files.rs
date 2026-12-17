@@ -262,7 +262,7 @@ impl KnowledgeService {
 
     /// Management callers already pass VIEW; agent read denies do not remove
     /// an administrator's ability to curate or download the retained original.
-    pub(crate) async fn read_management_bytes(
+    pub async fn read_management_bytes(
         &self,
         c: &Collection,
         p: &str,

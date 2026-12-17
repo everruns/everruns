@@ -15,12 +15,12 @@ pub(crate) fn make_signature(secret: &str, timestamp: &str, body: &str) -> Strin
 }
 
 pub(crate) struct TestIngress {
-    context: crate::api::channel_ingress::IngressContext,
-    pub(crate) channels: Vec<crate::api::channel_ingress::IngressChannel>,
+    context: crate::domains::agent_channels::ingress::IngressContext,
+    pub(crate) channels: Vec<crate::domains::agent_channels::ingress::IngressChannel>,
 }
 
 impl Deref for TestIngress {
-    type Target = crate::api::channel_ingress::IngressContext;
+    type Target = crate::domains::agent_channels::ingress::IngressContext;
 
     fn deref(&self) -> &Self::Target {
         &self.context
@@ -38,8 +38,10 @@ pub(crate) fn test_app() -> TestIngress {
     use crate::records::AgentChannelId;
 
     TestIngress {
-        context: crate::api::channel_ingress::IngressContext::for_test("Test App", None),
-        channels: vec![crate::api::channel_ingress::IngressChannel {
+        context: crate::domains::agent_channels::ingress::IngressContext::for_test(
+            "Test App", None,
+        ),
+        channels: vec![crate::domains::agent_channels::ingress::IngressChannel {
             public_id: AgentChannelId::from_uuid(uuid::Uuid::nil()),
             internal_id: uuid::Uuid::nil(),
             channel_type: ChannelType::Slack,

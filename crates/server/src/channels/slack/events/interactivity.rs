@@ -26,11 +26,11 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::{SlackState, SlackTarget, resolve_slack_channel, verify_slack_signature};
-use crate::api::ErrorResponse;
-use crate::api::channel_ingress::{IngressChannel, IngressContext};
+use crate::api_common::ErrorResponse;
 use crate::channels::slack::approvals::{
     ApprovalBinding, ApprovalDecision, ApprovalPolicy, ApprovalPrompt,
 };
+use crate::domains::agent_channels::ingress::{IngressChannel, IngressContext};
 use crate::middleware::RequestId;
 
 type ApiError = (StatusCode, Json<ErrorResponse>);

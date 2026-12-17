@@ -172,7 +172,7 @@ static TABLE: LazyLock<HashMap<RouteKey, RouteAccess>> = LazyLock::new(|| {
 static HTTP_COMMANDS: LazyLock<HashMap<RouteKey, &'static CommandDescriptor>> =
     LazyLock::new(|| {
         let names: std::collections::HashSet<&str> =
-            crate::api::command_http::http_command_names().collect();
+            crate::domains::common::http_command::http_command_names().collect();
         inventory::iter::<CommandDescriptor>
             .into_iter()
             .filter_map(|desc| {

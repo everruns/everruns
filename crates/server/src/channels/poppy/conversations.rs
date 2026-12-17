@@ -873,7 +873,7 @@ pub(super) async fn close(
         }
         // Spec 7.12: closing takes no more messages; a running turn would only
         // answer into a closed conversation.
-        if let Err(err) = crate::api::channel_api::cancel_session_turn_for(
+        if let Err(err) = crate::turns::cancel::cancel_session_turn_for(
             &state.db,
             &state.message_service,
             SessionId::from_uuid(conversation.session_id),

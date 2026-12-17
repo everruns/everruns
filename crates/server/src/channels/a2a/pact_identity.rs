@@ -18,7 +18,7 @@ use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode, decode_header, jw
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use crate::api::channel_auth::{ChannelAuthVerifier, extract_bearer};
+use crate::channels::channel_auth::{ChannelAuthVerifier, extract_bearer};
 use crate::domains::agent_channels::record::PactProfileConfig;
 
 /// Clock skew allowed on `iat` and `exp` (§3.2: "at most 30 s").

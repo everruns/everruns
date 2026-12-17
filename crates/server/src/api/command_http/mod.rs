@@ -34,32 +34,22 @@ use super::dispatch::{Dispatchable, Dispatcher};
 use crate::auth::{AuthState, ResolvedOrg};
 use crate::domains::common::{Command, CommandError, Paginated};
 
-/// A command served over REST by the generic handler. Implemented by
-/// `#[command(http = <mode>)]`; `Respond` is the response shape.
-pub trait HttpCommand: Command {
-    type Respond: Respond<Self>;
-}
+#[cfg(feature = "openapi")]
+pub use crate::domains::common::http_command::add_command_paths;
+pub use crate::domains::common::http_command::{
+    CommandOpenApi, HttpCommand, http_command_names, respond,
+};
 
 /// Shapes a command's output into an HTTP response.
 pub trait Respond<C: Command> {
     fn respond(dispatcher: Dispatcher, cmd: C) -> impl Future<Output = Response> + Send;
 }
 
-/// Response shapes, named as in `#[command(http = <mode>)]`.
-pub mod respond {
+/// How each response shape (`respond::*`) turns a command's output into a
+/// response.
+mod respond_impls {
     use super::*;
-
-    pub struct Plain;
-    pub struct WithUrls;
-    pub struct Created;
-    pub struct CreatedWithUrls;
-    pub struct NoContent;
-    pub struct List;
-    pub struct ListWithUrls;
-    /// A bare JSON array of URL-decorated items, for routes that predate
-    /// `ListResponse` and must keep their shape.
-    pub struct VecWithUrls;
-    pub struct PaginatedWithUrls;
+    use respond::*;
 
     fn into<T: IntoResponse>(
         result: Result<T, (StatusCode, axum::Json<ErrorResponse>)>,
@@ -211,6 +201,7 @@ where
     S: Dispatchable + Clone + Send + Sync + 'static,
     AuthState: FromRef<S>,
     C: HttpCommand,
+    C::Respond: Respond<C>,
 {
     let path = path
         .iter()
@@ -224,7 +215,9 @@ where
 
 /// Register commands on a router at their declared method and path.
 pub trait CommandRouterExt<S> {
-    fn command<C: HttpCommand>(self) -> Self;
+    fn command<C: HttpCommand>(self) -> Self
+    where
+        C::Respond: Respond<C>;
 }
 
 impl<S> CommandRouterExt<S> for Router<S>
@@ -232,7 +225,10 @@ where
     S: Dispatchable + Clone + Send + Sync + 'static,
     AuthState: FromRef<S>,
 {
-    fn command<C: HttpCommand>(self) -> Self {
+    fn command<C: HttpCommand>(self) -> Self
+    where
+        C::Respond: Respond<C>,
+    {
         let meta = C::meta();
         let filter = match meta.method {
             "GET" => MethodFilter::GET,
@@ -243,79 +239,6 @@ where
             other => panic!("command {} has unsupported method {other}", meta.name),
         };
         self.route(meta.path, on(filter, handle::<S, C>))
-    }
-}
-
-/// OpenAPI operation of one `#[command(http = ..)]` command.
-pub struct CommandOpenApi {
-    /// The command's name, so the set of command-backed routes is known
-    /// (personal access token scopes classify them from the command).
-    name: &'static str,
-    #[cfg(feature = "openapi")]
-    add: fn(&mut utoipa::openapi::OpenApi),
-}
-
-inventory::collect!(CommandOpenApi);
-
-impl CommandOpenApi {
-    /// A command-backed route in a build without the OpenAPI document.
-    #[cfg(not(feature = "openapi"))]
-    pub const fn named(name: &'static str) -> Self {
-        Self { name }
-    }
-
-    #[cfg(feature = "openapi")]
-    pub const fn of<P>(name: &'static str) -> Self
-    where
-        P: utoipa::Path + utoipa::__dev::SchemaReferences + for<'t> utoipa::__dev::Tags<'t>,
-    {
-        Self {
-            name,
-            add: add_operation::<P>,
-        }
-    }
-}
-
-/// Names of every command served by the generic handler (`http = ..`).
-pub fn http_command_names() -> impl Iterator<Item = &'static str> {
-    inventory::iter::<CommandOpenApi>
-        .into_iter()
-        .map(|entry| entry.name)
-}
-
-#[cfg(feature = "openapi")]
-fn add_operation<P>(openapi: &mut utoipa::openapi::OpenApi)
-where
-    P: utoipa::Path + utoipa::__dev::SchemaReferences + for<'t> utoipa::__dev::Tags<'t>,
-{
-    // `#[openapi(paths(..))]` applies a path's tags when it registers it;
-    // runtime registration has to do the same.
-    let mut operation = P::operation();
-    let tags: Vec<String> = <P as utoipa::__dev::Tags>::tags()
-        .into_iter()
-        .map(str::to_string)
-        .collect();
-    if !tags.is_empty() {
-        operation.tags = Some(tags);
-    }
-    openapi
-        .paths
-        .add_path_operation(P::path(), P::methods(), operation);
-    let mut schemas = Vec::new();
-    P::schemas(&mut schemas);
-    let components = openapi
-        .components
-        .get_or_insert_with(utoipa::openapi::Components::default);
-    for (name, schema) in schemas {
-        components.schemas.entry(name).or_insert(schema);
-    }
-}
-
-/// Add every generated command operation to `openapi`.
-#[cfg(feature = "openapi")]
-pub fn add_command_paths(openapi: &mut utoipa::openapi::OpenApi) {
-    for entry in inventory::iter::<CommandOpenApi> {
-        (entry.add)(openapi);
     }
 }
 

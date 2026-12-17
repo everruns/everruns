@@ -480,7 +480,7 @@ impl ChannelSessionPort for ServerChannelPort {
                 {
                     return dp.cancel().await;
                 }
-                crate::api::channel_api::cancel_session_turn_for(
+                crate::turns::cancel::cancel_session_turn_for(
                     &self.db,
                     &self.messages,
                     session,

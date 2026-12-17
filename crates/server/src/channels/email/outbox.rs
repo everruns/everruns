@@ -114,7 +114,7 @@ mod tests {
     #[tokio::test]
     async fn email_outbox_defers_known_rate_limits_but_never_retries_unknown_acceptance() {
         for first in [429, 500] {
-            let (db, org, inbox) = super::super::tests::fixture().await;
+            let (db, org, inbox) = super::super::test_support::fixture().await;
             let (intake, id) = intent(&db, org, inbox).await;
             let wire = Arc::new(Wire {
                 calls: AtomicUsize::new(0),

@@ -13,10 +13,7 @@ impl Database {
     /// Serialize a keyed operation on its request transaction without making
     /// contenders wait with a checked-out connection. Cancellation or process
     /// death releases the lock together with the uncommitted claim and effect.
-    pub(crate) async fn try_lock_command_idempotency(
-        &self,
-        scope: &IdempotencyKeyScope,
-    ) -> Result<bool> {
+    pub async fn try_lock_command_idempotency(&self, scope: &IdempotencyKeyScope) -> Result<bool> {
         self.pool
             .try_advisory_xact_lock(&format!(
                 "command_idempotency/{}/{}/{}",

@@ -22,7 +22,7 @@ pub(crate) fn collection_path(path: &str) -> bool {
 
 impl WorkspaceFileService {
     /// A workspace address cannot serve as proof of a session's attachments.
-    pub(crate) fn without_session_knowledge(mut self) -> Self {
+    pub fn without_session_knowledge(mut self) -> Self {
         self.session_knowledge = false;
         self
     }

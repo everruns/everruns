@@ -130,7 +130,7 @@ async fn migrations_check(pool: &PgPool) -> DoctorCheck {
 
 /// Whether this server can serve traffic: the database answers and its
 /// schema is the one this build expects. The orchestrator readiness probe.
-pub(crate) async fn readiness(pool: &PgPool) -> Result<(), &'static str> {
+pub async fn readiness(pool: &PgPool) -> Result<(), &'static str> {
     let applied: Vec<(i64, bool)> = sqlx::query_as("SELECT version, success FROM _sqlx_migrations")
         .fetch_all(pool)
         .await

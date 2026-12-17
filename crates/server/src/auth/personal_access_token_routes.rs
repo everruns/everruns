@@ -20,7 +20,7 @@ use super::audit;
 use super::middleware::{AuthError, AuthMethod, AuthState, AuthUser};
 use super::pat_scope::{SCOPE_FULL, SCOPE_READ};
 use super::personal_access_token::generate_personal_access_token;
-use crate::api::common::ListResponse;
+use crate::common_dto::ListResponse;
 use crate::server::ResourceLimitsConfig;
 use crate::storage::CreatePersonalAccessTokenRow;
 use crate::storage::StorageBackend;

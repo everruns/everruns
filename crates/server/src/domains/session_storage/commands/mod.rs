@@ -317,7 +317,7 @@ impl Command for DeleteSessionSecret {
 }
 
 /// A bound secret's name doubles as the env var the shell sees.
-pub(crate) fn validate_bound_name(name: &str) -> Result<(), CommandError> {
+pub fn validate_bound_name(name: &str) -> Result<(), CommandError> {
     let mut bytes = name.bytes();
     let valid = name.len() <= 128
         && bytes

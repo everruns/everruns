@@ -39,6 +39,9 @@ def affected(packages, paths, root):
             changed.add(max(matches)[1])
         if path.startswith('skills/'):
             changed.add('everruns-server')
+    # Both server crates build from crates/server/src (libtest.SERVER_PACKAGES).
+    if 'everruns-server' in changed:
+        changed.add('everruns-server-core')
     # Include dev dependencies too: downstream tests exercise contracts that
     # normal compilation alone cannot establish.
     while True:
@@ -192,7 +195,7 @@ def select(metadata, paths, root):
         # are offline, and cargo test never runs main().
         if not any('lib' in t['kind'] or 'proc-macro' in t['kind'] or 'bin' in t['kind'] for t in targets):
             continue
-        group = 'server' if name == 'everruns-server' else 'facade' if name in ('everruns', 'everruns-cli', 'everruns-docs-snippets') else 'runtime' if name in ('everruns-core', 'everruns-capabilities', 'everruns-integrations', 'everruns-integrations-experimental', 'everruns-coding', 'everruns-test-support') else 'foundation'
+        group = 'server' if name in libtest.SERVER_PACKAGES else 'facade' if name in ('everruns', 'everruns-cli', 'everruns-docs-snippets') else 'runtime' if name in ('everruns-core', 'everruns-capabilities', 'everruns-integrations', 'everruns-integrations-experimental', 'everruns-coding', 'everruns-test-support') else 'foundation'
         groups.setdefault(group, []).append(name)
     return {'include': [{'group': group, 'packages': sorted(names),
                          'risk_filters': risk_filters(paths) if group == 'server' else [],
@@ -200,12 +203,17 @@ def select(metadata, paths, root):
                         for group, names in sorted(groups.items())]}
 
 
+def is_server(packages):
+    """A selection of the server crates only (libtest.SERVER_PACKAGES)."""
+    return bool(packages) and set(packages) <= set(libtest.SERVER_PACKAGES)
+
+
 def commands(selection):
     packages = selection['packages']
     command = ['cargo', 'test', '--locked']
     for name in packages:
         command += ['-p', name]
-    if packages == ['everruns-server']:
+    if is_server(packages):
         command += ['--lib', '--test', 'contracts']
         for target in selection.get('risk_targets', []):
             command += ['--test', target]
@@ -228,7 +236,7 @@ def commands(selection):
         command += ['--features', ','.join(features)]
     # Retain serialization for process-global env/host fixtures. Parallel
     # private-database unit tests in the server retain their existing default.
-    if packages != ['everruns-server']:
+    if not is_server(packages):
         command += ['--', '--test-threads=1']
     yield command
 
@@ -237,9 +245,12 @@ def run_server(selection, command):
     metadata = json.loads(subprocess.check_output(
         ['cargo', 'metadata', '--no-deps', '--format-version', '1'], text=True))
     package = next(p for p in metadata['packages'] if p['name'] == 'everruns-server')
+    package = dict(package, ids=libtest.server_package_ids(metadata))
     manifest = Path(package['manifest_path']).resolve()
-    library = next(t['name'] for t in package['targets'] if 'lib' in t['kind'])
-    targets = {(library, 'lib'): [], ('contracts', 'test'): []}
+    libraries = [next(t['name'] for t in p['targets'] if 'lib' in t['kind'])
+                 for p in metadata['packages'] if p['name'] in selection['packages']]
+    targets = {(library, 'lib'): [] for library in libraries}
+    targets[('contracts', 'test')] = []
     targets.update({(target, 'test'): [] for target in selection.get('risk_targets', [])})
     if selection.get('risk_filters'):
         targets[('domain', 'test')] = [*selection['risk_filters'], '--test-threads=1']
@@ -256,7 +267,7 @@ def main():
         selection = json.loads(os.environ['TEST_SELECTION'])
         for command in commands(selection):
             print(' '.join(command), flush=True)
-            if selection['packages'] == ['everruns-server']:
+            if is_server(selection['packages']):
                 run_server(selection, command)
             else:
                 subprocess.run(command, check=True)

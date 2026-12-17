@@ -32,7 +32,7 @@ pub use state::AppState;
 mod apps;
 mod browser_page;
 mod caching;
-pub(crate) mod cards;
+pub use crate::domains::agents::cards;
 pub(crate) mod discovery;
 pub mod elicitation;
 mod events;

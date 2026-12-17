@@ -1254,7 +1254,7 @@ async fn github_token_is_minted_from_the_identitys_own_app() {
     let encryption = fixture.encryption.clone();
     let identity_id = fixture.identity_id;
     let pem = std::fs::read_to_string(format!(
-        "{}/tests/fixtures/test-server-key.pem",
+        "{}/../server/tests/fixtures/test-server-key.pem",
         env!("CARGO_MANIFEST_DIR")
     ))
     .unwrap();

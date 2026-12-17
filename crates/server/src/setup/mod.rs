@@ -11,4 +11,4 @@ pub mod org_init;
 pub mod seed;
 
 // Storage, durable event store, and turn backend bring-up
-pub(crate) mod storage_init;
+pub mod storage_init;

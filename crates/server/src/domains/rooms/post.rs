@@ -43,7 +43,7 @@ impl Command for PostRoomMessage {
 impl PostRoomMessage {
     /// The source reference is server-owned and names the authenticated
     /// Application participant; clients cannot select another author's key.
-    pub(crate) async fn execute_idempotent(
+    pub async fn execute_idempotent(
         self,
         ctx: &Ctx,
         source_ref: Option<String>,

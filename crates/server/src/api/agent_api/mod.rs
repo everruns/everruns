@@ -42,7 +42,6 @@ use super::agent_api_idempotency::{Retryable, run_once};
 use super::channel_api::ChannelApiState;
 use super::channel_ingress::{IngressChannel, IngressContext, channel_liveness, resolve_channel};
 use super::common::ErrorResponse;
-use super::events::{SessionEventStream, SseRender, session_event_sse, sse_frame};
 use super::question_answers::{
     QuestionAnswersRequest, QuestionAnswersResponse, QuestionResolver, SubmittedStatus,
     question_answers_response, resolve_error_response, resolve_question_answers,
@@ -62,6 +61,9 @@ use crate::domains::agent_channels::record::api::{AgentApiChannelConfig, ApiVisi
 use crate::domains::events::work::turn_work_report;
 use crate::domains::messages::intake::receive_files;
 use crate::domains::messages::types::InputMessage;
+use crate::live_updates::session_sse::{
+    SessionEventStream, SseRender, session_event_sse, sse_frame,
+};
 use crate::storage::SessionRow;
 
 /// Default and largest page of `GET …/sessions` and `GET …/events`.

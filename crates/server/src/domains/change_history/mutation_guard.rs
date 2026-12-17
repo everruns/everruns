@@ -12,13 +12,13 @@ use std::{
 use tokio::sync::Semaphore;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Key {
+pub struct Key {
     org: i64,
     kind: EntityKind,
     reference: String,
 }
 impl Key {
-    pub(crate) fn new(ctx: &Ctx, kind: EntityKind, reference: &str) -> Self {
+    pub fn new(ctx: &Ctx, kind: EntityKind, reference: &str) -> Self {
         Self {
             org: if kind == EntityKind::UserProfile {
                 0
@@ -132,12 +132,12 @@ where
     result
 }
 
-pub(crate) struct Lease {
+pub struct Lease {
     _connection: PgConnection,
     _permit: tokio::sync::OwnedSemaphorePermit,
 }
 
-pub(crate) async fn acquire(ctx: &Ctx, key: &Key) -> Result<Lease, CommandError> {
+pub async fn acquire(ctx: &Ctx, key: &Key) -> Result<Lease, CommandError> {
     let name = key.text();
     static SLOTS: OnceLock<Arc<Semaphore>> = OnceLock::new();
     let slots = SLOTS.get_or_init(|| Arc::new(Semaphore::new(16))).clone();

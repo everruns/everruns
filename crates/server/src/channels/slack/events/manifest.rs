@@ -9,7 +9,7 @@ use axum::{
     http::StatusCode,
 };
 
-use crate::api::common::ErrorResponse;
+use crate::api_common::ErrorResponse;
 
 use super::*;
 
@@ -48,8 +48,8 @@ pub(crate) async fn handle_slack_manifest(
 /// if the two cannot drift.
 pub(crate) async fn manifest_yaml_for_channel(
     state: &SlackState,
-    app: &crate::api::channel_ingress::IngressContext,
-    slack_channel: &crate::api::channel_ingress::IngressChannel,
+    app: &crate::domains::agent_channels::ingress::IngressContext,
+    slack_channel: &crate::domains::agent_channels::ingress::IngressChannel,
 ) -> Result<String, (StatusCode, Json<ErrorResponse>)> {
     // A config we cannot parse still produces the channel-bot manifest rather than
     // a 500: the agent surface is additive, so defaulting it off is the safe read.
@@ -188,7 +188,7 @@ pub(crate) fn slack_oauth_redirect_url(api_base_url: &str, channel_public_id: &s
 /// cosmetic next to that.
 pub(crate) async fn resolve_manifest_starters(
     state: &SlackState,
-    app: &crate::api::channel_ingress::IngressContext,
+    app: &crate::domains::agent_channels::ingress::IngressContext,
 ) -> Vec<ConversationStarter> {
     match app.agent_id.as_ref() {
         Some(agent_id) => {

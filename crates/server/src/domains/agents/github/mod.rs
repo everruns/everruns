@@ -449,7 +449,7 @@ async fn suggested_owners(
 /// Start connecting an identity: a manifest to create its App, or the
 /// existing App's install URL.
 #[allow(clippy::too_many_arguments)]
-pub(crate) async fn begin_connect(
+pub async fn begin_connect(
     db: &StorageBackend,
     github: &GitHubAppContext,
     encryption: Option<&EncryptionService>,
@@ -504,7 +504,7 @@ pub(crate) async fn begin_connect(
 /// connection. The App itself stays so a reconnect reuses it; GitHub offers no
 /// API to delete an App. With no installation, forgets the App instead so the
 /// next connect creates a fresh one.
-pub(crate) async fn disconnect_identity(
+pub async fn disconnect_identity(
     db: &StorageBackend,
     github: &GitHubAppApi,
     encryption: Option<&EncryptionService>,

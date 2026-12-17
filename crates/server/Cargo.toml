@@ -32,15 +32,15 @@ path = "tests/openapi/main.rs"
 required-features = ["openapi"]
 
 [features]
-monty = ["everruns-capabilities/monty", "everruns/monty"]
+monty = ["everruns-server-core/monty", "everruns-capabilities/monty", "everruns/monty"]
 # Experimental sandboxed Lua execution capability (knowledge/execution/lua-execution.md).
 # Off by default; `lua` compiles the mlua engine into core. Also runtime-gated
 # by FEATURE_LUA.
-lua = ["everruns-capabilities/lua", "everruns/lua"]
+lua = ["everruns-server-core/lua", "everruns-capabilities/lua", "everruns/lua"]
 # Tests that need an outside service: github.com, a TypeSafe key, a NATS
 # server. Never on in PR CI; the weekly `Integration Live Sweep` turns it on
 # and supplies each service, and a missing one fails the test.
-live-tests = []
+live-tests = ["everruns-server-core/live-tests"]
 # `everruns-server all-in-one`: links agentd (data plane v2) into the server.
 # On for every shipped binary; off for the server's own test builds, where it
 # only added compile memory (`all_in_one/mod.rs`).
@@ -53,9 +53,17 @@ all-in-one = ["dep:everruns-agentd", "dep:everruns-agentd-hosted", "dep:everruns
 # (`openapi::document`) and crates/server/command-schemas.json
 # (`domains::common::command_schemas`), which the OpenAPI freshness check
 # keeps equal to what this feature generates.
-openapi = ["utoipa/openapi", "everruns-core/openapi", "everruns-capabilities/openapi"]
+openapi = [
+    "everruns-server-core/openapi",
+    "utoipa/openapi",
+    "everruns-core/openapi",
+    "everruns-capabilities/openapi",
+]
 
 [dependencies]
+# Storage, domains, auth, channels and workers: everything below the HTTP API
+# (`src/server_core.rs`).
+everruns-server-core = { path = "../server-core" }
 channelkit.workspace = true
 channelkit-slack.workspace = true
 everruns-integrations = { workspace = true, features = ["event-webhooks", "typesafe", "bashkit", "web-fetch", "web-search", "github", "slack-channel", "discord-channel", "browserless", "daytona", "e2b", "openai-decisions"] }
@@ -182,6 +190,7 @@ url.workspace = true
 everruns-core = { path = "../core", features = ["agent-package", "ag-ui", "ag-ui-projection", "builtins", "channel-auth", "channels", "direct-egress", "host", "mcp", "mcp-wag", "observability", "session-token", "tree-sitter-outlines", "ui-capabilities", "voice", "engine", "actor-runtime"], default-features = false }
 everruns = { workspace = true, default-features = false, features = ["utility-llm", "sql-database", "bashkit"] }
 [dev-dependencies]
+everruns-server-core = { path = "../server-core", features = ["test-support"] }
 # The OpenAI provider for the gated real-model Poppy test.
 everruns = { workspace = true, default-features = false, features = ["utility-llm", "openai", "sql-database"] }
 a2a.workspace = true

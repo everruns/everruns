@@ -148,9 +148,9 @@ impl DirectPlatformStore {
         arguments: serde_json::Value,
     ) -> everruns_contracts::error::Result<String> {
         let (base_url, ctx) = (Self::base_url_from_env(), self.command_ctx().await?);
-        let context = crate::api::mcp_endpoint::catalog::CatalogContext {
+        let context = crate::services::command_catalog::catalog::CatalogContext {
             domain_ctx: crate::domains::change_history::on_platform(ctx, self.session_id).await,
-            link_builder: crate::api::common::UrlBuilder::new(&base_url, &base_url),
+            link_builder: crate::resource_links::UrlBuilder::new(&base_url, &base_url),
         };
         super::super::platform_command_surface::invoke(operation, &arguments, context)
             .await

@@ -910,7 +910,7 @@ impl ModelService {
         Ok(chat)
     }
 
-    pub(crate) fn validate_model_service(
+    pub fn validate_model_service(
         &self,
         driver: &str,
         service: everruns_contracts::ServiceKind,

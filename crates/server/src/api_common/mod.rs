@@ -135,16 +135,17 @@ impl From<crate::storage::SessionAggregateStatsRow> for ResourceStatsResponse {
 /// impl_auth_state!(AppState);
 /// impl_auth_state!(UsersState);
 /// ```
+#[macro_export]
 macro_rules! impl_auth_state {
     ($state:ty) => {
-        impl ::axum::extract::FromRef<$state> for crate::auth::AuthState {
+        impl ::axum::extract::FromRef<$state> for $crate::auth::AuthState {
             fn from_ref(input: &$state) -> Self {
                 input.auth.clone()
             }
         }
     };
 }
-pub(crate) use impl_auth_state;
+pub use crate::impl_auth_state;
 
 /// Log an internal error and return a generic 500 tuple `(StatusCode, String)`.
 ///

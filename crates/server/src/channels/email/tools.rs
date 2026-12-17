@@ -211,7 +211,7 @@ mod tests {
     use super::*;
     #[tokio::test]
     async fn email_read_cannot_cross_a_session_or_organization() {
-        let (db, org, inbox) = super::super::tests::fixture().await;
+        let (db, org, inbox) = super::super::test_support::fixture().await;
         let session = Uuid::now_v7();
         let id = Uuid::now_v7();
         let mail = channelkit_agentmail::EmailMessage {

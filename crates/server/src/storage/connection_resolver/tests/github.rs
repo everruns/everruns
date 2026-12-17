@@ -13,7 +13,7 @@ const SHARED_INSTALLATION: i64 = 777;
 
 fn test_key() -> String {
     std::fs::read_to_string(format!(
-        "{}/tests/fixtures/test-server-key.pem",
+        "{}/../server/tests/fixtures/test-server-key.pem",
         env!("CARGO_MANIFEST_DIR")
     ))
     .unwrap()

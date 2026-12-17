@@ -378,7 +378,7 @@ mod tests {
     #[tokio::test]
     async fn email_triage_batches_summaries_and_only_inspects_selected_mail() {
         for configured in [true, false] {
-            let (db, org, inbox) = super::super::tests::fixture().await;
+            let (db, org, inbox) = super::super::test_support::fixture().await;
             let db = Arc::new(db);
             let queue = EmailQueue::new(db.pool().clone());
             for i in 0..25 {

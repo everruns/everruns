@@ -81,7 +81,7 @@ impl SessionSandboxService {
         self
     }
 
-    pub(crate) fn bind_events(&self, events: &Arc<EventService>) {
+    pub fn bind_events(&self, events: &Arc<EventService>) {
         let _ = self.events.set(Arc::downgrade(events));
     }
 

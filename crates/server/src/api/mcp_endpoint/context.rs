@@ -173,7 +173,7 @@ mod tests {
         );
         AppState::new(
             db.clone(),
-            Arc::new(crate::channels::slack::events::tests_support::NoopRunner),
+            Arc::new(crate::api::github_everruns_app_webhook::tests::NoopRunner),
             auth,
             &host,
             &[],

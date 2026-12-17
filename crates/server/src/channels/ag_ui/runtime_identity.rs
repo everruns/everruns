@@ -7,14 +7,16 @@ pub(super) async fn authorize_ag_ui_request(
     peer_addr: Option<std::net::SocketAddr>,
 ) -> Result<AuthorizedAgUiRequest, Response> {
     let (context, channel) = match target {
-        AgUiTarget::Channel(channel_id) => crate::api::channel_ingress::resolve_channel(
-            &state.db,
-            state.encryption.as_ref(),
-            &channel_id,
-        )
-        .await
-        .map_err(internal_error)?
-        .ok_or_else(not_found)?,
+        AgUiTarget::Channel(channel_id) => {
+            crate::domains::agent_channels::ingress::resolve_channel(
+                &state.db,
+                state.encryption.as_ref(),
+                &channel_id,
+            )
+            .await
+            .map_err(internal_error)?
+            .ok_or_else(not_found)?
+        }
     };
 
     // THREAT[TM-AUTHZ-005]: Anonymous AG-UI requests must not reach draft or
@@ -30,7 +32,9 @@ pub(super) async fn authorize_ag_ui_request(
     if channel.channel_type != ChannelType::AgUi {
         return Err(not_found());
     }
-    if let Err(reason) = crate::api::channel_ingress::channel_liveness(&context, &channel) {
+    if let Err(reason) =
+        crate::domains::agent_channels::ingress::channel_liveness(&context, &channel)
+    {
         tracing::debug!(
             ingress_id = %context.public_id,
             channel_id = %channel.public_id,
@@ -131,7 +135,7 @@ pub(super) async fn authorize_ag_ui_request(
     })
 }
 
-pub(crate) async fn resolve_ingress_identity(
+pub async fn resolve_ingress_identity(
     state: &AgUiState,
     org: i64,
     provider: &str,
@@ -157,7 +161,7 @@ pub(crate) async fn resolve_ingress_identity(
     Ok(user.id)
 }
 
-pub(crate) async fn runtime_channel_account(
+pub async fn runtime_channel_account(
     state: &AgUiState,
     endpoint: &str,
     headers: &HeaderMap,

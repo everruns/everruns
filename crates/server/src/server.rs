@@ -90,7 +90,7 @@ pub fn with_platform_api_compatibility(
     extra: &crate::auth::pat_scope::ExtraRouteClasses,
     extra_paths: impl IntoIterator<Item = String>,
 ) -> Router {
-    let mut paths: Vec<String> = crate::openapi::documented_paths()
+    let mut paths: Vec<String> = crate::openapi_document::documented_paths()
         .map(str::to_owned)
         .collect();
     paths.extend(
@@ -112,7 +112,7 @@ pub fn with_platform_api_compatibility(
 }
 
 /// Build router with optional API prefix
-pub(crate) fn build_router_with_prefix<S: Clone + Send + Sync + 'static>(
+pub fn build_router_with_prefix<S: Clone + Send + Sync + 'static>(
     api_routes: Router<S>,
     api_prefix: &str,
 ) -> Router<S> {

@@ -40,3 +40,16 @@ pub struct ImageInfo {
     /// Timestamp when this resource was created (RFC 3339).
     pub created_at: DateTime<Utc>,
 }
+
+/// Image upload response
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, utoipa::ToSchema)]
+pub struct ImageUploadResponse {
+    #[schema(value_type = String, example = "img_01933b5a00007000800000000000001")]
+    /// Prefixed public identifier. See [ID Schema](https://everruns.com/docs/advanced/id-schema/).
+    pub id: everruns_contracts::typed_id::ImageId,
+    pub filename: String,
+    pub content_type: String,
+    pub size_bytes: i64,
+    /// Timestamp when this resource was created (RFC 3339).
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}

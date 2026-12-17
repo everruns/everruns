@@ -14,7 +14,7 @@ struct Admin {
     db: Arc<StorageBackend>,
 }
 
-pub(crate) fn routes(
+pub fn routes(
     auth: AuthState,
     state: Arc<InjectedCapabilities>,
     db: Arc<StorageBackend>,

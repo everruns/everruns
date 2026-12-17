@@ -5,7 +5,7 @@ mod admin;
 mod managed;
 use super::InjectedCapabilities;
 use crate::storage::StorageBackend;
-pub(crate) use admin::routes;
+pub use admin::routes;
 use anyhow::{Result, anyhow, ensure};
 use async_trait::async_trait;
 use axum::{Json, extract::Path, http::StatusCode};
@@ -147,7 +147,7 @@ async fn load(path: PathBuf) -> Result<Registry> {
     Ok(registry)
 }
 
-pub(crate) async fn register(
+pub async fn register(
     state: InjectedCapabilities,
     db: Arc<StorageBackend>,
     egress: Arc<dyn EgressService>,

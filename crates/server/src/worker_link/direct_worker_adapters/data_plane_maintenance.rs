@@ -3,7 +3,7 @@
 use super::*;
 use crate::domains::data_plane::session_plane::SessionPlane;
 impl DirectWorkerAdapters {
-    pub(crate) fn with_data_plane_maintenance(mut self, before: Option<i64>) -> Self {
+    pub fn with_data_plane_maintenance(mut self, before: Option<i64>) -> Self {
         self.data_plane_maintenance = true;
         self.maintenance_before_sequence = before;
         self

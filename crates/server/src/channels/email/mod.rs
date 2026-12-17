@@ -7,7 +7,6 @@ pub mod driver;
 pub mod outbox;
 pub mod provider;
 pub mod queue;
-pub mod routes;
 pub mod tools;
 pub mod worker;
 /// An inbox has one receiving agent. Addresses and provider credentials belong
@@ -26,5 +25,7 @@ pub struct EmailChannelConfig {
     #[serde(default)]
     pub reply_template_id: Option<uuid::Uuid>,
 }
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
 #[cfg(test)]
 mod tests;

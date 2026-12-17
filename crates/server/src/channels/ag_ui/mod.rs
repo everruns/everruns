@@ -54,19 +54,20 @@ use futures::{
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::api::channel_auth::{ChannelAuthError, ChannelAuthVerifier, LegacyChannelAuth};
-use crate::api::channel_rate_limit::ChannelRateLimiter;
-use crate::api::common::ErrorResponse;
-use crate::api::images::{
-    ImageUploadResponse, generate_thumbnail, is_valid_content_type, validate_image_bytes,
-};
-use crate::api::messages::MessageRole as ApiMessageRole;
-use crate::api::public::PublicError;
-use crate::api::sse::SseConnectionTracker;
+use crate::api_common::ErrorResponse;
 use crate::auth::rate_limit::extract_client_ip_from_parts;
 use crate::channels::ag_ui::interrupts::{ResumeError, ResumeOutcome};
+use crate::channels::channel_auth::{ChannelAuthError, ChannelAuthVerifier, LegacyChannelAuth};
+use crate::channels::channel_rate_limit::ChannelRateLimiter;
+use crate::domains::common::public_error::PublicError;
+use crate::domains::images::{
+    bytes::{generate_thumbnail, is_valid_content_type, validate_image_bytes},
+    types::ImageUploadResponse,
+};
 use crate::domains::messages::MessageService;
+use crate::domains::messages::types::MessageRole as ApiMessageRole;
 use crate::domains::sessions::SessionService;
+use crate::live_updates::sse::SseConnectionTracker;
 use crate::middleware::RequestId;
 use crate::security::constant_time_eq;
 use crate::services::EventService;
@@ -182,7 +183,7 @@ enum AgUiTarget {
 }
 
 struct AuthorizedAgUiRequest {
-    context: crate::api::channel_ingress::IngressContext,
+    context: crate::domains::agent_channels::ingress::IngressContext,
     /// The endpoint this request arrived through: its threads are its own.
     channel: crate::domains::agent_channels::ingress::IngressChannel,
     channel_config: AgUiChannelConfig,
@@ -370,7 +371,7 @@ async fn run_agent(
 
 /// Which public surface a run arrived through.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum AgUiSurface {
+pub enum AgUiSurface {
     AgUi,
     PublicChat,
 }
@@ -390,9 +391,9 @@ fn thread_binding_key(thread_id: &str, owner: Option<&str>) -> String {
 /// never merge tenants or sessions, TM-TENANT-009) and per `owner`, the key
 /// part that tells one caller's thread from another's.
 #[allow(clippy::too_many_arguments)]
-pub(crate) async fn run_channel_agent_stream(
+pub async fn run_channel_agent_stream(
     state: AgUiState,
-    ingress: crate::api::channel_ingress::IngressContext,
+    ingress: crate::domains::agent_channels::ingress::IngressContext,
     channel: crate::domains::agent_channels::ingress::IngressChannel,
     channel_config: AgUiChannelConfig,
     surface: AgUiSurface,
@@ -753,7 +754,7 @@ pub(crate) async fn run_channel_agent_stream(
     });
 
     Ok(
-        Sse::new(crate::api::sse::until_shutdown(stream)).keep_alive(
+        Sse::new(crate::live_updates::sse::until_shutdown(stream)).keep_alive(
             KeepAlive::new()
                 .interval(std::time::Duration::from_secs(15))
                 .text("keepalive"),
@@ -762,7 +763,7 @@ pub(crate) async fn run_channel_agent_stream(
 }
 
 fn ag_ui_message_metadata(
-    ingress: &crate::api::channel_ingress::IngressContext,
+    ingress: &crate::domains::agent_channels::ingress::IngressContext,
     thread_tag: String,
     run_tag: String,
 ) -> HashMap<String, Value> {
@@ -778,7 +779,9 @@ fn ag_ui_message_metadata(
     .collect()
 }
 
-fn ag_ui_image_metadata(ingress: &crate::api::channel_ingress::IngressContext) -> Value {
+fn ag_ui_image_metadata(
+    ingress: &crate::domains::agent_channels::ingress::IngressContext,
+) -> Value {
     serde_json::json!({
         "_ingress_id": ingress.public_id.to_string(),
         "source": "ag_ui",
@@ -795,7 +798,7 @@ fn is_ag_ui_channel_image(metadata: &Value, ingress_public_id: &str) -> bool {
 
 async fn ag_ui_image_content_parts(
     state: &AgUiState,
-    ingress: &crate::api::channel_ingress::IngressContext,
+    ingress: &crate::domains::agent_channels::ingress::IngressContext,
     forwarded_props: Option<&Value>,
 ) -> Result<Vec<ContentPart>, Box<Response>> {
     let Some(forwarded_props) = forwarded_props else {
@@ -896,7 +899,7 @@ impl From<anyhow::Error> for SessionError {
 /// thread expiry.
 async fn load_thread_session(
     state: &AgUiState,
-    ingress: &crate::api::channel_ingress::IngressContext,
+    ingress: &crate::domains::agent_channels::ingress::IngressContext,
     conversation: &Conversation,
     config: &AgUiChannelConfig,
     req: &AgUiRunAgentInput,
@@ -1040,7 +1043,7 @@ fn build_external_actor(name: Option<&String>) -> Option<ExternalActor> {
     })
 }
 
-fn to_ag_ui_message(message: &crate::api::messages::Message) -> Option<AgUiMessage> {
+fn to_ag_ui_message(message: &crate::domains::messages::types::Message) -> Option<AgUiMessage> {
     let id = message.id.uuid().to_string();
     let content = public_text(&message.content);
 
@@ -1306,4 +1309,4 @@ pub(crate) mod frontend_tools;
 pub(crate) mod interrupts;
 mod media;
 use runtime_identity::authorize_ag_ui_request;
-pub(crate) use runtime_identity::{resolve_ingress_identity, runtime_channel_account};
+pub use runtime_identity::{resolve_ingress_identity, runtime_channel_account};

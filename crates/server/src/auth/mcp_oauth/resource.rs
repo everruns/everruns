@@ -4,7 +4,7 @@
 //! A refresh never replaces this stored context with a client supplied value.
 use super::OAuthErrorResponse;
 
-pub(crate) fn publication_path(resource: &str, issuer: &str) -> Option<(String, String)> {
+pub fn publication_path(resource: &str, issuer: &str) -> Option<(String, String)> {
     let suffix = resource.strip_prefix(&format!("{}/mcp/", issuer.trim_end_matches('/')))?;
     let (kind, id) = suffix.split_once('/')?;
     match kind {

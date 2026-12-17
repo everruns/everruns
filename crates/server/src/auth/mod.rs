@@ -11,7 +11,7 @@ pub mod cli_auth;
 pub mod config;
 pub mod dbsc;
 pub mod jwt;
-pub(crate) mod mcp_app;
+pub mod mcp_app;
 pub mod mcp_attribution;
 pub mod mcp_grant_guard;
 pub mod mcp_oauth;
@@ -23,6 +23,7 @@ pub mod personal_access_token_routes;
 pub mod rate_limit;
 pub mod routes;
 pub mod share_token;
+pub mod turnstile;
 
 pub use backend::AuthBackend;
 pub use builtin::BuiltinAuthBackend;

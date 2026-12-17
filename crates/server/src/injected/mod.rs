@@ -39,7 +39,7 @@ mod runtime_queries;
 pub mod saved_scripts;
 mod turn_mcp;
 mod user_mcp_chat;
-pub(crate) mod workload;
+pub mod workload;
 
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};

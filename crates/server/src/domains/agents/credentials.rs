@@ -308,7 +308,7 @@ pub(crate) fn http_binding(
 
 /// The internal id of the agent a session runs, for credentials stored on the
 /// agent from inside a session (MCP elicitation).
-pub(crate) async fn agent_of_session(ctx: &Ctx, session_id: &str) -> Result<AgentId, CommandError> {
+pub async fn agent_of_session(ctx: &Ctx, session_id: &str) -> Result<AgentId, CommandError> {
     let session_id = crate::domains::session_storage::queries::parse_owned_session_id(session_id)?;
     let session = ctx
         .db
@@ -323,7 +323,7 @@ pub(crate) async fn agent_of_session(ctx: &Ctx, session_id: &str) -> Result<Agen
 /// Declare an HTTP credential on the agent and store its value in one step.
 /// Only for flows where the person typing the value is the one approving the
 /// binding (MCP URL elicitation): the binding comes from a signed intent.
-pub(crate) async fn store_agent_http_credential(
+pub async fn store_agent_http_credential(
     ctx: &Ctx,
     agent_id: AgentId,
     env_name: &str,
@@ -364,7 +364,7 @@ pub(crate) async fn store_agent_http_credential(
 
 /// Whether the agent holds a configured HTTP credential with this name and
 /// exactly this binding.
-pub(crate) async fn agent_http_credential_configured(
+pub async fn agent_http_credential_configured(
     ctx: &Ctx,
     agent_id: AgentId,
     env_name: &str,

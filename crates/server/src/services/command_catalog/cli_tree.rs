@@ -76,14 +76,6 @@ pub fn contracts_for(
 }
 
 /// One routed command's contract, by its wire name.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "`everruns-cli` mounts these \
-    next; the lookup is here because it belongs beside `contracts`"
-    )
-)]
 pub fn contract(wire_name: &str) -> Option<&'static ContractCommand> {
     contracts()
         .iter()

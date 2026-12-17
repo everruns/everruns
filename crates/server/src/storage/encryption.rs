@@ -878,7 +878,7 @@ mod tests {
         // The legacy history, then every migration after the baseline. The
         // baseline is a pg_dump of the legacy history, so it adds nothing and
         // its `public.`-qualified DDL would not parse the same way.
-        let migrations_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations");
+        let migrations_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../server/migrations");
         let sql_files = |dir: &Path| {
             let mut paths: Vec<_> = fs::read_dir(dir)
                 .expect("Failed to read migrations directory")

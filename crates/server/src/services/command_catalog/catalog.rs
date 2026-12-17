@@ -376,7 +376,7 @@ fn retype_aggregate_properties_in_place(
 /// their `--flag ''` → `None` behavior. The dispatcher applies the same trim
 /// rule for non-empty strings, so we only intervene when there is JSON to
 /// parse on the bash side.
-pub(crate) fn coerce_json_text_params(
+pub fn coerce_json_text_params(
     schema: &serde_json::Value,
     params: &mut serde_json::Value,
 ) -> Result<(), String> {
@@ -834,7 +834,7 @@ fn make_inventory_callback(
 /// exposure rule, parameter normalization, `Command::run` and output
 /// decoration, so `POST /v1/platform/commands/{name}` answers exactly what `execute`
 /// would. Errors stay typed so each transport maps them its own way.
-pub(crate) async fn dispatch_named(
+pub async fn dispatch_named(
     name: &str,
     mut params: serde_json::Value,
     ctx: &CatalogContext,
@@ -864,7 +864,7 @@ pub(crate) async fn dispatch_named(
 }
 
 /// Whether a wire name is reachable through the command surfaces at all.
-pub(crate) fn is_exposed(meta: &crate::domains::common::CommandMeta) -> bool {
+pub fn is_exposed(meta: &crate::domains::common::CommandMeta) -> bool {
     exposed_to_scripting(meta)
 }
 

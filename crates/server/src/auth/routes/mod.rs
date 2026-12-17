@@ -485,15 +485,15 @@ async fn enforce_auth_captcha(
     let Some(turnstile) = state.config.turnstile.as_ref() else {
         return Ok(());
     };
-    let outcome = crate::api::turnstile::TurnstileVerifier::default()
+    let outcome = crate::auth::turnstile::TurnstileVerifier::default()
         .verify(&turnstile.secret_key, token.unwrap_or(""), remote_ip)
         .await;
     match outcome {
-        crate::api::turnstile::TurnstileOutcome::Allowed => Ok(()),
-        crate::api::turnstile::TurnstileOutcome::Rejected => Err(AuthError::forbidden(
+        crate::auth::turnstile::TurnstileOutcome::Allowed => Ok(()),
+        crate::auth::turnstile::TurnstileOutcome::Rejected => Err(AuthError::forbidden(
             "Verification failed. Please try again.",
         )),
-        crate::api::turnstile::TurnstileOutcome::Unavailable => Err(AuthError::internal(
+        crate::auth::turnstile::TurnstileOutcome::Unavailable => Err(AuthError::internal(
             "Verification is temporarily unavailable. Please try again.",
         )),
     }

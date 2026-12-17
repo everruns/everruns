@@ -66,7 +66,7 @@ pub fn routes(state: AppState) -> Router {
         .with_state(state.clone())
         // Web search reads these accounts; its catalog and preview share the state.
         .merge(super::search_providers::routes(state.clone()))
-        .merge(crate::channels::email::routes::routes(state))
+        .merge(crate::api::email_inbox::routes(state))
 }
 
 fn account_caller(org: &OrgContext, user: &AuthUser) -> everruns_core::Caller {

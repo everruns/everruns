@@ -16,7 +16,7 @@ pub(crate) mod playground;
 #[cfg(test)]
 mod playground_tests;
 pub mod queries;
-pub(crate) mod run_requests;
+pub mod run_requests;
 pub mod service;
 pub mod types;
 mod validation;
@@ -24,7 +24,7 @@ mod validation;
 pub use commands::*;
 pub use service::*;
 
-pub(crate) async fn platform_chat_owner_matches_session(
+pub async fn platform_chat_owner_matches_session(
     db: &crate::storage::StorageBackend,
     caller: &everruns_core::Caller,
     session: &crate::domains::sessions::record::Session,

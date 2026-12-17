@@ -256,7 +256,8 @@ pub async fn sweep_timed_out_sessions(
         // resolved by the pass above as not approved, never as a client that
         // went away.
         if let Ok(pending) =
-            crate::api::tool_approvals::pending_tool_approvals(db, session_id).await
+            crate::domains::tool_results::tool_approvals::pending_tool_approvals(db, session_id)
+                .await
             && pending.iter().any(|approval| approval.expires_at.is_some())
         {
             continue;
@@ -277,7 +278,7 @@ pub async fn sweep_timed_out_sessions(
 async fn pending_ask_user(
     db: &Arc<StorageBackend>,
     session_id: SessionId,
-) -> anyhow::Result<Option<crate::api::question_answers::PendingQuestions>> {
+) -> anyhow::Result<Option<crate::domains::tool_results::question_answers::PendingQuestions>> {
     let requested = db
         .list_events(
             session_id,
@@ -292,9 +293,7 @@ async fn pending_ask_user(
     if requested.is_empty() {
         return Ok(None);
     }
-    Ok(crate::api::question_answers::pending_from_events(
-        &requested, None,
-    ))
+    Ok(crate::domains::tool_results::question_answers::pending_from_events(&requested, None))
 }
 
 /// Resolve a parked `ask_user` call whose own deadline has passed.
@@ -336,14 +335,14 @@ async fn resolve_expired_question(
     };
 
     let session_service = crate::domains::sessions::SessionService::new(db.clone());
-    let resolver = crate::api::question_answers::QuestionResolver {
+    let resolver = crate::domains::tool_results::question_answers::QuestionResolver {
         db,
         session_service: &session_service,
         event_service,
         runner: runner.clone(),
     };
     let caller = everruns_core::Caller::internal(org_id);
-    match crate::api::question_answers::resolve_question_answers_with_source(
+    match crate::domains::tool_results::question_answers::resolve_question_answers_with_source(
         &resolver,
         &caller,
         session_id,
@@ -366,9 +365,9 @@ async fn resolve_expired_question(
         // A human got there first, or the turn moved on. Either way the
         // question is answered and there is nothing for the sweep to do.
         Err(
-            crate::api::question_answers::ResolveError::AlreadyResolved
-            | crate::api::question_answers::ResolveError::NoPendingQuestions
-            | crate::api::question_answers::ResolveError::WrongPendingCall,
+            crate::domains::tool_results::question_answers::ResolveError::AlreadyResolved
+            | crate::domains::tool_results::question_answers::ResolveError::NoPendingQuestions
+            | crate::domains::tool_results::question_answers::ResolveError::WrongPendingCall,
         ) => Ok(()),
         Err(error) => Err(anyhow::anyhow!("{error:?}")),
     }
@@ -387,7 +386,9 @@ async fn resolve_expired_approvals(
     session_id: SessionId,
     org_id: i64,
 ) -> anyhow::Result<()> {
-    let pending = crate::api::tool_approvals::pending_tool_approvals(db, session_id).await?;
+    let pending =
+        crate::domains::tool_results::tool_approvals::pending_tool_approvals(db, session_id)
+            .await?;
     let now = Utc::now();
     // The batch shares one deadline in practice; resolve once the earliest
     // passes, since one resume settles all of it.
@@ -401,7 +402,7 @@ async fn resolve_expired_approvals(
     if now < earliest {
         return Ok(());
     }
-    use crate::api::tool_approvals::{
+    use crate::domains::tool_results::tool_approvals::{
         ApprovalOutcome, ApprovalResolveError, ApprovalServices, resolve_tool_approvals,
     };
     match resolve_tool_approvals(
@@ -557,12 +558,14 @@ async fn parked_turn(
     };
     // The same precedence as the sweep: a per-call deadline owns the park, and
     // the generic timeout applies only when no call carries one.
-    let ask_user = crate::api::question_answers::pending_from_events(&requested, None)
-        .and_then(|pending| pending.expires_at);
-    let approval = crate::api::tool_approvals::pending_approvals_from_events(&requested)
-        .iter()
-        .filter_map(|approval| approval.expires_at)
-        .min();
+    let ask_user =
+        crate::domains::tool_results::question_answers::pending_from_events(&requested, None)
+            .and_then(|pending| pending.expires_at);
+    let approval =
+        crate::domains::tool_results::tool_approvals::pending_approvals_from_events(&requested)
+            .iter()
+            .filter_map(|approval| approval.expires_at)
+            .min();
     let due = match (ask_user, approval) {
         (Some(a), Some(b)) => a.min(b),
         (Some(a), None) | (None, Some(a)) => a,
@@ -661,7 +664,7 @@ async fn settle_deadline(
     let per_call = pending_ask_user(db, session_id)
         .await?
         .is_some_and(|pending| pending.expires_at.is_some())
-        || crate::api::tool_approvals::pending_tool_approvals(db, session_id)
+        || crate::domains::tool_results::tool_approvals::pending_tool_approvals(db, session_id)
             .await?
             .iter()
             .any(|approval| approval.expires_at.is_some());

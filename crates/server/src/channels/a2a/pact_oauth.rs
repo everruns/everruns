@@ -46,9 +46,9 @@ use sha2::{Digest, Sha256};
 use super::pact::{self, Peer};
 use super::pact_keys::ProviderKey;
 use super::{ChannelA2aState, pact_identity};
-use crate::api::channel_ingress::{IngressChannel, IngressContext};
-use crate::api::mcp_endpoint::cards::escape_html;
+use crate::domains::agent_channels::ingress::{IngressChannel, IngressContext};
 use crate::domains::agent_channels::record::pact_delegation::PactDelegationConfig;
+use crate::domains::agents::cards::escape_html;
 use crate::storage::pact_delegation::{PactDeviceAuthorizationRow, PactGrantRow};
 
 const BASE: &str = "/v1/channels/{channel_id}/a2a/pact/oauth";

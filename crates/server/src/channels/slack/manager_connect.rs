@@ -3,7 +3,7 @@
 use super::install::{
     CallbackQuery, SlackInstallState, provisioning_error_response, require_org_admin,
 };
-use crate::api::common::ErrorResponse;
+use crate::api_common::ErrorResponse;
 use crate::auth::ResolvedOrg;
 use crate::channels::slack::provisioning::MANAGER_CONNECT_STATE_TTL;
 use crate::domains::agent_channels::record::slack_provisioning::SlackProvisioningError;

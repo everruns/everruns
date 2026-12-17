@@ -31,8 +31,8 @@ use uuid::Uuid;
 
 use crate::api::channel_auth::{ChannelAuthError, ChannelAuthPrincipal, LegacyChannelAuth};
 use crate::api::common::ErrorResponse;
-use crate::api::turnstile::{TurnstileOutcome, TurnstileVerifier};
 use crate::auth::rate_limit::extract_client_ip_from_parts;
+use crate::auth::turnstile::{TurnstileOutcome, TurnstileVerifier};
 use crate::channels::ag_ui::{AgUiState, AgUiSurface, run_channel_agent_stream};
 use crate::middleware::RequestId;
 
@@ -221,7 +221,7 @@ async fn run_public_chat(
         .as_ref()
         .filter(|auth| auth.mode != ChannelAuthMode::Anonymous);
     let runtime_account = if let Some(endpoint) = runtime_channel {
-        super::ag_ui::runtime_channel_account(&state, &endpoint, &headers).await?
+        crate::channels::ag_ui::runtime_channel_account(&state, &endpoint, &headers).await?
     } else {
         None
     };
@@ -320,7 +320,7 @@ async fn run_public_chat(
         Some(match known {
             Some(id) => id,
             None => {
-                super::ag_ui::resolve_ingress_identity(
+                crate::channels::ag_ui::resolve_ingress_identity(
                     &state,
                     ingress.org_id,
                     &provider,

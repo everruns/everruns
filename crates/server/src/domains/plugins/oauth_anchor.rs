@@ -29,9 +29,9 @@ use crate::storage::{CreateMcpServerRow, McpServerRow, UpdateMcpServer};
 
 /// Marker key inside `mcp_servers.settings` identifying a plugin OAuth anchor.
 const ANCHOR_KEY: &str = "plugin_anchor";
-pub(crate) const CONNECTION_DISPLAY_NAME_KEY: &str = "connection_display_name";
+pub const CONNECTION_DISPLAY_NAME_KEY: &str = "connection_display_name";
 
-pub(crate) fn humanize_connection_name(name: &str) -> String {
+pub fn humanize_connection_name(name: &str) -> String {
     name.split(['-', '_', ' '])
         .filter(|part| !part.is_empty())
         .map(|part| {

@@ -471,30 +471,4 @@ mod tests {
             "from=2&to=3&types=a.b%2Cc&messages=message_1&last=4&paged=1"
         );
     }
-
-    /// Every session route the API serves says which plane serves it for a
-    /// v2 session, so the edge never sends a new one to the wrong plane
-    /// (the shard checks its side: what it declares, it serves).
-    #[test]
-    fn every_session_route_declares_its_plane() {
-        use everruns_contracts::session_commands::SESSION_ROUTES;
-        let spec = crate::openapi::document();
-        let mut undeclared = Vec::new();
-        for path in spec["paths"].as_object().unwrap().keys() {
-            let Some(rest) = path.strip_prefix("/v1/platform/sessions/{session_id}/") else {
-                continue;
-            };
-            let parts: Vec<&str> = rest.split('/').collect();
-            if !SESSION_ROUTES
-                .iter()
-                .any(|(segment, _)| *segment == parts[0])
-            {
-                undeclared.push(path.clone());
-            }
-        }
-        assert!(
-            undeclared.is_empty(),
-            "declare the plane of these routes in crates/contracts/src/session_commands.rs: {undeclared:?}"
-        );
-    }
 }

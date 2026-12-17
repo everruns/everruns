@@ -1650,7 +1650,7 @@ mod tests {
                 DEFAULT_ORG_ID,
                 None,
                 false,
-                crate::api::common::Pagination::new(0, 100),
+                crate::common_dto::Pagination::new(0, 100),
             )
             .await
             .unwrap();

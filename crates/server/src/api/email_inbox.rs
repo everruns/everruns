@@ -1,11 +1,11 @@
 //! Admin control plane and a signature-authenticated, durable webhook endpoint.
 //! Provider keys and webhook secrets never appear in response DTOs.
-use super::{
+use crate::api::common::ErrorResponse;
+use crate::auth::middleware::{AuthState, ResolvedOrg};
+use crate::channels::email::{
     compose,
     queue::{Batch, Disposition, EmailQueue, MailSummary},
 };
-use crate::api::common::ErrorResponse;
-use crate::auth::middleware::{AuthState, ResolvedOrg};
 use axum::extract::{FromRef, FromRequestParts};
 struct EmailAdmin(ResolvedOrg);
 impl<S> FromRequestParts<S> for EmailAdmin
@@ -264,9 +264,15 @@ async fn read_message(
             .map_err(internal)?
             .ok_or_else(missing)?
     } else {
-        super::provider::hydrate(&s.db, s.encryption.as_ref(), org.org_id, inbox, id)
-            .await
-            .map_err(internal)?
+        crate::channels::email::provider::hydrate(
+            &s.db,
+            s.encryption.as_ref(),
+            org.org_id,
+            inbox,
+            id,
+        )
+        .await
+        .map_err(internal)?
     };
     let (content, source, omitted, warnings) = match q.view {
         ReadView::Preview => (
@@ -276,7 +282,7 @@ async fn read_message(
             json!([]),
         ),
         ReadView::Clean => {
-            let v = super::provider::clean(&mail).map_err(internal)?;
+            let v = crate::channels::email::provider::clean(&mail).map_err(internal)?;
             (v.clean, v.source, json!(v.omitted), json!(v.warnings))
         }
         ReadView::Full => {
@@ -523,7 +529,7 @@ async fn approve_reply(
     if changed.rows_affected() != 1 {
         return Err(bad("Only replies from completed turns can be approved"));
     }
-    super::outbox::send(&s.db, s.encryption.as_ref(), org.org_id, inbox, id)
+    crate::channels::email::outbox::send(&s.db, s.encryption.as_ref(), org.org_id, inbox, id)
         .await
         .map(|state| Json(json!({"state":state})))
         .map_err(|_| bad("Email send could not be approved; inspect its current state"))
@@ -536,10 +542,17 @@ async fn approve_execution(
 ) -> Result<StatusCode, ApiError> {
     // Review is explicit authority to run the configured agent. It never
     // changes sender authentication or grants permission to send its output.
-    let mail = super::provider::hydrate(&s.db, s.encryption.as_ref(), org.org_id, inbox, id)
-        .await
-        .map_err(internal)?;
-    super::provider::sender(&mail).map_err(|_| bad("A single sender mailbox is required"))?;
+    let mail = crate::channels::email::provider::hydrate(
+        &s.db,
+        s.encryption.as_ref(),
+        org.org_id,
+        inbox,
+        id,
+    )
+    .await
+    .map_err(internal)?;
+    crate::channels::email::provider::sender(&mail)
+        .map_err(|_| bad("A single sender mailbox is required"))?;
     let changed=sqlx::query("UPDATE email_intake SET state='ready',approved=true,approved_by=$4,reason='operator_approved_execution',available_at=now(),updated_at=now() WHERE org_id=$1 AND inbox_id=$2 AND id=$3 AND state='held'").bind(org.org_id).bind(inbox).bind(id).bind(org.user_id).execute(s.db.pool()).await.map_err(internal)?;
     if changed.rows_affected() != 1 {
         return Err(bad("Only held messages may be approved"));
@@ -605,4 +618,97 @@ async fn reject_reply(
         return Err(bad("Only held replies can be rejected"));
     }
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[cfg(test)]
+mod tests {
+    #[tokio::test]
+    async fn email_webhook_verifies_raw_bytes_before_persisting_and_acknowledging() {
+        use axum::{
+            body::Body,
+            http::{Request, StatusCode},
+        };
+        use base64::Engine;
+        use hmac::{Hmac, KeyInit, Mac};
+        use std::sync::Arc;
+        use tower::ServiceExt;
+        let (db, org, inbox) = crate::channels::email::test_support::fixture().await;
+        let encryption = Arc::new(
+            crate::storage::EncryptionService::new(
+                "test:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+                &[],
+            )
+            .unwrap(),
+        );
+        let key = [7u8; 32];
+        let secret = format!(
+            "whsec_{}",
+            base64::engine::general_purpose::STANDARD.encode(key)
+        );
+        sqlx::query("UPDATE email_inboxes SET signing_secret_encrypted=$2 WHERE id=$1")
+            .bind(inbox)
+            .bind(encryption.encrypt_string(&secret).unwrap())
+            .execute(db.pool())
+            .await
+            .unwrap();
+        let db = Arc::new(db);
+        let auth = crate::auth::middleware::AuthState::builtin(
+            crate::auth::AuthConfig {
+                mode: crate::auth::config::AuthMode::Full,
+                ..Default::default()
+            },
+            db.clone(),
+        );
+        let app = super::routes(super::AppState::new(
+            db.clone(),
+            Some(encryption),
+            auth,
+            everruns_contracts::connector::ConnectorRegistry::default(),
+        ));
+        let event = crate::channels::email::test_support::event(1);
+        let body = serde_json::to_vec(&event).unwrap();
+        let timestamp = chrono::Utc::now().timestamp().to_string();
+        let mut hmac = Hmac::<sha2::Sha256>::new_from_slice(&key).unwrap();
+        hmac.update(format!("delivery.{timestamp}.").as_bytes());
+        hmac.update(&body);
+        let signature = format!(
+            "v1,{}",
+            base64::engine::general_purpose::STANDARD.encode(hmac.finalize().into_bytes())
+        );
+        for payload in [body.clone(), body.clone()] {
+            let request = Request::post(format!("/v1/email/inboxes/{inbox}/webhook"))
+                .header("svix-id", "delivery")
+                .header("svix-timestamp", &timestamp)
+                .header("svix-signature", &signature)
+                .body(Body::from(payload))
+                .unwrap();
+            assert_eq!(
+                app.clone().oneshot(request).await.unwrap().status(),
+                StatusCode::ACCEPTED
+            );
+        }
+        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM email_intake WHERE org_id=$1")
+            .bind(org)
+            .fetch_one(db.pool())
+            .await
+            .unwrap();
+        assert_eq!(count, 1);
+        let request = Request::post(format!("/v1/email/inboxes/{inbox}/webhook"))
+            .header("svix-id", "delivery")
+            .header("svix-timestamp", timestamp)
+            .header("svix-signature", signature)
+            .body(Body::from("{}"))
+            .unwrap();
+        assert_eq!(
+            app.clone().oneshot(request).await.unwrap().status(),
+            StatusCode::UNAUTHORIZED
+        );
+        let request = Request::get("/v1/platform/email/inboxes")
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(
+            app.oneshot(request).await.unwrap().status(),
+            StatusCode::UNAUTHORIZED
+        );
+    }
 }

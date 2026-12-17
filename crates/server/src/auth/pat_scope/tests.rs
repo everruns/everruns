@@ -282,7 +282,7 @@ fn scoped_credential_metadata_is_readable_but_management_requires_full_scope() {
 /// which must be a reviewed row of the table.
 #[test]
 fn command_backed_routes_match_the_read_only_query_toolset() {
-    let names: Vec<&str> = crate::api::command_http::http_command_names().collect();
+    let names: Vec<&str> = crate::domains::common::http_command::http_command_names().collect();
     assert!(!names.is_empty(), "no command-backed routes registered");
     for name in names {
         let desc = inventory::iter::<CommandDescriptor>

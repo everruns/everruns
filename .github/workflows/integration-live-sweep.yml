@@ -163,7 +163,7 @@ jobs:
           EVERRUNS_TEST_NATS_URL: nats://127.0.0.1:4222
         run: |
           doppler run -- bash -c 'UTILITY_TYPESAFE_API_KEY="${UTILITY_TYPESAFE_API_KEY:-$TYPESAFE_API_KEY}" \
-            cargo test --locked -p everruns-server --lib --features live-tests -- --exact --nocapture \
+            cargo test --locked -p everruns-server-core --lib --features live-tests -- --exact --nocapture \
               channels::slack::events::response_policy::tests::live_jev_relevance_matches_intent_examples \
               domains::git_fetch::tests::fetches_a_real_repository \
               domains::knowledge_indexes::source_sync::tests::live_stored_github_url_retry_reads_bashkit_knowledge_root \

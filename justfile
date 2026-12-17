@@ -119,6 +119,7 @@ test-integration: start-infra
     # Run migrations
     sqlx migrate run --source crates/server/migrations
     # Run tests
+    cargo test -p everruns-server-core --lib
     cargo test -p everruns-server --lib
     cargo test -p everruns-server --test contracts
     cargo test -p everruns-server --test server_integration -- --test-threads=1

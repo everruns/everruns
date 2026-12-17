@@ -224,7 +224,8 @@ async fn posting_reports_rate_limits_and_does_not_blindly_retry_uncertain_sends(
 
 #[tokio::test]
 async fn slack_ingress_principal_provenance_authorizes_the_neutral_post() {
-    use crate::api::messages::{CreateMessageRequest, InputContentPart, InputMessage, MessageRole};
+    use crate::domains::messages::types::{CreateMessageRequest, InputMessage, MessageRole};
+    use everruns_core::InputContentPart;
     let (fixture, session, app_public, endpoint) = setup().await;
     let (app, _) =
         crate::domains::agent_channels::ingress::resolve_channel(&fixture.db, None, &app_public)

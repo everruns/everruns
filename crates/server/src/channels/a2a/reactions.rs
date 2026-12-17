@@ -134,8 +134,7 @@ pub(super) async fn handle_reaction(
     )
     .await
     {
-        let (status, body): (StatusCode, axum::Json<crate::api::common::ErrorResponse>) =
-            err.into();
+        let (status, body): (StatusCode, axum::Json<crate::api_common::ErrorResponse>) = err.into();
         if status == StatusCode::NOT_FOUND {
             return invalid(rpc_id, "messageId is not a message of this task");
         }

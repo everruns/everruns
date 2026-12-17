@@ -164,7 +164,7 @@ impl HttpMode {
             Self::PaginatedWithUrls => "PaginatedWithUrls",
         };
         let ident = syn::Ident::new(name, Span::call_site());
-        quote!(crate::api::command_http::respond::#ident)
+        quote!(crate::domains::common::http_command::respond::#ident)
     }
 }
 
@@ -505,7 +505,7 @@ fn expand_http(spec: HttpSpec<'_>) -> syn::Result<TokenStream2> {
         responses,
     } = spec;
 
-    let common = quote!(crate::api::common);
+    let common = quote!(crate::api_common);
     let success = match mode {
         HttpMode::Plain => quote!((status = 200, description = "Success", body = #output)),
         HttpMode::WithUrls => {
@@ -560,7 +560,7 @@ fn expand_http(spec: HttpSpec<'_>) -> syn::Result<TokenStream2> {
     let respond = mode.respond_type();
 
     Ok(quote! {
-        impl crate::api::command_http::HttpCommand for #self_ty {
+        impl crate::domains::common::http_command::HttpCommand for #self_ty {
             type Respond = #respond;
         }
 
@@ -582,11 +582,11 @@ fn expand_http(spec: HttpSpec<'_>) -> syn::Result<TokenStream2> {
 
         #[cfg(feature = "openapi")]
         ::inventory::submit! {
-            crate::api::command_http::CommandOpenApi::of::<#doc_path>(#name)
+            crate::domains::common::http_command::CommandOpenApi::of::<#doc_path>(#name)
         }
         #[cfg(not(feature = "openapi"))]
         ::inventory::submit! {
-            crate::api::command_http::CommandOpenApi::named(#name)
+            crate::domains::common::http_command::CommandOpenApi::named(#name)
         }
     })
 }

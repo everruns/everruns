@@ -103,7 +103,7 @@ where
 /// When the env var `EVERRUNS_REJECT_NON_CLIENT_SIDE_TOOLS` is set to a
 /// truthy value (`1`/`true`/`yes`), returns the original hard-reject error
 /// instead.
-pub(crate) fn filter_or_reject_client_side_tools(
+pub fn filter_or_reject_client_side_tools(
     tools: Vec<ToolDefinition>,
 ) -> Result<Vec<ToolDefinition>, &'static str> {
     if tools.iter().any(|tool| {

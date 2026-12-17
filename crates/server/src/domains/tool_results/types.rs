@@ -25,7 +25,7 @@ pub struct ClientToolResult {
 
 impl ClientToolResult {
     /// The authority resolves the tool name from its canonical pending calls.
-    pub(crate) fn completed(&self) -> everruns_core::events::ToolCompletedData {
+    pub fn completed(&self) -> everruns_core::events::ToolCompletedData {
         use everruns_core::{events::ToolCompletedData, message::ContentPart};
         if let Some(error) = &self.error {
             ToolCompletedData::failure(

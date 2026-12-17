@@ -2,9 +2,9 @@
 //! the shared voice loop against the session.
 
 use super::*;
-use crate::api::messages::{InputMessage, MessageRole};
 use crate::domains::data_plane::session_plane::SessionPlane;
 use crate::domains::messages::CreateMessage;
+use crate::domains::messages::types::{InputMessage, MessageRole};
 use crate::domains::sessions::CancelSession;
 use crate::kernel_imports::InputContentPart;
 use async_trait::async_trait;

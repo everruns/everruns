@@ -17,6 +17,7 @@
 //!   the caller's transaction when it has one.
 
 mod actor_backend;
+pub mod cancel;
 pub use actor_backend::{
     ActorTurnBackend, SESSION_ACTOR_CANCEL_NOTIFICATION, SESSION_ACTOR_NOTIFICATION,
 };

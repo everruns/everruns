@@ -18,26 +18,7 @@ mod spec;
 #[cfg(feature = "openapi")]
 pub use spec::ApiDoc;
 
-use std::sync::LazyLock;
-
-/// The committed OpenAPI document, as served at `/api-doc/openapi.json`.
-pub const DOCUMENT: &str = include_str!("../../../../docs/api/openapi.json");
-
-static PARSED: LazyLock<serde_json::Value> =
-    LazyLock::new(|| serde_json::from_str(DOCUMENT).expect("docs/api/openapi.json is valid JSON"));
-
-/// The committed OpenAPI document, parsed.
-pub fn document() -> &'static serde_json::Value {
-    &PARSED
-}
-
-/// Every path the document lists (`/v1/agents/{agent_id}`, ...).
-pub fn documented_paths() -> impl Iterator<Item = &'static str> {
-    document()["paths"]
-        .as_object()
-        .into_iter()
-        .flat_map(|paths| paths.keys().map(String::as_str))
-}
+pub use crate::openapi_document::{DOCUMENT, document, documented_paths};
 
 #[cfg(test)]
 mod tests {
@@ -56,5 +37,31 @@ mod tests {
         let fresh: std::collections::BTreeSet<&str> =
             generated.paths.paths.keys().map(String::as_str).collect();
         assert_eq!(committed, fresh, "run ./scripts/export-openapi.sh");
+    }
+
+    /// Every session route the API serves says which plane serves it for a
+    /// v2 session, so the edge never sends a new one to the wrong plane
+    /// (the shard checks its side: what it declares, it serves).
+    #[test]
+    fn every_session_route_declares_its_plane() {
+        use everruns_contracts::session_commands::SESSION_ROUTES;
+        let spec = super::document();
+        let mut undeclared = Vec::new();
+        for path in spec["paths"].as_object().unwrap().keys() {
+            let Some(rest) = path.strip_prefix("/v1/platform/sessions/{session_id}/") else {
+                continue;
+            };
+            let parts: Vec<&str> = rest.split('/').collect();
+            if !SESSION_ROUTES
+                .iter()
+                .any(|(segment, _)| *segment == parts[0])
+            {
+                undeclared.push(path.clone());
+            }
+        }
+        assert!(
+            undeclared.is_empty(),
+            "declare the plane of these routes in crates/contracts/src/session_commands.rs: {undeclared:?}"
+        );
     }
 }

@@ -11,7 +11,7 @@ use serde_json::json;
 use std::sync::{Arc, Mutex};
 use uuid::Uuid;
 
-pub(crate) fn config() -> DestinationConfig {
+pub fn config() -> DestinationConfig {
     DestinationConfig {
         name: "Customer collector".into(),
         provider: TraceProvider::Otlp,
@@ -25,12 +25,12 @@ pub(crate) fn config() -> DestinationConfig {
         enabled: true,
     }
 }
-pub(crate) fn encryption() -> Arc<EncryptionService> {
+pub fn encryption() -> Arc<EncryptionService> {
     Arc::new(
         EncryptionService::new("kek-v1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", &[]).unwrap(),
     )
 }
-pub(crate) fn ctx(db: Arc<StorageBackend>, role: OrgRole) -> Ctx {
+pub fn ctx(db: Arc<StorageBackend>, role: OrgRole) -> Ctx {
     Ctx::minimal_for_test(
         Caller {
             org_id: 1,
@@ -45,7 +45,7 @@ pub(crate) fn ctx(db: Arc<StorageBackend>, role: OrgRole) -> Ctx {
         Some(encryption()),
     )
 }
-pub(crate) async fn destination(db: &StorageBackend, org: i64) -> Uuid {
+pub async fn destination(db: &StorageBackend, org: i64) -> Uuid {
     db.create_tracing_destination(
         org,
         &config(),
@@ -57,8 +57,8 @@ pub(crate) async fn destination(db: &StorageBackend, org: i64) -> Uuid {
     .unwrap()
 }
 #[derive(Default)]
-pub(crate) struct Collector {
-    pub(crate) requests: Mutex<Vec<EgressRequest>>,
+pub struct Collector {
+    pub requests: Mutex<Vec<EgressRequest>>,
 }
 #[async_trait]
 impl EgressService for Collector {

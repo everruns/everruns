@@ -24,7 +24,7 @@ pub mod context;
 #[cfg(test)]
 mod context_tests;
 pub mod intent;
-pub(crate) mod mutation_guard;
+pub mod mutation_guard;
 pub mod registry;
 pub mod rest;
 pub mod revisions;

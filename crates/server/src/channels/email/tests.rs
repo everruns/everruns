@@ -4,47 +4,7 @@ use crate::storage::{CreateOrganizationConnectionRow, CreateOrganizationRow, Sto
 use channelkit_agentmail::{EmailEvent, EmailMessage};
 use uuid::Uuid;
 
-pub(super) async fn fixture() -> (StorageBackend, i64, Uuid) {
-    let db = StorageBackend::test_database();
-    let org = db
-        .create_organization(CreateOrganizationRow {
-            public_id: generate_org_public_id(),
-            name: "Email queue test".into(),
-            created_by: None,
-        })
-        .await
-        .unwrap()
-        .org_id;
-    let account = db
-        .create_organization_connection(CreateOrganizationConnectionRow {
-            org_id: org,
-            name: "Test".into(),
-            provider: "agentmail_inbox".into(),
-            access_token_encrypted: Some(vec![1]),
-            ..Default::default()
-        })
-        .await
-        .unwrap();
-    let inbox = Uuid::now_v7();
-    sqlx::query("INSERT INTO email_inboxes (id,org_id,account_id,provider,provider_inbox_id,address,name,signing_secret_encrypted,enabled) VALUES ($1,$2,$3,'agentmail','support@agentmail.to','support@agentmail.to','test',$4,true)").bind(inbox).bind(org).bind(account.id).bind(vec![1u8]).execute(db.pool()).await.unwrap();
-    (db, org, inbox)
-}
-fn event(i: usize) -> EmailEvent {
-    EmailEvent {
-        event_id: format!("event{i}"),
-        event_type: "message.received".into(),
-        message: EmailMessage {
-            inbox_id: "support@agentmail.to".into(),
-            message_id: format!("message{i}"),
-            thread_id: format!("thread{i}"),
-            from: "alice@example.com".into(),
-            subject: "Support".into(),
-            preview: "Please help".into(),
-            text: Some("Body".into()),
-            ..Default::default()
-        },
-    }
-}
+use super::test_support::{event, fixture};
 
 #[tokio::test]
 async fn burst_is_durable_bounded_deduplicated_and_tenant_scoped() {
@@ -204,96 +164,6 @@ async fn poison_mail_is_held_after_finite_retries_and_disabled_inboxes_do_not_ru
 fn preview_removes_controls_without_splitting_unicode() {
     assert_eq!(excerpt("Привіт", 5), "Пр");
     assert_eq!(excerpt("hello\0\nworld", 100), "hello world");
-}
-
-#[tokio::test]
-async fn email_webhook_verifies_raw_bytes_before_persisting_and_acknowledging() {
-    use axum::{
-        body::Body,
-        http::{Request, StatusCode},
-    };
-    use base64::Engine;
-    use hmac::{Hmac, KeyInit, Mac};
-    use std::sync::Arc;
-    use tower::ServiceExt;
-    let (db, org, inbox) = fixture().await;
-    let encryption = Arc::new(
-        crate::storage::EncryptionService::new(
-            "test:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
-            &[],
-        )
-        .unwrap(),
-    );
-    let key = [7u8; 32];
-    let secret = format!(
-        "whsec_{}",
-        base64::engine::general_purpose::STANDARD.encode(key)
-    );
-    sqlx::query("UPDATE email_inboxes SET signing_secret_encrypted=$2 WHERE id=$1")
-        .bind(inbox)
-        .bind(encryption.encrypt_string(&secret).unwrap())
-        .execute(db.pool())
-        .await
-        .unwrap();
-    let db = Arc::new(db);
-    let auth = crate::auth::middleware::AuthState::builtin(
-        crate::auth::AuthConfig {
-            mode: crate::auth::config::AuthMode::Full,
-            ..Default::default()
-        },
-        db.clone(),
-    );
-    let app = super::routes::routes(super::routes::AppState::new(
-        db.clone(),
-        Some(encryption),
-        auth,
-        everruns_contracts::connector::ConnectorRegistry::default(),
-    ));
-    let event = event(1);
-    let body = serde_json::to_vec(&event).unwrap();
-    let timestamp = chrono::Utc::now().timestamp().to_string();
-    let mut hmac = Hmac::<sha2::Sha256>::new_from_slice(&key).unwrap();
-    hmac.update(format!("delivery.{timestamp}.").as_bytes());
-    hmac.update(&body);
-    let signature = format!(
-        "v1,{}",
-        base64::engine::general_purpose::STANDARD.encode(hmac.finalize().into_bytes())
-    );
-    for payload in [body.clone(), body.clone()] {
-        let request = Request::post(format!("/v1/email/inboxes/{inbox}/webhook"))
-            .header("svix-id", "delivery")
-            .header("svix-timestamp", &timestamp)
-            .header("svix-signature", &signature)
-            .body(Body::from(payload))
-            .unwrap();
-        assert_eq!(
-            app.clone().oneshot(request).await.unwrap().status(),
-            StatusCode::ACCEPTED
-        );
-    }
-    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM email_intake WHERE org_id=$1")
-        .bind(org)
-        .fetch_one(db.pool())
-        .await
-        .unwrap();
-    assert_eq!(count, 1);
-    let request = Request::post(format!("/v1/email/inboxes/{inbox}/webhook"))
-        .header("svix-id", "delivery")
-        .header("svix-timestamp", timestamp)
-        .header("svix-signature", signature)
-        .body(Body::from("{}"))
-        .unwrap();
-    assert_eq!(
-        app.clone().oneshot(request).await.unwrap().status(),
-        StatusCode::UNAUTHORIZED
-    );
-    let request = Request::get("/v1/platform/email/inboxes")
-        .body(Body::empty())
-        .unwrap();
-    assert_eq!(
-        app.oneshot(request).await.unwrap().status(),
-        StatusCode::UNAUTHORIZED
-    );
 }
 
 #[tokio::test]

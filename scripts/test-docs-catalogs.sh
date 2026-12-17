@@ -9,7 +9,7 @@
 # the drift it exists to catch on a scratch copy and assert each one fails.
 #
 # The snapshot itself is kept fresh by a Rust test:
-#   UPDATE_DOCS_CATALOG=1 cargo test -p everruns-server docs_catalog
+#   UPDATE_DOCS_CATALOG=1 cargo test -p everruns-server-core docs_catalog
 
 set -euo pipefail
 

@@ -20,7 +20,7 @@ use std::sync::Arc;
 /// The identity always exists; the principal is ensured on first use and
 /// parented to the org's system principal. Fails when the agent is archived,
 /// because its identity then is too and must not own new work.
-pub(crate) async fn ensure_identity_for_agent(
+pub async fn ensure_identity_for_agent(
     db: &Arc<StorageBackend>,
     org_id: i64,
     agent: &AgentRow,

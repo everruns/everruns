@@ -32,7 +32,7 @@ pub(super) fn generate_recovery_token() -> (String, String) {
     let mut rng = rand::rng();
     let bytes: [u8; RECOVERY_TOKEN_BYTES] = rng.random();
     let token = hex::encode(bytes);
-    let hash = crate::api::org_invitations::hash_invite_token(&token);
+    let hash = crate::security::hash_invite_token(&token);
     (token, hash)
 }
 
@@ -226,7 +226,7 @@ pub async fn reset_password(
     // not burn a single-use token.
     validate_new_password(&req.password)?;
 
-    let token_hash = crate::api::org_invitations::hash_invite_token(&req.token);
+    let token_hash = crate::security::hash_invite_token(&req.token);
     let user_id = state
         .db
         .consume_password_reset_token(&token_hash)
@@ -272,7 +272,7 @@ pub async fn verify_email(
     State(state): State<BuiltinAuthBackend>,
     Json(req): Json<VerifyEmailRequest>,
 ) -> Result<Json<OkResponse>, AuthError> {
-    let token_hash = crate::api::org_invitations::hash_invite_token(&req.token);
+    let token_hash = crate::security::hash_invite_token(&req.token);
     let user_id = state
         .db
         .consume_email_verification_token(&token_hash)

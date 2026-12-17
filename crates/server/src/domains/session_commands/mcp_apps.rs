@@ -245,7 +245,7 @@ impl SessionCommandService {
     }
 
     /// `console_only` keeps consumer publications out of the display surface.
-    pub(crate) async fn mcp_app_views_in_consumer(&self, org_id: i64, server: &str) -> bool {
+    pub async fn mcp_app_views_in_consumer(&self, org_id: i64, server: &str) -> bool {
         match self.db.list_mcp_servers(org_id, None, false).await {
             Ok(rows) => rows
                 .iter()

@@ -248,7 +248,7 @@ impl everruns_capabilities::PlatformStore for DirectPlatformStore {
         session_id: SessionId,
         limit: Option<usize>,
     ) -> everruns_contracts::error::Result<Vec<everruns_capabilities::PlatformMessage>> {
-        let mut messages: Vec<crate::api::messages::Message> = self
+        let mut messages: Vec<crate::domains::messages::types::Message> = self
             .execute_domain_command(
                 "list_messages",
                 serde_json::json!({
@@ -260,7 +260,8 @@ impl everruns_capabilities::PlatformStore for DirectPlatformStore {
         messages.retain(|message| {
             matches!(
                 message.role,
-                crate::api::messages::MessageRole::User | crate::api::messages::MessageRole::Agent
+                crate::domains::messages::types::MessageRole::User
+                    | crate::domains::messages::types::MessageRole::Agent
             )
         });
 
@@ -270,7 +271,7 @@ impl everruns_capabilities::PlatformStore for DirectPlatformStore {
                 // Agent commentary is working text, not part of the conversation
                 // a parent or coordinator reads back.
                 let content = match message.role {
-                    crate::api::messages::MessageRole::Agent => {
+                    crate::domains::messages::types::MessageRole::Agent => {
                         everruns_core::conversation::said_text_with_phase(
                             message.phase,
                             &message.content,
@@ -283,7 +284,7 @@ impl everruns_capabilities::PlatformStore for DirectPlatformStore {
                 }
                 Some(everruns_capabilities::PlatformMessage {
                     role: match message.role {
-                        crate::api::messages::MessageRole::User => "user".to_string(),
+                        crate::domains::messages::types::MessageRole::User => "user".to_string(),
                         _ => "agent".to_string(),
                     },
                     content,

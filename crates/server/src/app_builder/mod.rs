@@ -47,8 +47,7 @@ use std::sync::Arc;
 type AuthFactoryFn =
     Box<dyn FnOnce(Arc<StorageBackend>, Arc<HostComposition>) -> Arc<dyn AuthBackend> + Send>;
 
-pub(crate) type MigrationFn =
-    Box<dyn FnOnce(PgPool) -> Pin<Box<dyn Future<Output = Result<()>> + Send>> + Send>;
+use crate::setup::storage_init::MigrationFn;
 
 type BackgroundTaskFn =
     Box<dyn FnOnce(ServerContext) -> Pin<Box<dyn Future<Output = ()> + Send>> + Send>;

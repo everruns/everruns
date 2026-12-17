@@ -17,7 +17,7 @@
 //   call stops it at once; elsewhere the call ends when the browser hangs up and
 //   the provider closes the control connection.
 
-use crate::api::common::{ErrorResponse, impl_auth_state};
+use crate::api_common::{ErrorResponse, impl_auth_state};
 use crate::auth::{AuthState, ResolvedOrg};
 use crate::domains::agent_channels::record::ChannelType;
 use crate::domains::agent_channels::{GetAgentChannel, ListAgentChannels};
@@ -404,39 +404,41 @@ async fn create_voice_session(
     org: &ResolvedOrg,
     agent_id: everruns_contracts::typed_id::AgentId,
 ) -> Result<Session, (StatusCode, Json<ErrorResponse>)> {
-    Ok(CreateSession(crate::api::sessions::CreateSessionRequest {
-        playground_user_id: None,
-        source: None,
-        workspace_id: None,
-        harness_id: None,
-        harness_name: None,
-        agent_id: Some(agent_id),
-        agent_name: None,
-        actor_id: None,
-        title: Some("Voice call".to_string()),
-        goal: None,
-        locale: None,
-        tags: vec!["voice".to_string()],
-        model_id: None,
-        capabilities: Vec::new(),
-        sandbox: None,
-        tools: Vec::new(),
-        mcp_servers: Default::default(),
-        system_prompt: None,
-        initial_files: Vec::new(),
-        hints: Some(HashMap::from([("voice".to_string(), json!(true))])),
-        network_access: None,
-        max_iterations: None,
-        parallel_tool_calls: None,
-        parent_session_id: None,
-        forked_from_session_id: None,
-        budget_root_session_id: None,
-        seed: everruns_core::SessionSeedMode::Fresh,
-        fork_up_to_sequence: None,
-        helper_model: None,
-    })
-    .run(&state.ctx(org))
-    .await?)
+    Ok(
+        CreateSession(crate::domains::sessions::types::CreateSessionRequest {
+            playground_user_id: None,
+            source: None,
+            workspace_id: None,
+            harness_id: None,
+            harness_name: None,
+            agent_id: Some(agent_id),
+            agent_name: None,
+            actor_id: None,
+            title: Some("Voice call".to_string()),
+            goal: None,
+            locale: None,
+            tags: vec!["voice".to_string()],
+            model_id: None,
+            capabilities: Vec::new(),
+            sandbox: None,
+            tools: Vec::new(),
+            mcp_servers: Default::default(),
+            system_prompt: None,
+            initial_files: Vec::new(),
+            hints: Some(HashMap::from([("voice".to_string(), json!(true))])),
+            network_access: None,
+            max_iterations: None,
+            parallel_tool_calls: None,
+            parent_session_id: None,
+            forked_from_session_id: None,
+            budget_root_session_id: None,
+            seed: everruns_core::SessionSeedMode::Fresh,
+            fork_up_to_sequence: None,
+            helper_model: None,
+        })
+        .run(&state.ctx(org))
+        .await?,
+    )
 }
 
 fn ensure_voice_enabled(org: &ResolvedOrg) -> Result<(), (StatusCode, Json<ErrorResponse>)> {
