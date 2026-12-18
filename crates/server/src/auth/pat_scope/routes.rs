@@ -917,6 +917,14 @@ pub const ROUTES: &[(&str, &str, RouteAccess)] = &[
     ("PUT", "/v1/platform/orgs/{org}/ai-clients/rules", Never),
     ("GET", "/v1/platform/orgs/{org}/feature-flags", Read),
     ("PATCH", "/v1/platform/orgs/{org}/feature-flags", Write),
+    // Trusting an identity provider for AI clients hands out credentials.
+    ("GET", "/v1/platform/orgs/{org}/identity-providers", Read),
+    ("POST", "/v1/platform/orgs/{org}/identity-providers", Never),
+    (
+        "DELETE",
+        "/v1/platform/orgs/{org}/identity-providers/{id}",
+        Never,
+    ),
     (
         "GET",
         "/v1/platform/orgs/{org}/feature-flags/platform",

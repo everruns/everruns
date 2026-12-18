@@ -39,6 +39,11 @@ import type { ConnectedClient } from "@/lib/api/types";
 import { ClientLogo } from "./ai-client-parts";
 import { ConnectedClientManageDialog } from "./connected-client-manage-dialog";
 
+// Enterprise sign-in connections (ID-JAG): the organization's identity
+// provider decides their access, so they have no Manage, only Revoke.
+const MANAGED_HINT =
+  "Your organization's identity provider manages this connection. It comes back when the provider signs you in again; to stop it for good, ask an admin of that organization.";
+
 export function ConnectedClientsPanel() {
   const { displayLocale } = useFormattingLocale();
   const ui = useUiTranslations();
@@ -173,6 +178,11 @@ export function ConnectedClientsPanel() {
                             })}
                           </Badge>
                         )}
+                        {client.managed_by && (
+                          <Badge variant="secondary" title={ui(MANAGED_HINT)}>
+                            {ui("Managed by {provider}", { provider: client.managed_by })}
+                          </Badge>
+                        )}
                         {client.organizations
                           .filter((org) => org.refused_because)
                           .map((org) => (
@@ -187,15 +197,17 @@ export function ConnectedClientsPanel() {
                       </div>
                     </TableCell>
                     <TableCell className="space-x-2 text-right">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => {
-                          setManaging(client);
-                        }}
-                      >
-                        {ui("Manage")}
-                      </Button>
+                      {!client.managed_by && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            setManaging(client);
+                          }}
+                        >
+                          {ui("Manage")}
+                        </Button>
+                      )}
                       <Button variant="outline" size="sm" onClick={() => askToRevoke(client)}>
                         {ui("Revoke")}
                       </Button>

@@ -131,9 +131,11 @@ impl Database {
             SELECT g.id, g.client_id, c.client_name, c.redirect_uris,
                    c.source AS client_source, c.client_uri, c.logo_data_url, g.access,
                    g.created_at, g.last_used_at,
-                   u.id AS user_id, u.name AS user_name, u.email AS user_email
+                   u.id AS user_id, u.name AS user_name, u.email AS user_email,
+                   idp.name AS identity_provider_name
             FROM oauth_grants g
             JOIN oauth_clients c ON c.client_id = g.client_id
+            LEFT JOIN org_identity_providers idp ON idp.id = g.identity_provider_id
             JOIN organization_members om ON om.user_id = g.user_id AND om.org_id = $1
             JOIN users u ON u.id = g.user_id
             WHERE g.revoked_at IS NULL

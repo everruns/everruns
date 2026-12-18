@@ -76,6 +76,7 @@ mod consent_page;
 use consent_page::render_authorize_confirm_page;
 use consent_page::{escape_html, render_authorize_confirm_page_with};
 mod grants;
+mod id_jag;
 mod permissions;
 mod redirect_uri;
 pub(crate) mod resource;
@@ -206,6 +207,10 @@ pub struct OAuthTokenRequest {
     /// RFC 7523 client authentication (`private_key_jwt`).
     pub client_assertion_type: Option<String>,
     pub client_assertion: Option<String>,
+    /// RFC 7523 JWT bearer grant: the ID-JAG (id_jag.rs).
+    pub assertion: Option<String>,
+    /// Requested scope for an assertion grant (`mcp` or `mcp:read`).
+    pub scope: Option<String>,
 }
 
 /// POST /oauth/token response
@@ -264,6 +269,9 @@ pub struct OAuthServerMetadata {
     /// response, success and error alike, and lets clients reject a response
     /// that omits it.
     pub authorization_response_iss_parameter_supported: bool,
+    /// Identity Assertion JWT Authorization Grants are accepted at the token
+    /// endpoint (id_jag.rs).
+    pub authorization_grant_profiles_supported: Vec<String>,
 }
 
 // ============================================
@@ -427,6 +435,7 @@ async fn oauth_server_metadata(State(state): State<McpOAuthState>) -> Json<OAuth
         grant_types_supported: vec![
             "authorization_code".to_string(),
             "refresh_token".to_string(),
+            id_jag::GRANT_TYPE.to_string(),
         ],
         code_challenge_methods_supported: vec!["S256".to_string()],
         token_endpoint_auth_methods_supported: vec![
@@ -442,6 +451,7 @@ async fn oauth_server_metadata(State(state): State<McpOAuthState>) -> Json<OAuth
         .to_vec(),
         client_id_metadata_document_supported: true,
         authorization_response_iss_parameter_supported: true,
+        authorization_grant_profiles_supported: vec![id_jag::GRANT_PROFILE.to_string()],
     })
 }
 
@@ -977,9 +987,12 @@ async fn oauth_token(
     let result = match req.grant_type.as_str() {
         "authorization_code" => handle_authorization_code_grant(&state, &req, ip).await,
         "refresh_token" => handle_refresh_token_grant(&state, &req, ip).await,
+        id_jag::GRANT_TYPE => id_jag::handle(&state, &req, ip).await,
         _ => Err(OAuthErrorResponse {
             error: "unsupported_grant_type".to_string(),
-            error_description: Some("Supported: authorization_code, refresh_token".to_string()),
+            error_description: Some(
+                "Supported: authorization_code, refresh_token, jwt-bearer (ID-JAG)".to_string(),
+            ),
         }),
     };
     match &result {

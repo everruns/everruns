@@ -7433,6 +7433,50 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/platform/orgs/{org}/identity-providers": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List the organization's trusted identity providers
+     * @description Admins only. Identity providers whose Identity Assertion JWT Authorization Grants (ID-JAG) AI clients may exchange for access to this organization (enterprise sign-in).
+     */
+    get: operations["list_org_identity_providers"];
+    put?: never;
+    /**
+     * Trust an identity provider for AI clients
+     * @description Admins only. Members signed in to this provider can connect AI clients to this organization with an ID-JAG, without a consent screen. Access is limited to this organization and to `max_access`; the organization's AI client policy still applies. A member is matched by the provider's subject once linked, else by email among current members.
+     */
+    post: operations["create_org_identity_provider"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/platform/orgs/{org}/identity-providers/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Stop trusting an identity provider
+     * @description Admins only. Revokes every AI client connection the provider gave; `/mcp` rejects their access tokens within about 30 seconds.
+     */
+    delete: operations["remove_org_identity_provider"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/platform/orgs/{org}/onboarding/complete": {
     parameters: {
       query?: never;
@@ -15056,6 +15100,7 @@ export interface components {
     };
     /** @description An external MCP client the person approved. */
     ConnectedClient: {
+      /** @description What the client may do. */
       access: components["schemas"]["ConnectedClientAccess"];
       /** @description True when the client may act in every organization the person belongs to. */
       all_organizations: boolean;
@@ -15092,6 +15137,13 @@ export interface components {
        */
       logo?: string | null;
       /**
+       * @description Name of the organization's identity provider when the connection came
+       *     from enterprise sign-in (ID-JAG). Such a connection is limited to that
+       *     organization and cannot be changed in Manage, only disconnected.
+       * @example Acme Okta
+       */
+      managed_by?: string | null;
+      /**
        * @description Host of the client's metadata document, for clients identified by a
        *     Client ID Metadata Document (an HTTPS URL as `client_id`). Unlike the
        *     name, this is verified: the document is served from that host.
@@ -15118,6 +15170,7 @@ export interface components {
        * @example org_0123456789abcdef0123456789abcdef
        */
       id: string;
+      /** @description Organization name. */
       name: string;
       /** @description Why the organization refuses the client, when it does. */
       refused_because?: string | null;
@@ -15129,6 +15182,7 @@ export interface components {
     };
     /** @description List response for connected clients. */
     ConnectedClientsResponse: {
+      /** @description Connected clients, most recently used first. */
       data: components["schemas"]["ConnectedClient"][];
     };
     /** @description Connection info returned in API responses (never includes token) */
@@ -17190,6 +17244,24 @@ export interface components {
       sampling_rate?: number | null;
       /** @description Scoring rules. Must contain at least one. */
       scorers: components["schemas"]["ObserverScorerConfig"][];
+    };
+    /** @description Add an identity provider. */
+    CreateOrgIdentityProviderRequest: {
+      /**
+       * @description HTTPS issuer URL, exactly as the provider writes `iss`.
+       * @example https://acme.okta.com
+       */
+      issuer: string;
+      /** @description HTTPS URL of the provider's keys. Omit to use its OpenID configuration. */
+      jwks_uri?: string | null;
+      max_access?: components["schemas"]["ConnectedClientAccess"] | null;
+      /**
+       * @description Display name shown to admins and members (1 to 100 characters).
+       * @example Acme Okta
+       */
+      name: string;
+      /** @description The `tenant` claim the provider's assertions carry, for providers that issue for many tenants under one issuer. */
+      tenant?: string | null;
     };
     /** @description Request to create a new organization */
     CreateOrganizationRequest: {
@@ -28066,17 +28138,28 @@ export interface components {
     ObserverStatus: "active" | "paused" | "archived" | "deleted";
     /** @description A client acting (or ruled on) in the organization. */
     OrgAiClient: {
+      /** @description OAuth client id (an HTTPS URL for metadata-document clients). */
       client_id: string;
       /** @description Self-declared unless `metadata_document_host` is set. */
       client_name: string;
+      /** @description The client's home page (HTTPS). */
       client_uri?: string | null;
-      /** Format: date-time */
+      /**
+       * Format: date-time
+       * @description Last request the client made for any of these members.
+       */
       last_used_at?: string | null;
+      /** @description The client's logo as a `data:` image URL. */
       logo?: string | null;
+      /** @description Host serving the client's metadata document, when it has one (verified). */
       metadata_document_host?: string | null;
+      /** @description Members who approved the client for this organization. */
       people: components["schemas"]["OrgAiClientPerson"][];
+      /** @description Hosts the client's redirect URIs point at. */
       redirect_hosts: string[];
+      /** @description The organization's own decision about the client. */
       rule: components["schemas"]["OrgAiClientRule"];
+      /** @description Whether the client may act in the organization, and why. */
       status: components["schemas"]["OrgAiClientStatus"];
     };
     /**
@@ -28086,9 +28169,14 @@ export interface components {
     OrgAiClientMode: "any" | "verified" | "approved";
     /** @description A member using a client in this organization. */
     OrgAiClientPerson: {
+      /** @description What the member's grant lets the client do. */
       access: components["schemas"]["ConnectedClientAccess"];
-      /** Format: date-time */
+      /**
+       * Format: date-time
+       * @description When the member approved the client.
+       */
       approved_at: string;
+      /** @description The member's email. */
       email: string;
       /**
        * Format: uuid
@@ -28100,11 +28188,17 @@ export interface components {
        * @description Last request the client made for this member, in any organization.
        */
       last_used_at?: string | null;
+      /** @description The member's name. */
       name: string;
       /** @description An admin removed this member's use of the client here. */
       removed: boolean;
-      /** Format: uuid */
+      /**
+       * Format: uuid
+       * @description The member's user id.
+       */
       user_id: string;
+      /** @description The identity provider this connection came from (enterprise sign-in). */
+      via_identity_provider?: string | null;
     };
     /**
      * @description The organization's own decision about one client.
@@ -28123,7 +28217,9 @@ export interface components {
       | "not_approved";
     /** @description The organization's AI clients page. */
     OrgAiClientsResponse: {
+      /** @description Clients acting in the organization, or ruled on by an admin. */
       clients: components["schemas"]["OrgAiClient"][];
+      /** @description Which clients may act in the organization. */
       mode: components["schemas"]["OrgAiClientMode"];
     };
     /** @description The decision-model selection for the active organization. */
@@ -28179,6 +28275,50 @@ export interface components {
     };
     OrgFeatureFlagsSettingsResponse: {
       flags: components["schemas"]["OrgFeatureFlagSetting"][];
+    };
+    /** @description An identity provider the organization trusts. */
+    OrgIdentityProvider: {
+      /**
+       * Format: date-time
+       * @description When an admin added the provider.
+       */
+      created_at: string;
+      /** @description Name of the admin who added it, if known. */
+      created_by_name?: string | null;
+      /**
+       * Format: uuid
+       * @description Identity provider id. Pass it to the remove endpoint.
+       */
+      id: string;
+      /**
+       * @description The `iss` of the provider's assertions.
+       * @example https://acme.okta.com
+       */
+      issuer: string;
+      /**
+       * @description Where the provider's keys are; from its OpenID configuration when
+       *     absent.
+       */
+      jwks_uri?: string | null;
+      /**
+       * Format: int64
+       * @description Members matched to a provider identity so far.
+       */
+      linked_people: number;
+      /** @description The most access a connection from this provider gets. */
+      max_access: components["schemas"]["ConnectedClientAccess"];
+      /**
+       * @description Display name the admin gave the provider.
+       * @example Acme Okta
+       */
+      name: string;
+      /** @description The `tenant` claim assertions must carry, if any. */
+      tenant?: string | null;
+    };
+    /** @description List response. */
+    OrgIdentityProvidersResponse: {
+      /** @description The organization's trusted providers, oldest first. */
+      data: components["schemas"]["OrgIdentityProvider"][];
     };
     /** @description An organization's approval policy. Empty means no limits. */
     OrgToolApprovalPolicy: {
@@ -35042,6 +35182,7 @@ export interface components {
     };
     /** @description Set the organization's mode. */
     SetOrgAiClientModeRequest: {
+      /** @description The new policy. */
       mode: components["schemas"]["OrgAiClientMode"];
     };
     /** @description Allow or block a client for every member, or remove one member's use. */
@@ -35052,6 +35193,7 @@ export interface components {
        * @example https://claude.ai/oauth/mcp-oauth-client-metadata
        */
       client_id: string;
+      /** @description `allow`, `block`, or `none` to remove the rule. */
       rule: components["schemas"]["OrgAiClientRule"];
       /**
        * Format: uuid
@@ -38542,6 +38684,7 @@ export interface components {
     };
     /** @description Manage: new access and organizations for one of the person's clients. */
     UpdateConnectedClientRequest: {
+      /** @description New access level. */
       access: components["schemas"]["ConnectedClientAccess"];
       /**
        * @description Organization public ids the client may act in. Omit (or `null`) for
@@ -60539,6 +60682,119 @@ export interface operations {
         content?: never;
       };
       /** @description Link not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  list_org_identity_providers: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Organization public id */
+        org: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OrgIdentityProvidersResponse"];
+        };
+      };
+      /** @description Admins only */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  create_org_identity_provider: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Organization public id */
+        org: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreateOrgIdentityProviderRequest"];
+      };
+    };
+    responses: {
+      /** @description Added */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Invalid provider */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Admins only */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Issuer and tenant already trusted on this server */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  remove_org_identity_provider: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Organization public id */
+        org: string;
+        /** @description Identity provider id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Removed */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Admins only */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Not found */
       404: {
         headers: {
           [name: string]: unknown;
