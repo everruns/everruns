@@ -67,7 +67,7 @@ async fn session_with_box(
             .unwrap();
     let spec = crate::domains::sandbox_templates::resolution::resolve_spec(&template).unwrap();
     cp.db.pin_primary_sandbox(id, "main", &spec).await.unwrap();
-    sessions::created(&cp, ORG, id, harness, Some(agent), &[], None)
+    sessions::created(cp, ORG, id, harness, Some(agent), &[], None)
         .await
         .unwrap();
     id
