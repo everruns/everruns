@@ -98,6 +98,35 @@ async fn a_session_releases_the_sandbox_its_agent_dropped() {
 }
 
 #[tokio::test]
+async fn a_session_the_feed_has_not_reported_still_releases_the_dropped_sandbox() {
+    // Prod 2026-12-18: the feed stalled after the agentd switch, so the
+    // plane check found no session summary and `follow-agents` skipped the
+    // sandbox. The pin is the control plane's own record.
+    let (cp, _, _) = control_plane().await;
+    let harness = harness(&cp.db, ORG).await;
+    let agent = agent(&cp, harness, false).await;
+    let mut row = crate::storage::test_database::test_session_row(ORG);
+    row.harness_id = Some(harness);
+    row.agent_id = Some(agent);
+    let session = cp.db.create_session(row).await.unwrap().id;
+    let template: crate::domains::sandbox_templates::record::SandboxTemplateSpec =
+        serde_json::from_value(json!({"target": {"kind": "managed", "provider": "daytona"}}))
+            .unwrap();
+    let spec = crate::domains::sandbox_templates::resolution::resolve_spec(&template).unwrap();
+    cp.db
+        .pin_primary_sandbox(session, "main", &spec)
+        .await
+        .unwrap();
+
+    assert!(!sessions::redefine(&cp, ORG, session).await.unwrap());
+
+    assert!(
+        cp.db.get_primary_sandbox(session).await.unwrap().is_none(),
+        "the box the agent dropped is released without the plane"
+    );
+}
+
+#[tokio::test]
 async fn a_session_that_chose_its_own_sandbox_keeps_it() {
     let (cp, _, _) = control_plane().await;
     let harness = harness(&cp.db, ORG).await;
