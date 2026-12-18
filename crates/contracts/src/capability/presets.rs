@@ -123,6 +123,86 @@ impl BuiltInHarnessPreset {
     }
 }
 
+/// The system set: loop behaviour every agent runs with, kept out of the
+/// capability pickers and edited only in an agent's Advanced, Runtime section.
+///
+/// Decision (2026-12-18 harness redesign): these come from the harness, not
+/// from a person picking tools. An agent can reconfigure one or switch it off
+/// (`{"enabled": false}` on the agent layer, see [`is_turned_off`]), except
+/// [`LOCKED_SYSTEM_CAPABILITIES`]. [`MODEL_SYSTEM_CAPABILITIES`] follow the
+/// model profile and are shown read-only.
+pub const SYSTEM_CAPABILITIES: &[&str] = &[
+    "compaction",
+    "error_disclosure",
+    "tool_call_repair",
+    "loop_detection",
+    "parallel_tool_calls",
+    "prompt_caching",
+    "claude_message_threads",
+    "claude_tool_search",
+    "openai_tool_search",
+    "tool_search",
+    "auto_tool_search",
+    "gemini_stateless",
+    "native_async_tools",
+    "tool_output_persistence",
+    "tool_output_distillation",
+    "output_truncation",
+    "budgeting",
+    "self_budget",
+    "usage_limit_auto_continue",
+    "message_metadata",
+    "current_time",
+    "channel_context",
+    "human_intent",
+    "automatic_session_titles",
+    "agent_instructions",
+    "session",
+    "resource_discovery",
+    "system_commands",
+    "btw",
+    "progress_guard",
+    "openai_server_tools",
+    "openrouter_server_tools",
+    "plugins",
+    "skills",
+    "infinity_context",
+];
+
+/// System capabilities the loop cannot run without: shown, never switched off.
+pub const LOCKED_SYSTEM_CAPABILITIES: &[&str] = &["tool_call_repair", "error_disclosure"];
+
+/// System capabilities that only apply to one model family; the model profile
+/// decides whether they run, so the agent page shows them read-only.
+pub const MODEL_SYSTEM_CAPABILITIES: &[&str] = &[
+    "claude_message_threads",
+    "claude_tool_search",
+    "openai_tool_search",
+    "gemini_stateless",
+    "openai_server_tools",
+    "openrouter_server_tools",
+];
+
+/// Whether `id` belongs to the hidden system set.
+pub fn is_system_capability(id: &str) -> bool {
+    SYSTEM_CAPABILITIES.contains(&id)
+}
+
+/// Whether `id` is a system capability an agent may not switch off.
+pub fn is_locked_capability(id: &str) -> bool {
+    LOCKED_SYSTEM_CAPABILITIES.contains(&id)
+}
+
+/// Whether a ref's config is the turn-off marker (`{"enabled": false}`).
+///
+/// A more specific layer (agent over harness, session over agent) replaces
+/// the whole ref when layers merge, so the marker switches the capability off
+/// for everything below it. No built-in config schema has a top-level
+/// `enabled` key, so the marker cannot collide with real settings.
+pub fn is_turned_off(config: &serde_json::Value) -> bool {
+    config.get("enabled") == Some(&serde_json::Value::Bool(false))
+}
+
 /// Web search on the organization's default provider. With a fresh
 /// organization that is Automatic: the model's own search when it has one,
 /// otherwise free search, with no key and no setup.

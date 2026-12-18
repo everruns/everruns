@@ -362,6 +362,11 @@ pub struct AgentPreviewResponse {
     pub tools: Vec<ToolDefinition>,
     /// Advisory findings from built-in checks
     pub findings: Vec<super::checks::Finding>,
+    /// Capabilities the harness supplies beneath the draft (parents folded
+    /// in), with their configs. Empty when the request names no harness.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schema(value_type = Vec<Object>)]
+    pub harness_capabilities: Vec<AgentCapabilityConfig>,
 }
 
 /// Response from on-demand agent analysis (built-in rules + LLM checkers)

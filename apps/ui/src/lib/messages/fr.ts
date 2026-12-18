@@ -1,3 +1,4 @@
+import { messages as harnessRuntime } from "./fr/harness-runtime";
 import { messages as agentSetup } from "./fr/agent-setup";
 import { messages as discord } from "./fr/discord";
 import { messages as modelDefaults } from "./fr/model-defaults";
@@ -143,4 +144,5 @@ export const messages: Readonly<Record<string, string>> = Object.assign(
   rooms,
   mcpApps,
   email,
+  harnessRuntime,
 );

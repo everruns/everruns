@@ -34,6 +34,8 @@ import { getCommunicationOption, normalizeCommunication } from "@/lib/agent-comm
 import type { AgentDraft } from "@/components/agents/use-agent-draft";
 import type { Agent, Capability, ModelWithProvider } from "@/lib/api/types";
 import { AgentCapabilityList } from "./agent-capability-list";
+import { AgentRuntimeSection } from "./agent-runtime-section";
+import { isSystemCapability } from "@/lib/agent-runtime";
 import { CapabilityEditorContext } from "./capability-editor-context";
 import { normalizeTags } from "@/lib/tags";
 import { MoreSettingsNav, type MoreSettingsRow } from "@/components/workspace/more-settings-nav";
@@ -135,6 +137,7 @@ export function AgentConfigColumn({
                     onChange={draft.setCapabilities}
                     label={ui("Capabilities")}
                     compact
+                    hideSystem
                   />
                 </CapabilityEditorContext.Provider>
               ) : (
@@ -157,7 +160,11 @@ export function AgentConfigColumn({
                     )}
                   </div>
                   <AgentCapabilityList
-                    references={draft.capabilities.map((config) => config.ref)}
+                    references={draft.capabilities
+                      .map((config) => config.ref)
+                      .filter(
+                        (ref) => !isSystemCapability(allCapabilities.find((cap) => cap.id === ref)),
+                      )}
                     capabilities={allCapabilities}
                   />
                 </>
@@ -261,6 +268,14 @@ export function AgentConfigColumn({
                 />
               )}
             </ChatChangeMark>
+
+            <AgentRuntimeSection
+              capabilities={allCapabilities}
+              selected={draft.capabilities}
+              harnessId={draft.fields.harness_id || agent.effective_harness?.id}
+              readOnly={readOnly}
+              onChange={edit(draft.setCapabilities)}
+            />
           </>
         )}
 

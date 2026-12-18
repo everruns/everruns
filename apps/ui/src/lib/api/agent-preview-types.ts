@@ -33,4 +33,6 @@ export interface AgentPreviewResponse {
   tools: ToolDefinition[];
   /** Advisory findings from built-in checks (absent on harness preview) */
   findings?: AgentFinding[];
+  /** The harness layer beneath the draft, parents folded in (absent without a harness). */
+  harness_capabilities?: AgentCapabilityConfig[];
 }

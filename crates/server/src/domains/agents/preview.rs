@@ -44,6 +44,9 @@ pub struct AgentPreview {
     pub tools: Vec<ToolDefinition>,
     /// Advisory tier-1 findings about the previewed config.
     pub findings: Vec<super::checks::Finding>,
+    /// The harness layer beneath the draft, parents folded in: what the
+    /// agent page's Advanced, Runtime section shows as inherited.
+    pub harness_capabilities: Vec<AgentCapabilityConfig>,
 }
 
 #[command(
@@ -172,6 +175,7 @@ impl Command for PreviewAgent {
             system_prompt: prompt,
             tools,
             findings,
+            harness_capabilities: harness_capabilities.unwrap_or_default(),
         })
     }
 }
