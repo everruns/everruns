@@ -147,10 +147,23 @@ pub fn routes(store: Store) -> Router<Arc<Gateway>> {
             "/v1/stream",
             get(move |state, query, headers| stream(state, query, headers, store.clone())),
         )
+        .route("/v1/stream/shards", get(stream_shards))
         .route(
             "/v1/stream/health-population",
             get(move |state, query| health::population(state, query, population_store.clone())),
         )
+}
+
+/// `GET /v1/stream/shards`: the shards a reader can split the stream by
+/// (`?shard=N`), so each of a controller's instances reads its own.
+async fn stream_shards(State(gateway): State<Arc<Gateway>>) -> Result<Json<Value>, ApiError> {
+    let shards: Vec<u64> = gateway
+        .topology()?
+        .shards
+        .keys()
+        .map(|shard| u64::from(*shard))
+        .collect();
+    Ok(Json(json!({ "shards": shards })))
 }
 
 /// Each shard's position: `source` → (incarnation, index, ordinal).
@@ -680,6 +693,19 @@ async fn stream_inner(
             ));
         }
     };
+    // `events=pointers`: leave each `Events` record as the pointer it is,
+    // for a reader that reads a session's history itself (`.../history`),
+    // instead of reading every tapped event for it here.
+    let expand_events = match param("events").as_deref() {
+        None | Some("inline") => true,
+        Some("pointers") => false,
+        Some(_) => {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                "events must be inline or pointers".into(),
+            ));
+        }
+    };
     let filter = Filter {
         namespace: param("namespace"),
         labels: crate::install::label_filter(&query)?,
@@ -737,7 +763,9 @@ async fn stream_inner(
             health_references,
         )
         .await?;
-        expand(&gateway, &mut first, &filter).await;
+        if expand_events {
+            expand(&gateway, &mut first, &filter).await;
+        }
         // Each event's id is the cursor just past it, so a client that
         // reconnects with `Last-Event-ID` resumes there. Records filtered out
         // after the last one sent are read again then, and skipped again.
@@ -783,7 +811,9 @@ async fn stream_inner(
                             .await
                         {
                             Ok((mut page, after)) => {
-                                expand(&gateway, &mut page, &filter).await;
+                                if expand_events {
+                                    expand(&gateway, &mut page, &filter).await;
+                                }
                                 pending = page;
                                 next = after;
                             }
@@ -820,7 +850,9 @@ async fn stream_inner(
         )
         .await?;
         if !records.is_empty() || tokio::time::Instant::now() >= deadline {
-            expand(&gateway, &mut records, &filter).await;
+            if expand_events {
+                expand(&gateway, &mut records, &filter).await;
+            }
             return Ok(Json(json!({ "data": records, "cursor": next.encode() })).into_response());
         }
         // Nothing yet: what was scanned past (filtered out) stays skipped.

@@ -6,22 +6,19 @@
 //!   takes it, and a delivery is idempotent (versions apply once), so two
 //!   servers racing on one org cost a duplicate request, never a wrong
 //!   config.
-//! - An org not yet enabled on its data plane is enabled first (`PUT
-//!   /dp/v1/orgs/{org}` with its wrapped data key), then gets config.
-//! - A new control plane epoch, or a data plane that answers
-//!   `NEED_FULL_SNAPSHOT`, gets every live item with `base_version` 0. A
-//!   data plane already at a newer epoch (`STALE_EPOCH`) is an operator's
-//!   problem (a restore that was not followed by `dataplane bump-epoch`):
-//!   the org backs off and the error is kept on its row.
+//! - An org not yet enabled on its data plane gets its namespace first
+//!   (`PUT /v1/namespaces/{org}` with its data key as the namespace's
+//!   key), then its config, as namespace calls (`namespace_sync.rs`).
+//! - A new control plane epoch sends every live item again; otherwise a
+//!   delivery sends the items changed since the version last delivered.
 
 use std::time::Duration;
 
-use everruns_contracts::dataplane::{self as dp, ConfigAck, ConfigChange, ConfigUpdate};
-use everruns_contracts::dataplane_seal as seal;
+use everruns_contracts::dataplane::{ConfigChange, ConfigUpdate};
 use futures::StreamExt;
 use serde_json::Value;
 
-use super::{ControlPlane, DataPlane, org_public};
+use super::{ControlPlane, org_public};
 use crate::storage::{DP_CONFIG_CHANNEL, DpOrgRow};
 
 /// The fallback poll when no notification arrives.
@@ -94,72 +91,18 @@ pub async fn deliver_due(cp: &ControlPlane) -> anyhow::Result<usize> {
 pub async fn deliver(cp: &ControlPlane, org: &DpOrgRow, epoch: i64) -> anyhow::Result<()> {
     let plane = super::for_org(cp, org.org_id).await?;
     let public = org_public(org.org_id);
+    let data_key = cp.data_key(org)?;
     if !org.enabled {
-        enable(cp, plane.as_ref(), org, &public).await?;
+        super::namespace_sync::ensure_namespace(plane.as_ref(), &public, &data_key).await?;
         cp.db.dp_set_org_enabled(org.org_id).await?;
     }
     let full = org.delivered_epoch != epoch;
     let update = build(cp, org, epoch, full).await?;
-    let mut ack = plane.push_config(&public, &update).await?;
-    if matches!(ack, ConfigAck::NeedFullSnapshot { .. }) && !full {
-        let update = build(cp, org, epoch, true).await?;
-        ack = plane.push_config(&public, &update).await?;
-    }
-    match ack {
-        ConfigAck::Ok { applied_version } | ConfigAck::AlreadyApplied { applied_version } => {
-            cp.db
-                .dp_delivered(org.org_id, epoch, applied_version as i64)
-                .await
-        }
-        ConfigAck::NeedFullSnapshot { applied_version } => anyhow::bail!(
-            "the data plane wants a full snapshot again (it applied {applied_version})"
-        ),
-        ConfigAck::StaleEpoch { epoch: theirs } => anyhow::bail!(
-            "the data plane is at epoch {theirs}, this control plane at {epoch}: bump the epoch after resolving the config diff"
-        ),
-    }
-}
-
-async fn enable(
-    cp: &ControlPlane,
-    plane: &dyn DataPlane,
-    org: &DpOrgRow,
-    public: &str,
-) -> anyhow::Result<()> {
-    let dp_key = super::credentials::link_for(cp, &org.data_plane_id)
-        .await?
-        .dp_key
-        .ok_or_else(|| anyhow::anyhow!("EVERRUNS_DP_KEY is not set"))?;
-    let data_key = cp.data_key(org)?;
-    let wrapped = seal::wrap_data_key(
-        &dp_key,
-        public,
-        &org.data_key_id,
-        &data_key,
-        seal::random_nonce(),
-    )?;
-    let enable = dp::OrgEnable {
-        // One command per data key: a retry is the same command.
-        command_id: format!("enable-{}", org.data_key_id),
-        wrapped_data_key: wrapped,
-        data_key_id: org.data_key_id.clone(),
-        policy: Default::default(),
-    };
-    let ack: dp::CommandAck = serde_json::from_value(
-        plane
-            .admin(
-                reqwest::Method::PUT,
-                &format!("{}/orgs/{public}", dp::PREFIX),
-                &serde_json::to_value(&enable)?,
-            )
-            .await?,
-    )?;
-    anyhow::ensure!(
-        ack.accepted,
-        "the data plane refused to enable the org: {}",
-        ack.error.unwrap_or_default()
-    );
-    Ok(())
+    super::namespace_sync::apply(cp, plane.as_ref(), org.org_id, &public, &data_key, &update)
+        .await?;
+    cp.db
+        .dp_delivered(org.org_id, epoch, update.version as i64)
+        .await
 }
 
 /// The update that brings the data plane from what it applied to now.

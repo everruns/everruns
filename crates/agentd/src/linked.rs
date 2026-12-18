@@ -18,6 +18,8 @@
 //!   separate deployments do, and no second linking path exists to test.
 //! - The object store defaults to `<data>/store`; `AGENTD_STORE` (an
 //!   `s3://` URL) moves history and restore points off the disk.
+//! - The node is the install (`node --install`): the control plane drives
+//!   it through the namespace API and reads its feed from `/v1/stream`.
 //! - No memory-pressure process restarts: the process also holds the API, so
 //!   a node level 4 restart would take it down too.
 
@@ -163,7 +165,13 @@ pub async fn start(cfg: LinkedConfig, host: Arc<dyn Host>) -> anyhow::Result<Lin
         executors: ExecutorMode::Pull {
             max_running: cfg.slots,
         },
-        control_plane: Some(ControlPlane::new(control_plane.clone())),
+        // The node is the install (`cli::install_on_node`): its feed goes to
+        // its own listener, its turns call the control plane.
+        control_plane: Some({
+            let mut cp = ControlPlane::new(format!("http://{node_addr}"));
+            cp.controller = Some(control_plane.clone());
+            cp
+        }),
         services: Default::default(),
     };
     let data_plane = std::env::var("AGENTD_DATA_PLANE").ok();
@@ -201,6 +209,7 @@ pub async fn start(cfg: LinkedConfig, host: Arc<dyn Host>) -> anyhow::Result<Lin
 
     let mut tasks = Vec::new();
     let node_gateway = gateway.clone();
+    let install_store = store.clone();
     tasks.push(tokio::spawn(async move {
         crate::cli::serve_node_with_gateway(
             node_cfg,
@@ -208,7 +217,7 @@ pub async fn start(cfg: LinkedConfig, host: Arc<dyn Host>) -> anyhow::Result<Lin
             node_listener,
             false,
             node_gateway,
-            |_| axum::Router::new(),
+            move |gateway| crate::cli::install_on_node(gateway, install_store),
         )
         .await
     }));

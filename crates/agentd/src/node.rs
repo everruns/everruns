@@ -293,7 +293,10 @@ impl Node {
             let services = crate::host::OrgServices {
                 providers: orgs.host_providers(host.as_ref()),
                 mcp: Arc::new(crate::mcp::OrgMcp::from_env()),
-                controller: cfg.control_plane.as_ref().map(|cp| cp.url.clone()),
+                controller: cfg
+                    .control_plane
+                    .as_ref()
+                    .map(|cp| cp.controller.clone().unwrap_or_else(|| cp.url.clone())),
                 services: cfg.services.clone(),
             };
             let engine = engine(hosting.clone(), host.clone(), Some(services));

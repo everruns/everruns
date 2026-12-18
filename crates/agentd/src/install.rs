@@ -81,6 +81,10 @@ pub const INSTALL: &str = "default";
 /// The setting that holds the typed runtime policy.
 pub const RUNTIME_SETTING: &str = "runtime";
 
+/// The caller of an install a node serves (`node --install`): whoever
+/// holds the fleet token, which is the fleet's controller.
+pub const FLEET_CALLER: &str = "fleet";
+
 /// The label agentd sets on a session created from a pushed agent.
 pub const AGENT_LABEL: &str = "agentd.agent";
 
@@ -137,6 +141,18 @@ impl Install {
     /// wrapped with the data plane's key, and a policy that copies every
     /// session event onto the stream.
     pub async fn ensure_group(&self, gateway: &Gateway, org: &str) -> Result<(), ApiError> {
+        self.ensure_group_with(gateway, org, None, None).await
+    }
+
+    /// [`Self::ensure_group`], a new namespace taking `key` as its data key
+    /// and tapping `events` (every one when unset).
+    pub async fn ensure_group_with(
+        &self,
+        gateway: &Gateway,
+        org: &str,
+        key: Option<seal::Key>,
+        events: Option<Vec<String>>,
+    ) -> Result<(), ApiError> {
         if self.enabled.lock().contains(org) {
             return Ok(());
         }
@@ -150,7 +166,7 @@ impl Install {
             self.enabled.lock().insert(org.to_owned());
             return Ok(());
         }
-        let data_key = seal::random_key();
+        let data_key = key.unwrap_or_else(seal::random_key);
         let data_key_id = format!("dk-{org}-1");
         let wrapped = seal::wrap_data_key(
             &self.dp_key,
@@ -166,7 +182,13 @@ impl Install {
             command_id: format!("enable-{org}"),
             wrapped_data_key: wrapped,
             data_key_id,
-            policy: install_policy(),
+            policy: match events {
+                Some(events) => TenantPolicy {
+                    events,
+                    ..TenantPolicy::default()
+                },
+                None => install_policy(),
+            },
         });
         admin(gateway, org, command).await?;
         // A new namespace's first sessions tap every event from their first
@@ -311,14 +333,16 @@ pub fn valid_name(name: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
 }
 
-/// Names of secrets and settings: a name, and `:` to separate its parts
-/// (`web-search-key:{account}`).
+/// Names of secrets and settings: printable ASCII without spaces, `/`
+/// (a path segment) or `@` (which separates a scoped secret's name from
+/// its scope), so a controller can use its own ids (`web-search-key:{id}`,
+/// `MCP_{agent}_{server}_{header}`); percent-encode them in the path.
 pub fn valid_key(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 200
         && name
             .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b':'))
+            .all(|b| b.is_ascii_graphic() && !matches!(b, b'/' | b'@' | b'\\'))
 }
 
 fn internal(error: impl std::fmt::Display) -> ApiError {
@@ -646,6 +670,34 @@ pub struct SecretBody {
     /// What the secret is for.
     #[serde(default)]
     pub bind: Option<Bind>,
+    /// Or a connection of the controller's that uses the secret as its
+    /// token (an OAuth grant, a model provider), by the controller's own
+    /// id and kind. Capabilities that know the kind read its settings.
+    #[serde(default)]
+    pub connection: Option<ConnectionBody>,
+}
+
+/// A connection whose token is a secret ([`SecretBody::connection`]).
+#[derive(Debug, Clone, Deserialize)]
+pub struct ConnectionBody {
+    pub id: String,
+    pub kind: String,
+    #[serde(default)]
+    pub settings: Value,
+    /// Who refreshes the token: `controller` (the default; it pushes the
+    /// secret again) or `agentd`, which refreshes it as it runs and puts
+    /// the new value, sealed with the namespace's key, on the stream
+    /// (`SecretRefreshed`).
+    #[serde(default)]
+    pub refresh: Refresh,
+}
+
+#[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Refresh {
+    #[default]
+    Controller,
+    Agentd,
 }
 
 /// Where a secret may be used.
@@ -719,6 +771,37 @@ impl Install {
         )
         .map_err(internal)?;
         let mut changes = vec![ConfigChange::Secret(sealed).to_value()];
+        if body.bind.is_some() && body.connection.is_some() {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                "give `bind` or `connection`, not both".into(),
+            ));
+        }
+        if let Some(connection) = body.connection {
+            if !valid_key(&connection.id) || connection.kind.is_empty() {
+                return Err((
+                    StatusCode::BAD_REQUEST,
+                    "connection: an id (a secret name) and a kind".into(),
+                ));
+            }
+            let id = scope.map_or_else(
+                || connection.id.clone(),
+                |scope| scoped(&connection.id, scope),
+            );
+            changes.push(
+                ConfigChange::Connection(Connection {
+                    connection_id: id,
+                    kind: connection.kind,
+                    settings: connection.settings,
+                    token_secret_id: name.to_owned(),
+                    refresh_owner: match connection.refresh {
+                        Refresh::Controller => crate::dp::RefreshOwner::ControlPlane,
+                        Refresh::Agentd => crate::dp::RefreshOwner::DataPlane,
+                    },
+                })
+                .to_value(),
+            );
+        }
         if let Some(Bind {
             model: Some(provider),
             provider_type,

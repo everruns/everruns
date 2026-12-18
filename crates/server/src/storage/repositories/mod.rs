@@ -81,6 +81,7 @@ mod data_plane_feed_health;
 mod data_plane_mutable;
 pub use data_plane_feed_health::DpFeedHealthRecord;
 mod data_plane_feed_inbox;
+mod data_plane_stream;
 pub use data_plane_feed_inbox::{DpFeedInboxClaim, DpFeedInboxRecord};
 mod data_plane;
 pub use data_plane::*;

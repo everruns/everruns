@@ -63,6 +63,16 @@ pub async fn ingest_authenticated(
     enqueue(cp, batch, cursor).await
 }
 
+/// A batch read from the data plane's stream (`stream_pull.rs`), into the
+/// same inbox as a pushed one.
+pub async fn enqueue_pulled(
+    cp: &ControlPlane,
+    batch: FeedBatch,
+    cursor: String,
+) -> anyhow::Result<FeedAck> {
+    enqueue(cp, batch, cursor).await
+}
+
 // THREAT[TM-TENANT-028][TM-DOS-060]: custody is bounded and placement-authorized.
 async fn enqueue(cp: &ControlPlane, batch: FeedBatch, cursor: String) -> anyhow::Result<FeedAck> {
     anyhow::ensure!(

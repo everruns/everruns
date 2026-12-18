@@ -77,3 +77,124 @@ async fn a_new_gateway_keeps_namespace_secrets_after_admin_history_eviction() {
         Some("Bearer key-of-the-namespace")
     );
 }
+
+/// What a controller that keeps its own keys and copies needs: a namespace
+/// created with its key (and refused another), properties changed one at a
+/// time, a connection's token as a secret, and the stream read per shard
+/// with events left as pointers.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_controller_brings_its_key_and_reads_the_stream_per_shard() {
+    use base64::Engine as _;
+    use reqwest::Method;
+
+    let data = tempfile::tempdir().unwrap();
+    let host = Arc::new(everruns_agentd::StandardHost::new());
+    let mut served = start(config(data.path(), true, Auth::open()), host)
+        .await
+        .unwrap();
+    let client = Client::new(&served, None);
+    let b64 = |bytes: [u8; 32]| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes);
+
+    let created = client
+        .ready(
+            Method::PUT,
+            "/v1/namespaces/org_1",
+            json!({ "key": b64([7; 32]), "max_running_turns": 4 }),
+        )
+        .await;
+    assert_eq!(created["max_running_turns"], 4, "{created}");
+    // The same key again is fine; another key for it is refused.
+    let (status, reply) = client
+        .call(
+            Method::PUT,
+            "/v1/namespaces/org_1",
+            Some(json!({ "key": b64([7; 32]) })),
+        )
+        .await;
+    assert_eq!(status, 200, "{reply}");
+    let (status, reply) = client
+        .call(
+            Method::PUT,
+            "/v1/namespaces/org_1",
+            Some(json!({ "key": b64([8; 32]) })),
+        )
+        .await;
+    assert_eq!(status, 409, "{reply}");
+    let (status, reply) = client
+        .call(
+            Method::PUT,
+            "/v1/namespaces/org_1",
+            Some(json!({ "key": "not-a-key" })),
+        )
+        .await;
+    assert_eq!(status, 400, "{reply}");
+
+    // A property left out keeps its value.
+    let (status, closed) = client
+        .call(
+            Method::PUT,
+            "/v1/namespaces/org_1",
+            Some(json!({ "open": false })),
+        )
+        .await;
+    assert_eq!(status, 200, "{closed}");
+    assert_eq!(closed["open"], false, "{closed}");
+    assert_eq!(closed["max_running_turns"], 4, "{closed}");
+    let (status, taps) = client
+        .call(
+            Method::PUT,
+            "/v1/namespaces/org_1",
+            Some(json!({ "stream_events": ["turn.completed"] })),
+        )
+        .await;
+    assert_eq!(status, 200, "{taps}");
+    assert_eq!(taps["open"], false, "{taps}");
+
+    // A connection rides on its token secret; a secret is a model key or a
+    // connection's token, not both.
+    let (status, reply) = client
+        .call(
+            Method::PUT,
+            "/v1/namespaces/org_1/secrets/mcp:github",
+            Some(json!({
+                "value": "gho_token",
+                "connection": {
+                    "id": "mcp:github", "kind": "mcp_oauth",
+                    "settings": {}, "refresh": "controller",
+                },
+            })),
+        )
+        .await;
+    assert!((200..300).contains(&status), "{status} {reply}");
+    let (status, reply) = client
+        .call(
+            Method::PUT,
+            "/v1/namespaces/org_1/secrets/both",
+            Some(json!({
+                "value": "x",
+                "bind": { "model": "Acme" },
+                "connection": { "id": "c", "kind": "k", "settings": {}, "refresh": "agentd" },
+            })),
+        )
+        .await;
+    assert_eq!(status, 400, "{reply}");
+
+    // The shards to lease, and one shard's stream with event pointers.
+    let (status, shards) = client.call(Method::GET, "/v1/stream/shards", None).await;
+    assert_eq!(status, 200, "{shards}");
+    let shard = shards["shards"][0].as_u64().expect("a shard");
+    let (status, page) = client
+        .call(
+            Method::GET,
+            &format!("/v1/stream?shard={shard}&events=pointers&limit=10"),
+            None,
+        )
+        .await;
+    assert_eq!(status, 200, "{page}");
+    assert!(page["cursor"].is_string(), "{page}");
+    let (status, refused) = client
+        .call(Method::GET, "/v1/stream?events=sometimes", None)
+        .await;
+    assert_eq!(status, 400, "{refused}");
+    served.shutdown().await;
+}

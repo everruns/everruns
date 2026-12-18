@@ -5,28 +5,40 @@ use super::*;
 
 // ----------------------------------------------------------- namespaces
 
-/// `PUT /v1/namespaces/{ns}`: the namespace's properties, replaced whole.
-#[derive(Debug, Clone, Deserialize)]
+/// `PUT /v1/namespaces/{ns}`: create the namespace, or change the
+/// properties the body names; a property left out keeps its value (a new
+/// namespace's: open, no cap, every session event on the stream).
+#[derive(Debug, Clone, Default, Deserialize)]
 pub struct NamespaceBody {
     /// Closed: no new turn, schedule or task starts; running turns finish.
-    #[serde(default = "yes")]
-    pub open: bool,
+    #[serde(default)]
+    pub open: Option<bool>,
     /// Turns the namespace runs at once, per shard.
     #[serde(default)]
     pub max_running_turns: Option<u32>,
+    /// The namespace's own key (32 bytes, base64url), which seals its
+    /// secrets: only when the namespace is created, for a controller that
+    /// opens what agentd seals for it (a token agentd refreshed, on the
+    /// stream). Unset, agentd makes one. Another key later is a conflict.
+    #[serde(default)]
+    pub key: Option<String>,
+    /// The session event types copied onto the stream (`*`: every one;
+    /// empty: none). Unset on a new namespace: every one.
+    #[serde(default)]
+    pub stream_events: Option<Vec<String>>,
 }
 
-impl Default for NamespaceBody {
-    fn default() -> Self {
-        Self {
-            open: true,
-            max_running_turns: None,
-        }
-    }
-}
-
-pub(super) fn yes() -> bool {
-    true
+/// A namespace key as the body gives it.
+fn parse_key(text: &str) -> Result<seal::Key, ApiError> {
+    use base64::Engine as _;
+    base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(text.trim_end_matches('='))
+        .ok()
+        .and_then(|bytes| seal::Key::try_from(bytes.as_slice()).ok())
+        .ok_or((
+            StatusCode::BAD_REQUEST,
+            "key: 32 bytes, base64url".to_owned(),
+        ))
 }
 
 pub(super) async fn put_namespace(
@@ -43,28 +55,57 @@ pub(super) async fn put_namespace(
             format!("namespace {org} was dropped; use another name"),
         ));
     }
-    install.ensure_group(&gateway, &org).await?;
+    let key = body.key.as_deref().map(parse_key).transpose()?;
+    let events = body.stream_events.clone();
+    install
+        .ensure_group_with(&gateway, &org, key, events.clone())
+        .await?;
+    if let Some(key) = key {
+        let (held, _) = install.existing_data_key(&gateway, &org).await?;
+        if held != key {
+            return Err((
+                StatusCode::CONFLICT,
+                format!("namespace {org} has another key"),
+            ));
+        }
+    }
     let directory = gateway.directory_shard()?;
-    let set = Command::Group {
-        org: org.clone(),
-        change: GroupOp::Set {
-            max_turns: body.max_running_turns,
-            spend_limit_micros: None,
-        },
-        now_ms: crate::node::now_ms(),
-    };
-    let view: GroupView = value_of(gateway.propose(directory, &set).await?)?;
-    let state = OrgStateCommand {
-        command_id: format!("state-{}", uuid::Uuid::new_v4()),
-        state: if body.open {
-            OrgState::Active
-        } else {
-            OrgState::Suspended
-        },
-        reason: (!body.open).then(|| "closed".into()),
-    };
-    admin(&gateway, &org, AdminCommand::State(state)).await?;
-    Ok(Json(namespace_json(&org, view.max_turns, body.open)))
+    if body.max_running_turns.is_some() {
+        let set = Command::Group {
+            org: org.clone(),
+            change: GroupOp::Set {
+                max_turns: body.max_running_turns,
+                spend_limit_micros: None,
+            },
+            now_ms: crate::node::now_ms(),
+        };
+        let _: GroupView = value_of(gateway.propose(directory, &set).await?)?;
+    }
+    if let Some(open) = body.open {
+        let state = OrgStateCommand {
+            command_id: format!("state-{}", uuid::Uuid::new_v4()),
+            state: if open {
+                OrgState::Active
+            } else {
+                OrgState::Suspended
+            },
+            reason: (!open).then(|| "closed".into()),
+        };
+        admin(&gateway, &org, AdminCommand::State(state)).await?;
+    }
+    if let Some(events) = events {
+        let policy = TenantPolicy {
+            events,
+            ..TenantPolicy::default()
+        };
+        let mut change = serde_json::to_value(policy).map_err(internal)?;
+        change["kind"] = "Policy".into();
+        // `events` is left out of an empty policy: say "none" explicitly.
+        change["events"] = change.get("events").cloned().unwrap_or(json!([]));
+        install.push(&gateway, &org, vec![change]).await?;
+    }
+    let config = existing(&gateway, &org).await?;
+    Ok(Json(config_json(&org, &config)))
 }
 
 pub(super) async fn get_namespace(

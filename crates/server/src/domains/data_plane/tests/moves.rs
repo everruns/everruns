@@ -185,11 +185,11 @@ async fn a_running_v1_session_moves_onto_its_data_plane_with_its_conversation_st
         let (_, body, _) = seen.sessions.last().expect("created on the data plane");
         assert_eq!(body["id"], json!(public));
         assert!(
-            body["definition"].to_string().contains("Answer briefly."),
+            body["agent"].to_string().contains("Answer briefly."),
             "{}",
-            body["definition"]
+            body["agent"]
         );
-        let definition = everruns::hosting::RuntimeAgent::new(body["definition"].clone());
+        let definition = everruns::hosting::RuntimeAgent::new(body["agent"].clone());
         let package = definition.package().expect("a valid declaration");
         let manifest = package.manifest();
         assert_eq!(

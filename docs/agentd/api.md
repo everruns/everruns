@@ -36,7 +36,7 @@ The `default` namespace always exists. The short paths (`/v1/agents`,
 
 | Route | Behavior |
 | --- | --- |
-| `PUT /v1/namespaces/{ns}` | Create the namespace or replace its properties: `{"open": <bool, default true>, "max_running_turns": <turns at once, per shard>}`. A closed namespace starts no new turn, schedule or task (within a couple of seconds); running turns finish. Returns `{"namespace", "open", "max_running_turns"}`. |
+| `PUT /v1/namespaces/{ns}` | Create the namespace, or change the properties the body names; a property left out keeps its value. `open` (default `true`): a closed namespace starts no new turn, schedule or task (within a couple of seconds); running turns finish. `max_running_turns`: turns at once, per shard. `key`: the namespace's data key (32 bytes, base64url), only when creating it, for a controller that wants to open what `agentd` seals for it (a refreshed token on the stream); a different key for an existing namespace returns `409`. `stream_events`: the session event types the stream carries inline for this namespace. Returns `{"namespace", "open", "max_running_turns"}`. |
 | `GET /v1/namespaces/{ns}` | Returns the namespace's properties. `404` if it does not exist. |
 | `GET /v1/namespaces` | Returns `{"data": [...]}`, every namespace. |
 | `DELETE /v1/namespaces/{ns}` | Drop it: its agents, secrets and key go at once, and new sessions are refused. The name is not reused. The default namespace cannot be dropped. Returns `202`. |
@@ -76,6 +76,12 @@ A secret body specifies one source and, for a model key, a provider binding:
   `resolve: {"ref": "..."}` (fetched from your `AGENTD_RESOLVER_URL`; requires
   `--allow-secret-resolver`). The encrypted record authenticates its source
   type.
+- **`connection`**: `{"id", "kind", "settings", "refresh": "agentd" | "controller"}`
+  makes the secret a connection's token (an MCP server or app grant). With
+  `refresh: "controller"`, your controller refreshes it and puts it again;
+  with `"agentd"`, `agentd` refreshes it and reports the new value sealed with
+  the namespace's key on the stream. A secret has a `bind` or a `connection`,
+  not both.
 - **`bind.model`**: provider name agents reference in `model.provider`.
 - **`provider_type`**: driver name when `bind.model` is not a built-in driver
   (`openai`, `anthropic`, `openrouter`, `gemini`, `mistral`, ...); `base_url`
@@ -119,6 +125,8 @@ helper models, web search).
 | `GET`, `PUT`, `DELETE /v1/sessions/{session}/storage/values/{key}` | Read, set (`{"value": "..."}`, up to 256 KiB), or delete one string value in the session's key-value storage. Missing keys return `404`. Session secrets stay on `/secrets/{name}` and are never returned here. |
 | `POST /v1/namespaces/{ns}/sessions/{session}/commands/{command}` | A controller's session command (seed messages, record, files, databases, model, definition, schedules). |
 | `GET /v1/namespaces/{ns}/sessions/{session}/reads/{read}` | A controller's session read (events, log, trace, cost, schedules, ...). |
+| `GET /v1/namespaces/{ns}/sessions/{session}/history` | The session's events by stream pointer, for a controller that keeps its own copy. |
+| `GET /v1/namespaces/{ns}/sessions/{session}/sse` | The session's events after `after_sequence`, then live, as Server-Sent Events. |
 
 Labels are fixed at creation. `agentd` automatically adds `agentd.agent` (the
 agent id) and refuses any other `agentd.` label name.
@@ -142,7 +150,12 @@ summaries, and agent updates). It returns `{"data": [records], "cursor": "..."}`
 | `label` | `name=value`; repeat to require multiple labels. |
 | `type` | Record kind (`Usage`, `Session`, `Event`, ...) or session event type (`turn.completed`); repeat for multiple filters. |
 | `limit` | Upper record limit per page (default 500, max 5000). Byte and scan budgets can return a shorter page. |
+| `events` | `inline` (default) expands session event pointers into the events; `pointers` leaves them as pointers, for a controller that reads history separately. |
 | `health` | `inline` (default) or `references-v1` to receive typed population references for oversized Health records. |
+
+`GET /v1/stream/shards` returns `{"shards": [0, 1, ...]}`, the shards this
+`agentd` has now. A controller with several instances leases each shard to one
+instance and reads it with `?shard=`; shards an operator adds show up here.
 
 Send `Accept: text/event-stream` to receive the same feed as Server-Sent Events
 with each record's cursor as the SSE `id`, so reconnecting with `Last-Event-ID`

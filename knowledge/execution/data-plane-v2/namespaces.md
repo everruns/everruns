@@ -61,9 +61,32 @@ controller can have.
   scales with shards and instances come and go.
 - LLM deltas are unchanged: executor to the stream node, gateway SSE, edge.
 
+## The control plane as a controller
+
+- Config: the outbox (`dp_config_items`) is unchanged; a delivery turns the
+  changed items into namespace calls (`namespace_sync.rs`). The namespace is
+  created with the org's data key as its own key, so what agentd seals for
+  the controller (a refreshed token on the stream) still opens on the
+  control plane. Secrets travel as values over the internal link; a
+  connection rides on its token secret's `PUT`.
+- Stream: every server runs a reader supervisor (`stream_pull.rs`) that
+  lists `/v1/stream/shards` per data plane and reads each shard it holds a
+  lease for (`dp_stream_leases`, 45 s, renewed every page). Pages become the
+  same feed batches the pushed feed made, keyed by the same source cursor,
+  so the reader starts exactly where the pushed feed stopped and a batch
+  stored twice is stored once. Events stay pointers (`events=pointers`);
+  history is read per session.
+- Spend: a zero balance closes the namespace (`spend_gate.rs`, 15 s pass,
+  `dp_orgs.spend_closed`); a suspended org closes it too. Turns already
+  running finish, so spend can overshoot by them.
+- Nodes serve the install API themselves (`agentd node --install`): no new
+  pods, the control plane keeps its link token and address, and a node's
+  own feed goes to its own listener.
+
 ## Where it stands
 
-The namespace API ships first, beside the private protocol. Then the control
-plane moves to it and the hosted fleet runs as an install; then the private
+The namespace API shipped first, beside the private protocol. Then the control
+plane moved to it and the hosted nodes serve the install API; then the private
 `/dp/v1` org routes are deleted. The install keeps its internal link to its
-own nodes (feed intake, allowances), which never leaves the install.
+own nodes (feed intake, allowances), which never leaves the install. Moves,
+reconcile and operator commands still use the old admin routes until then.

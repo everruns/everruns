@@ -1,5 +1,6 @@
-//! The control plane's side of /dp/v1 on a real database, against a stub
-//! data plane that answers config the way a shard does.
+//! The control plane's side of the data plane link on a real database,
+//! against a stub agentd that answers the namespace API the way a node
+//! running the install does.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -10,8 +11,7 @@ use axum::extract::{Path, State};
 use axum::routing::put;
 use axum::{Json, Router};
 use everruns_contracts::dataplane::{
-    AllowanceRequest, ConfigAck, ConfigChange, ConfigUpdate, FeedBatch, FeedRecord,
-    GrantSettlement, Record,
+    AllowanceRequest, ConfigChange, ConfigUpdate, FeedBatch, FeedRecord, GrantSettlement, Record,
 };
 use everruns_contracts::dataplane_seal as seal;
 use parking_lot::Mutex;
@@ -37,14 +37,12 @@ struct Seen {
     capability_reads: usize,
     capabilities_refused: bool,
     reads: std::collections::HashMap<String, Value>,
-    enabled: Vec<dp::OrgEnable>,
-    updates: Vec<(Instant, ConfigUpdate)>,
-    applied: u64,
-    epoch: u64,
-    /// Answer the next incremental update with NEED_FULL_SNAPSHOT.
-    want_full: bool,
-    /// Sessions created: (org, body), with the config version applied then.
-    sessions: Vec<(String, Value, u64)>,
+    /// `PUT /v1/namespaces/{org}` bodies other than event taps: (org, body).
+    namespaces: Vec<(String, Value)>,
+    /// Calls on a namespace's resources, in order.
+    calls: Vec<Call>,
+    /// Sessions created: (org, body), with how many calls had arrived then.
+    sessions: Vec<(String, Value, usize)>,
     /// Messages the control plane admitted: (org, session, body).
     messages: Vec<(String, String, Value)>,
     /// Other session commands: (session, command, body).
@@ -78,6 +76,50 @@ struct Seen {
 
 type Stub = Arc<Mutex<Seen>>;
 
+/// A call on a namespace's config: an agent, a secret, a setting, or the
+/// namespace's event taps.
+#[derive(Clone, Debug)]
+struct Call {
+    at: Instant,
+    method: String,
+    /// The path under `/v1/namespaces/{org}`: `""`, `/agents/{id}`, ...
+    path: String,
+    body: Value,
+}
+
+impl Call {
+    /// What the call carries, in the outbox's words: `Agent`, `Secret`,
+    /// `Connection` (a secret with its connection, or a setting),
+    /// `RuntimePolicy`, `Policy` (event taps) or `Removal`.
+    fn kind(&self) -> &'static str {
+        if self.method == "DELETE" {
+            return "Removal";
+        }
+        if self.path.is_empty() {
+            return "Policy";
+        }
+        if self.path.starts_with("/agents/") {
+            return "Agent";
+        }
+        if self.path == "/settings/runtime" {
+            return "RuntimePolicy";
+        }
+        if self.path.starts_with("/settings/") || self.body.get("connection").is_some() {
+            return "Connection";
+        }
+        "Secret"
+    }
+
+    /// The last path segment: the agent, secret or setting name.
+    fn name(&self) -> &str {
+        self.path.rsplit('/').next().unwrap_or_default()
+    }
+}
+
+fn kinds(calls: &[Call]) -> Vec<&'static str> {
+    calls.iter().map(Call::kind).collect()
+}
+
 async fn stub() -> (String, Stub) {
     let seen: Stub = Default::default();
     async fn capabilities(State(seen): State<Stub>) -> axum::response::Response {
@@ -93,35 +135,50 @@ async fn stub() -> (String, Stub) {
             None => axum::http::StatusCode::NOT_FOUND.into_response(),
         }
     }
-    async fn enable(State(seen): State<Stub>, Json(body): Json<dp::OrgEnable>) -> Json<Value> {
-        let id = body.command_id.clone();
-        seen.lock().enabled.push(body);
-        Json(json!({ "command_id": id, "accepted": true }))
-    }
-    async fn config(
+    async fn namespace(
         State(seen): State<Stub>,
-        Path((_org, _epoch, _version)): Path<(String, u64, u64)>,
-        Json(update): Json<ConfigUpdate>,
-    ) -> Json<ConfigAck> {
+        Path(org): Path<String>,
+        Json(body): Json<Value>,
+    ) -> Json<Value> {
         let mut seen = seen.lock();
-        seen.updates.push((Instant::now(), update.clone()));
-        let full = update.base_version == 0;
-        if update.epoch < seen.epoch {
-            return Json(ConfigAck::StaleEpoch { epoch: seen.epoch });
-        }
-        if !full
-            && (seen.want_full || update.base_version != seen.applied || update.epoch > seen.epoch)
-        {
-            seen.want_full = false;
-            return Json(ConfigAck::NeedFullSnapshot {
-                applied_version: seen.applied,
+        if body.get("stream_events").is_some() {
+            seen.calls.push(Call {
+                at: Instant::now(),
+                method: "PUT".into(),
+                path: String::new(),
+                body: body.clone(),
             });
+        } else {
+            seen.namespaces.push((org.clone(), body));
         }
-        seen.epoch = update.epoch;
-        seen.applied = update.version;
-        Json(ConfigAck::Ok {
-            applied_version: update.version,
-        })
+        Json(json!({ "name": org }))
+    }
+    async fn resource(
+        State(seen): State<Stub>,
+        method: axum::http::Method,
+        Path((_org, kind, name)): Path<(String, String, String)>,
+        body: Option<Json<Value>>,
+    ) -> Json<Value> {
+        seen.lock().calls.push(Call {
+            at: Instant::now(),
+            method: method.to_string(),
+            path: format!("/{kind}/{name}"),
+            body: body.map(|Json(body)| body).unwrap_or_default(),
+        });
+        Json(json!({}))
+    }
+    async fn create(
+        seen: State<Stub>,
+        org: Path<String>,
+        query: axum::extract::Query<std::collections::HashMap<String, String>>,
+        body: Json<Value>,
+    ) -> axum::response::Response {
+        use axum::response::IntoResponse;
+        if query.contains_key("dry_run") {
+            check(seen, org, body).await.into_response()
+        } else {
+            session(seen, org, body).await.into_response()
+        }
     }
     async fn session(
         State(seen): State<Stub>,
@@ -139,8 +196,8 @@ async fn stub() -> (String, Stub) {
                 Json(json!({ "error": "shard unavailable" })),
             );
         }
-        let applied = seen.applied;
-        seen.sessions.push((org, body.clone(), applied));
+        let calls = seen.calls.len();
+        seen.sessions.push((org, body.clone(), calls));
         (
             axum::http::StatusCode::CREATED,
             Json(json!({ "id": body["id"] })),
@@ -180,10 +237,15 @@ async fn stub() -> (String, Stub) {
     /// A session command, answered as a shard answers it.
     async fn command(
         State(seen): State<Stub>,
-        Path((_org, session, command)): Path<(String, String, String)>,
+        Path((org, session, command)): Path<(String, String, String)>,
         Json(body): Json<Value>,
     ) -> axum::response::Response {
         use axum::response::IntoResponse;
+        if command == "messages" {
+            return message(State(seen), Path((org, session)), Json(body))
+                .await
+                .into_response();
+        }
         let gate = seen.lock().command_gate.clone();
         if let Some(gate) = gate {
             let _permit = gate.acquire().await.unwrap();
@@ -243,22 +305,40 @@ async fn stub() -> (String, Stub) {
     ) -> Json<Value> {
         Json(seen.lock().reads.get(&read).cloned().unwrap_or(Value::Null))
     }
+    /// A session's history by stream pointer (`.../history`): the
+    /// fixture's `feed-events` answer, else its `events` one.
+    async fn history(
+        State(seen): State<Stub>,
+        Path((_org, _session)): Path<(String, String)>,
+    ) -> Json<Value> {
+        let seen = seen.lock();
+        Json(
+            seen.reads
+                .get("feed-events")
+                .or_else(|| seen.reads.get("events"))
+                .cloned()
+                .unwrap_or(Value::Null),
+        )
+    }
     let app = Router::new()
-        .route("/dp/v1/capabilities", axum::routing::get(capabilities))
+        .route("/v1/capabilities", axum::routing::get(capabilities))
+        .route("/v1/namespaces/{org}", put(namespace))
+        .route("/v1/namespaces/{org}/sessions", axum::routing::post(create))
         .route(
-            "/dp/v1/orgs/{org}/sessions/{session}/messages",
-            axum::routing::post(message),
+            "/v1/namespaces/{org}/sessions/{session}/commands/{command}",
+            axum::routing::post(command),
         )
         .route(
-            "/dp/v1/orgs/{org}/sessions/{session}/{command}",
-            axum::routing::post(command).get(read),
+            "/v1/namespaces/{org}/sessions/{session}/reads/{read}",
+            axum::routing::get(read),
         )
-        .route("/dp/v1/orgs/{org}", put(enable))
-        .route("/dp/v1/orgs/{org}/config/{epoch}/{version}", put(config))
-        .route("/dp/v1/orgs/{org}/sessions", axum::routing::post(session))
         .route(
-            "/dp/v1/orgs/{org}/session-checks",
-            axum::routing::post(check),
+            "/v1/namespaces/{org}/sessions/{session}/history",
+            axum::routing::get(history),
+        )
+        .route(
+            "/v1/namespaces/{org}/{kind}/{name}",
+            put(resource).delete(resource),
         )
         .with_state(seen.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -369,14 +449,6 @@ async fn control_plane_on(db: StorageBackend) -> (ControlPlane, Stub, seal::Key)
     (cp, seen, dp_key)
 }
 
-fn kinds(update: &ConfigUpdate) -> Vec<String> {
-    update
-        .changes
-        .iter()
-        .map(|c| c["kind"].as_str().unwrap_or_default().to_owned())
-        .collect()
-}
-
 #[tokio::test]
 async fn a_v1_org_has_no_data_plane() {
     let db = Arc::new(StorageBackend::test_database());
@@ -387,45 +459,47 @@ async fn a_v1_org_has_no_data_plane() {
     assert!(cp.db.dp_items_live(3).await.unwrap().is_empty());
 }
 
-/// What a newly enabled org's full snapshot holds: its policy, then the
-/// org settings it was enabled with (web search, tool approval, egress,
-/// helper model catalog).
+/// What a newly enabled org's full snapshot holds: the org settings it
+/// was enabled with (web search, tool approval, egress, helper model
+/// catalog) as namespace settings, then its event taps.
 fn snapshot_kinds() -> [&'static str; 5] {
     [
+        "Connection",
+        "Connection",
+        "Connection",
+        "Connection",
         "Policy",
-        "Connection",
-        "Connection",
-        "Connection",
-        "Connection",
     ]
+}
+
+/// The namespace's key as the stub got it.
+fn namespace_key(body: &Value) -> Vec<u8> {
+    use base64::Engine as _;
+    base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(body["key"].as_str().expect("a key"))
+        .unwrap()
 }
 
 #[tokio::test]
 async fn an_org_is_enabled_then_gets_its_config_once_and_in_order() {
-    let (cp, seen, dp_key) = control_plane().await;
+    let (cp, seen, _) = control_plane().await;
     let epoch = cp.db.dp_epoch().await.unwrap();
     assert_eq!(outbox::deliver_due(&cp).await.unwrap(), 1);
     let org = cp.db.dp_org(ORG).await.unwrap().unwrap();
     let snapshot = {
         let seen = seen.lock();
-        assert_eq!(seen.enabled.len(), 1);
-        // The data plane can open the data key with its own key.
-        let enable = &seen.enabled[0];
-        let key = seal::unwrap_data_key(
-            &dp_key,
-            &org_public(ORG),
-            &enable.data_key_id,
-            &enable.wrapped_data_key,
-        )
-        .unwrap();
-        assert_eq!(key, cp.data_key(&org).unwrap());
-        let (_, first) = &seen.updates[0];
+        assert_eq!(seen.namespaces.len(), 1);
+        // The namespace seals with the org's data key, so what agentd
+        // seals for the control plane opens here.
+        let (name, body) = &seen.namespaces[0];
+        assert_eq!(name, &org_public(ORG));
         assert_eq!(
-            first.base_version, 0,
-            "the first delivery is a full snapshot"
+            namespace_key(body),
+            cp.data_key(&org).unwrap().to_vec(),
+            "{body}"
         );
-        assert_eq!(kinds(first), snapshot_kinds());
-        first.version
+        assert_eq!(kinds(&seen.calls), snapshot_kinds());
+        seen.calls.len()
     };
     assert_eq!(
         outbox::deliver_due(&cp).await.unwrap(),
@@ -433,46 +507,36 @@ async fn an_org_is_enabled_then_gets_its_config_once_and_in_order() {
         "nothing is behind"
     );
 
-    // Two edits coalesce into one update with its base.
+    // Two edits coalesce into one call carrying the latest value.
     put_secret(&cp, ORG, "github", b"ghp_1").await.unwrap();
     put_secret(&cp, ORG, "github", b"ghp_2").await.unwrap();
     outbox::deliver_due(&cp).await.unwrap();
-    let (secret, version) = {
+    let after_secret = {
         let seen = seen.lock();
-        let (_, update) = seen.updates.last().unwrap();
-        assert_eq!(update.base_version, snapshot);
-        assert_eq!(kinds(update), ["Secret"]);
-        let ConfigChange::Secret(sealed) = ConfigChange::parse(&update.changes[0]).unwrap() else {
-            panic!("a secret");
-        };
-        (sealed, update.version)
+        let new = &seen.calls[snapshot..];
+        assert_eq!(kinds(new), ["Secret"]);
+        assert_eq!(new[0].path, "/secrets/github");
+        assert_eq!(new[0].body["value"], "ghp_2");
+        seen.calls.len()
     };
-    assert_eq!(secret.revision, 2);
-    let org = cp.db.dp_org(ORG).await.unwrap().unwrap();
-    let opened = seal::unseal(&cp.data_key(&org).unwrap(), &org_public(ORG), &secret).unwrap();
-    assert_eq!(opened, b"ghp_2");
 
-    // A removal is sent as one; a data plane that lost its place gets a
-    // full snapshot of what is live.
+    // A removal is a DELETE.
     remove(&cp.db, ORG, "secret", "github").await.unwrap();
-    seen.lock().want_full = true;
     outbox::deliver_due(&cp).await.unwrap();
     {
         let seen = seen.lock();
-        let n = seen.updates.len();
-        assert_eq!(seen.updates[n - 2].1.base_version, version);
-        assert_eq!(kinds(&seen.updates[n - 2].1), ["Removal"]);
-        assert_eq!(seen.updates[n - 1].1.base_version, 0);
-        assert_eq!(kinds(&seen.updates[n - 1].1), snapshot_kinds());
+        let new = &seen.calls[after_secret..];
+        assert_eq!(kinds(new), ["Removal"]);
+        assert_eq!(new[0].path, "/secrets/github");
     }
 
-    // A new epoch (a restore) sends a full snapshot in it.
+    // A new epoch (a restore) sends everything live again.
     let next = cp.db.dp_bump_epoch().await.unwrap();
     assert_eq!(next, epoch + 1);
+    let before = seen.lock().calls.len();
     outbox::deliver_due(&cp).await.unwrap();
     let seen = seen.lock();
-    let (_, last) = seen.updates.last().unwrap();
-    assert_eq!((last.epoch, last.base_version), (next as u64, 0));
+    assert_eq!(kinds(&seen.calls[before..]), snapshot_kinds());
 }
 
 /// Renaming a data plane moves its orgs and summaries to the new id at the
@@ -551,8 +615,8 @@ async fn a_data_plane_is_renamed_in_place() {
 }
 
 /// A data plane started over empty has none of its orgs' keys or config,
-/// and nothing would send them again: `rejoin` enables each org once more,
-/// with the same data key, then sends it a full snapshot.
+/// and nothing would send them again: `rejoin` creates each org's
+/// namespace once more, with the same data key, then sends everything live.
 #[tokio::test]
 async fn a_data_plane_started_over_gets_its_orgs_again() {
     let (cp, seen, _) = control_plane().await;
@@ -560,7 +624,7 @@ async fn a_data_plane_started_over_gets_its_orgs_again() {
     put_secret(&cp, ORG, "github", b"ghp_1").await.unwrap();
     outbox::deliver_due(&cp).await.unwrap();
     assert_eq!(outbox::deliver_due(&cp).await.unwrap(), 0);
-    let before = seen.lock().enabled[0].clone();
+    let before = seen.lock().namespaces[0].1.clone();
 
     // The fleet is rebuilt empty.
     *seen.lock() = Seen::default();
@@ -569,12 +633,9 @@ async fn a_data_plane_started_over_gets_its_orgs_again() {
     assert_eq!(outbox::deliver_due(&cp).await.unwrap(), 1);
 
     let seen = seen.lock();
-    assert_eq!(seen.enabled.len(), 1);
-    assert_eq!(seen.enabled[0].data_key_id, before.data_key_id);
-    assert_eq!(seen.enabled[0].command_id, before.command_id);
-    let (_, update) = seen.updates.last().unwrap();
-    assert_eq!(update.base_version, 0, "a full snapshot");
-    assert!(kinds(update).contains(&"Secret".to_owned()));
+    assert_eq!(seen.namespaces.len(), 1);
+    assert_eq!(namespace_key(&seen.namespaces[0].1), namespace_key(&before));
+    assert!(kinds(&seen.calls).contains(&"Secret"));
 }
 
 /// The gate's propagation number: an edit reaches the data plane through
@@ -587,17 +648,17 @@ async fn config_reaches_the_data_plane_in_under_a_second() {
         let seen = seen.clone();
         async move {
             let deadline = Instant::now() + Duration::from_secs(10);
-            while seen.lock().updates.len() < n {
+            while seen.lock().calls.len() < n {
                 assert!(Instant::now() < deadline, "no delivery");
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }
-            seen.lock().updates[n - 1].0
+            seen.lock().calls[n - 1].at
         }
     };
-    wait_for(1).await;
+    wait_for(snapshot_kinds().len()).await;
     let mut lags = Vec::new();
     for i in 0..40 {
-        let n = seen.lock().updates.len();
+        let n = seen.lock().calls.len();
         let started = Instant::now();
         put_secret(&cp, ORG, &format!("s{i}"), b"x").await.unwrap();
         let arrived = wait_for(n + 1).await;
@@ -989,21 +1050,20 @@ async fn a_v2_session_runs_on_the_data_plane_under_its_records_id() {
         .unwrap();
     {
         let seen = seen.lock();
-        let (org, body, applied) = seen.sessions.last().expect("created on the data plane");
+        let (org, body, calls) = seen.sessions.last().expect("created on the data plane");
         assert_eq!(org, &org_public(ORG));
         assert_eq!(body["id"], json!(id.to_string()));
-        assert_eq!(body["agent_ref"], json!(key));
+        assert_eq!(body["agent_id"], json!(key));
         assert_eq!(body["initial_files"][0]["path"], "/brief.md");
         // No settings of its own: it runs its agent's shared declaration.
-        assert!(body.get("definition").is_none());
+        assert!(body.get("agent").is_none());
         // The agent was delivered before the create.
-        let agents: Vec<&ConfigUpdate> = seen
-            .updates
-            .iter()
-            .map(|(_, u)| u)
-            .filter(|u| u.version <= *applied && kinds(u).iter().any(|k| k == "Agent"))
-            .collect();
-        assert!(!agents.is_empty(), "the agent reached the data plane first");
+        assert!(
+            seen.calls[..*calls]
+                .iter()
+                .any(|c| c.kind() == "Agent" && c.name() == key),
+            "the agent reached the data plane first"
+        );
     }
     assert!(sessions::runs_on_data_plane(&cp, ORG, id).await.unwrap());
 
@@ -1064,8 +1124,8 @@ async fn a_v2_session_with_its_own_settings_runs_its_own_declaration() {
         .unwrap();
     let seen = seen.lock();
     let (_, body, _) = seen.sessions.last().expect("created on the data plane");
-    assert_eq!(body["agent_ref"], json!(key));
-    let definition = everruns::hosting::RuntimeAgent::new(body["definition"].clone());
+    assert_eq!(body["agent_id"], json!(key));
+    let definition = everruns::hosting::RuntimeAgent::new(body["agent"].clone());
     let package = definition.package().expect("a valid declaration");
     let manifest = package.manifest();
     assert!(
@@ -1107,11 +1167,11 @@ async fn a_v2_session_with_its_own_model_runs_that_model() {
         .unwrap();
     let seen = seen.lock();
     let (_, body, _) = seen.sessions.last().expect("created on the data plane");
-    let definition = everruns::hosting::RuntimeAgent::new(body["definition"].clone());
+    let definition = everruns::hosting::RuntimeAgent::new(body["agent"].clone());
     let package = definition.package().expect("a valid declaration");
     let model = package.manifest().model.as_ref().expect("a model");
     assert_eq!(model.spec.model, "muse-1.3-session-choice");
-    let text = body["definition"].to_string();
+    let text = body["agent"].to_string();
     assert!(!text.contains(&chosen.to_string()), "{text}");
     assert!(!text.contains(&chosen.uuid().to_string()), "{text}");
 }
@@ -1221,12 +1281,12 @@ async fn an_edited_agent_reaches_the_v2_sessions_running_it() {
             .expect("sent its definition")
     };
     let plain = sent(&ids[0]);
-    assert_eq!(plain["agent_ref"], key.as_str(), "{plain}");
-    assert!(plain.get("definition").is_none(), "runs its agent: {plain}");
+    assert_eq!(plain["agent_id"], key.as_str(), "{plain}");
+    assert!(plain.get("agent").is_none(), "runs its agent: {plain}");
     let own = sent(&ids[1]);
-    assert_eq!(own["agent_ref"], key.as_str(), "{own}");
+    assert_eq!(own["agent_id"], key.as_str(), "{own}");
     assert!(
-        own["definition"].to_string().contains("Answer in French."),
+        own["agent"].to_string().contains("Answer in French."),
         "its own prompt on top: {own}"
     );
 }

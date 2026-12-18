@@ -234,9 +234,9 @@ pub async fn redefine(cp: &ControlPlane, org_id: i64, session: SessionId) -> any
     }
     let sandbox = super::sandboxes::pinned(cp, org_id, session).await?;
     delivered(cp, org_id).await?;
-    let mut body = serde_json::json!({ "agent_ref": key });
+    let mut body = serde_json::json!({ "agent_id": key });
     if let Some(definition) = definition {
-        body["definition"] = definition;
+        body["agent"] = definition;
     }
     if let Some(sandbox) = sandbox {
         body["sandbox"] = sandbox;

@@ -46,6 +46,18 @@ pub fn routes() -> Router<Arc<Gateway>> {
             "/v1/namespaces/{ns}/sessions/{session}/history",
             get(crate::deleted_history::gateway_http),
         )
+        .route("/v1/namespaces/{ns}/sessions/{session}/sse", get(sse))
+}
+
+/// `GET /v1/namespaces/{ns}/sessions/{session}/sse`: the session's
+/// committed events after `after_sequence`, then live.
+async fn sse(
+    State(gateway): State<Arc<Gateway>>,
+    Path((ns, session)): Path<(String, String)>,
+    axum::extract::RawQuery(raw): axum::extract::RawQuery,
+) -> Result<axum::response::Response, ApiError> {
+    let id = owned_session(&gateway, &ns, &session).await?;
+    crate::gateway_sse::stream(&gateway, &id.to_string(), raw.as_deref()).await
 }
 
 /// The namespace's session `session`, or 404.

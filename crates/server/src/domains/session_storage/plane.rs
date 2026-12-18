@@ -62,11 +62,11 @@ mod import_tests {
         let reject = refused.clone();
         let app = Router::new()
             .route(
-                "/dp/v1/capabilities",
+                "/v1/capabilities",
                 get(|| async { Json(LinkCapabilities::data_plane()) }),
             )
             .route(
-                "/dp/v1/orgs/{org}/sessions/{session}/storage-batch",
+                "/v1/namespaces/{org}/sessions/{session}/commands/storage-batch",
                 post(move |Json(body): Json<Value>| {
                     let seen = seen.clone();
                     let reject = reject.clone();

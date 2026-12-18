@@ -18,7 +18,8 @@ async fn config_negotiates_new_secret_sources_without_blocking_baseline_writes()
         base_version: 0,
         changes: vec![],
     };
-    assert!(plane.push_config("org", &baseline).await.is_ok());
+    let baseline = baseline.required_features().unwrap();
+    assert!(plane.check_features(&baseline).await.is_ok());
     assert_eq!(seen.lock().capability_reads, 0);
 
     let external = ConfigUpdate {
@@ -37,13 +38,12 @@ async fn config_negotiates_new_secret_sources_without_blocking_baseline_writes()
             .to_value(),
         ],
     };
-    let refused = plane.push_config("org", &external).await.unwrap_err();
+    let external = external.required_features().unwrap();
+    let refused = plane.check_features(&external).await.unwrap_err();
     assert!(refused.to_string().contains(dp::SECRET_SOURCE_ENV));
-    assert_eq!(seen.lock().updates.len(), 1);
 
     seen.lock().capabilities = Some(dp::LinkCapabilities::data_plane());
-    assert!(plane.push_config("org", &external).await.is_ok());
-    assert_eq!(seen.lock().updates.len(), 2);
+    assert!(plane.check_features(&external).await.is_ok());
 }
 
 #[tokio::test]
