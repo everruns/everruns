@@ -38,7 +38,7 @@ def validate_report(case, report):
                 or delivery.get("provider") != "owned_local_tls_capture"):
             raise RuntimeError("missing controller and local provider evidence")
         for name in ("earlier_reply_thread", "first_durable_trigger", "forged_reference_refused",
-                     "persisted_schedule", "requester_wake_top_level"):
+                     "persisted_schedule", "task_wake_latest_thread"):
             if delivery.get(name) is not True:
                 raise RuntimeError(f"missing delivery assertion: {name}")
 

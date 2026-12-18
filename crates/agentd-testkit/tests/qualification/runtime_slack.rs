@@ -182,8 +182,8 @@ pub(super) async fn prove(fleet: &Fleet, http: &Client, base: &str, input: Input
         evidence,
         "runtime5-real-cp-send-message-earlier-thread-local-provider",
     );
-    // Admit an authentic internal producer wake. No Slack-shaped input is
-    // invented: existing canonical handler selects its trusted conversation.
+    // A task result continues the latest signed Slack thread. The explicit
+    // reply to the earlier thread above must not change the wake's target.
     let text = "runtime-automatic-wake-proof";
     let shard = placed(fleet, &session).await["shard"].as_u64().unwrap() as u32;
     let (status,reply)=request(&fleet.http,Method::POST,format!("{}/shard/sessions/{session}/messages",leader_url(fleet,shard).await),Some(json!({"id":everruns_contracts::typed_id::MessageId::new(),"text":format!("call send_message {}",json!({"text":text})),"metadata":{"everruns_origin":{"kind":"task_wake"}}}))).await;
@@ -192,11 +192,9 @@ pub(super) async fn prove(fleet: &Fleet, http: &Client, base: &str, input: Input
     let posts = capture.posts(text);
     assert_eq!(posts.len(), 1, "{posts:#?}");
     assert_eq!(posts[0]["payload"]["channel"], "C0RUNTIME");
-    assert!(
-        posts[0]["payload"]["thread_ts"]
-            .as_str()
-            .is_none_or(str::is_empty),
-        "requester wakes post top-level, never to the last thread: {posts:#?}"
+    assert_eq!(
+        posts[0]["payload"]["thread_ts"], "1800000001.000002",
+        "task wake must follow the newest trusted Slack input: {posts:#?}"
     );
     checkpoint(
         evidence,

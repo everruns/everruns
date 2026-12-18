@@ -416,5 +416,5 @@ async fn real_cp_runtime5_injection_and_external_maintenance() {
         },
     )
     .await;
-    std::fs::write(evidence.join("report.json"),serde_json::to_vec_pretty(&json!({"ok":true,"executed_cases":1,"runtime5":true,"session":session,"platform_cli":true,"saved_scripts":true,"personal_management":true,"helper_model":true,"external_dreaming":true,"conversation_delivery":{"persisted_schedule":true,"first_durable_trigger":true,"cp_fleet":"real","provider":"owned_local_tls_capture","earlier_reply_thread":true,"requester_wake_top_level":true,"forged_reference_refused":true}})).unwrap()).unwrap();
+    std::fs::write(evidence.join("report.json"),serde_json::to_vec_pretty(&json!({"ok":true,"executed_cases":1,"runtime5":true,"session":session,"platform_cli":true,"saved_scripts":true,"personal_management":true,"helper_model":true,"external_dreaming":true,"conversation_delivery":{"persisted_schedule":true,"first_durable_trigger":true,"cp_fleet":"real","provider":"owned_local_tls_capture","earlier_reply_thread":true,"task_wake_latest_thread":true,"forged_reference_refused":true}})).unwrap()).unwrap();
 }
