@@ -144,7 +144,10 @@ impl Command for CreateSession {
             } else {
                 let row = ctx
                     .db
-                    .get_harness_by_name(ctx.org_id(), &name)
+                    .get_harness_by_name(
+                        ctx.org_id(),
+                        crate::domains::harnesses::queries::current_harness_name(&name),
+                    )
                     .await?
                     .ok_or_else(|| CommandError::not_found("Harness"))?;
                 req.harness_id = Some(row.id);

@@ -3,7 +3,7 @@ set -euo pipefail
 
 base_url="${1:?usage: resolve-harness-id.sh <base_url> <api_key> [harness_name] [timeout_seconds]}"
 api_key="${2:?usage: resolve-harness-id.sh <base_url> <api_key> [harness_name] [timeout_seconds]}"
-harness_name="${3:-generic}"
+harness_name="${3:-worker}"
 timeout_seconds="${4:-30}"
 
 deadline=$((SECONDS + timeout_seconds))

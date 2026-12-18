@@ -96,6 +96,8 @@ async fn agents_in_one_run_share_the_shared_folder() {
 
     let first = start(&service, &caller, harness_id, &lead, None).await;
     let review = start(&service, &caller, harness_id, &reviewer, Some(first.id)).await;
+    // Worker gives each agent its own memory; the team folder adds none.
+    let memories = db.list_memories(DEFAULT_ORG_ID, None, false).await.unwrap();
 
     let files = WorkspaceFileService::new(db.clone());
     files
@@ -131,11 +133,12 @@ async fn agents_in_one_run_share_the_shared_folder() {
     );
 
     // The folder is the run's, not the organization's memory.
-    assert!(
+    assert_eq!(
         db.list_memories(DEFAULT_ORG_ID, None, false)
             .await
             .unwrap()
-            .is_empty()
+            .len(),
+        memories.len()
     );
 }
 

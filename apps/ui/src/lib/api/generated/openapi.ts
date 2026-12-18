@@ -5512,7 +5512,7 @@ export interface paths {
      * Adopt a harness example as a regular org-owned harness
      * @description Creates a normal harness (`is_built_in = false`) from a code-defined
      *     example. The new harness inherits from the example's parent harness
-     *     (for example `sandbox-worker` for Coding), resolved by name in the org;
+     *     resolved by name in the org;
      *     no UUIDs are hardcoded. Capabilities and other config flow through
      *     the same validation paths as `POST /v1/platform/harnesses`.
      *
@@ -21054,7 +21054,7 @@ export interface components {
       name: string;
       /**
        * @description Name of the parent harness this example inherits from when adopted
-       *     (e.g. `sandbox-worker`). Resolved per org at adoption; no UUIDs are
+       *     (e.g. `worker`). Resolved per org at adoption; no UUIDs are
        *     hardcoded.
        */
       parent_name?: string | null;

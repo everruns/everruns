@@ -22396,7 +22396,7 @@
             "type": "string"
           },
           "parent_name": {
-            "description": "Name of the parent harness this example inherits from when adopted\n(e.g. `sandbox-worker`). Resolved per org at adoption; no UUIDs are\nhardcoded.",
+            "description": "Name of the parent harness this example inherits from when adopted\n(e.g. `worker`). Resolved per org at adoption; no UUIDs are\nhardcoded.",
             "type": [
               "string",
               "null"

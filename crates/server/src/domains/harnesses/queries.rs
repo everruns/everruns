@@ -115,13 +115,26 @@ pub async fn get_by_id(
     }
 }
 
-/// Load harness by name, with capabilities.
+/// The name a caller's harness name resolves to: a retired built-in name
+/// (`generic`, `bashkit-worker`, ...) is the preset it retired onto, so a
+/// client still naming one keeps working. Other names are unchanged.
+pub fn current_harness_name(name: &str) -> &str {
+    everruns_contracts::capability::RETIRED_HARNESS_NAMES
+        .iter()
+        .find(|(retired, _)| *retired == name)
+        .map_or(name, |(_, preset)| preset.name())
+}
+
+/// Load harness by name (a retired built-in name resolves to its
+/// replacement), with capabilities.
 pub async fn get_by_name(
     db: &StorageBackend,
     org_id: i64,
     name: &str,
 ) -> anyhow::Result<Option<Harness>> {
-    let row = db.get_harness_by_name(org_id, name).await?;
+    let row = db
+        .get_harness_by_name(org_id, current_harness_name(name))
+        .await?;
     match row {
         Some(row) if row.status != "deleted" => {
             let caps = get_capabilities(db, row.org_id, row.id.uuid()).await?;
