@@ -52757,7 +52757,6 @@
             "description": "HTTPS URL of the provider's keys. Omit to use its OpenID configuration."
           },
           "max_access": {
-            "description": "Defaults to `read_and_run`.",
             "oneOf": [
               {
                 "$ref": "#/components/schemas/ConnectedClientAccess",

@@ -17254,7 +17254,6 @@ export interface components {
       issuer: string;
       /** @description HTTPS URL of the provider's keys. Omit to use its OpenID configuration. */
       jwks_uri?: string | null;
-      /** @description Defaults to `read_and_run`. */
       max_access?: components["schemas"]["ConnectedClientAccess"] | null;
       /**
        * @description Display name shown to admins and members (1 to 100 characters).
