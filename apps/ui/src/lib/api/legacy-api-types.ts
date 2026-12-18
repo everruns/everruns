@@ -625,15 +625,6 @@ export interface Capability {
   /** Rollout flag that gates this capability, when one is required. */
   feature_flag?: string;
   /**
-   * `system` for loop behaviour every harness supplies (compaction, tool
-   * search, repair): hidden from pickers, edited in Advanced · Runtime.
-   */
-  tier?: "agent" | "system";
-  /** System capability the loop cannot run without: never switched off. */
-  locked?: boolean;
-  /** System capability the model profile turns on or off. */
-  follows_model?: boolean;
-  /**
    * Localized display strings keyed by lowercase language tag (e.g. "uk").
    * The "en" entry carries only config_description; base strings are English.
    */

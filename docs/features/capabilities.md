@@ -46,7 +46,12 @@ About 35 capabilities are loop behaviour rather than tools: compaction, prompt c
 An agent can still change them. On the agent page, open **Advanced · Runtime** to give one its own settings or switch it off for that agent. In the API or `agent.toml`, add the capability to the agent with its config, or with `{"enabled": false}` to switch it off:
 
 ```json
-{"ref": "compaction", "config": {"enabled": false}}
+{
+  "ref": "compaction",
+  "config": {
+    "enabled": false
+  }
+}
 ```
 
 Tool-call repair and error disclosure are locked: the loop cannot run without them, and the server refuses the switch. Model-specific ones, such as Claude message threads or Gemini stateless, follow the model and are shown read-only.

@@ -44320,6 +44320,13 @@
             },
             "description": "Advisory findings from built-in checks"
           },
+          "harness_capabilities": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "Capabilities the harness supplies beneath the draft (parents folded\nin), with their configs. Empty when the request names no harness."
+          },
           "initial_files": {
             "type": "array",
             "items": {
@@ -46986,6 +46993,11 @@
               "file_browser"
             ]
           },
+          "follows_model": {
+            "type": "boolean",
+            "description": "System capability the model profile turns on or off; read-only per agent.",
+            "example": false
+          },
           "harness_count": {
             "type": "integer",
             "format": "int64",
@@ -47037,6 +47049,11 @@
               }
             }
           },
+          "locked": {
+            "type": "boolean",
+            "description": "System capability the loop cannot run without: shown, never switched off.",
+            "example": false
+          },
           "name": {
             "type": "string",
             "description": "Display name",
@@ -47058,6 +47075,10 @@
             ],
             "description": "System prompt addition contributed by this capability",
             "example": "You can read and write files in /workspace via the session_file_system tools."
+          },
+          "tier": {
+            "$ref": "#/components/schemas/CapabilityTier",
+            "description": "`system` for loop behaviour every harness supplies (compaction, tool\nsearch, repair): kept out of capability pickers and edited in an\nagent's Advanced, Runtime section. Absent for capabilities people add."
           },
           "tool_definitions": {
             "type": "array",
@@ -47108,6 +47129,14 @@
             "description": "Localized display name; absent means fall back to `name`."
           }
         }
+      },
+      "CapabilityTier": {
+        "type": "string",
+        "description": "Who chooses a capability.",
+        "enum": [
+          "agent",
+          "system"
+        ]
       },
       "CapabilityUsageData": {
         "type": "object",
@@ -62169,6 +62198,11 @@
                     "file_browser"
                   ]
                 },
+                "follows_model": {
+                  "type": "boolean",
+                  "description": "System capability the model profile turns on or off; read-only per agent.",
+                  "example": false
+                },
                 "harness_count": {
                   "type": "integer",
                   "format": "int64",
@@ -62220,6 +62254,11 @@
                     }
                   }
                 },
+                "locked": {
+                  "type": "boolean",
+                  "description": "System capability the loop cannot run without: shown, never switched off.",
+                  "example": false
+                },
                 "name": {
                   "type": "string",
                   "description": "Display name",
@@ -62241,6 +62280,10 @@
                   ],
                   "description": "System prompt addition contributed by this capability",
                   "example": "You can read and write files in /workspace via the session_file_system tools."
+                },
+                "tier": {
+                  "$ref": "#/components/schemas/CapabilityTier",
+                  "description": "`system` for loop behaviour every harness supplies (compaction, tool\nsearch, repair): kept out of capability pickers and edited in an\nagent's Advanced, Runtime section. Absent for capabilities people add."
                 },
                 "tool_definitions": {
                   "type": "array",
@@ -73648,6 +73691,11 @@
                         "file_browser"
                       ]
                     },
+                    "follows_model": {
+                      "type": "boolean",
+                      "description": "System capability the model profile turns on or off; read-only per agent.",
+                      "example": false
+                    },
                     "harness_count": {
                       "type": "integer",
                       "format": "int64",
@@ -73699,6 +73747,11 @@
                         }
                       }
                     },
+                    "locked": {
+                      "type": "boolean",
+                      "description": "System capability the loop cannot run without: shown, never switched off.",
+                      "example": false
+                    },
                     "name": {
                       "type": "string",
                       "description": "Display name",
@@ -73720,6 +73773,10 @@
                       ],
                       "description": "System prompt addition contributed by this capability",
                       "example": "You can read and write files in /workspace via the session_file_system tools."
+                    },
+                    "tier": {
+                      "$ref": "#/components/schemas/CapabilityTier",
+                      "description": "`system` for loop behaviour every harness supplies (compaction, tool\nsearch, repair): kept out of capability pickers and edited in an\nagent's Advanced, Runtime section. Absent for capabilities people add."
                     },
                     "tool_definitions": {
                       "type": "array",
@@ -94207,6 +94264,11 @@
                   "file_browser"
                 ]
               },
+              "follows_model": {
+                "type": "boolean",
+                "description": "System capability the model profile turns on or off; read-only per agent.",
+                "example": false
+              },
               "harness_count": {
                 "type": "integer",
                 "format": "int64",
@@ -94258,6 +94320,11 @@
                   }
                 }
               },
+              "locked": {
+                "type": "boolean",
+                "description": "System capability the loop cannot run without: shown, never switched off.",
+                "example": false
+              },
               "name": {
                 "type": "string",
                 "description": "Display name",
@@ -94279,6 +94346,10 @@
                 ],
                 "description": "System prompt addition contributed by this capability",
                 "example": "You can read and write files in /workspace via the session_file_system tools."
+              },
+              "tier": {
+                "$ref": "#/components/schemas/CapabilityTier",
+                "description": "`system` for loop behaviour every harness supplies (compaction, tool\nsearch, repair): kept out of capability pickers and edited in an\nagent's Advanced, Runtime section. Absent for capabilities people add."
               },
               "tool_definitions": {
                 "type": "array",

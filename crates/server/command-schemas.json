@@ -21508,6 +21508,14 @@
                 },
                 "type": "object"
               },
+              "CapabilityTier": {
+                "description": "Who chooses a capability.",
+                "enum": [
+                  "agent",
+                  "system"
+                ],
+                "type": "string"
+              },
               "RiskLevel": {
                 "description": "Risk classification for capabilities (TM-AGENT-005).\n\nUsed to enforce approval requirements when assigning capabilities.",
                 "enum": [
@@ -21585,6 +21593,11 @@
                 },
                 "type": "array"
               },
+              "follows_model": {
+                "description": "System capability the model profile turns on or off; read-only per agent.",
+                "example": false,
+                "type": "boolean"
+              },
               "harness_count": {
                 "description": "Number of active harnesses referencing this capability in the org.",
                 "example": 7,
@@ -21636,6 +21649,11 @@
                 },
                 "type": "object"
               },
+              "locked": {
+                "description": "System capability the loop cannot run without: shown, never switched off.",
+                "example": false,
+                "type": "boolean"
+              },
               "name": {
                 "description": "Display name",
                 "example": "Session File System",
@@ -21657,6 +21675,10 @@
                   "string",
                   "null"
                 ]
+              },
+              "tier": {
+                "$ref": "#/$defs/CapabilityTier",
+                "description": "`system` for loop behaviour every harness supplies (compaction, tool\nsearch, repair): kept out of capability pickers and edited in an\nagent's Advanced, Runtime section. Absent for capabilities people add."
               },
               "tool_definitions": {
                 "description": "Tool definitions provided by this capability",
