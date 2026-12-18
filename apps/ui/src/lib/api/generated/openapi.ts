@@ -11897,9 +11897,19 @@ export interface components {
     };
     /** @description Non-secret metadata for an agent's inbound channels. Schedules are triggers. */
     AgentChannelSummary: {
+      /** @description Where the channel receives messages from. */
       channel_type: components["schemas"]["ChannelType"];
+      /**
+       * @description Whether the channel accepts messages.
+       * @example true
+       */
       enabled: boolean;
+      /**
+       * @description Channel ID.
+       * @example channel_01933b5a000070008000000000000001
+       */
       id: string;
+      /** @description Health of the channel's connection. */
       status: components["schemas"]["ChannelStatus"];
     };
     /** @description An agent's cost this month, for the agent page. */
@@ -12281,6 +12291,10 @@ export interface components {
     AgentHarnessStatus: "active" | "archived" | "deleted" | "unresolved";
     /** @description Harness preset a newly created session for this agent runs on. */
     AgentHarnessSummary: {
+      /**
+       * @description Preset name as shown in the console.
+       * @example Worker
+       */
       display_name?: string | null;
       /** @description Locale-keyed display names and descriptions. */
       localizations: components["schemas"]["EntityLocalizations"];
@@ -12289,6 +12303,7 @@ export interface components {
        * @example worker
        */
       name?: string | null;
+      /** @description Whether the agent's harness is still usable. */
       status: components["schemas"]["AgentHarnessStatus"];
     };
     /** @description How an agent uses each kind of connection when another agent starts it. */
@@ -35027,9 +35042,18 @@ export interface components {
      *     map and the UI defaults missing entries to zero.
      */
     SkillUsage: {
-      /** Format: int64 */
+      /**
+       * Format: int64
+       * @description Agents that list this skill.
+       * @example 3
+       */
       agents: number;
-      /** Format: int64 */
+      /**
+       * Format: int64
+       * @description Harnesses that list this skill. Presets carry no skills, so this is
+       *     zero unless a retired custom harness still does.
+       * @example 0
+       */
       harnesses: number;
     };
     /** @description Validation result for SKILL.md */

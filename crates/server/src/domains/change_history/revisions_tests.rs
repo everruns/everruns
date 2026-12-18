@@ -1272,16 +1272,14 @@ fn pre_localization_snapshots_match_empty_overlays_but_detect_edits() {
 
 #[test]
 fn restoring_pre_localization_history_clears_current_overlays() {
-    for kind in [EntityKind::Agent] {
-        let (_, params) = super::snapshot::restore_call(
-            kind,
-            "resource",
-            &json!({"name":"original"}),
-            &json!({"name":"original", "localizations":{"uk":{"display_name":"Назва"}}}),
-        )
-        .unwrap();
-        assert_eq!(params["localizations"], json!({}));
-    }
+    let (_, params) = super::snapshot::restore_call(
+        EntityKind::Agent,
+        "resource",
+        &json!({"name":"original"}),
+        &json!({"name":"original", "localizations":{"uk":{"display_name":"Назва"}}}),
+    )
+    .unwrap();
+    assert_eq!(params["localizations"], json!({}));
 }
 
 #[test]

@@ -42697,16 +42697,22 @@
         ],
         "properties": {
           "channel_type": {
-            "$ref": "#/components/schemas/ChannelType"
+            "$ref": "#/components/schemas/ChannelType",
+            "description": "Where the channel receives messages from."
           },
           "enabled": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Whether the channel accepts messages.",
+            "example": true
           },
           "id": {
-            "type": "string"
+            "type": "string",
+            "description": "Channel ID.",
+            "example": "channel_01933b5a000070008000000000000001"
           },
           "status": {
-            "$ref": "#/components/schemas/ChannelStatus"
+            "$ref": "#/components/schemas/ChannelStatus",
+            "description": "Health of the channel's connection."
           }
         }
       },
@@ -43396,7 +43402,9 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Preset name as shown in the console.",
+            "example": "Worker"
           },
           "localizations": {
             "$ref": "#/components/schemas/EntityLocalizations",
@@ -43411,7 +43419,8 @@
             "example": "worker"
           },
           "status": {
-            "$ref": "#/components/schemas/AgentHarnessStatus"
+            "$ref": "#/components/schemas/AgentHarnessStatus",
+            "description": "Whether the agent's harness is still usable."
           }
         }
       },
@@ -84806,11 +84815,15 @@
           "agents": {
             "type": "integer",
             "format": "int64",
+            "description": "Agents that list this skill.",
+            "example": 3,
             "minimum": 0
           },
           "harnesses": {
             "type": "integer",
             "format": "int64",
+            "description": "Harnesses that list this skill. Presets carry no skills, so this is\nzero unless a retired custom harness still does.",
+            "example": 0,
             "minimum": 0
           }
         }
