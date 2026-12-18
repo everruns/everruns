@@ -179,6 +179,7 @@ everruns_core::guardrail_gallery::guardrail_gallery	function
 everruns_core::hook_adapter	module
 everruns_core::hook_adapter::PostToolUseHookAdapter	struct
 everruns_core::hook_adapter::PreToolUseHookAdapter	struct
+everruns_core::hook_adapter::build_hook_executor	function
 everruns_core::hook_adapter::build_post_tool_use_hooks	function
 everruns_core::hook_adapter::build_pre_tool_use_hooks	function
 everruns_core::hook_adapter::finalize_hook_specs	function
@@ -194,6 +195,8 @@ everruns_core::lifecycle_hooks::UserPromptDecision::Continue	variant
 everruns_core::lifecycle_hooks::build_session_lifecycle_hooks	function
 everruns_core::lifecycle_hooks::build_turn_lifecycle_hooks	function
 everruns_core::lifecycle_hooks::run_session_lifecycle_hooks	function
+everruns_core::lifecycle_hooks::run_session_start_hooks	function
+everruns_core::lifecycle_hooks::run_stop_hooks	function
 everruns_core::lifecycle_hooks::run_turn_end_hooks	function
 everruns_core::lifecycle_hooks::run_user_prompt_submit_hooks	function
 everruns_core::llm_conversions	module
@@ -303,10 +306,16 @@ everruns_core::plugins::file_set::MAX_PLUGIN_FILE_BYTES	constant
 everruns_core::plugins::file_set::MAX_PLUGIN_TOTAL_BYTES	constant
 everruns_core::plugins::file_set::PluginFileSet	struct
 everruns_core::plugins::manifest	module
+everruns_core::plugins::manifest::AGENT_PLUGINS_V1_1_HOOKS_SCHEMA	constant
+everruns_core::plugins::manifest::AGENT_PLUGINS_V1_1_MANIFEST_SCHEMA	constant
+everruns_core::plugins::manifest::AGENT_PLUGINS_V1_1_MCP_SCHEMA	constant
 everruns_core::plugins::manifest::AGENT_PLUGINS_V1_MANIFEST_SCHEMA	constant
 everruns_core::plugins::manifest::AGENT_PLUGINS_V1_MANIFEST_SCHEMA_JSON	constant
 everruns_core::plugins::manifest::AGENT_PLUGINS_V1_MCP_SCHEMA	constant
 everruns_core::plugins::manifest::AGENT_PLUGINS_V1_MCP_SCHEMA_JSON	constant
+everruns_core::plugins::manifest::AgentPluginsVersion	enum
+everruns_core::plugins::manifest::AgentPluginsVersion::V1_0	variant
+everruns_core::plugins::manifest::AgentPluginsVersion::V1_1	variant
 everruns_core::plugins::manifest::McpServersField	enum
 everruns_core::plugins::manifest::McpServersField::Inline	variant
 everruns_core::plugins::manifest::McpServersField::Path	variant

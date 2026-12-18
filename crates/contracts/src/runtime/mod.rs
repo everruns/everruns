@@ -63,6 +63,7 @@ pub mod mcp_server;
 pub mod memory;
 pub mod message;
 pub mod message_filter;
+pub mod portable_hooks;
 pub use crate::message_origin;
 pub use crate::message_reactions;
 pub mod mcp_saved_scripts;

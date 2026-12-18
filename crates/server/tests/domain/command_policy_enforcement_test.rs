@@ -842,9 +842,10 @@ const BUILT_IN_EXEMPT_AGENT_COMMANDS: &[&str] = &[
     "revoke_agent_mcp_connection",
     // Choosing the org-linked Everruns App writes the same identity connection.
     "use_agent_everruns_app",
-    // A GitHub setting in its own table (agent_github_settings), never the
-    // agents row.
+    // Helper connection settings in their own table (agent_helper_connections),
+    // never the agents row.
     "set_agent_github_as_helper",
+    "set_agent_helper_connection",
     // Operational probe. Runs the agent to report health; changes no definition.
     "trigger_agent_health_check",
     // Produces an analysis report. Non-read-only only because it spends utility

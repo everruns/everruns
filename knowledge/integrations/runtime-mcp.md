@@ -197,8 +197,23 @@ and must publish a document covering their redirect URIs. The client validates
 the identifier's syntax and preserves its exact spelling, but never fetches
 it. Authorization and token errors do not trigger a second registration attempt.
 PKCE, callback state/issuer checks, resource binding and token persistence use
-the same path for all client types. This is independent of inbound `/oauth/*`
-support, which does not gain arbitrary-URL metadata fetching.
+the same path for all client types. Build the published document with
+`ClientMetadataDocument::public_client`; the `everruns` facade exposes
+`OAuthLogin::begin_with_metadata_document`.
+
+The server (connecting a person's or agent's MCP server from the console)
+publishes its own document at `{BASE_URL}/v1/oauth/client-metadata.json`:
+client name "Everruns", the instance icon and home page, a public client
+(`none`), and one redirect URI, `{BASE_URL}/v1/connection-callbacks/mcp`.
+A document lists redirect URIs exactly, so CIMD sign-ins share that callback,
+which finds the server being connected from the pending-state cookie whose
+`state` matches. Per-server callbacks stay for DCR and configured clients.
+Order: a configured or previously registered client, then CIMD when the
+issuer advertises it, then DCR. The document exists only when `BASE_URL` is a
+public HTTPS address; local development (HTTP, loopback, private hosts) keeps
+DCR because no authorization server could fetch it. Code:
+`crates/server/src/api/user_connections/runtime_accounts.rs`
+(`mcp_client_metadata_document`) and `mcp_oauth.rs`.
 
 Every OAuth request goes through `EgressService` with DNS pinning. The
 authorization-server URL is discovered *from the remote MCP server*, so it is

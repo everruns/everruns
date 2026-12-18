@@ -44,6 +44,65 @@ pub(super) fn mcp_oauth_redirect_uri(config: &AuthConfig, provider: &str) -> Str
     )
 }
 
+/// Path of Everruns' own Client ID Metadata Document, under the API base.
+pub(super) const MCP_CLIENT_METADATA_PATH: &str = "/v1/oauth/client-metadata.json";
+/// Provider segment of the one callback every CIMD sign-in returns to. A
+/// metadata document lists its redirect URIs exactly, so they cannot carry
+/// the per-server provider id; the callback finds it from the state cookie.
+pub(super) const MCP_CIMD_CALLBACK_PROVIDER: &str = "mcp";
+
+/// URL of Everruns' Client ID Metadata Document, when this server has a
+/// public HTTPS address an authorization server can fetch it from. `None` on
+/// plain HTTP, loopback and private addresses (local development), where
+/// sign-in falls back to dynamic registration.
+pub(crate) fn mcp_client_metadata_url(config: &AuthConfig) -> Option<String> {
+    let base = config.base_url.trim_end_matches('/');
+    let url = format!("{base}{MCP_CLIENT_METADATA_PATH}");
+    everruns_core::mcp::oauth::validate_client_metadata_url(&url).ok()?;
+    crate::kernel_imports::contracts::url_validation::validate_safe_url(&url).ok()?;
+    Some(url)
+}
+
+/// The callback of a CIMD sign-in, listed in the published document.
+pub(crate) fn mcp_cimd_redirect_uri(config: &AuthConfig) -> String {
+    format!(
+        "{}/v1/connection-callbacks/{MCP_CIMD_CALLBACK_PROVIDER}",
+        config.base_url.trim_end_matches('/')
+    )
+}
+
+/// The redirect URI of a sign-in with `client_id`: the shared CIMD callback
+/// when the client is Everruns' metadata document, else the per-server one.
+pub(super) fn mcp_oauth_redirect_uri_for(
+    config: &AuthConfig,
+    provider: &str,
+    client_id: Option<&str>,
+) -> String {
+    match (client_id, mcp_client_metadata_url(config)) {
+        (Some(client_id), Some(document)) if client_id == document => mcp_cimd_redirect_uri(config),
+        _ => mcp_oauth_redirect_uri(config, provider),
+    }
+}
+
+/// Everruns' Client ID Metadata Document: a public client (PKCE, no secret)
+/// named "Everruns" with the instance's icon, home page and CIMD callback.
+pub(crate) fn mcp_client_metadata_document(
+    config: &AuthConfig,
+) -> Option<everruns_core::mcp::oauth::ClientMetadataDocument> {
+    let client_id = mcp_client_metadata_url(config)?;
+    let root = crate::auth::builtin::root_url_from_api_base(&config.base_url);
+    let mut document = everruns_core::mcp::oauth::ClientMetadataDocument::public_client(
+        client_id,
+        "Everruns",
+        vec![mcp_cimd_redirect_uri(config)],
+    );
+    document.client_uri = Some(format!("{root}/"));
+    document.logo_uri = Some(format!("{root}/.well-known/mcp/icon.png"));
+    document.software_id = Some("everruns".to_string());
+    document.software_version = Some(env!("CARGO_PKG_VERSION").to_string());
+    Some(document)
+}
+
 pub(super) fn parse_mcp_oauth_provider_id(provider: &str) -> Option<uuid::Uuid> {
     provider
         .strip_prefix("mcp_oauth_")
@@ -447,5 +506,80 @@ pub(super) async fn migrate_pending_connection(
             StatusCode::CONFLICT,
             "Destination already has this provider or migration authority is unavailable".into(),
         )),
+    }
+}
+
+#[cfg(test)]
+mod client_metadata_tests {
+    use super::*;
+
+    fn config(base_url: &str) -> AuthConfig {
+        AuthConfig {
+            base_url: base_url.to_string(),
+            ..AuthConfig::default()
+        }
+    }
+
+    #[test]
+    fn public_https_instance_publishes_a_public_client_document() {
+        let config = config("https://everruns.example.com/api");
+        let document = mcp_client_metadata_document(&config).expect("document");
+        assert_eq!(
+            document.client_id,
+            "https://everruns.example.com/api/v1/oauth/client-metadata.json"
+        );
+        assert_eq!(document.client_name.as_deref(), Some("Everruns"));
+        assert_eq!(
+            document.redirect_uris,
+            vec!["https://everruns.example.com/api/v1/connection-callbacks/mcp".to_string()]
+        );
+        assert!(
+            document
+                .logo_uri
+                .as_deref()
+                .unwrap()
+                .ends_with("/.well-known/mcp/icon.png")
+        );
+        // The served document round-trips through the same parser the
+        // authorization server side uses.
+        let json = serde_json::to_value(&document).unwrap();
+        let parsed =
+            everruns_core::mcp::oauth::ClientMetadataDocument::parse(&document.client_id, &json)
+                .expect("valid document");
+        assert_eq!(
+            parsed.auth_method().unwrap(),
+            everruns_core::mcp::oauth::ClientMetadataAuthMethod::None
+        );
+    }
+
+    #[test]
+    fn local_instances_publish_nothing_and_keep_per_server_callbacks() {
+        for base in [
+            "http://localhost:9300/api",
+            "https://127.0.0.1/api",
+            "http://example.com/api",
+        ] {
+            let config = config(base);
+            assert!(mcp_client_metadata_url(&config).is_none(), "{base}");
+            assert!(mcp_client_metadata_document(&config).is_none(), "{base}");
+        }
+    }
+
+    #[test]
+    fn only_the_document_client_uses_the_shared_callback() {
+        let config = config("https://everruns.example.com/api");
+        let document = mcp_client_metadata_url(&config).unwrap();
+        assert_eq!(
+            mcp_oauth_redirect_uri_for(&config, "mcp_oauth_x", Some(&document)),
+            "https://everruns.example.com/api/v1/connection-callbacks/mcp"
+        );
+        assert_eq!(
+            mcp_oauth_redirect_uri_for(&config, "mcp_oauth_x", Some("dcr-client")),
+            "https://everruns.example.com/api/v1/user/connections/mcp_oauth_x/callback"
+        );
+        assert_eq!(
+            mcp_oauth_redirect_uri_for(&config, "mcp_oauth_x", None),
+            "https://everruns.example.com/api/v1/user/connections/mcp_oauth_x/callback"
+        );
     }
 }

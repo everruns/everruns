@@ -348,4 +348,5 @@ export const messages: Readonly<Record<string, string>> = {
   Scheduled: "Заплановано",
   "Scheduled runs, last 24h": "Заплановані рейси, останні 24 години",
   Schedules: "Розклади",
+  "Verified by": "Підтверджено",
 };

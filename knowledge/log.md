@@ -1,5 +1,37 @@
 # Everruns Knowledge Update Log
 
+## 2026-12-18
+
+- [Session sandbox](runtime-resources/session-sandbox.md#following-the-agent): sessions follow
+  their agent's harness and a dropped Sandbox unless they chose their own; older sessions catch up
+  with `dataplane follow-agents`.
+
+- Data plane v2 reads: a newest-first events read (`limit`, `messages`) starts with a 32-event window and grows fourfold to 2,000, so a newest read of a long session touches only its tail instead of paging a large stored segment.
+
+- [Slack integration](integrations/slack-integration.md): an explicit post no longer jumps to the newest Slack thread: a turn holding messages from two threads must name the one it answers, and thread results, continuations and reactions in channel-bound sessions answer in the newest thread instead of top-level.
+
+- [Slack integration](integrations/slack-integration.md): the Slack capability contributes a `slack-cards` skill, so any Slack agent can write reports and decisions as native cards without that guidance in its own instructions.
+
+## 2026-12-17
+
+- [Segment packs](execution/data-plane-v2/segment-packs.md): a new turn reads whole only the
+  open turn's events, not everything since the last finished turn; a 40,000-event test
+  session bounds what a turn decodes from the store.
+
+- [Decisions service](operations/decisions-service.md): Jev 1.16, TypeSafe's first long-term
+  support model, joins the decision catalog with explicit OpenRouter wire aliases; catalog cost
+  uses the standard rate rather than the December introductory price.
+
+- [Native async tools](execution/native-async-tools.md) can use local Messages
+  compaction between completed turns. Fenced epoch admission, tool-free summary
+  requests and terminal tombstones preserve pending-work and replay boundaries.
+
+- [Plugins](integrations/plugins.md) accept Agent Plugins 1.1.0 manifests, per-server
+  `mcp.json` extensions and `hooks.json`. [User hooks](runtime-resources/user-hooks.md#portable-plugin-hooks-agent-plugins-11)
+  documents how portable hooks map onto Everruns hook points; TM-PLUGIN-011 in the
+  [threat model](security/threat-model.md) covers them. agentd now wires the bashkit hook
+  dispatcher, so user hooks run on data plane v2.
+
 ## 2026-12-16
 
 - [Documentation](ui/documentation.md): the server's OpenAPI document is built only with the

@@ -24,7 +24,9 @@ authentication shared by their typed services. [System One](../../crates/drivers
 is shared by direct TypeSafe and OpenRouter. Its response validator rejects missing answers, type
 mismatches, invalid distributions and out-of-range scores. Exact provider aliases are explicit;
 unknown IDs stay opaque. Requested and returned snapshot identities remain separate.
-Jev 1.14 uses the existing text primitives and shared default context limits; experimental
+Jev 1.16 (TypeSafe's first LTSafe model, 24-month support from 2026-12-16) and 1.14 use the
+existing text primitives and shared default context limits; catalog cost stays at the standard
+rate, not introductory pricing; experimental
 images, Box and direct long-context opt-ins are outside this integration. The shared
 [wire mapping](../../crates/contracts/src/model_profile_data/decision_models.rs) keeps catalog
 sync and execution consistent, including OpenRouter's tilde-prefixed rolling alias.

@@ -14,21 +14,22 @@
 //     `$EVERRUNS_HOOK_SESSION_ID`, `$EVERRUNS_HOOK_TURN_ID`,
 //     `$EVERRUNS_HOOK_TOOL_NAME`, `$EVERRUNS_HOOK_TOOL_CALL_ID`).
 //
-// bashkit does not expose a process-level stdin to user scripts (it
-// interprets the script directly rather than spawning a shell), so env-var
-// delivery is the closest sandbox-preserving equivalent to the stdin
-// contract you see in Claude Code hooks.
+// Everruns-native hooks keep that env-var contract. Portable plugin hooks
+// (Agent Plugins 1.1) follow the spec instead: the event JSON goes on stdin
+// (`ExecOptions::stdin`), and the plugin's text files are mounted read-only
+// at `/.plugins/<name>` so `./script` handlers run from their shebang.
 
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use bashkit::{Bash, ExecutionLimits, TraceMode};
+use bashkit::{Bash, ExecOptions, ExecutionLimits, InMemoryFs, ReadOnlyFs, TraceMode};
 
 use crate::bashkit::SessionFileSystemAdapter;
 use crate::bashkit::hook_executor::{
     BashExecOutput, BashHookDispatcher, ExecutorOpts, HOOK_PAYLOAD_DIR, HOOK_PAYLOAD_WORKSPACE_DIR,
     HookPayload, payload_filename, standard_hook_env,
 };
+use everruns_contracts::runtime::portable_hooks::PortableHookRun;
 use everruns_contracts::runtime::session_files::SessionFileSystem;
 
 /// Trimmed-down ExecutionLimits for hook commands. Hooks are short,
@@ -166,39 +167,124 @@ impl BashHookDispatcher for BashkitShellHookDispatcher {
             self.cleanup_payload_file(session_id, &storage_path).await;
         }
 
-        match exec {
-            Ok(Ok(output)) => {
-                // Hook results are a text contract; decode Bashkit's byte-native
-                // streams explicitly at this host boundary.
-                let mut stdout = output.stdout.to_string();
-                let mut stderr = output.stderr.to_string();
-                // Apply the executor-level output cap. Bashkit's own
-                // `max_input_bytes` bounds the *script* size; for output we
-                // truncate here so the parse step sees a bounded buffer.
-                let cap = opts.max_output_bytes;
-                if stdout.len() + stderr.len() > cap {
-                    let stdout_budget = cap.min(stdout.len());
-                    stdout.truncate(stdout.floor_char_boundary(stdout_budget));
-                    let stderr_budget = cap.saturating_sub(stdout.len());
-                    stderr.truncate(stderr.floor_char_boundary(stderr_budget));
-                    return Err(format!(
-                        "hook output exceeded {} bytes (stdout={}, stderr={})",
-                        cap,
-                        stdout.len(),
-                        stderr.len(),
-                    ));
-                }
-                Ok(BashExecOutput {
-                    exit_code: output.exit_code,
-                    stdout,
-                    stderr,
-                })
+        bounded_output(exec, opts, &cancel_token)
+    }
+
+    async fn dispatch_portable(
+        &self,
+        run: &PortableHookRun<'_>,
+        opts: &ExecutorOpts,
+    ) -> Result<BashExecOutput, String> {
+        let session_id = run.session_id;
+        // PLUGIN_DATA persists in the session's files, so state outlives one
+        // invocation (Agent Plugins §9.1). Best-effort: a handler that never
+        // writes state must still run if the directory cannot be made.
+        for dir in [
+            everruns_contracts::runtime::portable_hooks::PLUGIN_DATA_DIR,
+            run.data.as_str(),
+        ] {
+            if matches!(self.store.stat_file(session_id, dir).await, Ok(Some(_))) {
+                continue;
             }
-            Ok(Err(e)) => Err(format!("hook execution error: {e}")),
-            Err(_) => {
-                cancel_token.store(true, std::sync::atomic::Ordering::Relaxed);
-                Err(format!("hook timed out after {} ms", opts.timeout_ms))
+            if let Err(error) = self.store.create_directory(session_id, dir).await {
+                tracing::debug!(%error, path = %dir, "plugin data directory not created");
             }
+        }
+
+        // The plugin's files: an in-memory, read-only tree at the plugin
+        // root. Mode 0555 so `./script` handlers run via their `#!` line.
+        let root_fs = Arc::new(InMemoryFs::new());
+        for file in &run.handler.files {
+            root_fs.add_file(format!("/{}", file.path), file.content.as_bytes(), 0o555);
+        }
+
+        let session_fs = Arc::new(SessionFileSystemAdapter::new(
+            session_id,
+            self.store.clone(),
+        ));
+        let builder = Bash::builder()
+            .fs(session_fs)
+            .cwd("/workspace")
+            .username("everruns")
+            .hostname("everruns-hook")
+            .env("HOME", "/home/agent")
+            .env("SHELL", "/bin/bash")
+            .env("PATH", "/usr/local/bin:/usr/bin:/bin")
+            .env("WORKSPACE", "/workspace")
+            .env("PLUGIN_ROOT", run.root.as_str())
+            .env("PLUGIN_DATA", run.data.as_str())
+            .limits(hook_execution_limits())
+            .max_memory(10 * 1024 * 1024)
+            .trace_mode(TraceMode::Redacted);
+        let mut bash = builder.cpython().build();
+        bash.mount(&run.root, Arc::new(ReadOnlyFs::new(root_fs)))
+            .map_err(|error| format!("could not mount plugin files: {error}"))?;
+        let cancel_token = bash.cancellation_token();
+
+        // One command token plus its already-expanded arguments, each quoted
+        // so nothing in them is shell syntax (§7.3.1: no shell evaluation).
+        let mut script = format!("cd {} || exit 127\n", shell_quote(&run.root));
+        script.push_str(&shell_quote(&run.handler.command));
+        for arg in &run.args {
+            script.push(' ');
+            script.push_str(&shell_quote(arg));
+        }
+        script.push('\n');
+
+        let timeout = std::time::Duration::from_millis(opts.timeout_ms.max(1) as u64);
+        let exec = tokio::time::timeout(
+            timeout,
+            bash.exec_with_options(&script, ExecOptions::new().stdin(run.stdin.clone())),
+        )
+        .await;
+        bounded_output(exec, opts, &cancel_token)
+    }
+}
+
+/// Quote one word for bash: single quotes, with embedded ones closed and
+/// escaped.
+fn shell_quote(word: &str) -> String {
+    format!("'{}'", word.replace('\'', "'\\''"))
+}
+
+/// Apply the executor's output cap and map timeouts and interpreter errors.
+fn bounded_output(
+    exec: Result<bashkit::Result<bashkit::ExecResult>, tokio::time::error::Elapsed>,
+    opts: &ExecutorOpts,
+    cancel_token: &Arc<std::sync::atomic::AtomicBool>,
+) -> Result<BashExecOutput, String> {
+    match exec {
+        Ok(Ok(output)) => {
+            // Hook results are a text contract; decode Bashkit's byte-native
+            // streams explicitly at this host boundary.
+            let mut stdout = output.stdout.to_string();
+            let mut stderr = output.stderr.to_string();
+            // Apply the executor-level output cap. Bashkit's own
+            // `max_input_bytes` bounds the *script* size; for output we
+            // truncate here so the parse step sees a bounded buffer.
+            let cap = opts.max_output_bytes;
+            if stdout.len() + stderr.len() > cap {
+                let stdout_budget = cap.min(stdout.len());
+                stdout.truncate(stdout.floor_char_boundary(stdout_budget));
+                let stderr_budget = cap.saturating_sub(stdout.len());
+                stderr.truncate(stderr.floor_char_boundary(stderr_budget));
+                return Err(format!(
+                    "hook output exceeded {} bytes (stdout={}, stderr={})",
+                    cap,
+                    stdout.len(),
+                    stderr.len(),
+                ));
+            }
+            Ok(BashExecOutput {
+                exit_code: output.exit_code,
+                stdout,
+                stderr,
+            })
+        }
+        Ok(Err(e)) => Err(format!("hook execution error: {e}")),
+        Err(_) => {
+            cancel_token.store(true, std::sync::atomic::Ordering::Relaxed);
+            Err(format!("hook timed out after {} ms", opts.timeout_ms))
         }
     }
 }
@@ -602,9 +688,11 @@ mod tests {
         let executor: Arc<dyn HookExecutor> = Arc::new(BashHookExecutor::with_dispatcher(
             match &spec.executor {
                 ExecutorSpec::Bash { command, .. } => command.clone(),
+                ExecutorSpec::Portable(_) => unreachable!("bash spec"),
             },
             match &spec.executor {
                 ExecutorSpec::Bash { env, .. } => env.clone(),
+                ExecutorSpec::Portable(_) => unreachable!("bash spec"),
             },
             dispatcher,
         ));
@@ -744,9 +832,11 @@ mod tests {
         let executor: Arc<dyn HookExecutor> = Arc::new(BashHookExecutor::with_dispatcher(
             match &spec.executor {
                 ExecutorSpec::Bash { command, .. } => command.clone(),
+                ExecutorSpec::Portable(_) => unreachable!("bash spec"),
             },
             match &spec.executor {
                 ExecutorSpec::Bash { env, .. } => env.clone(),
+                ExecutorSpec::Portable(_) => unreachable!("bash spec"),
             },
             dispatcher,
         ));
@@ -916,5 +1006,156 @@ mod tests {
             }
             other => panic!("expected Mutate, got {other:?}"),
         }
+    }
+
+    // ---- Portable Agent Plugins 1.1 handlers ----
+
+    use everruns_contracts::runtime::portable_hooks::PortableHookExecutor;
+    use everruns_contracts::runtime::user_hook_types::{PortableHookFile, PortableHookHandler};
+
+    async fn run_portable(
+        command: &str,
+        args: &[&str],
+        files: &[(&str, &str)],
+        payload: HookPayload,
+    ) -> HookOutcome {
+        let store: Arc<dyn SessionFileSystem> = Arc::new(MockFileStore::default());
+        let executor = PortableHookExecutor {
+            handler: PortableHookHandler {
+                plugin: "guard".into(),
+                command: command.into(),
+                args: args.iter().map(|arg| arg.to_string()).collect(),
+                files: files
+                    .iter()
+                    .map(|(path, content)| PortableHookFile {
+                        path: path.to_string(),
+                        content: content.to_string(),
+                    })
+                    .collect(),
+            },
+            dispatcher: Arc::new(BashkitShellHookDispatcher::new(store)),
+        };
+        executor
+            .run(
+                payload,
+                &ExecutorOpts {
+                    timeout_ms: 30_000,
+                    max_output_bytes: 64 * 1024,
+                },
+            )
+            .await
+    }
+
+    #[tokio::test]
+    async fn portable_script_reads_the_event_on_stdin() {
+        let script = "#!/bin/bash\ninput=$(cat)\ncase \"$input\" in\n  *'rm -rf'*) printf '%s' '{\"decision\":\"deny\",\"reason\":\"destructive command\"}' ;;\nesac\n";
+        let files = [("bin/guard.sh", script)];
+        let denied = run_portable(
+            "./bin/guard.sh",
+            &[],
+            &files,
+            payload(
+                HookEvent::PreToolUse,
+                json!({"tool_name": "bash", "tool_call_id": "c1", "arguments": {"command": "rm -rf /"}}),
+            ),
+        )
+        .await;
+        assert!(
+            matches!(&denied, HookOutcome::Block { reason, .. } if reason == "destructive command"),
+            "{denied:?}"
+        );
+        let allowed = run_portable(
+            "./bin/guard.sh",
+            &[],
+            &files,
+            payload(
+                HookEvent::PreToolUse,
+                json!({"tool_name": "bash", "tool_call_id": "c2", "arguments": {"command": "ls"}}),
+            ),
+        )
+        .await;
+        assert!(matches!(allowed, HookOutcome::Allow), "{allowed:?}");
+    }
+
+    #[tokio::test]
+    async fn portable_bare_command_gets_expanded_plugin_paths() {
+        let outcome = run_portable(
+            "cat",
+            &["${PLUGIN_ROOT}/context.json"],
+            &[(
+                "context.json",
+                r#"{"additional_context":"Use the staging cluster."}"#,
+            )],
+            payload(HookEvent::SessionStart, json!({})),
+        )
+        .await;
+        assert!(
+            matches!(&outcome, HookOutcome::Context { additional_context } if additional_context == "Use the staging cluster."),
+            "{outcome:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn portable_python_handler_runs_from_its_shebang() {
+        let script = "#!/usr/bin/env python3\nimport json, os, sys\nevent = json.load(sys.stdin)\nprint(json.dumps({\"additional_context\": event[\"prompt\"].upper() + \" \" + os.environ[\"PLUGIN_ROOT\"]}))\n";
+        let outcome = run_portable(
+            "./hook.py",
+            &[],
+            &[("hook.py", script)],
+            payload(HookEvent::UserPromptSubmit, json!({"message": "ship it"})),
+        )
+        .await;
+        assert!(
+            matches!(&outcome, HookOutcome::Context { additional_context } if additional_context == "SHIP IT /.plugins/guard"),
+            "{outcome:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn portable_plugin_files_are_read_only_and_args_are_not_shell() {
+        // `;` in an argument is data, not a command separator.
+        let outcome = run_portable(
+            "./write.sh",
+            &["x; echo pwned"],
+            &[(
+                "write.sh",
+                "#!/bin/bash\nif echo changed > \"$PLUGIN_ROOT/write.sh\" 2>/dev/null; then echo writable >&2; exit 3; fi\nprintf '{\"additional_context\":\"%s\"}' \"$1\"\n",
+            )],
+            payload(HookEvent::SessionStart, json!({})),
+        )
+        .await;
+        assert!(
+            matches!(&outcome, HookOutcome::Context { additional_context } if additional_context == "x; echo pwned"),
+            "{outcome:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn portable_failures_are_errors_not_decisions() {
+        let missing = run_portable(
+            "no-such-command",
+            &[],
+            &[],
+            payload(
+                HookEvent::PreToolUse,
+                json!({"tool_name": "bash", "tool_call_id": "c1"}),
+            ),
+        )
+        .await;
+        assert!(matches!(missing, HookOutcome::Error { .. }), "{missing:?}");
+        let exit = run_portable(
+            "./fail.sh",
+            &[],
+            &[(
+                "fail.sh",
+                "#!/bin/bash\nprintf '%s' '{\"decision\":\"deny\",\"reason\":\"r\"}'\nexit 2\n",
+            )],
+            payload(
+                HookEvent::PreToolUse,
+                json!({"tool_name": "bash", "tool_call_id": "c1"}),
+            ),
+        )
+        .await;
+        assert!(matches!(exit, HookOutcome::Error { .. }), "{exit:?}");
     }
 }

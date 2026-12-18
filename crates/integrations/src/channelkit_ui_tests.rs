@@ -342,3 +342,19 @@ fn a2ui_1_0_deleted_surfaces_and_bad_lines() {
             .all(|b| *b == UiBlock::Context("ok".into()))
     );
 }
+
+/// The `slack-cards` skill the Slack capability gives agents teaches one
+/// example card; it must keep rendering as native blocks, or agents copy a
+/// shape that falls back to plain text.
+#[test]
+fn the_slack_cards_skill_example_renders_as_one_card() {
+    const SKILL: &str = include_str!("../../capabilities/src/capabilities/slack/cards.md");
+    let start = SKILL.find("```a2ui").expect("skill has an a2ui example");
+    let end = start + SKILL[start..].find("\n```\n").expect("fence closes") + 5;
+    let message = format!(
+        "**Weekly report · Dec 14-18**\nShipped 17, one blocked.\n\n{}",
+        &SKILL[start..end]
+    );
+    let ui = rich_message(&message, Some("session_1"), &plain).unwrap();
+    assert_eq!(kinds(&ui), ["text", "fields", "table", "context"]);
+}

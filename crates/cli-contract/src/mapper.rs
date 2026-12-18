@@ -68,6 +68,10 @@ pub const NODE_ABOUT: &[(&str, &str)] = &[
         "The most recent health check for an agent.",
     ),
     (
+        "agents helper-connections",
+        "Whether a helper uses the starting agent's GitHub, Slack and MCP sign-ins, or its own.",
+    ),
+    (
         "agents mcp",
         "MCP servers the agent can call, whether each sign-in works, and revoking one.",
     ),

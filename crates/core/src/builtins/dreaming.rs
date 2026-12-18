@@ -45,7 +45,7 @@ impl Capability for DreamingCapability {
     fn dependencies(&self) -> Vec<&'static str> {
         vec!["session_file_system"]
     }
-    async fn system_prompt_contribution_with_config(
+    async fn system_prompt_contribution(
         &self,
         _ctx: &super::SystemPromptContext,
         value: &serde_json::Value,

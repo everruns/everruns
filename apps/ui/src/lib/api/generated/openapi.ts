@@ -2831,6 +2831,30 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/platform/agents/{agent_id}/helper-connections": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get an agent's connections when another agent starts it
+     * @description Show, for GitHub, Slack and MCP sign-ins, whether an agent acts through the starting agent's connection (`inherit`) or its own (`own`) when another agent starts it as a helper (a subagent or thread). GitHub and MCP default to `inherit`, Slack to `own`.
+     */
+    get: operations["get_agent_helper_connections"];
+    /**
+     * Choose an agent's connection when another agent starts it
+     * @description Choose whether an agent acts through the starting agent's connection (`inherit`) or its own (`own`) for one kind of connection (`github`, `slack` or `mcp`) when another agent starts it as a helper. A helper that inherits Slack posts its messages into the starting agent's current Slack thread, as that agent's bot; one that inherits MCP uses the MCP servers the starting agent signed in to as itself. Lent connections are narrowed to what this agent may do.
+     */
+    put: operations["set_agent_helper_connection"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/platform/agents/{agent_id}/mcp-attachments": {
     parameters: {
       query?: never;
@@ -12370,6 +12394,11 @@ export interface components {
       source: components["schemas"]["AgentHarnessSource"];
       status: components["schemas"]["AgentHarnessStatus"];
     };
+    /** @description How an agent uses each kind of connection when another agent starts it. */
+    AgentHelperConnections: {
+      agent_id: string;
+      settings: components["schemas"]["HelperConnectionSetting"][];
+    };
     /** @description An agent key as management sees it. Never carries the secret. */
     AgentKey: {
       /**
@@ -14972,6 +15001,11 @@ export interface components {
        */
       client_name: string;
       /**
+       * @description The client's home page (HTTPS).
+       * @example https://claude.ai/
+       */
+      client_uri?: string | null;
+      /**
        * Format: date-time
        * @description When the person approved the client.
        */
@@ -14987,6 +15021,19 @@ export interface components {
        *     minutes.
        */
       last_used_at?: string | null;
+      /**
+       * @description The client's logo as a `data:` image URL, fetched once from the URL
+       *     the client declared, so the page never loads a third-party image.
+       * @example data:image/png;base64,iVBORw0KGgo=
+       */
+      logo?: string | null;
+      /**
+       * @description Host of the client's metadata document, for clients identified by a
+       *     Client ID Metadata Document (an HTTPS URL as `client_id`). Unlike the
+       *     name, this is verified: the document is served from that host.
+       * @example claude.ai
+       */
+      metadata_document_host?: string | null;
       /** @description Hosts the client's registered redirect URIs point at. */
       redirect_hosts: string[];
     };
@@ -21347,6 +21394,37 @@ export interface components {
       /** @description `assigned`, or the rule that gives it (`rule:slack/T024BE7LD`). */
       source: string;
     };
+    /**
+     * @description A kind of connection a helper may borrow.
+     * @enum {string}
+     */
+    HelperConnectionKind: "github" | "slack" | "mcp";
+    /** @description One kind's mode. */
+    HelperConnectionRequest: {
+      /**
+       * @description `github`, `slack` or `mcp`.
+       * @example slack
+       */
+      kind: string;
+      /**
+       * @description `inherit`: act through the starting agent's connection. `own`: act
+       *     through this agent's own.
+       * @example inherit
+       */
+      mode: string;
+    };
+    /** @description One kind's setting as the API shows it. */
+    HelperConnectionSetting: {
+      /** @description Whether `mode` is the kind's default (no stored setting). */
+      is_default: boolean;
+      kind: components["schemas"]["HelperConnectionKind"];
+      mode: components["schemas"]["HelperMode"];
+    };
+    /**
+     * @description Whether a helper borrows the starting agent's connection.
+     * @enum {string}
+     */
+    HelperMode: "inherit" | "own";
     /**
      * @description Data for the `tool.hosted_call` event (EVE-1115).
      *
@@ -49283,6 +49361,77 @@ export interface operations {
         content: {
           "application/json": components["schemas"]["ErrorResponse"];
         };
+      };
+    };
+  };
+  get_agent_helper_connections: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Prefixed public identifier */
+        agent_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AgentHelperConnections"];
+        };
+      };
+      /** @description Agent not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  set_agent_helper_connection: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Prefixed public identifier */
+        agent_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["HelperConnectionRequest"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AgentHelperConnections"];
+        };
+      };
+      /** @description kind or mode is not recognised */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Agent not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
     };
   };

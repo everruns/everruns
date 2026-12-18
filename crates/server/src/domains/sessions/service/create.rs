@@ -276,6 +276,24 @@ impl SessionService {
             caller.user_id,
         )
         .await?;
+        // A session follows its agent's harness and sandbox when the agent
+        // changes them, unless it chose its own here
+        // (`data_plane::follow`).
+        let own_setup = match &agent {
+            Some(agent) => {
+                let agent_harness = if agent.harness_source == "organization_default" {
+                    self.db
+                        .get_organization_settings(org_id)
+                        .await?
+                        .and_then(|row| row.default_harness_id)
+                        .unwrap_or(agent.harness_id)
+                } else {
+                    agent.harness_id
+                };
+                agent_harness != harness_id || req.sandbox.is_some()
+            }
+            None => false,
+        };
 
         let actor_id = if let Some(identity_id) = req.actor_id {
             let identity = self
@@ -466,6 +484,9 @@ impl SessionService {
                 && !crate::domains::data_plane::sessions::runs_on_custom_worker(&self.db, agent_id)
                     .await?;
         let row = self.db.create_session(input).await?;
+        if own_setup {
+            self.db.set_session_own_setup(org_id, row.id, true).await?;
+        }
         let scoped_memory = ScopedMemoryContext {
             agent_id,
             harness_id: Some(harness_id),

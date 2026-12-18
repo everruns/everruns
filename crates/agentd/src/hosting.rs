@@ -1322,6 +1322,12 @@ impl SessionEpoch for Ports {
         backends.session_store = Arc::new(self.clone());
         backends.storage_store = Arc::new(self.clone());
         backends.compaction_checkpoint_store = Arc::new(self.clone());
+        // User hooks and portable plugin hooks run in the session's virtual
+        // shell, as on the control plane's worker. Without a dispatcher every
+        // hook is a no-op on cells.
+        backends.bash_hook_dispatcher_factory = Some(Arc::new(|files| {
+            Arc::new(everruns_integrations::bashkit::BashkitShellHookDispatcher::new(files))
+        }));
         // An activation attaches the session's Memory from its caught-up
         // record (`prepare_activation`); reader ports, which a dream sweep
         // runs on, attach it from what this replica holds now.
@@ -1393,6 +1399,7 @@ impl SessionEpoch for Ports {
 
 #[path = "hosting_ports.rs"]
 mod ports;
+pub(crate) use ports::lineage;
 
 #[path = "hosting_batches.rs"]
 mod batches;

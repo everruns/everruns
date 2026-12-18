@@ -63,6 +63,8 @@ async fn model_api() -> (String, Seen) {
 
 #[path = "install/memory.rs"]
 mod memory;
+#[path = "install/namespaces.rs"]
+mod namespaces;
 use memory::{MEMORY_BUDGET_MB, memory_context};
 
 fn config(data: &std::path::Path, dev: bool, auth: Auth) -> ServeConfig {
@@ -70,7 +72,6 @@ fn config(data: &std::path::Path, dev: bool, auth: Auth) -> ServeConfig {
         data: data.to_owned(),
         listen: "127.0.0.1:0".parse().unwrap(),
         store: None,
-        group_label: Some("org".into()),
         dev,
         env_secrets: false,
         allow_secret_resolver: false,
@@ -293,20 +294,21 @@ async fn a_pushed_agent_runs_with_a_pushed_key_and_the_stream_reports_it() {
         .await;
     assert_eq!(status, 400);
 
-    // A session of group o1 by agent id; the group label is required.
+    // A session in a namespace nobody made is refused; the default
+    // namespace (the short paths) always exists.
     let (status, _) = client
         .call(
             Method::POST,
-            "/v1/sessions",
+            "/v1/namespaces/o1/sessions",
             Some(json!({ "agent_id": "helper" })),
         )
         .await;
-    assert_eq!(status, 400, "no group label");
+    assert_eq!(status, 404, "no namespace o1 yet");
     let created = client
         .ready(
             Method::POST,
             "/v1/sessions",
-            json!({ "agent_id": "helper", "labels": { "org": "o1", "team": "support" } }),
+            json!({ "agent_id": "helper", "labels": { "app": "a1", "team": "support" } }),
         )
         .await;
     let session = created["id"].as_str().unwrap().to_owned();
@@ -338,16 +340,17 @@ async fn a_pushed_agent_runs_with_a_pushed_key_and_the_stream_reports_it() {
 
     // Listed by label, across shards; agentd names the pushed agent.
     let (_, mine) = client
-        .call(Method::GET, "/v1/sessions?label=org=o1", None)
+        .call(Method::GET, "/v1/sessions?label=app=a1", None)
         .await;
     assert_eq!(mine["data"].as_array().unwrap().len(), 1, "{mine}");
     assert_eq!(mine["data"][0]["labels"]["team"], "support", "{mine}");
+    assert_eq!(mine["data"][0]["namespace"], "default", "{mine}");
     assert_eq!(
         mine["data"][0]["labels"]["agentd.agent"], "helper",
         "{mine}"
     );
     let (_, other) = client
-        .call(Method::GET, "/v1/sessions?label=org=o2", None)
+        .call(Method::GET, "/v1/sessions?label=app=a2", None)
         .await;
     assert!(other["data"].as_array().unwrap().is_empty(), "{other}");
 
@@ -367,14 +370,14 @@ async fn a_pushed_agent_runs_with_a_pushed_key_and_the_stream_reports_it() {
         let (status, page) = client
             .call(
                 Method::GET,
-                &format!("/v1/stream?label=org=o1&wait=5&after={cursor}"),
+                &format!("/v1/stream?namespace=default&label=app=a1&wait=5&after={cursor}"),
                 None,
             )
             .await;
         assert_eq!(status, 200, "{page}");
         for record in page["data"].as_array().unwrap() {
-            assert_eq!(record["labels"]["org"], "o1", "{record}");
-            assert_eq!(record["group"], "o1", "{record}");
+            assert_eq!(record["labels"]["app"], "a1", "{record}");
+            assert_eq!(record["namespace"], "default", "{record}");
             kinds.push(record["type"].as_str().unwrap().to_owned());
             // A pointer to tapped events comes with the events it names.
             if record["type"] == "Events" {
@@ -405,13 +408,33 @@ async fn a_pushed_agent_runs_with_a_pushed_key_and_the_stream_reports_it() {
     let (_, after) = client
         .call(
             Method::GET,
-            &format!("/v1/stream?label=org=o1&after={cursor}"),
+            &format!("/v1/stream?label=app=a1&after={cursor}"),
             None,
         )
         .await;
     for record in after["data"].as_array().unwrap() {
         assert!(!positions.contains(&position(record)), "repeated: {record}");
     }
+    // Another namespace's filter sees none of it; one shard's reader sees
+    // only its shard.
+    let (_, elsewhere) = client
+        .call(Method::GET, "/v1/stream?namespace=o9", None)
+        .await;
+    assert!(
+        elsewhere["data"].as_array().unwrap().is_empty(),
+        "{elsewhere}"
+    );
+    let (_, shard0) = client
+        .call(Method::GET, "/v1/stream?shard=0&limit=5000", None)
+        .await;
+    assert!(
+        shard0["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|r| r["shard"] == "shard-0"),
+        "{shard0}"
+    );
     // A filter by the session event's own type.
     let (_, turns) = client
         .call(Method::GET, "/v1/stream?type=turn.completed", None)
@@ -434,31 +457,48 @@ async fn a_pushed_agent_runs_with_a_pushed_key_and_the_stream_reports_it() {
         .call(
             Method::POST,
             "/v1/sessions",
-            Some(json!({ "agent_id": "helper", "labels": { "org": "o1", "agentd.agent": "x" } })),
+            Some(json!({ "agent_id": "helper", "labels": { "agentd.agent": "x" } })),
         )
         .await;
     assert_eq!(status, 400, "agentd. labels are agentd's");
 
-    // Narrower keys: the agent's beats the install's, the session's beats
-    // both. Provider material is cached for a short while (`providers.rs`
-    // KEEP), per group, so each check runs in a group of its own.
+    // Namespaces: each holds its own agents and secrets. Provider material
+    // is cached for a short while (`providers.rs` KEEP) per namespace, so
+    // each key check below runs in a namespace of its own.
     let bind = json!({ "model": "Acme", "provider_type": "openai", "base_url": model_url, "api": "chat_completions" });
-    let scoped = client
-        .ready(
-            Method::PUT,
-            "/v1/agents/helper/secrets/acme-key",
-            json!({ "value": "key-of-the-agent", "bind": bind }),
-        )
-        .await;
-    assert_eq!(scoped["scope"], "agent.helper", "{scoped}");
-    let start = |group: &'static str| {
+    let namespace = |ns: &'static str| {
+        let client = &client;
+        let bind = bind.clone();
+        async move {
+            let made = client
+                .ready(Method::PUT, &format!("/v1/namespaces/{ns}"), json!({}))
+                .await;
+            assert_eq!(made["open"], true, "{made}");
+            client
+                .ready(
+                    Method::PUT,
+                    &format!("/v1/namespaces/{ns}/secrets/acme-key"),
+                    json!({ "value": "key-of-the-namespace", "bind": bind }),
+                )
+                .await;
+            client
+                .ready(
+                    Method::PUT,
+                    &format!("/v1/namespaces/{ns}/agents/helper"),
+                    json!({ "name": "helper", "instructions": "Answer.",
+                        "model": { "provider": "Acme", "model": "acme-large" } }),
+                )
+                .await;
+        }
+    };
+    let start = |ns: &'static str| {
         let client = &client;
         async move {
             let created = client
                 .ready(
                     Method::POST,
-                    "/v1/sessions",
-                    json!({ "agent_id": "helper", "labels": { "org": group } }),
+                    &format!("/v1/namespaces/{ns}/sessions"),
+                    json!({ "agent_id": "helper" }),
                 )
                 .await;
             created["id"].as_str().unwrap().to_owned()
@@ -481,8 +521,33 @@ async fn a_pushed_agent_runs_with_a_pushed_key_and_the_stream_reports_it() {
             );
         }
     };
+    // A namespace sees none of another's agents.
+    client
+        .ready(Method::PUT, "/v1/namespaces/o2", json!({}))
+        .await;
+    let (status, _) = client
+        .call(
+            Method::POST,
+            "/v1/namespaces/o2/sessions",
+            Some(json!({ "agent_id": "helper" })),
+        )
+        .await;
+    assert_eq!(status, 404, "the default namespace's agent is not o2's");
+
+    // Narrower keys: the agent's beats the namespace's, the session's
+    // beats both.
+    namespace("o3").await;
+    let scoped = client
+        .ready(
+            Method::PUT,
+            "/v1/namespaces/o3/agents/helper/secrets/acme-key",
+            json!({ "value": "key-of-the-agent", "bind": bind }),
+        )
+        .await;
+    assert_eq!(scoped["scope"], "agent.helper", "{scoped}");
     turn(start("o3").await).await;
     assert_eq!(seen.lock().last().unwrap(), "Bearer key-of-the-agent");
+    namespace("o4").await;
     let own = start("o4").await;
     client
         .ready(
@@ -493,47 +558,61 @@ async fn a_pushed_agent_runs_with_a_pushed_key_and_the_stream_reports_it() {
         .await;
     turn(own.clone()).await;
     assert_eq!(seen.lock().last().unwrap(), "Bearer key-of-the-session");
-    // Deleting the narrower keys falls back to the install's.
-    for path in [
-        format!("/v1/sessions/{own}/secrets/acme-key"),
-        "/v1/agents/helper/secrets/acme-key".to_owned(),
-    ] {
-        let (status, _) = client.call(Method::DELETE, &path, None).await;
-        assert_eq!(status, 204, "{path}");
-    }
+    // Deleting the narrower keys falls back to the namespace's.
+    let (status, _) = client
+        .call(
+            Method::DELETE,
+            &format!("/v1/sessions/{own}/secrets/acme-key"),
+            None,
+        )
+        .await;
+    assert_eq!(status, 204);
+    namespace("o5").await;
     turn(start("o5").await).await;
-    assert_eq!(seen.lock().last().unwrap(), "Bearer key-of-the-install");
+    assert_eq!(seen.lock().last().unwrap(), "Bearer key-of-the-namespace");
 
-    // The group: a spend limit of zero ends the next turn exhausted.
-    let (status, group) = client
+    // A closed namespace starts no turn: the controller closes one when
+    // it should spend no more.
+    let (status, closed) = client
         .call(
             Method::PUT,
-            "/v1/groups/o2",
-            Some(json!({ "spend_usd": 0.0 })),
+            "/v1/namespaces/o5",
+            Some(json!({ "open": false })),
         )
         .await;
-    assert_eq!(status, 200, "{group}");
-    assert_eq!(group["spend_usd"], 0.0, "{group}");
-    let broke = client
+    assert_eq!(
+        (status, closed["open"].clone()),
+        (200, json!(false)),
+        "{closed}"
+    );
+    // Every shard and executor hears of it within a directory poll.
+    tokio::time::sleep(everruns_agentd::tenants::POLL * 2).await;
+    let broke = start("o5").await;
+    let calls = seen.lock().len();
+    // The message is kept; its turn waits for the namespace to open.
+    client
         .ready(
             Method::POST,
-            "/v1/sessions",
-            json!({ "agent_id": "helper", "labels": { "org": "o2" } }),
+            &format!("/v1/sessions/{broke}/messages"),
+            json!({ "text": "ping" }),
         )
         .await;
-    let broke = broke["id"].as_str().unwrap().to_owned();
-    let calls = seen.lock().len();
-    let (_, waited) = client
-        .call(
-            Method::POST,
-            &format!("/v1/sessions/{broke}/messages?wait=true"),
-            Some(json!({ "text": "ping" })),
-        )
-        .await;
-    assert_ne!(waited["status"], "completed", "{waited}");
-    assert_eq!(seen.lock().len(), calls, "no model call without money");
-    let (_, o1) = client.call(Method::GET, "/v1/groups/o1", None).await;
-    assert_eq!(o1["spend_usd"], Value::Null, "{o1}");
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert_eq!(
+        seen.lock().len(),
+        calls,
+        "no model call in a closed namespace"
+    );
+    let (_, listed) = client.call(Method::GET, "/v1/namespaces", None).await;
+    let names: Vec<&str> = listed["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|n| n["namespace"].as_str())
+        .collect();
+    for ns in ["o2", "o3", "o4", "o5"] {
+        assert!(names.contains(&ns), "{listed}");
+    }
     drop(served);
 }
 
@@ -586,75 +665,6 @@ async fn an_install_takes_only_its_keys_and_refuses_to_start_without_any() {
         json!({ "name": "a", "instructions": "x", "model": { "provider": "p", "model": "m" } });
     let pushed = app.ready(Method::PUT, "/v1/agents/a", agent).await;
     assert_eq!(pushed["revision"], 1, "{pushed}");
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_new_gateway_keeps_group_secrets_after_admin_history_eviction() {
-    use reqwest::Method;
-
-    let (model_url, seen) = model_api().await;
-    let data = tempfile::tempdir().unwrap();
-    let host = Arc::new(everruns_agentd::StandardHost::new());
-    let mut served = start(config(data.path(), true, Auth::open()), host.clone())
-        .await
-        .unwrap();
-    let client = Client::new(&served, None);
-    client
-        .ready(
-            Method::PUT,
-            "/v1/agents/helper",
-            json!({
-                "name": "helper",
-                "instructions": "Answer.",
-                "model": { "provider": "Acme", "model": "acme-large" }
-            }),
-        )
-        .await;
-    client
-        .ready(
-            Method::PUT,
-            "/v1/groups/o1/secrets/acme-key",
-            json!({
-                "value": "key-of-the-group",
-                "bind": { "model": "Acme", "provider_type": "openai", "base_url": model_url, "api": "chat_completions" }
-            }),
-        )
-        .await;
-    for _ in 0..=everruns_agentd::control::COMMANDS_KEPT {
-        let (status, reply) = client
-            .call(Method::PUT, "/v1/groups/o1", Some(json!({ "limit": 8 })))
-            .await;
-        assert_eq!(status, 200, "{reply}");
-    }
-    // Restart the whole install: its new gateway has an empty enabled cache,
-    // and its new internal fleet token must reach the recovered shard.
-    served.shutdown().await;
-    drop(served);
-    let served = start(config(data.path(), true, Auth::open()), host)
-        .await
-        .unwrap();
-    let client = Client::new(&served, None);
-    let created = client
-        .ready(
-            Method::POST,
-            "/v1/sessions",
-            json!({ "agent_id": "helper", "labels": { "org": "o1" } }),
-        )
-        .await;
-    let session = created["id"].as_str().unwrap();
-    let (status, waited) = client
-        .call(
-            Method::POST,
-            &format!("/v1/sessions/{session}/messages?wait=true"),
-            Some(json!({ "text": "ping" })),
-        )
-        .await;
-    assert_eq!(status, 200, "{waited}");
-    assert_eq!(waited["status"], "completed", "{waited}");
-    assert_eq!(
-        seen.lock().last().map(String::as_str),
-        Some("Bearer key-of-the-group")
-    );
 }
 
 /// An OpenAI-compatible chat API that asks for the client-side tool
@@ -728,15 +738,13 @@ async fn stream_event(client: &Client, query: &str, want: &str, within: Duration
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_install_groups_stream_and_meter_turns_after_a_push() {
+async fn the_install_streams_and_meters_turns_after_a_push() {
     use reqwest::Method;
 
-    // No group label: every session is the install's group, the same group
-    // the pushes below configure.
+    // Everything here is in the default namespace (the short paths).
     let model_url = tool_model_api().await;
     let data = tempfile::tempdir().unwrap();
-    let mut cfg = config(data.path(), true, Auth::open());
-    cfg.group_label = None;
+    let cfg = config(data.path(), true, Auth::open());
     let served = start(cfg, Arc::new(everruns_agentd::StandardHost::new()))
         .await
         .unwrap();
@@ -804,10 +812,8 @@ async fn the_install_groups_stream_and_meter_turns_after_a_push() {
     .await
     .expect("turn.completed on the stream");
 
-    // The group's spend shows what the turn's calls cost, not only a
-    // reservation, soon after the turn: two calls, each 100000 input and
-    // 10000 output tokens.
-    let mut group = Value::Null;
+    // The stream reports what the turn's two calls cost: a controller
+    // bills from it (agentd keeps no money).
     let mut cost = 0;
     for _ in 0..40 {
         let (_, usage) = client
@@ -818,26 +824,12 @@ async fn the_install_groups_stream_and_meter_turns_after_a_push() {
             .iter()
             .map(|r| r["cost_micros"].as_i64().unwrap_or(0))
             .sum::<i64>();
-        group = client.call(Method::GET, "/v1/groups/install", None).await.1;
-        let spent = group["spent_usd"].as_f64().unwrap_or(0.0);
-        if records.len() == 2 && cost > 0 && (spent - cost as f64 / 1e6).abs() < 1e-6 {
+        if records.len() == 2 && cost > 0 {
             break;
         }
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
-    let spent = group["spent_usd"].as_f64().unwrap_or(0.0);
     assert!(cost > 0, "the turn's calls cost something");
-    assert!(
-        (spent - cost as f64 / 1e6).abs() < 1e-6,
-        "spent_usd is what the turn's calls cost ({cost} micros): {group}"
-    );
-    // What was spent is no longer reserved: the open grant holds only its
-    // unspent rest (`ControlPlane::want_micros`, $1).
-    let reserved = group["reserved_usd"].as_f64().unwrap_or(0.0);
-    assert!(
-        (reserved + spent - 1.0).abs() < 1e-6,
-        "only the grant's unspent rest stays reserved: {group}"
-    );
     drop(served);
 }
 
@@ -909,8 +901,8 @@ async fn controller_handoff_and_local_recovery_survive_restart_without_public_ta
     let before = old
         .ready(
             Method::PUT,
-            "/v1/groups/install",
-            json!({ "limit":7,"spend_usd":3.0 }),
+            "/v1/namespaces/default",
+            json!({ "max_running_turns": 7 }),
         )
         .await;
     let (status, reply) = anonymous
@@ -979,8 +971,8 @@ async fn controller_handoff_and_local_recovery_survive_restart_without_public_ta
     let (status, reply) = new.call(Method::GET, "/v1/controller", None).await;
     assert_eq!(status, 200, "{reply}");
     assert_eq!(reply["controller"], "new");
-    let (_, after) = new.call(Method::GET, "/v1/groups/install", None).await;
-    assert_eq!(after, before, "handoff and restart preserve limits/spend");
+    let (_, after) = new.call(Method::GET, "/v1/namespaces/default", None).await;
+    assert_eq!(after, before, "handoff and restart preserve the namespace");
     let reset = |expected: &str| {
         let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_agentd-testnode"));
         command
@@ -1082,12 +1074,11 @@ async fn deleted_sessions_stay_missing_while_private_feed_history_survives_resta
         )
         .await;
     let fleet = std::fs::read_to_string(data.path().join("fleet.token")).unwrap();
-    let private = Client::new(&served, Some(&fleet));
     let message = everruns_core::RuntimeMessage::user("retained-feed-payload");
-    private
+    public
         .ready(
             Method::POST,
-            &format!("/dp/v1/orgs/o1/sessions/{session}/seed"),
+            &format!("/v1/namespaces/default/sessions/{session}/commands/seed"),
             json!({ "command":uuid::Uuid::new_v4(),"messages":[message] }),
         )
         .await;
@@ -1156,7 +1147,7 @@ async fn deleted_sessions_stay_missing_while_private_feed_history_survives_resta
         http: reqwest::Client::new(),
     };
     let (status, pushed_config) = internal
-        .call(Method::GET, "/shard/orgs/o1/full", None)
+        .call(Method::GET, "/shard/orgs/default/full", None)
         .await;
     assert_eq!(status, 200, "{pushed_config}");
     let removed_scope = format!("@session.{session}");
@@ -1191,24 +1182,21 @@ async fn deleted_sessions_stay_missing_while_private_feed_history_survives_resta
         )
         .await;
     assert_eq!(status, 409, "deleted id must never be reused: {reply}");
+    // The controller reads a deleted session's retained history through
+    // its namespace; another namespace's path reads it as missing.
     let path = format!(
-        "/dp/v1/orgs/o1/sessions/{session}/feed-events?from=1&to=100&types=input.message&paged=1"
+        "/v1/namespaces/default/sessions/{session}/history?from=1&to=100&types=input.message&paged=1"
     );
-    let (status, _) = public.call(Method::GET, &path, None).await;
-    assert_eq!(
-        status, 401,
-        "install Caller does not authorize private feed custody"
-    );
-    let (status, retained) = private.call(Method::GET, &path, None).await;
+    let (status, retained) = public.call(Method::GET, &path, None).await;
     assert_eq!(status, 200, "{retained}");
     assert_eq!(retained["events"].as_array().unwrap().len(), 1);
     assert!(retained.to_string().contains("retained-feed-payload"));
-    let wrong = format!("/dp/v1/orgs/o2/sessions/{session}/feed-events?from=1&to=100&paged=1");
-    let (status, _) = private.call(Method::GET, &wrong, None).await;
-    assert_eq!(
-        status, 404,
-        "private token still needs exact history owner org"
-    );
+    public
+        .ready(Method::PUT, "/v1/namespaces/o2", json!({}))
+        .await;
+    let wrong = format!("/v1/namespaces/o2/sessions/{session}/history?from=1&to=100&paged=1");
+    let (status, _) = public.call(Method::GET, &wrong, None).await;
+    assert_eq!(status, 404, "history needs the session's own namespace");
     let (status, _) = public
         .call(Method::DELETE, &format!("/v1/sessions/{session}"), None)
         .await;
@@ -1219,12 +1207,11 @@ async fn deleted_sessions_stay_missing_while_private_feed_history_survives_resta
         .await
         .unwrap();
     let public = Client::new(&served, None);
-    let private = Client::new(&served, Some(&fleet));
     let (status, _) = public
         .call(Method::GET, &format!("/v1/sessions/{session}"), None)
         .await;
     assert_eq!(status, 404);
-    let (status, after) = private.call(Method::GET, &path, None).await;
+    let (status, after) = public.call(Method::GET, &path, None).await;
     assert_eq!(status, 200, "{after}");
     assert_eq!(after, retained);
     served.shutdown().await;
@@ -1346,7 +1333,7 @@ async fn standalone_fork_copies_a_closed_complete_image_and_session_credentials(
     let created = client.ready(Method::POST, &path, body.clone()).await;
     assert_eq!(created["id"], child.to_string());
     assert_eq!(created["api_version"], "v1");
-    assert_eq!(created["tenant"], "fork-group");
+    assert_eq!(created["tenant"], "default");
     assert_eq!(created["forked_from_session_id"], parent);
     assert_eq!(
         client

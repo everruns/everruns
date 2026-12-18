@@ -864,9 +864,12 @@ async fn shared_workspace_knowledge_uses_calling_session_binding() {
         .await
         .unwrap();
     let fs = WorkspaceScopedFileSystem::wrap(
-        Arc::new(everruns_core::host::WriteBlocklistFileStore::new(Arc::new(
-            crate::domains::session_files::WorkspaceFileService::new(s.db.clone()),
-        ))),
+        Arc::new(everruns_core::host::PolicyFileStore::new(
+            Arc::new(crate::domains::session_files::WorkspaceFileService::new(
+                s.db.clone(),
+            )),
+            everruns_core::WorkspacePolicy::read_write(),
+        )),
         WorkspaceId::from_uuid(owner.workspace_id),
     );
     let path = format!("/knowledge/{}/guide.md", c.public_id());

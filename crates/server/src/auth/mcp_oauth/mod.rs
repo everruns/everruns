@@ -5,7 +5,8 @@
 // Decision: Same pattern as CLI auth — authorize endpoint uses AuthUser extractor,
 // works with any auth backend (builtin, PropelAuth, Auth0, etc.).
 // Decision: PKCE mandatory (S256 only). No implicit grant.
-// Decision: Dynamic client registration per RFC 7591.
+// Decision: Dynamic client registration per RFC 7591, and Client ID Metadata
+// Documents (an HTTPS URL as client_id), see cimd.rs.
 // Decision: MCP access tokens are JWTs with token_type="mcp_access".
 
 use super::{
@@ -15,10 +16,12 @@ use super::{
     middleware::{AuthError, AuthState, AuthUser},
     rate_limit::{AuthRateLimiter, extract_client_ip},
 };
+use crate::channels::a2a::signing::A2aReplayStore;
 use crate::security::constant_time_eq;
 use crate::storage::StorageBackend;
 use crate::storage::{
     CreateOAuthAuthorizationCodeRow, CreateOAuthClientRow, CreateOAuthRefreshTokenRow,
+    OAuthClientDisplay, OAuthClientRow,
 };
 use axum::{
     Form, Json, Router,
@@ -31,6 +34,8 @@ use axum::{
 };
 use axum_extra::extract::CookieJar;
 use chrono::{Duration, Utc};
+use cimd::ClientDocumentFetcher;
+use everruns_core::mcp::oauth::ClientMetadataAuthMethod;
 use rand::RngExt;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -65,6 +70,9 @@ fn verify_pkce_s256(verifier: &str, challenge: &str) -> bool {
     constant_time_eq(computed.as_bytes(), challenge.as_bytes())
 }
 
+pub mod cimd;
+mod consent_page;
+use consent_page::{escape_html, render_authorize_confirm_page};
 mod grants;
 mod redirect_uri;
 pub(crate) mod resource;
@@ -104,6 +112,19 @@ pub struct OAuthRegisterRequest {
     /// Optional OIDC application type. See [`OAuthApplicationType`].
     #[serde(default)]
     pub application_type: Option<OAuthApplicationType>,
+    /// Home page of the client (RFC 7591). Shown on the consent page.
+    #[serde(default)]
+    pub client_uri: Option<String>,
+    /// Logo URL (RFC 7591). Fetched once and shown on the consent page and in
+    /// Settings > AI clients.
+    #[serde(default)]
+    pub logo_uri: Option<String>,
+    /// Terms of service URL (RFC 7591).
+    #[serde(default)]
+    pub tos_uri: Option<String>,
+    /// Privacy policy URL (RFC 7591).
+    #[serde(default)]
+    pub policy_uri: Option<String>,
 }
 
 /// POST /oauth/register response
@@ -113,6 +134,14 @@ pub struct OAuthRegisterResponse {
     pub client_secret: String,
     pub client_name: String,
     pub redirect_uris: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub client_uri: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub logo_uri: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tos_uri: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub policy_uri: Option<String>,
 }
 
 /// GET /oauth/authorize query parameters
@@ -162,6 +191,9 @@ pub struct OAuthTokenRequest {
     pub code_verifier: Option<String>,
     pub refresh_token: Option<String>,
     pub resource: Option<String>,
+    /// RFC 7523 client authentication (`private_key_jwt`).
+    pub client_assertion_type: Option<String>,
+    pub client_assertion: Option<String>,
 }
 
 /// POST /oauth/token response
@@ -210,6 +242,11 @@ pub struct OAuthServerMetadata {
     pub code_challenge_methods_supported: Vec<String>,
     pub token_endpoint_auth_methods_supported: Vec<String>,
     pub scopes_supported: Vec<String>,
+    /// Signing algorithms accepted for `private_key_jwt` client assertions.
+    pub token_endpoint_auth_signing_alg_values_supported: Vec<String>,
+    /// Client ID Metadata Documents: a client may use the HTTPS URL of its
+    /// metadata document as `client_id` instead of registering.
+    pub client_id_metadata_document_supported: bool,
     /// RFC 9207 §2.3 — declares that authorization responses carry `iss`.
     /// Setting this obliges the server to send `iss` on every authorization
     /// response, success and error alike, and lets clients reject a response
@@ -236,9 +273,18 @@ pub struct McpOAuthState {
     /// Per-IP rate limiter shared with the other auth endpoints. Used to throttle
     /// the unauthenticated dynamic client registration endpoint (TM-DOS).
     pub rate_limiter: AuthRateLimiter,
+    /// Fetches client metadata documents, client keys and logos.
+    pub client_documents: Arc<dyn ClientDocumentFetcher>,
+    /// Single use of `private_key_jwt` assertion `jti`s.
+    pub client_assertion_replay: A2aReplayStore,
 }
 
 impl McpOAuthState {
+    /// The token endpoint URL, one of the audiences a client assertion may name.
+    fn token_endpoint(&self) -> String {
+        format!("{}/oauth/token", self.issuer_url.trim_end_matches('/'))
+    }
+
     /// Canonical MCP resource URL (`{issuer}/mcp`) used as the `aud` for minted
     /// MCP access tokens (RFC 8707). Must match the `resource` advertised in the
     /// protected-resource metadata and the audience the `/mcp` endpoint checks
@@ -374,8 +420,15 @@ async fn oauth_server_metadata(State(state): State<McpOAuthState>) -> Json<OAuth
         token_endpoint_auth_methods_supported: vec![
             "none".to_string(),
             "client_secret_post".to_string(),
+            "private_key_jwt".to_string(),
         ],
         scopes_supported: vec!["mcp".to_string()],
+        token_endpoint_auth_signing_alg_values_supported: [
+            "ES256", "ES384", "RS256", "PS256", "EdDSA",
+        ]
+        .map(str::to_string)
+        .to_vec(),
+        client_id_metadata_document_supported: true,
         authorization_response_iss_parameter_supported: true,
     })
 }
@@ -383,9 +436,9 @@ async fn oauth_server_metadata(State(state): State<McpOAuthState>) -> Json<OAuth
 /// POST /oauth/register — Dynamic Client Registration (RFC 7591).
 ///
 /// DCR is deprecated as of MCP 2026-07-28 in favor of Client ID Metadata
-/// Documents, but stays supported through the deprecation window because it is
-/// how every MCP client in the field registers today. `registration_endpoint`
-/// therefore remains advertised in server metadata.
+/// Documents (supported too, see cimd.rs), but stays supported through the
+/// deprecation window because many MCP clients in the field still register.
+/// `registration_endpoint` therefore remains advertised in server metadata.
 async fn oauth_register(
     State(state): State<McpOAuthState>,
     Json(req): Json<OAuthRegisterRequest>,
@@ -429,6 +482,8 @@ async fn oauth_register(
         }
     }
 
+    let display = registration_display(&req);
+
     // Generate client credentials
     let client_id = format!("mcp_client_{}", generate_random_hex());
     let client_secret = format!("mcp_secret_{}", generate_random_hex());
@@ -456,6 +511,22 @@ async fn oauth_register(
                 error_description: Some("Failed to register client".to_string()),
             }
         })?;
+    if display != OAuthClientDisplay::default() {
+        state
+            .db
+            .set_oauth_client_display(&client_id, &display)
+            .await
+            .map_err(|e| {
+                tracing::error!(error = %e, "Failed to store OAuth client links");
+                OAuthErrorResponse {
+                    error: "server_error".to_string(),
+                    error_description: Some("Failed to register client".to_string()),
+                }
+            })?;
+        if let Ok(Some(row)) = state.db.get_oauth_client_by_client_id(&client_id).await {
+            cimd::spawn_logo_fetch(state.db.clone(), state.client_documents.clone(), &row);
+        }
+    }
 
     Ok((
         StatusCode::CREATED,
@@ -464,8 +535,44 @@ async fn oauth_register(
             client_secret,
             client_name: req.client_name,
             redirect_uris: req.redirect_uris,
+            client_uri: display.client_uri,
+            logo_uri: display.logo_uri,
+            tos_uri: display.tos_uri,
+            policy_uri: display.policy_uri,
         }),
     ))
+}
+
+/// The display links of a registration, keeping only HTTPS URLs.
+fn registration_display(req: &OAuthRegisterRequest) -> OAuthClientDisplay {
+    let https = |uri: &Option<String>| {
+        uri.as_deref()
+            .filter(|uri| uri.len() <= 2048)
+            .and_then(|uri| url::Url::parse(uri).ok())
+            .filter(|url| url.scheme() == "https" && url.host_str().is_some())
+            .map(|url| url.to_string())
+    };
+    OAuthClientDisplay {
+        client_uri: https(&req.client_uri),
+        logo_uri: https(&req.logo_uri),
+        tos_uri: https(&req.tos_uri),
+        policy_uri: https(&req.policy_uri),
+    }
+}
+
+/// The client for an authorization request, as an `AuthError` page on failure.
+async fn authorize_client(
+    state: &McpOAuthState,
+    client_id: &str,
+) -> Result<OAuthClientRow, AuthError> {
+    match cimd::resolve_for_authorize(&state.db, &state.client_documents, client_id).await {
+        Ok(Some(client)) => Ok(client),
+        Ok(None) => Err(AuthError::unauthorized("Invalid client_id")),
+        Err(cimd::ResolveError::InvalidDocument(reason)) => Err(AuthError::unauthorized(&format!(
+            "Invalid client metadata document: {reason}"
+        ))),
+        Err(cimd::ResolveError::Storage) => Err(AuthError::unauthorized("Invalid client_id")),
+    }
 }
 
 /// GET /oauth/authorize — Authorization endpoint (requires authenticated user)
@@ -528,20 +635,12 @@ async fn oauth_authorize(
     resource::validate(&state.issuer_url, query.resource.as_deref())
         .map_err(AuthError::unauthorized)?;
 
-    // Look up client
-    let client = state
-        .db
-        .get_oauth_client_by_client_id(&query.client_id)
-        .await
-        .map_err(|e| {
-            tracing::error!(error = %e, "Failed to look up OAuth client");
-            AuthError::unauthorized("Invalid client_id")
-        })?
-        .ok_or_else(|| AuthError::unauthorized("Invalid client_id"))?;
+    // Look up the client: registered, or its metadata document (CIMD).
+    let client = authorize_client(&state, &query.client_id).await?;
 
     // Validate redirect_uri against registered URIs
     let registered_uris: Vec<String> =
-        serde_json::from_value(client.redirect_uris).unwrap_or_default();
+        serde_json::from_value(client.redirect_uris.clone()).unwrap_or_default();
     if !redirect_uri_registered(&registered_uris, &query.redirect_uri) {
         return Err(AuthError::unauthorized("Invalid redirect_uri"));
     }
@@ -567,7 +666,7 @@ async fn oauth_authorize(
 
     let mut confirm_page = render_authorize_confirm_page(
         &query,
-        &client.client_name,
+        &client,
         &user,
         &csrf_token,
         state.issuer_url.trim_end_matches('/'),
@@ -667,15 +766,7 @@ async fn validate_authorize_client(
     query: &OAuthAuthorizeQuery,
 ) -> Result<(), AuthError> {
     validate_scope(&query.scope)?;
-    let client = state
-        .db
-        .get_oauth_client_by_client_id(&query.client_id)
-        .await
-        .map_err(|e| {
-            tracing::error!(error = %e, "Failed to look up OAuth client");
-            AuthError::unauthorized("Invalid client_id")
-        })?
-        .ok_or_else(|| AuthError::unauthorized("Invalid client_id"))?;
+    let client = authorize_client(state, &query.client_id).await?;
     let registered_uris: Vec<String> =
         serde_json::from_value(client.redirect_uris).unwrap_or_default();
     if !redirect_uri_registered(&registered_uris, &query.redirect_uri) {
@@ -764,317 +855,6 @@ fn build_oauth_redirect_url(
     Ok(redirect.into())
 }
 
-/// "Not you?" row under "Signed in as". Hidden when account switching is
-/// impossible (e.g. single-identity setups), since the link just returns here.
-fn switch_account_row(user_name: &str, switch_url: Option<&str>) -> String {
-    match switch_url {
-        Some(url) => format!(
-            "<div class=\"switch-account\">Not {user_name}? <a href=\"{url}\">Switch account</a></div>",
-            user_name = escape_html(user_name),
-            url = escape_html(url),
-        ),
-        None => String::new(),
-    }
-}
-
-fn render_authorize_confirm_page(
-    query: &OAuthAuthorizeQuery,
-    client_name: &str,
-    user: &AuthUser,
-    csrf_token: &str,
-    issuer: &str,
-    switch_url: Option<&str>,
-) -> String {
-    let normalized_scope = default_scope();
-    let redirect_host = url::Url::parse(&query.redirect_uri)
-        .ok()
-        .and_then(|url| url.host_str().map(str::to_owned))
-        .unwrap_or_default();
-    let redirect_notice = if is_loopback_http_uri(&query.redirect_uri) {
-        "This callback goes to software on your device. Localhost does not verify the application or its publisher."
-    } else {
-        "This is the selected registered callback host. It does not verify the client name or its publisher."
-    };
-    // RFC 9207 applies to error responses too — a client that validates `iss`
-    // must be able to validate the denial it acts on.
-    let cancel_url = build_oauth_redirect_url(
-        &query.redirect_uri,
-        &[
-            ("error", "access_denied"),
-            ("state", &query.state),
-            ("iss", issuer),
-        ],
-    )
-    .unwrap_or_else(|_| "#".to_string());
-    let scope_chips = render_scope_chips(&normalized_scope);
-
-    let stylesheet = r#"
-:root {
-  color-scheme: light;
-  font-family: Geist, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  color: #0a0a0a;
-  background: #f5f5f5;
-}
-* { box-sizing: border-box; }
-body {
-  margin: 0;
-  min-height: 100vh;
-  display: grid;
-  place-items: center;
-  padding: 32px 16px;
-}
-.shell {
-  width: min(100%, 720px);
-  background: #ffffff;
-  border: 1px solid #d9d9d9;
-  box-shadow: 0 24px 80px rgba(10, 10, 10, 0.12);
-}
-.header {
-  padding: 32px 36px 24px;
-  border-top: 4px solid #d4a43a;
-  border-bottom: 1px solid #e5e5e5;
-}
-.eyebrow {
-  margin: 0 0 12px;
-  color: #666666;
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0;
-  text-transform: uppercase;
-}
-h1 {
-  margin: 0;
-  font-size: 30px;
-  line-height: 1.15;
-  font-weight: 650;
-  letter-spacing: 0;
-}
-.client {
-  margin-top: 14px;
-  color: #404040;
-  font-size: 15px;
-  line-height: 1.5;
-}
-.content { padding: 28px 36px 32px; }
-.summary {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  margin-bottom: 28px;
-}
-.field {
-  min-width: 0;
-  padding: 14px 16px;
-  border: 1px solid #e5e5e5;
-  background: #fafafa;
-}
-.field-label {
-  display: block;
-  margin-bottom: 6px;
-  color: #666666;
-  font-size: 12px;
-  font-weight: 650;
-  text-transform: uppercase;
-}
-.field-value {
-  display: block;
-  overflow-wrap: anywhere;
-  font-size: 14px;
-  line-height: 1.4;
-}
-.switch-account {
-  margin-top: 6px;
-  font-size: 13px;
-}
-.scope-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.scope {
-  display: inline-flex;
-  align-items: center;
-  min-height: 28px;
-  padding: 3px 10px;
-  border: 1px solid #d4a43a;
-  background: rgba(212, 164, 58, 0.12);
-  color: #4f3700;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 13px;
-}
-h2 {
-  margin: 0 0 12px;
-  font-size: 16px;
-  font-weight: 650;
-}
-.grant-list {
-  display: grid;
-  gap: 10px;
-  margin: 0 0 28px;
-  padding: 0;
-  list-style: none;
-}
-.grant-list li {
-  padding: 14px 16px;
-  border-left: 3px solid #d4a43a;
-  background: #f8f8f8;
-}
-.grant-title {
-  display: block;
-  margin-bottom: 4px;
-  font-weight: 650;
-}
-.grant-copy {
-  display: block;
-  color: #404040;
-  font-size: 14px;
-  line-height: 1.45;
-}
-.notice {
-  margin: 0 0 28px;
-  padding: 14px 16px;
-  border: 1px solid #d9d9d9;
-  color: #404040;
-  font-size: 14px;
-  line-height: 1.5;
-}
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-}
-button,
-.cancel {
-  min-height: 44px;
-  padding: 0 18px;
-  border: 1px solid #0a1636;
-  font: inherit;
-  font-size: 15px;
-  font-weight: 650;
-  text-decoration: none;
-}
-button {
-  background: #0a1636;
-  color: #ffffff;
-  cursor: pointer;
-}
-.cancel {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: #0a1636;
-  background: #ffffff;
-}
-@media (max-width: 640px) {
-  body { padding: 0; place-items: stretch; }
-  .shell { width: 100%; min-height: 100vh; border-width: 0; }
-  .header, .content { padding-left: 20px; padding-right: 20px; }
-  .summary { grid-template-columns: 1fr; }
-  h1 { font-size: 25px; }
-  button, .cancel { width: 100%; }
-}
-"#;
-
-    format!(
-        r#"<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Authorize MCP Client</title>
-  <style>{style}</style>
-</head>
-<body>
-  <main class="shell">
-    <section class="header">
-      <p class="eyebrow">Everruns MCP OAuth</p>
-      <h1>Authorize this MCP client?</h1>
-      <p class="client"><strong>{client_name}</strong> (self-declared name) is requesting access to Everruns as <strong>{user_name}</strong>.</p>
-    </section>
-    <section class="content">
-      <div class="summary" aria-label="Authorization details">
-        <div class="field">
-          <span class="field-label">Client ID</span>
-          <span class="field-value">{client_id}</span>
-        </div>
-        <div class="field">
-          <span class="field-label">Signed in as</span>
-          <span class="field-value">{user_name} &lt;{user_email}&gt;</span>
-          {switch_account_row}
-        </div>
-        <div class="field">
-          <span class="field-label">Selected redirect host</span>
-          <span class="field-value">{redirect_host}</span>
-        </div>
-        <div class="field">
-          <span class="field-label">Redirect URI</span>
-          <span class="field-value">{redirect_uri}</span>
-        </div>
-        <div class="field">
-          <span class="field-label">Granted scope</span>
-          <span class="field-value scope-row">{scope_chips}</span>
-        </div>
-      </div>
-
-      <h2>Approving allows this client to</h2>
-      <ul class="grant-list">
-        <li>
-          <span class="grant-title">Use Everruns MCP</span>
-          <span class="grant-copy">Read and change data, run agents, and send messages across all organizations you can access. Runs can incur costs. This is not read-only access.</span>
-        </li>
-        <li>
-          <span class="grant-title">Act as your signed-in user</span>
-          <span class="grant-copy">Requests are authorized as {user_name} using your access to each organization you are a member of.</span>
-        </li>
-        <li>
-          <span class="grant-title">Keep a connection token</span>
-          <span class="grant-copy">The client receives an access token and refresh token. It does not receive your Everruns password.</span>
-        </li>
-      </ul>
-
-      <p class="notice">{redirect_notice} Only approve software you trust. You can revoke access in Settings > AI clients. Revocation can take about 30 seconds.</p>
-
-      <form method="post" action="/oauth/authorize">
-        <input type="hidden" name="client_id" value="{client_id}">
-        <input type="hidden" name="redirect_uri" value="{redirect_uri}">
-        <input type="hidden" name="response_type" value="{response_type}">
-        <input type="hidden" name="code_challenge" value="{code_challenge}">
-        <input type="hidden" name="code_challenge_method" value="{code_challenge_method}">
-        <input type="hidden" name="state" value="{state}">
-        <input type="hidden" name="scope" value="{scope}">
-        <input type="hidden" name="csrf_token" value="{csrf_token}">
-        <input type="hidden" name="resource" value="{resource}">
-        <div class="actions">
-          <button type="submit">Authorize client</button>
-          <a class="cancel" href="{cancel_url}">Cancel</a>
-        </div>
-      </form>
-    </section>
-  </main>
-</body>
-</html>"#,
-        style = stylesheet,
-        client_name = escape_html(client_name),
-        client_id = escape_html(&query.client_id),
-        user_name = escape_html(&user.name),
-        user_email = escape_html(&user.email),
-        switch_account_row = switch_account_row(&user.name, switch_url),
-        redirect_uri = escape_html(&query.redirect_uri),
-        redirect_host = escape_html(&redirect_host),
-        redirect_notice = redirect_notice,
-        resource = escape_html(query.resource.as_deref().unwrap_or("")),
-        scope_chips = scope_chips,
-        response_type = escape_html(&query.response_type),
-        code_challenge = escape_html(&query.code_challenge),
-        code_challenge_method = escape_html(&query.code_challenge_method),
-        state = escape_html(&query.state),
-        scope = escape_html(&normalized_scope),
-        csrf_token = escape_html(csrf_token),
-        cancel_url = escape_html(&cancel_url),
-    )
-}
-
 fn validate_scope(scope: &str) -> Result<(), AuthError> {
     if scope.split_whitespace().any(|value| value != "mcp") {
         return Err(AuthError::bad_request(
@@ -1082,23 +862,6 @@ fn validate_scope(scope: &str) -> Result<(), AuthError> {
         ));
     }
     Ok(())
-}
-
-fn render_scope_chips(scope: &str) -> String {
-    scope
-        .split_whitespace()
-        .map(|scope| format!(r#"<span class="scope">{}</span>"#, escape_html(scope)))
-        .collect::<Vec<_>>()
-        .join("")
-}
-
-fn escape_html(value: &str) -> String {
-    value
-        .replace('&', "&amp;")
-        .replace('"', "&quot;")
-        .replace('\'', "&#39;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
 }
 
 /// POST /oauth/token — Token exchange (authorization_code or refresh_token grant)
@@ -1156,6 +919,117 @@ async fn oauth_token(
     result
 }
 
+fn invalid_client(description: &str) -> OAuthErrorResponse {
+    OAuthErrorResponse {
+        error: "invalid_client".to_string(),
+        error_description: Some(description.to_string()),
+    }
+}
+
+/// The `iss` of an unverified JWT, used only to find which client to verify
+/// the assertion against when the request names no `client_id`.
+fn assertion_issuer(assertion: &str) -> Option<String> {
+    use base64::Engine;
+    let payload = assertion.split('.').nth(1)?;
+    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(payload)
+        .ok()?;
+    let claims: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    claims.get("iss")?.as_str().map(str::to_string)
+}
+
+/// Identify and authenticate the client of a token request.
+///
+/// - Registered clients: `client_secret` checked when sent; public clients
+///   rely on PKCE (unchanged behavior).
+/// - Metadata-document clients never send a secret. `none` relies on PKCE;
+///   `private_key_jwt` must send a valid, unused RFC 7523 assertion.
+///
+/// The row is the one cached at consent time; the document is not re-fetched.
+async fn authenticate_client(
+    state: &McpOAuthState,
+    req: &OAuthTokenRequest,
+) -> Result<OAuthClientRow, OAuthErrorResponse> {
+    let assertion = match (
+        req.client_assertion_type.as_deref(),
+        req.client_assertion.as_deref(),
+    ) {
+        (None, None) => None,
+        (Some(cimd::JWT_BEARER_ASSERTION), Some(assertion)) => Some(assertion),
+        _ => return Err(invalid_client("Unsupported client_assertion_type")),
+    };
+    let client_id = req
+        .client_id
+        .clone()
+        .or_else(|| assertion.and_then(assertion_issuer))
+        .ok_or_else(|| OAuthErrorResponse {
+            error: "invalid_request".to_string(),
+            error_description: Some("client_id is required".to_string()),
+        })?;
+    let client = state
+        .db
+        .get_oauth_client_by_client_id(&client_id)
+        .await
+        .map_err(|_| OAuthErrorResponse {
+            error: "server_error".to_string(),
+            error_description: None,
+        })?
+        .ok_or_else(|| invalid_client("Unknown client_id"))?;
+
+    if !client.is_metadata_document() {
+        if assertion.is_some() {
+            return Err(invalid_client(
+                "Client assertions are only accepted from metadata-document clients",
+            ));
+        }
+        // Verify client secret if provided (confidential client).
+        // Public clients (most MCP clients) rely on PKCE alone.
+        if let Some(client_secret) = req.client_secret.as_deref() {
+            let secret_hash = hash_value(client_secret);
+            if !constant_time_eq(secret_hash.as_bytes(), client.client_secret_hash.as_bytes()) {
+                return Err(invalid_client("Invalid client_secret"));
+            }
+        }
+        return Ok(client);
+    }
+
+    if req.client_secret.is_some() {
+        return Err(invalid_client(
+            "Metadata-document clients cannot use a client secret",
+        ));
+    }
+    match (cimd::auth_method(&client), assertion) {
+        (Some(ClientMetadataAuthMethod::None), None) => Ok(client),
+        (Some(ClientMetadataAuthMethod::None), Some(_)) => Err(invalid_client(
+            "Client declares token_endpoint_auth_method none",
+        )),
+        (Some(ClientMetadataAuthMethod::PrivateKeyJwt), Some(assertion)) => {
+            let token_endpoint = state.token_endpoint();
+            let issuer = state.issuer_url.trim_end_matches('/').to_string();
+            let jti = cimd::verify_client_assertion(
+                state.client_documents.as_ref(),
+                &client,
+                assertion,
+                &[token_endpoint.as_str(), issuer.as_str()],
+            )
+            .await
+            .map_err(invalid_client)?;
+            if !state
+                .client_assertion_replay
+                .try_record(&format!("mcp-oauth-assertion:{}", client.client_id), &jti)
+                .await
+            {
+                return Err(invalid_client("Client assertion was already used"));
+            }
+            Ok(client)
+        }
+        (Some(ClientMetadataAuthMethod::PrivateKeyJwt), None) => Err(invalid_client(
+            "Client declares private_key_jwt; send a client_assertion",
+        )),
+        (None, _) => Err(invalid_client("Unsupported client authentication method")),
+    }
+}
+
 async fn handle_authorization_code_grant(
     state: &McpOAuthState,
     req: &OAuthTokenRequest,
@@ -1165,10 +1039,8 @@ async fn handle_authorization_code_grant(
         error: "invalid_request".to_string(),
         error_description: Some("code is required".to_string()),
     })?;
-    let client_id = req.client_id.as_deref().ok_or_else(|| OAuthErrorResponse {
-        error: "invalid_request".to_string(),
-        error_description: Some("client_id is required".to_string()),
-    })?;
+    let client = authenticate_client(state, req).await?;
+    let client_id = client.client_id.as_str();
     let redirect_uri = req
         .redirect_uri
         .as_deref()
@@ -1183,32 +1055,6 @@ async fn handle_authorization_code_grant(
             error: "invalid_request".to_string(),
             error_description: Some("code_verifier is required".to_string()),
         })?;
-
-    // Validate client exists
-    let client = state
-        .db
-        .get_oauth_client_by_client_id(client_id)
-        .await
-        .map_err(|_| OAuthErrorResponse {
-            error: "server_error".to_string(),
-            error_description: None,
-        })?
-        .ok_or_else(|| OAuthErrorResponse {
-            error: "invalid_client".to_string(),
-            error_description: Some("Unknown client_id".to_string()),
-        })?;
-
-    // Verify client secret if provided (confidential client).
-    // Public clients (most MCP clients) rely on PKCE alone.
-    if let Some(client_secret) = req.client_secret.as_deref() {
-        let secret_hash = hash_value(client_secret);
-        if !constant_time_eq(secret_hash.as_bytes(), client.client_secret_hash.as_bytes()) {
-            return Err(OAuthErrorResponse {
-                error: "invalid_client".to_string(),
-                error_description: Some("Invalid client_secret".to_string()),
-            });
-        }
-    }
 
     // Look up and consume authorization code
     let code_hash = hash_value(code);
@@ -1363,34 +1209,8 @@ async fn handle_refresh_token_grant(
             error: "invalid_request".to_string(),
             error_description: Some("refresh_token is required".to_string()),
         })?;
-    let client_id = req.client_id.as_deref().ok_or_else(|| OAuthErrorResponse {
-        error: "invalid_request".to_string(),
-        error_description: Some("client_id is required".to_string()),
-    })?;
-    // Validate client exists
-    let client = state
-        .db
-        .get_oauth_client_by_client_id(client_id)
-        .await
-        .map_err(|_| OAuthErrorResponse {
-            error: "server_error".to_string(),
-            error_description: None,
-        })?
-        .ok_or_else(|| OAuthErrorResponse {
-            error: "invalid_client".to_string(),
-            error_description: Some("Unknown client_id".to_string()),
-        })?;
-
-    // Verify client secret if provided (confidential client).
-    if let Some(client_secret) = req.client_secret.as_deref() {
-        let secret_hash = hash_value(client_secret);
-        if !constant_time_eq(secret_hash.as_bytes(), client.client_secret_hash.as_bytes()) {
-            return Err(OAuthErrorResponse {
-                error: "invalid_client".to_string(),
-                error_description: Some("Invalid client_secret".to_string()),
-            });
-        }
-    }
+    let client = authenticate_client(state, req).await?;
+    let client_id = client.client_id.as_str();
 
     // Look up refresh token
     let token_hash = hash_value(refresh_token);

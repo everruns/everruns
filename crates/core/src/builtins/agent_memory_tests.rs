@@ -316,14 +316,14 @@ async fn tools_and_card_run_through_the_capability() {
         tool_surface_plan: Default::default(),
     };
     let card = AgentMemoryCapability
-        .conversation_context_update_contribution_with_config(&ctx, &config)
+        .conversation_context_update_contribution(&ctx, &config)
         .await
         .unwrap();
     assert!(card.contains("rule [merges]"));
     assert!(card.contains("## agent memory"));
     assert!(
         AgentMemoryCapability
-            .conversation_context_update_contribution_with_config(&ctx, &json!({"card": false}))
+            .conversation_context_update_contribution(&ctx, &json!({"card": false}))
             .await
             .is_none()
     );

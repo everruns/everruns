@@ -37,12 +37,18 @@ use `StreamGuardrailContext` and `StreamGuardrailRun`. Buffered checks use
 Duplicate `*_with_config` / `*_with_context` methods on `Capability` are
 collapsed into their primary methods: `supersedes(config)`, `mcp_servers(config)`,
 `before_tool_hooks(config)`, `after_tool_hooks(config)`,
-`tool_definition_hooks(ctx, config)`, and `user_hooks(config)`.
+`tool_definition_hooks(ctx, config)`, `user_hooks(config)`,
+`system_prompt_contribution(ctx, config)`,
+`conversation_context_contribution(ctx, config)`, and
+`conversation_context_update_contribution(ctx, config)`.
 
 Low-level hosts pass one `ToolContextServices` value to
 `ActAtom::with_context_services`. `TurnPolicies::session_gate` is an optional
 additive `ToolPolicyGate` factory that runs alongside the built-in email
-restrictions. Hosts supporting dreaming register
+restrictions. Unused `TurnBackendFactory`, `WriteBlocklistFileStore`,
+`ApprovalGatingFileStore`, and `FileApprovalGate` were removed (use `Hosting`,
+`PolicyFileStore` with `WorkspacePolicy`, and `BeforeToolHook` policy gates).
+Hosts supporting dreaming register
 `everruns_core::host::dreaming::turn_end_listener(self)` on `BackgroundServices`.
 
 ## 0.54

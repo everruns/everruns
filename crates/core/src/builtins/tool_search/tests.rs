@@ -240,13 +240,10 @@ async fn test_in_result_reveal_keeps_the_stub_and_says_so() {
     );
 
     let ctx = ctx_for(&[]);
-    let prompt = cap
-        .system_prompt_contribution_with_config(&ctx, &config)
-        .await
-        .unwrap();
+    let prompt = cap.system_prompt_contribution(&ctx, &config).await.unwrap();
     assert!(prompt.contains("placeholder schema"));
     let default = cap
-        .system_prompt_contribution_with_config(&ctx, &json!({}))
+        .system_prompt_contribution(&ctx, &json!({}))
         .await
         .unwrap();
     assert_eq!(default, SYSTEM_PROMPT);

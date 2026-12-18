@@ -135,6 +135,8 @@ describe("AddModelDialog", () => {
 
 describe("Jev profile wire IDs", () => {
   it.each([
+    ["typesafe", "jev-1.16.0", "jev-1.16.0"],
+    ["openrouter", "jev-1.16.0", "typesafe/jev-1.16"],
     ["typesafe", "jev-1.14.0", "jev-1.14.0"],
     ["openrouter", "jev-1.14.0", "typesafe/jev-1.14"],
     ["openrouter", "jev-1.13.0", "typesafe/jev-1.13"],

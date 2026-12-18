@@ -26,7 +26,7 @@ const MAX_CLAIM_LEN: usize = 256;
 
 /// A personal agent whose metadata document checked out.
 #[derive(Debug, Clone)]
-pub(super) struct Client {
+pub(crate) struct Client {
     pub client_id: String,
     pub name: Option<String>,
     pub jwks: JwkSet,
@@ -83,7 +83,7 @@ fn check_document(client_id: &str, document: &Value) -> Result<(String, Option<S
 
 /// What an assertion's `aud` must be.
 #[derive(Debug, Clone, Copy)]
-pub(super) enum Audience<'a> {
+pub(crate) enum Audience<'a> {
     /// Exactly this string, not an array (spec 4.2, Session assertions).
     Exactly(&'a str),
     /// Any of these, as a string or in an array (RFC 7523 §3, client
@@ -93,7 +93,7 @@ pub(super) enum Audience<'a> {
 
 /// The claims of a checked assertion.
 #[derive(Debug, Clone, PartialEq)]
-pub(super) struct Assertion {
+pub(crate) struct Assertion {
     pub subject: String,
     pub jti: String,
 }
@@ -101,7 +101,7 @@ pub(super) struct Assertion {
 /// Check an assertion `client` signed: signature, `iss` (the `client_id`),
 /// `sub`, `aud`, lifetime and `jti`, at time `now`. The `jti` replay check is
 /// the caller's.
-pub(super) fn check_assertion(
+pub(crate) fn check_assertion(
     token: &str,
     client: &Client,
     audience: Audience<'_>,

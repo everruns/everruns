@@ -1,34 +1,34 @@
 ---
 title: Production & High Availability
-description: "Configure agentd for production: per-customer groups and spend caps, scoped secrets, named MCP services, auth, TLS, S3 storage, and multi-cell HA."
+description: "Configure agentd for production: per-customer namespaces, scoped secrets, named MCP services, auth, TLS, S3 storage, and multi-cell HA."
 sidebar:
   label: Production & HA
 ---
 
 This page covers running `agentd` in production: isolating customers with
-groups, scoping model keys and external secret resolvers, securing the HTTP API,
+namespaces, scoping model keys and external secret resolvers, securing the HTTP API,
 storing durable history in S3, and running a high-availability cluster.
 
 For failure guarantees, Prometheus alerts, and disaster recovery, see
 [Guarantees & Operations](/agentd/operations/).
 
-## Group sessions by customer for limits, spend, and keys
+## One namespace per customer
 
-Start `agentd` with a group label (`--group-label customer` or
-`AGENTD_GROUP_LABEL=customer`) and every new session must include that label.
-Its value identifies the session's group (for example, your customer or tenant
-id). Each group gets:
+Make a namespace per customer (or tenant, app, environment) with
+`PUT /v1/namespaces/{ns}`, push its agents and secrets there, and create its
+sessions with `POST /v1/namespaces/{ns}/sessions`. Each namespace gets:
 
-- **Its own concurrency and spend controls** via `PUT /v1/groups/{group}`:
-  - `limit`: maximum concurrent turns running at once.
-  - `suspended`: immediately stop starting new turns for that group.
-  - `spend_usd`: hard lifetime model-spend ceiling in USD. A turn that would
-    cross the cap stops before calling the model.
-- **Its own data encryption key**, used to seal that group's secrets.
-- **Its own secrets** (`PUT /v1/groups/{group}/secrets/{name}`), which take
-  priority over deployment-wide default secrets.
+- **Its own agents, secrets and settings**: names are unique inside it, and a
+  session uses and calls only its own namespace's.
+- **Its own data encryption key**, used to seal that namespace's secrets.
+- **Its own controls**: `open` (closed, no new turn starts; running turns
+  finish) and `max_running_turns` (turns it runs at once, per shard).
 
-Without `--group-label`, every session shares one default group.
+`agentd` meters what every turn costs and reports it on the stream (`Usage`
+records, with the namespace and the session's labels), but keeps no balances:
+spend limits are your controller's. When a customer should stop spending, close
+its namespace (`PUT /v1/namespaces/{ns}` with `{"open": false}`); per-session
+caps (cost per session and per turn) stay on each session.
 
 ## Model keys and secret sources
 
@@ -38,25 +38,27 @@ that provider:
 | Precedence | Scope | Route |
 | --- | --- | --- |
 | 1 (narrowest) | Session | `PUT /v1/sessions/{session}/secrets/{name}` |
-| 2 | Agent | `PUT /v1/agents/{agent}/secrets/{name}` |
-| 3 | Group | `PUT /v1/groups/{group}/secrets/{name}` |
-| 4 (fallback) | Deployment default | `PUT /v1/secrets/{name}` |
+| 2 | Agent | `PUT /v1/namespaces/{ns}/agents/{agent}/secrets/{name}` |
+| 3 (fallback) | Namespace | `PUT /v1/namespaces/{ns}/secrets/{name}` |
 
 A new or updated secret takes effect on turns within 30 seconds. Secret values
-never leave `agentd`: `GET /v1/secrets` returns names and revisions only.
+never leave `agentd`: `GET /v1/namespaces/{ns}/secrets` returns names and
+revisions only.
 
 Secrets support three sources:
 
-- **`value`**: stored encrypted under the group's data key; only executors open
+- **`value`**: stored encrypted under the namespace's data key; only executors open
   it when running a turn.
 - **`env`**: the name of an environment variable read on the executor. Disabled
   by default outside `--dev`; enable with `--env-secrets`
   (`AGENTD_ENV_SECRETS=true`). When enabled, `agentd` also registers provider
   keys found in its environment (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`,
-  `OPENROUTER_API_KEY`, `GEMINI_API_KEY`, `MISTRAL_API_KEY`) as default keys.
+  `OPENROUTER_API_KEY`, `GEMINI_API_KEY`, `MISTRAL_API_KEY`) as the default
+  namespace's keys.
 - **`resolve`**: `{"ref": "..."}`, fetched dynamically from your own secret
   service so raw keys never rest in `agentd`. The executor calls
-  `POST <resolver>/resolve` with `{"name", "ref", "group"}` and caches the
+  `POST <resolver>/resolve` with `{"name", "ref", "group"}` (`group` is the
+  namespace) and caches the
   returned `value` for `expires_in` seconds. Configure `AGENTD_RESOLVER_URL`
   (and optional `AGENTD_RESOLVER_TOKEN` bearer token) and enable with
   `--allow-secret-resolver` on `serve` (or `AGENTD_ALLOW_SECRET_RESOLVER=true`
@@ -90,6 +92,33 @@ Everruns Platform deployments run the data plane from the server binary,
 `edge` role for Platform routing. They keep product policy and provider
 credentials in the control plane; standalone installations keep their own
 composition.
+
+## Sandbox file mounts
+
+Sandboxes run at their provider, outside your install. On providers checked to
+support it (Daytona today), a new sandbox mounts the session's files at
+`/workspace` with FUSE, instead of getting a copy before each command. Files the
+agent writes there are session files as soon as they are saved.
+
+The sandbox downloads the `fsdmount` client from the file service and reaches it
+at `/v1/fsd/` on your install's public address. Tell the executors that address:
+
+- `AGENTD_FSD_SANDBOX_URL` on every process that runs turns, such as
+  `https://agentd.example.com`.
+- Helm chart: `publicUrl`; `agentd k8s up --public-url`.
+- Docker Compose: `PUBLIC_APP_URL`.
+
+The address must be reachable from the provider. Without it, sandboxes get
+one-way copies of the session's files. `agentd serve` and install gateways
+serve `/v1/fsd/` themselves; a larger install can run it apart with
+`agentd fsd --listen 0.0.0.0:7200`, so heavy file traffic cannot take session
+routing down with it. Each mount uses a token scoped to one session and one
+sandbox, renewed in place before it expires.
+
+A sandbox chooses once, when it is created: one that started with copies (or
+whose first mount failed) keeps copies for its life. See
+[File service (fsd)](/agentd/fsd/) for how the mount and the `fsdmount` client
+work.
 
 ## Authentication and TLS
 
@@ -127,7 +156,7 @@ For durable production storage:
    `agentd store-check`.
 2. Supply `AGENTD_DP_KEY` (32 random bytes, base64: `openssl rand -base64 32`)
    from your secret manager instead of relying on `<data>/dp.key`. It wraps
-   every group's data key; losing it makes sealed secrets unrecoverable.
+   every namespace's data key; losing it makes sealed secrets unrecoverable.
 
 ## Capacity sizing
 

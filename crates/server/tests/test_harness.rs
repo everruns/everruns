@@ -1158,6 +1158,11 @@ impl TestServer {
                     frontend_url: auth_config.frontend_url.clone(),
                     login_origin: auth_config.login_origin.clone(),
                     rate_limiter: auth_backend.rate_limiter.clone(),
+                    client_documents: Arc::new(
+                        auth::mcp_oauth::cimd::SafeClientDocumentFetcher::default(),
+                    ),
+                    client_assertion_replay:
+                        everruns_server::channels::a2a::signing::A2aReplayStore::in_memory(),
                 },
             ));
 

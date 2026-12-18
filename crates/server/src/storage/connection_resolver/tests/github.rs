@@ -503,7 +503,7 @@ async fn common_resource_revocation_blocks_the_next_native_github_mint() {
 /// no GitHub connection, answering `INPUT_MESSAGE` in a session whose parent
 /// is `parent` (or a top-level session when `None`). Returns the session and
 /// its input, since an input message id belongs to one session only.
-async fn helper_session(
+pub(super) async fn helper_session(
     fixture: &McpFixture,
     parent: Option<SessionId>,
     identity: ActorId,

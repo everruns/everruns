@@ -1115,20 +1115,22 @@ impl InProcessRuntime {
             snapshot.agent_id,
             &resolved.resolved_capability_configs,
             &self.session_services(org_id),
+            false,
         );
         for input in inputs {
             let mut message = input.into_message();
             if let Some(hooks) = &hooks {
                 let original = message.content_to_llm_string();
+                let mut hook_context = Vec::new();
                 let enforced = match hooks.check(&original).await {
-                    UserPromptDecision::Continue { message } if message != original => {
-                        Some((message, false))
+                    UserPromptDecision::Continue { message, context } => {
+                        hook_context = context;
+                        (message != original).then_some((message, false))
                     }
                     UserPromptDecision::Block {
                         reason,
                         user_message,
                     } => Some((user_message.unwrap_or(reason), true)),
-                    UserPromptDecision::Continue { .. } => None,
                 };
                 if let Some((safe_text, blocked)) = enforced {
                     // No reason boundary remains to carry a provider-only override.
@@ -1141,6 +1143,14 @@ impl InProcessRuntime {
                             .retain(|part| !matches!(part, ContentPart::Text(_)));
                     }
                     message.content.insert(0, ContentPart::text(safe_text));
+                }
+                // A steered input has no later reason boundary of its own, so
+                // portable context is stored with it.
+                if !hook_context.is_empty() {
+                    message.content.push(ContentPart::text(format!(
+                        "<plugin_hook_context event=\"UserPromptSubmit\">\n{}\n</plugin_hook_context>",
+                        hook_context.join("\n\n")
+                    )));
                 }
             }
             self.event_emitter

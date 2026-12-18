@@ -24,9 +24,21 @@ Routing is intentionally split: REST under `/api/*`, MCP OAuth under `/oauth/*`,
 
 ### Client trust and attribution
 
-The authorization page shows the selected redirect host and the access you are
-granting. Client names are self-declared; a familiar name or localhost callback
-does not verify an application's publisher. The `mcp` scope permits reading and
+The authorization page shows the client's name and logo, the selected redirect
+host and the access you are granting. Everruns accepts two kinds of clients:
+
+- **Client ID Metadata Documents** (CIMD): the client's ID is an HTTPS URL that
+  serves its metadata, as recommended by the MCP authorization specification.
+  Everruns fetches the document, accepts only the redirect URIs it lists, and
+  names the document's host on the authorization page and in **Settings > AI
+  clients** ("Verified by app.example.com"). Clients that declare `private_key_jwt` must sign each token
+  request with a key from the document's `jwks_uri` or `jwks`.
+- **Dynamic client registration**: the client registers itself first. Its
+  name, logo and links are self-declared and labeled as such.
+
+A familiar name or localhost callback does not verify an application's
+publisher. Logos are fetched once and stored, so the authorization page never
+loads images from a client's server. The `mcp` scope permits reading and
 changing data and running agents across your accessible organizations. Runs can
 incur costs. Narrower OAuth scopes are not currently supported.
 
@@ -209,8 +221,11 @@ works either way; **Check again** re-runs the check after you change the
 network list.
 
 An OAuth server from the catalog can be attached before anyone has signed in
-to it. The first **Authorize** or **Connect** registers Everruns with the
-server and signs in; until then the attachment shows **Connection required**
+to it. The first **Authorize** or **Connect** identifies Everruns to the
+server and signs in. When the server supports Client ID Metadata Documents,
+Everruns uses its own document at `/v1/oauth/client-metadata.json` (name,
+logo and website) and needs no registration; otherwise it registers
+dynamically; until then the attachment shows **Connection required**
 and its tools are unavailable. If a sign-in fails, you return to the page you
 started from with the reason, for example that the server's host is not on the
 organization's allowed network list.
@@ -231,6 +246,13 @@ authors when a sign-in stops working, and three days before one that cannot
 renew expires. Until someone signs in again, the server lists a single
 `sign_in_required` tool in place of its tools, so the agent can say what is
 missing instead of silently skipping that part of its work.
+
+When another agent starts this one as a subagent or thread, a server that
+acts as the agent and that this agent never signed in to uses the starting
+agent's own sign-in to the same server, so a helper needs no sign-in of its
+own. It still reaches only the servers attached to it. A person's sign-in is
+never lent. To keep the agent to its own sign-ins whoever starts it, run
+`everruns agents helper-connections set --agent-id <agent> --kind mcp --mode own`.
 
 The same states are available outside the console, so a script or Platform
 Chat can check and fix them:

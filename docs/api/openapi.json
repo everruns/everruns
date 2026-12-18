@@ -11327,6 +11327,101 @@
         }
       }
     },
+    "/v1/platform/agents/{agent_id}/helper-connections": {
+      "get": {
+        "tags": [
+          "agents"
+        ],
+        "summary": "Get an agent's connections when another agent starts it",
+        "description": "Show, for GitHub, Slack and MCP sign-ins, whether an agent acts through the starting agent's connection (`inherit`) or its own (`own`) when another agent starts it as a helper (a subagent or thread). GitHub and MCP default to `inherit`, Slack to `own`.",
+        "operationId": "get_agent_helper_connections",
+        "parameters": [
+          {
+            "name": "agent_id",
+            "in": "path",
+            "description": "Prefixed public identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentHelperConnections"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Agent not found"
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "agents-authoring",
+          "support": "preview"
+        }
+      },
+      "put": {
+        "tags": [
+          "agents"
+        ],
+        "summary": "Choose an agent's connection when another agent starts it",
+        "description": "Choose whether an agent acts through the starting agent's connection (`inherit`) or its own (`own`) for one kind of connection (`github`, `slack` or `mcp`) when another agent starts it as a helper. A helper that inherits Slack posts its messages into the starting agent's current Slack thread, as that agent's bot; one that inherits MCP uses the MCP servers the starting agent signed in to as itself. Lent connections are narrowed to what this agent may do.",
+        "operationId": "set_agent_helper_connection",
+        "parameters": [
+          {
+            "name": "agent_id",
+            "in": "path",
+            "description": "Prefixed public identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HelperConnectionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentHelperConnections"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "kind or mode is not recognised"
+          },
+          "404": {
+            "description": "Agent not found"
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "agents-authoring",
+          "support": "preview"
+        }
+      }
+    },
     "/v1/platform/agents/{agent_id}/mcp-attachments": {
       "get": {
         "tags": [
@@ -43788,6 +43883,25 @@
           }
         }
       },
+      "AgentHelperConnections": {
+        "type": "object",
+        "description": "How an agent uses each kind of connection when another agent starts it.",
+        "required": [
+          "agent_id",
+          "settings"
+        ],
+        "properties": {
+          "agent_id": {
+            "type": "string"
+          },
+          "settings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HelperConnectionSetting"
+            }
+          }
+        }
+      },
       "AgentKey": {
         "type": "object",
         "description": "An agent key as management sees it. Never carries the secret.",
@@ -48569,6 +48683,14 @@
             "type": "string",
             "description": "Name the client registered with. Self-declared: show it with the\nredirect hosts, which tell a real client apart from a lookalike."
           },
+          "client_uri": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The client's home page (HTTPS).",
+            "example": "https://claude.ai/"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -48586,6 +48708,22 @@
             ],
             "format": "date-time",
             "description": "Last request the client made on `/mcp`. Updated at most every few\nminutes."
+          },
+          "logo": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The client's logo as a `data:` image URL, fetched once from the URL\nthe client declared, so the page never loads a third-party image.",
+            "example": "data:image/png;base64,iVBORw0KGgo="
+          },
+          "metadata_document_host": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Host of the client's metadata document, for clients identified by a\nClient ID Metadata Document (an HTTPS URL as `client_id`). Unlike the\nname, this is verified: the document is served from that host.",
+            "example": "claude.ai"
           },
           "redirect_hosts": {
             "type": "array",
@@ -60024,6 +60162,64 @@
             "description": "`assigned`, or the rule that gives it (`rule:slack/T024BE7LD`)."
           }
         }
+      },
+      "HelperConnectionKind": {
+        "type": "string",
+        "description": "A kind of connection a helper may borrow.",
+        "enum": [
+          "github",
+          "slack",
+          "mcp"
+        ]
+      },
+      "HelperConnectionRequest": {
+        "type": "object",
+        "description": "One kind's mode.",
+        "required": [
+          "kind",
+          "mode"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "`github`, `slack` or `mcp`.",
+            "example": "slack"
+          },
+          "mode": {
+            "type": "string",
+            "description": "`inherit`: act through the starting agent's connection. `own`: act\nthrough this agent's own.",
+            "example": "inherit"
+          }
+        }
+      },
+      "HelperConnectionSetting": {
+        "type": "object",
+        "description": "One kind's setting as the API shows it.",
+        "required": [
+          "kind",
+          "mode",
+          "is_default"
+        ],
+        "properties": {
+          "is_default": {
+            "type": "boolean",
+            "description": "Whether `mode` is the kind's default (no stored setting)."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/HelperConnectionKind"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/HelperMode"
+          }
+        }
+      },
+      "HelperMode": {
+        "type": "string",
+        "description": "Whether a helper borrows the starting agent's connection.",
+        "enum": [
+          "inherit",
+          "own"
+        ]
       },
       "HostedToolCallData": {
         "type": "object",

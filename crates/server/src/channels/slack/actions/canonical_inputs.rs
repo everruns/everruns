@@ -136,6 +136,7 @@ impl DbSlackActionInvoker {
                         .flatten()
                 }));
         };
+        let posted = slack_ts_time(reference);
         tokio::time::timeout(std::time::Duration::from_secs(10), async {
             let mut to = i32::MAX;
             loop {
@@ -143,6 +144,9 @@ impl DbSlackActionInvoker {
                     return Ok(None);
                 };
                 for row in page.into_iter().rev() {
+                    if posted.is_some_and(|posted| appended_before_posted(row.ts, posted)) {
+                        return Ok(None);
+                    }
                     let meta = &row.data["message"]["metadata"];
                     if meta["_channel_id"] == endpoint
                         && (meta["slack_ts"] == reference || meta["slack_thread_ts"] == reference)
@@ -161,6 +165,33 @@ impl DbSlackActionInvoker {
         .await
         .map_err(failed)?
     }
+}
+
+/// How far an input's append time may run ahead of the Slack timestamp of
+/// the message it carries (clock skew between Slack and the data plane).
+const SLACK_CLOCK_SKEW: chrono::Duration = chrono::Duration::minutes(5);
+
+/// The time a Slack message timestamp (`<seconds>.<micros>`) names.
+fn slack_ts_time(reference: &str) -> Option<chrono::DateTime<chrono::Utc>> {
+    let seconds = reference.split_once('.')?.0.parse::<i64>().ok()?;
+    chrono::DateTime::from_timestamp(seconds, 0)
+}
+
+/// Whether an input appended at `appended` is older than any input that
+/// could carry a Slack message posted at `posted`.
+///
+/// Decision (2026-12-17): the newest-first reply lookup stops here. A
+/// reference that is not one of the session's inputs (the agent's own
+/// earlier post, a message from another conversation) otherwise walked a
+/// 39k-event session's whole input history, ran past the 10 s deadline and
+/// reached the agent as an internal error on every retry instead of the
+/// "not a Slack message of this conversation" answer it can act on. A
+/// message is appended after Slack stamps it, so nothing older can match.
+fn appended_before_posted(
+    appended: chrono::DateTime<chrono::Utc>,
+    posted: chrono::DateTime<chrono::Utc>,
+) -> bool {
+    appended < posted - SLACK_CLOCK_SKEW
 }
 
 /// Inputs one newest-first lookup page holds.
@@ -193,4 +224,43 @@ async fn newest_inputs(
         first.saturating_sub(1)
     };
     Ok(Some((page.events, next)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::{TimeZone, Utc};
+
+    #[test]
+    fn a_slack_timestamp_names_its_second() {
+        assert_eq!(
+            slack_ts_time("1797494812.587459"),
+            Some(Utc.with_ymd_and_hms(2026, 12, 17, 8, 6, 52).unwrap())
+        );
+        assert_eq!(slack_ts_time("not-a-ts"), None);
+        assert_eq!(slack_ts_time("99999999999999999999.1"), None);
+    }
+
+    #[test]
+    fn the_reply_lookup_stops_at_inputs_older_than_the_message() {
+        let posted = Utc.with_ymd_and_hms(2026, 12, 17, 8, 6, 52).unwrap();
+        // Appended after the post, or within the skew before it: may match.
+        assert!(!appended_before_posted(
+            posted + chrono::Duration::seconds(2),
+            posted
+        ));
+        assert!(!appended_before_posted(
+            posted - chrono::Duration::minutes(4),
+            posted
+        ));
+        // Appended well before Slack stamped the message: cannot carry it.
+        assert!(appended_before_posted(
+            posted - chrono::Duration::minutes(6),
+            posted
+        ));
+        assert!(appended_before_posted(
+            posted - chrono::Duration::days(3),
+            posted
+        ));
+    }
 }

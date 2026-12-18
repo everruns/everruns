@@ -5,8 +5,9 @@ use super::events::ConversationDelivery;
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 pub const SEND_CONVERSATION_TOOL: &str = "runtime_send_message";
-/// Eight MiB attachments encoded as base64, plus bounded text/envelope overhead.
-pub const MAX_CONVERSATION_REQUEST_BYTES: usize = 12 * 1024 * 1024;
+/// 25 MiB of attachments encoded as base64 (about 33.4 MiB), plus bounded
+/// text/envelope overhead.
+pub const MAX_CONVERSATION_REQUEST_BYTES: usize = 36 * 1024 * 1024;
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ConversationFile {

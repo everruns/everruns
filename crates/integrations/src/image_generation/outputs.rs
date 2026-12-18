@@ -12,6 +12,7 @@
 use base64::Engine;
 use everruns_contracts::ToolResultImage;
 use everruns_contracts::images::{ImageResponse, ImageUsage};
+use everruns_contracts::runtime::background::BackgroundOutcome;
 use everruns_contracts::runtime::image_services::CreateStoredImage;
 use everruns_contracts::runtime::tool_context::ToolContext;
 use everruns_contracts::runtime::tools::ToolExecutionResult;
@@ -166,11 +167,22 @@ pub(crate) async fn materialize_outputs(
         "source": input.source,
         "images": rendered_results,
         "usage": response.usage.map(usage_json),
+        "cost_usd": per_image_price(input.model).map(|price| price * rendered_results.len() as f64),
     });
     if rendered_images.is_empty() {
         ToolExecutionResult::success(result)
     } else {
         ToolExecutionResult::success_with_images(result, rendered_images)
+    }
+}
+
+/// List price per image for models billed per image rather than per token
+/// (Muse Image 2: $0.01, dev.meta.ai pricing, 2026-12-18). Session spend
+/// reads `cost_usd` when a result reports no token usage.
+pub(crate) fn per_image_price(model: &str) -> Option<f64> {
+    match model {
+        "muse-image-2.0" | "meta/muse-image-2" => Some(0.01),
+        _ => None,
     }
 }
 
@@ -267,4 +279,45 @@ pub(crate) fn infer_image_content_type(path: &str) -> Option<&'static str> {
     } else {
         None
     }
+}
+
+/// A finished foreground result as a background run's outcome.
+/// Shared by the image and video tools.
+pub(crate) fn background_outcome(
+    result: ToolExecutionResult,
+) -> Result<BackgroundOutcome, ToolExecutionResult> {
+    let result = match result {
+        ToolExecutionResult::Success(result)
+        | ToolExecutionResult::SuccessWithImages { result, .. } => result,
+        other => return Err(other),
+    };
+    let summary = summarize(&result);
+    Ok(BackgroundOutcome {
+        summary,
+        result,
+        raw_output: None,
+    })
+}
+
+fn summarize(result: &Value) -> String {
+    if let Some(path) = result.get("session_file").and_then(Value::as_str) {
+        return format!("Saved {path}");
+    }
+    if result.get("status").and_then(Value::as_str) == Some("rendering") {
+        let id = result.get("video_id").and_then(Value::as_str).unwrap_or("");
+        return format!("Still rendering {id}; collect it with generate_video job_id");
+    }
+    if let Some(images) = result.get("images").and_then(Value::as_array) {
+        let paths: Vec<&str> = images
+            .iter()
+            .filter_map(|image| {
+                image
+                    .get("session_file")
+                    .or_else(|| image.get("artifact_id"))
+                    .and_then(Value::as_str)
+            })
+            .collect();
+        return format!("Made {} image(s): {}", images.len(), paths.join(", "));
+    }
+    "Done".to_string()
 }

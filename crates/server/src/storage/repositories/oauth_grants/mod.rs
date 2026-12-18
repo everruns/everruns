@@ -115,7 +115,8 @@ impl Database {
     ) -> Result<Vec<OAuthGrantWithClientRow>> {
         let rows = sqlx::query_as::<_, OAuthGrantWithClientRow>(
             r#"
-            SELECT g.id, g.client_id, c.client_name, c.redirect_uris, g.access,
+            SELECT g.id, g.client_id, c.client_name, c.redirect_uris,
+                   c.source AS client_source, c.client_uri, c.logo_data_url, g.access,
                    g.allowed_org_ids, g.created_at, g.last_used_at
             FROM oauth_grants g
             JOIN oauth_clients c ON c.client_id = g.client_id

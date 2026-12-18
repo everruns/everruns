@@ -103,7 +103,7 @@ Three working examples use `agentd` standalone with no control plane (see
 
 | Example | What it shows |
 | --- | --- |
-| [Multi-tenant controller](/agentd/examples/controller/) | A backend in stdlib Python: model keys, agents from files, customers as groups with spend caps, session labels, and reading `/v1/stream` for per-customer cost. |
+| [Multi-tenant controller](/agentd/examples/controller/) | A backend in stdlib Python: model keys, agents from files, a namespace per customer, session labels, and reading `/v1/stream` for per-customer cost and limits. |
 | [Client-side tools](/agentd/examples/client-tools/) | Tools that stay inside your app: the agent pauses on `client_side` tool calls, your app runs them against its own data, and posts results back to resume the turn. |
 | [Custom Rust binary](/agentd/examples/custom-binary/) | `agentd` embedded in your own Rust binary via `StandardHost`, with a model provider and native tool compiled directly into your daemon. |
 
@@ -116,7 +116,7 @@ model:
 | --- | --- | --- | --- |
 | **Runs as** | In-process inside your Rust binary | Standalone server or multi-cell cluster | Control plane (API + PostgreSQL + UI) + `agentd` |
 | **Talk to it via** | Rust API | HTTP API, SSE stream, and `agentd` CLI | REST API, SDKs, CLI, MCP, channels, and UI |
-| **Owns users & orgs** | Your app | Your app (via session labels & groups) | Built in |
+| **Owns users & orgs** | Your app | Your app (via namespaces & session labels) | Built in |
 | **Durability** | In-memory or local SQLite | Replicated Raft cells + S3 | Replicated Raft cells + S3 + PostgreSQL |
 | **Best when** | You want agents inside a Rust app with zero extra services | You already have your own app, auth, and UI and want a durable agent backend | You want multi-tenant orgs, channels, schedules, and an operator UI out of the box |
 

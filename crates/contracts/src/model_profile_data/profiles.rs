@@ -83,6 +83,19 @@ fn reasoning_effort_toggle() -> ReasoningEffortConfig {
     }
 }
 
+/// Mistral 5 Nano and Flash: reasoning is always on (`none` is a 400) and
+/// the effort takes low, high and max. Default high.
+fn reasoning_effort_mistral_5() -> ReasoningEffortConfig {
+    ReasoningEffortConfig {
+        values: vec![
+            effort(ReasoningEffort::Low, "Low"),
+            effort(ReasoningEffort::High, "High"),
+            effort(ReasoningEffort::Max, "Max"),
+        ],
+        default: ReasoningEffort::High,
+    }
+}
+
 /// Reasoning effort for pre-gpt-5.1 models (gpt-5, gpt-5-mini, gpt-5-nano, gpt-5-codex)
 /// Default: medium, supports: low, medium, high (no none)
 fn reasoning_effort_gpt5_pre51() -> ReasoningEffortConfig {
@@ -293,7 +306,15 @@ const META_MUSE: &[&str] = &["meta", "openai", "openrouter", "openai_completions
 const MISTRAL: &[&str] = &["mistral", "openrouter", "openai_completions"];
 
 static REGISTRY: &[ModelDescriptor] = &[
-    // https://docs.typesafe.ai/models and https://openrouter.ai/typesafe/jev-1.14
+    // https://docs.typesafe.ai/models and https://openrouter.ai/typesafe/jev-1.16
+    // Jev 1.16 is TypeSafe's first LTSafe model: supported through at least
+    // 2026-12-16 + 24 months, with 12 months' notice before retirement.
+    md_service(
+        &["jev-1.16.0", "jev-1.16", "typesafe/jev-1.16"],
+        ModelVendor::TypeSafe,
+        &["typesafe", "openrouter"],
+        ServiceKind::Decisions,
+    ),
     md_service(
         &["jev-1.14.0", "jev-1.14", "typesafe/jev-1.14"],
         ModelVendor::TypeSafe,
@@ -427,6 +448,12 @@ static REGISTRY: &[ModelDescriptor] = &[
         &["gpt-image-1", "openai/gpt-image-1"],
         ModelVendor::OpenAi,
         OPENAI_IMAGES,
+        ServiceKind::Images,
+    ),
+    md_service(
+        &["muse-image-2.0", "meta/muse-image-2"],
+        ModelVendor::Meta,
+        &["meta", "openrouter"],
         ServiceKind::Images,
     ),
     md_service(
@@ -682,6 +709,29 @@ static REGISTRY: &[ModelDescriptor] = &[
             "mistral-small-2603",
             "mistral-small-latest",
             "mistralai/mistral-small-2603",
+        ],
+        ModelVendor::Mistral,
+        MISTRAL,
+    ),
+    // Mistral 5 Nano and Flash (public preview 2026-12-17, codename
+    // NemoChonk). La Plateforme serves `mistral-5-<size>` and the versioned
+    // `mistral-5-0-<size>`; OpenRouter `mistralai/`, Vercel `mistral/`.
+    md(
+        &[
+            "mistral-5-nano",
+            "mistral-5-0-nano",
+            "mistralai/mistral-5-nano",
+            "mistral/mistral-5-nano",
+        ],
+        ModelVendor::Mistral,
+        MISTRAL,
+    ),
+    md(
+        &[
+            "mistral-5-flash",
+            "mistral-5-0-flash",
+            "mistralai/mistral-5-flash",
+            "mistral/mistral-5-flash",
         ],
         ModelVendor::Mistral,
         MISTRAL,
@@ -1152,6 +1202,7 @@ fn jev_profile_data(canonical: &str) -> Option<ModelProfile> {
         return Some(gemini_decision_profile("Gemini Decision 1", "2026-11-11"));
     }
     let mut profile = jev_profile(match canonical {
+        "jev-1.16.0" => "Jev 1.16",
         "jev-1.14.0" => "Jev 1.14",
         "jev-1.13.0" => "Jev 1.13",
         "jev-latest" => "Jev Latest",
@@ -1159,6 +1210,16 @@ fn jev_profile_data(canonical: &str) -> Option<ModelProfile> {
     });
     if canonical == "jev-1.14.0" {
         profile.release_date = Some("2026-10-14".into());
+    }
+    if canonical == "jev-1.16.0" {
+        profile.release_date = Some("2026-12-16".into());
+        profile.description = Some(
+            "Typed calibrated decisions over text state. Long-term support (LTSafe) \
+             through at least 2028-12-16."
+                .into(),
+        );
+        // The profile keeps the standard $0.042/M rate: TypeSafe's $0.021/M
+        // introductory price ends 2026-12-31 and the profile outlives it.
     }
     Some(profile)
 }

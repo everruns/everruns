@@ -347,11 +347,23 @@ fn finalize_specs_from_configs(
     let mut hook_contributions: Vec<(String, Vec<crate::user_hook_types::UserHookSpec>)> =
         Vec::new();
     let mut disabled_contributions: Vec<String> = Vec::new();
-    for config in resolved_capability_configs {
-        let Some(capability) = capability_registry.get(config.capability_id()) else {
+    // Plugins turned off or missing their environment contribute nothing,
+    // hooks included: the same list collection uses.
+    let kept = crate::capabilities::without_skipped_plugins(resolved_capability_configs);
+    for config in kept.as_deref().unwrap_or(resolved_capability_configs) {
+        let specs = if everruns_contracts::is_plugin_capability(config.capability_id()) {
+            // Portable `hooks.json` handlers ride in the plugin's carried
+            // definition; plugins are never in the registry.
+            serde_json::from_value::<crate::capabilities::DeclarativeCapabilityDefinition>(
+                config.config_value().clone(),
+            )
+            .map(|definition| definition.user_hook_specs(config.capability_id()))
+            .unwrap_or_default()
+        } else if let Some(capability) = capability_registry.get(config.capability_id()) {
+            capability.user_hooks(config.config_value())
+        } else {
             continue;
         };
-        let specs = capability.user_hooks(config.config_value());
         if !specs.is_empty() {
             hook_contributions.push((config.capability_id().to_string(), specs));
         }
@@ -372,6 +384,22 @@ async fn lifecycle_configs<A: RuntimeHostAdapter>(
     harness_id: HarnessId,
     agent_id: Option<AgentId>,
 ) -> everruns_contracts::error::Result<Vec<everruns_contracts::CapabilityRef>> {
+    Ok(
+        lifecycle_session(adapter, org_id, session_id, harness_id, agent_id)
+            .await?
+            .0,
+    )
+}
+
+/// The session's resolved capability configs, and whether it is a root
+/// session (not a subagent's child session).
+async fn lifecycle_session<A: RuntimeHostAdapter>(
+    adapter: &A,
+    org_id: i64,
+    session_id: SessionId,
+    harness_id: HarnessId,
+    agent_id: Option<AgentId>,
+) -> everruns_contracts::error::Result<(Vec<everruns_contracts::CapabilityRef>, bool)> {
     let capability_registry = adapter.capability_registry();
     let harness = adapter
         .harness_store(org_id)
@@ -389,7 +417,10 @@ async fn lifecycle_configs<A: RuntimeHostAdapter>(
     };
     let resolved =
         resolve_runtime_capabilities(&harness, agent.as_ref(), &session, &capability_registry);
-    Ok(resolved.resolved_capability_configs)
+    Ok((
+        resolved.resolved_capability_configs,
+        session.parent_session_id.is_none(),
+    ))
 }
 
 #[path = "host/turn_end.rs"]
@@ -731,6 +762,8 @@ pub async fn detect_dependency_blocker<A: RuntimeHostAdapter>(
 /// provider context or automatic knowledge, and read text only for active hooks.
 pub(super) struct PromptHooks {
     hooks: Vec<Arc<dyn crate::lifecycle_hooks::TurnLifecycleHook>>,
+    /// Portable plugin `SessionStart` handlers; set for root sessions only.
+    session_start: Vec<Arc<dyn crate::lifecycle_hooks::TurnLifecycleHook>>,
     context: crate::lifecycle_hooks::TurnHookContext,
 }
 
@@ -740,7 +773,7 @@ impl PromptHooks {
         phase: &PhaseServices,
         input: &ReasonInput,
     ) -> Option<Self> {
-        let configs = lifecycle_configs(adapter, phase.org_id, phase.session_id, input.harness_id, input.agent_id)
+        let (configs, root) = lifecycle_session(adapter, phase.org_id, phase.session_id, input.harness_id, input.agent_id)
             .await.inspect_err(|error| {
                 warn!(session_id = %phase.session_id, %error, "failed to resolve user_prompt_submit hooks");
             }).ok()?;
@@ -752,9 +785,11 @@ impl PromptHooks {
             input.agent_id,
             &configs,
             &phase.session,
+            root,
         )
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn new(
         adapter: &impl RuntimeHostAdapter,
         org_id: i64,
@@ -763,6 +798,7 @@ impl PromptHooks {
         agent_id: Option<AgentId>,
         configs: &[everruns_contracts::CapabilityRef],
         session: &SessionServices,
+        with_session_start: bool,
     ) -> Option<Self> {
         let specs = finalize_specs_from_configs(
             configs,
@@ -774,8 +810,31 @@ impl PromptHooks {
             crate::user_hook_types::HookEvent::UserPromptSubmit,
             adapter.bash_hook_dispatcher(org_id),
         );
-        (!hooks.is_empty()).then(|| Self {
+        // User-config `session_start` hooks are advisory and fire when the
+        // server creates the session. Portable ones contribute context to the
+        // first model request, so they run here, at the first reason.
+        let session_start = if with_session_start {
+            let portable: Vec<_> = specs
+                .iter()
+                .filter(|spec| {
+                    matches!(
+                        spec.executor,
+                        crate::user_hook_types::ExecutorSpec::Portable(_)
+                    )
+                })
+                .cloned()
+                .collect();
+            crate::lifecycle_hooks::build_turn_lifecycle_hooks(
+                &portable,
+                crate::user_hook_types::HookEvent::SessionStart,
+                adapter.bash_hook_dispatcher(org_id),
+            )
+        } else {
+            Vec::new()
+        };
+        (!hooks.is_empty() || !session_start.is_empty()).then(|| Self {
             hooks,
+            session_start,
             context: crate::lifecycle_hooks::TurnHookContext {
                 session_id,
                 turn_id: Some(turn_id),
@@ -783,6 +842,11 @@ impl PromptHooks {
                 agent_id: agent_id.map(|a| a.to_string()),
             },
         })
+    }
+
+    /// Portable `SessionStart` context for the first model request.
+    async fn session_start_context(&self) -> Vec<String> {
+        crate::lifecycle_hooks::run_session_start_hooks(&self.session_start, &self.context).await
     }
 
     pub(super) async fn check(&self, text: &str) -> crate::lifecycle_hooks::UserPromptDecision {
@@ -793,6 +857,59 @@ impl PromptHooks {
         )
         .await
     }
+}
+
+/// Portable plugin `Stop` handlers for a root session's finishing turn, with
+/// the context they run under. Empty for subagent sessions: a child's answer
+/// goes back to its parent, which is the one about to stop.
+pub(super) async fn portable_stop_hooks<A: RuntimeHostAdapter>(
+    adapter: &A,
+    drive: &super::turn_loop::TurnDrive,
+) -> Option<(
+    Vec<Arc<dyn crate::lifecycle_hooks::TurnLifecycleHook>>,
+    crate::lifecycle_hooks::TurnHookContext,
+)> {
+    let (configs, root) = lifecycle_session(
+        adapter,
+        drive.org_id,
+        drive.session_id,
+        drive.harness_id,
+        drive.agent_id,
+    )
+    .await
+    .inspect_err(|error| {
+        warn!(session_id = %drive.session_id, %error, "failed to resolve stop hooks");
+    })
+    .ok()?;
+    if !root
+        || !configs
+            .iter()
+            .any(|config| everruns_contracts::is_plugin_capability(config.capability_id()))
+    {
+        return None;
+    }
+    let phase = PhaseServices::resolve(adapter, drive.org_id, drive.session_id, drive.agent_id);
+    let specs = finalize_specs_from_configs(
+        &configs,
+        &adapter.capability_registry(),
+        phase.session.augmentor.as_deref(),
+    );
+    let hooks = crate::lifecycle_hooks::build_turn_lifecycle_hooks(
+        &specs,
+        crate::user_hook_types::HookEvent::Stop,
+        adapter.bash_hook_dispatcher(drive.org_id),
+    );
+    (!hooks.is_empty()).then(|| {
+        (
+            hooks,
+            crate::lifecycle_hooks::TurnHookContext {
+                session_id: drive.session_id,
+                turn_id: Some(drive.turn_id),
+                org_id: org_public_id_from_internal(drive.org_id).parse().ok(),
+                agent_id: drive.agent_id.map(|a| a.to_string()),
+            },
+        )
+    })
 }
 
 pub async fn execute_reason_activity<A: RuntimeHostAdapter>(
@@ -871,6 +988,11 @@ pub(super) async fn run_reason<A: RuntimeHostAdapter>(
     // A `Block` aborts the turn via the `dependency_blocked` failure path. Hosts pass the
     // original input and later synthetic user messages, so every one crosses this boundary.
     let mut user_prompt_message_overrides = Vec::new();
+    // Portable `additional_context` per prompt message, delivered with that
+    // message on this model request only (Agent Plugins §7.3.5 leaves
+    // persistence to the client; stored history keeps the original input).
+    let mut prompt_hook_context: Vec<(MessageId, &'static str, Vec<String>)> = Vec::new();
+    let mut prompt_hooks = None;
     if !prompt_message_ids.is_empty()
         && let Some(hooks) = PromptHooks::for_reason(adapter, &phase, &input).await
     {
@@ -899,13 +1021,17 @@ pub(super) async fn run_reason<A: RuntimeHostAdapter>(
                         "blocked_by_user_prompt_hook",
                     ));
                 }
-                crate::lifecycle_hooks::UserPromptDecision::Continue { message } => {
+                crate::lifecycle_hooks::UserPromptDecision::Continue { message, context } => {
                     if message != original {
                         user_prompt_message_overrides.push((message_id, message));
+                    }
+                    if !context.is_empty() {
+                        prompt_hook_context.push((message_id, "UserPromptSubmit", context));
                     }
                 }
             }
         }
+        prompt_hooks = Some(hooks);
     }
     // Validate the executor-side registry before ReasonAtom exposes its tool
     // definitions to the model. This catches host wiring errors as
@@ -1099,6 +1225,22 @@ pub(super) async fn run_reason<A: RuntimeHostAdapter>(
                 .insert(0, ContentPart::text(message_override));
         }
     }
+    // Portable `SessionStart` runs once, before the first model request of a
+    // root session: the first reason of a session that has no reply yet.
+    if let Some(hooks) = &prompt_hooks
+        && input.iteration <= 1
+        && !hooks.session_start.is_empty()
+        && !crate::lifecycle_hooks::has_reply(&assembled.messages)
+    {
+        let context = hooks.session_start_context().await;
+        if !context.is_empty() {
+            prompt_hook_context
+                .insert(0, (input.context.input_message_id, "SessionStart", context));
+        }
+    }
+    for (message_id, event, context) in prompt_hook_context {
+        append_hook_context(&mut assembled.messages, message_id, event, &context);
+    }
     // A model switch is otherwise visible only in `llm.generation`, which is
     // diagnostic and off the reading path. Mark it here, where every host —
     // the durable worker and the in-process framework runtime alike — resolves
@@ -1117,6 +1259,24 @@ pub(super) async fn run_reason<A: RuntimeHostAdapter>(
         step,
     )
     .await
+}
+
+/// Add portable hook context to one message of the provider context. The
+/// stored message is untouched; the tag names the event that supplied it.
+fn append_hook_context(
+    messages: &mut [RuntimeMessage],
+    message_id: MessageId,
+    event: &str,
+    context: &[String],
+) {
+    let Some(message) = messages.iter_mut().find(|message| message.id == message_id) else {
+        warn!(%message_id, event, "plugin hook context has no message to attach to; dropped");
+        return;
+    };
+    message.content.push(ContentPart::text(format!(
+        "<plugin_hook_context event=\"{event}\">\n{}\n</plugin_hook_context>",
+        context.join("\n\n")
+    )));
 }
 
 #[path = "host/act_backend.rs"]

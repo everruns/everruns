@@ -1656,7 +1656,9 @@
     },
     {
       "category": "Integrations",
-      "dependencies": [],
+      "dependencies": [
+        "skills"
+      ],
       "docs_slug": "slack",
       "feature_flag": null,
       "features": [
@@ -1678,7 +1680,9 @@
     },
     {
       "category": "Integrations",
-      "dependencies": [],
+      "dependencies": [
+        "skills"
+      ],
       "docs_slug": null,
       "feature_flag": null,
       "features": [],
@@ -1918,6 +1922,25 @@
         "list_mcp_catalog",
         "list_user_mcp_servers",
         "remove_user_mcp_server"
+      ]
+    },
+    {
+      "category": "Media",
+      "dependencies": [
+        "skills"
+      ],
+      "docs_slug": "video-generation",
+      "feature_flag": null,
+      "features": [],
+      "grades": [
+        "prod",
+        "dev"
+      ],
+      "id": "video_generation",
+      "name": "Video Generation",
+      "status": "available",
+      "tools": [
+        "generate_video"
       ]
     },
     {

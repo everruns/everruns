@@ -795,7 +795,7 @@ export const ChatMessageList = memo(function ChatMessageList({
   };
 
   const attentionFor = (group: Event[], live: boolean) =>
-    turnAttention(group, live ? renderInteractiveToolCalls : null);
+    turnAttention(group, live ? renderInteractiveToolCalls : null, sessionId);
   const renderWorkLog = (
     event: Event,
     workEvents: Event[],

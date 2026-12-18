@@ -522,6 +522,107 @@ pub(super) fn third_party_profile_data(model_id: &str) -> Option<ModelProfile> {
             deprecation: None,
         }),
 
+        // Mistral 5 Nano (95B, ~7B active) and Mistral 5 Flash (422B, 24B
+        // active): open-weight multimodal MoE models, public preview
+        // 2026-12-17 (codename NemoChonk, pretrained with NVIDIA). Source:
+        // models.dev (openrouter + vercel providers) and Mistral's model pages
+        // (docs.mistral.ai/models/mistral-5-*): 1M context, 256K output,
+        // vision, function calling, structured output. List price from
+        // models.dev's vercel entry ($0.105/$0.30/$0.0125 Nano,
+        // $0.21/$0.60/$0.025 Flash); OpenRouter and Mistral bill a 50% launch
+        // discount, which the table leaves out so estimates do not silently
+        // halve when the promotion ends, as for Large 4.
+        //
+        // Reasoning is mandatory: OpenRouter answers 400 "Reasoning is
+        // mandatory" to effort `none` (probed 2026-12-18) and models.dev lists
+        // low/high/max. models.dev marks temperature unsupported. Knowledge
+        // cutoff not published.
+        "mistral-5-nano" => Some(ModelProfile {
+            name: "Mistral 5 Nano".into(),
+            family: "mistral-nano".into(),
+            description: None,
+            release_date: Some("2026-12-17".into()),
+            last_updated: Some("2026-12-17".into()),
+            attachment: true,
+            reasoning: true,
+            temperature: false,
+            knowledge: None,
+            tool_call: true,
+            structured_output: true,
+            open_weights: true,
+            cost: Some(ModelCost {
+                input: 0.105,
+                output: 0.30,
+                cache_read: Some(0.0125),
+                cache_write: None,
+                cost_tiers: vec![],
+            }),
+            limits: Some(ModelLimits {
+                context: 1_048_576,
+                input: None,
+                output: 262_144,
+                max_media: None,
+            }),
+            modalities: Some(ModelModalities {
+                input: vec![Modality::Text, Modality::Image],
+                output: vec![Modality::Text],
+            }),
+            reasoning_effort: Some(reasoning_effort_mistral_5()),
+            speed: None,
+            verbosity: None,
+            tool_search: false,
+            supported_parameters: Vec::new(),
+            supports_phases: false,
+            supports_server_compaction: false,
+            model_card_url: Some("https://docs.mistral.ai/models/mistral-5-nano".into()),
+            decisions: None,
+            images: None,
+            deprecation: None,
+        }),
+
+        "mistral-5-flash" => Some(ModelProfile {
+            name: "Mistral 5 Flash".into(),
+            family: "mistral-flash".into(),
+            description: None,
+            release_date: Some("2026-12-17".into()),
+            last_updated: Some("2026-12-17".into()),
+            attachment: true,
+            reasoning: true,
+            temperature: false,
+            knowledge: None,
+            tool_call: true,
+            structured_output: true,
+            open_weights: true,
+            cost: Some(ModelCost {
+                input: 0.21,
+                output: 0.60,
+                cache_read: Some(0.025),
+                cache_write: None,
+                cost_tiers: vec![],
+            }),
+            limits: Some(ModelLimits {
+                context: 1_048_576,
+                input: None,
+                output: 262_144,
+                max_media: None,
+            }),
+            modalities: Some(ModelModalities {
+                input: vec![Modality::Text, Modality::Image],
+                output: vec![Modality::Text],
+            }),
+            reasoning_effort: Some(reasoning_effort_mistral_5()),
+            speed: None,
+            verbosity: None,
+            tool_search: false,
+            supported_parameters: Vec::new(),
+            supports_phases: false,
+            supports_server_compaction: false,
+            model_card_url: Some("https://docs.mistral.ai/models/mistral-5-flash".into()),
+            decisions: None,
+            images: None,
+            deprecation: None,
+        }),
+
         // xAI Grok 4.7: frontier Grok for long-running agents. Source:
         // models.dev (xai provider). Pricing has a >200K-token tier.
         "grok-4.7" | "x-ai/grok-4.7" | "xai/grok-4.7" => Some(ModelProfile {

@@ -112,6 +112,11 @@ impl Host {
                 .capability(images.capability())
                 .allow_workspace_write(crate::config::ImagesConfig::OUTPUT_DIR)?;
         }
+        if let Some(videos) = &self.app.inner.config.videos {
+            builder = builder
+                .capability(videos.capability())
+                .allow_workspace_write(crate::config::VideosConfig::OUTPUT_DIR)?;
+        }
         if let Some(policy) = &spec.workspace_policy {
             builder = builder.workspace_policy(policy.clone());
         }

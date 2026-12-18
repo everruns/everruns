@@ -31,6 +31,7 @@ impl Capability for MutableInventory {
     async fn conversation_context_update_contribution(
         &self,
         _: &SystemPromptContext,
+        _config: &serde_json::Value,
     ) -> Option<String> {
         self.0.lock().unwrap().clone()
     }

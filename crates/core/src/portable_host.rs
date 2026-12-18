@@ -114,11 +114,8 @@ pub use extensions::{
     BashHookDispatcherFactory, SubagentDelegateFactory, ToolContextExtensionsFactory,
 };
 pub use extensions::{DisabledBashHookDispatcher, HostToolAugmentor};
+pub use file_store_decorators::PolicyFileStore;
 pub(crate) use file_store_decorators::apply_workspace_policy;
-#[allow(deprecated)]
-pub use file_store_decorators::{
-    ApprovalGatingFileStore, FileApprovalGate, PolicyFileStore, WriteBlocklistFileStore,
-};
 pub use in_memory::{
     InMemoryAgentStore, InMemoryCompactionCheckpointStore, InMemoryHarnessStore,
     InMemoryProviderStore, InMemorySessionFileStore, InMemorySessionFileSystemFactory,
@@ -151,8 +148,7 @@ pub use trusted_extensions::{
     StoreExtensions, add_automatic_knowledge, automatic_knowledge,
 };
 pub use turn_backend::{
-    InProcessBackend, TurnBackend, TurnBackendFactory, TurnInput, TurnRequest, TurnScope,
-    TurnTicket,
+    InProcessBackend, TurnBackend, TurnInput, TurnRequest, TurnScope, TurnTicket,
 };
 pub use turn_completion_check::{COMPLETION_REVIEW_PURPOSE, REVIEW_TIMEOUT};
 pub use turn_loop::{

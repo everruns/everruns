@@ -36,8 +36,8 @@ First match wins:
 2. The organization default image model (`image_model_defaults`, `/v1/platform/models/images-default`),
    via `get_image_model(None)`. Setting it requires an enabled model whose service is `images`.
 3. `PLATFORM_DEFAULT_IMAGE_MODEL` (`gpt-image-2.6-flare`).
-4. With `fallback: auto`, Muse Image on Meta or OpenRouter when no provider serves the
-   GPT Image model.
+4. With `fallback: auto`, Muse Image 2 (`muse-image-2.0`) on Meta or OpenRouter when no
+   provider serves the GPT Image model.
 
 The provider-type path tries provider types in order (GPT Image: OpenAI, Azure OpenAI,
 OpenRouter; Muse: Meta, OpenRouter) and skips a provider whose masked profile lacks the
@@ -53,7 +53,10 @@ non-OpenAI/Azure surfaces because OpenRouter serves GPT Image 2.6 as raster stil
 - `frames` and `frame_duration_ms` are GIF-only and checked against `GifLimits`.
 - A configured quality or complexity the model lacks is dropped (the model default
   applies); one the call asked for explicitly is a tool error, so the model can retry.
-- Partial images stream only for a single still.
+- Partial images stream only for a single still. Meta rejects `quality`, `background`
+  and `partial_images` for every Muse model, so the driver drops them there; Muse edits
+  send sources as `image[0]`, `image[1]` (up to 10).
+- `generate_image` and `edit_image` also run as `spawn_background` runs.
 
 ## Outputs
 

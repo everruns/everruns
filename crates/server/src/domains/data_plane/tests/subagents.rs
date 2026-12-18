@@ -21,6 +21,7 @@ async fn a_shards_subagent_gets_a_record_under_its_parent() {
         agent_id: None,
         title: Some("Researcher".into()),
         locale: None,
+        parent_ancestors: None,
     };
     let child = SessionId::new();
 
@@ -100,6 +101,7 @@ async fn a_grandchild_that_arrives_before_its_parent_waits_for_it() {
         agent_id: None,
         title: None,
         locale: None,
+        parent_ancestors: None,
     };
     let (child, grandchild) = (SessionId::new(), SessionId::new());
     let now = chrono::Utc::now().timestamp_millis();
@@ -150,6 +152,7 @@ async fn a_child_of_its_parents_own_agent_runs_the_parents_agent() {
         agent_id: Some(everruns_contracts::typed_id::AgentId::new().to_string()),
         title: Some("Color check".into()),
         locale: None,
+        parent_ancestors: None,
     };
     let child = SessionId::new();
     let now = chrono::Utc::now().timestamp_millis();
@@ -287,6 +290,7 @@ async fn a_child_of_another_agent_gets_its_own_pinned_sandbox() {
         agent_id: Some(developer.to_string()),
         title: Some("Developer".into()),
         locale: None,
+        parent_ancestors: None,
     };
     subagents::record(&cp, ORG, &child.to_string(), &origin, 0)
         .await
@@ -335,6 +339,7 @@ async fn a_detached_peer_is_recorded_without_a_parent_under_its_spawners_root() 
         agent_id: None,
         title: Some("Watcher".into()),
         locale: None,
+        parent_ancestors: None,
     };
     let peer = SessionId::new();
     subagents::record(

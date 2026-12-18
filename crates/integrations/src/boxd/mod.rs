@@ -321,7 +321,7 @@ mod tests {
                 everruns_contracts::typed_id::SessionId::new(),
             );
         let prompt = BoxdCapability
-            .system_prompt_contribution(&ctx)
+            .system_prompt_contribution(&ctx, &serde_json::Value::Null)
             .await
             .unwrap();
         assert!(prompt.contains("boxd_create_sandbox"));

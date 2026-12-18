@@ -185,6 +185,8 @@ impl PluginFileSet {
                 homepage: None,
                 repository: None,
                 license: None,
+                privacy_policy_url: None,
+                terms_of_service_url: None,
                 keywords: Vec::new(),
                 icon: None,
                 extensions: Default::default(),
@@ -461,7 +463,7 @@ mod tests {
         fs.files.insert("plugin.json".into(), br#"{"$schema":"https://agent-plugins.org/schemas/2.0.0/plugin.schema.json","name":"future"}"#.to_vec());
         assert_eq!(
             fs.manifest().unwrap_err(),
-            "unsupported Agent Plugins schema 'https://agent-plugins.org/schemas/2.0.0/plugin.schema.json'; supported schema is https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"
+            "unsupported Agent Plugins schema 'https://agent-plugins.org/schemas/2.0.0/plugin.schema.json'; supported schemas are https://agent-plugins.org/schemas/1.0.0/plugin.schema.json and https://agent-plugins.org/schemas/1.1.0/plugin.schema.json"
         );
         fs.files.insert(
             "plugin.json".into(),

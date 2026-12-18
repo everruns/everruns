@@ -946,7 +946,8 @@ mod tests {
                 "google/gemini-decision-2",
                 "jev-latest",
                 "typesafe/jev-1.13",
-                "typesafe/jev-1.14"
+                "typesafe/jev-1.14",
+                "typesafe/jev-1.16"
             ]
         );
 
@@ -995,7 +996,8 @@ mod tests {
                 "jev-latest",
                 "liquid/d1.1",
                 "typesafe/jev-1.13",
-                "typesafe/jev-1.14"
+                "typesafe/jev-1.14",
+                "typesafe/jev-1.16"
             ]
         );
         let d1 = synced.iter().find(|m| m.model_id == "liquid/d1.1").unwrap();

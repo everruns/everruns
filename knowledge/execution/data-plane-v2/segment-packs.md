@@ -97,6 +97,13 @@ about $5/h at 1.34.
   36,000-event session took executors past 1 GiB, 2026-12-17). Range reads
   decode only the events they return (`store::decode_range`). Under memory pressure the store loop passes `idle_for = 0`, which
   flushes every session with a tail on each 500 ms pass and adds segments.
+- An executor reads the open turn's events whole and only messages before
+  it (`SessionState::turn_from`). A finished turn's start does not count: it
+  kept everything since the last turn whole, 40,000 events for one turn of a
+  session whose last turn was long ago. `agentd-testkit/tests/big_session.rs`
+  keeps a 40,000-event session flushed and unloaded and bounds what its next
+  turn decodes (`store::EVENTS_DECODED`), not how long it takes: every
+  long-session bug of December 2026 passed suites of short sessions.
 
 ### The per-turn `retired` write
 

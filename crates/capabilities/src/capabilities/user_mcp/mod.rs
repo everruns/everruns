@@ -174,7 +174,7 @@ impl Capability for UserMcpCapability {
             .collect()
     }
 
-    async fn system_prompt_contribution_with_config(
+    async fn system_prompt_contribution(
         &self,
         _ctx: &SystemPromptContext,
         config: &Value,

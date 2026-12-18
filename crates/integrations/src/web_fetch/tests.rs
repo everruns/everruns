@@ -1151,10 +1151,7 @@ async fn capability_configuration_aligns_schema_prompt_and_download_behavior() {
         }
         let session = SessionId::new();
         let prompt = capability
-            .system_prompt_contribution_with_config(
-                &SystemPromptContext::without_file_store(session),
-                &config,
-            )
+            .system_prompt_contribution(&SystemPromptContext::without_file_store(session), &config)
             .await
             .unwrap();
         assert_eq!(prompt.contains("save_to_file"), enabled);

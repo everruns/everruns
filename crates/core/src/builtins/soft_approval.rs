@@ -346,15 +346,6 @@ impl Capability for SoftApprovalCapability {
     async fn system_prompt_contribution(
         &self,
         ctx: &crate::builtins::capabilities::SystemPromptContext,
-    ) -> Option<String> {
-        // Callers that collect without per-capability config still get the
-        // level in force: a session override, else the default.
-        render_approval_block(self.effective_mode(&ctx.session_id, &Value::Null))
-    }
-
-    async fn system_prompt_contribution_with_config(
-        &self,
-        ctx: &crate::builtins::capabilities::SystemPromptContext,
         config: &Value,
     ) -> Option<String> {
         // Resolved per turn, so `set_approval_mode` and a config edit both take
@@ -803,7 +794,7 @@ mod tests {
 
         // Enabled with no config: the default level contributes a block.
         let default_block = capability
-            .system_prompt_contribution_with_config(&ctx, &json!({}))
+            .system_prompt_contribution(&ctx, &json!({}))
             .await
             .expect("default block");
         assert!(default_block.contains("level normal"));
@@ -811,7 +802,7 @@ mod tests {
         // Config picks the level.
         assert!(
             capability
-                .system_prompt_contribution_with_config(&ctx, &json!({"mode": "off"}))
+                .system_prompt_contribution(&ctx, &json!({"mode": "off"}))
                 .await
                 .is_none()
         );
@@ -826,7 +817,7 @@ mod tests {
         assert!(result.is_success());
         assert!(
             capability
-                .system_prompt_contribution_with_config(&ctx, &json!({"mode": "protective"}))
+                .system_prompt_contribution(&ctx, &json!({"mode": "protective"}))
                 .await
                 .is_none(),
             "the session override must beat the configured level"
@@ -836,7 +827,7 @@ mod tests {
         let other = SystemPromptContext::without_file_store(SessionId::new());
         assert!(
             capability
-                .system_prompt_contribution_with_config(&other, &json!({"mode": "protective"}))
+                .system_prompt_contribution(&other, &json!({"mode": "protective"}))
                 .await
                 .expect("other session keeps the configured level")
                 .contains("level protective")
@@ -1047,7 +1038,7 @@ mod tests {
         // Empty host setting falls through to config.
         assert!(
             capability
-                .system_prompt_contribution_with_config(&ctx, &json!({"mode": "protective"}))
+                .system_prompt_contribution(&ctx, &json!({"mode": "protective"}))
                 .await
                 .expect("configured block")
                 .contains("level protective")
@@ -1062,7 +1053,7 @@ mod tests {
         assert_eq!(*setting.0.lock().unwrap(), Some(ApprovalMode::Off));
         assert!(
             capability
-                .system_prompt_contribution_with_config(&ctx, &json!({"mode": "protective"}))
+                .system_prompt_contribution(&ctx, &json!({"mode": "protective"}))
                 .await
                 .is_none(),
             "the host setting wins over config, in every session it covers"

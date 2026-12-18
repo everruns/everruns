@@ -126,6 +126,7 @@ fn noul_criteria_are_omitted_or_complete_on_the_wire() {
 #[tokio::test]
 async fn jev_1_14_and_latest_use_exact_account_wire_ids() {
     for (model, wire) in [
+        ("jev-1.16.0", "typesafe/jev-1.16"),
         ("jev-1.14.0", "typesafe/jev-1.14"),
         ("typesafe/jev-1.14", "typesafe/jev-1.14"),
         ("jev-latest", "~typesafe/jev-latest"),

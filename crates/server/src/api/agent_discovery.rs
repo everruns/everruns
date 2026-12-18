@@ -206,8 +206,10 @@ fn render_auth_md(state: &AppState) -> String {
          Everruns is a durable agent platform. Credentials below are bound to a \
          human-owned account; there is no anonymous access.\n\n\
          ## Method 1: MCP over OAuth 2.1 (preferred for agents)\n\n\
-         The MCP endpoint supports OAuth dynamic client registration, so a client \
-         can register itself without a human pre-provisioning it.\n\n\
+         The MCP endpoint supports OAuth dynamic client registration and Client ID \
+         Metadata Documents (send the HTTPS URL of your client metadata document as \
+         `client_id`), so a client can identify itself without a human \
+         pre-provisioning it.\n\n\
          | Field | Value |\n\
          | --- | --- |\n\
          | MCP endpoint (resource) | <{root}/mcp> |\n\
@@ -290,8 +292,9 @@ fn render_llms_txt(state: &AppState) -> String {
     let root = &state.root_url;
     let api = &state.api_base_url;
     let auth = if state.auth_enforced() {
-        "OAuth 2.1 with dynamic client registration: a standard MCP client \
-         registers itself, a human approves once in the browser, and the client \
+        "OAuth 2.1 with dynamic client registration or a Client ID Metadata \
+         Document: a standard MCP client registers itself or names its metadata \
+         document URL, a human approves once in the browser, and the client \
          receives a token. The REST API takes a personal access token instead."
     } else {
         "Authentication is disabled on this server (local development): call \

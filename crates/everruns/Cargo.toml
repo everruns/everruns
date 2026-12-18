@@ -131,6 +131,10 @@ lua = ["everruns-core/direct-egress", "dep:everruns-integrations", "everruns-int
 # Image, Muse Image or Gemini, with provider keys from the environment
 # (`everruns::images`).
 images = ["everruns-core/direct-egress", "dep:everruns-integrations", "everruns-integrations/image-generation"]
+# The `video_generation` capability: Muse Video 2 clips on a Meta or
+# OpenRouter key from the environment (`everruns::videos`). Implies `images`,
+# whose credential lookup it shares.
+videos = ["images", "everruns-integrations/video-generation"]
 # Run commands on the machine this process is already running on, with nothing
 # between the command and the filesystem. Opt-in because it is the one target
 # that contains nothing; the contract types compile without it.
@@ -357,6 +361,10 @@ required-features = ["openai"]
 [[example]]
 name = "image_generation"
 required-features = ["openai", "images", "local"]
+
+[[example]]
+name = "video_generation"
+required-features = ["openai", "videos", "local"]
 
 [[example]]
 name = "explicit_communication"

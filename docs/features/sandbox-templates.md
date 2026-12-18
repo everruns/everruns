@@ -13,8 +13,11 @@ Sandbox Templates and Harnesses are separate. A Harness defines behavior and may
 policy or let an Agent offer template bindings. A template selects Bashkit, Daytona, or another
 execution target without changing the ordinary shell and file tools the model uses.
 
-Managed Sandbox file tools use `/workspace` for Session files. When the Sandbox mounts
-those files directly, it keeps repository checkouts on its local disk under `/repos`.
+Managed Sandbox file tools use `/workspace` for Session files. A new Daytona Sandbox
+mounts those files directly when the deployment has a public address
+([how it works](/explanation/architecture/#session-files-in-sandboxes)); other Sandboxes
+get a copy before each command. A mounted Sandbox keeps repository checkouts on its
+local disk under `/repos`.
 Use `list_directory` with a path such as `/repos/app` or `glob` with a pattern such as
 `/repos/app/src/*.rs`. Relative paths and glob patterns start in `/workspace`.
 

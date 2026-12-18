@@ -54,6 +54,8 @@ agents health-checks get	--agent-id! --context-revision --reason --run-id!
 agents health-checks latest get	--agent-id! --context-revision --reason
 agents health-checks list	--agent-id! --context-revision --reason
 agents health-checks trigger	--agent-id! --context-revision --reason
+agents helper-connections get	--agent-id! --context-revision --reason
+agents helper-connections set	--agent-id! --context-revision --kind! --mode! --reason
 agents import	--content --format --reason --target <file>
 agents list	--context-revision --include-archived --limit --offset --reason --search
 agents mcp list	--context-revision --id --reason <id>

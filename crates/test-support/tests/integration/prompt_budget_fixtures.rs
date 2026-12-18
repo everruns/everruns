@@ -10,7 +10,7 @@ use everruns_test_support::SampleDataCapability;
 async fn assert_contribution_under(cap: &dyn Capability, max_bytes: usize) {
     let ctx = SystemPromptContext::without_file_store(SessionId::new());
     let prompt = cap
-        .system_prompt_contribution(&ctx)
+        .system_prompt_contribution(&ctx, &serde_json::Value::Null)
         .await
         .unwrap_or_else(|| panic!("{} did not contribute a prompt", cap.id()));
     assert!(

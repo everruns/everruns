@@ -1174,6 +1174,78 @@ impl Database {
         Ok(exists)
     }
 
+    /// Whether `id` chose its own harness or sandbox (`Some(true)`), took
+    /// its agent's (`Some(false)`), or predates the record (`None`).
+    pub async fn session_own_setup(&self, org_id: i64, id: SessionId) -> Result<Option<bool>> {
+        Ok(
+            sqlx::query_scalar("SELECT own_setup FROM sessions WHERE org_id = $1 AND id = $2")
+                .bind(org_id)
+                .bind(id)
+                .fetch_optional(&self.pool)
+                .await?
+                .flatten(),
+        )
+    }
+
+    /// Record whether `id` chose its own harness or sandbox.
+    pub async fn set_session_own_setup(&self, org_id: i64, id: SessionId, own: bool) -> Result<()> {
+        sqlx::query("UPDATE sessions SET own_setup = $3 WHERE org_id = $1 AND id = $2")
+            .bind(org_id)
+            .bind(id)
+            .bind(own)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    /// Move `id` to `harness_id`: the harness its agent runs now. Whether
+    /// the session changed.
+    pub async fn set_session_harness(
+        &self,
+        org_id: i64,
+        id: SessionId,
+        harness_id: HarnessId,
+    ) -> Result<bool> {
+        let changed = sqlx::query(
+            r#"
+            UPDATE sessions SET harness_id = $3, updated_at = NOW()
+            WHERE org_id = $1 AND id = $2 AND deleted_at IS NULL
+              AND harness_id IS DISTINCT FROM $3
+            "#,
+        )
+        .bind(org_id)
+        .bind(id)
+        .bind(harness_id)
+        .execute(&self.pool)
+        .await?;
+        Ok(changed.rows_affected() > 0)
+    }
+
+    /// Live sessions of agent `agent_id` that run a harness other than
+    /// `harness_id` and did not choose their own setup: those that follow
+    /// the agent to `harness_id`.
+    pub async fn sessions_behind_agent_harness(
+        &self,
+        org_id: i64,
+        agent_id: AgentId,
+        harness_id: HarnessId,
+    ) -> Result<Vec<SessionId>> {
+        Ok(sqlx::query_scalar(
+            r#"
+            SELECT id FROM sessions
+            WHERE org_id = $1 AND agent_id = $2 AND deleted_at IS NULL
+              AND harness_id IS DISTINCT FROM $3
+              AND own_setup IS NOT TRUE
+            ORDER BY updated_at DESC
+            "#,
+        )
+        .bind(org_id)
+        .bind(agent_id)
+        .bind(harness_id)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
     /// Update session by org and session id
     pub async fn update_session(
         &self,

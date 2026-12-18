@@ -37,6 +37,21 @@ pub struct ConnectedClient {
     pub client_name: String,
     /// Hosts the client's registered redirect URIs point at.
     pub redirect_hosts: Vec<String>,
+    /// Host of the client's metadata document, for clients identified by a
+    /// Client ID Metadata Document (an HTTPS URL as `client_id`). Unlike the
+    /// name, this is verified: the document is served from that host.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = "claude.ai")]
+    pub metadata_document_host: Option<String>,
+    /// The client's logo as a `data:` image URL, fetched once from the URL
+    /// the client declared, so the page never loads a third-party image.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = "data:image/png;base64,iVBORw0KGgo=")]
+    pub logo: Option<String>,
+    /// The client's home page (HTTPS).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = "https://claude.ai/")]
+    pub client_uri: Option<String>,
     pub access: ConnectedClientAccess,
     /// True when the client may act in every organization the person belongs to.
     pub all_organizations: bool,
@@ -76,6 +91,17 @@ impl From<OAuthGrantWithClientRow> for ConnectedClient {
         Self {
             id: row.id,
             redirect_hosts: redirect_hosts(&row.redirect_uris),
+            metadata_document_host: (row.client_source == "metadata_document")
+                .then(|| {
+                    url::Url::parse(&row.client_id)
+                        .ok()
+                        .and_then(|url| url.host_str().map(str::to_string))
+                })
+                .flatten(),
+            logo: row
+                .logo_data_url
+                .filter(|url| url.starts_with("data:image/")),
+            client_uri: row.client_uri,
             client_name: row.client_name,
             access: if row.access == "read_only" {
                 ConnectedClientAccess::ReadOnly

@@ -63,6 +63,44 @@ An agent takes plugins in two ways:
 - In Work Chat, the channel can let people add approved plugins to their own
   conversations, or turn off one the agent includes, from **Customizations**.
 
+## Hooks
+
+A plugin in Agent Plugins 1.1 format can ship a `hooks.json`. Its handlers
+run at five points of a conversation, each in the session's sandboxed shell
+with the plugin's files read-only at `$PLUGIN_ROOT`:
+
+```json
+{
+  "$schema": "https://agent-plugins.org/schemas/1.1.0/hooks.schema.json",
+  "hooks": {
+    "PreToolUse": [
+      { "command": "./hooks/guard.sh" }
+    ],
+    "Stop": [
+      { "command": "python3", "args": ["${PLUGIN_ROOT}/hooks/check_tests.py"] }
+    ]
+  }
+}
+```
+
+| Event | What a handler can do |
+|---|---|
+| `SessionStart` | Add context to the first model request of a conversation |
+| `UserPromptSubmit` | Add context to the message, or deny it with a reason |
+| `PreToolUse` | Deny a tool call with a reason |
+| `PostToolUse` | Add context to a tool result |
+| `Stop` | Ask the agent to keep going, with a reason |
+
+A handler reads the event as JSON on stdin and prints one JSON object, or
+nothing for no opinion. `bash` scripts and `python3` run; `node` does not. A
+handler that fails, times out after 10 seconds or prints something invalid is
+ignored, so a broken plugin never blocks a conversation. Allowing a tool call
+does not skip Tool Approval, and a `Stop` continuation counts against the
+agent's continuation limits.
+
+A plugin with hooks is attached like any other plugin, *All approved*
+included: handlers only run in the session's sandboxed shell.
+
 ## Risk
 
 Medium. A loaded plugin's MCP servers can act with the sign-in an admin chose
