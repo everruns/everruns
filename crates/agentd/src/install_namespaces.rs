@@ -279,3 +279,26 @@ pub(super) async fn delete_setting(
         .await?;
     Ok(StatusCode::NO_CONTENT)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_controller_names_secrets_with_its_own_ids() {
+        // The hosted control plane names a provider's key after the name a
+        // person typed (2026-12-18: "llm:notebook llmsim 82bf6cd5" was
+        // refused, so the org's whole config never arrived).
+        for ok in [
+            "llm:notebook llmsim 82bf6cd5",
+            "web-search-key:42",
+            "llm:Café",
+            "MCP_a_b_X",
+        ] {
+            assert!(valid_key(ok), "{ok}");
+        }
+        for bad in ["", " lead", "trail ", "a/b", "a@scope", "a\\b", "tab\there"] {
+            assert!(!valid_key(bad), "{bad:?}");
+        }
+    }
+}

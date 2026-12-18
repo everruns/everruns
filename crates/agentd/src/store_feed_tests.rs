@@ -12,6 +12,7 @@ struct Unordered {
     largest_range: AtomicU64,
     reads: AtomicU64,
     listings: AtomicU64,
+    listed_rows: Arc<AtomicU64>,
 }
 impl std::fmt::Display for Unordered {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -63,9 +64,28 @@ impl ObjectStore for Unordered {
     fn list(&self, prefix: Option<&Path>) -> BoxStream<'static, object_store::Result<ObjectMeta>> {
         self.listings.fetch_add(1, Ordering::Relaxed);
         let stream = self.inner.list(prefix);
+        let counted = self.listed_rows.clone();
         // Test-only reversal proves callers cannot truncate an unordered list.
         futures::stream::once(async move {
             let mut rows = stream.try_collect::<Vec<_>>().await?;
+            counted.fetch_add(rows.len() as u64, Ordering::Relaxed);
+            rows.reverse();
+            Ok::<_, object_store::Error>(futures::stream::iter(rows.into_iter().map(Ok)))
+        })
+        .try_flatten()
+        .boxed()
+    }
+    fn list_with_offset(
+        &self,
+        prefix: Option<&Path>,
+        offset: &Path,
+    ) -> BoxStream<'static, object_store::Result<ObjectMeta>> {
+        // Like a real object store: only names after `offset` are listed.
+        let stream = self.inner.list_with_offset(prefix, offset);
+        let counted = self.listed_rows.clone();
+        futures::stream::once(async move {
+            let mut rows = stream.try_collect::<Vec<_>>().await?;
+            counted.fetch_add(rows.len() as u64, Ordering::Relaxed);
             rows.reverse();
             Ok::<_, object_store::Error>(futures::stream::iter(rows.into_iter().map(Ok)))
         })
@@ -90,6 +110,7 @@ fn store() -> (Store, Arc<Unordered>) {
         largest_range: AtomicU64::new(0),
         reads: AtomicU64::new(0),
         listings: AtomicU64::new(0),
+        listed_rows: Arc::new(AtomicU64::new(0)),
     });
     (
         Store {
@@ -219,6 +240,60 @@ async fn conflicting_overlap_bad_bounds_and_oversize_single_rows_are_explicit_er
             .to_string()
             .contains("byte limit")
     );
+}
+#[tokio::test]
+async fn a_caught_up_reader_lists_only_the_archive_tail() {
+    // Production, 2026-12-18: a shard's archive held hundreds of thousands
+    // of objects, and every stream poll listed all of them (and every older
+    // incarnation's), so the control plane's reader never got a page.
+    let (store, inner) = store();
+    store.put_feed("shard", 1, &[row(1, 0, 0)]).await.unwrap();
+    for batch in 0..2_000u64 {
+        let first = 1_000 + batch * 10;
+        store
+            .put_feed("shard", 2, &[row(first, 0, 0), row(first + 5, 0, 0)])
+            .await
+            .unwrap();
+    }
+    let last = 1_000 + 1_999 * 10 + 5;
+    inner.listed_rows.store(0, Ordering::Relaxed);
+    let listings = inner.listings.load(Ordering::Relaxed);
+    // Caught up: nothing after the last record, and no next incarnation.
+    assert!(
+        store
+            .feed_page("shard", 2, Some((last, 0)), 1)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        store.next_feed_incarnation("shard", Some(2)).await.unwrap(),
+        None
+    );
+    let listed = inner.listed_rows.load(Ordering::Relaxed);
+    assert!(listed < 50, "a caught-up poll listed {listed} archives");
+    // Mid-archive, inside a batch: the rest of that batch, then the next.
+    let page = store
+        .feed_page("shard", 2, Some((15_000, 0)), 3)
+        .await
+        .unwrap();
+    assert_eq!(page[0].position(), (15_005, 0));
+    let page = store
+        .feed_page("shard", 2, Some((15_005, 0)), 3)
+        .await
+        .unwrap();
+    assert_eq!(page[0].position(), (15_010, 0));
+    assert_eq!(
+        inner.listings.load(Ordering::Relaxed),
+        listings,
+        "no full listing"
+    );
+    // A position far behind still reads from where it is.
+    let page = store
+        .feed_page("shard", 2, Some((1_000, 0)), 1)
+        .await
+        .unwrap();
+    assert_eq!(page[0].position(), (1_005, 0));
 }
 #[tokio::test]
 async fn incarnations_are_found_without_relying_on_listing_order() {
