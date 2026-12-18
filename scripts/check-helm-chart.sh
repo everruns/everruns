@@ -185,7 +185,7 @@ echo "==> charts/agentd: lint, render, refuse no credentials, packaged image tag
 AGENTD="$ROOT/charts/agentd"
 key=(--set 'apiKeys.keys[0]=app:0123456789abcdef0123456789')
 helm lint "$AGENTD" --strict "${key[@]}"
-out="$(helm template check "$AGENTD" "${key[@]}" --set store=s3://bucket/agentd --set groupLabel=org \
+out="$(helm template check "$AGENTD" "${key[@]}" --set store=s3://bucket/agentd \
   --set tls.secretName=tls --set tls.clientCaSecret=ca --set dpKey.existingSecret=dp)"
 grep -q 'args: \["serve"' <<<"$out" || fail "agentd chart does not run serve"
 grep -q 'value: /etc/agentd/client-ca/ca.crt' <<<"$out" || fail "agentd chart drops the client CA"

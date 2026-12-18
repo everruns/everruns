@@ -117,15 +117,25 @@ async fn check_org_token(
     {
         return next.run(request).await;
     }
-    let Some(tokens) = gateway.org_tokens.get().cloned() else {
-        return next.run(request).await;
-    };
-    let Some(token) = bearer(request.headers()).map(str::to_owned) else {
-        return (StatusCode::UNAUTHORIZED, "org token: none sent").into_response();
-    };
-    let claims = match tokens.verify(&token).await {
-        Ok(claims) => claims,
-        Err(error) => return error.into_response(),
+    // A namespace token the install's auth layer already verified.
+    let admitted = request
+        .extensions()
+        .get::<crate::org_token::OrgTokenClaims>()
+        .cloned();
+    let claims = match admitted {
+        Some(claims) => claims,
+        None => {
+            let Some(tokens) = gateway.org_tokens.get().cloned() else {
+                return next.run(request).await;
+            };
+            let Some(token) = bearer(request.headers()).map(str::to_owned) else {
+                return (StatusCode::UNAUTHORIZED, "org token: none sent").into_response();
+            };
+            match tokens.verify(&token).await {
+                Ok(claims) => claims,
+                Err(error) => return error.into_response(),
+            }
+        }
     };
     let path: Vec<String> = request
         .uri()
@@ -140,6 +150,10 @@ async fn check_org_token(
         .collect::<Vec<_>>()
         .as_slice()
     {
+        // A namespace token drives its own namespace's sessions; the rest
+        // of a namespace (agents, secrets, settings) is the controller's.
+        ["v1", "namespaces", namespace, "sessions", ..] => (!claims.may_drive(Some(namespace)))
+            .then(|| (StatusCode::NOT_FOUND, format!("no namespace {namespace}"))),
         ["v1", "sessions"] => (!claims.has(SESSIONS) && !claims.has(ADMIN)).then(|| {
             (
                 StatusCode::FORBIDDEN,
@@ -226,8 +240,20 @@ async fn create(
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     use crate::org_token::{ADMIN, OrgTokenClaimsExt};
     if let Some(install) = gateway.install() {
-        let body =
+        let mut body: crate::install::CreateBody =
             serde_json::from_value(body).map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+        // A namespace token creates in its own namespace only.
+        if let Some(axum::Extension(claims)) = &claims
+            && !claims.has(ADMIN)
+        {
+            if body.namespace.as_ref().is_some_and(|ns| *ns != claims.org) {
+                return Err((
+                    StatusCode::FORBIDDEN,
+                    "namespace token: a session of another namespace".into(),
+                ));
+            }
+            body.namespace = Some(claims.org.clone());
+        }
         return Ok((
             StatusCode::CREATED,
             Json(install.create(&gateway, body).await?),

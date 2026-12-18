@@ -67,7 +67,7 @@ impl Serialize for StreamRecord {
             .ok_or_else(|| serde::ser::Error::custom("feed record is not an object"))?;
         fields.insert("shard".into(), self.shard.clone().into());
         fields.insert("incarnation".into(), self.incarnation.into());
-        fields.insert("group".into(), self.group.clone().into());
+        fields.insert("namespace".into(), self.namespace.clone().into());
         if let Some(events) = &self.events {
             fields.insert(
                 "events".into(),
@@ -91,7 +91,7 @@ impl<'de> Deserialize<'de> for StreamRecord {
         struct Wire {
             shard: String,
             incarnation: u64,
-            group: String,
+            namespace: String,
             #[serde(flatten)]
             record: FeedRecord,
             #[serde(default)]
@@ -124,7 +124,7 @@ impl<'de> Deserialize<'de> for StreamRecord {
         Ok(StreamRecord {
             shard: wire.shard,
             incarnation: wire.incarnation,
-            group: wire.group,
+            namespace: wire.namespace,
             record: wire.record,
             events: wire.events,
             population: wire.population,
@@ -353,7 +353,6 @@ mod tests {
             .unwrap();
         gateway.set_install(crate::install::Install::new(
             crate::install::INSTALL,
-            None,
             everruns_contracts::dataplane_seal::random_key(),
             Some(store.clone()),
             auth.clone(),
@@ -480,7 +479,6 @@ mod sse_tests {
         let gateway = Gateway::new(crate::cluster::TopologySource { path: topology });
         gateway.set_install(crate::install::Install::new(
             crate::install::INSTALL,
-            None,
             everruns_contracts::dataplane_seal::random_key(),
             Some(store.clone()),
             crate::install_auth::Auth::open(),

@@ -8,7 +8,7 @@ sidebar:
 This guide starts a standalone `agentd` server, pushes a model key and an agent
 definition, runs a session, and reads back the event and usage stream.
 
-For auth, TLS, customer groups, spend caps, secret sources, S3 storage, and
+For auth, TLS, per-customer namespaces, secret sources, S3 storage, and
 high-availability clusters, continue to [Production & HA](/agentd/production/).
 Every endpoint is listed in the [HTTP API reference](/agentd/api/).
 
@@ -65,7 +65,7 @@ agentd k8s port-forward &
 export AGENTD_URL=http://127.0.0.1:7700 AGENTD_KEY="$(agentd k8s key)"
 ```
 
-Re-run `agentd k8s up` anytime to update flags (`--store`, `--group-label`,
+Re-run `agentd k8s up` anytime to update flags (`--store`,
 `--slots`, `--memory-budget-mb`, `--set key=value`); existing keys never rotate
 unexpectedly. `agentd k8s status`, `logs`, `uninstall` (keeps the volume and
 keys), and `destroy` (deletes everything after confirmation) handle day-to-day
@@ -191,7 +191,7 @@ cursor returns `410 Gone`.
   [Multi-tenant controller](/agentd/examples/controller/),
   [Client-side tools](/agentd/examples/client-tools/),
   and [Custom Rust binary](/agentd/examples/custom-binary/).
-- [Production & HA](/agentd/production/): customer groups and spend caps, scoped
+- [Production & HA](/agentd/production/): per-customer namespaces, scoped
   secrets and external secret resolvers, auth, TLS, S3, and 3-node HA cells.
 - [HTTP API](/agentd/api/): complete endpoint reference.
 - [Guarantees & Operations](/agentd/operations/): failure guarantees, Prometheus

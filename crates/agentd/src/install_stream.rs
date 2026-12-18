@@ -179,6 +179,9 @@ impl Cursor {
 /// What a read asks for.
 #[derive(Debug, Clone, Default)]
 pub struct Filter {
+    /// Only this namespace's records (and fleet-wide ones, such as health,
+    /// never: those carry no namespace).
+    pub namespace: Option<String>,
     pub labels: BTreeMap<String, String>,
     /// Record types (`Usage`, `Session`, ...) or a session event's own type
     /// (`turn.completed`, ...), which an `Events` pointer names among its
@@ -188,6 +191,13 @@ pub struct Filter {
 
 impl Filter {
     fn wants(&self, record: &FeedRecord) -> bool {
+        if self
+            .namespace
+            .as_ref()
+            .is_some_and(|ns| *ns != record.org_id)
+        {
+            return false;
+        }
         if !self
             .labels
             .iter()
@@ -223,7 +233,8 @@ impl Filter {
 pub struct StreamRecord {
     pub shard: String,
     pub incarnation: u64,
-    pub group: String,
+    /// The namespace the record belongs to.
+    pub namespace: String,
     pub record: FeedRecord,
     /// An `Events` pointer's events, read from the session when served
     /// ([`expand`]): the stream gives every tapped event, as it did when
@@ -499,7 +510,7 @@ async fn read_mode(
             let item = StreamRecord {
                 shard: source.clone(),
                 incarnation: head.incarnation,
-                group: record.org_id.clone(),
+                namespace: record.org_id.clone(),
                 record,
                 events: None,
                 population,
@@ -626,6 +637,15 @@ pub async fn trim_loop(gateway: Arc<Gateway>, store: Store) {
     }
 }
 
+/// `all` sources, or only those a reader asked for.
+fn pick(only: &[String], all: Vec<String>) -> Vec<String> {
+    if only.is_empty() {
+        all
+    } else {
+        all.into_iter().filter(|s| only.contains(s)).collect()
+    }
+}
+
 async fn stream(
     State(gateway): State<Arc<Gateway>>,
     Query(query): Query<Vec<(String, String)>>,
@@ -661,6 +681,7 @@ async fn stream_inner(
         }
     };
     let filter = Filter {
+        namespace: param("namespace"),
         labels: crate::install::label_filter(&query)?,
         types: query
             .iter()
@@ -682,13 +703,24 @@ async fn stream_inner(
         .and_then(|v| v.parse::<u64>().ok())
         .map_or(Duration::ZERO, Duration::from_secs)
         .min(MAX_WAIT);
+    // `shard=N` (repeatable): read only those shards, so a controller
+    // can split the stream between its instances, one reader per shard.
+    let only: Vec<String> = query
+        .iter()
+        .filter(|(k, _)| k == "shard")
+        .map(|(_, v)| format!("shard-{v}"))
+        .collect();
+    let only = Arc::new(only);
     let sources = || -> Result<Vec<String>, ApiError> {
-        Ok(gateway
-            .topology()?
-            .shards
-            .keys()
-            .map(|s| format!("shard-{s}"))
-            .collect())
+        Ok(pick(
+            &only,
+            gateway
+                .topology()?
+                .shards
+                .keys()
+                .map(|s| format!("shard-{s}"))
+                .collect(),
+        ))
     };
     let sse = headers
         .get(axum::http::header::ACCEPT)
@@ -711,56 +743,63 @@ async fn stream_inner(
         // after the last one sent are read again then, and skipped again.
         let events = futures::stream::unfold(
             (first, cursor, next, gateway, store, filter, false),
-            move |(mut pending, mut sent, mut next, gateway, store, filter, stopped)| async move {
-                if stopped {
-                    return None;
-                }
-                loop {
-                    if !pending.is_empty() {
-                        let record = pending.remove(0);
-                        sent.0.insert(
-                            record.shard.clone(),
-                            (
-                                record.incarnation,
-                                record.record.index,
-                                record.record.ordinal,
-                            ),
-                        );
-                        let id = if pending.is_empty() { &next } else { &sent };
-                        let event = axum::response::sse::Event::default()
-                            .id(id.encode())
-                            .json_data(&record)
-                            .unwrap_or_default();
-                        return Some((
-                            Ok::<_, std::convert::Infallible>(event),
-                            (pending, sent, next, gateway, store, filter, false),
-                        ));
+            move |(mut pending, mut sent, mut next, gateway, store, filter, stopped)| {
+                let only = only.clone();
+                async move {
+                    if stopped {
+                        return None;
                     }
-                    sent = next.clone();
-                    tokio::time::sleep(POLL).await;
-                    let sources: Vec<String> = match gateway.topology() {
-                        Ok(t) => t.shards.keys().map(|s| format!("shard-{s}")).collect(),
-                        Err(_) => continue,
-                    };
-                    match read_mode(&store, &sources, &next, &filter, 500, health_references).await
-                    {
-                        Ok((mut page, after)) => {
-                            expand(&gateway, &mut page, &filter).await;
-                            pending = page;
-                            next = after;
-                        }
-                        Err((StatusCode::PAYLOAD_TOO_LARGE, message)) => {
-                            let Ok(event) = axum::response::sse::Event::default().event("error").json_data(json!({
-                                "code": "health_population_reference_required", "status": 413, "message": message,
-                            })) else { return None; };
-                            // No event id: the last successfully delivered cursor
-                            // stays before the oversized primary record.
+                    loop {
+                        if !pending.is_empty() {
+                            let record = pending.remove(0);
+                            sent.0.insert(
+                                record.shard.clone(),
+                                (
+                                    record.incarnation,
+                                    record.record.index,
+                                    record.record.ordinal,
+                                ),
+                            );
+                            let id = if pending.is_empty() { &next } else { &sent };
+                            let event = axum::response::sse::Event::default()
+                                .id(id.encode())
+                                .json_data(&record)
+                                .unwrap_or_default();
                             return Some((
-                                Ok(event),
-                                (pending, sent, next, gateway, store, filter, true),
+                                Ok::<_, std::convert::Infallible>(event),
+                                (pending, sent, next, gateway, store, filter, false),
                             ));
                         }
-                        Err(_) => return None,
+                        sent = next.clone();
+                        tokio::time::sleep(POLL).await;
+                        let sources: Vec<String> = match gateway.topology() {
+                            Ok(t) => pick(
+                                &only,
+                                t.shards.keys().map(|s| format!("shard-{s}")).collect(),
+                            ),
+                            Err(_) => continue,
+                        };
+                        match read_mode(&store, &sources, &next, &filter, 500, health_references)
+                            .await
+                        {
+                            Ok((mut page, after)) => {
+                                expand(&gateway, &mut page, &filter).await;
+                                pending = page;
+                                next = after;
+                            }
+                            Err((StatusCode::PAYLOAD_TOO_LARGE, message)) => {
+                                let Ok(event) = axum::response::sse::Event::default().event("error").json_data(json!({
+                                "code": "health_population_reference_required", "status": 413, "message": message,
+                            })) else { return None; };
+                                // No event id: the last successfully delivered cursor
+                                // stays before the oversized primary record.
+                                return Some((
+                                    Ok(event),
+                                    (pending, sent, next, gateway, store, filter, true),
+                                ));
+                            }
+                            Err(_) => return None,
+                        }
                     }
                 }
             },
@@ -853,7 +892,7 @@ mod tests {
         let sources = vec!["shard-0".to_owned()];
         let only_a = Filter {
             labels: [("org".to_owned(), "a".to_owned())].into(),
-            types: vec![],
+            ..Default::default()
         };
         let (page, cursor) = read(&store, &sources, &Cursor::default(), &only_a, 10)
             .await

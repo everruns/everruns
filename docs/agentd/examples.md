@@ -10,7 +10,7 @@ with no control plane, database, or separate UI:
 
 | Example | Language | What it demonstrates |
 | --- | --- | --- |
-| [Multi-tenant controller](/agentd/examples/controller/) | Python (stdlib) | Push model keys and agents from JSON files, map customers to groups with per-customer spend limits, label sessions, and aggregate cost from `/v1/stream`. |
+| [Multi-tenant controller](/agentd/examples/controller/) | Python (stdlib) | Push model keys and agents from JSON files, give each customer a namespace, label sessions, aggregate cost from `/v1/stream`, and close a namespace over its limit. |
 | [Client-side tools](/agentd/examples/client-tools/) | Python (stdlib) | Keep private business data inside your app. Declare `client_side` tools on an agent, watch for `tool.call_requested` events, run the tool locally, and resume turns via `/tool-results`. |
 | [Custom Rust binary](/agentd/examples/custom-binary/) | Rust | Embed `agentd` as a library with `StandardHost` so custom model providers and native tools live inside your own binary across `serve`, `node`, and `executor`. |
 

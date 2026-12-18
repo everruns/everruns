@@ -79,6 +79,7 @@ pub mod memory;
 pub mod memwatch;
 pub mod metrics;
 pub mod moves;
+pub mod namespace_sessions;
 pub mod network;
 pub mod node;
 pub mod node_control;

@@ -1014,21 +1014,13 @@ impl crate::providers::OrgMaterial for Executor {
         org: &str,
         id: &str,
     ) -> anyhow::Result<Option<everruns_contracts::dataplane::Connection>> {
-        // A group's own connection first, then its install's (`install.rs`).
-        for org in crate::install::lookup_orgs(org) {
-            if let Some(found) = Executor::connection(self, &org, id).await? {
-                return Ok(Some(found));
-            }
-        }
-        Ok(None)
+        // A namespace sees only its own connections (`install.rs`).
+        Executor::connection(self, org, id).await
     }
 
     async fn secret(&self, org: &str, secret_id: &str) -> anyhow::Result<Vec<u8>> {
-        let orgs = crate::install::lookup_orgs(org);
-        for org in &orgs {
-            if let Some(opened) = Executor::open_secret(self, org, secret_id).await? {
-                return Ok(opened.plain);
-            }
+        if let Some(opened) = Executor::open_secret(self, org, secret_id).await? {
+            return Ok(opened.plain);
         }
         anyhow::bail!("org {org} has no secret {secret_id}")
     }

@@ -339,9 +339,6 @@ struct InstallOptions {
     /// (`serve`: `<data>/store` when unset).
     #[arg(long = "install-store", env = "AGENTD_STORE")]
     store: Option<String>,
-    /// The label whose value groups sessions for limits, spend and keys.
-    #[arg(long, env = "AGENTD_GROUP_LABEL")]
-    group_label: Option<String>,
     /// Let pushed secrets come from the executor's environment, and push
     /// provider keys found there. On `serve --dev`, enabled by default;
     /// `--env-secrets=false` disables it.
@@ -368,7 +365,6 @@ impl InstallOptions {
     /// An empty variable (Compose's `${X:-}`) means unset.
     fn normalized(mut self) -> Self {
         self.store = self.store.filter(|s| !s.is_empty());
-        self.group_label = self.group_label.filter(|s| !s.is_empty());
         self.api_keys_file = self.api_keys_file.filter(|p| !p.as_os_str().is_empty());
         self
     }
@@ -542,9 +538,6 @@ where
     let truthy = |name: &str| {
         std::env::var(name).is_ok_and(|v| matches!(v.as_str(), "1" | "true" | "yes" | "on"))
     };
-    if truthy("AGENTD_INSTALL") {
-        crate::install::set_current(crate::install::INSTALL);
-    }
     if truthy("AGENTD_ENV_SECRETS") {
         crate::secret_sources::allow_env(true);
     }
@@ -829,7 +822,6 @@ where
                 data,
                 listen,
                 store: options.store.clone(),
-                group_label: options.group_label.clone(),
                 dev,
                 env_secrets: options.env_secrets(dev),
                 allow_secret_resolver: options.allow_secret_resolver,
@@ -902,13 +894,8 @@ fn install_gateway(
         .transpose()?;
     crate::secret_sources::allow_env(options.env_secrets(false));
     crate::secret_sources::allow_resolver(options.allow_secret_resolver);
-    let install = crate::install::Install::new(
-        crate::install::INSTALL,
-        options.group_label.clone(),
-        dp_key,
-        store.clone(),
-        auth.clone(),
-    );
+    let install =
+        crate::install::Install::new(crate::install::INSTALL, dp_key, store.clone(), auth.clone());
     gateway.set_install(install.clone());
     if let Some(store) = store.clone() {
         tokio::spawn(crate::install_stream::trim_loop(gateway.clone(), store));
@@ -1401,7 +1388,6 @@ mod tests {
     fn dev_environment_providers_default_on_but_can_be_disabled() {
         let options = InstallOptions {
             store: None,
-            group_label: None,
             env_secrets: None,
             allow_secret_resolver: false,
             api_keys_file: None,

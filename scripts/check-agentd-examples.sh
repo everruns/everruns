@@ -54,14 +54,14 @@ start() {
 json() { python3 -c "import json,sys; print(json.load(sys.stdin)$1)"; }
 
 standalone() {
-  start "$AGENTD_BIN" --group-label customer
+  start "$AGENTD_BIN"
   local out
   out="$(AGENTD_URL="$URL" python3 "$ROOT/examples/agentd-standalone/controller.py")"
   echo "$out"
   # Both customers got a triaged, non-empty answer and a cost from the stream.
   grep -Eq '^\[acme\] \([a-z-]+\) ' <<<"$out" && grep -Eq '^\[globex\] \([a-z-]+\) ' <<<"$out" \
     && [ "$(grep -Ec '^  -> .{10,}' <<<"$out")" = 2 ] \
-    && grep -Eq '^acme: \$0\.[0-9]*[1-9][0-9]* this run' <<<"$out"
+    && grep -Eq '^acme: \$0\.[0-9]*[1-9][0-9]* spent' <<<"$out"
 }
 
 assistant() {

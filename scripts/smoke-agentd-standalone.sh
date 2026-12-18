@@ -34,7 +34,7 @@ printf 'smoke:%s\n' "$SECRET" > "$WORK/keys/api-keys"
 chmod 0644 "$WORK/keys/api-keys"
 
 compose() {
-  AGENTD_TAG="$TAG" AGENTD_PORT="$PORT" AGENTD_KEYS_DIR="$WORK/keys" AGENTD_GROUP_LABEL=org \
+  AGENTD_TAG="$TAG" AGENTD_PORT="$PORT" AGENTD_KEYS_DIR="$WORK/keys" \
     docker compose -f "$ROOT/infra/agentd/compose.yaml" "$@"
 }
 cleanup() {
