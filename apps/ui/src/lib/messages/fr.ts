@@ -51,6 +51,7 @@ import { messages as catalog20 } from "./fr/semantic";
 import { messages as externalWorker } from "./fr/external-agent";
 import { messages as roles } from "./fr/roles";
 import { messages as linking } from "./fr/linking";
+import { messages as aiClients } from "./fr/ai-clients";
 export const messages: Readonly<Record<string, string>> = Object.assign(
   Object.create(null),
   {
@@ -90,6 +91,7 @@ export const messages: Readonly<Record<string, string>> = Object.assign(
     "Workload activity": "Activité de la charge de travail",
   },
   linking,
+  aiClients,
   roles,
   agentSetup,
   onboardingModels,

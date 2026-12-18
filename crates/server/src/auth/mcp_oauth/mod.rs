@@ -24,7 +24,7 @@ use crate::storage::{
     OAuthClientDisplay, OAuthClientRow,
 };
 use axum::{
-    Form, Json, Router,
+    Json, Router,
     body::Body,
     extract::{ConnectInfo, Extension, FromRef, Query, Request, State},
     http::{HeaderMap, StatusCode},
@@ -72,8 +72,11 @@ fn verify_pkce_s256(verifier: &str, challenge: &str) -> bool {
 
 pub mod cimd;
 mod consent_page;
-use consent_page::{escape_html, render_authorize_confirm_page};
+#[cfg(test)]
+use consent_page::render_authorize_confirm_page;
+use consent_page::{escape_html, render_authorize_confirm_page_with};
 mod grants;
+mod permissions;
 mod redirect_uri;
 pub(crate) mod resource;
 mod rotation;
@@ -174,6 +177,15 @@ pub struct OAuthAuthorizeConfirmForm {
     pub csrf_token: String,
     #[serde(default)]
     pub resource: Option<String>,
+    /// `read_and_run` or `read_only` (consent page choice).
+    #[serde(default)]
+    pub access: Option<String>,
+    /// `all` or `selected` (consent page choice).
+    #[serde(default)]
+    pub org_scope: Option<String>,
+    /// Public ids of the selected organizations (repeated field).
+    #[serde(default)]
+    pub org: Vec<String>,
 }
 
 fn default_scope() -> String {
@@ -398,7 +410,7 @@ async fn oauth_protected_resource_metadata(
         resource: format!("{issuer}/mcp"),
         authorization_servers: vec![issuer.to_string()],
         bearer_methods_supported: vec!["header".to_string()],
-        scopes_supported: vec!["mcp".to_string()],
+        scopes_supported: vec!["mcp".to_string(), permissions::SCOPE_READ.to_string()],
     })
 }
 
@@ -422,7 +434,7 @@ async fn oauth_server_metadata(State(state): State<McpOAuthState>) -> Json<OAuth
             "client_secret_post".to_string(),
             "private_key_jwt".to_string(),
         ],
-        scopes_supported: vec!["mcp".to_string()],
+        scopes_supported: vec!["mcp".to_string(), permissions::SCOPE_READ.to_string()],
         token_endpoint_auth_signing_alg_values_supported: [
             "ES256", "ES384", "RS256", "PS256", "EdDSA",
         ]
@@ -664,13 +676,48 @@ async fn oauth_authorize(
             AuthError::unauthorized("Failed to start authorization")
         })?;
 
-    let mut confirm_page = render_authorize_confirm_page(
+    // The operator's policy refuses the client before anyone can approve it.
+    if let Some(reason) = crate::auth::mcp_client_policy::instance().refusal(&client) {
+        audit::emit(
+            state.db.clone(),
+            user.organizations
+                .first()
+                .map(|o| o.org_id)
+                .unwrap_or(everruns_core::DEFAULT_ORG_ID),
+            Some(user.id),
+            "auth.mcp_oauth.authorize.refused",
+            ip,
+            serde_json::json!({"client_id": query.client_id, "reason": "instance_policy"}),
+        );
+        let page = permissions::render_client_refused_page(
+            &query,
+            &client,
+            reason,
+            state.issuer_url.trim_end_matches('/'),
+            consent_page::CONSENT_STYLES,
+        );
+        return Ok((StatusCode::FORBIDDEN, Html(page)).into_response());
+    }
+    // Access and organization choices apply to the workspace `/mcp`; a
+    // published experience keeps its own fixed audience permissions.
+    let workspace = query
+        .resource
+        .as_deref()
+        .is_none_or(|r| r == state.mcp_resource());
+    let choices = if workspace {
+        Some(permissions::consent_choices(&state, &user, &client, &query.scope).await?)
+    } else {
+        None
+    };
+
+    let mut confirm_page = render_authorize_confirm_page_with(
         &query,
         &client,
         &user,
         &csrf_token,
         state.issuer_url.trim_end_matches('/'),
         switch_url,
+        choices.as_ref(),
     );
     if let Some(resource) = query
         .resource
@@ -707,8 +754,12 @@ async fn oauth_authorize_confirm(
     connect_info: Option<Extension<ConnectInfo<SocketAddr>>>,
     headers: HeaderMap,
     jar: CookieJar,
-    Form(form): Form<OAuthAuthorizeConfirmForm>,
+    axum::extract::RawForm(body): axum::extract::RawForm,
 ) -> Result<Response, AuthError> {
+    // serde_html_form, not axum's Form: the organization checkboxes repeat
+    // the `org` field.
+    let form: OAuthAuthorizeConfirmForm = serde_html_form::from_bytes(&body)
+        .map_err(|_| AuthError::bad_request("Invalid authorization form"))?;
     let ip = audit::client_ip_from_connect_info(connect_info, &headers);
     let user = try_resolve_user(&state, &jar)
         .await
@@ -739,14 +790,14 @@ async fn oauth_authorize_confirm(
     }
 
     let query = OAuthAuthorizeQuery {
-        client_id: form.client_id,
-        redirect_uri: form.redirect_uri,
-        response_type: form.response_type,
-        code_challenge: form.code_challenge,
-        code_challenge_method: form.code_challenge_method,
-        state: form.state,
-        scope: form.scope,
-        resource: form.resource.filter(|r| !r.is_empty()),
+        client_id: form.client_id.clone(),
+        redirect_uri: form.redirect_uri.clone(),
+        response_type: form.response_type.clone(),
+        code_challenge: form.code_challenge.clone(),
+        code_challenge_method: form.code_challenge_method.clone(),
+        state: form.state.clone(),
+        scope: form.scope.clone(),
+        resource: form.resource.clone().filter(|r| !r.is_empty()),
     };
 
     resource::validate(&state.issuer_url, query.resource.as_deref())
@@ -755,7 +806,17 @@ async fn oauth_authorize_confirm(
         return Err(AuthError::unauthorized("Consent resource mismatch"));
     }
     validate_authorize_client(&state, &query).await?;
-    grants::approve(&state, &query.client_id, user.id).await?;
+    let workspace = query
+        .resource
+        .as_deref()
+        .is_none_or(|r| r == state.mcp_resource());
+    if workspace {
+        let decision =
+            permissions::decide(&state, &user, &query.client_id, &query.scope, &form).await?;
+        grants::approve_with(&state, &query.client_id, user.id, &decision).await?;
+    } else {
+        grants::approve(&state, &query.client_id, user.id).await?;
+    }
     let redirect_url = issue_authorization_code(&state, &query, &user, ip).await?;
 
     Ok(Redirect::to(&redirect_url).into_response())
@@ -767,6 +828,14 @@ async fn validate_authorize_client(
 ) -> Result<(), AuthError> {
     validate_scope(&query.scope)?;
     let client = authorize_client(state, &query.client_id).await?;
+    if crate::auth::mcp_client_policy::instance()
+        .refusal(&client)
+        .is_some()
+    {
+        return Err(AuthError::unauthorized(
+            "This AI client is not allowed on this server",
+        ));
+    }
     let registered_uris: Vec<String> =
         serde_json::from_value(client.redirect_uris).unwrap_or_default();
     if !redirect_uri_registered(&registered_uris, &query.redirect_uri) {
@@ -856,9 +925,12 @@ fn build_oauth_redirect_url(
 }
 
 fn validate_scope(scope: &str) -> Result<(), AuthError> {
-    if scope.split_whitespace().any(|value| value != "mcp") {
+    if scope
+        .split_whitespace()
+        .any(|value| value != "mcp" && value != permissions::SCOPE_READ)
+    {
         return Err(AuthError::bad_request(
-            "Unsupported scope: only mcp (full access) is supported",
+            "Unsupported scope: use mcp (read and run) or mcp:read (read only)",
         ));
     }
     Ok(())
@@ -1191,7 +1263,7 @@ async fn handle_authorization_code_grant(
     Ok(Json(OAuthTokenResponse {
         access_token,
         token_type: "Bearer".to_string(),
-        scope: default_scope(),
+        scope: permissions::scope_for(&grant),
         expires_in: state.jwt_service.access_token_lifetime_secs(),
         refresh_token: Some(refresh_token_raw),
     }))
@@ -1307,7 +1379,7 @@ async fn handle_refresh_token_grant(
     Ok(Json(OAuthTokenResponse {
         access_token,
         token_type: "Bearer".to_string(),
-        scope: default_scope(),
+        scope: permissions::scope_for(&grant),
         expires_in: state.jwt_service.access_token_lifetime_secs(),
         refresh_token: Some(new_refresh_token),
     }))

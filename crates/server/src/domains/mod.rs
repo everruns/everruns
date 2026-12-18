@@ -39,6 +39,7 @@ pub mod model_presets;
 pub mod models;
 pub mod notifications;
 pub mod observers;
+pub mod org_ai_clients;
 pub mod org_resolver;
 pub mod organizations;
 pub mod plugins;

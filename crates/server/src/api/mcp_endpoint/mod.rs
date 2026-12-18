@@ -960,7 +960,7 @@ async fn resolve_org_by_id(
 
     let org_row = user_orgs
         .iter()
-        .find(|o| o.public_id == org_public_id)
+        .find(|o| o.public_id == org_public_id && auth_user.may_use_org(o.org_id))
         .ok_or_else(|| {
             format!("Organization not found or you are not a member: {org_public_id}")
         })?;
@@ -1003,6 +1003,7 @@ async fn tool_me(
 
     let orgs: Vec<Value> = user_orgs
         .iter()
+        .filter(|o| auth_user.may_use_org(o.org_id))
         .map(|o| {
             let is_current = o.public_id == org.public_id;
             json!({
@@ -1043,6 +1044,7 @@ async fn tool_list_organizations(auth_user: &AuthUser, state: &AppState) -> Resu
 
     let orgs: Vec<Value> = user_orgs
         .iter()
+        .filter(|o| auth_user.may_use_org(o.org_id))
         .map(|o| {
             json!({
                 "id": o.public_id,

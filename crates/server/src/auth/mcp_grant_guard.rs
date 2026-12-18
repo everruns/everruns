@@ -38,11 +38,29 @@ const LAST_USED_THROTTLE: Duration = Duration::from_secs(300);
 
 const GRANT_CACHE_MAX_CAPACITY: u64 = 50_000;
 
+/// Organizations refusing a grant's client: org id and reason.
+type OrgRefusals = Arc<Vec<(i64, String)>>;
+
+/// What a live grant lets its token do: the person's choice on the consent
+/// page or in Manage. Read from the grant row (cached like the verdict), never
+/// from token claims, so a change applies to tokens already issued.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GrantAccess {
+    /// Read-only tools and commands only (`mcp:read`).
+    pub read_only: bool,
+    /// Organizations the person allowed; `None` means all of them.
+    pub allowed_org_ids: Option<Vec<i64>>,
+}
+
 /// What the database said about a grant id.
 #[derive(Debug, Clone)]
 enum GrantVerdict {
     /// The grant exists and is not revoked.
-    Active { user_id: Uuid, client_id: String },
+    Active {
+        user_id: Uuid,
+        client_id: String,
+        access: GrantAccess,
+    },
     /// Revoked, or no such grant.
     Rejected,
 }
@@ -51,6 +69,10 @@ enum GrantVerdict {
 pub struct McpGrantGuard {
     db: Arc<StorageBackend>,
     verdicts: Cache<Uuid, GrantVerdict>,
+    /// Organization refusals per (grant, member organizations): org id and
+    /// reason. Same TTL as verdicts, so an admin's block reaches every
+    /// replica within `GRANT_CACHE_TTL`.
+    refusals: Cache<(Uuid, Vec<i64>), OrgRefusals>,
     /// Grants whose `last_used_at` was written within `LAST_USED_THROTTLE`.
     recently_touched: Cache<Uuid, ()>,
 }
@@ -67,6 +89,10 @@ impl McpGrantGuard {
                 .max_capacity(GRANT_CACHE_MAX_CAPACITY)
                 .time_to_live(ttl)
                 .build(),
+            refusals: Cache::builder()
+                .max_capacity(GRANT_CACHE_MAX_CAPACITY)
+                .time_to_live(ttl)
+                .build(),
             recently_touched: Cache::builder()
                 .max_capacity(GRANT_CACHE_MAX_CAPACITY)
                 .time_to_live(LAST_USED_THROTTLE)
@@ -75,10 +101,14 @@ impl McpGrantGuard {
     }
 
     /// Accept or reject an already signature-checked `mcp_access` token on
-    /// the strength of its grant.
-    pub async fn check(&self, claims: &AccessTokenClaims) -> Result<(), AuthError> {
+    /// the strength of its grant. Returns what the grant allows, or `None` for
+    /// a token minted before grants existed.
+    pub async fn check(
+        &self,
+        claims: &AccessTokenClaims,
+    ) -> Result<Option<GrantAccess>, AuthError> {
         let Some(grant_id) = claims.grant_id else {
-            return Ok(());
+            return Ok(None);
         };
 
         let verdict = match self.verdicts.get(&grant_id).await {
@@ -92,6 +122,10 @@ impl McpGrantGuard {
                     Some(row) if row.revoked_at.is_none() => GrantVerdict::Active {
                         user_id: row.user_id,
                         client_id: row.client_id,
+                        access: GrantAccess {
+                            read_only: row.access == crate::storage::OAUTH_GRANT_ACCESS_READ_ONLY,
+                            allowed_org_ids: row.allowed_org_ids,
+                        },
                     },
                     _ => GrantVerdict::Rejected,
                 };
@@ -100,7 +134,12 @@ impl McpGrantGuard {
             }
         };
 
-        let GrantVerdict::Active { user_id, client_id } = verdict else {
+        let GrantVerdict::Active {
+            user_id,
+            client_id,
+            access,
+        } = verdict
+        else {
             tracing::debug!(%grant_id, "MCP token names a revoked or unknown grant");
             return Err(AuthError::unauthorized("Invalid or expired MCP token"));
         };
@@ -112,7 +151,41 @@ impl McpGrantGuard {
         }
 
         self.touch_last_used(grant_id).await;
-        Ok(())
+        Ok(Some(access))
+    }
+
+    /// The organizations among `org_ids` that refuse this grant's client for
+    /// its member, with the reason (`removed`, `blocked`, `not_verified`,
+    /// `not_approved`). Fails closed: a lookup error rejects the request.
+    pub async fn org_refusals(
+        &self,
+        grant_id: Uuid,
+        user_id: Uuid,
+        client_id: &str,
+        client_source: &str,
+        org_ids: &[i64],
+    ) -> Result<OrgRefusals, AuthError> {
+        let mut key_orgs = org_ids.to_vec();
+        key_orgs.sort_unstable();
+        let key = (grant_id, key_orgs);
+        if let Some(hit) = self.refusals.get(&key).await {
+            return Ok(hit);
+        }
+        let rows = self
+            .db
+            .mcp_client_org_refusals(user_id, client_id, client_source, org_ids)
+            .await
+            .map_err(|error| {
+                tracing::error!(%grant_id, %error, "MCP client org policy lookup failed; rejecting");
+                AuthError::internal("Could not verify MCP client authorization")
+            })?;
+        let refusals = Arc::new(
+            rows.into_iter()
+                .map(|row| (row.org_id, row.reason))
+                .collect::<Vec<_>>(),
+        );
+        self.refusals.insert(key, refusals.clone()).await;
+        Ok(refusals)
     }
 
     /// Best effort: a failed write only leaves `last_used_at` a little old.
@@ -130,6 +203,12 @@ impl McpGrantGuard {
     /// here immediately; other replicas catch up within `GRANT_CACHE_TTL`.
     pub async fn forget(&self, grant_id: Uuid) {
         self.verdicts.invalidate(&grant_id).await;
+    }
+
+    /// Drop every cached organization refusal, after an organization changed
+    /// its client policy or rules on this replica.
+    pub fn forget_org_refusals(&self) {
+        self.refusals.invalidate_all();
     }
 }
 

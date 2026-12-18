@@ -48669,7 +48669,8 @@
           "redirect_hosts",
           "access",
           "all_organizations",
-          "created_at"
+          "created_at",
+          "organizations"
         ],
         "properties": {
           "access": {
@@ -48731,6 +48732,12 @@
               "type": "string"
             },
             "description": "Hosts the client's registered redirect URIs point at."
+          },
+          "organizations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConnectedClientOrganization"
+            }
           }
         }
       },
@@ -48741,6 +48748,32 @@
           "read_only",
           "read_and_run"
         ]
+      },
+      "ConnectedClientOrganization": {
+        "type": "object",
+        "description": "One of the person's organizations, as it applies to a connected client.",
+        "required": [
+          "id",
+          "name",
+          "selected"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "selected": {
+            "type": "boolean"
+          },
+          "refused_because": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
       },
       "ConnectedClientsResponse": {
         "type": "object",
@@ -72053,6 +72086,157 @@
           "archived",
           "deleted"
         ]
+      },
+      "OrgAiClient": {
+        "type": "object",
+        "required": [
+          "client_id",
+          "client_name",
+          "redirect_hosts",
+          "rule",
+          "status",
+          "people"
+        ],
+        "properties": {
+          "client_id": {
+            "type": "string"
+          },
+          "client_name": {
+            "type": "string"
+          },
+          "metadata_document_host": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "redirect_hosts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "logo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "client_uri": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rule": {
+            "$ref": "#/components/schemas/OrgAiClientRule"
+          },
+          "status": {
+            "$ref": "#/components/schemas/OrgAiClientStatus"
+          },
+          "people": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrgAiClientPerson"
+            }
+          },
+          "last_used_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "OrgAiClientMode": {
+        "type": "string",
+        "enum": [
+          "any",
+          "verified",
+          "approved"
+        ]
+      },
+      "OrgAiClientPerson": {
+        "type": "object",
+        "required": [
+          "grant_id",
+          "user_id",
+          "name",
+          "email",
+          "access",
+          "approved_at",
+          "removed"
+        ],
+        "properties": {
+          "grant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "access": {
+            "$ref": "#/components/schemas/ConnectedClientAccess"
+          },
+          "approved_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_used_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "removed": {
+            "type": "boolean"
+          }
+        }
+      },
+      "OrgAiClientRule": {
+        "type": "string",
+        "enum": [
+          "allow",
+          "block",
+          "none"
+        ]
+      },
+      "OrgAiClientStatus": {
+        "type": "string",
+        "enum": [
+          "allowed",
+          "allowed_by_policy",
+          "blocked",
+          "not_verified",
+          "not_approved"
+        ]
+      },
+      "OrgAiClientsResponse": {
+        "type": "object",
+        "required": [
+          "mode",
+          "clients"
+        ],
+        "properties": {
+          "mode": {
+            "$ref": "#/components/schemas/OrgAiClientMode"
+          },
+          "clients": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrgAiClient"
+            }
+          }
+        }
       },
       "OrgDecisionSettings": {
         "type": "object",

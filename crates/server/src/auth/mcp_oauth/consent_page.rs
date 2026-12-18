@@ -77,6 +77,7 @@ pub(super) fn render_client_identity(client: &OAuthClientRow) -> (String, String
     (logo, identity, links)
 }
 
+#[cfg(test)]
 pub(super) fn render_authorize_confirm_page(
     query: &OAuthAuthorizeQuery,
     client: &OAuthClientRow,
@@ -85,7 +86,26 @@ pub(super) fn render_authorize_confirm_page(
     issuer: &str,
     switch_url: Option<&str>,
 ) -> String {
-    let normalized_scope = default_scope();
+    render_authorize_confirm_page_with(query, client, user, csrf_token, issuer, switch_url, None)
+}
+
+/// The consent page. `choices` adds the access and organization choices
+/// (the workspace `/mcp` resource); `None` keeps the fixed text used for a
+/// published experience.
+pub(super) fn render_authorize_confirm_page_with(
+    query: &OAuthAuthorizeQuery,
+    client: &OAuthClientRow,
+    user: &AuthUser,
+    csrf_token: &str,
+    issuer: &str,
+    switch_url: Option<&str>,
+    choices: Option<&super::permissions::ConsentChoices>,
+) -> String {
+    let normalized_scope = if choices.is_some_and(|c| c.requested_read_only) {
+        super::permissions::SCOPE_READ.to_string()
+    } else {
+        default_scope()
+    };
     let redirect_host = url::Url::parse(&query.redirect_uri)
         .ok()
         .and_then(|url| url.host_str().map(str::to_owned))
@@ -110,7 +130,132 @@ pub(super) fn render_authorize_confirm_page(
     let client_name = client.client_name.as_str();
     let (client_logo, client_verified, client_links) = render_client_identity(client);
 
-    let stylesheet = r#"
+    let stylesheet = CONSENT_STYLES;
+    let choices_html = choices
+        .map(super::permissions::render_choices)
+        .unwrap_or_default();
+    let use_copy = if choices.is_some() {
+        "Act with the access and in the organizations you choose below. Organization admins can block clients in their organization."
+    } else {
+        "Read and change data, run agents, and send messages across all organizations you can access. Runs can incur costs. This is not read-only access."
+    };
+
+    format!(
+        r#"<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Authorize MCP Client</title>
+  <style>{style}{choice_style}</style>
+</head>
+<body>
+  <main class="shell">
+    <section class="header">
+      <p class="eyebrow">Everruns MCP OAuth</p>
+      <div class="client-head">
+        {client_logo}
+        <h1>Authorize this MCP client?</h1>
+      </div>
+      <p class="client"><strong>{client_name}</strong> (self-declared name) is requesting access to Everruns as <strong>{user_name}</strong>.</p>
+      {client_verified}
+      {client_links}
+    </section>
+    <section class="content">
+      <div class="summary" aria-label="Authorization details">
+        <div class="field">
+          <span class="field-label">Client ID</span>
+          <span class="field-value">{client_id}</span>
+        </div>
+        <div class="field">
+          <span class="field-label">Signed in as</span>
+          <span class="field-value">{user_name} &lt;{user_email}&gt;</span>
+          {switch_account_row}
+        </div>
+        <div class="field">
+          <span class="field-label">Selected redirect host</span>
+          <span class="field-value">{redirect_host}</span>
+        </div>
+        <div class="field">
+          <span class="field-label">Redirect URI</span>
+          <span class="field-value">{redirect_uri}</span>
+        </div>
+        <div class="field">
+          <span class="field-label">Requested scope</span>
+          <span class="field-value scope-row">{scope_chips}</span>
+        </div>
+      </div>
+
+      <h2>Approving allows this client to</h2>
+      <ul class="grant-list">
+        <li>
+          <span class="grant-title">Use Everruns MCP</span>
+          <span class="grant-copy">{use_copy}</span>
+        </li>
+        <li>
+          <span class="grant-title">Act as your signed-in user</span>
+          <span class="grant-copy">Requests are authorized as {user_name} using your access to each organization you are a member of.</span>
+        </li>
+        <li>
+          <span class="grant-title">Keep a connection token</span>
+          <span class="grant-copy">The client receives an access token and refresh token. It does not receive your Everruns password.</span>
+        </li>
+      </ul>
+
+      <form method="post" action="/oauth/authorize">
+        {choices_html}
+        <p class="notice">{redirect_notice} Only approve software you trust. You can change or revoke access in Settings > My AI clients. Revocation can take about 30 seconds.</p>
+        <input type="hidden" name="client_id" value="{client_id}">
+        <input type="hidden" name="redirect_uri" value="{redirect_uri}">
+        <input type="hidden" name="response_type" value="{response_type}">
+        <input type="hidden" name="code_challenge" value="{code_challenge}">
+        <input type="hidden" name="code_challenge_method" value="{code_challenge_method}">
+        <input type="hidden" name="state" value="{state}">
+        <input type="hidden" name="scope" value="{scope}">
+        <input type="hidden" name="csrf_token" value="{csrf_token}">
+        <input type="hidden" name="resource" value="{resource}">
+        <div class="actions">
+          <button type="submit">Authorize client</button>
+          <a class="cancel" href="{cancel_url}">Cancel</a>
+        </div>
+      </form>
+    </section>
+  </main>
+</body>
+</html>"#,
+        style = stylesheet,
+        choice_style = if choices.is_some() {
+            super::permissions::CHOICE_STYLES
+        } else {
+            ""
+        },
+        choices_html = choices_html,
+        use_copy = use_copy,
+        client_name = escape_html(client_name),
+        client_logo = client_logo,
+        client_verified = client_verified,
+        client_links = client_links,
+        client_id = escape_html(&query.client_id),
+        user_name = escape_html(&user.name),
+        user_email = escape_html(&user.email),
+        switch_account_row = switch_account_row(&user.name, switch_url),
+        redirect_uri = escape_html(&query.redirect_uri),
+        redirect_host = escape_html(&redirect_host),
+        redirect_notice = redirect_notice,
+        resource = escape_html(query.resource.as_deref().unwrap_or("")),
+        scope_chips = scope_chips,
+        response_type = escape_html(&query.response_type),
+        code_challenge = escape_html(&query.code_challenge),
+        code_challenge_method = escape_html(&query.code_challenge_method),
+        state = escape_html(&query.state),
+        scope = escape_html(&normalized_scope),
+        csrf_token = escape_html(csrf_token),
+        cancel_url = escape_html(&cancel_url),
+    )
+}
+
+/// The consent page's base stylesheet, shared with the refusal page.
+pub(super) const CONSENT_STYLES: &str = r#"
 :root {
   color-scheme: light;
   font-family: Geist, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -307,113 +452,6 @@ button {
   button, .cancel { width: 100%; }
 }
 "#;
-
-    format!(
-        r#"<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Authorize MCP Client</title>
-  <style>{style}</style>
-</head>
-<body>
-  <main class="shell">
-    <section class="header">
-      <p class="eyebrow">Everruns MCP OAuth</p>
-      <div class="client-head">
-        {client_logo}
-        <h1>Authorize this MCP client?</h1>
-      </div>
-      <p class="client"><strong>{client_name}</strong> (self-declared name) is requesting access to Everruns as <strong>{user_name}</strong>.</p>
-      {client_verified}
-      {client_links}
-    </section>
-    <section class="content">
-      <div class="summary" aria-label="Authorization details">
-        <div class="field">
-          <span class="field-label">Client ID</span>
-          <span class="field-value">{client_id}</span>
-        </div>
-        <div class="field">
-          <span class="field-label">Signed in as</span>
-          <span class="field-value">{user_name} &lt;{user_email}&gt;</span>
-          {switch_account_row}
-        </div>
-        <div class="field">
-          <span class="field-label">Selected redirect host</span>
-          <span class="field-value">{redirect_host}</span>
-        </div>
-        <div class="field">
-          <span class="field-label">Redirect URI</span>
-          <span class="field-value">{redirect_uri}</span>
-        </div>
-        <div class="field">
-          <span class="field-label">Granted scope</span>
-          <span class="field-value scope-row">{scope_chips}</span>
-        </div>
-      </div>
-
-      <h2>Approving allows this client to</h2>
-      <ul class="grant-list">
-        <li>
-          <span class="grant-title">Use Everruns MCP</span>
-          <span class="grant-copy">Read and change data, run agents, and send messages across all organizations you can access. Runs can incur costs. This is not read-only access.</span>
-        </li>
-        <li>
-          <span class="grant-title">Act as your signed-in user</span>
-          <span class="grant-copy">Requests are authorized as {user_name} using your access to each organization you are a member of.</span>
-        </li>
-        <li>
-          <span class="grant-title">Keep a connection token</span>
-          <span class="grant-copy">The client receives an access token and refresh token. It does not receive your Everruns password.</span>
-        </li>
-      </ul>
-
-      <p class="notice">{redirect_notice} Only approve software you trust. You can revoke access in Settings > AI clients. Revocation can take about 30 seconds.</p>
-
-      <form method="post" action="/oauth/authorize">
-        <input type="hidden" name="client_id" value="{client_id}">
-        <input type="hidden" name="redirect_uri" value="{redirect_uri}">
-        <input type="hidden" name="response_type" value="{response_type}">
-        <input type="hidden" name="code_challenge" value="{code_challenge}">
-        <input type="hidden" name="code_challenge_method" value="{code_challenge_method}">
-        <input type="hidden" name="state" value="{state}">
-        <input type="hidden" name="scope" value="{scope}">
-        <input type="hidden" name="csrf_token" value="{csrf_token}">
-        <input type="hidden" name="resource" value="{resource}">
-        <div class="actions">
-          <button type="submit">Authorize client</button>
-          <a class="cancel" href="{cancel_url}">Cancel</a>
-        </div>
-      </form>
-    </section>
-  </main>
-</body>
-</html>"#,
-        style = stylesheet,
-        client_name = escape_html(client_name),
-        client_logo = client_logo,
-        client_verified = client_verified,
-        client_links = client_links,
-        client_id = escape_html(&query.client_id),
-        user_name = escape_html(&user.name),
-        user_email = escape_html(&user.email),
-        switch_account_row = switch_account_row(&user.name, switch_url),
-        redirect_uri = escape_html(&query.redirect_uri),
-        redirect_host = escape_html(&redirect_host),
-        redirect_notice = redirect_notice,
-        resource = escape_html(query.resource.as_deref().unwrap_or("")),
-        scope_chips = scope_chips,
-        response_type = escape_html(&query.response_type),
-        code_challenge = escape_html(&query.code_challenge),
-        code_challenge_method = escape_html(&query.code_challenge_method),
-        state = escape_html(&query.state),
-        scope = escape_html(&normalized_scope),
-        csrf_token = escape_html(csrf_token),
-        cancel_url = escape_html(&cancel_url),
-    )
-}
 
 pub(super) fn render_scope_chips(scope: &str) -> String {
     scope

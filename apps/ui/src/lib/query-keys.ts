@@ -239,6 +239,7 @@ export const queryKeys = {
   connectedClients: {
     all: ["connected-clients"] as const,
     list: () => ["connected-clients"] as const,
+    org: (org?: string) => ["connected-clients", "org", org] as const,
   },
 
   userPreferences: {

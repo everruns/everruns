@@ -108,11 +108,13 @@ fn assertion_issuer_reads_unverified_iss() {
 }
 
 #[test]
-fn consent_rejects_unimplemented_scopes_and_explains_localhost_trust() {
-    for scope in ["mcp:read", "mcp read", "custom", "MCP"] {
+fn consent_rejects_unknown_scopes_and_explains_localhost_trust() {
+    for scope in ["mcp read", "custom", "MCP", "mcp:write"] {
         assert!(validate_scope(scope).is_err());
     }
     assert!(validate_scope("mcp").is_ok());
+    assert!(validate_scope("mcp:read").is_ok());
+    assert!(validate_scope("mcp mcp:read").is_ok());
     assert!(validate_scope(" ").is_ok());
     let mut query = authorize_query();
     query.redirect_uri = "http://localhost:9999/callback".into();

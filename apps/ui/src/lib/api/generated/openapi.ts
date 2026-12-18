@@ -15036,12 +15036,20 @@ export interface components {
       metadata_document_host?: string | null;
       /** @description Hosts the client's registered redirect URIs point at. */
       redirect_hosts: string[];
+      organizations: components["schemas"]["ConnectedClientOrganization"][];
     };
     /**
      * @description What a connected client may do.
      * @enum {string}
      */
     ConnectedClientAccess: "read_only" | "read_and_run";
+    /** @description One of the person's organizations, as it applies to a connected client. */
+    ConnectedClientOrganization: {
+      id: string;
+      name: string;
+      selected: boolean;
+      refused_because?: string | null;
+    };
     /** @description List response for connected clients. */
     ConnectedClientsResponse: {
       data: components["schemas"]["ConnectedClient"][];
@@ -27979,6 +27987,48 @@ export interface components {
      * @enum {string}
      */
     ObserverStatus: "active" | "paused" | "archived" | "deleted";
+    OrgAiClient: {
+      client_id: string;
+      client_name: string;
+      metadata_document_host?: string | null;
+      redirect_hosts: string[];
+      logo?: string | null;
+      client_uri?: string | null;
+      rule: components["schemas"]["OrgAiClientRule"];
+      status: components["schemas"]["OrgAiClientStatus"];
+      people: components["schemas"]["OrgAiClientPerson"][];
+      /** Format: date-time */
+      last_used_at?: string | null;
+    };
+    /** @enum {string} */
+    OrgAiClientMode: "any" | "verified" | "approved";
+    OrgAiClientPerson: {
+      /** Format: uuid */
+      grant_id: string;
+      /** Format: uuid */
+      user_id: string;
+      name: string;
+      email: string;
+      access: components["schemas"]["ConnectedClientAccess"];
+      /** Format: date-time */
+      approved_at: string;
+      /** Format: date-time */
+      last_used_at?: string | null;
+      removed: boolean;
+    };
+    /** @enum {string} */
+    OrgAiClientRule: "allow" | "block" | "none";
+    /** @enum {string} */
+    OrgAiClientStatus:
+      | "allowed"
+      | "allowed_by_policy"
+      | "blocked"
+      | "not_verified"
+      | "not_approved";
+    OrgAiClientsResponse: {
+      mode: components["schemas"]["OrgAiClientMode"];
+      clients: components["schemas"]["OrgAiClient"][];
+    };
     /** @description The decision-model selection for the active organization. */
     OrgDecisionSettings: {
       model_id?: string | null;
