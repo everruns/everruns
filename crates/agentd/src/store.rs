@@ -164,6 +164,9 @@ pub struct Store {
     prefix: Path,
     /// Immutable objects (segments, blobs) read recently, when enabled.
     cache: Option<Arc<ByteCache>>,
+    /// The backend lists keys in lexicographic order (S3, GCS, Azure,
+    /// memory); a local directory does not.
+    pub(crate) sorted_listing: bool,
 }
 
 /// A bounded cache of immutable objects, least recently used out first.
@@ -318,12 +321,14 @@ impl Store {
         let options = std::env::vars()
             .filter(|(key, _)| key.starts_with("AWS_"))
             .map(|(key, value)| (key.to_ascii_lowercase(), value));
+        let sorted_listing = parsed.scheme() != "file";
         let (inner, prefix) = object_store::parse_url_opts(&parsed, options)?;
         let inner: Arc<dyn ObjectStore> = Arc::from(inner);
         Ok(Self {
             inner: throttled(inner)?,
             prefix,
             cache: None,
+            sorted_listing,
         })
     }
 
@@ -1171,6 +1176,7 @@ mod tests {
             inner: Arc::new(faulty),
             prefix: Path::from(""),
             cache: None,
+            sorted_listing: true,
         };
         let bytes = b"retry-safe blob";
         let name = store.put_blob(None, bytes.to_vec()).await.unwrap();
