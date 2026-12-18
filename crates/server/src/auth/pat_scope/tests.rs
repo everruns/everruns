@@ -194,6 +194,8 @@ fn decision_4_routes_are_never() {
         ("PATCH", "/v1/platform/user/connected-clients/{grant_id}"),
         ("PUT", "/v1/platform/orgs/{org}/ai-clients/mode"),
         ("PUT", "/v1/platform/orgs/{org}/ai-clients/rules"),
+        ("POST", "/v1/platform/orgs/{org}/identity-providers"),
+        ("DELETE", "/v1/platform/orgs/{org}/identity-providers/{id}"),
         ("PUT", "/v1/platform/sessions/{session_id}/storage/secrets"),
     ];
     for (method, path) in never {

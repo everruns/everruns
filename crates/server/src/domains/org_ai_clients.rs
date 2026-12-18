@@ -94,6 +94,9 @@ pub struct OrgAiClientPerson {
     pub last_used_at: Option<DateTime<Utc>>,
     /// An admin removed this member's use of the client here.
     pub removed: bool,
+    /// The identity provider this connection came from (enterprise sign-in).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub via_identity_provider: Option<String>,
 }
 
 /// A client acting (or ruled on) in the organization.
@@ -224,6 +227,7 @@ pub async fn list(db: &StorageBackend, org_id: i64) -> anyhow::Result<OrgAiClien
             access: ConnectedClientAccess::from_stored(&grant.access),
             approved_at: grant.created_at,
             last_used_at: grant.last_used_at,
+            via_identity_provider: grant.identity_provider_name,
         });
     }
     for rule in rules.iter().filter(|r| r.user_id.is_none()) {

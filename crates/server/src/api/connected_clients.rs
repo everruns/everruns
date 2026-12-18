@@ -16,11 +16,14 @@ use crate::domains::connected_clients::{
 use crate::domains::org_ai_clients::{
     self, OrgAiClientsResponse, RuleError, SetOrgAiClientModeRequest, SetOrgAiClientRuleRequest,
 };
+use crate::domains::org_identity_providers::{
+    self, CreateError, CreateOrgIdentityProviderRequest, OrgIdentityProvidersResponse,
+};
 use axum::{
     Json, Router,
     extract::{ConnectInfo, Extension, Path, State},
     http::{HeaderMap, StatusCode},
-    routing::{delete, get, put},
+    routing::{delete, get, post, put},
 };
 use std::net::SocketAddr;
 use uuid::Uuid;
@@ -50,6 +53,14 @@ pub fn routes(state: ApiState) -> Router {
         .route(
             "/v1/platform/orgs/{org}/ai-clients/rules",
             put(set_org_ai_client_rule),
+        )
+        .route(
+            "/v1/platform/orgs/{org}/identity-providers",
+            get(list_org_identity_providers).post(create_org_identity_provider),
+        )
+        .route(
+            "/v1/platform/orgs/{org}/identity-providers/{id}",
+            delete(remove_org_identity_provider),
         )
         .with_state(state)
 }
@@ -205,6 +216,78 @@ pub async fn set_org_ai_client_rule(
             "user_id": request.user_id,
             "rule": request.rule,
         }),
+    );
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(summary = "List the organization's trusted identity providers.", description = "Admins only. Identity providers whose Identity Assertion JWT Authorization Grants (ID-JAG) AI clients may exchange for access to this organization (enterprise sign-in).", get, path = "/v1/platform/orgs/{org}/identity-providers", params(("org" = String, Path, description = "Organization public id")), responses((status = 200, description = "Success", body = OrgIdentityProvidersResponse), (status = 403, description = "Admins only")), tag = "Organizations")]
+pub async fn list_org_identity_providers(
+    State(state): State<ApiState>,
+    OrgAdmin(org): OrgAdmin,
+) -> Result<Json<OrgIdentityProvidersResponse>, ApiError> {
+    org_identity_providers::list(&state.db, org.org_id)
+        .await
+        .map(Json)
+        .map_err(|e| internal("Failed to list identity providers", e))
+}
+
+#[utoipa::path(summary = "Trust an identity provider for AI clients.", description = "Admins only. Members signed in to this provider can connect AI clients to this organization with an ID-JAG, without a consent screen. Access is limited to this organization and to `max_access`; the organization's AI client policy still applies. A member is matched by the provider's subject once linked, else by email among current members.", post, path = "/v1/platform/orgs/{org}/identity-providers", params(("org" = String, Path, description = "Organization public id")), request_body = CreateOrgIdentityProviderRequest, responses((status = 201, description = "Added"), (status = 400, description = "Invalid provider"), (status = 403, description = "Admins only"), (status = 409, description = "Issuer and tenant already trusted on this server")), tag = "Organizations")]
+pub async fn create_org_identity_provider(
+    State(state): State<ApiState>,
+    connect_info: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    user: AuthUser,
+    OrgAdmin(org): OrgAdmin,
+    Json(request): Json<CreateOrgIdentityProviderRequest>,
+) -> Result<StatusCode, ApiError> {
+    let id = org_identity_providers::create(&state.db, org.org_id, &request, user.id)
+        .await
+        .map_err(|error| match error {
+            CreateError::Invalid(message) => {
+                ErrorResponse::new(message).into_response(StatusCode::BAD_REQUEST)
+            }
+            CreateError::Taken => {
+                ErrorResponse::new("This issuer and tenant are already trusted on this server")
+                    .into_response(StatusCode::CONFLICT)
+            }
+            CreateError::Storage(e) => internal("Failed to add identity provider", e),
+        })?;
+    audit::emit(
+        state.db.clone(),
+        org.org_id,
+        Some(user.id),
+        "auth.mcp_oauth.identity_provider.create",
+        audit::client_ip_from_connect_info(connect_info, &headers),
+        serde_json::json!({"identity_provider_id": id.to_string(), "issuer": request.issuer.trim()}),
+    );
+    Ok(StatusCode::CREATED)
+}
+
+#[utoipa::path(summary = "Stop trusting an identity provider.", description = "Admins only. Revokes every AI client connection the provider gave; `/mcp` rejects their access tokens within about 30 seconds.", delete, path = "/v1/platform/orgs/{org}/identity-providers/{id}", params(("org" = String, Path, description = "Organization public id"), ("id" = Uuid, Path, description = "Identity provider id")), responses((status = 204, description = "Removed"), (status = 403, description = "Admins only"), (status = 404, description = "Not found")), tag = "Organizations")]
+pub async fn remove_org_identity_provider(
+    State(state): State<ApiState>,
+    connect_info: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    user: AuthUser,
+    OrgAdmin(org): OrgAdmin,
+    Path((_org, id)): Path<(String, Uuid)>,
+) -> Result<StatusCode, ApiError> {
+    let revoked = org_identity_providers::remove(&state.db, org.org_id, id, user.id)
+        .await
+        .map_err(|e| internal("Failed to remove identity provider", e))?
+        .ok_or_else(|| {
+            ErrorResponse::new("Identity provider not found").into_response(StatusCode::NOT_FOUND)
+        })?;
+    for grant_id in &revoked {
+        state.auth.backend.on_mcp_grant_revoked(*grant_id).await;
+    }
+    audit::emit(
+        state.db.clone(),
+        org.org_id,
+        Some(user.id),
+        "auth.mcp_oauth.identity_provider.remove",
+        audit::client_ip_from_connect_info(connect_info, &headers),
+        serde_json::json!({"identity_provider_id": id.to_string(), "revoked_grants": revoked.len()}),
     );
     Ok(StatusCode::NO_CONTENT)
 }

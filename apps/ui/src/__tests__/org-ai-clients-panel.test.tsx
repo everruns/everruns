@@ -7,6 +7,9 @@ const mockUseOrgAiClients = jest.fn();
 const mockSetMode = jest.fn();
 const mockSetRule = jest.fn();
 const mockSetRuleAsync = jest.fn();
+const mockProviders = jest.fn(() => ({ data: [], isLoading: false, error: null }));
+const mockCreateProvider = jest.fn();
+const mockRemoveProvider = jest.fn();
 
 jest.mock("@/hooks/use-connected-clients", () => ({
   useOrgAiClients: () => mockUseOrgAiClients(),
@@ -14,6 +17,17 @@ jest.mock("@/hooks/use-connected-clients", () => ({
   useSetOrgAiClientRule: () => ({
     mutate: mockSetRule,
     mutateAsync: mockSetRuleAsync,
+    isPending: false,
+    error: null,
+  }),
+  useOrgIdentityProviders: () => mockProviders(),
+  useCreateOrgIdentityProvider: () => ({
+    mutateAsync: mockCreateProvider,
+    isPending: false,
+    error: null,
+  }),
+  useRemoveOrgIdentityProvider: () => ({
+    mutate: mockRemoveProvider,
     isPending: false,
     error: null,
   }),
@@ -127,5 +141,54 @@ describe("OrgAiClientsPanel", () => {
     });
     render(<OrgAiClientsPanel />);
     expect(screen.getByText("No AI clients act in this organization")).toBeInTheDocument();
+  });
+
+  it("lists trusted identity providers and adds one", async () => {
+    mockUseOrgAiClients.mockReturnValue({
+      data: {
+        mode: "any",
+        clients: [{ ...claude, people: [{ ...person, via_identity_provider: "Acme Okta" }] }],
+      },
+      isLoading: false,
+      error: null,
+    });
+    mockProviders.mockReturnValue({
+      data: [
+        {
+          id: "01999999-0000-7000-8000-000000000031",
+          name: "Acme Okta",
+          issuer: "https://acme.okta.com",
+          max_access: "read_and_run",
+          linked_people: 12,
+          created_at: "2026-12-18T00:00:00Z",
+        },
+      ],
+      isLoading: false,
+      error: null,
+    });
+    mockCreateProvider.mockResolvedValue(undefined);
+    render(<OrgAiClientsPanel />);
+
+    expect(screen.getByText("https://acme.okta.com")).toBeInTheDocument();
+    expect(screen.getByText("via Acme Okta")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    expect(mockRemoveProvider).toHaveBeenCalledWith("01999999-0000-7000-8000-000000000031");
+
+    fireEvent.click(screen.getByRole("button", { name: "Add identity provider" }));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Entra" } });
+    fireEvent.change(screen.getByLabelText("Issuer URL"), {
+      target: { value: "https://login.example/tenant/v2.0" },
+    });
+    fireEvent.click(screen.getByLabelText(/Read only/));
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    await waitFor(() =>
+      expect(mockCreateProvider).toHaveBeenCalledWith({
+        name: "Entra",
+        issuer: "https://login.example/tenant/v2.0",
+        tenant: null,
+        jwks_uri: null,
+        max_access: "read_only",
+      }),
+    );
   });
 });

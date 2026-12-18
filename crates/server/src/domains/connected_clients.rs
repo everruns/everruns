@@ -101,6 +101,12 @@ pub struct ConnectedClient {
     /// minutes.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_used_at: Option<DateTime<Utc>>,
+    /// Name of the organization's identity provider when the connection came
+    /// from enterprise sign-in (ID-JAG). Such a connection is limited to that
+    /// organization and cannot be changed in Manage, only disconnected.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = "Acme Okta")]
+    pub managed_by: Option<String>,
 }
 
 /// List response for connected clients.
@@ -148,6 +154,7 @@ impl From<OAuthGrantWithClientRow> for ConnectedClient {
             all_organizations: row.allowed_org_ids.is_none(),
             created_at: row.created_at,
             last_used_at: row.last_used_at,
+            managed_by: row.identity_provider_name,
         }
     }
 }
@@ -210,7 +217,8 @@ pub enum UpdateError {
 
 /// Change the access and organizations of one of the person's connected
 /// clients. `/mcp` applies it within the grant cache window (about 30
-/// seconds), to tokens already issued too.
+/// seconds), to tokens already issued too. A connection an identity provider
+/// manages is not found here: its provider decides its access.
 pub async fn update(
     db: &StorageBackend,
     user_id: Uuid,
