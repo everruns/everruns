@@ -7433,6 +7433,50 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/platform/orgs/{org}/identity-providers": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List the organization's trusted identity providers
+     * @description Admins only. Identity providers whose Identity Assertion JWT Authorization Grants (ID-JAG) AI clients may exchange for access to this organization (enterprise sign-in).
+     */
+    get: operations["list_org_identity_providers"];
+    put?: never;
+    /**
+     * Trust an identity provider for AI clients
+     * @description Admins only. Members signed in to this provider can connect AI clients to this organization with an ID-JAG, without a consent screen. Access is limited to this organization and to `max_access`; the organization's AI client policy still applies. A member is matched by the provider's subject once linked, else by email among current members.
+     */
+    post: operations["create_org_identity_provider"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/platform/orgs/{org}/identity-providers/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Stop trusting an identity provider
+     * @description Admins only. Revokes every AI client connection the provider gave; `/mcp` rejects their access tokens within about 30 seconds.
+     */
+    delete: operations["remove_org_identity_provider"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/platform/orgs/{org}/onboarding/complete": {
     parameters: {
       query?: never;
@@ -15092,6 +15136,13 @@ export interface components {
        */
       logo?: string | null;
       /**
+       * @description Name of the organization's identity provider when the connection came
+       *     from enterprise sign-in (ID-JAG). Such a connection is limited to that
+       *     organization and cannot be changed in Manage, only disconnected.
+       * @example Acme Okta
+       */
+      managed_by?: string | null;
+      /**
        * @description Host of the client's metadata document, for clients identified by a
        *     Client ID Metadata Document (an HTTPS URL as `client_id`). Unlike the
        *     name, this is verified: the document is served from that host.
@@ -17190,6 +17241,20 @@ export interface components {
       sampling_rate?: number | null;
       /** @description Scoring rules. Must contain at least one. */
       scorers: components["schemas"]["ObserverScorerConfig"][];
+    };
+    /** @description Add an identity provider. */
+    CreateOrgIdentityProviderRequest: {
+      /**
+       * @description HTTPS issuer URL, exactly as the provider writes `iss`.
+       * @example https://acme.okta.com
+       */
+      issuer: string;
+      /** @description HTTPS URL of the provider's keys. Omit to use its OpenID configuration. */
+      jwks_uri?: string | null;
+      max_access?: components["schemas"]["ConnectedClientAccess"] | null;
+      /** @example Acme Okta */
+      name: string;
+      tenant?: string | null;
     };
     /** @description Request to create a new organization */
     CreateOrganizationRequest: {
@@ -28105,6 +28170,8 @@ export interface components {
       removed: boolean;
       /** Format: uuid */
       user_id: string;
+      /** @description The identity provider this connection came from (enterprise sign-in). */
+      via_identity_provider?: string | null;
     };
     /**
      * @description The organization's own decision about one client.
@@ -28179,6 +28246,39 @@ export interface components {
     };
     OrgFeatureFlagsSettingsResponse: {
       flags: components["schemas"]["OrgFeatureFlagSetting"][];
+    };
+    /** @description An identity provider the organization trusts. */
+    OrgIdentityProvider: {
+      /** Format: date-time */
+      created_at: string;
+      created_by_name?: string | null;
+      /** Format: uuid */
+      id: string;
+      /**
+       * @description The `iss` of the provider's assertions.
+       * @example https://acme.okta.com
+       */
+      issuer: string;
+      /**
+       * @description Where the provider's keys are; from its OpenID configuration when
+       *     absent.
+       */
+      jwks_uri?: string | null;
+      /**
+       * Format: int64
+       * @description Members matched to a provider identity so far.
+       */
+      linked_people: number;
+      /** @description The most access a connection from this provider gets. */
+      max_access: components["schemas"]["ConnectedClientAccess"];
+      /** @example Acme Okta */
+      name: string;
+      /** @description The `tenant` claim assertions must carry, if any. */
+      tenant?: string | null;
+    };
+    /** @description List response. */
+    OrgIdentityProvidersResponse: {
+      data: components["schemas"]["OrgIdentityProvider"][];
     };
     /** @description An organization's approval policy. Empty means no limits. */
     OrgToolApprovalPolicy: {
@@ -60539,6 +60639,119 @@ export interface operations {
         content?: never;
       };
       /** @description Link not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  list_org_identity_providers: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Organization public id */
+        org: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OrgIdentityProvidersResponse"];
+        };
+      };
+      /** @description Admins only */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  create_org_identity_provider: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Organization public id */
+        org: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreateOrgIdentityProviderRequest"];
+      };
+    };
+    responses: {
+      /** @description Added */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Invalid provider */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Admins only */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Issuer and tenant already trusted on this server */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  remove_org_identity_provider: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Organization public id */
+        org: string;
+        /** @description Identity provider id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Removed */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Admins only */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Not found */
       404: {
         headers: {
           [name: string]: unknown;

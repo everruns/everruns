@@ -28341,6 +28341,145 @@
         }
       }
     },
+    "/v1/platform/orgs/{org}/identity-providers": {
+      "get": {
+        "tags": [
+          "Organizations"
+        ],
+        "summary": "List the organization's trusted identity providers",
+        "description": "Admins only. Identity providers whose Identity Assertion JWT Authorization Grants (ID-JAG) AI clients may exchange for access to this organization (enterprise sign-in).",
+        "operationId": "list_org_identity_providers",
+        "parameters": [
+          {
+            "name": "org",
+            "in": "path",
+            "description": "Organization public id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrgIdentityProvidersResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admins only"
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "identity-access",
+          "support": "preview"
+        }
+      },
+      "post": {
+        "tags": [
+          "Organizations"
+        ],
+        "summary": "Trust an identity provider for AI clients",
+        "description": "Admins only. Members signed in to this provider can connect AI clients to this organization with an ID-JAG, without a consent screen. Access is limited to this organization and to `max_access`; the organization's AI client policy still applies. A member is matched by the provider's subject once linked, else by email among current members.",
+        "operationId": "create_org_identity_provider",
+        "parameters": [
+          {
+            "name": "org",
+            "in": "path",
+            "description": "Organization public id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateOrgIdentityProviderRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Added"
+          },
+          "400": {
+            "description": "Invalid provider"
+          },
+          "403": {
+            "description": "Admins only"
+          },
+          "409": {
+            "description": "Issuer and tenant already trusted on this server"
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "identity-access",
+          "support": "preview"
+        }
+      }
+    },
+    "/v1/platform/orgs/{org}/identity-providers/{id}": {
+      "delete": {
+        "tags": [
+          "Organizations"
+        ],
+        "summary": "Stop trusting an identity provider",
+        "description": "Admins only. Revokes every AI client connection the provider gave; `/mcp` rejects their access tokens within about 30 seconds.",
+        "operationId": "remove_org_identity_provider",
+        "parameters": [
+          {
+            "name": "org",
+            "in": "path",
+            "description": "Organization public id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Identity provider id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "403": {
+            "description": "Admins only"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "identity-access",
+          "support": "preview"
+        }
+      }
+    },
     "/v1/platform/orgs/{org}/onboarding/complete": {
       "post": {
         "tags": [
@@ -48903,6 +49042,14 @@
             "description": "The client's logo as a `data:` image URL, fetched once from the URL\nthe client declared, so the page never loads a third-party image.",
             "example": "data:image/png;base64,iVBORw0KGgo="
           },
+          "managed_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Name of the organization's identity provider when the connection came\nfrom enterprise sign-in (ID-JAG). Such a connection is limited to that\norganization and cannot be changed in Manage, only disconnected.",
+            "example": "Acme Okta"
+          },
           "metadata_document_host": {
             "type": [
               "string",
@@ -52583,6 +52730,49 @@
               "$ref": "#/components/schemas/ObserverScorerConfig"
             },
             "description": "Scoring rules. Must contain at least one."
+          }
+        }
+      },
+      "CreateOrgIdentityProviderRequest": {
+        "type": "object",
+        "description": "Add an identity provider.",
+        "required": [
+          "name",
+          "issuer"
+        ],
+        "properties": {
+          "issuer": {
+            "type": "string",
+            "description": "HTTPS issuer URL, exactly as the provider writes `iss`.",
+            "example": "https://acme.okta.com"
+          },
+          "jwks_uri": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "HTTPS URL of the provider's keys. Omit to use its OpenID configuration."
+          },
+          "max_access": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ConnectedClientAccess",
+                "description": "Defaults to `read_and_run`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "type": "string",
+            "example": "Acme Okta"
+          },
+          "tenant": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -72396,6 +72586,13 @@
           "user_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "via_identity_provider": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The identity provider this connection came from (enterprise sign-in)."
           }
         }
       },
@@ -72554,6 +72751,81 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/OrgFeatureFlagSetting"
+            }
+          }
+        }
+      },
+      "OrgIdentityProvider": {
+        "type": "object",
+        "description": "An identity provider the organization trusts.",
+        "required": [
+          "id",
+          "name",
+          "issuer",
+          "max_access",
+          "linked_people",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "issuer": {
+            "type": "string",
+            "description": "The `iss` of the provider's assertions.",
+            "example": "https://acme.okta.com"
+          },
+          "jwks_uri": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where the provider's keys are; from its OpenID configuration when\nabsent."
+          },
+          "linked_people": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Members matched to a provider identity so far."
+          },
+          "max_access": {
+            "$ref": "#/components/schemas/ConnectedClientAccess",
+            "description": "The most access a connection from this provider gets."
+          },
+          "name": {
+            "type": "string",
+            "example": "Acme Okta"
+          },
+          "tenant": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The `tenant` claim assertions must carry, if any."
+          }
+        }
+      },
+      "OrgIdentityProvidersResponse": {
+        "type": "object",
+        "description": "List response.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrgIdentityProvider"
             }
           }
         }

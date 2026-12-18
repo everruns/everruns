@@ -7,7 +7,11 @@ const mockUseOrgAiClients = jest.fn();
 const mockSetMode = jest.fn();
 const mockSetRule = jest.fn();
 const mockSetRuleAsync = jest.fn();
-const mockProviders = jest.fn(() => ({ data: [], isLoading: false, error: null }));
+const mockProviders = jest.fn((): { data: unknown[]; isLoading: boolean; error: Error | null } => ({
+  data: [],
+  isLoading: false,
+  error: null,
+}));
 const mockCreateProvider = jest.fn();
 const mockRemoveProvider = jest.fn();
 
