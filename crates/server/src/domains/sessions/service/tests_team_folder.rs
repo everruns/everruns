@@ -130,14 +130,16 @@ async fn agents_in_one_run_share_the_shared_folder() {
             .is_none()
     );
 
-    // The folder is the run's, not a memory: Worker gives agents and people
-    // their own memories, and no organization-wide one appears.
+    // The folder is the run's, not a memory: Worker's memory gives agents, people
+    // and the organization their default memories, and nothing else appears.
     assert!(
         db.list_memories(DEFAULT_ORG_ID, None, false)
             .await
             .unwrap()
             .iter()
-            .all(|memory| memory.owner_agent_id.is_some() || memory.owner_user_id.is_some())
+            .all(|memory| memory.owner_agent_id.is_some()
+                || memory.owner_user_id.is_some()
+                || memory.name == crate::domains::session_files::memory_mounts::ORG_MEMORY_NAME)
     );
 }
 
