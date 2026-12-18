@@ -464,7 +464,7 @@ fn schema_extensions_mut(schema: &mut Schema) -> Option<&mut Option<Extensions>>
         api::harnesses::list_harnesses,
         api::harnesses::get_harness,
         // Agent examples
-        api::agent_examples::list_examples,
+        api::agent_examples::list_agent_examples,
         // Agents - additional
         api::agents::preview::preview_agent,
         api::agents::analyze_agent,

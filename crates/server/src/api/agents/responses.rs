@@ -26,16 +26,25 @@ pub struct AgentHarnessSummary {
     /// Preset name: `base`, `conversation`, `worker` or `coding`.
     #[schema(example = "worker")]
     pub name: Option<String>,
+    /// Preset name as shown in the console.
+    #[schema(example = "Worker")]
     pub display_name: Option<String>,
+    /// Whether the agent's harness is still usable.
     pub status: AgentHarnessStatus,
 }
 
 /// Non-secret metadata for an agent's inbound channels. Schedules are triggers.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct AgentChannelSummary {
+    /// Channel ID.
+    #[schema(example = "channel_01933b5a000070008000000000000001")]
     pub id: String,
+    /// Where the channel receives messages from.
     pub channel_type: ChannelType,
+    /// Whether the channel accepts messages.
+    #[schema(example = true)]
     pub enabled: bool,
+    /// Health of the channel's connection.
     pub status: ChannelStatus,
 }
 
