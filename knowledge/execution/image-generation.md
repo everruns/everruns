@@ -80,8 +80,7 @@ the tools fail closed.
 
 ## Defaults
 
-Worker kit agents and platform chat carry the capability. The deprecated Generic harness
-keeps its legacy set. Framework apps opt in with the `images` feature, which registers the
+Worker, Coding and platform chat carry the capability. Framework apps opt in with the `images` feature, which registers the
 capability with environment credentials (`EnvImageCredentials`).
 
 ## Tests

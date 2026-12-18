@@ -583,9 +583,33 @@ pub(crate) fn portable_registry() -> Arc<everruns_core::capabilities::Capability
         std::sync::OnceLock::new();
     REGISTRY
         .get_or_init(|| {
-            Arc::new(everruns_capabilities::capabilities::portable_capability_registry())
+            let mut registry = everruns_capabilities::capabilities::portable_capability_registry();
+            register_preset_natives(&mut registry);
+            Arc::new(registry)
         })
         .clone()
+}
+
+/// The native capabilities the Worker and Coding presets name beyond the
+/// portable builtins, so every preset runs on the generic binary without the
+/// hosted composition. Each one works on a node alone: Bashkit is in-process,
+/// fetch and search use the node's own egress and keys, task records live in
+/// the session's store, the code tools run in the session's sandbox, and the
+/// GitHub tools fall back to a `GITHUB_TOKEN` session secret when no control
+/// plane lends a connection.
+fn register_preset_natives(registry: &mut everruns_core::capabilities::CapabilityRegistry) {
+    use everruns_contracts::runtime::capabilities::IntegrationPlugin;
+    registry.register(everruns_integrations::bashkit::BashkitShellCapability);
+    registry.register(everruns_integrations::web_fetch::WebFetchCapability::new());
+    registry.register(everruns_integrations::web_search::WebSearchCapability::default());
+    registry.register(everruns_integrations::image_generation::ImageGenerationCapability::new());
+    registry.register(everruns_capabilities::capabilities::session_tasks::SessionTasksCapability);
+    registry.register(everruns_capabilities::capabilities::SpawnAgentsCapability);
+    let plugins: Vec<&IntegrationPlugin> = everruns_integrations::github::CAPABILITY_PLUGINS
+        .iter()
+        .chain(everruns_coding::CAPABILITY_PLUGINS)
+        .collect();
+    registry.register_plugins(plugins, |plugin| plugin.feature_flag.is_none());
 }
 
 /// Register on `services` the hosted capabilities `named` reaches (with the
@@ -637,6 +661,33 @@ fn registered_capabilities(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every built-in harness preset runs on the generic agentd binary: each
+    /// capability it names is in the portable catalog, served by the
+    /// Framework, or a host override. The hosted composition is not needed.
+    #[test]
+    fn every_harness_preset_builds_on_the_generic_registry() {
+        let registry = portable_registry();
+        let overrides = StandardHost::new().overrides();
+        for preset in everruns_contracts::capability::BuiltInHarnessPreset::ALL {
+            let missing: Vec<String> = preset
+                .effective_capabilities()
+                .iter()
+                .map(|capability| capability.capability_id().to_string())
+                .filter(|id| {
+                    !registry.has(id)
+                        && !everruns::hosting::services::is_framework_capability(id)
+                        && overrides.get(id.as_str()).is_none()
+                })
+                .collect();
+            assert!(
+                missing.is_empty(),
+                "{} names capabilities generic agentd cannot serve: {missing:?}",
+                preset.name()
+            );
+            assert!(everruns::Harness::by_name(preset.name()).is_some());
+        }
+    }
 
     #[test]
     fn named_service_templates_resolve_only_mcp_urls() {

@@ -11,6 +11,38 @@ that need no code changes are not listed. For every release, see the
 
 ## Unreleased
 
+### Four harness presets
+
+The built-in harnesses are now four code presets: Base, Conversation, Worker
+and Coding (Base, then Conversation or Worker, then Coding on Worker). A harness
+names the kind of work; where the shell runs is a property of the Environment
+or Agent sandbox policy. This supersedes the "Harness tree" and "Harness
+levels" notes below. See [Harnesses](/features/harnesses/).
+
+- `Harness::base()`, `Harness::conversation()`, `Harness::worker()` and
+  `Harness::coding()` are the constructors. `Harness::coding()` requires an
+  Environment with native processes.
+- `Harness::by_name(name)` resolves a preset by name. It also resolves the
+  retired names (`bashkit-worker`, `sandbox-worker`, `worker-base`, `generic`)
+  to Worker.
+- `Harness::bashkit_worker()` is deprecated and returns `Harness::worker()`.
+- `Harness::worker_base()` and `Harness::generic()` are removed. Use
+  `Harness::worker()` or `Harness::conversation()`, or build a custom harness
+  with `Harness::builder`.
+- `Harness::worker()` now includes the shell, agent memory, Dreaming, web fetch
+  and image generation. Without a sandbox it uses the Bashkit virtual workspace.
+- Agent packages resolve the `harness` field of `agent.toml` through
+  `Harness::by_name`.
+
+Hosted organizations are reconciled once on upgrade. Agents, sessions,
+triggers and custom child harnesses bound to Bashkit Worker, Sandbox Worker,
+Worker Base or Generic move to Worker. A capability the old harness had that
+Worker lacks, or configures differently, is written into each moved agent; an
+agent's own setting wins. The retired rows are archived and marked deprecated,
+not deleted. An org default that pointed at one becomes Conversation, and agents
+that followed it are pinned to Worker. Coding is built in, so the Coding
+harness example is gone, and so is the Data Analyst example.
+
 ### Framework extension names
 
 Update custom implementations and their registration methods on

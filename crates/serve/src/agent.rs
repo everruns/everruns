@@ -125,10 +125,7 @@ impl Agent {
             anyhow::bail!("package sandbox policy requires an explicit host binding");
         }
         if let Some(harness) = m.harness.as_deref()
-            && !matches!(
-                harness,
-                "base" | "conversation" | "worker" | "bashkit-worker" | "worker-base"
-            )
+            && everruns::Harness::by_name(harness).is_none()
         {
             anyhow::bail!(
                 "package harness {harness} requires an explicit Framework session binding"

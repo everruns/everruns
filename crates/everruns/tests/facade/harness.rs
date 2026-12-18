@@ -252,7 +252,7 @@ async fn bashkit_worker_preset_executes_bash_in_the_framework() {
         .unwrap();
     let session = InMemoryEngine::new()
         .create(agent)
-        .harness(Harness::bashkit_worker())
+        .harness(Harness::worker())
         .start()
         .await
         .unwrap();

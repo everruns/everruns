@@ -1047,7 +1047,7 @@ Following the agentskills.io specification:
 
 - **ID**: `soft_approval`
 - **Purpose**: Asks the agent to pause for spoken consent before critical actions, batching safe work without interruption
-- **Status**: Registered and included in Base (so every built-in harness), deprecated Generic and the Platform Chat at level `normal`
+- **Status**: Registered and included in Base (so every built-in harness) and the Platform Chat at level `normal`
 - **Tools**: `request_approval` (the pause), `record_approval` (audit), `set_approval_mode` (level)
 - **Config**: `{"mode": "off" | "auto" | "normal" | "protective"}` (default `normal`)
 - **Source**: `crates/core/src/builtins/soft_approval.rs`
@@ -1360,9 +1360,9 @@ carries mounts in product registries.
   displace the requested management workflow.
 
 The [managed Platform Chat](../../crates/server/src/platform_chat_agent/mod.rs) runs on
-Generic. Its platform capability exposes the authoritative command catalog through the
+Worker. Its platform capability exposes the authoritative command catalog through the
 session shell; product docs and durable operator memory share that namespace. The Agent
-owns its domain instructions, identity, introduction, and starters. Generic supplies the
+owns its domain instructions, identity, introduction, and starters. Worker supplies the
 runtime safeguards and tools. Recurring autonomous work belongs to an Agent Trigger.
 
 The surface deliberately provides commands, not a persisted provisioning plan.

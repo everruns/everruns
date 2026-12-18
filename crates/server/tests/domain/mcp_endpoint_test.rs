@@ -1439,13 +1439,13 @@ async fn test_mcp_execute_list_harnesses() {
     let harnesses = result.as_array().expect("Expected harnesses array");
     assert!(!harnesses.is_empty(), "Should have seed harnesses");
 
-    // Verify seed harnesses exist (Base and Generic are always seeded)
+    // Verify seed harnesses exist (Base and Worker are always seeded)
     let names: Vec<&str> = harnesses
         .iter()
         .filter_map(|h| h["name"].as_str())
         .collect();
     assert!(names.contains(&"base"), "Should have Base harness");
-    assert!(names.contains(&"generic"), "Should have Generic harness");
+    assert!(names.contains(&"worker"), "Should have Worker harness");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

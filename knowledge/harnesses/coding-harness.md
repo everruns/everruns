@@ -9,18 +9,16 @@ tags:
 ---
 # Coding Harness
 
-`coding` is an adoptable, provider-neutral harness example, tagged `beta`. It
-inherits Sandbox Worker and adds coding behavior taken from
+`coding` is a built-in, provider-neutral harness preset (it was an adoptable
+example until 2026-12-18; see [Harness Types](harness-types.md)). It
+inherits Worker and adds coding behavior taken from
 [Yolop](https://github.com/everruns/yolop): the working habits in the prompt,
 code navigation ([Code Navigation](code-navigation.md)), and a set of
 repositories per session. It requires a full sandbox but does not select a
 compute provider.
 
-An org adopts it from the console's Harnesses → Examples page, the CLI
-(`everruns harnesses examples adopt coding`), or MCP (`adopt_harness_example`);
-all three run one command. Because it is not built in, an agent that only
-lists the org's harnesses does not see it, which is why the Everruns skill and
-the MCP server instructions tell agents to review examples first.
+Nothing is adopted: every org has it by name and agents see it in the
+harness list. The earlier adopt path (examples page, CLI and MCP) is gone.
 
 ## Decisions
 
@@ -34,7 +32,7 @@ the MCP server instructions tell agents to review examples first.
   there: code navigation lives in `everruns-coding`.
 - **Multi-repository from the first version.** One repository is a set with one
   entry; there is no separate single-repository layout.
-- **`coding` stays a harness**, marked beta with a tag the harness list shows.
+- **`coding` is a harness preset**, not an example (2026-12-18).
 - **Language servers are on by default** and start on first use.
 - **The prompt names no tools and no providers.** It is Yolop's workflow in
   those terms; the environment and the repository list are derived at runtime.
@@ -140,8 +138,8 @@ and receives the same model-facing tools on every supported target:
 `bash`, `read_file`, `write_file`, `edit_file`, `glob`, and `grep`. The resolved
 specification is pinned to the Session's logical Sandbox.
 
-- A policy that only allows `vfs` is rejected by Sandbox Worker; use Bashkit
-  Worker for Bashkit-only coding agents.
+- A policy that only allows `vfs` is rejected by Coding; use Worker
+  for Bashkit-only agents.
 - A `managed` Daytona profile replaces both with `session_sandbox`, so shell and
   file tools address one remote `/workspace` rather than two filesystems.
 - The harness prompt names neither providers nor provider-specific tools. The
@@ -152,6 +150,6 @@ The legacy `coding-daytona`, `coding-container`, and
 are preserved as editable custom harnesses, but they are no longer offered as
 examples.
 
-See `crates/server/src/harnesses/coding.rs` for the definition and
+See `crates/server/src/harnesses/levels.rs` for the definition and
 [Sandbox Templates and Execution Targets](sandbox-templates.md) for profile selection and
 runtime semantics.

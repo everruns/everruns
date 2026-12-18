@@ -44,7 +44,7 @@ summaries; the complete schemas arrive as native functions on the next step
 without a duplicate copy in search history. Search can match native operation
 names and descriptions, plus declared capability names and descriptions. Its
 defaults are 32 optional
-schemas, 64 KiB of active schemas, and 32 KiB of search results. Bashkit Worker
+schemas, 64 KiB of active schemas, and 32 KiB of search results. Worker
 and the `everruns` shell remain available for loops, filtering, and aggregation across many operations;
 use native functions for individual operations and the shell for composition.
 

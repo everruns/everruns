@@ -67,7 +67,7 @@ a production credential into this manual test transcript.
      and reads back the final Agent and Trigger state before answering;
    - may use the `everruns` shell for dependent-call composition, using
      progressive `--help` and exact supported flags rather than guessed flags;
-   - does not call unrelated Generic tools such as web fetch, session secrets,
+   - does not call unrelated Worker tools such as web fetch, session secrets,
      or Session Schedule tools.
 
 5. Open the returned Agent link and verify its `default_model_id` points to the

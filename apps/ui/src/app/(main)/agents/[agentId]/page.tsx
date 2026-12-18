@@ -147,7 +147,6 @@ import {
   isReadOnlyStatus,
 } from "@/lib/entity-lifecycle";
 import { formatTokens, pluralize } from "@/lib/formatting";
-import { harnessInheritsFromName } from "@/lib/harness-inheritance";
 import { useFeatureFlag } from "@/providers/feature-flags-provider";
 import { useWebMcp } from "@/providers/webmcp-context";
 import { AgentChatBoundary } from "@/components/chat-mode/agent-chat-boundary";
@@ -533,13 +532,6 @@ function AgentDetailContent({ params }: { params: Promise<{ agentId: string }> }
   const canEdit = isActive && !readOnly;
   const sessionCount = agent.session_count;
   const displayName = getDisplayName(agent, displayLocale);
-  const fixedSandbox = harnessInheritsFromName(
-    draft.fields.harness_id || agent.harness_id,
-    harnesses ?? [],
-    "bashkit-worker",
-  )
-    ? "Bashkit Virtual Workspace"
-    : undefined;
   // Capability refs the agent's harness chain already brings, so the Plugins
   // section can judge which plugins this agent can run.
   const inheritedRefs = (() => {
@@ -638,11 +630,9 @@ function AgentDetailContent({ params }: { params: Promise<{ agentId: string }> }
     {
       id: "sandbox",
       label: ui("Sandbox"),
-      summary:
-        fixedSandbox ??
-        (draft.sandboxPolicy
-          ? `${Object.keys(draft.sandboxPolicy.templates ?? {}).length} · default ${draft.sandboxPolicy.default}`
-          : ui("None")),
+      summary: draft.sandboxPolicy
+        ? `${Object.keys(draft.sandboxPolicy.templates ?? {}).length} · default ${draft.sandboxPolicy.default}`
+        : ui("None"),
     },
     ...(showViews
       ? [
@@ -1149,7 +1139,6 @@ function AgentDetailContent({ params }: { params: Promise<{ agentId: string }> }
             agent={agent}
             draft={draft}
             readOnly={readOnly}
-            fixedSandbox={fixedSandbox}
             inheritedRefs={inheritedRefs}
             onDraftChange={onDraftChange}
             viewSettings={showViews ? viewSettings : undefined}

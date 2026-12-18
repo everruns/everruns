@@ -25,7 +25,7 @@ walkthrough/recording. See knowledge/runtime-resources/okf-adoption.md and the
 
 - Control-plane running (`just start-dev` or `just start-all`)
 - LLM API key configured
-- Built-in `data-analyst` harness provisioned (automatic on org init)
+- Built-in `worker` harness provisioned (automatic on org init)
 - **Agent-side retrieval:** the agent consumes the Knowledge Base via the
   `knowledge_base` capability's `search_knowledge` tool, bound to the KB created
   in step 1.
@@ -78,7 +78,7 @@ u4,2026-06-16T00:00:00Z,2026-06-01T00:00:00Z
    bundle above (`POST /v1/platform/knowledge-bases/{kb_id}/okf_import` with the two
    files). Confirm `created: 2`.
 
-2. **Create a Data Analyst agent** ("Analytics Analyst") on the `data-analyst`
+2. **Create a Data Analyst agent** ("Analytics Analyst") on the `worker`
    harness, bound to the `knowledge_base` capability with `bases: [<kb_id>]`.
 
 3. **Start a session.** Load the sample `users` rows into a SQL table.

@@ -307,8 +307,7 @@ pub async fn resolve_effective(
 
 /// Where a Harness's workspace runs, from its nearest built-in ancestor that
 /// declares an execution rule. Custom children inherit the rule, so a child of
-/// Bashkit Worker stays sealed and a child of Sandbox Worker still needs a full
-/// sandbox.
+/// Coding still needs a full sandbox.
 pub async fn execution_rule(
     db: &StorageBackend,
     org_id: i64,
@@ -573,16 +572,12 @@ mod tests {
             .create_harness(org_id, built_in("worker", None))
             .await
             .unwrap();
-        let sealed = db
-            .create_harness(org_id, built_in("bashkit-worker", Some(worker.id)))
-            .await
-            .unwrap();
         let full = db
-            .create_harness(org_id, built_in("sandbox-worker", Some(worker.id)))
+            .create_harness(org_id, built_in("coding", Some(worker.id)))
             .await
             .unwrap();
         let support = db
-            .create_harness(org_id, harness_row("support-worker", Some(sealed.id)))
+            .create_harness(org_id, harness_row("support-worker", Some(worker.id)))
             .await
             .unwrap();
         let coder = db
@@ -591,15 +586,12 @@ mod tests {
             .unwrap();
         // A custom harness that merely reuses the name is not sealed.
         let impostor = db
-            .create_harness(org_id, harness_row("bashkit-worker-copy", None))
+            .create_harness(org_id, harness_row("coding-copy", None))
             .await
             .unwrap();
 
         let rule = |id| execution_rule(&db, org_id, id);
-        assert_eq!(
-            rule(support.id).await.unwrap(),
-            HarnessExecution::FixedBashkit
-        );
+        assert_eq!(rule(support.id).await.unwrap(), HarnessExecution::Unbound);
         assert_eq!(rule(coder.id).await.unwrap(), HarnessExecution::FullSandbox);
         assert_eq!(rule(worker.id).await.unwrap(), HarnessExecution::Unbound);
         assert_eq!(rule(impostor.id).await.unwrap(), HarnessExecution::Unbound);

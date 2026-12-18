@@ -20,7 +20,7 @@ async fn test_agent_preview_inherits_harness_tools_prompt_and_features() {
             "/v1/platform/harnesses",
             json!({
                 "name": "preview-child",
-                "parent_harness_id": server.seed_generic_harness_id,
+                "parent_harness_id": server.seed_worker_harness_id,
                 "system_prompt": "Child harness instructions.",
                 "capabilities": [
                     {"ref": "current_time", "config": {}},
@@ -478,7 +478,7 @@ async fn test_session_records_the_agent_revision_it_started_on() {
 async fn test_list_agents_resolves_explicit_inherited_and_missing_harnesses() {
     let server = TestServer::in_memory().await;
     let generic_id: everruns_contracts::typed_id::HarnessId =
-        server.seed_generic_harness_id.parse().unwrap();
+        server.seed_worker_harness_id.parse().unwrap();
     let base_id: everruns_contracts::typed_id::HarnessId =
         server.seed_base_harness_id.parse().unwrap();
 

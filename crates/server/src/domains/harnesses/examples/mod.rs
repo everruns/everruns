@@ -41,7 +41,7 @@ pub struct HarnessExample {
     /// Tags for categorization.
     pub tags: Vec<String>,
     /// Name of the parent harness this example inherits from when adopted
-    /// (e.g. `sandbox-worker`). Resolved per org at adoption; no UUIDs are
+    /// (e.g. `worker`). Resolved per org at adoption; no UUIDs are
     /// hardcoded.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parent_name: Option<String>,

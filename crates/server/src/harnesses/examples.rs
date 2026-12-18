@@ -1,17 +1,10 @@
 //! Harness examples — adoptable templates analogous to agent examples.
 //!
-//! Decision: Examples live in code, not in DB. Mirrors `seed::SEED_AGENTS`.
-//! Decision: Listed via `GET /v1/platform/harness-examples`; adopted via
-//!   `POST /v1/platform/harnesses/import?from-example={name}` which creates a normal
-//!   org-owned harness (`is_built_in = false`) inheriting from a built-in
-//!   worker by name: Coding needs a full sandbox, Data Analyst runs on Bashkit.
-//! Decision: Examples are filtered at runtime by capability registration —
-//!   examples whose required capabilities are missing are hidden, matching
-//!   agent examples behaviour.
+//! Decision (2026-12-18 harness redesign): the catalogue is empty. Coding is a
+//! built-in preset now and Data Analyst was retired; the endpoints and commands
+//! that list and adopt examples go with harness CRUD.
 
 use crate::domains::harnesses::record::BuiltInHarnessDefinition;
-
-use super::{coding, data_analyst};
 
 /// A harness example wrapping a `BuiltInHarnessDefinition` with adoption
 /// metadata (dev gating).
@@ -22,25 +15,12 @@ pub struct HarnessExampleDef {
     pub dev_only: bool,
 }
 
-impl HarnessExampleDef {
-    fn new(mut definition: BuiltInHarnessDefinition) -> Self {
-        definition.localizations = super::localizations::for_builtin(&definition.name);
-        Self {
-            definition,
-            dev_only: false,
-        }
-    }
-}
-
 /// Adoptable harness examples in display order.
 ///
 /// Each example is filtered at request time by capability registration, so an
 /// example only appears when its required plugins are available.
 pub fn harness_examples() -> Vec<HarnessExampleDef> {
-    vec![
-        HarnessExampleDef::new(coding::definition()),
-        HarnessExampleDef::new(data_analyst::definition()),
-    ]
+    Vec::new()
 }
 
 /// Look up a harness example by its `name`.
@@ -48,50 +28,4 @@ pub fn find_harness_example(name: &str) -> Option<HarnessExampleDef> {
     harness_examples()
         .into_iter()
         .find(|ex| ex.definition.name == name)
-}
-
-/// Names of harnesses that used to be installed as built-ins for every org but
-/// are now opt-in examples. Used by reconciliation to release legacy
-/// `is_built_in = true` rows back to org ownership without breaking existing
-/// references.
-pub const LEGACY_BUILT_IN_NAMES: &[&str] = &[
-    "coding-container",
-    "coding-daytona",
-    "coding-session-sandbox",
-    "data-analyst",
-];
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn examples_have_unique_names() {
-        let examples = harness_examples();
-        let names: Vec<&str> = examples
-            .iter()
-            .map(|e| e.definition.name.as_str())
-            .collect();
-        let mut unique = names.clone();
-        unique.sort();
-        unique.dedup();
-        assert_eq!(names.len(), unique.len(), "duplicate harness example names");
-    }
-
-    #[test]
-    fn examples_inherit_from_a_built_in_worker_by_name() {
-        let built_in: Vec<String> = super::super::built_in_harnesses()
-            .into_iter()
-            .filter(|h| !h.tags.iter().any(|tag| tag == "deprecated"))
-            .map(|h| h.name)
-            .collect();
-        for ex in harness_examples() {
-            let parent = ex.definition.parent_name.as_deref().unwrap_or_default();
-            assert!(
-                parent.ends_with("worker") && built_in.iter().any(|name| name == parent),
-                "harness example {} must inherit from a current built-in worker, not {parent}",
-                ex.definition.name
-            );
-        }
-    }
 }

@@ -44,9 +44,9 @@ async fn test_check_harness_name_available() {
 async fn test_check_harness_name_taken() {
     let server = TestServer::new().await;
 
-    // "generic" is a built-in harness name
+    // "worker" is a built-in harness name
     let data: Value = server
-        .get("/v1/platform/harnesses/check-name?name=generic")
+        .get("/v1/platform/harnesses/check-name?name=worker")
         .await
         .assert_status(StatusCode::OK)
         .json();
@@ -268,7 +268,7 @@ async fn test_session_features_generic_harness() {
         .post(
             "/v1/platform/sessions",
             json!({
-                "harness_id": server.seed_generic_harness_id,
+                "harness_id": server.seed_worker_harness_id,
                 "agent_id": agent.public_id,
             }),
         )

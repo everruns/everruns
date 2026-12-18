@@ -28,22 +28,20 @@ available in the target organization and preserve the user's explicit choice.
 Review the examples before writing a new definition. They are ready-made
 agents and harnesses that ship with the deployment but are not in the
 organization until someone adopts them, so `agents list` and `harnesses list`
-do not show them. A harness missing from `harnesses list` may well be an
-example: Coding, the Yolop-based harness for software work on repositories,
-and Data Analyst are examples, not built-ins. Do not fall back to Sandbox
-Worker or Worker for coding work before checking.
+do not show them. The harness examples catalogue is currently empty:
+Base, Conversation, Worker and Coding are built-ins addressed by name. Use
+Coding for software work on repositories, and give the agent a sandbox policy
+naming a container or managed provider.
 
 ```bash
 everruns agents examples list       # MCP: list_agent_examples
-everruns harnesses examples list    # MCP: list_harness_examples
-everruns harnesses examples adopt coding --reason 'Coding agents need the Coding harness'
+everruns harnesses examples list    # MCP: list_harness_examples (empty today)
 everruns agents examples adopt pr-reviewer --reason 'Set up PR reviews for the repo'
 ```
 
-Adopting creates an ordinary org agent or harness named after the example (a
-short suffix is added when the name is taken); check `harnesses list` first so
-you do not adopt the same harness twice. An adopted harness is then selected
-by name like any other. An agent example already pairs a prompt with the
+Adopting creates an ordinary org agent named after the example (a
+short suffix is added when the name is taken); check `agents list` first so
+you do not adopt the same agent twice. An agent example already pairs a prompt with the
 capabilities it needs; adapt it rather than copying parts of it by hand.
 If an example has no package setup contract, configure any required GitHub App,
 connections and triggers separately. When an example declares

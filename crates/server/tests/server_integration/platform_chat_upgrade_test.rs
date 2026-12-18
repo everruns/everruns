@@ -283,12 +283,12 @@ async fn verify_upgrade(db: Arc<StorageBackend>, opted_in: bool) {
         assert_eq!(image.content_type, "image/png");
         assert!(image.data.starts_with(b"\x89PNG\r\n\x1a\n"));
     }
-    let bashkit_worker = db
-        .get_harness_by_name(org_id, "bashkit-worker")
+    let worker = db
+        .get_harness_by_name(org_id, "worker")
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(managed.harness_id, bashkit_worker.id);
+    assert_eq!(managed.harness_id, worker.id);
     assert!(
         managed
             .system_prompt
@@ -322,7 +322,7 @@ async fn verify_upgrade(db: Arc<StorageBackend>, opted_in: bool) {
             .unwrap()
             .unwrap()
             .harness_id,
-        Some(bashkit_worker.id)
+        Some(worker.id)
     );
     assert_eq!(
         db.get_session(org_id, preview_session.id)
@@ -330,7 +330,7 @@ async fn verify_upgrade(db: Arc<StorageBackend>, opted_in: bool) {
             .unwrap()
             .unwrap()
             .harness_id,
-        Some(bashkit_worker.id)
+        Some(worker.id)
     );
     assert_eq!(
         db.get_agent(org_id, agent.id)

@@ -170,7 +170,7 @@ pub struct ImportHarnessQuery {
 ///
 /// Creates a normal harness (`is_built_in = false`) from a code-defined
 /// example. The new harness inherits from the example's parent harness
-/// (for example `sandbox-worker` for Coding), resolved by name in the org;
+/// resolved by name in the org;
 /// no UUIDs are hardcoded. Capabilities and other config flow through
 /// the same validation paths as `POST /v1/platform/harnesses`.
 ///

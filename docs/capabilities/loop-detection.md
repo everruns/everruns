@@ -22,7 +22,7 @@ is rebuilt from the conversation each time messages are loaded for the model,
 so it is never stored in session history, and later requests replay the same
 prompt prefix.
 
-Conversation and both Worker levels include it, as do deprecated Generic and Platform Chat.
+Base and every harness built on it include it, as does Platform Chat.
 
 ## What counts as a loop
 

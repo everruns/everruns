@@ -1,6 +1,6 @@
 ---
 title: Data Knowledge
-description: Mount a read-only /knowledge/ Open Knowledge Format scaffold for table docs, business rules, and validated SQL, used by the Data Analyst harness.
+description: Mount a read-only /knowledge/ Open Knowledge Format scaffold for table docs, business rules, and validated SQL, for data analysis agents.
 appliesTo: [platform, cloud]
 ---
 
@@ -19,7 +19,7 @@ shaped as an [Open Knowledge Format](/how-to/share-knowledge-with-okf/) (OKF)
 bundle: Markdown files with YAML frontmatter, navigated through `index.md`
 files.
 
-The [Data Analyst](/built-ins/harnesses/data-analyst/) harness includes it.
+No built-in harness includes it. Add it to an agent that analyzes data, usually on [Worker](/built-ins/harnesses/worker/).
 
 ## What gets mounted
 
@@ -57,6 +57,6 @@ None.
 
 ## See also
 
-- [Data Analyst harness](/built-ins/harnesses/data-analyst/)
+- [Worker harness](/built-ins/harnesses/worker/)
 - [Share knowledge with OKF](/how-to/share-knowledge-with-okf/)
 - [Knowledge Base](/capabilities/knowledge-base/)

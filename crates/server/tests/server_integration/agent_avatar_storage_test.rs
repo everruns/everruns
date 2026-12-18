@@ -179,7 +179,7 @@ async fn postgres_agent_avatar_storage() {
     org_init::initialize_org_harnesses(&backend, DEFAULT_ORG_ID)
         .await
         .expect("initialize built-in harnesses");
-    let harness_id = org_init::generic_harness_id(&backend, DEFAULT_ORG_ID)
+    let harness_id = org_init::worker_harness_id(&backend, DEFAULT_ORG_ID)
         .await
         .expect("generic harness id");
     run(&backend, "postgres", harness_id).await;

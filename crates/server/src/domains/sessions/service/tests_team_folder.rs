@@ -83,7 +83,7 @@ async fn agents_in_one_run_share_the_shared_folder() {
     let service = SessionService::new(db.clone());
     let caller = Caller::internal(DEFAULT_ORG_ID);
     let ctx = test_ctx(caller.clone(), db.clone()).await;
-    let harness_id = crate::setup::org_init::generic_harness_id(&db, DEFAULT_ORG_ID)
+    let harness_id = crate::setup::org_init::worker_harness_id(&db, DEFAULT_ORG_ID)
         .await
         .unwrap();
     let lead = create_agent(
@@ -145,7 +145,7 @@ async fn a_session_outside_any_team_has_no_team_folder() {
     let service = SessionService::new(db.clone());
     let caller = Caller::internal(DEFAULT_ORG_ID);
     let ctx = test_ctx(caller.clone(), db.clone()).await;
-    let harness_id = crate::setup::org_init::generic_harness_id(&db, DEFAULT_ORG_ID)
+    let harness_id = crate::setup::org_init::worker_harness_id(&db, DEFAULT_ORG_ID)
         .await
         .unwrap();
     let solo = create_agent(&ctx, "solo", vec![]).await;

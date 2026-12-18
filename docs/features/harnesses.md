@@ -47,30 +47,33 @@ For the design rationale (why three configuration layers exist), see [Concepts](
 
 ## Built-in harnesses
 
-The built-in harnesses form a tree. Each layer answers one question about the agent, and each child inherits everything above it.
+Everruns ships four built-in harnesses, defined in code and addressed by name. A harness describes the
+kind of work an agent does. Where its shell runs is a separate choice, made by the Agent's sandbox
+policy. Each child inherits everything above it.
 
 ![Built-in harness tree](../images/features/harness-tree.svg)
 
 | Harness | What it provides | Best for |
 |---|---|---|
-| [Base](/built-ins/harnesses/base/) | System essentials: compaction, error disclosure, tool-call repair, loop detection, approval guidance | Custom harnesses that compose their own tools |
-| [Conversation](/built-ins/harnesses/conversation/) | Base plus structured questions and message timestamps. No workspace, no shell | Chat assistants, support bots (the default) |
-| [Worker](/built-ins/harnesses/worker/) | Base plus files, AGENTS.md, skills, long context, budgeting, subagents, tasks and [Dreaming](/features/dreaming/). No compute | Agents that work through tools and MCP servers |
-| [Bashkit Worker](/built-ins/harnesses/bashkit-worker/) | Worker plus the Bashkit virtual shell, fixed to the Bashkit Virtual Workspace | Platform Chat, light automation, agents that need bash without a sandbox provider |
-| [Sandbox Worker](/built-ins/harnesses/sandbox-worker/) | Worker plus a full sandbox shell chosen by the Agent sandbox policy | Coding, installing packages, builds |
-| [Worker Base (deprecated)](/built-ins/harnesses/worker-base/) | Preserved legacy bundle | Existing custom harnesses that name it |
-| [Generic (deprecated)](/built-ins/harnesses/generic/) | Preserved legacy bundle | Existing bindings |
+| [Base](/built-ins/harnesses/base/) | System essentials: compaction, error disclosure, tool-call repair, loop detection, approval guidance, tool search, budgeting | Custom harnesses that compose their own tools |
+| [Conversation](/built-ins/harnesses/conversation/) | Base plus structured questions and agent memory. No workspace, no shell | Chat assistants, support bots (the default for new agents) |
+| [Worker](/built-ins/harnesses/worker/) | Base plus files, a shell, AGENTS.md, skills, memory, [Dreaming](/features/dreaming/), web search and fetch, image generation, todo lists and tasks | Research, triage, integration, data and automation agents |
+| [Coding](/built-ins/harnesses/coding/) | Worker plus repositories, GitHub, code navigation and a coding prompt. Requires a full sandbox | Software work on GitHub repositories |
 
-Conversation is the default. Deprecated harnesses keep working for existing bindings and explicit references; selectors hide them until you choose Show deprecated. See the [Built-in harnesses reference](/built-ins/harnesses/base/) for the exact capability bundle each one ships with.
+See the [Built-in harnesses reference](/built-ins/harnesses/base/) for the exact capability bundle each one ships with.
 
 ### Choosing a harness
 
 1. **Does the agent only talk?** Choose Conversation.
-2. **Does it need a workspace, instructions, skills or delegation?** Choose a Worker.
-3. **Where does it run commands?**
-   - Nowhere, it works through tools and MCP servers: Worker.
-   - In a virtual shell that needs no sandbox provider: Bashkit Worker. Bashkit runs Bash-like commands over a durable virtual filesystem, so it suits scripting, file work and light automation. It cannot install native packages, start processes or servers, open ports or attach a terminal.
-   - In a real machine with processes and packages: Sandbox Worker, plus an Agent sandbox policy that names a container or managed Sandbox Template. Choose it for coding, builds, test runs and browser automation.
+2. **Does it work with files, tools, the web or a shell?** Choose Worker.
+3. **Does it change code in GitHub repositories?** Choose Coding, and give the Agent a sandbox policy that names a container or managed provider.
+
+Worker needs no sandbox provider. Without an Agent sandbox policy it runs the managed Bashkit
+Virtual Workspace, which runs Bash-like commands over a durable virtual filesystem. That suits
+scripting, file work and light automation. It cannot install native packages, start processes or
+servers, open ports or attach a terminal. When an Agent sandbox policy names a container or a managed
+provider such as Daytona, E2B or Modal, that sandbox's shell replaces the Bashkit shell and the agent
+gets real processes and packages.
 
 When in doubt, start on the smallest harness that works and move the agent up when it needs more. A child harness cannot remove what its parent adds, so starting large means the agent carries tools it never uses.
 
@@ -80,20 +83,27 @@ Some common agents and their harness:
 |---|---|
 | Support bot, Q&A over a knowledge base | Conversation |
 | Linear or GitHub triage, Slack assistant, research over MCP servers | Worker |
-| Report generation, CSV clean-up, operations scripts | Bashkit Worker |
-| Coding agent, PR reviewer that runs tests | Sandbox Worker |
+| Report generation, CSV clean-up, operations scripts | Worker |
+| Agent that needs packages, builds or browser automation | Worker with a container or managed sandbox policy |
+| Coding agent, PR reviewer that runs tests | Coding |
 
-Bashkit Worker and Sandbox Worker each fix one rule, and the rule is inherited by custom harnesses built on them. Bashkit Worker rejects an Agent sandbox policy, since its sandbox is always Bashkit. Sandbox Worker rejects a policy that only allows Bashkit, and a session on it fails with a clear message when no full Sandbox Template is available rather than quietly running on Bashkit.
+Coding rejects an Agent sandbox policy that only allows Bashkit, and a session on it fails with a clear
+message when no full sandbox is available rather than quietly running on Bashkit.
 
-For existing organizations, the [harness upgrade notes](/framework/upgrade-notes/#harness-tree) describe how agents on the old Worker move to Bashkit Worker or Sandbox Worker, and how Generic bindings are preserved.
+Members can assign Base and Conversation. Worker and Coding include high-risk capabilities (the
+shell and Web Fetch), so only organization admins can assign them.
 
-[Platform Chat](/built-ins/harnesses/platform-chat/) is a managed Agent bound to Bashkit Worker. Introductions and conversation starters belong to Agents; harnesses describe reusable execution behavior.
+The earlier built-ins (Bashkit Worker, Sandbox Worker, Worker Base and Generic) are retired. When an
+organization upgrades, everything bound to them moves to Worker; see the
+[harness upgrade notes](/framework/upgrade-notes/#harness-tree).
+
+[Platform Chat](/built-ins/harnesses/platform-chat/) is a managed Agent on Worker. Introductions and conversation starters belong to Agents; harnesses describe reusable execution behavior.
 
 ## Naming
 
 Every harness has two names:
 
-- **`name`**: stable URL-friendly slug (`conversation`, `bashkit-worker`). Unique per org. Use this in API calls, CLI, code.
+- **`name`**: stable URL-friendly slug (`conversation`, `worker`). Unique per org. Use this in API calls, CLI, code.
 - **`display_name`**: human label shown in the UI.
 
 `name` format: `[a-z0-9]+(-[a-z0-9]+)*`, max 64 chars, no consecutive hyphens.

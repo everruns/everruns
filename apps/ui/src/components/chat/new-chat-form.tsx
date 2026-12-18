@@ -104,9 +104,6 @@ export function NewPlaygroundChatForm({
   const selectedHarness = selection.startsWith(HARNESS_VALUE_PREFIX)
     ? harnesses.find((harness) => harness.name === selection.slice(HARNESS_VALUE_PREFIX.length))
     : undefined;
-  const usesManagedBashkitSandbox =
-    selectedHarness?.name === "bashkit-worker" ||
-    selectedAgent?.effective_harness?.name === "bashkit-worker";
   const sandboxTemplates = selectedAgent?.sandbox_policy?.templates ?? {};
   const sandboxNames = Object.keys(sandboxTemplates);
   const sandboxMode =
@@ -308,11 +305,6 @@ export function NewPlaygroundChatForm({
           <div className="border bg-muted/40 px-3 py-2 text-sm">
             <span className="text-muted-foreground">{ui("Sandbox:")} </span>
             {selectedSandbox} {ui("· fixed by Agent")}
-          </div>
-        ) : usesManagedBashkitSandbox ? (
-          <div className="border bg-muted/40 px-3 py-2 text-sm">
-            <span className="text-muted-foreground">{ui("Sandbox:")} </span>
-            {ui("Bashkit Virtual Workspace · fixed by Bashkit Worker")}
           </div>
         ) : null}
         {worksOnRepositories && selectedAgent ? (
