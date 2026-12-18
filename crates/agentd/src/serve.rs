@@ -57,7 +57,6 @@ pub struct ServeConfig {
     pub listen: SocketAddr,
     /// `None`: `file://<data>/store`.
     pub store: Option<String>,
-    pub group_label: Option<String>,
     pub dev: bool,
     pub env_secrets: bool,
     pub allow_secret_resolver: bool,
@@ -272,13 +271,7 @@ async fn start_on_runtime(cfg: ServeConfig, host: Arc<dyn Host>) -> anyhow::Resu
 
     let link_token = crate::controller::serve_fleet_token(&cfg.data)?;
     let auth = cfg.auth.clone();
-    let install = Install::new(
-        INSTALL,
-        cfg.group_label.clone(),
-        dp_key,
-        Some(store.clone()),
-        auth.clone(),
-    );
+    let install = Install::new(INSTALL, dp_key, Some(store.clone()), auth.clone());
     let gateway = crate::gateway::Gateway::new(source.clone());
     gateway.set_capability_registry(host.capability_registry());
     gateway.set_capability_catalog(host.capability_catalog());

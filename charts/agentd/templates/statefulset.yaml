@@ -62,10 +62,6 @@ spec:
             - name: AGENTD_FSD_SANDBOX_URL
               value: {{ . | quote }}
             {{- end }}
-            {{- with .Values.groupLabel }}
-            - name: AGENTD_GROUP_LABEL
-              value: {{ . | quote }}
-            {{- end }}
             {{- if .Values.envSecrets }}
             - name: AGENTD_ENV_SECRETS
               value: "true"

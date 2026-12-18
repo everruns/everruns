@@ -1,47 +1,57 @@
-//! agentd as a backend you push to (agentd design, "Sessions, labels and
-//! agents"): a controller pushes agents and secrets in, creates sessions
-//! with labels, and reads one stream out (`install_stream.rs`). agentd
-//! knows no orgs, people or billing.
+//! agentd as a backend you push to (agentd design, "Namespaces"): a
+//! controller creates namespaces, pushes agents, secrets and settings into
+//! them, creates sessions with labels, and reads one stream out
+//! (`install_stream.rs`). agentd knows no orgs, people or billing.
 //!
 //! Decisions:
-//! - An install maps onto what the data plane already has, so nothing
-//!   below the gateway learns a second vocabulary. The install is one org
-//!   in the directory shard (`install`); a group (the sessions sharing one
-//!   value of the install's group label) is one more. A session's tenant is
-//!   its group, so spend, suspension and data keys work per group exactly as
-//!   they do per org on the hosted service.
-//! - Agents and secrets pushed to the install serve every group; a group's
-//!   own secrets come first (`lookup_orgs`). Agents are install-wide: the
-//!   group label carries no meaning beyond limits, spend and keys.
+//! - A namespace is the one boundary, like a Postgres database: it owns
+//!   its agents, secrets, settings and sessions, and names are unique only
+//!   inside it. A session uses and calls only its own namespace's agents
+//!   and secrets; nothing is shared across namespaces.
+//! - A namespace maps onto what the data plane already has, so nothing
+//!   below the gateway learns a second vocabulary: it is one org in the
+//!   directory shard, and a session's tenant is its namespace. Its data
+//!   key, its open/closed state (an org's suspension) and its cap on
+//!   running turns (the org's group) are the org's, so a hosted org moves
+//!   to a namespace of the same id without touching its sessions or keys.
+//! - Namespace properties are generic only: open, `max_running_turns`, its
+//!   own key, drop. No money: spend is the controller's, which reads usage
+//!   from the stream and closes a namespace when it decides to.
+//! - Settings are a namespace's key/value config that capabilities read
+//!   while they run (Postgres's per-database `SET`). agentd stores them
+//!   and does not interpret them, except `runtime`, the typed runtime
+//!   policy (approval, egress, helper models, web search).
 //! - A push is one config update in the directory shard's Raft, built from
-//!   the install's applied version, so concurrent pushes through different
+//!   the namespace's applied version, so concurrent pushes through different
 //!   gateways serialize there and a lost race simply builds again.
-//! - Secrets are sealed with their group's data key by the gateway that
+//! - Secrets are sealed with their namespace's data key by the gateway that
 //!   takes them; only executors open them (`providers.rs`, `mcp.rs`). A
 //!   secret's value may also come from the executor's environment or a
 //!   resolver (`secret_sources.rs`); its record holds where, not what.
 //! - One controller per install: the first push records its caller id;
 //!   another caller's push is refused (`group.rs`).
+//! - The `default` namespace serves the short paths (`/v1/agents`,
+//!   `/v1/secrets`, `POST /v1/sessions` without a namespace), so a small
+//!   install never names one.
 //! - A session created with labels keeps them for life; they ride every
-//!   stream record about it. Only the group label means anything here, and
-//!   the one label agentd sets itself: `agentd.agent`, the pushed agent a
-//!   session was created from (`agentd.` names are agentd's own).
-//! - Model keys can be scoped narrower than a group: to one agent
-//!   (`/v1/agents/{agent}/secrets/{name}`) or one session
+//!   stream record about it, beside its namespace. agentd sets one label
+//!   itself: `agentd.agent`, the pushed agent a session was created from
+//!   (`agentd.` names are agentd's own).
+//! - Model keys can be scoped narrower than a namespace: to one agent
+//!   (`.../agents/{agent}/secrets/{name}`) or one session
 //!   (`/v1/sessions/{session}/secrets/{name}`), so callers need not share
 //!   one key. A turn looks for its provider's binding in the session's
-//!   scope, then the agent's, then the group's, then the install's
-//!   (`providers.rs`). A scoped secret is stored as `name@scope` with its
-//!   binding `llm:provider@scope`, in the session's group (session scope)
-//!   or the install (agent scope), so it seals and moves like any other.
+//!   scope, then the agent's, then the namespace's (`providers.rs`). A
+//!   scoped secret is stored as `name@scope` with its binding
+//!   `llm:provider@scope`, so it seals and moves like any other.
 
-use std::collections::{BTreeMap, HashSet};
-use std::sync::{Arc, OnceLock};
+use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::Duration;
 
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use axum::routing::{get, put};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use everruns_contracts::dataplane_seal as seal;
 use futures::StreamExt;
@@ -51,17 +61,25 @@ use serde_json::{Value, json};
 
 use crate::control::{AdminCommand, OrgConfig};
 use crate::dp::{
-    ConfigAck, ConfigChange, ConfigPosition, ConfigUpdate, Connection, OrgEnable, OrgState,
-    OrgStateCommand, TenantPolicy,
+    ConfigAck, ConfigChange, ConfigPosition, ConfigUpdate, Connection, OrgDelete, OrgEnable,
+    OrgState, OrgStateCommand, TenantPolicy,
 };
 use crate::gateway::Gateway;
 use crate::group::{GroupOp, GroupView};
 use crate::state::{Command, Response};
 
+#[path = "install_namespaces.rs"]
+mod namespaces;
+use namespaces::*;
+
 type ApiError = (StatusCode, String);
 
-/// The install's own org in the directory shard.
-pub const INSTALL: &str = "install";
+/// The default namespace: the short paths' namespace, and the one that
+/// records the install's controller.
+pub const INSTALL: &str = "default";
+
+/// The setting that holds the typed runtime policy.
+pub const RUNTIME_SETTING: &str = "runtime";
 
 /// The label agentd sets on a session created from a pushed agent.
 pub const AGENT_LABEL: &str = "agentd.agent";
@@ -81,34 +99,18 @@ pub fn scoped(id: &str, scope: &str) -> String {
     format!("{id}@{scope}")
 }
 
-/// This process's install, when it runs one (`agentd serve`, or a node,
-/// gateway or executor started with `--install`): executors read it to find
-/// install-wide secrets for a group's sessions.
-static CURRENT: OnceLock<String> = OnceLock::new();
-
-/// Mark this process as part of install `id`.
-pub fn set_current(id: &str) {
-    let _ = CURRENT.set(id.to_owned());
-}
-
-/// The orgs whose secrets and connections a session of `tenant` sees, in
-/// order: its group's, then the install's.
-pub fn lookup_orgs(tenant: &str) -> Vec<String> {
-    match CURRENT.get() {
-        Some(install) if install != tenant => vec![tenant.to_owned(), install.clone()],
-        _ => vec![tenant.to_owned()],
-    }
+/// A namespace setting's connection id.
+fn setting_connection(key: &str) -> String {
+    format!("setting:{key}")
 }
 
 pub struct Install {
-    /// The install's org id.
+    /// The default namespace's org id.
     pub id: String,
-    /// The label whose value names a session's group, if any.
-    pub group_label: Option<String>,
-    /// The data plane's key: it wraps every group's data key.
+    /// The data plane's key: it wraps every namespace's data key.
     dp_key: seal::Key,
-    /// Groups known enabled, so a create does not read the directory.
-    enabled: Mutex<HashSet<String>>,
+    /// Namespaces known enabled, so a create does not read the directory.
+    enabled: Mutex<std::collections::HashSet<String>>,
     /// The fleet's object store, which holds the stream's archive.
     pub store: Option<crate::store::Store>,
     /// Who may call the API (`install_auth.rs`).
@@ -118,34 +120,17 @@ pub struct Install {
 impl Install {
     pub fn new(
         id: &str,
-        group_label: Option<String>,
         dp_key: seal::Key,
         store: Option<crate::store::Store>,
         auth: crate::install_auth::Auth,
     ) -> Arc<Self> {
-        set_current(id);
         Arc::new(Self {
             id: id.to_owned(),
-            group_label,
             dp_key,
             enabled: Mutex::default(),
             store,
             auth,
         })
-    }
-
-    /// The group (tenant) of a session with `labels`.
-    pub fn group_of(&self, labels: &BTreeMap<String, String>) -> Result<String, ApiError> {
-        let Some(label) = &self.group_label else {
-            return Ok(self.id.clone());
-        };
-        let value = labels.get(label).ok_or_else(|| {
-            (
-                StatusCode::BAD_REQUEST,
-                format!("this install groups sessions by the label {label:?}: give it"),
-            )
-        })?;
-        group_id(value)
     }
 
     /// Enable `org` in the directory shard once: a data key of its own,
@@ -156,7 +141,7 @@ impl Install {
             return Ok(());
         }
         // The full config read redacts its data key. Ask for the wrapped key
-        // directly so a restarted gateway never enables an existing group anew.
+        // directly so a restarted gateway never enables an existing namespace anew.
         let directory = gateway.directory_shard()?;
         let wrapped: Option<crate::control::WrappedKey> = gateway
             .call(directory, &format!("/shard/orgs/{org}/data-key"), None)
@@ -175,7 +160,7 @@ impl Install {
             seal::random_nonce(),
         )
         .map_err(internal)?;
-        // Decision: one command id per group, so two gateways enabling it
+        // Decision: one command id per namespace, so two gateways enabling it
         // at once apply one key; the loser's is dropped as a repeat.
         let command = AdminCommand::Enable(OrgEnable {
             command_id: format!("enable-{org}"),
@@ -184,7 +169,7 @@ impl Install {
             policy: install_policy(),
         });
         admin(gateway, org, command).await?;
-        // A new group's first sessions tap every event from their first
+        // A new namespace's first sessions tap every event from their first
         // turn, not from each shard's next tenants poll (`tenants.rs`
         // POLL): hand every shard the directory's taps now. Repeating what
         // the poll would propose, it is harmless when the poll wins.
@@ -214,7 +199,7 @@ impl Install {
         self.existing_data_key(gateway, org).await
     }
 
-    /// Read an established group's key without creating or enabling a group.
+    /// Read an established namespace's key without creating or enabling one.
     pub(crate) async fn existing_data_key(
         &self,
         gateway: &Gateway,
@@ -224,7 +209,8 @@ impl Install {
         let wrapped: Option<crate::control::WrappedKey> = gateway
             .call(directory, &format!("/shard/orgs/{org}/data-key"), None)
             .await?;
-        let wrapped = wrapped.ok_or_else(|| internal(format!("group {org} has no data key")))?;
+        let wrapped =
+            wrapped.ok_or_else(|| internal(format!("namespace {org} has no data key")))?;
         let key = seal::unwrap_data_key(&self.dp_key, org, &wrapped.data_key_id, &wrapped.wrapped)
             .map_err(internal)?;
         Ok((key, wrapped.data_key_id))
@@ -245,10 +231,10 @@ impl Install {
                 .call(directory, &format!("/shard/orgs/{org}/config"), None)
                 .await?;
             let mut changes = changes.clone();
-            // Base 0 is a full snapshot, which resets the group's policy
-            // (`Orgs::apply`). Without the install's policy in it the group
-            // would stop tapping session events after its first push, and
-            // `/v1/stream` would carry only conversation messages.
+            // Base 0 is a full snapshot, which resets the namespace's policy
+            // (`Orgs::apply`). Without the install's policy in it the
+            // namespace would stop tapping session events after its first
+            // push, and `/v1/stream` would carry only conversation messages.
             if position.applied_version == 0 && !changes.iter().any(is_policy) {
                 let mut policy = serde_json::to_value(install_policy()).map_err(internal)?;
                 policy["kind"] = "Policy".into();
@@ -275,7 +261,7 @@ impl Install {
                 ConfigAck::StaleEpoch { epoch } => {
                     return Err((
                         StatusCode::CONFLICT,
-                        format!("the install's config is at epoch {epoch}"),
+                        format!("the namespace's config is at epoch {epoch}"),
                     ));
                 }
             }
@@ -304,25 +290,35 @@ impl Install {
     }
 }
 
-/// A group id for label value `value`: the value, when it is a safe id.
-pub fn group_id(value: &str) -> Result<String, ApiError> {
-    if valid_name(value) && value != INSTALL {
+/// A namespace's id: the name, when it is a safe id.
+pub fn namespace_id(value: &str) -> Result<String, ApiError> {
+    if valid_name(value) {
         Ok(value.to_owned())
     } else {
         Err((
             StatusCode::BAD_REQUEST,
-            format!("{value:?} is not a group: letters, digits, `-`, `_`, `.`, at most 128"),
+            format!("{value:?} is not a namespace: letters, digits, `-`, `_`, `.`, at most 128"),
         ))
     }
 }
 
-/// Names of agents, secrets and groups.
+/// Names of namespaces, agents and labels.
 pub fn valid_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 128
         && name
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+}
+
+/// Names of secrets and settings: a name, and `:` to separate its parts
+/// (`web-search-key:{account}`).
+pub fn valid_key(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 200
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b':'))
 }
 
 fn internal(error: impl std::fmt::Display) -> ApiError {
@@ -342,6 +338,21 @@ async fn full(gateway: &Gateway, org: &str) -> Result<Option<OrgConfig>, ApiErro
     gateway
         .call(directory, &format!("/shard/orgs/{org}/full"), None)
         .await
+}
+
+/// `org`'s config, or 404 when the namespace does not exist (or was dropped).
+async fn existing(gateway: &Gateway, org: &str) -> Result<OrgConfig, ApiError> {
+    let missing = || (StatusCode::NOT_FOUND, format!("no namespace {org}"));
+    let config = full(gateway, org)
+        .await?
+        .filter(|config| !config.deleted)
+        .ok_or_else(missing)?;
+    // The full read redacts the data key: ask for it on its own.
+    let directory = gateway.directory_shard()?;
+    let wrapped: Option<crate::control::WrappedKey> = gateway
+        .call(directory, &format!("/shard/orgs/{org}/data-key"), None)
+        .await?;
+    wrapped.map(|_| config).ok_or_else(missing)
 }
 
 async fn admin(gateway: &Gateway, org: &str, command: AdminCommand) -> Result<(), ApiError> {
@@ -386,24 +397,53 @@ pub fn routes() -> Router<Arc<Gateway>> {
     Router::new()
         .merge(crate::inspect::routes())
         .merge(crate::controller::routes())
-        .route("/v1/agents", get(list_agents))
+        .merge(crate::namespace_sessions::routes())
+        // What this install runs (injected runtime services, feed features),
+        // for a controller deciding what to send.
+        .route("/v1/capabilities", get(crate::gateway_dp::capabilities))
+        .route("/v1/namespaces", get(list_namespaces))
         .route(
-            "/v1/agents/{agent}",
+            "/v1/namespaces/{ns}",
+            put(put_namespace)
+                .get(get_namespace)
+                .delete(delete_namespace),
+        )
+        .route("/v1/namespaces/{ns}/agents", get(list_agents))
+        .route(
+            "/v1/namespaces/{ns}/agents/{agent}",
             put(put_agent).get(get_agent).delete(delete_agent),
         )
-        .route("/v1/secrets", get(list_secrets))
         .route(
-            "/v1/secrets/{name}",
-            put(put_install_secret).delete(delete_install_secret),
+            "/v1/namespaces/{ns}/agents/{agent}/secrets/{name}",
+            put(put_agent_secret).delete(delete_agent_secret),
         )
-        .route("/v1/groups/{group}", put(put_group).get(get_group))
+        .route("/v1/namespaces/{ns}/secrets", get(list_secrets))
         .route(
-            "/v1/groups/{group}/secrets/{name}",
-            put(put_group_secret).delete(delete_group_secret),
+            "/v1/namespaces/{ns}/secrets/{name}",
+            put(put_secret).delete(delete_secret),
+        )
+        .route("/v1/namespaces/{ns}/settings", get(list_settings))
+        .route(
+            "/v1/namespaces/{ns}/settings/{key}",
+            put(put_setting).get(get_setting).delete(delete_setting),
+        )
+        .route("/v1/namespaces/{ns}/sessions", post(create_in).get(list_in))
+        // The default namespace's short paths.
+        .route("/v1/agents", get(default_list_agents))
+        .route(
+            "/v1/agents/{agent}",
+            put(default_put_agent)
+                .get(default_get_agent)
+                .delete(default_delete_agent),
         )
         .route(
             "/v1/agents/{agent}/secrets/{name}",
-            put(put_agent_secret).delete(delete_agent_secret),
+            put(default_put_agent_secret).delete(default_delete_agent_secret),
+        )
+        .route("/v1/secrets", get(default_list_secrets))
+        .route(
+            "/v1/secrets/{name}",
+            put(default_put_secret).delete(default_delete_secret),
         )
         .route(
             "/v1/sessions/{session}/secrets/{name}",
@@ -420,53 +460,81 @@ pub struct AgentEntry {
     pub name: String,
 }
 
-async fn put_agent(
-    State(gateway): State<Arc<Gateway>>,
-    caller: Option<axum::Extension<Caller>>,
-    Path(agent): Path<String>,
-    Json(package): Json<Value>,
+/// A pushed agent: its package, and optionally how the namespace's other
+/// agents find it by the controller's own ids (`catalog`: a card, see
+/// `everruns_contracts::dataplane::AgentCard`). A body without
+/// `definition` is the package itself.
+fn agent_body(body: Value) -> Result<(Value, Option<Value>), ApiError> {
+    match body {
+        Value::Object(mut map) if map.contains_key("definition") => {
+            let definition = map.remove("definition").unwrap_or_default();
+            let catalog = map.remove("catalog").filter(|c| !c.is_null());
+            Ok((definition, catalog))
+        }
+        package => Ok((package, None)),
+    }
+}
+
+async fn push_agent(
+    gateway: &Gateway,
+    caller: &Option<axum::Extension<Caller>>,
+    ns: &str,
+    agent: &str,
+    body: Value,
 ) -> Result<Json<Value>, ApiError> {
-    if !valid_name(&agent) {
+    if !valid_name(agent) {
         return Err((
             StatusCode::BAD_REQUEST,
             format!("{agent:?} is not an agent id"),
         ));
     }
+    let org = namespace_id(ns)?;
+    let (package, catalog) = agent_body(body)?;
     // A malformed definition is refused at push, not at its first turn.
     crate::host::package(&package).map_err(|e| (StatusCode::BAD_REQUEST, format!("agent: {e}")))?;
-    let install = pushing(&gateway, &caller).await?;
-    let current = gateway.agent_revision(&install.id, &agent).await.ok();
-    if current.as_ref().is_some_and(|c| c.package == package) {
+    let card: Option<crate::dp::AgentCard> = catalog
+        .map(serde_json::from_value)
+        .transpose()
+        .map_err(|e| (StatusCode::BAD_REQUEST, format!("catalog: {e}")))?;
+    let install = pushing(gateway, caller).await?;
+    let current = gateway.agent_revision(&org, agent).await.ok();
+    if current
+        .as_ref()
+        .is_some_and(|c| c.package == package && c.card == card)
+    {
         let revision = current.map_or(0, |c| c.revision);
         return Ok(Json(
             json!({ "id": agent, "revision": revision, "changed": false }),
         ));
     }
     let revision = current.map_or(0, |c| c.revision) + 1;
-    let change =
-        json!({ "kind": "Agent", "agent_id": agent, "revision": revision, "package": package });
-    install.push(&gateway, &install.id, vec![change]).await?;
+    let change = ConfigChange::Agent(crate::dp::AgentDefinition {
+        agent_id: agent.to_owned(),
+        revision,
+        format: 1,
+        package,
+        card,
+    });
+    install.push(gateway, &org, vec![change.to_value()]).await?;
     Ok(Json(
         json!({ "id": agent, "revision": revision, "changed": true }),
     ))
 }
 
-async fn get_agent(
-    State(gateway): State<Arc<Gateway>>,
-    Path(agent): Path<String>,
-) -> Result<Json<Value>, ApiError> {
-    let install = installed(&gateway)?;
-    let found = gateway.agent_revision(&install.id, &agent).await?;
+async fn read_agent(gateway: &Gateway, ns: &str, agent: &str) -> Result<Json<Value>, ApiError> {
+    let org = namespace_id(ns)?;
+    let found = gateway.agent_revision(&org, agent).await?;
     Ok(Json(json!({
         "id": found.agent_id,
         "revision": found.revision,
         "definition": found.package,
+        "catalog": found.card,
     })))
 }
 
-async fn list_agents(State(gateway): State<Arc<Gateway>>) -> Result<Json<Value>, ApiError> {
-    let install = installed(&gateway)?;
-    let agents: Vec<AgentEntry> = full(&gateway, &install.id)
+async fn agents_of(gateway: &Gateway, ns: &str) -> Result<Json<Value>, ApiError> {
+    let org = namespace_id(ns)?;
+    let agents: Vec<AgentEntry> = full(gateway, &org)
         .await?
         .map(|c| {
             c.agents
@@ -482,26 +550,87 @@ async fn list_agents(State(gateway): State<Arc<Gateway>>) -> Result<Json<Value>,
     Ok(Json(json!({ "data": agents })))
 }
 
-async fn delete_agent(
-    State(gateway): State<Arc<Gateway>>,
-    caller: Option<axum::Extension<Caller>>,
-    Path(agent): Path<String>,
+async fn remove_agent(
+    gateway: &Gateway,
+    caller: &Option<axum::Extension<Caller>>,
+    ns: &str,
+    agent: &str,
 ) -> Result<StatusCode, ApiError> {
-    let install = pushing(&gateway, &caller).await?;
+    let org = namespace_id(ns)?;
+    let install = pushing(gateway, caller).await?;
     // Sessions already running it keep the revision they copied.
     let removal = ConfigChange::Removal {
         of: "agent".into(),
-        id: agent,
+        id: agent.to_owned(),
     };
     install
-        .push(&gateway, &install.id, vec![removal.to_value()])
+        .push(gateway, &org, vec![removal.to_value()])
         .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
+async fn put_agent(
+    State(gateway): State<Arc<Gateway>>,
+    caller: Option<axum::Extension<Caller>>,
+    Path((ns, agent)): Path<(String, String)>,
+    Json(body): Json<Value>,
+) -> Result<Json<Value>, ApiError> {
+    push_agent(&gateway, &caller, &ns, &agent, body).await
+}
+
+async fn get_agent(
+    State(gateway): State<Arc<Gateway>>,
+    Path((ns, agent)): Path<(String, String)>,
+) -> Result<Json<Value>, ApiError> {
+    read_agent(&gateway, &ns, &agent).await
+}
+
+async fn list_agents(
+    State(gateway): State<Arc<Gateway>>,
+    Path(ns): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    agents_of(&gateway, &ns).await
+}
+
+async fn delete_agent(
+    State(gateway): State<Arc<Gateway>>,
+    caller: Option<axum::Extension<Caller>>,
+    Path((ns, agent)): Path<(String, String)>,
+) -> Result<StatusCode, ApiError> {
+    remove_agent(&gateway, &caller, &ns, &agent).await
+}
+
+async fn default_put_agent(
+    State(gateway): State<Arc<Gateway>>,
+    caller: Option<axum::Extension<Caller>>,
+    Path(agent): Path<String>,
+    Json(body): Json<Value>,
+) -> Result<Json<Value>, ApiError> {
+    push_agent(&gateway, &caller, INSTALL, &agent, body).await
+}
+
+async fn default_get_agent(
+    State(gateway): State<Arc<Gateway>>,
+    Path(agent): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    read_agent(&gateway, INSTALL, &agent).await
+}
+
+async fn default_list_agents(State(gateway): State<Arc<Gateway>>) -> Result<Json<Value>, ApiError> {
+    agents_of(&gateway, INSTALL).await
+}
+
+async fn default_delete_agent(
+    State(gateway): State<Arc<Gateway>>,
+    caller: Option<axum::Extension<Caller>>,
+    Path(agent): Path<String>,
+) -> Result<StatusCode, ApiError> {
+    remove_agent(&gateway, &caller, INSTALL, &agent).await
+}
+
 // -------------------------------------------------------------- secrets
 
-/// `PUT /v1/secrets/{name}`: one secret, its source and its binding.
+/// `PUT .../secrets/{name}`: one secret, its source and its binding.
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct SecretBody {
     /// The value itself (source `stored`).
@@ -536,6 +665,9 @@ pub struct Bind {
     /// The chat API, when the provider selects one.
     #[serde(default)]
     pub api: Option<String>,
+    /// Extra options every request to the provider carries.
+    #[serde(default)]
+    pub request_options: Option<Value>,
 }
 
 impl Install {
@@ -559,7 +691,7 @@ impl Install {
         scope: Option<&str>,
         body: SecretBody,
     ) -> Result<Value, ApiError> {
-        if !valid_name(name) {
+        if !valid_key(name) {
             return Err((
                 StatusCode::BAD_REQUEST,
                 format!("{name:?} is not a secret name"),
@@ -571,11 +703,8 @@ impl Install {
         let (plain, source) =
             crate::secret_sources::record(&body).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
         let (data_key, data_key_id) = self.data_key(gateway, org).await?;
-        let revision = full(gateway, org)
-            .await?
-            .and_then(|c| c.secrets.get(name).map(|s| s.revision))
-            .unwrap_or(0)
-            + 1;
+        let config = full(gateway, org).await?.unwrap_or_default();
+        let revision = config.secrets.get(name).map_or(0, |s| s.revision) + 1;
         let sealed = seal::seal_with_source(
             &data_key,
             &data_key_id,
@@ -595,6 +724,7 @@ impl Install {
             provider_type,
             base_url,
             api,
+            request_options,
         }) = body.bind
         {
             let key = everruns_contracts::runtime_provider::ProviderKey::new(&provider);
@@ -603,7 +733,11 @@ impl Install {
                 provider_type: provider_type.unwrap_or_else(|| key.as_str().to_owned()),
                 base_url,
                 api,
-                request_options: Default::default(),
+                request_options: request_options
+                    .map(serde_json::from_value)
+                    .transpose()
+                    .map_err(|e| (StatusCode::BAD_REQUEST, format!("request_options: {e}")))?
+                    .unwrap_or_default(),
             };
             let base = crate::providers::connection_id(&provider);
             let connection = scope.map_or_else(|| base.clone(), |scope| scoped(&base, scope));
@@ -654,92 +788,123 @@ impl Install {
     }
 }
 
-async fn put_install_secret(
+async fn put_secret(
     State(gateway): State<Arc<Gateway>>,
     caller: Option<axum::Extension<Caller>>,
-    Path(name): Path<String>,
+    Path((ns, name)): Path<(String, String)>,
     Json(body): Json<SecretBody>,
 ) -> Result<Json<Value>, ApiError> {
     let install = pushing(&gateway, &caller).await?;
-    let org = install.id.clone();
+    let org = namespace_id(&ns)?;
     install
         .put_secret(&gateway, &org, &name, body)
         .await
         .map(Json)
 }
 
-async fn delete_install_secret(
+async fn delete_secret(
+    State(gateway): State<Arc<Gateway>>,
+    caller: Option<axum::Extension<Caller>>,
+    Path((ns, name)): Path<(String, String)>,
+) -> Result<StatusCode, ApiError> {
+    let install = pushing(&gateway, &caller).await?;
+    let org = namespace_id(&ns)?;
+    install.delete_secret(&gateway, &org, &name).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn default_put_secret(
+    State(gateway): State<Arc<Gateway>>,
+    caller: Option<axum::Extension<Caller>>,
+    Path(name): Path<String>,
+    Json(body): Json<SecretBody>,
+) -> Result<Json<Value>, ApiError> {
+    let install = pushing(&gateway, &caller).await?;
+    install
+        .put_secret(&gateway, INSTALL, &name, body)
+        .await
+        .map(Json)
+}
+
+async fn default_delete_secret(
     State(gateway): State<Arc<Gateway>>,
     caller: Option<axum::Extension<Caller>>,
     Path(name): Path<String>,
 ) -> Result<StatusCode, ApiError> {
     let install = pushing(&gateway, &caller).await?;
-    let org = install.id.clone();
-    install.delete_secret(&gateway, &org, &name).await?;
+    install.delete_secret(&gateway, INSTALL, &name).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn put_group_secret(
-    State(gateway): State<Arc<Gateway>>,
-    caller: Option<axum::Extension<Caller>>,
-    Path((group, name)): Path<(String, String)>,
-    Json(body): Json<SecretBody>,
-) -> Result<Json<Value>, ApiError> {
-    let install = pushing(&gateway, &caller).await?;
-    let org = group_id(&group)?;
-    install
-        .put_secret(&gateway, &org, &name, body)
-        .await
-        .map(Json)
-}
-
-async fn delete_group_secret(
-    State(gateway): State<Arc<Gateway>>,
-    caller: Option<axum::Extension<Caller>>,
-    Path((group, name)): Path<(String, String)>,
-) -> Result<StatusCode, ApiError> {
-    let install = pushing(&gateway, &caller).await?;
-    let org = group_id(&group)?;
-    install.delete_secret(&gateway, &org, &name).await?;
-    Ok(StatusCode::NO_CONTENT)
-}
-
-async fn put_agent_secret(
-    State(gateway): State<Arc<Gateway>>,
-    caller: Option<axum::Extension<Caller>>,
-    Path((agent, name)): Path<(String, String)>,
-    Json(body): Json<SecretBody>,
-) -> Result<Json<Value>, ApiError> {
-    let install = pushing(&gateway, &caller).await?;
-    if !valid_name(&agent) {
+async fn scoped_agent_secret(
+    gateway: &Gateway,
+    caller: &Option<axum::Extension<Caller>>,
+    ns: &str,
+    agent: &str,
+    name: &str,
+    body: Option<SecretBody>,
+) -> Result<Option<Value>, ApiError> {
+    let install = pushing(gateway, caller).await?;
+    if !valid_name(agent) {
         return Err((
             StatusCode::BAD_REQUEST,
             format!("{agent:?} is not an agent id"),
         ));
     }
-    let org = install.id.clone();
-    let scope = agent_scope(&agent);
-    install
-        .put_scoped_secret(&gateway, &org, &name, Some(&scope), body)
-        .await
-        .map(Json)
+    let org = namespace_id(ns)?;
+    let scope = agent_scope(agent);
+    match body {
+        Some(body) => install
+            .put_scoped_secret(gateway, &org, name, Some(&scope), body)
+            .await
+            .map(Some),
+        None => install
+            .delete_secret(gateway, &org, &scoped(name, &scope))
+            .await
+            .map(|()| None),
+    }
+}
+
+async fn put_agent_secret(
+    State(gateway): State<Arc<Gateway>>,
+    caller: Option<axum::Extension<Caller>>,
+    Path((ns, agent, name)): Path<(String, String, String)>,
+    Json(body): Json<SecretBody>,
+) -> Result<Json<Value>, ApiError> {
+    let answer = scoped_agent_secret(&gateway, &caller, &ns, &agent, &name, Some(body)).await?;
+    Ok(Json(answer.unwrap_or_default()))
 }
 
 async fn delete_agent_secret(
     State(gateway): State<Arc<Gateway>>,
     caller: Option<axum::Extension<Caller>>,
-    Path((agent, name)): Path<(String, String)>,
+    Path((ns, agent, name)): Path<(String, String, String)>,
 ) -> Result<StatusCode, ApiError> {
-    let install = pushing(&gateway, &caller).await?;
-    let org = install.id.clone();
-    install
-        .delete_secret(&gateway, &org, &scoped(&name, &agent_scope(&agent)))
-        .await?;
+    scoped_agent_secret(&gateway, &caller, &ns, &agent, &name, None).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// A session's group, which keeps its session-scoped secrets.
-async fn session_group(
+async fn default_put_agent_secret(
+    State(gateway): State<Arc<Gateway>>,
+    caller: Option<axum::Extension<Caller>>,
+    Path((agent, name)): Path<(String, String)>,
+    Json(body): Json<SecretBody>,
+) -> Result<Json<Value>, ApiError> {
+    let answer = scoped_agent_secret(&gateway, &caller, INSTALL, &agent, &name, Some(body)).await?;
+    Ok(Json(answer.unwrap_or_default()))
+}
+
+async fn default_delete_agent_secret(
+    State(gateway): State<Arc<Gateway>>,
+    caller: Option<axum::Extension<Caller>>,
+    Path((agent, name)): Path<(String, String)>,
+) -> Result<StatusCode, ApiError> {
+    scoped_agent_secret(&gateway, &caller, INSTALL, &agent, &name, None).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// A session's namespace, which keeps its session-scoped secrets.
+async fn session_namespace(
     gateway: &Gateway,
     session: &str,
 ) -> Result<(String, everruns_contracts::typed_id::SessionId), ApiError> {
@@ -763,7 +928,7 @@ async fn put_session_secret(
     Json(body): Json<SecretBody>,
 ) -> Result<Json<Value>, ApiError> {
     let install = pushing(&gateway, &caller).await?;
-    let (org, id) = session_group(&gateway, &session).await?;
+    let (org, id) = session_namespace(&gateway, &session).await?;
     let scope = session_scope(&id.to_string());
     install
         .put_scoped_secret(&gateway, &org, &name, Some(&scope), body)
@@ -777,7 +942,7 @@ async fn delete_session_secret(
     Path((session, name)): Path<(String, String)>,
 ) -> Result<StatusCode, ApiError> {
     let install = pushing(&gateway, &caller).await?;
-    let (org, id) = session_group(&gateway, &session).await?;
+    let (org, id) = session_namespace(&gateway, &session).await?;
     install
         .delete_secret(
             &gateway,
@@ -788,10 +953,10 @@ async fn delete_session_secret(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// The install's secrets by name and revision; values never leave.
-async fn list_secrets(State(gateway): State<Arc<Gateway>>) -> Result<Json<Value>, ApiError> {
-    let install = installed(&gateway)?;
-    let config = full(&gateway, &install.id).await?.unwrap_or_default();
+/// A namespace's secrets by name and revision; values never leave.
+async fn secrets_of(gateway: &Gateway, ns: &str) -> Result<Json<Value>, ApiError> {
+    let org = namespace_id(ns)?;
+    let config = full(gateway, &org).await?.unwrap_or_default();
     let data: Vec<Value> = config
         .secrets
         .values()
@@ -808,110 +973,79 @@ async fn list_secrets(State(gateway): State<Arc<Gateway>>) -> Result<Json<Value>
     Ok(Json(json!({ "data": data })))
 }
 
-// --------------------------------------------------------------- groups
-
-/// `PUT /v1/groups/{value}`: the group's limits, replaced whole.
-#[derive(Debug, Clone, Default, Deserialize)]
-pub struct GroupBody {
-    /// Turns the group runs at once (per shard).
-    #[serde(default)]
-    pub limit: Option<u32>,
-    /// No new turn starts while suspended; running ones finish.
-    #[serde(default)]
-    pub suspended: bool,
-    /// The most the group may spend on models, ever, in US dollars.
-    #[serde(default)]
-    pub spend_usd: Option<f64>,
-}
-
-async fn put_group(
+async fn list_secrets(
     State(gateway): State<Arc<Gateway>>,
-    caller: Option<axum::Extension<Caller>>,
-    Path(group): Path<String>,
-    Json(body): Json<GroupBody>,
+    Path(ns): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
-    let install = pushing(&gateway, &caller).await?;
-    let org = if group == INSTALL {
-        install.id.clone()
-    } else {
-        group_id(&group)?
-    };
-    install.ensure_group(&gateway, &org).await?;
-    let directory = gateway.directory_shard()?;
-    let set = Command::Group {
-        org: org.clone(),
-        change: GroupOp::Set {
-            max_turns: body.limit,
-            spend_limit_micros: body.spend_usd.map(|usd| (usd * 1_000_000.0).round() as i64),
-        },
-        now_ms: crate::node::now_ms(),
-    };
-    let view: GroupView = value_of(gateway.propose(directory, &set).await?)?;
-    let state = OrgStateCommand {
-        command_id: format!("state-{}", uuid::Uuid::new_v4()),
-        state: if body.suspended {
-            OrgState::Suspended
-        } else {
-            OrgState::Active
-        },
-        reason: body.suspended.then(|| "suspended by the controller".into()),
-    };
-    admin(&gateway, &org, AdminCommand::State(state)).await?;
-    Ok(Json(group_json(&group, &view, body.suspended)))
+    secrets_of(&gateway, &ns).await
 }
 
-async fn get_group(
+async fn default_list_secrets(
     State(gateway): State<Arc<Gateway>>,
-    Path(group): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
-    let install = installed(&gateway)?;
-    let org = if group == INSTALL {
-        install.id.clone()
-    } else {
-        group_id(&group)?
-    };
-    let config = full(&gateway, &org)
-        .await?
-        .ok_or((StatusCode::NOT_FOUND, format!("no group {group}")))?;
-    let view = config.group.as_ref().map(|g| g.view()).unwrap_or_default();
-    Ok(Json(group_json(
-        &group,
-        &view,
-        config.state == Some(OrgState::Suspended),
-    )))
-}
-
-fn group_json(group: &str, view: &GroupView, suspended: bool) -> Value {
-    let usd = |micros: i64| micros as f64 / 1_000_000.0;
-    json!({
-        "group": group,
-        "limit": view.max_turns,
-        "suspended": suspended,
-        "spend_usd": view.spend_limit_micros.map(usd),
-        "spent_usd": usd(view.spent_micros),
-        "reserved_usd": usd(view.reserved_micros),
-    })
+    secrets_of(&gateway, INSTALL).await
 }
 
 // ------------------------------------------------------------- sessions
 
-/// `POST /v1/sessions` on an install.
+/// `POST /v1/namespaces/{ns}/sessions` (or `POST /v1/sessions` on an
+/// install, in the default namespace unless the body names one).
 #[derive(Debug, Default, Deserialize)]
 pub struct CreateBody {
-    /// A pushed agent, at its current revision.
+    /// The namespace's pushed agent, at its current revision.
     #[serde(default)]
     pub agent_id: Option<String>,
-    /// Or an agent definition of its own.
+    /// Or an agent definition of its own; beside `agent_id`, the session's
+    /// own declaration of that agent (its own settings on top).
     #[serde(default)]
     pub agent: Option<Value>,
     #[serde(default)]
     pub labels: BTreeMap<String, String>,
+    /// The controller's id for it; creating again is a no-op.
     #[serde(default)]
     pub id: Option<everruns_contracts::typed_id::SessionId>,
+    /// The session's namespace, on the short path.
+    #[serde(default)]
+    pub namespace: Option<String>,
+    /// Starter files, written where absent.
+    #[serde(default)]
+    pub initial_files: Vec<everruns_core::session_file::InitialFile>,
+    /// A sandbox pinned for the session, as a `session_sandbox` capability
+    /// entry (`sandbox.rs`); it replaces the agent's other compute.
+    #[serde(default)]
+    pub sandbox: Option<Value>,
+    /// Remote file mounts the session has (`memory.rs`).
+    #[serde(default)]
+    pub memory: Vec<String>,
+    /// Closed to messages until a controller activates it (an import).
+    #[serde(default)]
+    pub importing: bool,
+    /// The controller's servers the session calls with a session token,
+    /// by name (remote capabilities).
+    #[serde(default)]
+    pub servers: crate::platform::Servers,
+    /// The controller's id for the person who owns the session: whose own
+    /// settings its turns take (`tool_approval_personal:{owner}`).
+    #[serde(default)]
+    pub owner: Option<String>,
 }
 
 impl Install {
     pub async fn create(&self, gateway: &Gateway, body: CreateBody) -> Result<Value, ApiError> {
+        let namespace = body.namespace.clone();
+        let namespace = namespace.as_deref().unwrap_or(&self.id);
+        self.create_in(gateway, namespace, body, false).await
+    }
+
+    /// Create `body` in `namespace`; with `dry_run`, only check that the
+    /// create would be taken, changing nothing.
+    pub async fn create_in(
+        &self,
+        gateway: &Gateway,
+        namespace: &str,
+        body: CreateBody,
+        dry_run: bool,
+    ) -> Result<Value, ApiError> {
         for (key, value) in &body.labels {
             if key.starts_with("agentd.") {
                 return Err((
@@ -928,37 +1062,96 @@ impl Install {
                 ));
             }
         }
-        let group = self.group_of(&body.labels)?;
-        self.ensure_group(gateway, &group).await?;
+        let org = namespace_id(namespace)?;
+        if org != self.id {
+            // Only the default namespace comes into being by use; others
+            // are made with `PUT /v1/namespaces/{ns}`.
+            existing(gateway, &org).await?;
+        }
+        let (package, initial_files) =
+            crate::namespace_sessions::prepared(gateway, &org, &body).await?;
+        if dry_run {
+            return Ok(json!({ "ok": true }));
+        }
+        self.ensure_group(gateway, &org).await?;
         let mut labels = body.labels;
-        let definition = match (body.agent_id, body.agent) {
-            (Some(agent), None) => {
-                let package = gateway.agent_revision(&self.id, &agent).await?.package;
-                labels.insert(AGENT_LABEL.to_owned(), agent);
-                package
-            }
-            (None, Some(definition)) => definition,
-            _ => {
-                return Err((
-                    StatusCode::BAD_REQUEST,
-                    "give `agent_id` (a pushed agent) or `agent` (a definition)".into(),
-                ));
-            }
-        };
-        gateway
+        if let Some(agent) = &body.agent_id {
+            labels.insert(AGENT_LABEL.to_owned(), agent.clone());
+        }
+        let created = gateway
             .create_running(
-                definition,
+                package,
                 None,
                 body.id,
-                Some(group),
-                None,
+                Some(org),
+                body.agent_id.clone(),
                 crate::gateway::Joining {
                     labels,
+                    memory: body.memory,
+                    servers: body.servers,
+                    importing: body.importing,
+                    owner: body.owner,
                     ..Default::default()
                 },
             )
-            .await
+            .await?;
+        if !initial_files.is_empty() {
+            let id = created["id"]
+                .as_str()
+                .and_then(|id| id.parse().ok())
+                .or(body.id)
+                .ok_or_else(|| internal("created session has no id"))?;
+            let seed = crate::api_files::FsOp::Seed {
+                files: initial_files,
+            };
+            let seed = serde_json::to_value(seed).map_err(internal)?;
+            let reply = gateway.session_command(id, "fs", &seed).await?;
+            if let Ok(crate::api_files::FsResult::Failed { status, message }) =
+                serde_json::from_value(reply)
+            {
+                return Err((
+                    StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_REQUEST),
+                    message,
+                ));
+            }
+        }
+        Ok(created)
     }
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct CreateQuery {
+    /// Check the create, changing nothing.
+    #[serde(default)]
+    pub dry_run: bool,
+}
+
+async fn create_in(
+    State(gateway): State<Arc<Gateway>>,
+    Path(ns): Path<String>,
+    Query(query): Query<CreateQuery>,
+    Json(body): Json<CreateBody>,
+) -> Result<(StatusCode, Json<Value>), ApiError> {
+    let install = installed(&gateway)?;
+    let created = install
+        .create_in(&gateway, &ns, body, query.dry_run)
+        .await?;
+    let status = if query.dry_run {
+        StatusCode::OK
+    } else {
+        StatusCode::CREATED
+    };
+    Ok((status, Json(created)))
+}
+
+async fn list_in(
+    state: State<Arc<Gateway>>,
+    Path(ns): Path<String>,
+    Query(mut query): Query<Vec<(String, String)>>,
+) -> Result<Json<Value>, ApiError> {
+    query.retain(|(k, _)| k != "namespace");
+    query.push(("namespace".into(), namespace_id(&ns)?));
+    list_sessions(state, Query(query)).await
 }
 
 /// `GET /v1/sessions?label=k=v&limit=n`: sessions across every shard whose
@@ -980,6 +1173,9 @@ pub struct Listed {
     pub title: Option<String>,
     pub id: String,
     pub agent: String,
+    /// The session's namespace (none: a tenantless session).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub namespace: Option<String>,
     pub labels: BTreeMap<String, String>,
     pub created_ms: i64,
     pub running: bool,
@@ -1054,12 +1250,19 @@ pub async fn list_sessions(
     }
     let filter = serde_json::to_value(&labels).map_err(internal)?;
     let shards: Vec<_> = gateway.topology()?.shards.keys().copied().collect();
+    let namespace = query
+        .iter()
+        .find(|(k, _)| k == "namespace")
+        .map(|(_, v)| namespace_id(v))
+        .transpose()?
+        .map(|ns| format!("&tenant={ns}"))
+        .unwrap_or_default();
     let path = match &cursor {
         Some((created, id)) => format!(
-            "/shard/sessions/labelled?limit={}&cursor={created}:{id}",
+            "/shard/sessions/labelled?limit={}&cursor={created}:{id}{namespace}",
             limit + 1
         ),
-        None => format!("/shard/sessions/labelled?limit={}", limit + 1),
+        None => format!("/shard/sessions/labelled?limit={}{namespace}", limit + 1),
     };
     let mut pages = futures::stream::iter(
         shards
@@ -1118,9 +1321,16 @@ pub async fn shard_labelled(
         .iter()
         .filter(|(_, s)| s.placement == crate::state::Placement::Live)
         .filter(|(_, s)| filter.iter().all(|(k, v)| s.labels.get(k) == Some(v)))
+        .filter(|(_, s)| {
+            query
+                .tenant
+                .as_deref()
+                .is_none_or(|t| s.tenant.as_deref() == Some(t))
+        })
         .map(|(id, s)| Listed {
             id: id.to_string(),
             agent: s.agent.clone(),
+            namespace: s.tenant.clone(),
             title: s.record.title.clone(),
             labels: s.labels.clone(),
             created_ms: s.created_ms,
@@ -1138,6 +1348,8 @@ pub async fn shard_labelled(
 pub struct ShardListQuery {
     limit: Option<usize>,
     cursor: Option<String>,
+    /// Only this namespace's sessions.
+    tenant: Option<String>,
 }
 
 /// The policy an install group runs under: every session event is tapped
@@ -1164,6 +1376,7 @@ mod list_tests {
             .map(|created_ms| Listed {
                 id: everruns_contracts::typed_id::SessionId::new().to_string(),
                 agent: "test".into(),
+                namespace: None,
                 title: None,
                 labels: BTreeMap::new(),
                 created_ms,

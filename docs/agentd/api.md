@@ -7,23 +7,53 @@ sidebar:
 
 The HTTP API served by `agentd serve` (or `agentd gateway --install`). See the
 [Quickstart](/agentd/quickstart/) for a walkthrough and
-[Production & HA](/agentd/production/) for auth, TLS, and customer groups.
+[Production & HA](/agentd/production/) for auth, TLS, and namespaces.
 
 Every route except `/health` requires credentials: an API key or JWKS bearer
 token in `Authorization: Bearer <...>`, or an mTLS client certificate. Errors
 return an HTTP status code with a plain-text reason.
 
-Names (agent ids, secret names, group values, label names) allow letters,
+A JWKS token with the `admin` scope is a controller and may call everything. A
+token without it is a **namespace token**: its `org` claim names one namespace
+and its `sessions:write` scope lets it create and drive that namespace's sessions
+only. Hand one to a browser or an edge server so session traffic reaches `agentd`
+without your controller in the path.
+
+Names (namespaces, agent ids, secret names, label names) allow letters,
 digits, `-`, `_`, and `.`, up to 128 characters.
+
+## Namespaces
+
+A namespace is a boundary inside one `agentd`, like a database inside one
+PostgreSQL server. It owns its agents, secrets, settings and sessions; names are
+unique inside it, and a session uses and calls only its own namespace's agents
+and secrets. Give each of your customers (or apps, or environments) one.
+`agentd` keeps no money, plans or users: your controller decides what a
+namespace may do and closes it when it should stop.
+
+The `default` namespace always exists. The short paths (`/v1/agents`,
+`/v1/secrets`, `POST /v1/sessions`) are the default namespace's.
+
+| Route | Behavior |
+| --- | --- |
+| `PUT /v1/namespaces/{ns}` | Create the namespace or replace its properties: `{"open": <bool, default true>, "max_running_turns": <turns at once, per shard>}`. A closed namespace starts no new turn, schedule or task (within a couple of seconds); running turns finish. Returns `{"namespace", "open", "max_running_turns"}`. |
+| `GET /v1/namespaces/{ns}` | Returns the namespace's properties. `404` if it does not exist. |
+| `GET /v1/namespaces` | Returns `{"data": [...]}`, every namespace. |
+| `DELETE /v1/namespaces/{ns}` | Drop it: its agents, secrets and key go at once, and new sessions are refused. The name is not reused. The default namespace cannot be dropped. Returns `202`. |
+
+Each namespace has its own data key: its secrets are sealed with it, so one
+namespace's sessions can never open another's.
 
 ## Agents
 
 | Route | Behavior |
 | --- | --- |
-| `PUT /v1/agents/{agent}` | Push an [agent definition](/reference/agent-package/). Returns `{"id", "revision", "changed"}`: pushing the same definition keeps its revision (`changed: false`). Returns `400` if `agentd` cannot build it. |
-| `GET /v1/agents` | Returns `{"data": [{"id", "revision", ...}]}`. |
-| `GET /v1/agents/{agent}` | Returns the agent at its current revision with its definition. |
-| `DELETE /v1/agents/{agent}` | Deletes the agent. Running sessions keep the revision they started with. |
+| `PUT /v1/namespaces/{ns}/agents/{agent}` | Push an [agent definition](/reference/agent-package/). Returns `{"id", "revision", "changed"}`: pushing the same definition keeps its revision (`changed: false`). Returns `400` if `agentd` cannot build it. |
+| `GET /v1/namespaces/{ns}/agents` | Returns `{"data": [{"id", "revision", ...}]}`. |
+| `GET /v1/namespaces/{ns}/agents/{agent}` | Returns the agent at its current revision with its definition. |
+| `DELETE /v1/namespaces/{ns}/agents/{agent}` | Deletes the agent. Running sessions keep the revision they started with. |
+
+`/v1/agents/...` is the same for the default namespace.
 
 ## Secrets
 
@@ -41,8 +71,8 @@ A secret body specifies one source and, for a model key, a provider binding:
 }
 ```
 
-- **Source**: `value` (stored encrypted under the group's data key), `env` (an
-  environment variable read on the executor; requires `--env-secrets`), or
+- **Source**: `value` (stored encrypted under the namespace's data key), `env`
+  (an environment variable read on the executor; requires `--env-secrets`), or
   `resolve: {"ref": "..."}` (fetched from your `AGENTD_RESOLVER_URL`; requires
   `--allow-secret-resolver`). The encrypted record authenticates its source
   type.
@@ -53,33 +83,33 @@ A secret body specifies one source and, for a model key, a provider binding:
 
 | Route | Scope |
 | --- | --- |
-| `PUT`, `DELETE /v1/secrets/{name}` | Deployment default |
-| `PUT`, `DELETE /v1/groups/{group}/secrets/{name}` | One group |
-| `PUT`, `DELETE /v1/agents/{agent}/secrets/{name}` | One agent's sessions |
+| `PUT`, `DELETE /v1/namespaces/{ns}/secrets/{name}` | The namespace |
+| `PUT`, `DELETE /v1/namespaces/{ns}/agents/{agent}/secrets/{name}` | One agent's sessions |
 | `PUT`, `DELETE /v1/sessions/{session}/secrets/{name}` | One session |
-| `GET /v1/secrets` | Lists secret names and revisions; values are never returned. |
+| `GET /v1/namespaces/{ns}/secrets` | Lists secret names and revisions; values are never returned. |
 
-`PUT` returns `{"name", "scope", "revision"}`. A turn picks the narrowest key
-bound to its provider: session, then agent, then group, then deployment default.
+`/v1/secrets/...` and `/v1/agents/{agent}/secrets/...` are the same for the
+default namespace. `PUT` returns `{"name", "scope", "revision"}`. A turn picks
+the narrowest key bound to its provider: session, then agent, then namespace.
 
-## Groups
+## Settings
 
-When `--group-label` is set, that label's value identifies each session's
-group (for example, your customer or tenant id).
-
-| Route | Behavior |
-| --- | --- |
-| `PUT /v1/groups/{group}` | Set `{"limit": <concurrent turns>, "suspended": <bool>, "spend_usd": <dollars>}`. Omit a field to clear it. |
-| `GET /v1/groups/{group}` | Returns `{"group", "limit", "suspended", "spend_usd", "spent_usd", "reserved_usd"}`. |
+Values every session of a namespace reads at its next turn, such as tool
+approval rules. `PUT /v1/namespaces/{ns}/settings/{key}` with a JSON body sets
+one, `GET` reads it, `DELETE` removes it, `GET /v1/namespaces/{ns}/settings`
+lists them. The `runtime` key holds the runtime policy (approval rules, egress,
+helper models, web search).
 
 ## Sessions
 
 | Route | Behavior |
 | --- | --- |
-| `POST /v1/sessions` | Create a session: `{"agent_id": "...", "labels": {...}}`, or `{"agent": <definition>, "labels": {...}}` for a one-off agent. The group label is required when `--group-label` is set. Returns the session with its `id`. |
-| `GET /v1/sessions?label=k=v&limit=n` | List sessions matching every `label`, newest first (`limit` up to 1000, default 100). |
+| `POST /v1/namespaces/{ns}/sessions` | Create a session: `{"agent_id": "...", "labels": {...}}`, or `{"agent": <definition>, "labels": {...}}` for a one-off agent. Optional: `id` (your id for it; creating again is a no-op), `initial_files`, `owner`. `?dry_run=true` checks the create and changes nothing. Returns the session with its `id`. |
+| `GET /v1/namespaces/{ns}/sessions?label=k=v&limit=n` | List the namespace's sessions matching every `label`, newest first (`limit` up to 1000, default 100). |
+| `POST /v1/sessions` | The same; in the default namespace unless the body names `"namespace"`. |
+| `GET /v1/sessions?label=k=v&limit=n` | List sessions of every namespace. Each carries its `namespace`. |
 | `GET /v1/sessions/{session}` | Get session details. |
-| `POST /v1/sessions/{session}/messages` | Send `{"text": "..."}`. `?wait=true` blocks until the turn finishes and returns its status and output. A turn blocked by policy or spend limits returns `status: "failed"` with its reason. |
+| `POST /v1/sessions/{session}/messages` | Send `{"text": "..."}`. `?wait=true` blocks until the turn finishes and returns its status and output. A turn blocked by policy returns `status: "failed"` with its reason. In a closed namespace the message is kept and its turn starts when the namespace opens again. |
 | `GET /v1/sessions/{session}/messages` | List messages in the session. |
 | `GET /v1/sessions/{session}/events` | List session events (`?since_id=` to resume). |
 | `GET /v1/sessions/{session}/sse` | Stream session events as Server-Sent Events. |
@@ -87,6 +117,8 @@ group (for example, your customer or tenant id).
 | `POST /v1/sessions/{session}/tool-approvals` | Answer tool calls waiting for approval. |
 | `POST /v1/sessions/{session}/tool-results` | Return results for `client_side` tool calls. |
 | `GET`, `PUT`, `DELETE /v1/sessions/{session}/storage/values/{key}` | Read, set (`{"value": "..."}`, up to 256 KiB), or delete one string value in the session's key-value storage. Missing keys return `404`. Session secrets stay on `/secrets/{name}` and are never returned here. |
+| `POST /v1/namespaces/{ns}/sessions/{session}/commands/{command}` | A controller's session command (seed messages, record, files, databases, model, definition, schedules). |
+| `GET /v1/namespaces/{ns}/sessions/{session}/reads/{read}` | A controller's session read (events, log, trace, cost, schedules, ...). |
 
 Labels are fixed at creation. `agentd` automatically adds `agentd.agent` (the
 agent id) and refuses any other `agentd.` label name.
@@ -105,6 +137,8 @@ summaries, and agent updates). It returns `{"data": [records], "cursor": "..."}`
 | --- | --- |
 | `after` | Cursor from an earlier response: returns only newer records, each once. Omit to start from the oldest retained record. |
 | `wait` | Long-poll up to 30 seconds when no new records are available yet. |
+| `namespace` | Only that namespace's records. |
+| `shard` | Only that shard's records (`0`, `1`, ...); repeat for several. A controller with several instances gives each its own shards, so every record is read once. |
 | `label` | `name=value`; repeat to require multiple labels. |
 | `type` | Record kind (`Usage`, `Session`, `Event`, ...) or session event type (`turn.completed`); repeat for multiple filters. |
 | `limit` | Upper record limit per page (default 500, max 5000). Byte and scan budgets can return a shorter page. |
@@ -115,7 +149,7 @@ with each record's cursor as the SSE `id`, so reconnecting with `Last-Event-ID`
 resumes cleanly.
 
 Each record carries `type`, `shard` (cell id), `incarnation`, `index`, and
-`ordinal` (its position), `group`, `at_unix_ms`, the session's `labels`, and
+`ordinal` (its position), `namespace`, `at_unix_ms`, the session's `labels`, and
 kind-specific fields. Cursors older than the 30-day retention window return
 `410 Gone`.
 

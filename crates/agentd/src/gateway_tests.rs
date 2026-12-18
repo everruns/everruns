@@ -10,7 +10,6 @@ async fn internal_gateway_does_not_expose_install_routes() {
     let (gateway, _dir) = gateway(Arc::new(Mutex::new(ShardState::default()))).await;
     gateway.set_install(crate::install::Install::new(
         crate::install::INSTALL,
-        None,
         everruns_contracts::dataplane_seal::random_key(),
         None,
         crate::install_auth::Auth::default(),

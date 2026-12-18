@@ -89,7 +89,9 @@ pub fn router(gateway: Arc<Gateway>) -> Router {
         .with_state(gateway)
 }
 
-async fn capabilities(State(gateway): State<Arc<Gateway>>) -> Json<crate::dp::LinkCapabilities> {
+pub(crate) async fn capabilities(
+    State(gateway): State<Arc<Gateway>>,
+) -> Json<crate::dp::LinkCapabilities> {
     let mut capabilities = crate::dp::LinkCapabilities::data_plane();
     if gateway.install().is_some() {
         // A standalone gateway also consumes its nodes' feed. Keep one route
@@ -150,8 +152,24 @@ pub fn shard_router(node: Arc<Node>) -> Router {
             post(crate::install::shard_labelled),
         )
         .route("/shard/tenants", get(shard_tenants).post(shard_tenants))
+        .route("/shard/orgs", get(shard_orgs))
         .with_state(node.clone())
         .merge(admin_router(node))
+}
+
+/// The directory's live namespaces (orgs with a data key, not dropped).
+async fn shard_orgs(State(node): State<Arc<Node>>) -> Result<Json<Vec<String>>, ApiError> {
+    leader_only(&node)?;
+    let state = node.shared.state.read();
+    Ok(Json(
+        state
+            .orgs
+            .orgs
+            .iter()
+            .filter(|(_, c)| !c.deleted && c.data_key.is_some())
+            .map(|(org, _)| org.clone())
+            .collect(),
+    ))
 }
 
 /// `/dp/v1` org admin and feed replay on a node, behind the link's token.

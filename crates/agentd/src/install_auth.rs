@@ -8,8 +8,12 @@
 //!   time. The id names the caller: it is what the one-controller rule
 //!   records, and what logs show; the secret never is.
 //! - A JWT signed by a key in the controller's JWKS (`AGENTD_JWKS_URL`)
-//!   counts too, as the hosted control plane's org tokens do: it needs the
-//!   `admin` scope, and its `sub` names the caller.
+//!   counts too. With the `admin` scope it is a controller, and its `sub`
+//!   names the caller. Without it, it is a namespace token: its `org` claim
+//!   names one namespace and `sessions:write` lets it drive that
+//!   namespace's sessions only (checked per route by the gateway's token
+//!   layer, `gateway_routes.rs`). This is what a controller hands a browser
+//!   or an edge, so they reach agentd without the controller in the path.
 //! - A client certificate the install's CA signed (`install_tls.rs`) is
 //!   checked by TLS before any request reaches here; with one, a request
 //!   needs no bearer, and the certificate's subject names the caller.
@@ -94,11 +98,28 @@ impl Auth {
         if found.is_some() {
             return found;
         }
-        let tokens = self.tokens.as_ref()?;
-        let claims = tokens.verify(bearer).await.ok()?;
-        use crate::org_token::{ADMIN, OrgTokenClaimsExt};
-        claims.has(ADMIN).then(|| format!("jwt:{}", claims.sub))
+        match self.admit_token(bearer).await? {
+            Admitted::Caller(caller) => Some(caller),
+            Admitted::Namespace(_) => None,
+        }
     }
+
+    /// A JWT bearer: a controller (admin) or a namespace token.
+    async fn admit_token(&self, bearer: &str) -> Option<Admitted> {
+        use crate::org_token::{ADMIN, OrgTokenClaimsExt, SESSIONS};
+        let claims = self.tokens.as_ref()?.verify(bearer).await.ok()?;
+        if claims.has(ADMIN) {
+            return Some(Admitted::Caller(format!("jwt:{}", claims.sub)));
+        }
+        claims
+            .has(SESSIONS)
+            .then(|| Admitted::Namespace(Box::new(claims)))
+    }
+}
+
+enum Admitted {
+    Caller(String),
+    Namespace(Box<crate::org_token::OrgTokenClaims>),
 }
 
 /// The layer in front of an install's API.
@@ -133,9 +154,18 @@ pub async fn check(
         )
             .into_response();
     };
-    match auth.caller(&bearer).await {
-        Some(caller) => {
+    let admitted = match auth.caller(&bearer).await {
+        Some(caller) => Some(Admitted::Caller(caller)),
+        None => auth.admit_token(&bearer).await,
+    };
+    match admitted {
+        Some(Admitted::Caller(caller)) => {
             request.extensions_mut().insert(Caller(caller));
+            next.run(request).await
+        }
+        // The gateway's token layer scopes it to its namespace.
+        Some(Admitted::Namespace(claims)) => {
+            request.extensions_mut().insert(*claims);
             next.run(request).await
         }
         None => (
