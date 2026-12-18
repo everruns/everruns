@@ -255,7 +255,7 @@ class Session:
 
 
 DEFAULTS = {
-    "messages": 5, "speed": 1, "think": 2, "ramp": 0, "harness": "generic", "seed": "0",
+    "messages": 5, "speed": 1, "think": 2, "ramp": 0, "harness": "worker", "seed": "0",
     "turn_timeout": 120, "file_kb": None, "duration": None, "idle": None, "reopen_after": None,
     "herd_every": None, "herd_fraction": 0.5, "tabs": 1, "abandon": 0, "arrival": "even",
     "switch_model": None, "switch_every": 3, "verify": 0, "capabilities": "",
@@ -287,8 +287,7 @@ async def run(args):
         await validate_simulated_model(client, args.api, args.model)
         if args.switch_model:
             await validate_simulated_model(client, args.api, args.switch_model)
-        harnesses = (await client.get(f"{args.api}/v1/platform/harnesses")).raise_for_status().json()["data"]
-        harness = next((h["id"] for h in harnesses if h.get("name") == args.harness), harnesses[0]["id"])
+        harness = args.harness
         agent_body = {
             "name": f"load-test-{time.time_ns()}",
             "system_prompt": "Respond concisely.",
@@ -356,7 +355,7 @@ async def run(args):
                 await asyncio.sleep(starts[i])
                 created = await client.post(
                     f"{args.api}/v1/platform/sessions",
-                    json={"harness_id": harness, "agent_id": agent, "model_id": args.model, "title": f"load test {i}"},
+                    json={"harness": harness, "agent_id": agent, "model_id": args.model, "title": f"load test {i}"},
                 )
                 session_id = created.raise_for_status().json()["id"]
                 if SEEDED_SCENARIOS.intersection(names) or args.file_kb:
@@ -497,7 +496,7 @@ def main(argv=None):
     p.add_argument("--speed", type=float, default=1, help="scale scenario timing; 0.5 runs twice as fast")
     p.add_argument("--think", type=float, default=2, help="seconds between a session's messages")
     p.add_argument("--ramp", type=float, default=0, help="seconds between session creations")
-    p.add_argument("--harness", default="generic")
+    p.add_argument("--harness", default="worker")
     p.add_argument("--seed", default="0")
     p.add_argument("--turn-timeout", type=float, default=120)
     p.add_argument("--file-kb", type=parse_range, help="seeded file size, median,p99 KB")

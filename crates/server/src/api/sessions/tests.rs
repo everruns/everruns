@@ -1,6 +1,6 @@
 use super::*;
 use crate::storage::UpdateField;
-use crate::storage::{CreateHarnessRow, StorageBackend, UpdateOrganizationSettings};
+use crate::storage::{CreateHarnessRow, StorageBackend};
 use everruns_contracts::typed_id::{HarnessId, SessionId};
 
 const TEST_HARNESS_ID: &str = "harness_550e8400e29b41d4a716446655440000";
@@ -164,52 +164,11 @@ async fn test_resolve_session_harness_id_defaults_to_generic() {
 }
 
 #[tokio::test]
-async fn test_resolve_session_harness_id_uses_org_default_harness() {
+async fn test_resolve_session_harness_id_prefers_agent_over_base() {
+    // With no harness on the request, the agent's harness wins; Base is last.
     let db = StorageBackend::test_database();
-    let default_harness_id: HarnessId = TEST_HARNESS_ID.parse().unwrap();
-    db.create_test_harness(42, default_harness_id.uuid()).await;
-
-    db.patch_organization_settings(
-        42,
-        UpdateOrganizationSettings {
-            default_harness_id: UpdateField::Set(default_harness_id),
-            ..Default::default()
-        },
-    )
-    .await
-    .unwrap();
-
-    let harness_id = crate::domains::sessions::queries::resolve_session_harness_id(
-        &db,
-        42,
-        None,
-        None,
-        Some("generic"),
-    )
-    .await
-    .unwrap();
-    assert_eq!(harness_id, default_harness_id);
-}
-
-#[tokio::test]
-async fn test_resolve_session_harness_id_prefers_agent_over_org_default() {
-    // Agent-first (D4): with no explicit request harness, the agent's harness
-    // wins over the org default.
-    let db = StorageBackend::test_database();
-    let default_harness_id: HarnessId = TEST_HARNESS_ID.parse().unwrap();
-    db.create_test_harness(42, default_harness_id.uuid()).await;
     let agent_harness_id: HarnessId = "harness_550e8400e29b41d4a716446655440009".parse().unwrap();
     db.create_test_harness(42, agent_harness_id.uuid()).await;
-
-    db.patch_organization_settings(
-        42,
-        UpdateOrganizationSettings {
-            default_harness_id: UpdateField::Set(default_harness_id),
-            ..Default::default()
-        },
-    )
-    .await
-    .unwrap();
 
     let harness_id = crate::domains::sessions::queries::resolve_session_harness_id(
         &db,

@@ -125,6 +125,40 @@ pub fn current_harness_name(name: &str) -> &str {
         .map_or(name, |(_, preset)| preset.name())
 }
 
+/// The organization's row for a harness preset named by a caller.
+///
+/// Decision (2026-12-18 harness redesign): callers name a harness, and only
+/// the code presets (`base`, `conversation`, `worker`, `coding`, plus the
+/// retired names that map onto them) can be named. The per-organization row is
+/// an internal projection of the preset, kept in step by reconciliation.
+pub async fn preset_id(
+    db: &StorageBackend,
+    org_id: i64,
+    name: &str,
+) -> Result<HarnessId, crate::domains::common::CommandError> {
+    use crate::domains::common::CommandError;
+    let Some(preset) = everruns_contracts::capability::BuiltInHarnessPreset::by_name(name.trim())
+    else {
+        return Err(CommandError::bad_request(format!(
+            "Unknown harness '{name}'. Use one of: {}",
+            preset_names().join(", ")
+        )));
+    };
+    db.get_harness_by_name(org_id, preset.name())
+        .await?
+        .filter(|row| row.is_built_in)
+        .map(|row| row.id)
+        .ok_or_else(|| CommandError::not_found("Harness"))
+}
+
+/// Names of the harness presets, in display order.
+pub fn preset_names() -> Vec<&'static str> {
+    everruns_contracts::capability::BuiltInHarnessPreset::ALL
+        .iter()
+        .map(|preset| preset.name())
+        .collect()
+}
+
 /// Load harness by name (a retired built-in name resolves to its
 /// replacement), with capabilities.
 pub async fn get_by_name(

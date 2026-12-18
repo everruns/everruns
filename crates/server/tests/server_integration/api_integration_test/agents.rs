@@ -8,7 +8,7 @@ use everruns_server::domains::agents::record::Agent;
 use everruns_server::domains::models::record::Model;
 use everruns_server::domains::providers::record::Provider;
 use everruns_server::domains::sessions::record::Session;
-use everruns_server::storage::{CreateMcpServerRow, UpdateOrganizationSettings};
+use everruns_server::storage::CreateMcpServerRow;
 use serde_json::{Value, json};
 use test_harness::TestServer;
 
@@ -489,7 +489,7 @@ async fn test_list_agents_resolves_explicit_inherited_and_missing_harnesses() {
             json!({
                 "name": "explicit-harness-card",
                 "system_prompt": "Test",
-                "harness_id": generic_id
+                "harness": "worker"
             }),
         )
         .await
@@ -507,20 +507,6 @@ async fn test_list_agents_resolves_explicit_inherited_and_missing_harnesses() {
         .assert_status(StatusCode::CREATED)
         .json();
 
-    // Change the default after creation so the assertion proves list/session
-    // resolution is dynamic rather than a read of the materialized harness_id.
-    server
-        .db
-        .patch_organization_settings(
-            everruns_core::DEFAULT_ORG_ID,
-            UpdateOrganizationSettings {
-                default_harness_id: everruns_server::storage::UpdateField::Set(base_id),
-                ..Default::default()
-            },
-        )
-        .await
-        .unwrap();
-
     let missing_harness_id = everruns_contracts::typed_id::HarnessId::new();
     // The foreign key keeps a dangling harness out of the database, so plant
     // one the way a restore or a bad manual edit would: with triggers off.
@@ -530,7 +516,7 @@ async fn test_list_agents_resolves_explicit_inherited_and_missing_harnesses() {
             json!({
                 "name": "missing-harness-card",
                 "system_prompt": "Test",
-                "harness_id": generic_id
+                "harness": "worker"
             }),
         )
         .await
@@ -568,29 +554,16 @@ async fn test_list_agents_resolves_explicit_inherited_and_missing_harnesses() {
     };
 
     let explicit_item = find(explicit["id"].as_str().unwrap());
-    assert_eq!(
-        explicit_item["effective_harness"]["id"],
-        generic_id.to_string()
-    );
+    assert_eq!(explicit_item["effective_harness"]["name"], "worker");
     assert_eq!(explicit_item["effective_harness"]["display_name"], "Worker");
-    assert_eq!(explicit_item["effective_harness"]["source"], "explicit");
     assert_eq!(explicit_item["effective_harness"]["status"], "active");
+    assert!(explicit_item["effective_harness"].get("source").is_none());
 
+    // No harness named: the agent runs on Base.
     let inherited_item = find(inherited["id"].as_str().unwrap());
-    assert_eq!(
-        inherited_item["effective_harness"]["id"],
-        base_id.to_string()
-    );
-    assert_eq!(
-        inherited_item["effective_harness"]["source"],
-        "organization_default"
-    );
+    assert_eq!(inherited_item["effective_harness"]["name"], "base");
 
     let missing_item = find(missing_agent["id"].as_str().unwrap());
-    assert_eq!(
-        missing_item["effective_harness"]["id"],
-        missing_harness_id.to_string()
-    );
     assert!(missing_item["effective_harness"]["name"].is_null());
     assert_eq!(missing_item["effective_harness"]["status"], "unresolved");
 

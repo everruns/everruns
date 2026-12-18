@@ -17,7 +17,7 @@
 import Link from "next/link";
 import { useLocale as useDisplayLocale, useUiTranslations } from "@/providers/locale-provider";
 import { useVirtualUser } from "@/hooks/use-virtual-users";
-import { useHarness } from "@/hooks/use-harnesses";
+import { useHarnesses } from "@/hooks/use-harnesses";
 import { useState } from "react";
 import { useSessionContextReport, useSessionCost, useSessionRun } from "@/hooks/use-sessions";
 import { RunCostSplit, RunScopeSwitch, RunSummaryCards } from "@/components/session/run-view";
@@ -160,7 +160,8 @@ function RunSetup() {
   const { displayLocale } = useDisplayLocale();
   const ui = useUiTranslations();
   const { session, agent, agentId } = useSessionContext();
-  const { data: harness } = useHarness(session?.harness_id ?? "");
+  const { data: harnesses } = useHarnesses();
+  const harness = harnesses?.find((item) => item.id === session?.harness_id);
   const { data: identity } = useVirtualUser(session?.identity_id ?? undefined);
   if (!session) return null;
 
@@ -169,9 +170,7 @@ function RunSetup() {
     parts.push(
       <span key="harness">
         {ui("Harness")}{" "}
-        <Link href={`/harnesses/${harness.id}`} className="text-foreground hover:underline">
-          {getDisplayName(harness, displayLocale)}
-        </Link>
+        <span className="text-foreground">{getDisplayName(harness, displayLocale)}</span>
       </span>,
     );
   }

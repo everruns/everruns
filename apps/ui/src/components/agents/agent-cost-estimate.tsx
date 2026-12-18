@@ -162,14 +162,14 @@ export function AgentCostCalculator({
       setTasksPerDay(volume);
     },
   );
-  const resolution = resolveEstimateModel(modelId, previewRequest.harness_id, harnesses.data ?? []);
+  const resolution = resolveEstimateModel(modelId, previewRequest.harness, harnesses.data ?? []);
   const model = resolution?.modelId
     ? models.data?.find((item) => item.id === resolution.modelId)
     : resolution
       ? defaultModel.data
       : undefined;
   const modelQuery = resolution?.modelId ? models : defaultModel;
-  const needsHarness = !modelId && !!previewRequest.harness_id;
+  const needsHarness = !modelId && !!previewRequest.harness;
   const loading =
     preview.isPending || modelQuery.isLoading || (needsHarness && harnesses.isLoading);
   const failed = preview.isError || modelQuery.isError || (needsHarness && harnesses.isError);

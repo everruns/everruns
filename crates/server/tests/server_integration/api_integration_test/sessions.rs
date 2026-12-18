@@ -6,7 +6,6 @@ use axum::http::StatusCode;
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use everruns_core::{SessionContextReport, SessionFile};
 use everruns_server::domains::agents::record::Agent;
-use everruns_server::domains::harnesses::record::Harness;
 use everruns_server::domains::sessions::record::Session;
 use serde_json::{Value, json};
 use test_harness::TestServer;
@@ -1226,18 +1225,6 @@ async fn test_session_features_sql_database() {
 async fn test_delete_entities_referenced_only_by_session_succeeds() {
     let server = TestServer::in_memory().await;
 
-    let harness: Harness = server
-        .post(
-            "/v1/platform/harnesses",
-            json!({
-                "name": "session-only-delete-harness",
-                "display_name": "Session Only Delete Harness",
-                "system_prompt": "Test"
-            }),
-        )
-        .await
-        .assert_status(StatusCode::CREATED)
-        .json();
     let agent: Value = server
         .post(
             "/v1/platform/agents",
@@ -1263,7 +1250,7 @@ async fn test_delete_entities_referenced_only_by_session_succeeds() {
         .post(
             "/v1/platform/sessions",
             json!({
-                "harness_id": harness.id,
+                "harness": "worker",
                 "agent_id": agent["id"],
                 "identity_id": identity["id"],
                 "title": "Session-only references"
@@ -1277,10 +1264,6 @@ async fn test_delete_entities_referenced_only_by_session_succeeds() {
             "/v1/platform/agents/{}",
             agent["id"].as_str().unwrap()
         ))
-        .await
-        .assert_status(StatusCode::NO_CONTENT);
-    server
-        .delete(&format!("/v1/platform/harnesses/{}", harness.id))
         .await
         .assert_status(StatusCode::NO_CONTENT);
     server

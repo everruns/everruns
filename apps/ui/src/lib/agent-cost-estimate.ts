@@ -4,13 +4,13 @@ import { resolveHarnessInheritance } from "@/lib/harness-inheritance";
 /** Agent overrides the nearest harness model, then the organization default. */
 export function resolveEstimateModel(
   agentModelId: string,
-  harnessId: string | undefined,
+  harnessName: string | undefined,
   harnesses: Harness[],
 ): { modelId: string; source: "Agent model" | "Harness model" | "Organization default" } | null {
   if (agentModelId) return { modelId: agentModelId, source: "Agent model" };
-  if (harnessId) {
+  if (harnessName) {
     const byId = new Map(harnesses.map((harness) => [harness.id, harness]));
-    const harness = byId.get(harnessId);
+    const harness = harnesses.find((item) => item.name === harnessName);
     if (!harness) return null;
     const inheritance = resolveHarnessInheritance(harness, byId);
     if (inheritance.hasCycle || inheritance.missingParentId) return null;

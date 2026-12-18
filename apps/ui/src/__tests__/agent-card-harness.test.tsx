@@ -34,10 +34,8 @@ function agent(overrides: Partial<Agent> = {}): Agent {
     archived_at: null,
     deleted_at: null,
     effective_harness: {
-      id: "harness_generic",
       name: "generic",
       display_name: "Generic",
-      source: "explicit",
       status: "active",
     },
     ...overrides,
@@ -45,14 +43,11 @@ function agent(overrides: Partial<Agent> = {}): Agent {
 }
 
 describe("AgentCard harness metadata", () => {
-  it("links an explicitly selected effective harness", () => {
+  it("names the agent's harness preset without linking to a harness page", () => {
     render(<AgentCard agent={agent()} />);
 
-    expect(screen.getByRole("link", { name: "Harness: Generic (explicit)" })).toHaveAttribute(
-      "href",
-      "/harnesses/harness_generic",
-    );
-    expect(screen.getByText("Explicit")).toBeInTheDocument();
+    expect(screen.getByText("Generic")).toHaveAttribute("aria-label", "Harness: Generic");
+    expect(screen.queryByRole("link", { name: /Harness:/ })).not.toBeInTheDocument();
   });
 
   it("keeps channel state and navigation visible alongside configuration and quiet tags", () => {
@@ -69,7 +64,7 @@ describe("AgentCard harness metadata", () => {
       "href",
       "/agents/agent_019fda100f037c008024046d6b3d74c0?tab=integrations",
     );
-    expect(screen.getByRole("link", { name: "Harness: Generic (explicit)" })).toBeInTheDocument();
+    expect(screen.getByText("Generic")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Show 1 more tags" }));
     expect(screen.getByText("safety")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Slack: Live" })).toBeInTheDocument();
@@ -86,43 +81,22 @@ describe("AgentCard harness metadata", () => {
     expect(edit.querySelector("button")).not.toBeInTheDocument();
   });
 
-  it("labels a harness inherited from the organization default", () => {
-    render(
-      <AgentCard
-        agent={agent({
-          effective_harness: {
-            id: "harness_generic",
-            name: "generic",
-            display_name: "Generic",
-            source: "organization_default",
-            status: "active",
-          },
-        })}
-      />,
-    );
-
-    expect(
-      screen.getByRole("link", { name: "Harness: Generic (organization default)" }),
-    ).toHaveAttribute("href", "/harnesses/harness_generic");
-    expect(screen.getByText("Org default")).toBeInTheDocument();
-  });
-
   it("renders an unresolved harness honestly without a detail link", () => {
     render(
       <AgentCard
         agent={agent({
           effective_harness: {
-            id: "harness_missing",
             name: null,
             display_name: null,
-            source: "explicit",
             status: "unresolved",
           },
         })}
       />,
     );
 
-    expect(screen.getByText("unavailable harness")).toHaveAttribute("title", "harness_missing");
-    expect(screen.queryByRole("link", { name: /Harness: unavailable/ })).not.toBeInTheDocument();
+    expect(screen.getByText("unavailable harness")).toHaveAttribute(
+      "title",
+      "Harness could not be resolved",
+    );
   });
 });

@@ -58,7 +58,6 @@ describe("navigationGroupForPath", () => {
     expect(groups.Build).toEqual(["Agents", "Applications", "Playground", "Extractions"]);
     expect(groups.Observability).toEqual(["Sessions", "Rooms", "Monitoring"]);
     expect(groups.Blocks).toEqual([
-      "Harnesses",
       "Capabilities",
       "Skills",
       "Knowledge",

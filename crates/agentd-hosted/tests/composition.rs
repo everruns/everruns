@@ -6,7 +6,7 @@ fn product_composition_preserves_integrations_without_changing_generic_default()
     let generic = everruns_agentd::StandardHost::new().capability_registry();
     assert!(!generic.has("platform"));
     let hosted = everruns_agentd_hosted::host().capability_registry();
-    for id in ["platform", "data_knowledge", "browser_use", "modal"] {
+    for id in ["platform", "knowledge", "browser_use", "modal"] {
         assert!(hosted.has(id), "{id}");
     }
     let platform = hosted.get("platform").unwrap();

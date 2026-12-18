@@ -8,14 +8,14 @@ questions and `agent_memory` so an agent can keep notes across sessions. It prov
 shell, storage, delegation or web search tools. Add [Web Search](/capabilities/web-search/) on the
 agent when an assistant should search.
 
-It is the organization default for new agents. Use it for chat assistants, support bots and Q&A.
+Use it for chat assistants, support bots and Q&A.
 Dad Jokes uses this harness plus `current_time`. Add task-specific capabilities on the agent when
 needed.
 
 Worker does not inherit Conversation: [Worker](/built-ins/harnesses/worker/) builds on Base
 directly, so an unattended worker does not pick up chat affordances it has no one to use with.
 
-Choose `conversation` with the API's `harness_name` or the CLI's `--harness` option.
+Choose `conversation` with the API's `harness` field or the CLI's `--harness` option.
 
 ```rust
 let harness = everruns::Harness::conversation();

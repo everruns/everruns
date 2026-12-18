@@ -24,7 +24,7 @@ fn excluded_from_read_only_query(name: &str) -> bool {
     // THREAT[TM-MCP-002]: read-only MCP `query` must not allow commands that
     // can perform open-world side effects (for example, scoped MCP tool
     // discovery performs outbound HTTP requests).
-    matches!(name, "preview_agent" | "preview_harness")
+    matches!(name, "preview_agent")
 }
 
 fn exposed_to_scripting(meta: &crate::domains::common::CommandMeta) -> bool {
@@ -1482,7 +1482,6 @@ mod tests {
     #[test]
     fn read_only_query_excludes_preview_commands_with_network_side_effects() {
         assert!(excluded_from_read_only_query("preview_agent"));
-        assert!(excluded_from_read_only_query("preview_harness"));
         assert!(!excluded_from_read_only_query("list_agents"));
     }
 }

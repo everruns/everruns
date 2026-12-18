@@ -14,6 +14,8 @@
 //   It is NEVER re-seeded on read or reconciliation; a user who deletes it loses it permanently.
 //   This ensures "default" means seeded, not privileged.
 
+mod fold_custom;
+
 use crate::domains::harnesses::record::{
     BuiltInCapabilityDefinition, BuiltInHarnessDefinition, BuiltInHarnessRole,
 };
@@ -264,6 +266,7 @@ pub async fn initialize_org_harnesses_with_definitions(
     }
 
     retire_built_ins(db, org_id, harnesses, &mut result).await?;
+    fold_custom::fold_custom_harnesses(db, org_id, &mut result).await?;
 
     if harnesses.iter().any(|h| h.name == "worker") {
         crate::platform_chat_agent::initialize(db, org_id).await?;

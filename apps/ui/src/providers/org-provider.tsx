@@ -62,7 +62,6 @@ const ENTITY_PREFIXES = [
   "/agents/",
   "/capabilities/",
   "/evals/",
-  "/harnesses/",
   "/sessions/",
   "/durable/schedules/",
   "/durable/workflows/",

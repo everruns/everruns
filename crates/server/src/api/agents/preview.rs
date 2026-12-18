@@ -27,7 +27,8 @@ pub async fn preview_agent(
     Json(req): Json<PreviewAgentRequest>,
 ) -> ApiResult<AgentPreviewResponse> {
     let result = crate::domains::agents::PreviewAgent {
-        harness_id: req.harness_id,
+        harness_id: None,
+        harness: req.harness,
         initial_files: req.initial_files,
         system_prompt: Some(req.system_prompt),
         capabilities: req.capabilities,

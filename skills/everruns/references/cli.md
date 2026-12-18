@@ -107,8 +107,8 @@ write failure, inspect current state before repeating it.
 - **Start from an example:** ready-made agents are adoptable examples, not in
   `agents list` until adopted. Review `everruns agents examples list` before
   building from scratch, and adopt with `everruns agents examples adopt <name>
-  --reason '...'`. Harnesses are built in (`base`, `conversation`, `worker`,
-  `coding`); the harness examples catalogue is empty.
+  --reason '...'`. Harnesses are built-in presets picked with `--harness`
+  (`base`, `conversation`, `worker`, `coding`); an agent without one runs on Base.
 - **Create or change an agent:** activate [agent-authoring.md](agent-authoring.md). Use the
   current host's command surface for its examples. In Platform Chat, its MCP
   transport instructions apply only to external clients: keep using the bound

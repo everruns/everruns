@@ -24,10 +24,8 @@ export interface CreateAgentRequest {
   /** Conversation starters (agent wins when non-empty). */
   starters?: ConversationStarter[];
   system_prompt: string;
-  /** Base execution harness (id). Mutually exclusive with `harness_name`. Omit both to use the organization default (Conversation for new organizations). */
-  harness_id?: string;
-  /** Base execution harness (name), resolved within the org. Mutually exclusive with `harness_id`. */
-  harness_name?: string;
+  /** Harness preset (`base`, `conversation`, `worker`, `coding`). Omit for Base. */
+  harness?: string;
   default_model_id?: string;
   /** Follow an organization model instead of pinning one; exclusive with `default_model_id`. */
   model_role?: AgentModelRole;
@@ -61,10 +59,8 @@ export interface UpdateAgentRequest {
   /** Conversation starters; omit to leave unchanged, empty clears. */
   starters?: ConversationStarter[] | null;
   system_prompt?: string;
-  /** Base execution harness (id). Omit to leave unchanged; never clearable to null. Mutually exclusive with `harness_name`. */
-  harness_id?: string;
-  /** Base execution harness (name), resolved within the org. Mutually exclusive with `harness_id`. */
-  harness_name?: string;
+  /** Harness preset to move the agent to. Omit to leave unchanged. */
+  harness?: string;
   default_model_id?: string;
   /** Follow an organization model; null stops following it. Setting `default_model_id` clears it. */
   model_role?: AgentModelRole | null;

@@ -338,9 +338,13 @@ fn agent_run_tool(protocol_version: &str, org_id_description: &str) -> McpEndpoi
                     "agent_id",
                     "Agent ID (format: agent_{32-hex}). The agent to run.",
                 ),
-                id_property(
-                    "harness_id",
-                    "Optional harness ID (format: harness_{32-hex}). Used when no agent_id is provided.",
+                (
+                    "harness",
+                    json!({
+                        "type": "string",
+                        "description": "Optional harness preset (base, conversation, worker or coding). Used when no agent_id is provided.",
+                        "enum": ["base", "conversation", "worker", "coding"]
+                    }),
                 ),
                 (
                     "message",
@@ -966,8 +970,8 @@ fn workspace_tools(version: &str, org: &str) -> Vec<McpEndpointToolDefinition> {
         (
             "harness_get_card",
             "Show Harness",
-            "harness_id",
-            "Show a harness card with its capabilities and inheritance.",
+            "harness",
+            "Show a harness preset card (base, conversation, worker or coding) with its capabilities.",
         ),
         (
             "capability_get_card",

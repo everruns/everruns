@@ -81,6 +81,7 @@ async fn analyze_maps_provider_quota_failure_to_safe_actionable_error() {
 
     let error = AnalyzeAgent {
         harness_id: None,
+        harness: None,
         initial_files: vec![],
         system_prompt: Some("Be helpful.".to_string()),
         capabilities: Vec::new(),

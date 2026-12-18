@@ -16,9 +16,15 @@ use utoipa::ToSchema;
 /// Preview the final agent shape with capabilities applied.
 #[derive(Debug, Deserialize, ToSchema, serde::Serialize)]
 pub struct PreviewAgent {
-    /// Harness to layer beneath this draft. Omit to preview the agent layer alone.
-    #[serde(default)]
+    /// Harness to layer beneath this draft, already resolved from its name.
+    /// Omit to preview the agent layer alone.
+    #[serde(skip)]
+    #[schema(ignore)]
     pub harness_id: Option<HarnessId>,
+    /// Harness preset to layer beneath this draft (`base`, `conversation`,
+    /// `worker` or `coding`). Omit to preview the agent layer alone.
+    #[serde(default, alias = "harness_name")]
+    pub harness: Option<String>,
     #[serde(default)]
     pub initial_files: Vec<InitialFile>,
     pub system_prompt: Option<String>,
@@ -77,11 +83,21 @@ impl Command for PreviewAgent {
         };
         // Use execution's merge semantics, including live parent inheritance and
         // agent config overrides, rather than reconstructing inheritance in the UI.
-        let mut effective = if let Some(harness_id) = self.harness_id {
-            // THREAT[TM-AUTHZ-008]: Inherited config has its own read permission.
+        if self.harness_id.is_some() || self.harness.is_some() {
+            // THREAT[TM-AUTHZ-008]: Inherited config has its own read permission,
+            // checked before the name is resolved so a denied caller learns nothing.
             crate::domains::harnesses::HARNESS_VIEW
                 .evaluate_with(ctx.permission_resolver.as_ref(), &ctx.caller)
                 .map_err(|error| CommandError::forbidden(error.message))?;
+        }
+        let harness_id = match (self.harness_id, self.harness.as_deref()) {
+            (Some(id), _) => Some(id),
+            (None, Some(name)) => Some(
+                crate::domains::harnesses::queries::preset_id(&ctx.db, ctx.org_id(), name).await?,
+            ),
+            (None, None) => None,
+        };
+        let mut effective = if let Some(harness_id) = harness_id {
             let harness = crate::domains::harnesses::queries::resolve_effective(
                 &ctx.db,
                 ctx.org_id(),
@@ -161,7 +177,7 @@ impl Command for PreviewAgent {
         }
         if let Some(agent_id) = self.agent_id {
             builtin.extend(
-                saved_agent_checks(ctx, agent_id, self.harness_id, &effective.capabilities).await?,
+                saved_agent_checks(ctx, agent_id, harness_id, &effective.capabilities).await?,
             );
         }
         let mut findings = super::checks::apply_rule_overrides(builtin, &rule_config.overrides);

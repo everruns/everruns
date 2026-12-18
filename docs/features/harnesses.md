@@ -29,19 +29,21 @@ A harness exists before any agent uses it, and many agents share one.
 
 ### Who points at a harness
 
-Both an agent and a session carry a harness reference:
+Both an agent and a session name a harness preset with the `harness` field (`base`,
+`conversation`, `worker` or `coding`):
 
-- Every **agent** holds exactly one `harness_id`. It is the harness that agent's sessions run on by default. On create, an agent inherits the organization's default harness unless you pass `harness_id` or `harness_name`; an explicit choice stays pinned.
-- A **session** may name its own harness and override the agent's.
+- Every **agent** runs on one harness. Name it with `harness` on create; an agent created without
+  one runs on Base.
+- A **session** may name its own harness and override the agent's for that one conversation.
 
 Precedence when a session starts, first match wins:
 
 1. The harness named on the session request
 2. The agent's harness
-3. The organization default
-4. The built-in fallback
+3. Base
 
-So the same agent can be run on a different harness for one session without editing the agent, while changing it for good means updating the agent.
+There is no organization default harness. So the same agent can be run on a different harness for
+one session without editing the agent, while changing it for good means updating the agent.
 
 For the design rationale (why three configuration layers exist), see [Concepts](/getting-started/concepts/#turnagent).
 
@@ -55,8 +57,8 @@ policy. Each child inherits everything above it.
 
 | Harness | What it provides | Best for |
 |---|---|---|
-| [Base](/built-ins/harnesses/base/) | System essentials: compaction, error disclosure, tool-call repair, loop detection, approval guidance, tool search, budgeting | Custom harnesses that compose their own tools |
-| [Conversation](/built-ins/harnesses/conversation/) | Base plus structured questions and agent memory. No workspace, no shell | Chat assistants, support bots (the default for new agents) |
+| [Base](/built-ins/harnesses/base/) | System essentials: compaction, error disclosure, tool-call repair, loop detection, approval guidance, tool search, budgeting | Agents that compose their own tools (the default for new agents) |
+| [Conversation](/built-ins/harnesses/conversation/) | Base plus structured questions and agent memory. No workspace, no shell | Chat assistants, support bots |
 | [Worker](/built-ins/harnesses/worker/) | Base plus files, a shell, AGENTS.md, skills, memory, [Dreaming](/features/dreaming/), web search and fetch, image generation, todo lists and tasks | Research, triage, integration, data and automation agents |
 | [Coding](/built-ins/harnesses/coding/) | Worker plus repositories, GitHub, code navigation and a coding prompt. Requires a full sandbox | Software work on GitHub repositories |
 
@@ -75,7 +77,7 @@ servers, open ports or attach a terminal. When an Agent sandbox policy names a c
 provider such as Daytona, E2B or Modal, that sandbox's shell replaces the Bashkit shell and the agent
 gets real processes and packages.
 
-When in doubt, start on the smallest harness that works and move the agent up when it needs more. A child harness cannot remove what its parent adds, so starting large means the agent carries tools it never uses.
+When in doubt, start on the smallest harness that works and move the agent up when it needs more. Starting large means the agent carries tools it never uses.
 
 Some common agents and their harness:
 
@@ -99,14 +101,22 @@ organization upgrades, everything bound to them moves to Worker; see the
 
 [Platform Chat](/built-ins/harnesses/platform-chat/) is a managed Agent on Worker. Introductions and conversation starters belong to Agents; harnesses describe reusable execution behavior.
 
-## Naming
+## Harnesses are read-only
 
-Every harness has two names:
+Harnesses live in code, so there is nothing to create, copy or edit. Put everything that is specific
+to your agents on the agents themselves: instructions, capabilities, starter files, MCP servers and
+network access. To share a bundle of capabilities across many agents, package it as a
+[plugin](/capabilities/plugins/); a plugin can switch on built-in capabilities for every agent that
+installs it.
 
-- **`name`**: stable URL-friendly slug (`conversation`, `worker`). Unique per org. Use this in API calls, CLI, code.
-- **`display_name`**: human label shown in the UI.
+The system capabilities every harness carries (compaction, tool search, tool-call repair and the
+rest) are on each agent under **Advanced · Runtime**, where an agent can change their settings or
+switch one off. See [Capabilities](/features/capabilities/).
 
-`name` format: `[a-z0-9]+(-[a-z0-9]+)*`, max 64 chars, no consecutive hyphens.
+Organizations that had their own harnesses keep everything those gave: when the server upgrades,
+each custom harness's prompt, capabilities, starter files, MCP servers and network access are written
+onto the agents that used it, the agents move to the preset it was built on, and the custom harness
+is archived.
 
 ## How harnesses combine with agents and sessions
 
@@ -118,15 +128,9 @@ The system prompt is built from three layers, each wrapped in XML tags:
 
 ![Capability Hierarchy](../images/features/capability-hierarchy.svg)
 
-The merge is associative: a chain of inherited harnesses produces the same `TurnAgent` as a single pre-merged harness.
-
-### The base system prompt is optional
-
-A harness bundles more than a prompt, capabilities, MCP servers, a default model, network access, and starter files. Because of that, the base `system_prompt` is **optional**. Omit it (or leave it empty) when a harness exists only to add capabilities or MCP servers on top of a parent: the effective prompt is then composed entirely from the parent harness, the agent, the session, and capability contributions. Empty or whitespace-only prompts contribute nothing, and if no layer contributes a prompt the agent runs with no base system prompt at all.
-
 ## Do something
 
-- [Customize a harness](/how-to/customize-a-harness/), build your own as a base for many agents.
+- [Customize an agent's runtime](/how-to/customize-a-harness/), pick a preset and tune it per agent.
 - [Equip an agent with tools](/how-to/equip-agents-with-tools/), add capabilities at the agent layer.
 
 ## See also

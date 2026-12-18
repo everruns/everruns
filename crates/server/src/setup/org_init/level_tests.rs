@@ -75,6 +75,8 @@ async fn new_built_in_names_preserve_colliding_custom_harnesses() {
         .unwrap();
     assert_eq!(preserved.name, "worker-custom-2");
     assert_eq!(preserved.display_name.as_deref(), Some("worker"));
+    // Custom harnesses fold into their agents and are archived, never deleted.
+    assert_eq!(preserved.status, "archived");
     assert_eq!(preserved.system_prompt, custom.system_prompt);
     assert_eq!(preserved.tags, custom.tags);
     assert!(!preserved.is_built_in);
@@ -90,13 +92,14 @@ async fn new_built_in_names_preserve_colliding_custom_harnesses() {
             .parent_harness_id,
         Some(custom.id)
     );
+    // Nothing points at the archived custom harness any more.
     assert_eq!(
         db.get_organization_settings(DEFAULT_ORG_ID)
             .await
             .unwrap()
             .unwrap()
             .default_harness_id,
-        Some(custom.id)
+        Some(base_harness_id(&db, DEFAULT_ORG_ID).await.unwrap())
     );
     let built_in = db
         .get_harness_by_name(DEFAULT_ORG_ID, "worker")
@@ -420,4 +423,140 @@ async fn retired_built_ins_move_onto_worker_and_carry_the_difference() {
         assert_eq!(row.status, "archived");
         assert!(row.tags.iter().any(|tag| tag == "deprecated"));
     }
+}
+
+/// A custom harness's layer is written beneath its agents' own configuration,
+/// the agents move to the preset it was built on, and the harness is archived.
+#[tokio::test]
+async fn custom_harnesses_fold_into_their_agents() {
+    let db = StorageBackend::test_database();
+    db.create_organization_with_id(
+        DEFAULT_ORG_ID,
+        CreateOrganizationRow {
+            public_id: DEFAULT_ORG_PUBLIC_ID.to_string(),
+            name: "Fold".into(),
+            created_by: None,
+        },
+    )
+    .await
+    .unwrap();
+    initialize_org_harnesses(&db, DEFAULT_ORG_ID).await.unwrap();
+    let worker = db
+        .get_harness_by_name(DEFAULT_ORG_ID, "worker")
+        .await
+        .unwrap()
+        .unwrap()
+        .id;
+    let custom = db
+        .create_harness(
+            DEFAULT_ORG_ID,
+            CreateHarnessRow {
+                localizations: Default::default(),
+                name: "support".into(),
+                display_name: None,
+                icon: None,
+                description: None,
+                intro_markdown: Some("I answer support questions.".into()),
+                short_description: None,
+                starters: json!([]),
+                system_prompt: Some("Harness prompt.".into()),
+                parent_harness_id: Some(worker),
+                default_model_id: None,
+                tags: vec![],
+                initial_files: json!([{"path": "/guide.md", "content": "Guide", "encoding": "text", "is_readonly": true}]),
+                mcp_servers: json!({}),
+                is_built_in: false,
+                network_access: None,
+                embedder_metadata: json!({}),
+            },
+        )
+        .await
+        .unwrap();
+    db.set_harness_capabilities(
+        custom.id.uuid(),
+        vec![("current_time".into(), 0, json!({}))],
+    )
+    .await
+    .unwrap();
+    let mut row = new_agent("helper", custom.id);
+    row.system_prompt = "Agent prompt.".into();
+    let agent = db.create_agent(DEFAULT_ORG_ID, row).await.unwrap();
+    db.set_agent_capabilities(agent.id.uuid(), vec![("web_fetch".into(), 0, json!({}))])
+        .await
+        .unwrap();
+
+    let first = initialize_org_harnesses(&db, DEFAULT_ORG_ID).await.unwrap();
+    assert!(first.has_changes());
+    let again = initialize_org_harnesses(&db, DEFAULT_ORG_ID).await.unwrap();
+    assert!(!again.has_changes(), "folding runs once: {again:?}");
+
+    let folded = db
+        .get_agent(DEFAULT_ORG_ID, agent.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(folded.harness_id, worker);
+    assert_eq!(folded.harness_source, "explicit");
+    assert_eq!(folded.system_prompt, "Harness prompt.\n\nAgent prompt.");
+    assert_eq!(
+        folded.intro_markdown.as_deref(),
+        Some("I answer support questions.")
+    );
+    assert!(folded.initial_files.to_string().contains("/guide.md"));
+    let caps: Vec<_> = db
+        .get_agent_capabilities(agent.id.uuid())
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|c| c.capability_id)
+        .collect();
+    assert!(caps.contains(&"current_time".to_string()), "{caps:?}");
+    assert!(caps.contains(&"web_fetch".to_string()), "{caps:?}");
+    let archived = db
+        .get_harness(DEFAULT_ORG_ID, custom.id)
+        .await
+        .unwrap()
+        .expect("custom rows are kept");
+    assert_eq!(archived.status, "archived");
+}
+
+/// Callers name a preset; retired names resolve to their replacement and an
+/// unknown name is a client error that lists the presets.
+#[tokio::test]
+async fn preset_names_resolve_to_the_org_rows() {
+    let db = StorageBackend::test_database();
+    db.create_organization_with_id(
+        DEFAULT_ORG_ID,
+        CreateOrganizationRow {
+            public_id: DEFAULT_ORG_PUBLIC_ID.to_string(),
+            name: "Presets".into(),
+            created_by: None,
+        },
+    )
+    .await
+    .unwrap();
+    initialize_org_harnesses(&db, DEFAULT_ORG_ID).await.unwrap();
+    let preset = |name: &'static str| {
+        let db = &db;
+        async move { crate::domains::harnesses::queries::preset_id(db, DEFAULT_ORG_ID, name).await }
+    };
+    let worker = db
+        .get_harness_by_name(DEFAULT_ORG_ID, "worker")
+        .await
+        .unwrap()
+        .unwrap()
+        .id;
+    assert_eq!(preset("worker").await.unwrap(), worker);
+    assert_eq!(preset("generic").await.unwrap(), worker);
+    assert_eq!(
+        preset("base").await.unwrap(),
+        base_harness_id(&db, DEFAULT_ORG_ID).await.unwrap()
+    );
+    let error = preset("research").await.unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("base, conversation, worker, coding"),
+        "{error}"
+    );
 }

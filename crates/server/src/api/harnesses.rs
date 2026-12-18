@@ -1,45 +1,28 @@
-// Harness CRUD HTTP routes
+// Harness preset HTTP routes (read-only; harnesses are code presets)
 // Routes use ResolvedOrg: org derived from auth context (API key or cookie)
 // Policy enforcement happens at the service layer via #[policy] macro.
 
 use crate::auth::{AuthState, ResolvedOrg};
 use crate::domains::common::Command;
 use crate::domains::harnesses::record::Harness;
-use crate::domains::harnesses::types::{
-    CheckNameQuery, CheckNameResponse, CreateHarnessRequest, HarnessPreviewResponse,
-    PreviewHarnessRequest, UpdateHarnessRequest,
-};
-use crate::domains::harnesses::{HARNESS_DANGEROUS, HARNESS_MANAGE, HARNESS_VIEW};
 use crate::storage::StorageBackend;
 use axum::{
     Json, Router,
-    extract::{Path, Query, State},
+    extract::{Path, State},
     http::StatusCode,
-    routing::{get, post},
+    routing::get,
 };
 use everruns_core::host::HostComposition;
-use everruns_core::{Caller, DeploymentGrade, ResourceConfigResponse, evaluate_policies_with};
+use everruns_core::{Caller, DeploymentGrade};
 
 use super::common::{
-    ApiOptionExt, ApiResult, ApiResultExt, ErrorResponse, ListResponse, ResourceStatsResponse,
-    ResourceWithCounts, UrlBuilder, WithUrls, impl_auth_state,
+    ApiResult, ApiResultExt, ErrorResponse, ListResponse, ResourceWithCounts, UrlBuilder, WithUrls,
+    impl_auth_state,
 };
-use super::dispatch::{Dispatchable, impl_dispatchable};
-use crate::api::command_http::CommandRouterExt;
-use serde::Deserialize;
+use super::dispatch::impl_dispatchable;
 use std::{collections::HashMap, sync::Arc};
-use utoipa::{IntoParams, ToSchema};
 
 use crate::services::CapabilityService;
-
-/// Query parameters for listing harnesses.
-#[derive(Debug, Clone, Deserialize, IntoParams)]
-pub struct ListHarnessesQuery {
-    /// Search by name or description (case-insensitive substring match).
-    pub search: Option<String>,
-    /// Include archived harnesses. Deleted harnesses never appear in lists.
-    pub include_archived: Option<bool>,
-}
 
 /// App state for harness routes
 #[derive(Clone)]
@@ -128,161 +111,13 @@ async fn add_harnesses_counts(
         .collect())
 }
 
-/// Create harness routes
+/// Harness preset routes: list and show. Harnesses are code presets; there
+/// is nothing to create, change or delete.
 pub fn routes(state: AppState) -> Router {
     Router::new()
-        .route(
-            "/v1/platform/harnesses",
-            post(create_harness).get(list_harnesses),
-        )
-        .route("/v1/platform/harnesses/check-name", get(check_harness_name))
-        .route("/v1/platform/harnesses/config", get(harness_config))
-        .route("/v1/platform/harnesses/preview", post(preview_harness))
-        .route("/v1/platform/harnesses/import", post(import_harness))
-        .route(
-            "/v1/platform/harnesses/{harness_id}",
-            get(get_harness)
-                .patch(update_harness)
-                .delete(delete_harness),
-        )
-        .route(
-            "/v1/platform/harnesses/{harness_id}/stats",
-            get(get_harness_stats),
-        )
-        .command::<crate::domains::harnesses::DestroyHarness>()
-        .route(
-            "/v1/platform/harnesses/{harness_id}/copy",
-            post(copy_harness),
-        )
+        .route("/v1/platform/harnesses", get(list_harnesses))
+        .route("/v1/platform/harnesses/{harness}", get(get_harness))
         .with_state(state)
-}
-
-/// Query parameters for `POST /v1/platform/harnesses/import`.
-#[derive(Debug, Clone, Deserialize, IntoParams, ToSchema)]
-pub struct ImportHarnessQuery {
-    /// Import from a built-in harness example by name (e.g. `data-analyst`).
-    /// Required: the only currently supported import mode is from-example.
-    #[serde(rename = "from-example")]
-    pub from_example: String,
-}
-
-/// POST /v1/platform/harnesses/import - Adopt a harness example as a regular org-owned harness.
-///
-/// Creates a normal harness (`is_built_in = false`) from a code-defined
-/// example. The new harness inherits from the example's parent harness
-/// resolved by name in the org;
-/// no UUIDs are hardcoded. Capabilities and other config flow through
-/// the same validation paths as `POST /v1/platform/harnesses`.
-///
-/// Returns 201 on creation. If the example name collides with an existing
-/// harness in the org, a random alphanumeric suffix is appended (parity with
-/// agent example import). Delegates to the `adopt_harness_example` command.
-#[utoipa::path(
-    post,
-    path = "/v1/platform/harnesses/import",
-    params(ImportHarnessQuery),
-    responses(
-        (status = 201, description = "Harness adopted from example", body = WithUrls<Harness>),
-        (status = 400, description = "Invalid input or missing capabilities", body = ErrorResponse),
-        (status = 404, description = "Example not found", body = ErrorResponse),
-        (status = 500, description = "Internal server error", body = ErrorResponse)
-    ),
-    tag = "harnesses"
-)]
-pub async fn import_harness(
-    org: ResolvedOrg,
-    State(state): State<AppState>,
-    Query(query): Query<ImportHarnessQuery>,
-) -> Result<(StatusCode, Json<WithUrls<Harness>>), (StatusCode, Json<ErrorResponse>)> {
-    // The `adopt_harness_example` command, so REST, CLI and MCP adopt
-    // through one path.
-    let harness = crate::domains::harnesses::AdoptHarnessExample {
-        name: query.from_example,
-    }
-    .run(&state.ctx(&org))
-    .await?;
-    let urls = UrlBuilder::from_auth_config(&state.auth.config);
-    Ok((StatusCode::CREATED, Json(urls.wrap(harness))))
-}
-
-/// GET /v1/platform/harnesses/config
-///
-/// Returns which harness policies the caller satisfies.
-/// UI uses this to show/hide controls (e.g. delete button).
-#[utoipa::path(
-    get,
-    path = "/v1/platform/harnesses/config",
-    responses(
-        (status = 200, description = "Resource config for harnesses", body = ResourceConfigResponse),
-    ),
-    tag = "harnesses"
-)]
-pub async fn harness_config(
-    State(auth): State<AuthState>,
-    org: ResolvedOrg,
-) -> Json<ResourceConfigResponse> {
-    let caller = Caller::from(&org);
-    let policies = evaluate_policies_with(
-        auth.permission_resolver.as_ref(),
-        &caller,
-        &[&HARNESS_VIEW, &HARNESS_MANAGE, &HARNESS_DANGEROUS],
-    );
-    Json(ResourceConfigResponse { policies })
-}
-
-/// GET /v1/platform/harnesses/check-name
-///
-/// Returns whether a harness name is available for use. Optionally excludes
-/// a specific harness ID (for edit forms where the harness's own name is valid).
-#[utoipa::path(
-    get,
-    path = "/v1/platform/harnesses/check-name",
-    params(CheckNameQuery),
-    responses(
-        (status = 200, description = "Name availability result", body = CheckNameResponse),
-        (status = 400, description = "Invalid exclude_id", body = ErrorResponse),
-        (status = 403, description = "Forbidden", body = ErrorResponse),
-    ),
-    tag = "harnesses"
-)]
-pub async fn check_harness_name(
-    org: ResolvedOrg,
-    State(state): State<AppState>,
-    Query(query): Query<CheckNameQuery>,
-) -> Result<Json<CheckNameResponse>, (StatusCode, Json<ErrorResponse>)> {
-    let result = crate::domains::harnesses::CheckHarnessName {
-        name: query.name,
-        exclude_id: query.exclude_id,
-    }
-    .run(&state.ctx(&org))
-    .await?;
-    Ok(Json(CheckNameResponse {
-        available: result.available,
-    }))
-}
-
-/// POST /v1/platform/harnesses
-#[utoipa::path(
-    post,
-    path = "/v1/platform/harnesses",
-    request_body = CreateHarnessRequest,
-    responses(
-        (status = 201, description = "Harness created", body = WithUrls<Harness>),
-        (status = 400, description = "Invalid input", body = ErrorResponse),
-        (status = 403, description = "Forbidden", body = ErrorResponse),
-        (status = 500, description = "Internal server error", body = ErrorResponse)
-    ),
-    tag = "harnesses"
-)]
-pub async fn create_harness(
-    org: ResolvedOrg,
-    State(state): State<AppState>,
-    Json(req): Json<CreateHarnessRequest>,
-) -> Result<(StatusCode, Json<WithUrls<Harness>>), (StatusCode, Json<ErrorResponse>)> {
-    state
-        .dispatcher(&org)
-        .run_created_with_urls(crate::domains::harnesses::CreateHarness(req))
-        .await
 }
 
 /// GET /v1/platform/harnesses
@@ -290,45 +125,38 @@ pub async fn create_harness(
     get,
     path = "/v1/platform/harnesses",
     responses(
-        (status = 200, description = "List of harnesses", body = ListResponse<WithUrls<ResourceWithCounts<Harness>>>),
+        (status = 200, description = "The harness presets", body = ListResponse<WithUrls<ResourceWithCounts<Harness>>>),
         (status = 403, description = "Forbidden"),
         (status = 500, description = "Internal server error")
     ),
-    params(ListHarnessesQuery),
     tag = "harnesses"
 )]
 pub async fn list_harnesses(
     org: ResolvedOrg,
     State(state): State<AppState>,
-    Query(query): Query<ListHarnessesQuery>,
 ) -> ApiResult<ListResponse<WithUrls<ResourceWithCounts<Harness>>>> {
-    let harnesses = crate::domains::harnesses::ListHarnesses {
-        search: query.search,
-        include_archived: query.include_archived.unwrap_or(false),
-    }
-    .run(&state.ctx(&org))
-    .await?;
+    let harnesses = crate::domains::harnesses::ListHarnesses {}
+        .run(&state.ctx(&org))
+        .await?;
 
     let harnesses = add_harnesses_counts(&state.db, org.org_id, harnesses).await?;
     let urls = UrlBuilder::from_auth_config(&state.auth.config);
     Ok(Json(ListResponse::new(harnesses).with_urls(&urls)))
 }
 
-/// GET /v1/platform/harnesses/{harness_id}
+/// GET /v1/platform/harnesses/{harness}
 ///
-/// Accepts either a harness ID (e.g. `harness_01933b5a...`) or a
-/// name (e.g. `generic`). The virtual name `default` resolves to the org's
-/// configured default harness. Names are resolved within the caller's org.
+/// Shows one preset by name: `base`, `conversation`, `worker` or `coding`.
 #[utoipa::path(
     get,
-    path = "/v1/platform/harnesses/{harness_id}",
+    path = "/v1/platform/harnesses/{harness}",
     params(
-        ("harness_id" = String, Path, description = "Harness ID (prefixed) or name")
+        ("harness" = String, Path, description = "Preset name: base, conversation, worker or coding")
     ),
     responses(
-        (status = 200, description = "Harness found", body = WithUrls<ResourceWithCounts<Harness>>),
+        (status = 200, description = "Harness preset", body = WithUrls<ResourceWithCounts<Harness>>),
+        (status = 400, description = "Unknown harness name", body = ErrorResponse),
         (status = 403, description = "Forbidden"),
-        (status = 404, description = "Harness not found"),
         (status = 500, description = "Internal server error")
     ),
     tag = "harnesses"
@@ -336,176 +164,12 @@ pub async fn list_harnesses(
 pub async fn get_harness(
     org: ResolvedOrg,
     State(state): State<AppState>,
-    Path(harness_id_or_name): Path<String>,
+    Path(name): Path<String>,
 ) -> ApiResult<WithUrls<ResourceWithCounts<Harness>>> {
-    let harness = crate::domains::harnesses::GetHarness {
-        id: harness_id_or_name,
-    }
-    .run(&state.ctx(&org))
-    .await?;
+    let harness = crate::domains::harnesses::GetHarness { id: name }
+        .run(&state.ctx(&org))
+        .await?;
     let harness = add_harness_counts(&state.db, org.org_id, harness).await?;
     let urls = UrlBuilder::from_auth_config(&state.auth.config);
     Ok(Json(urls.wrap(harness)))
-}
-
-/// GET /v1/platform/harnesses/{harness_id}/stats - Get aggregate usage stats for a harness
-#[utoipa::path(
-    get,
-    path = "/v1/platform/harnesses/{harness_id}/stats",
-    params(
-        ("harness_id" = String, Path, description = "Harness ID (prefixed) or name")
-    ),
-    responses(
-        (status = 200, description = "Harness aggregate stats", body = ResourceStatsResponse),
-        (status = 403, description = "Forbidden", body = ErrorResponse),
-        (status = 404, description = "Harness not found", body = ErrorResponse),
-        (status = 500, description = "Internal server error", body = ErrorResponse)
-    ),
-    tag = "harnesses"
-)]
-pub async fn get_harness_stats(
-    org: ResolvedOrg,
-    State(state): State<AppState>,
-    Path(harness_id_or_name): Path<String>,
-) -> ApiResult<ResourceStatsResponse> {
-    let harness = crate::domains::harnesses::GetHarness {
-        id: harness_id_or_name,
-    }
-    .run(&state.ctx(&org))
-    .await?;
-    let row = state
-        .db
-        .get_harness(org.org_id, harness.id)
-        .await
-        .log_internal_error_json("get harness for stats")?
-        .filter(|row| row.status != "deleted")
-        .ok_or_not_found_json("Harness")?;
-    let stats = state
-        .db
-        .session_aggregate_stats(org.org_id, None, Some(row.id))
-        .await
-        .log_internal_error_json("get harness stats")?;
-
-    Ok(Json(stats.into()))
-}
-
-/// PATCH /v1/platform/harnesses/{harness_id}
-#[utoipa::path(
-    patch,
-    path = "/v1/platform/harnesses/{harness_id}",
-    params(
-        ("harness_id" = String, Path, description = "Harness ID (prefixed)")
-    ),
-    request_body = UpdateHarnessRequest,
-    responses(
-        (status = 200, description = "Harness updated", body = WithUrls<Harness>),
-        (status = 400, description = "Invalid input", body = ErrorResponse),
-        (status = 403, description = "Forbidden", body = ErrorResponse),
-        (status = 404, description = "Harness not found", body = ErrorResponse),
-        (status = 500, description = "Internal server error", body = ErrorResponse)
-    ),
-    tag = "harnesses"
-)]
-pub async fn update_harness(
-    org: ResolvedOrg,
-    State(state): State<AppState>,
-    Path(harness_id): Path<String>,
-    Json(req): Json<UpdateHarnessRequest>,
-) -> ApiResult<WithUrls<Harness>> {
-    state
-        .dispatcher(&org)
-        .run_with_urls(crate::domains::harnesses::UpdateHarnessCmd {
-            id: harness_id,
-            req,
-        })
-        .await
-}
-
-/// DELETE /v1/platform/harnesses/{harness_id}
-#[utoipa::path(
-    delete,
-    path = "/v1/platform/harnesses/{harness_id}",
-    params(
-        ("harness_id" = String, Path, description = "Harness ID (prefixed)")
-    ),
-    responses(
-        (status = 204, description = "Harness archived"),
-        (status = 400, description = "Invalid harness ID"),
-        (status = 403, description = "Forbidden"),
-        (status = 404, description = "Harness not found"),
-        (status = 500, description = "Internal server error")
-    ),
-    tag = "harnesses"
-)]
-pub async fn delete_harness(
-    org: ResolvedOrg,
-    State(state): State<AppState>,
-    Path(harness_id): Path<String>,
-) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
-    state
-        .dispatcher(&org)
-        .run_no_content(crate::domains::harnesses::DeleteHarness { id: harness_id })
-        .await
-}
-
-/// POST /v1/platform/harnesses/{harness_id}/copy - Copy a harness
-///
-/// Creates a new harness with the same configuration as the source harness.
-/// The new harness's name will be "{original name} (copy)".
-#[utoipa::path(
-    post,
-    path = "/v1/platform/harnesses/{harness_id}/copy",
-    params(
-        ("harness_id" = String, Path, description = "Source harness ID to copy")
-    ),
-    responses(
-        (status = 201, description = "Harness copied successfully", body = WithUrls<Harness>),
-        (status = 400, description = "Invalid harness ID", body = ErrorResponse),
-        (status = 403, description = "Forbidden", body = ErrorResponse),
-        (status = 404, description = "Source harness not found", body = ErrorResponse),
-        (status = 500, description = "Internal server error", body = ErrorResponse)
-    ),
-    tag = "harnesses"
-)]
-pub async fn copy_harness(
-    org: ResolvedOrg,
-    State(state): State<AppState>,
-    Path(harness_id): Path<String>,
-) -> Result<(StatusCode, Json<WithUrls<Harness>>), (StatusCode, Json<ErrorResponse>)> {
-    state
-        .dispatcher(&org)
-        .run_created_with_urls(crate::domains::harnesses::CopyHarness { id: harness_id })
-        .await
-}
-
-/// POST /v1/platform/harnesses/preview
-#[utoipa::path(
-    post,
-    path = "/v1/platform/harnesses/preview",
-    request_body = PreviewHarnessRequest,
-    responses(
-        (status = 200, description = "Harness preview generated", body = HarnessPreviewResponse),
-        (status = 500, description = "Internal server error", body = ErrorResponse)
-    ),
-    tag = "harnesses"
-)]
-pub async fn preview_harness(
-    org: ResolvedOrg,
-    State(state): State<AppState>,
-    Json(req): Json<PreviewHarnessRequest>,
-) -> ApiResult<HarnessPreviewResponse> {
-    let result = crate::domains::harnesses::PreviewHarness {
-        system_prompt: req.system_prompt,
-        parent_harness_id: req.parent_harness_id,
-        capabilities: req.capabilities,
-        mcp_servers: req.mcp_servers,
-    }
-    .run(&state.ctx(&org))
-    .await?;
-
-    Ok(Json(HarnessPreviewResponse {
-        features: result.features,
-        system_prompt: result.system_prompt,
-        tools: result.tools,
-    }))
 }

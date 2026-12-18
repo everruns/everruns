@@ -37,34 +37,14 @@ pub async fn resolve_session_harness_id(
     org_id: i64,
     requested_harness_id: Option<HarnessId>,
     agent_harness_id: Option<HarnessId>,
-    fallback_harness_name: Option<&str>,
+    _fallback_harness_name: Option<&str>,
 ) -> anyhow::Result<HarnessId> {
-    if let Some(harness_id) = requested_harness_id {
+    // Decision (2026-12-18): session, then agent, then Base. There is no
+    // organization default harness.
+    if let Some(harness_id) = requested_harness_id.or(agent_harness_id) {
         return Ok(harness_id);
     }
-
-    if let Some(harness_id) = agent_harness_id {
-        return Ok(harness_id);
-    }
-
-    let settings = db.get_organization_settings(org_id).await?;
-    if let Some(harness_id) = settings.and_then(|row| row.default_harness_id) {
-        return Ok(harness_id);
-    }
-
-    let fallback_name = fallback_harness_name.context(
-        "Session creation requires a default harness but no fallback harness is configured",
-    )?;
-    let harnesses = db
-        .list_harnesses(org_id, Some(fallback_name), false)
-        .await?;
-    harnesses
-        .into_iter()
-        .find(|h| h.is_built_in && h.name == fallback_name)
-        .map(|h| h.id)
-        .context(format!(
-            "Built-in harness '{fallback_name}' is not provisioned for org {org_id}"
-        ))
+    crate::setup::org_init::base_harness_id(db, org_id).await
 }
 
 pub async fn get_session(

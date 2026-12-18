@@ -34,8 +34,8 @@ interface AgentRuntimeSectionProps {
   capabilities: Capability[];
   /** The agent's own capability list (draft). */
   selected: AgentCapabilityConfig[];
-  /** The harness the agent runs on; its capabilities are the inherited state. */
-  harnessId?: string | null;
+  /** The harness preset (name) the agent runs on; its capabilities are the inherited state. */
+  harness?: string | null;
   readOnly: boolean;
   onChange: (next: AgentCapabilityConfig[]) => void;
 }
@@ -50,7 +50,7 @@ export function AgentRuntimeSection(props: AgentRuntimeSectionProps) {
 function RuntimeSection({
   capabilities,
   selected,
-  harnessId,
+  harness,
   readOnly,
   onChange,
 }: AgentRuntimeSectionProps) {
@@ -59,20 +59,20 @@ function RuntimeSection({
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
 
-  const harness = useQuery({
+  const harnessPreview = useQuery({
     // Harness ids are global, so the key needs no organization.
-    queryKey: ["agent-runtime-harness", harnessId],
+    queryKey: ["agent-runtime-harness", harness],
     queryFn: () =>
       previewAgent({
-        harness_id: harnessId ?? undefined,
+        harness: harness ?? undefined,
         system_prompt: "",
         capabilities: [],
       }),
-    enabled: open && !!harnessId,
+    enabled: open && !!harness,
     staleTime: 60_000,
     retry: false,
   });
-  const harnessCapabilities = harness.data?.harness_capabilities ?? [];
+  const harnessCapabilities = harnessPreview.data?.harness_capabilities ?? [];
 
   const system = useMemo(
     () => capabilities.filter((capability) => isSystemCapability(capability)),

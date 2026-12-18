@@ -535,9 +535,9 @@ function AgentDetailContent({ params }: { params: Promise<{ agentId: string }> }
   // Capability refs the agent's harness chain already brings, so the Plugins
   // section can judge which plugins this agent can run.
   const inheritedRefs = (() => {
-    const harnessId = draft.fields.harness_id || agent.harness_id;
+    const harnessName = draft.fields.harness || agent.effective_harness?.name;
     const byId = new Map((harnesses ?? []).map((harness) => [harness.id, harness]));
-    const harness = harnessId ? byId.get(harnessId) : undefined;
+    const harness = harnessName ? harnesses?.find((item) => item.name === harnessName) : undefined;
     if (!harness) return [];
     return resolveHarnessInheritance(harness, byId).chain.flatMap((link) =>
       (link.capabilities ?? []).map((capability) => capability.ref),
@@ -557,7 +557,7 @@ function AgentDetailContent({ params }: { params: Promise<{ agentId: string }> }
     agentFilesSectionVisible({
       capabilities: draft.capabilities,
       files: draft.files,
-      harnessId: draft.fields.harness_id,
+      harness: draft.fields.harness,
       harnesses,
       catalog: allCapabilities,
     }) || openSection === "files";
@@ -909,8 +909,7 @@ function AgentDetailContent({ params }: { params: Promise<{ agentId: string }> }
                       maxOutputTokens={draft.fields.max_output_tokens}
                       previewRequest={{
                         system_prompt: draft.fields.system_prompt,
-                        harness_id:
-                          draft.fields.harness_id || agent.effective_harness?.id || undefined,
+                        harness: draft.fields.harness || agent.effective_harness?.name || undefined,
                         capabilities: draft.capabilities,
                         initial_files: draft.files,
                         tools: agent.tools ?? [],
@@ -1060,7 +1059,7 @@ function AgentDetailContent({ params }: { params: Promise<{ agentId: string }> }
                     <AgentPreview
                       systemPrompt={draft.fields.system_prompt}
                       capabilities={draft.capabilities}
-                      harnessId={draft.fields.harness_id || undefined}
+                      harness={draft.fields.harness || undefined}
                       mcpServers={agent.mcpServers}
                       initialFiles={draft.files}
                       tools={agent.tools ?? []}

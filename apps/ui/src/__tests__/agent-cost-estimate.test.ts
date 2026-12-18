@@ -166,12 +166,14 @@ describe("agent cost estimation", () => {
 describe("estimate model resolution", () => {
   const parent = {
     id: "parent",
+    name: "parent",
     default_model_id: "parent-model",
     parent_harness_id: null,
     status: "active",
   } as Harness;
   const child = {
     id: "child",
+    name: "child",
     default_model_id: null,
     parent_harness_id: "parent",
     status: "active",

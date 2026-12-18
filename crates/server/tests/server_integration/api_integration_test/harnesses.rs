@@ -1,249 +1,116 @@
-//! API integration tests: harnesses.
+//! API integration tests: harnesses are read-only presets addressed by name.
 
 use crate::test_harness;
 use axum::http::StatusCode;
-use everruns_core::DEFAULT_ORG_ID;
 use everruns_server::domains::agents::record::Agent;
 use everruns_server::domains::harnesses::record::Harness;
 use everruns_server::domains::sessions::record::Session;
-use everruns_server::storage::UpdateField;
-use everruns_server::storage::UpdateOrganizationSettings;
 use serde_json::{Value, json};
 use test_harness::TestServer;
 
 #[tokio::test]
-async fn test_create_session_nonexistent_harness_returns_404() {
+async fn test_create_session_unknown_harness_name_is_rejected() {
     let server = TestServer::new().await;
 
-    server
+    let body: Value = server
         .post(
             "/v1/platform/sessions",
-            json!({
-                "harness_id": "harness_00000000000000000000000000000000",
-                "title": "Should fail"
-            }),
+            json!({ "harness": "research", "title": "Should fail" }),
         )
         .await
-        .assert_status(StatusCode::NOT_FOUND);
-}
-
-#[tokio::test]
-async fn test_check_harness_name_available() {
-    let server = TestServer::new().await;
-
-    let data: Value = server
-        .get("/v1/platform/harnesses/check-name?name=fresh-new-name")
-        .await
-        .assert_status(StatusCode::OK)
+        .assert_status(StatusCode::BAD_REQUEST)
         .json();
-
-    assert_eq!(data["available"], true);
-}
-
-#[tokio::test]
-async fn test_check_harness_name_taken() {
-    let server = TestServer::new().await;
-
-    // "worker" is a built-in harness name
-    let data: Value = server
-        .get("/v1/platform/harnesses/check-name?name=worker")
-        .await
-        .assert_status(StatusCode::OK)
-        .json();
-
-    assert_eq!(data["available"], false);
-}
-
-#[tokio::test]
-async fn test_check_harness_name_taken_with_exclude_id() {
-    let server = TestServer::new().await;
-
-    // Create a harness
-    let harness: Harness = server
-        .post(
-            "/v1/platform/harnesses",
-            json!({
-                "name": "check-name-test",
-                "display_name": "Check Name Test",
-                "system_prompt": "Test"
-            }),
-        )
-        .await
-        .assert_status(StatusCode::CREATED)
-        .json();
-
-    // Without exclude_id — should be taken
-    let data: Value = server
-        .get("/v1/platform/harnesses/check-name?name=check-name-test")
-        .await
-        .assert_status(StatusCode::OK)
-        .json();
-    assert_eq!(data["available"], false);
-
-    // With exclude_id (self) — should be available
-    let data: Value = server
-        .get(&format!(
-            "/v1/platform/harnesses/check-name?name=check-name-test&exclude_id={}",
-            harness.id
-        ))
-        .await
-        .assert_status(StatusCode::OK)
-        .json();
-    assert_eq!(data["available"], true);
-}
-
-#[tokio::test]
-async fn test_check_harness_name_invalid_format() {
-    let server = TestServer::new().await;
-
-    // Uppercase is invalid for harness names
-    let data: Value = server
-        .get("/v1/platform/harnesses/check-name?name=INVALID")
-        .await
-        .assert_status(StatusCode::OK)
-        .json();
-
-    assert_eq!(data["available"], false);
-}
-
-// ============================================
-// Copy Harness Tests
-// ============================================
-
-#[tokio::test]
-async fn test_copy_harness() {
-    let server = TestServer::new().await;
-
-    // Create a harness with capabilities and tags
-    let harness: Harness = server
-        .post(
-            "/v1/platform/harnesses",
-            json!({
-                "name": "original-harness",
-                "display_name": "Original Harness",
-                "description": "Original harness description",
-                "system_prompt": "Harness prompt",
-                "tags": ["harness-tag"],
-                "capabilities": [
-                    {"ref": "current_time", "config": {}}
-                ]
-            }),
-        )
-        .await
-        .assert_status(StatusCode::CREATED)
-        .json();
-
-    // Copy the harness
-    let copied: Harness = server
-        .post(
-            &format!("/v1/platform/harnesses/{}/copy", harness.id),
-            json!({}),
-        )
-        .await
-        .assert_status(StatusCode::CREATED)
-        .json();
-
-    // Verify copy
-    assert_eq!(copied.name, "original-harness-copy");
-    assert_eq!(
-        copied.display_name.as_deref(),
-        Some("Original Harness (copy)")
+    assert!(
+        body.to_string()
+            .contains("base, conversation, worker, coding"),
+        "{body}"
     );
-    assert_eq!(
-        copied.description.as_deref(),
-        Some("Original harness description")
-    );
-    assert_eq!(copied.system_prompt.as_deref(), Some("Harness prompt"));
-    assert_eq!(copied.tags, vec!["harness-tag"]);
-    assert_eq!(copied.capabilities.len(), 1);
-    assert_eq!(copied.capabilities[0].capability_id(), "current_time");
-    // New ID
-    assert_ne!(copied.id, harness.id);
 }
 
 #[tokio::test]
-async fn test_create_harness_missing_default_model_returns_not_found() {
-    let server = TestServer::in_memory().await;
+async fn test_list_and_get_harness_presets_by_name() {
+    let server = TestServer::new().await;
 
-    server
-        .post(
-            "/v1/platform/harnesses",
-            json!({
-                "name": "missing-model-harness",
-                "display_name": "Missing Model Harness",
-                "system_prompt": "Test",
-                "default_model_id": "model_019563a3000070008000000000000003"
-            }),
-        )
+    let list: Value = server
+        .get("/v1/platform/harnesses")
         .await
-        .assert_status(StatusCode::NOT_FOUND);
+        .assert_status(StatusCode::OK)
+        .json();
+    let names: Vec<&str> = list["data"]
+        .as_array()
+        .expect("list envelope")
+        .iter()
+        .filter_map(|h| h["name"].as_str())
+        .collect();
+    assert_eq!(names, ["base", "conversation", "worker", "coding"]);
+
+    let worker: Harness = server
+        .get("/v1/platform/harnesses/worker")
+        .await
+        .assert_status(StatusCode::OK)
+        .json();
+    assert_eq!(worker.name, "worker");
+    assert!(worker.is_built_in);
 }
 
 #[tokio::test]
-async fn test_update_harness_missing_default_model_returns_not_found() {
-    let server = TestServer::in_memory().await;
+async fn test_harness_crud_routes_are_gone() {
+    let server = TestServer::new().await;
 
-    let harness: Harness = server
+    let create = server
         .post(
             "/v1/platform/harnesses",
-            json!({
-                "name": "update-missing-model-harness",
-                "display_name": "Update Missing Model Harness",
-                "system_prompt": "Test"
-            }),
+            json!({ "name": "custom", "system_prompt": "x" }),
+        )
+        .await;
+    assert!(
+        matches!(
+            create.status(),
+            StatusCode::METHOD_NOT_ALLOWED | StatusCode::NOT_FOUND
+        ),
+        "{}",
+        create.status()
+    );
+}
+
+#[tokio::test]
+async fn test_agent_and_session_take_a_harness_name() {
+    let server = TestServer::new().await;
+
+    let agent: Value = server
+        .post(
+            "/v1/platform/agents",
+            json!({"name": "named-harness-agent", "system_prompt": "Test", "harness": "conversation"}),
         )
         .await
         .assert_status(StatusCode::CREATED)
         .json();
+    assert_eq!(agent["effective_harness"]["name"], "conversation");
 
-    server
-        .patch(
-            &format!("/v1/platform/harnesses/{}", harness.id),
-            json!({
-                "default_model_id": "model_019563a3000070008000000000000004"
-            }),
-        )
-        .await
-        .assert_status(StatusCode::NOT_FOUND);
-}
-
-#[tokio::test]
-async fn test_update_nonexistent_harness_returns_not_found() {
-    let server = TestServer::in_memory().await;
-
-    server
-        .patch(
-            "/v1/platform/harnesses/harness_ffffffffffffffffffffffffffffffff",
-            json!({ "name": "updated" }),
-        )
-        .await
-        .assert_status(StatusCode::NOT_FOUND);
-}
-
-#[tokio::test]
-async fn test_destroy_nonexistent_harness_returns_not_found() {
-    let server = TestServer::in_memory().await;
-
-    server
+    let session: Value = server
         .post(
-            "/v1/platform/harnesses/harness_ffffffffffffffffffffffffffffffff/delete",
-            json!({}),
+            "/v1/platform/sessions",
+            json!({ "agent_id": agent["id"], "harness": "worker" }),
         )
         .await
-        .assert_status(StatusCode::NOT_FOUND);
+        .assert_status(StatusCode::CREATED)
+        .json();
+    assert_eq!(session["harness_id"], server.seed_worker_harness_id);
 }
 
 #[tokio::test]
-async fn test_copy_harness_not_found() {
+async fn test_agent_without_a_harness_runs_on_base() {
     let server = TestServer::new().await;
 
-    server
+    let agent: Agent = server
         .post(
-            "/v1/platform/harnesses/harness_00000000000000000000000000000099/copy",
-            json!({}),
+            "/v1/platform/agents",
+            json!({"name": "plain-agent", "system_prompt": "Test"}),
         )
         .await
-        .assert_status(StatusCode::NOT_FOUND);
+        .assert_status(StatusCode::CREATED)
+        .json();
+    assert_eq!(agent.harness_id.to_string(), server.seed_base_harness_id);
 }
 
 // ============================================
@@ -268,7 +135,7 @@ async fn test_session_features_worker_harness() {
         .post(
             "/v1/platform/sessions",
             json!({
-                "harness_id": server.seed_worker_harness_id,
+                "harness": "worker",
                 "agent_id": agent.public_id,
             }),
         )
@@ -288,81 +155,4 @@ async fn test_session_features_worker_harness() {
         .filter(|f| *f == "file_system")
         .count();
     assert_eq!(fs_count, 1, "file_system should appear exactly once");
-}
-
-// ============================================
-// User Profile Tests
-// ============================================
-
-#[tokio::test]
-async fn test_delete_harness_with_child_returns_conflict() {
-    let server = TestServer::in_memory().await;
-
-    let parent: Harness = server
-        .post(
-            "/v1/platform/harnesses",
-            json!({
-                "name": "parent-delete-blocker",
-                "display_name": "Parent Delete Blocker",
-                "system_prompt": "Parent"
-            }),
-        )
-        .await
-        .assert_status(StatusCode::CREATED)
-        .json();
-
-    server
-        .post(
-            "/v1/platform/harnesses",
-            json!({
-                "name": "child-delete-blocker",
-                "display_name": "Child Delete Blocker",
-                "system_prompt": "Child",
-                "parent_harness_id": parent.id
-            }),
-        )
-        .await
-        .assert_status(StatusCode::CREATED);
-
-    server
-        .delete(&format!("/v1/platform/harnesses/{}", parent.id))
-        .await
-        .assert_status(StatusCode::CONFLICT);
-}
-
-#[tokio::test]
-async fn test_delete_org_default_harness_returns_conflict() {
-    let server = TestServer::in_memory().await;
-
-    let harness: Harness = server
-        .post(
-            "/v1/platform/harnesses",
-            json!({
-                "name": "org-default-delete-blocker",
-                "display_name": "Org Default Delete Blocker",
-                "system_prompt": "Test"
-            }),
-        )
-        .await
-        .assert_status(StatusCode::CREATED)
-        .json();
-
-    server
-        .db
-        .patch_organization_settings(
-            DEFAULT_ORG_ID,
-            UpdateOrganizationSettings {
-                default_model_id: UpdateField::Unchanged,
-                default_harness_id: UpdateField::Set(harness.id),
-                base_harness_id: UpdateField::Unchanged,
-                ..Default::default()
-            },
-        )
-        .await
-        .unwrap();
-
-    server
-        .delete(&format!("/v1/platform/harnesses/{}", harness.id))
-        .await
-        .assert_status(StatusCode::CONFLICT);
 }
