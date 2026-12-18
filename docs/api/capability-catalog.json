@@ -1321,21 +1321,6 @@
       ]
     },
     {
-      "category": "AI",
-      "dependencies": [],
-      "docs_slug": null,
-      "feature_flag": null,
-      "features": [],
-      "grades": [
-        "prod",
-        "dev"
-      ],
-      "id": "research",
-      "name": "Deep Research",
-      "status": "coming_soon",
-      "tools": []
-    },
-    {
       "category": "Discovery",
       "dependencies": [],
       "docs_slug": null,

@@ -235,7 +235,11 @@ impl SessionService {
                         "declarative capability {cap_ref} has malformed definition: {error}"
                     )
                 })?;
-            for dep in definition.dependencies {
+            let installed = definition
+                .installs
+                .into_iter()
+                .map(|installed| installed.capability_ref);
+            for dep in definition.dependencies.into_iter().chain(installed) {
                 if !capability_ids.contains(&dep) {
                     capability_ids.push(dep);
                 }

@@ -32,7 +32,6 @@ pub mod plugins;
 pub mod poppy_client;
 pub mod published_views;
 pub mod reactions;
-pub mod research;
 pub mod sandbox_desktop;
 mod sandbox_workspace;
 pub mod session_sandbox;
@@ -119,7 +118,6 @@ pub use poppy_client::{
 pub use poppy_client::{
     POPPY_CLIENT_CAPABILITY_ID, PoppyCall, PoppyClientCapability, PoppyInvoker, PoppyInvokerExt,
 };
-pub use research::{RESEARCH_CAPABILITY_ID, ResearchCapability};
 pub use sandbox_desktop::{SANDBOX_DESKTOP_CAPABILITY_ID, SandboxDesktopCapability};
 pub use session_sandbox::{
     SESSION_SANDBOX_CAPABILITY_ID, SandboxExecTool, SandboxManageTool, SandboxReadFileTool,
@@ -245,7 +243,6 @@ pub fn register_hosted_capabilities(
     // failure. Concrete providers remain deployment-owned plugins.
     registry.register(SessionSandboxCapability);
     registry.register(sandbox_desktop::SandboxDesktopCapability);
-    registry.register(ResearchCapability);
     registry.register(BackgroundExecutionCapability);
     registry.register(SessionScheduleCapability);
     registry.register(SessionTasksCapability);

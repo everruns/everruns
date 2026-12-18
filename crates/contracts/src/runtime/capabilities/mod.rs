@@ -130,11 +130,12 @@ pub const MCP_ELICITATION_FORM_KV_PREFIX: &str = "mcp/elicitation-form/";
 pub const SPAWN_AGENT_CONCURRENCY_CLASS: &str = "spawn_agent";
 pub use declarative::{
     DECLARATIVE_CAPABILITY_PREFIX, DeclarativeCapabilityDefinition, DeclarativeCapabilityFile,
-    DeclarativeCapabilitySkill, DeclarativeCapabilitySkillFile, MAX_PLUGIN_HOOK_HANDLERS,
-    PORTABLE_HOOK_TIMEOUT_MS, PluginHookHandler, PluginHooks, carries_declarative_definition,
-    declarative_capability_id, declarative_capability_info, hydrate_declarative_capability_config,
+    DeclarativeCapabilitySkill, DeclarativeCapabilitySkillFile, InstalledCapability,
+    MAX_INSTALLED_CAPABILITIES, MAX_PLUGIN_HOOK_HANDLERS, PORTABLE_HOOK_TIMEOUT_MS,
+    PluginHookHandler, PluginHooks, carries_declarative_definition, declarative_capability_id,
+    declarative_capability_info, hydrate_declarative_capability_config,
     hydrate_plugin_capability_config, is_declarative_capability, parse_declarative_capability_id,
-    plugin_capability_info, validate_declarative_capability_definition,
+    plugin_capability_info, validate_declarative_capability_definition, validate_installs,
 };
 pub use environment::PluginEnvironment;
 pub use facts::{FACTS_DYNAMIC_NOTE, Fact, FactsContext, Volatility, render_facts_block};

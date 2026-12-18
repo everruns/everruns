@@ -574,6 +574,13 @@ impl CapabilityService {
                     )
                 })?;
             refs.extend(definition.dependencies);
+            // Capabilities a plugin installs pass the same gate as dependencies.
+            refs.extend(
+                definition
+                    .installs
+                    .into_iter()
+                    .map(|installed| installed.capability_ref),
+            );
         }
 
         refs.sort();

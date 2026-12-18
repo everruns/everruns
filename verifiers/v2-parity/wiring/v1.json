@@ -3340,48 +3340,6 @@
         "repo_sync"
       ]
     },
-    "research": {
-      "installed": [
-        "extension:CodeExecutionStore",
-        "extension:ConversationSenderExt",
-        "extension:DecisionModelExecutorExt",
-        "extension:ExecutionServicesExt",
-        "extension:KnowledgeRuntimeExt",
-        "extension:PlatformStoreExt",
-        "extension:PluginsInvokerExt",
-        "extension:PoppyInvokerExt",
-        "extension:SandboxCheckpointStoreExt",
-        "extension:SandboxStateStoreExt",
-        "extension:SessionMutatorExt",
-        "extension:SessionSpendReaderExt",
-        "extension:SessionSqlDbStoreExt",
-        "extension:SlackActionInvokerExt",
-        "service:AgentStore",
-        "service:BudgetChecker",
-        "service:CapabilityRegistry",
-        "service:ConnectionResolver",
-        "service:DecisionsService",
-        "service:EgressService",
-        "service:EventEmitter",
-        "service:ImageArtifactStore",
-        "service:LeasedResourceStore",
-        "service:MessageRetriever",
-        "service:OrgId",
-        "service:ProviderCredentialStore",
-        "service:SessionCreationAuthority",
-        "service:SessionFileSystem",
-        "service:SessionResourceRegistry",
-        "service:SessionScheduleStore",
-        "service:SessionStorageStore",
-        "service:SessionStore",
-        "service:SessionTaskRegistry",
-        "service:SubagentSessionDelegate",
-        "service:ToolRegistry",
-        "service:UtilityLlmService"
-      ],
-      "outcome": "runs",
-      "tools": []
-    },
     "resource_discovery": {
       "installed": [
         "extension:CodeExecutionStore",

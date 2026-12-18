@@ -12,7 +12,6 @@ use everruns_core::capabilities::{
 use everruns_core::tool_narration::{ToolNarrationContext, ToolNarrationPhase};
 
 const HOSTED_IDS: &[&str] = &[
-    "research",
     "background_execution",
     "session_schedule",
     "subagents",

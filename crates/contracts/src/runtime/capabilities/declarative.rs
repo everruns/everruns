@@ -69,6 +69,12 @@ pub struct DeclarativeCapabilityDefinition {
     pub files: Vec<DeclarativeCapabilityFile>,
     #[serde(default)]
     pub dependencies: Vec<String>,
+    /// Built-in capabilities this definition turns on, each with its config
+    /// (plugins: `extensions["com.everruns"].capabilities`). Unlike
+    /// `dependencies`, an entry carries config; the agent's own config for the
+    /// same capability wins.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub installs: Vec<InstalledCapability>,
     #[serde(default)]
     pub features: Vec<String>,
     #[serde(default = "default_risk_level")]
@@ -84,6 +90,40 @@ pub struct DeclarativeCapabilityDefinition {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hooks: Option<PluginHooks>,
 }
+
+/// A built-in capability a declarative definition (in practice a plugin)
+/// turns on, with the config it runs with.
+///
+/// ```
+/// use everruns_contracts::runtime::capabilities::InstalledCapability;
+///
+/// let entry: InstalledCapability = serde_json::from_value(serde_json::json!({
+///     "ref": "image_generation",
+///     "config": {"model": "org_default"}
+/// }))
+/// .unwrap();
+/// assert_eq!(entry.capability_ref, "image_generation");
+/// ```
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct InstalledCapability {
+    /// The built-in capability id.
+    #[serde(rename = "ref")]
+    pub capability_ref: String,
+    /// Its config; `{}` when absent.
+    #[serde(default = "empty_object", skip_serializing_if = "is_empty_object")]
+    pub config: serde_json::Value,
+}
+
+fn empty_object() -> serde_json::Value {
+    serde_json::json!({})
+}
+
+fn is_empty_object(value: &serde_json::Value) -> bool {
+    value.as_object().is_some_and(serde_json::Map::is_empty)
+}
+
+/// Most built-in capabilities one definition may turn on.
+pub const MAX_INSTALLED_CAPABILITIES: usize = 8;
 
 /// Compiled `hooks.json`: the valid handlers and the plugin files they run with.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -195,6 +235,7 @@ impl Default for DeclarativeCapabilityDefinition {
             skills: Vec::new(),
             files: Vec::new(),
             dependencies: Vec::new(),
+            installs: Vec::new(),
             features: Vec::new(),
             risk_level: RiskLevel::Low,
             environment: None,
@@ -379,6 +420,38 @@ fn validate_plugin_hooks(
     Ok(())
 }
 
+/// Check the shape of `installs`: built-in refs only, no repeats, an object
+/// config, at most [`MAX_INSTALLED_CAPABILITIES`]. Whether each ref exists and
+/// accepts its config is checked by the host that owns the registry.
+pub fn validate_installs(installs: &[InstalledCapability]) -> Result<(), String> {
+    if installs.len() > MAX_INSTALLED_CAPABILITIES {
+        return Err(format!(
+            "capabilities cannot contain more than {MAX_INSTALLED_CAPABILITIES} entries"
+        ));
+    }
+    let mut seen = std::collections::HashSet::new();
+    for entry in installs {
+        let id = entry.capability_ref.as_str();
+        if id.trim().is_empty() {
+            return Err("capabilities entries need a ref".to_string());
+        }
+        if carries_declarative_definition(id) || id.contains(':') {
+            return Err(format!(
+                "capabilities entry '{id}' must name a built-in capability"
+            ));
+        }
+        if !entry.config.is_object() {
+            return Err(format!(
+                "capabilities entry '{id}' config must be an object"
+            ));
+        }
+        if !seen.insert(id) {
+            return Err(format!("capabilities entry '{id}' is listed twice"));
+        }
+    }
+    Ok(())
+}
+
 pub fn validate_declarative_capability_definition(
     definition: &DeclarativeCapabilityDefinition,
 ) -> Result<(), String> {
@@ -424,6 +497,8 @@ pub fn validate_declarative_capability_definition(
     if let Some(hooks) = &definition.hooks {
         validate_plugin_hooks(definition, hooks)?;
     }
+
+    validate_installs(&definition.installs)?;
 
     for dependency in &definition.dependencies {
         if is_declarative_capability(dependency) {

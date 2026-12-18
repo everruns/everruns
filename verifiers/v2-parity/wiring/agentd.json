@@ -4279,59 +4279,6 @@
         "write_todos"
       ]
     },
-    "research": {
-      "installed": [
-        "extension:CodeExecutionJournal",
-        "extension:CodeExecutionStore",
-        "extension:CredentialInvocation",
-        "extension:DecisionModelExecutorExt",
-        "extension:ExecutionServicesExt",
-        "extension:KnowledgeRuntimeExt",
-        "extension:McpCallIdentity",
-        "extension:PlatformStoreExt",
-        "extension:ResourceOwnerOrg",
-        "extension:RuntimeArtifactFileSystem",
-        "extension:SandboxWorkspaceSyncExt",
-        "extension:SavedScripts",
-        "extension:SessionMutatorExt",
-        "extension:SessionSpendReaderExt",
-        "extension:SessionSqlDbStoreExt",
-        "service:AgentStore",
-        "service:BudgetChecker",
-        "service:CapabilityRegistry",
-        "service:ConnectionResolver",
-        "service:DecisionsService",
-        "service:EgressService",
-        "service:EventEmitter",
-        "service:LeasedResourceStore",
-        "service:McpInvoker",
-        "service:MessageRetriever",
-        "service:OrgId",
-        "service:ProviderCredentialStore",
-        "service:ReasoningEffortHandle",
-        "service:SessionCreationAuthority",
-        "service:SessionFileSystem",
-        "service:SessionResourceRegistry",
-        "service:SessionScheduleStore",
-        "service:SessionStorageStore",
-        "service:SessionStore",
-        "service:SessionTaskRegistry",
-        "service:SubagentSessionDelegate",
-        "service:ToolRegistry",
-        "service:UtilityLlmService"
-      ],
-      "offered": [
-        "query_history"
-      ],
-      "outcome": "runs",
-      "tools": [
-        "get_current_time",
-        "no_reply",
-        "query_history",
-        "send_message",
-        "write_todos"
-      ]
-    },
     "resource_discovery": {
       "installed": [
         "extension:CodeExecutionJournal",
