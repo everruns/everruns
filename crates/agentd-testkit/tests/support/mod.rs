@@ -325,7 +325,7 @@ impl Fleet {
                         listener,
                         false,
                         move |gateway| {
-                            everruns_agentd::cli::install_on_node_with(gateway, store, key)
+                            everruns_agentd::serve::install_on_node_with(gateway, store, key)
                         },
                     )
                     .await
