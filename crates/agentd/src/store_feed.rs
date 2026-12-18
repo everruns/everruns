@@ -6,7 +6,7 @@
 
 use super::*;
 use crate::dp::FeedRecord;
-use futures::TryStreamExt;
+use futures::{StreamExt, TryStreamExt};
 use serde::de::{SeqAccess, Visitor};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -18,7 +18,11 @@ pub const PAGE_BYTES: usize = 1 << 20;
 const RECORD_BYTES: usize = crate::dp::FEED_INGEST_MAX_BYTES;
 const RANGE_BYTES: u64 = 1 << 20;
 const ARCHIVE_RECORDS: usize = crate::dp::FEED_INGEST_MAX_RECORDS;
-static READERS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
+// Archive readers in flight at once. Each holds at most one RANGE_BYTES chunk
+// and one RECORD_BYTES record, so 32 bound reads to a few dozen MiB.
+static READERS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(FEED_READ_PARALLEL);
+/// Archives one page reads concurrently (`feed_page`).
+const FEED_READ_PARALLEL: usize = 32;
 type Position = (u64, u32);
 /// The first window of shard log indexes listed before `after` (`feed_archives`).
 const FEED_WINDOW: u64 = 256;
@@ -125,13 +129,30 @@ impl Store {
         let cutoff = prefix
             .last()
             .ok_or_else(|| anyhow::anyhow!("feed archive bounds name no eligible record"))?;
-        for candidate in listed {
-            if after.is_some_and(|after| candidate.last <= after) || candidate.first > cutoff {
-                continue;
+        // Decision: the overlapping archives are read concurrently and merged.
+        // A node archives every feed delivery as its own small object, so a
+        // page touches up to `PAGE_RECORDS` of them; read one by one they took
+        // longer than a poll (prod 2026-12-18: 112 s for one page).
+        let reads = listed
+            .into_iter()
+            .filter(|candidate| {
+                !(after.is_some_and(|after| candidate.last <= after) || candidate.first > cutoff)
+            })
+            .map(|candidate| {
+                self.read_feed_archive(
+                    candidate,
+                    Prefix::default(),
+                    after,
+                    limit,
+                    Some(cutoff),
+                    None,
+                )
+            });
+        let mut parts = futures::stream::iter(reads).buffer_unordered(FEED_READ_PARALLEL);
+        while let Some(part) = parts.try_next().await? {
+            for (_, (item, _)) in part.rows {
+                prefix.retain(item, limit)?;
             }
-            prefix = self
-                .read_feed_archive(candidate, prefix, after, limit, Some(cutoff), None)
-                .await?;
         }
         Ok(prefix
             .rows
@@ -220,30 +241,18 @@ impl Store {
         let dir = self.key(&format!("feed/{source}/{incarnation}"));
         let Some((index, _)) = after else {
             return self
-                .inner
-                .list(Some(&dir))
-                .map_err(anyhow::Error::from)
-                .and_then(|meta| async move { archive(meta) })
-                .try_collect()
+                .collect_archives(self.inner.list(Some(&dir)), after)
                 .await;
         };
         let mut span: u64 = FEED_WINDOW;
         loop {
             let lower = index.saturating_sub(span);
-            let listed: Vec<Archive> = if lower == 0 {
-                self.inner
-                    .list(Some(&dir))
-                    .map_err(anyhow::Error::from)
-                    .and_then(|meta| async move { archive(meta) })
-                    .try_collect()
+            let listed = if lower == 0 {
+                self.collect_archives(self.inner.list(Some(&dir)), after)
                     .await?
             } else {
                 let offset = self.key(&format!("feed/{source}/{incarnation}/{lower:020}"));
-                self.inner
-                    .list_with_offset(Some(&dir), &offset)
-                    .map_err(anyhow::Error::from)
-                    .and_then(|meta| async move { archive(meta) })
-                    .try_collect()
+                self.collect_archives(self.inner.list_with_offset(Some(&dir), &offset), after)
                     .await?
             };
             if lower == 0
@@ -255,6 +264,41 @@ impl Store {
             }
             span = span.saturating_mul(16);
         }
+    }
+
+    /// Collect a listing's archives, stopping early on a sorted store.
+    ///
+    /// Decision (prod 2026-12-18, second half): a reader that fell behind
+    /// listed everything after its cursor on every poll, hours of archives,
+    /// and timed out again. Archive names sort by their first position, so on
+    /// a store that lists in key order (S3, memory) the listing stops once it
+    /// has seen more than `PAGE_RECORDS` distinct first positions after
+    /// `after`: each names a real record, so a page (at most `PAGE_RECORDS`
+    /// rows) ends before every archive not listed. A store without that order
+    /// (a local directory) is read to the end.
+    async fn collect_archives(
+        &self,
+        listing: futures::stream::BoxStream<
+            'static,
+            object_store::Result<object_store::ObjectMeta>,
+        >,
+        after: Option<Position>,
+    ) -> anyhow::Result<Vec<Archive>> {
+        let mut listing = listing;
+        let mut listed = Vec::new();
+        let mut later = std::collections::BTreeSet::new();
+        while let Some(meta) = listing.try_next().await? {
+            let archive = archive(meta)?;
+            let first = archive.first;
+            listed.push(archive);
+            if self.sorted_listing && after.is_none_or(|after| first > after) {
+                later.insert(first);
+                if later.len() > PAGE_RECORDS {
+                    break;
+                }
+            }
+        }
+        Ok(listed)
     }
 
     /// The next incarnation after `after` (the first with none).
