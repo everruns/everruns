@@ -13,7 +13,7 @@ appliesTo: [platform, cloud, framework]
 
 Image Generation gives an agent two tools, `generate_image` and `edit_image`. It draws stills (PNG, JPEG, WebP), animated GIFs and SVG vector images. New agents built from the Worker kit get it by default, and so does platform chat.
 
-The default model is [GPT Image 2.6 Flare](https://openai.com/index/introducing-images-2-6/). GPT Image 2.6 Sunburst, earlier GPT Image models and Meta's Muse Image work too.
+The default model is [GPT Image 2.6 Flare](https://openai.com/index/introducing-images-2-6/). GPT Image 2.6 Sunburst, earlier GPT Image models and Meta's Muse Image 2 and Muse Image work too. For video, see [Video Generation](/capabilities/video-generation/).
 
 ## Choosing the model
 
@@ -25,7 +25,7 @@ The model comes from the first of these that is set:
 
 Image models appear on the Models page under the **Images** filter, with GIF, SVG and Edit badges showing what each one supports.
 
-A model name is served by the first provider that has it: OpenAI, then Azure OpenAI, then OpenRouter for GPT Image models, and Meta or OpenRouter for Muse Image. A provider that cannot produce the requested format is skipped: OpenRouter serves GPT Image 2.6 as PNG, JPEG and WebP only, so GIF and SVG need an OpenAI or Azure OpenAI provider. When no provider serves the chosen GPT Image model and `fallback` is `"auto"` (the default), the capability uses Muse Image on a Meta or OpenRouter provider instead.
+A model name is served by the first provider that has it: OpenAI, then Azure OpenAI, then OpenRouter for GPT Image models, and Meta or OpenRouter for Muse Image. A provider that cannot produce the requested format is skipped: OpenRouter serves GPT Image 2.6 as PNG, JPEG and WebP only, so GIF and SVG need an OpenAI or Azure OpenAI provider. When no provider serves the chosen GPT Image model and `fallback` is `"auto"` (the default), the capability uses Muse Image 2 on a Meta or OpenRouter provider instead.
 
 ## Settings
 
@@ -77,7 +77,7 @@ The GIF is stored as an image artifact, and chat plays it with its frame count a
 | `frame_duration_ms` | integer | GIF frame duration, 20 to 2000 ms |
 | `quality` | enum | `low`, `medium`, `high`, `xhigh`, `max`, `auto` |
 | `complexity` | enum | `low`, `medium`, `high` |
-| `size` | enum | `1024x1024`, `1536x1024`, `1024x1536`, `auto` |
+| `size` | string | `WIDTHxHEIGHT` such as `1024x1024`, `1536x1024` or `1024x1536`, or `auto`. Muse Image 2 takes any shape from 1:4 to 4:1 and 262,144 to 4,608,000 pixels. |
 | `background` | enum | `transparent`, `opaque`, `auto` |
 | `count` | integer | 1 to 10 stills. GIF and SVG make one. |
 | `save_to_session_fs` | boolean | Also save each image to the session filesystem |
@@ -94,13 +94,14 @@ Takes the same parameters except `frames` and `frame_duration_ms`, plus:
 | `prompt` | string | The edit to make. Required. |
 | `image_id` | string | Image artifact to edit |
 | `path` | string | Session file to edit |
+| `paths` | string[] | More session images to edit or combine, named `@Image1`, `@Image2`, ... in the prompt in order (`image_id`, then `path`, then these). Up to 10 sources in all. |
 | `markup_path` | string | A transparent PNG with drawn marks (circles, arrows, notes) showing where to change the image. GPT Image 2.6 only. |
 
-At least one of `image_id` or `path` is required.
+At least one of `image_id`, `path` or `paths` is required.
 
 ## Result
 
-Both tools return the image for the model to see (the first frame for a GIF, nothing for an SVG) and JSON with the provider, model, format and token usage, and for each image its `artifact_id`, `session_file`, `filename`, `media_type`, `size_bytes`, `frames` and `revised_prompt` when present.
+Both tools return the image for the model to see (the first frame for a GIF, nothing for an SVG) and JSON with the provider, model, format, token usage (or `cost_usd` for models billed per image, such as Muse Image 2 at $0.01), and for each image its `artifact_id`, `session_file`, `filename`, `media_type`, `size_bytes`, `frames` and `revised_prompt` when present.
 
 ## Credentials and network
 
@@ -110,7 +111,8 @@ Image requests leave through the platform's outbound network boundary, like web 
 
 ## Notes
 
-- Transparent backgrounds need PNG, WebP or GIF
+- Transparent backgrounds need PNG, WebP or GIF, and a GPT Image model: Muse Image models refuse them
+- Both tools run in the background through `spawn_background`, so the agent can keep working while a large batch renders
 - Higher quality and complexity take longer
 - Edit sources must be PNG, JPEG or WebP and at most 50 MB
 - `generate_image` and `edit_image` stay fully exposed when OpenAI `tool_search` is on

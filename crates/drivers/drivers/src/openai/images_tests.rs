@@ -305,3 +305,115 @@ fn endpoint_url_strips_pasted_suffixes() {
     );
     assert!(endpoint_url("not a url", "images").is_err());
 }
+
+fn source(name: &str) -> ImageInput {
+    ImageInput {
+        filename: name.into(),
+        media_type: "image/png".into(),
+        data: b"png".to_vec(),
+    }
+}
+
+#[tokio::test]
+async fn meta_drops_fields_it_rejects_and_never_streams() {
+    let transport = FakeTransport::json(200, ok_body());
+    let driver = OpenAIImagesDriver::new(transport.clone(), "meta", "meta-key", None);
+    driver
+        .create_images(
+            ImageRequest {
+                model: "muse-image-2.0".into(),
+                prompt: "a lighthouse poster".into(),
+                size: Some("1280x720".into()),
+                quality: Some("medium".into()),
+                background: Some("auto".into()),
+                output_format: Some("png".into()),
+                partial_images: Some(1),
+                count: 1,
+                ..Default::default()
+            },
+            None,
+        )
+        .await
+        .unwrap();
+
+    let request = transport.last();
+    assert_eq!(request.url, "https://api.meta.ai/v1/images/generations");
+    assert!(!request.stream);
+    let body: Value = serde_json::from_slice(&request.body).unwrap();
+    assert_eq!(
+        body,
+        serde_json::json!({
+            "model": "muse-image-2.0", "prompt": "a lighthouse poster", "n": 1,
+            "size": "1280x720", "output_format": "png"
+        })
+    );
+}
+
+#[tokio::test]
+async fn meta_refuses_transparent_backgrounds_before_sending() {
+    let transport = FakeTransport::json(200, ok_body());
+    let driver = OpenAIImagesDriver::new(transport.clone(), "meta", "meta-key", None);
+    let error = driver
+        .create_images(
+            ImageRequest {
+                model: "muse-image-2.0".into(),
+                prompt: "a sticker".into(),
+                background: Some("transparent".into()),
+                count: 1,
+                ..Default::default()
+            },
+            None,
+        )
+        .await
+        .unwrap_err();
+    assert!(error.0.contains("transparent"), "{error}");
+    assert!(transport.seen.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn meta_numbers_several_edit_sources() {
+    let transport = FakeTransport::json(200, ok_body());
+    let driver = OpenAIImagesDriver::new(transport.clone(), "meta", "meta-key", None);
+    driver
+        .create_images(
+            ImageRequest {
+                model: "muse-image-2.0".into(),
+                prompt: "the cat from @Image1 in the bar from @Image2".into(),
+                count: 1,
+                sources: vec![source("cat.png"), source("bar.png")],
+                ..Default::default()
+            },
+            None,
+        )
+        .await
+        .unwrap();
+    let body = String::from_utf8_lossy(&transport.last().body).into_owned();
+    assert!(
+        body.contains("name=\"image[0]\"; filename=\"cat.png\""),
+        "{body}"
+    );
+    assert!(
+        body.contains("name=\"image[1]\"; filename=\"bar.png\""),
+        "{body}"
+    );
+    assert!(!body.contains("image[]"));
+
+    // OpenAI keeps its `image[]` form.
+    let transport = FakeTransport::json(200, ok_body());
+    let driver = OpenAIImagesDriver::new(transport.clone(), "openai", "sk", None);
+    driver
+        .create_images(
+            ImageRequest {
+                model: "gpt-image-2.6-flare".into(),
+                prompt: "combine".into(),
+                count: 1,
+                sources: vec![source("a.png"), source("b.png")],
+                ..Default::default()
+            },
+            None,
+        )
+        .await
+        .unwrap();
+    let body = String::from_utf8_lossy(&transport.last().body).into_owned();
+    assert_eq!(body.matches("name=\"image[]\"").count(), 2);
+}

@@ -645,6 +645,7 @@ export default defineConfig({
                       collapsed: true,
                       items: [
                         { label: "Image Generation", slug: "capabilities/image-generation" },
+                        { label: "Video Generation", slug: "capabilities/video-generation" },
                       ],
                     },
                     {

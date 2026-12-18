@@ -24,7 +24,11 @@ impl ImagesTransport for ReqwestTransport {
     ) -> Result<ImagesHttpResponse, ImagesDriverError> {
         let mut builder = self
             .0
-            .post(&request.url)
+            .request(
+                reqwest::Method::from_bytes(request.method.as_bytes())
+                    .map_err(|error| ImagesDriverError(error.to_string()))?,
+                &request.url,
+            )
             .timeout(std::time::Duration::from_millis(request.timeout_ms))
             .body(request.body);
         for (name, value) in &request.headers {

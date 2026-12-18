@@ -172,6 +172,10 @@ fn register_selected_integrations(_registry: &mut CapabilityRegistry) {
     _registry.register(crate::images::ImageGeneration::with_credentials(
         std::sync::Arc::new(crate::images::EnvImageCredentials),
     ));
+    #[cfg(feature = "videos")]
+    _registry.register(crate::videos::VideoGeneration::with_credentials(
+        std::sync::Arc::new(crate::images::EnvImageCredentials),
+    ));
     #[cfg(feature = "lua")]
     if everruns_core::InternalFeatureFlags::from_env().lua {
         _registry.register(everruns_integrations::lua::LuaCapability);

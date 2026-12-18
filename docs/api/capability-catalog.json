@@ -1925,6 +1925,25 @@
       ]
     },
     {
+      "category": "Media",
+      "dependencies": [
+        "skills"
+      ],
+      "docs_slug": "video-generation",
+      "feature_flag": null,
+      "features": [],
+      "grades": [
+        "prod",
+        "dev"
+      ],
+      "id": "video_generation",
+      "name": "Video Generation",
+      "status": "available",
+      "tools": [
+        "generate_video"
+      ]
+    },
+    {
       "category": "Network",
       "dependencies": [],
       "docs_slug": "web-fetch",

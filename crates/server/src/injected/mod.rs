@@ -499,7 +499,7 @@ async fn serve(
         return unauthorized();
     };
     // Authenticate before buffering. Only an operator-owned sender declaration
-    // may carry the existing eight-MiB file allowance as bounded base64.
+    // may carry the message file allowance (25 MiB) as bounded base64.
     let limit = if service
         .definition()
         .capability

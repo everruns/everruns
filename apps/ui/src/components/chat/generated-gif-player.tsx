@@ -20,6 +20,7 @@ import type { Event, ToolCompletedData } from "@/lib/api/types";
 import { extractResultImages, getFullText } from "./tool-call-utils";
 import { getImageUrl } from "@/lib/api/images";
 import { useUiTranslations } from "@/providers/locale-provider";
+import { GeneratedVideoCard, hasGeneratedVideo } from "./generated-video-card";
 
 export const IMAGE_TOOLS = new Set(["generate_image", "edit_image"]);
 const ARTIFACT_ID = /^[A-Za-z0-9_-]{1,80}$/;
@@ -221,11 +222,24 @@ export function GeneratedImageCard({
   );
 }
 
-/** Cards for a turn's finished image tool calls, shown outside the work-log fold. */
-export function generatedImageCards(events: Event[]): ReactNode[] {
+/**
+ * Cards for a turn's finished image and video tool calls, shown outside the
+ * work-log fold. Clips need the session to build their file URL.
+ */
+export function generatedImageCards(events: Event[], sessionId?: string): ReactNode[] {
   return events.flatMap((event) => {
     if (event.type !== "tool.completed") return [];
     const result = event.data as unknown as ToolCompletedData;
+    if (sessionId && hasGeneratedVideo(result.tool_name, result)) {
+      return [
+        <GeneratedVideoCard
+          key={result.tool_call_id}
+          sessionId={sessionId}
+          toolName={result.tool_name}
+          result={result}
+        />,
+      ];
+    }
     if (!hasGeneratedImages(result.tool_name, result)) return [];
     return [
       <GeneratedImageCard key={result.tool_call_id} toolName={result.tool_name} result={result} />,
@@ -235,14 +249,15 @@ export function generatedImageCards(events: Event[]): ReactNode[] {
 
 /**
  * What a turn keeps visible outside its folded work log: live questions while
- * it runs (`interactive`, null once done), then its generated images.
+ * it runs (`interactive`, null once done), then its generated images and clips.
  */
 export function turnAttention(
   events: Event[],
   interactive: ((event: Event) => ReactNode) | null,
+  sessionId?: string,
 ): ReactNode[] {
   return [
     ...(interactive ? events.map(interactive).filter(Boolean) : []),
-    ...generatedImageCards(events),
+    ...generatedImageCards(events, sessionId),
   ];
 }

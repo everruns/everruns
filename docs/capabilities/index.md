@@ -117,11 +117,12 @@ Structured data, knowledge retrieval, and memory.
 
 ### Media
 
-Image generation and editing: stills, animated GIFs and SVGs.
+Image generation and editing (stills, animated GIFs and SVGs) and video clips with sound.
 
 | Capability | ID | Tools |
 |---|---|---|
 | [Image Generation](/capabilities/image-generation/) | `image_generation` | 2 |
+| [Video Generation](/capabilities/video-generation/) | `video_generation` | 1 |
 
 ### Models and provider tools
 
@@ -316,6 +317,7 @@ Some capabilities depend on others. Dependencies are resolved automatically at r
 | [Platform](/capabilities/platform/) | [Agent Skills](/capabilities/agent-skills/), [File System](/capabilities/file-system/) (when embedded docs are enabled) |
 | [Agent Skills](/capabilities/agent-skills/) | [File System](/capabilities/file-system/) |
 | [GitHub Scout](/capabilities/github-scout/) | [Spawn agents](/capabilities/spawn-agents/) |
+| [Video Generation](/capabilities/video-generation/) | [Agent Skills](/capabilities/agent-skills/) |
 | Managed Environment | [Storage](/capabilities/session-storage/) |
 | [Sandbox Desktop](/capabilities/computer-use/#desktop-in-a-sandbox) | [Storage](/capabilities/session-storage/) |
 | [Sandbox Fleet](/capabilities/sandbox-fleet/) | [Storage](/capabilities/session-storage/) |

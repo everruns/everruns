@@ -126,6 +126,9 @@ pub trait ImagesDriver: Send + Sync {
 /// An outgoing image API call. The driver has already applied auth headers.
 #[derive(Clone)]
 pub struct ImagesHttpRequest {
+    /// HTTP method: `POST` for image calls and video submits, `GET` for
+    /// video polls and downloads.
+    pub method: String,
     /// Absolute URL.
     pub url: String,
     /// Headers, auth included.
@@ -142,6 +145,7 @@ impl std::fmt::Debug for ImagesHttpRequest {
     /// Never renders header values: they carry the provider key.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ImagesHttpRequest")
+            .field("method", &self.method)
             .field("url", &self.url)
             .field(
                 "headers",
@@ -173,7 +177,7 @@ pub struct ImagesHttpResponse {
     pub body: ImagesHttpBody,
 }
 
-/// Sends image API calls for a driver.
+/// Sends image and video API calls for a driver.
 #[async_trait]
 pub trait ImagesTransport: Send + Sync {
     /// Send one request. Transport failures (blocked host, DNS, timeout) are
