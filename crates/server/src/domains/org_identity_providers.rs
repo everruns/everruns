@@ -22,7 +22,9 @@ use crate::storage::{
 /// An identity provider the organization trusts.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct OrgIdentityProvider {
+    /// Identity provider id. Pass it to the remove endpoint.
     pub id: Uuid,
+    /// Display name the admin gave the provider.
     #[schema(example = "Acme Okta")]
     pub name: String,
     /// The `iss` of the provider's assertions.
@@ -39,7 +41,9 @@ pub struct OrgIdentityProvider {
     pub max_access: ConnectedClientAccess,
     /// Members matched to a provider identity so far.
     pub linked_people: i64,
+    /// When an admin added the provider.
     pub created_at: DateTime<Utc>,
+    /// Name of the admin who added it, if known.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub created_by_name: Option<String>,
 }
@@ -63,17 +67,20 @@ impl From<OrgIdentityProviderListRow> for OrgIdentityProvider {
 /// List response.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct OrgIdentityProvidersResponse {
+    /// The organization's trusted providers, oldest first.
     pub data: Vec<OrgIdentityProvider>,
 }
 
 /// Add an identity provider.
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct CreateOrgIdentityProviderRequest {
+    /// Display name shown to admins and members (1 to 100 characters).
     #[schema(example = "Acme Okta")]
     pub name: String,
     /// HTTPS issuer URL, exactly as the provider writes `iss`.
     #[schema(example = "https://acme.okta.com")]
     pub issuer: String,
+    /// The `tenant` claim the provider's assertions carry, for providers that issue for many tenants under one issuer.
     #[serde(default)]
     pub tenant: Option<String>,
     /// HTTPS URL of the provider's keys. Omit to use its OpenID configuration.
@@ -101,10 +108,17 @@ fn trimmed(value: Option<&str>) -> Option<&str> {
     value.map(str::trim).filter(|v| !v.is_empty())
 }
 
-/// Check a request; returns the cleaned name, issuer, tenant and keys URL.
-fn validate(
-    request: &CreateOrgIdentityProviderRequest,
-) -> Result<(&str, &str, Option<&str>, Option<&str>), CreateError> {
+/// A request's cleaned fields.
+#[derive(Debug, PartialEq)]
+struct Validated<'a> {
+    name: &'a str,
+    issuer: &'a str,
+    tenant: Option<&'a str>,
+    jwks_uri: Option<&'a str>,
+}
+
+/// Check a request and clean its fields.
+fn validate(request: &CreateOrgIdentityProviderRequest) -> Result<Validated<'_>, CreateError> {
     let name = request.name.trim();
     if name.is_empty() || name.chars().count() > 100 {
         return Err(CreateError::Invalid("Name must be 1 to 100 characters"));
@@ -121,7 +135,12 @@ fn validate(
     if jwks_uri.is_some_and(|u| !https_url(u) || u.len() > 500) {
         return Err(CreateError::Invalid("Keys URL must be an HTTPS URL"));
     }
-    Ok((name, issuer, tenant, jwks_uri))
+    Ok(Validated {
+        name,
+        issuer,
+        tenant,
+        jwks_uri,
+    })
 }
 
 pub async fn list(
@@ -145,7 +164,12 @@ pub async fn create(
     request: &CreateOrgIdentityProviderRequest,
     by: Uuid,
 ) -> Result<Uuid, CreateError> {
-    let (name, issuer, tenant, jwks_uri) = validate(request)?;
+    let Validated {
+        name,
+        issuer,
+        tenant,
+        jwks_uri,
+    } = validate(request)?;
     let max_access = match request.max_access {
         Some(ConnectedClientAccess::ReadOnly) => OAUTH_GRANT_ACCESS_READ_ONLY,
         _ => OAUTH_GRANT_ACCESS_READ_AND_RUN,

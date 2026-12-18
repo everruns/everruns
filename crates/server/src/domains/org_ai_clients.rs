@@ -84,10 +84,15 @@ pub enum OrgAiClientStatus {
 pub struct OrgAiClientPerson {
     /// The member's grant (their approval of the client).
     pub grant_id: Uuid,
+    /// The member's user id.
     pub user_id: Uuid,
+    /// The member's name.
     pub name: String,
+    /// The member's email.
     pub email: String,
+    /// What the member's grant lets the client do.
     pub access: ConnectedClientAccess,
+    /// When the member approved the client.
     pub approved_at: DateTime<Utc>,
     /// Last request the client made for this member, in any organization.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -102,19 +107,28 @@ pub struct OrgAiClientPerson {
 /// A client acting (or ruled on) in the organization.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct OrgAiClient {
+    /// OAuth client id (an HTTPS URL for metadata-document clients).
     pub client_id: String,
     /// Self-declared unless `metadata_document_host` is set.
     pub client_name: String,
+    /// Host serving the client's metadata document, when it has one (verified).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata_document_host: Option<String>,
+    /// Hosts the client's redirect URIs point at.
     pub redirect_hosts: Vec<String>,
+    /// The client's logo as a `data:` image URL.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub logo: Option<String>,
+    /// The client's home page (HTTPS).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub client_uri: Option<String>,
+    /// The organization's own decision about the client.
     pub rule: OrgAiClientRule,
+    /// Whether the client may act in the organization, and why.
     pub status: OrgAiClientStatus,
+    /// Members who approved the client for this organization.
     pub people: Vec<OrgAiClientPerson>,
+    /// Last request the client made for any of these members.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_used_at: Option<DateTime<Utc>>,
 }
@@ -122,7 +136,9 @@ pub struct OrgAiClient {
 /// The organization's AI clients page.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct OrgAiClientsResponse {
+    /// Which clients may act in the organization.
     pub mode: OrgAiClientMode,
+    /// Clients acting in the organization, or ruled on by an admin.
     pub clients: Vec<OrgAiClient>,
 }
 
@@ -270,6 +286,7 @@ pub async fn list(db: &StorageBackend, org_id: i64) -> anyhow::Result<OrgAiClien
 /// Set the organization's mode.
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct SetOrgAiClientModeRequest {
+    /// The new policy.
     pub mode: OrgAiClientMode,
 }
 
@@ -295,6 +312,7 @@ pub struct SetOrgAiClientRuleRequest {
     /// restores it). Omit for a rule covering every member.
     #[serde(default)]
     pub user_id: Option<Uuid>,
+    /// `allow`, `block`, or `none` to remove the rule.
     pub rule: OrgAiClientRule,
 }
 

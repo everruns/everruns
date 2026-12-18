@@ -55,6 +55,7 @@ pub struct ConnectedClientOrganization {
     /// Organization public id.
     #[schema(example = "org_0123456789abcdef0123456789abcdef")]
     pub id: String,
+    /// Organization name.
     pub name: String,
     /// Whether the person lets the client act here (always true when the
     /// client may use all of the person's organizations).
@@ -89,6 +90,7 @@ pub struct ConnectedClient {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(example = "https://claude.ai/")]
     pub client_uri: Option<String>,
+    /// What the client may do.
     pub access: ConnectedClientAccess,
     /// True when the client may act in every organization the person belongs to.
     pub all_organizations: bool,
@@ -112,6 +114,7 @@ pub struct ConnectedClient {
 /// List response for connected clients.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ConnectedClientsResponse {
+    /// Connected clients, most recently used first.
     pub data: Vec<ConnectedClient>,
 }
 
@@ -199,6 +202,7 @@ pub async fn list(
 /// Manage: new access and organizations for one of the person's clients.
 #[derive(Debug, serde::Deserialize, ToSchema)]
 pub struct UpdateConnectedClientRequest {
+    /// New access level.
     pub access: ConnectedClientAccess,
     /// Organization public ids the client may act in. Omit (or `null`) for
     /// all of the person's organizations.

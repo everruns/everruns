@@ -30,8 +30,7 @@ use everruns_server::auth::{self, AuthState, BuiltinAuthBackend};
 use everruns_server::services::CapabilityService;
 use everruns_server::storage::StorageBackend;
 
-const ISSUER: &str = "http://localhost:3000";
-const MCP: &str = "http://localhost:3000/mcp";
+const FRONTEND: &str = "http://localhost:3000";
 const GRANT: &str = "urn:ietf:params:oauth:grant-type:jwt-bearer";
 
 /// Serves fixed JSON documents by URL.
@@ -94,12 +93,20 @@ impl ProviderKey {
     }
 
     /// An ID-JAG for `client_id` naming `sub` (and `email`).
-    fn id_jag(&self, iss: &str, client_id: &str, sub: &str, email: Option<&str>) -> String {
+    /// `aud` is this server's issuer, `resource` its `/mcp`.
+    fn id_jag(
+        &self,
+        aud: &str,
+        iss: &str,
+        client_id: &str,
+        sub: &str,
+        email: Option<&str>,
+    ) -> String {
         let now = chrono::Utc::now().timestamp();
         let mut claims = json!({
-            "iss": iss, "sub": sub, "aud": ISSUER, "client_id": client_id,
+            "iss": iss, "sub": sub, "aud": aud, "client_id": client_id,
             "jti": uuid::Uuid::now_v7().to_string(), "iat": now, "exp": now + 300,
-            "resource": MCP, "scope": "mcp",
+            "resource": format!("{aud}/mcp"), "scope": "mcp",
         });
         if let Some(email) = email {
             claims["email"] = json!(email);
@@ -110,15 +117,17 @@ impl ProviderKey {
 
 struct Harness {
     router: Router,
+    /// This server's issuer, the `aud` of every assertion.
+    issuer: String,
     auth_state: AuthState,
     db: Arc<StorageBackend>,
 }
 
-fn harness(fetcher: FakeFetcher) -> Harness {
+async fn harness(fetcher: FakeFetcher) -> Harness {
     let db = Arc::new(StorageBackend::test_database());
     let config = AuthConfig {
         mode: AuthMode::Full,
-        frontend_url: ISSUER.to_string(),
+        frontend_url: FRONTEND.to_string(),
         jwt: JwtConfig {
             secret: "test-secret-for-id-jag".to_string(),
             access_token_lifetime: Duration::from_secs(900),
@@ -144,8 +153,22 @@ fn harness(fetcher: FakeFetcher) -> Harness {
     if let Some(public) = backend.public_routes() {
         router = router.merge(public);
     }
+    let (status, body, _) = send(
+        &router,
+        Method::GET,
+        "/.well-known/oauth-authorization-server",
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let issuer = serde_json::from_str::<Value>(&body).unwrap()["issuer"]
+        .as_str()
+        .unwrap()
+        .to_string();
     Harness {
         router,
+        issuer,
         auth_state,
         db,
     }
@@ -265,7 +288,16 @@ async fn mcp_user(auth_state: &AuthState, token: &str) -> Result<AuthUser, Statu
         .body(())
         .unwrap()
         .into_parts();
-    extract_mcp_auth_user(&mut parts, auth_state, Some(MCP))
+    use base64::Engine;
+    let payload = token.split('.').nth(1).unwrap();
+    let claims: Value = serde_json::from_slice(
+        &base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .decode(payload)
+            .unwrap(),
+    )
+    .unwrap();
+    let resource = claims["aud"].as_str().unwrap().to_string();
+    extract_mcp_auth_user(&mut parts, auth_state, Some(&resource))
         .await
         .map_err(|e| e.status)
 }
@@ -284,7 +316,7 @@ async fn add_provider(router: &Router, cookie: &str, org: &str, body: Value) -> 
 
 #[tokio::test]
 async fn metadata_advertises_the_id_jag_profile() {
-    let h = harness(FakeFetcher::default());
+    let h = harness(FakeFetcher::default()).await;
     let (status, body, _) = send(
         &h.router,
         Method::GET,
@@ -311,7 +343,7 @@ async fn metadata_advertises_the_id_jag_profile() {
 async fn a_member_signs_in_through_the_identity_provider_and_the_admin_ends_it() {
     let idp = format!("https://idp-{}.example", uuid::Uuid::now_v7().simple());
     let key = ProviderKey::generate();
-    let h = harness(FakeFetcher::default().json(&format!("{idp}/keys"), key.jwks.clone()));
+    let h = harness(FakeFetcher::default().json(&format!("{idp}/keys"), key.jwks.clone())).await;
     let (owner, member, member_email, org) = organization(&h, "idjag").await;
     let (client_id, secret) = register_client(&h.router).await;
 
@@ -376,7 +408,7 @@ async fn a_member_signs_in_through_the_identity_provider_and_the_admin_ends_it()
         &h.router,
         json!({
             "grant_type": GRANT, "scope": "mcp:read",
-            "assertion": key.id_jag(&idp, &client_id, "sub-1", None),
+            "assertion": key.id_jag(&h.issuer, &idp, &client_id, "sub-1", None),
             "client_id": client_id, "client_secret": secret,
         }),
     )
@@ -448,7 +480,7 @@ async fn a_member_signs_in_through_the_identity_provider_and_the_admin_ends_it()
         &h.router,
         json!({
             "grant_type": GRANT,
-            "assertion": key.id_jag(&idp, &client_id, "sub-1", None),
+            "assertion": key.id_jag(&h.issuer, &idp, &client_id, "sub-1", None),
             "client_id": client_id, "client_secret": secret,
         }),
     )
@@ -470,7 +502,8 @@ async fn bad_assertions_and_unauthenticated_clients_are_refused() {
                 json!({"issuer": idp, "jwks_uri": format!("{idp}/jwks")}),
             )
             .json(&format!("{idp}/jwks"), key.jwks.clone()),
-    );
+    )
+    .await;
     let (owner, _, member_email, org) = organization(&h, "idjagbad").await;
     let (client_id, secret) = register_client(&h.router).await;
     let (other_client, _) = register_client(&h.router).await;
@@ -505,13 +538,13 @@ async fn bad_assertions_and_unauthenticated_clients_are_refused() {
         (
             other_key.sign(
                 "oauth-id-jag+jwt",
-                claims(ISSUER, &client_id, &member_email),
+                claims(&h.issuer, &client_id, &member_email),
             ),
             "invalid_grant",
         ),
         // Not an ID-JAG.
         (
-            key.sign("JWT", claims(ISSUER, &client_id, &member_email)),
+            key.sign("JWT", claims(&h.issuer, &client_id, &member_email)),
             "invalid_grant",
         ),
         // For another server.
@@ -526,7 +559,7 @@ async fn bad_assertions_and_unauthenticated_clients_are_refused() {
         (
             key.sign(
                 "oauth-id-jag+jwt",
-                claims(ISSUER, &other_client, &member_email),
+                claims(&h.issuer, &other_client, &member_email),
             ),
             "invalid_grant",
         ),
@@ -534,7 +567,7 @@ async fn bad_assertions_and_unauthenticated_clients_are_refused() {
         (
             key.sign(
                 "oauth-id-jag+jwt",
-                claims(ISSUER, &client_id, "stranger@example.com"),
+                claims(&h.issuer, &client_id, "stranger@example.com"),
             ),
             "invalid_grant",
         ),
@@ -548,7 +581,7 @@ async fn bad_assertions_and_unauthenticated_clients_are_refused() {
     // A client that does not authenticate is refused even with a good assertion.
     let good = key.sign(
         "oauth-id-jag+jwt",
-        claims(ISSUER, &client_id, &member_email),
+        claims(&h.issuer, &client_id, &member_email),
     );
     let (_, error) = attempt(good.clone(), None).await;
     assert_eq!(error["error"], "invalid_client", "{error}");

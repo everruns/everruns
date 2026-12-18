@@ -48998,7 +48998,8 @@
         ],
         "properties": {
           "access": {
-            "$ref": "#/components/schemas/ConnectedClientAccess"
+            "$ref": "#/components/schemas/ConnectedClientAccess",
+            "description": "What the client may do."
           },
           "all_organizations": {
             "type": "boolean",
@@ -49097,7 +49098,8 @@
             "example": "org_0123456789abcdef0123456789abcdef"
           },
           "name": {
-            "type": "string"
+            "type": "string",
+            "description": "Organization name."
           },
           "refused_because": {
             "type": [
@@ -49123,7 +49125,8 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ConnectedClient"
-            }
+            },
+            "description": "Connected clients, most recently used first."
           }
         }
       },
@@ -52754,6 +52757,7 @@
             "description": "HTTPS URL of the provider's keys. Omit to use its OpenID configuration."
           },
           "max_access": {
+            "description": "Defaults to `read_and_run`.",
             "oneOf": [
               {
                 "$ref": "#/components/schemas/ConnectedClientAccess",
@@ -52766,13 +52770,15 @@
           },
           "name": {
             "type": "string",
+            "description": "Display name shown to admins and members (1 to 100 characters).",
             "example": "Acme Okta"
           },
           "tenant": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "The `tenant` claim the provider's assertions carry, for providers that issue for many tenants under one issuer."
           }
         }
       },
@@ -72480,7 +72486,8 @@
         ],
         "properties": {
           "client_id": {
-            "type": "string"
+            "type": "string",
+            "description": "OAuth client id (an HTTPS URL for metadata-document clients)."
           },
           "client_name": {
             "type": "string",
@@ -72490,44 +72497,52 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "The client's home page (HTTPS)."
           },
           "last_used_at": {
             "type": [
               "string",
               "null"
             ],
-            "format": "date-time"
+            "format": "date-time",
+            "description": "Last request the client made for any of these members."
           },
           "logo": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "The client's logo as a `data:` image URL."
           },
           "metadata_document_host": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Host serving the client's metadata document, when it has one (verified)."
           },
           "people": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/OrgAiClientPerson"
-            }
+            },
+            "description": "Members who approved the client for this organization."
           },
           "redirect_hosts": {
             "type": "array",
             "items": {
               "type": "string"
-            }
+            },
+            "description": "Hosts the client's redirect URIs point at."
           },
           "rule": {
-            "$ref": "#/components/schemas/OrgAiClientRule"
+            "$ref": "#/components/schemas/OrgAiClientRule",
+            "description": "The organization's own decision about the client."
           },
           "status": {
-            "$ref": "#/components/schemas/OrgAiClientStatus"
+            "$ref": "#/components/schemas/OrgAiClientStatus",
+            "description": "Whether the client may act in the organization, and why."
           }
         }
       },
@@ -72554,14 +72569,17 @@
         ],
         "properties": {
           "access": {
-            "$ref": "#/components/schemas/ConnectedClientAccess"
+            "$ref": "#/components/schemas/ConnectedClientAccess",
+            "description": "What the member's grant lets the client do."
           },
           "approved_at": {
             "type": "string",
-            "format": "date-time"
+            "format": "date-time",
+            "description": "When the member approved the client."
           },
           "email": {
-            "type": "string"
+            "type": "string",
+            "description": "The member's email."
           },
           "grant_id": {
             "type": "string",
@@ -72577,7 +72595,8 @@
             "description": "Last request the client made for this member, in any organization."
           },
           "name": {
-            "type": "string"
+            "type": "string",
+            "description": "The member's name."
           },
           "removed": {
             "type": "boolean",
@@ -72585,7 +72604,8 @@
           },
           "user_id": {
             "type": "string",
-            "format": "uuid"
+            "format": "uuid",
+            "description": "The member's user id."
           },
           "via_identity_provider": {
             "type": [
@@ -72628,10 +72648,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/OrgAiClient"
-            }
+            },
+            "description": "Clients acting in the organization, or ruled on by an admin."
           },
           "mode": {
-            "$ref": "#/components/schemas/OrgAiClientMode"
+            "$ref": "#/components/schemas/OrgAiClientMode",
+            "description": "Which clients may act in the organization."
           }
         }
       },
@@ -72769,17 +72791,20 @@
         "properties": {
           "created_at": {
             "type": "string",
-            "format": "date-time"
+            "format": "date-time",
+            "description": "When an admin added the provider."
           },
           "created_by_name": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Name of the admin who added it, if known."
           },
           "id": {
             "type": "string",
-            "format": "uuid"
+            "format": "uuid",
+            "description": "Identity provider id. Pass it to the remove endpoint."
           },
           "issuer": {
             "type": "string",
@@ -72804,6 +72829,7 @@
           },
           "name": {
             "type": "string",
+            "description": "Display name the admin gave the provider.",
             "example": "Acme Okta"
           },
           "tenant": {
@@ -72826,7 +72852,8 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/OrgIdentityProvider"
-            }
+            },
+            "description": "The organization's trusted providers, oldest first."
           }
         }
       },
@@ -85478,7 +85505,8 @@
         ],
         "properties": {
           "mode": {
-            "$ref": "#/components/schemas/OrgAiClientMode"
+            "$ref": "#/components/schemas/OrgAiClientMode",
+            "description": "The new policy."
           }
         }
       },
@@ -85496,7 +85524,8 @@
             "example": "https://claude.ai/oauth/mcp-oauth-client-metadata"
           },
           "rule": {
-            "$ref": "#/components/schemas/OrgAiClientRule"
+            "$ref": "#/components/schemas/OrgAiClientRule",
+            "description": "`allow`, `block`, or `none` to remove the rule."
           },
           "user_id": {
             "type": [
@@ -91776,7 +91805,8 @@
         ],
         "properties": {
           "access": {
-            "$ref": "#/components/schemas/ConnectedClientAccess"
+            "$ref": "#/components/schemas/ConnectedClientAccess",
+            "description": "New access level."
           },
           "organization_ids": {
             "type": [

@@ -23,7 +23,7 @@ use axum::{
     Json, Router,
     extract::{ConnectInfo, Extension, Path, State},
     http::{HeaderMap, StatusCode},
-    routing::{delete, get, post, put},
+    routing::{delete, get, put},
 };
 use std::net::SocketAddr;
 use uuid::Uuid;
