@@ -552,6 +552,107 @@ impl Database {
         Ok(row)
     }
 
+    /// Insert or refresh the cached row of a Client ID Metadata Document
+    /// client. Refuses (returns `None`) when `client_id` already names a
+    /// dynamically registered client, so a document can never take one over.
+    /// The logo cache is cleared when the logo URL changes.
+    pub async fn upsert_oauth_metadata_client(
+        &self,
+        input: UpsertOAuthMetadataClientRow,
+    ) -> Result<Option<OAuthClientRow>> {
+        // The secret hash is unusable: metadata-document clients never present
+        // a shared secret, and the token endpoint refuses one.
+        let unusable_secret = format!("cimd:{}", Uuid::now_v7());
+        let row = sqlx::query_as::<_, OAuthClientRow>(sql!(
+            r#"
+            INSERT INTO oauth_clients (
+                client_id, client_secret_hash, client_name, redirect_uris, source,
+                client_uri, logo_uri, tos_uri, policy_uri,
+                token_endpoint_auth_method, jwks_uri, jwks, metadata_fetched_at
+            )
+            VALUES ($1, $2, $3, $4, 'metadata_document', $5, $6, $7, $8, $9, $10, $11, NOW())
+            ON CONFLICT (client_id) DO UPDATE SET
+                client_name = EXCLUDED.client_name,
+                redirect_uris = EXCLUDED.redirect_uris,
+                client_uri = EXCLUDED.client_uri,
+                logo_uri = EXCLUDED.logo_uri,
+                tos_uri = EXCLUDED.tos_uri,
+                policy_uri = EXCLUDED.policy_uri,
+                logo_data_url = CASE
+                    WHEN oauth_clients.logo_uri IS NOT DISTINCT FROM EXCLUDED.logo_uri
+                    THEN oauth_clients.logo_data_url
+                END,
+                token_endpoint_auth_method = EXCLUDED.token_endpoint_auth_method,
+                jwks_uri = EXCLUDED.jwks_uri,
+                jwks = EXCLUDED.jwks,
+                metadata_fetched_at = NOW()
+            WHERE oauth_clients.source = 'metadata_document'
+            RETURNING {OAuthClientRow}
+            "#
+        ))
+        .bind(&input.client_id)
+        .bind(&unusable_secret)
+        .bind(&input.client_name)
+        .bind(&input.redirect_uris)
+        .bind(&input.display.client_uri)
+        .bind(&input.display.logo_uri)
+        .bind(&input.display.tos_uri)
+        .bind(&input.display.policy_uri)
+        .bind(&input.token_endpoint_auth_method)
+        .bind(&input.jwks_uri)
+        .bind(&input.jwks)
+        .fetch_optional(&self.pool)
+        .await?;
+
+        Ok(row)
+    }
+
+    /// Record the display links a dynamically registered client sent.
+    pub async fn set_oauth_client_display(
+        &self,
+        client_id: &str,
+        display: &OAuthClientDisplay,
+    ) -> Result<()> {
+        sqlx::query(
+            r#"
+            UPDATE oauth_clients
+            SET client_uri = $2, logo_uri = $3, tos_uri = $4, policy_uri = $5
+            WHERE client_id = $1
+            "#,
+        )
+        .bind(client_id)
+        .bind(&display.client_uri)
+        .bind(&display.logo_uri)
+        .bind(&display.tos_uri)
+        .bind(&display.policy_uri)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Cache a client's logo, only while `logo_uri` is still the URL it was
+    /// fetched from.
+    pub async fn set_oauth_client_logo(
+        &self,
+        client_id: &str,
+        logo_uri: &str,
+        logo_data_url: &str,
+    ) -> Result<()> {
+        sqlx::query(
+            r#"
+            UPDATE oauth_clients
+            SET logo_data_url = $3
+            WHERE client_id = $1 AND logo_uri = $2
+            "#,
+        )
+        .bind(client_id)
+        .bind(logo_uri)
+        .bind(logo_data_url)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
     pub async fn get_oauth_client_by_client_id(
         &self,
         client_id: &str,

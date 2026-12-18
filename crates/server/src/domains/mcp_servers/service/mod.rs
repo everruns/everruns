@@ -131,6 +131,11 @@ pub struct McpServerOAuthSettings {
     pub token_endpoint: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub registration_endpoint: Option<String>,
+    /// The authorization server accepts a Client ID Metadata Document URL as
+    /// `client_id` (CIMD). Recorded at discovery so a later sign-in with
+    /// stored endpoints can still use Everruns' published document.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub client_id_metadata_document_supported: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub scopes_supported: Vec<String>,
     /// Exact scope value requested by this preset. Providers do not all use

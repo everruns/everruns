@@ -15001,6 +15001,11 @@ export interface components {
        */
       client_name: string;
       /**
+       * @description The client's home page (HTTPS).
+       * @example https://claude.ai/
+       */
+      client_uri?: string | null;
+      /**
        * Format: date-time
        * @description When the person approved the client.
        */
@@ -15016,6 +15021,19 @@ export interface components {
        *     minutes.
        */
       last_used_at?: string | null;
+      /**
+       * @description The client's logo as a `data:` image URL, fetched once from the URL
+       *     the client declared, so the page never loads a third-party image.
+       * @example data:image/png;base64,iVBORw0KGgo=
+       */
+      logo?: string | null;
+      /**
+       * @description Host of the client's metadata document, for clients identified by a
+       *     Client ID Metadata Document (an HTTPS URL as `client_id`). Unlike the
+       *     name, this is verified: the document is served from that host.
+       * @example claude.ai
+       */
+      metadata_document_host?: string | null;
       /** @description Hosts the client's registered redirect URIs point at. */
       redirect_hosts: string[];
     };

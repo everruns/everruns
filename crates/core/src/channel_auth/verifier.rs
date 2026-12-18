@@ -401,31 +401,9 @@ impl ChannelAuthVerifier {
         if let Some(document) = self.document_cache.get(url).await {
             return Ok(document);
         }
-        if !url.starts_with("https://") {
-            return Err(ChannelAuthError::Misconfigured);
-        }
-        let client = build_pinned_client(url)
-            .await
-            .map_err(|_| ChannelAuthError::Misconfigured)?;
-        let mut response = client
-            .get(url)
-            .header(reqwest::header::ACCEPT, "application/json")
-            .send()
-            .await
-            .map_err(|_| ChannelAuthError::ProviderUnavailable)?
-            .error_for_status()
-            .map_err(|_| ChannelAuthError::ProviderUnavailable)?;
-        let mut body = Vec::new();
-        while let Some(chunk) = response
-            .chunk()
-            .await
-            .map_err(|_| ChannelAuthError::ProviderUnavailable)?
-        {
-            if body.len() + chunk.len() > MAX_PUBLIC_DOCUMENT_BYTES {
-                return Err(ChannelAuthError::ProviderUnavailable);
-            }
-            body.extend_from_slice(&chunk);
-        }
+        let (_, body) = self
+            .public_bytes(url, MAX_PUBLIC_DOCUMENT_BYTES, "application/json")
+            .await?;
         let document = Arc::new(
             serde_json::from_slice::<Value>(&body)
                 .map_err(|_| ChannelAuthError::ProviderUnavailable)?,
@@ -434,6 +412,50 @@ impl ChannelAuthVerifier {
             .insert(url.to_string(), document.clone())
             .await;
         Ok(document)
+    }
+
+    /// The body and `Content-Type` of a public HTTPS resource, through the
+    /// SSRF-safe pinned client, without redirects and without caching. Fails
+    /// past `max_bytes` or on a non-success status. For documents and images
+    /// other parties publish about themselves (client metadata, logos), whose
+    /// URLs come from unauthenticated callers.
+    pub async fn public_bytes(
+        &self,
+        url: &str,
+        max_bytes: usize,
+        accept: &str,
+    ) -> Result<(Option<String>, Vec<u8>), ChannelAuthError> {
+        if !url.starts_with("https://") {
+            return Err(ChannelAuthError::Misconfigured);
+        }
+        let client = build_pinned_client(url)
+            .await
+            .map_err(|_| ChannelAuthError::Misconfigured)?;
+        let mut response = client
+            .get(url)
+            .header(reqwest::header::ACCEPT, accept)
+            .send()
+            .await
+            .map_err(|_| ChannelAuthError::ProviderUnavailable)?
+            .error_for_status()
+            .map_err(|_| ChannelAuthError::ProviderUnavailable)?;
+        let content_type = response
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_string);
+        let mut body = Vec::new();
+        while let Some(chunk) = response
+            .chunk()
+            .await
+            .map_err(|_| ChannelAuthError::ProviderUnavailable)?
+        {
+            if body.len() + chunk.len() > max_bytes {
+                return Err(ChannelAuthError::ProviderUnavailable);
+            }
+            body.extend_from_slice(&chunk);
+        }
+        Ok((content_type, body))
     }
 
     /// Serve `document` for `url` without fetching it, for tests and local

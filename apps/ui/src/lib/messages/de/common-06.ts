@@ -352,4 +352,5 @@ export const messages: Readonly<Record<string, string>> = {
   Scheduled: "Geplant",
   "Scheduled runs, last 24h": "Geplante Fahrten, letzte 24 Stunden",
   Schedules: "Zeitpläne",
+  "Verified by": "Bestätigt durch",
 };

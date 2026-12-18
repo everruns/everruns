@@ -2,7 +2,7 @@ use axum::http::StatusCode;
 use everruns_core::EgressService;
 use everruns_core::mcp::validate_oauth_resource;
 
-use super::{AppState, mcp_oauth_redirect_uri};
+use super::{AppState, mcp_client_metadata_url, mcp_oauth_redirect_uri_for};
 use crate::api::common::sanitized_internal_error;
 use crate::domains::mcp_servers::{McpServerOAuthSettings, McpServerSettings};
 use crate::kernel_imports::contracts::url_validation::validate_safe_url;
@@ -84,7 +84,7 @@ pub(super) async fn ensure_mcp_oauth_registration_via(
             token_endpoint: oauth.token_endpoint.clone().unwrap_or_default(),
             registration_endpoint: oauth.registration_endpoint.clone(),
             scopes_supported: oauth.scopes_supported.clone(),
-            client_id_metadata_document_supported: false,
+            client_id_metadata_document_supported: oauth.client_id_metadata_document_supported,
             code_challenge_methods_supported: Vec::new(),
         }
     } else {
@@ -100,6 +100,8 @@ pub(super) async fn ensure_mcp_oauth_registration_via(
         oauth.authorization_endpoint = Some(metadata.authorization_endpoint.clone());
         oauth.token_endpoint = Some(metadata.token_endpoint.clone());
         oauth.registration_endpoint = metadata.registration_endpoint.clone();
+        oauth.client_id_metadata_document_supported =
+            metadata.client_id_metadata_document_supported;
         oauth.scopes_supported = if !metadata.scopes_supported.is_empty() {
             metadata.scopes_supported.clone()
         } else {
@@ -121,16 +123,37 @@ pub(super) async fn ensure_mcp_oauth_registration_via(
                 .transpose()
                 .map_err(|e| sanitized_internal_error("OAuth connection", &e))?,
         }
+    } else if let Some(client_id) = metadata
+        .client_id_metadata_document_supported
+        .then(|| mcp_client_metadata_url(&state.auth_config))
+        .flatten()
+    {
+        // CIMD (MCP authorization 2025-11-25+): the issuer fetches Everruns'
+        // published client document instead of a registration being created
+        // per server. Preferred over DCR when the issuer offers both.
+        oauth.client_id = Some(client_id.clone());
+        oauth.client_secret_encrypted = None;
+        OAuthClientRegistration {
+            client_id,
+            client_secret: None,
+        }
     } else {
         let registration_endpoint = metadata.registration_endpoint.as_deref().ok_or((
             StatusCode::BAD_REQUEST,
-            "OAuth server metadata missing registration_endpoint; configure client_id manually"
-                .to_string(),
+            if metadata.client_id_metadata_document_supported {
+                "OAuth server needs a Client ID Metadata Document, but this Everruns server has \
+                 no public HTTPS address to publish one at (set BASE_URL), and it offers no \
+                 registration_endpoint; configure client_id manually"
+                    .to_string()
+            } else {
+                "OAuth server metadata missing registration_endpoint; configure client_id manually"
+                    .to_string()
+            },
         ))?;
         let registration = register_oauth_client(
             egress,
             registration_endpoint,
-            &mcp_oauth_redirect_uri(&state.auth_config, provider),
+            &mcp_oauth_redirect_uri_for(&state.auth_config, provider, None),
         )
         .await?;
         oauth.client_id = Some(registration.client_id.clone());

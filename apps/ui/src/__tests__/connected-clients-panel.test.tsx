@@ -60,6 +60,40 @@ describe("ConnectedClientsPanel", () => {
     expect(screen.getByText("Never")).toBeInTheDocument();
   });
 
+  it("shows a metadata-document client's logo, website and verified host", () => {
+    const claude = {
+      ...cursor,
+      id: "01999999-0000-7000-8000-000000000002",
+      client_name: "Claude",
+      metadata_document_host: "claude.ai",
+      logo: "data:image/png;base64,iVBORw0KGgo=",
+      client_uri: "https://claude.ai/",
+    };
+    mockUseConnectedClients.mockReturnValue({ data: [claude], isLoading: false, error: null });
+
+    const { container } = render(<ConnectedClientsPanel />);
+
+    expect(screen.getByRole("link", { name: "Claude" })).toHaveAttribute(
+      "href",
+      "https://claude.ai/",
+    );
+    expect(screen.getByText("Verified by")).toBeInTheDocument();
+    expect(screen.getByText("claude.ai")).toBeInTheDocument();
+    expect(container.querySelector("img")).toHaveAttribute("src", claude.logo);
+    expect(screen.queryByText("C")).not.toBeInTheDocument();
+  });
+
+  it("ignores a logo that is not an inline image", () => {
+    const remote = { ...cursor, logo: "https://evil.example/logo.png" };
+    mockUseConnectedClients.mockReturnValue({ data: [remote], isLoading: false, error: null });
+
+    const { container } = render(<ConnectedClientsPanel />);
+
+    expect(container.querySelector("img")).toBeNull();
+    expect(screen.getByText("C")).toBeInTheDocument();
+    expect(screen.queryByText("Verified by")).not.toBeInTheDocument();
+  });
+
   it("revokes only after confirming", async () => {
     const mutateAsync = jest.fn().mockResolvedValue(undefined);
     mockUseRevokeConnectedClient.mockReturnValue({

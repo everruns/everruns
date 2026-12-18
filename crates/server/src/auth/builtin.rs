@@ -75,6 +75,10 @@ pub struct BuiltinAuthBackend {
     personal_access_token_cache: Cache<String, AuthUser>,
     /// Rejects MCP tokens whose grant was revoked (connected AI clients).
     mcp_grant_guard: McpGrantGuard,
+    /// Fetches MCP clients' metadata documents, keys and logos (CIMD).
+    client_documents: Arc<dyn super::mcp_oauth::cimd::ClientDocumentFetcher>,
+    /// Single use of MCP clients' `private_key_jwt` assertions.
+    client_assertion_replay: crate::channels::a2a::signing::A2aReplayStore,
 }
 
 fn build_personal_access_token_cache() -> Cache<String, AuthUser> {
@@ -122,6 +126,8 @@ impl BuiltinAuthBackend {
             built_in_harnesses: Arc::new(crate::platform::oss_built_in_harnesses()),
             personal_access_token_cache: build_personal_access_token_cache(),
             mcp_grant_guard: McpGrantGuard::new(db.clone()),
+            client_documents: Arc::new(super::mcp_oauth::cimd::SafeClientDocumentFetcher::default()),
+            client_assertion_replay: crate::channels::a2a::signing::A2aReplayStore::in_memory(),
             db,
         }
     }
@@ -146,6 +152,16 @@ impl BuiltinAuthBackend {
         self
     }
 
+    /// Replace how MCP client metadata documents, keys and logos are fetched.
+    /// Tests use this to serve documents without network access.
+    pub fn with_client_document_fetcher(
+        mut self,
+        fetcher: Arc<dyn super::mcp_oauth::cimd::ClientDocumentFetcher>,
+    ) -> Self {
+        self.client_documents = fetcher;
+        self
+    }
+
     /// Create with Valkey-backed distributed rate limiting.
     pub fn with_valkey(
         config: AuthConfig,
@@ -157,12 +173,16 @@ impl BuiltinAuthBackend {
         Self {
             config,
             jwt_service,
-            rate_limiter: AuthRateLimiter::with_valkey(valkey),
+            rate_limiter: AuthRateLimiter::with_valkey(valkey.clone()),
             host_composition,
             email_sender: crate::platform::system_email_sender(),
             built_in_harnesses: Arc::new(crate::platform::oss_built_in_harnesses()),
             personal_access_token_cache: build_personal_access_token_cache(),
             mcp_grant_guard: McpGrantGuard::new(db.clone()),
+            client_documents: Arc::new(super::mcp_oauth::cimd::SafeClientDocumentFetcher::default()),
+            client_assertion_replay: crate::channels::a2a::signing::A2aReplayStore::with_valkey(
+                valkey,
+            ),
             db,
         }
     }
@@ -446,6 +466,8 @@ impl AuthBackend for BuiltinAuthBackend {
             frontend_url: self.config.frontend_url.clone(),
             login_origin: self.config.login_origin.clone(),
             rate_limiter: self.rate_limiter.clone(),
+            client_documents: self.client_documents.clone(),
+            client_assertion_replay: self.client_assertion_replay.clone(),
         };
         Some(
             super::cli_auth::cli_auth_public_routes(cli_state)
