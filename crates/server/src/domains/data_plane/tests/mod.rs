@@ -305,6 +305,21 @@ async fn stub() -> (String, Stub) {
     ) -> Json<Value> {
         Json(seen.lock().reads.get(&read).cloned().unwrap_or(Value::Null))
     }
+    /// A session's history by stream pointer (`.../history`): the
+    /// fixture's `feed-events` answer, else its `events` one.
+    async fn history(
+        State(seen): State<Stub>,
+        Path((_org, _session)): Path<(String, String)>,
+    ) -> Json<Value> {
+        let seen = seen.lock();
+        Json(
+            seen.reads
+                .get("feed-events")
+                .or_else(|| seen.reads.get("events"))
+                .cloned()
+                .unwrap_or(Value::Null),
+        )
+    }
     let app = Router::new()
         .route("/v1/capabilities", axum::routing::get(capabilities))
         .route("/v1/namespaces/{org}", put(namespace))
@@ -316,6 +331,10 @@ async fn stub() -> (String, Stub) {
         .route(
             "/v1/namespaces/{org}/sessions/{session}/reads/{read}",
             axum::routing::get(read),
+        )
+        .route(
+            "/v1/namespaces/{org}/sessions/{session}/history",
+            axum::routing::get(history),
         )
         .route(
             "/v1/namespaces/{org}/{kind}/{name}",

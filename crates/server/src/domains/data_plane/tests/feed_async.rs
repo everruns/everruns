@@ -503,8 +503,11 @@ async fn effects_cannot_overtake_an_earlier_core_transaction_retry() {
     assert_eq!(steps, vec![(1, 1), (2, 0)]);
 }
 
+/// A session's history comes from its namespace's own history route, with
+/// no capability discovery first: every agentd that serves the namespace
+/// API serves it.
 #[tokio::test]
-async fn historical_pointer_reads_negotiate_privately_and_never_downgrade_auth_failures() {
+async fn historical_pointer_reads_use_the_namespace_history_route() {
     let (cp, seen, _) = control_plane().await;
     let harness = harness(&cp.db, ORG).await;
     let mut row = crate::storage::test_database::test_session_row(ORG);
@@ -513,34 +516,18 @@ async fn historical_pointer_reads_negotiate_privately_and_never_downgrade_auth_f
     sessions::created(&cp, ORG, session, harness, None, &[], None)
         .await
         .unwrap();
-    {
+    let reads = {
         let mut seen = seen.lock();
-        seen.capabilities = Some(dp::LinkCapabilities {
-            features: ["feed.events".to_owned()].into_iter().collect(),
-        });
         seen.reads
             .insert("feed-events".into(), json!({"events":[], "more":false}));
-        seen.reads.insert(
-            "events".into(),
-            json!({"wrong":"public route must not be used"}),
-        );
-    }
+        seen.capabilities_refused = true;
+        seen.capability_reads
+    };
     let page = production_event_tap::read_page(&cp, ORG, &session.to_string(), 1, 10, &[])
         .await
         .unwrap();
     assert!(page.events.is_empty() && page.next.is_none());
-    {
-        let mut seen = seen.lock();
-        seen.capabilities_refused = true;
-        seen.reads
-            .insert("events".into(), json!({"events":[], "more":false}));
-    }
-    assert!(
-        production_event_tap::read_page(&cp, ORG, &session.to_string(), 1, 10, &[])
-            .await
-            .is_err(),
-        "401 discovery is an error even when the old public route would answer"
-    );
+    assert_eq!(seen.lock().capability_reads, reads, "no discovery");
 }
 
 #[tokio::test]

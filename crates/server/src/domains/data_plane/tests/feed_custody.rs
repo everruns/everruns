@@ -142,7 +142,7 @@ async fn referenced_history_reads_use_the_original_plane_credentials_and_exact_f
     let row = json!({"id":event["id"],"sequence":1,"event_type":event["type"],"ts":event["ts"],"context":event["context"],"data":event["data"]});
     let observed = asked.clone();
     let app = Router::new().route(
-        "/dp/v1/orgs/{org}/sessions/{session}/feed-events",
+        "/v1/namespaces/{org}/sessions/{session}/history",
         axum::routing::get(move |headers: HeaderMap, RawQuery(query): RawQuery| {
             let asked = observed.clone();
             let row = row.clone();

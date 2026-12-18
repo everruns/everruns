@@ -1027,11 +1027,11 @@ async fn stub_data_plane() -> (String, DpCommands) {
     }
     let app = axum::Router::new()
         .route(
-            "/dp/v1/orgs/{org}/sessions/{session}/sse",
+            "/v1/namespaces/{org}/sessions/{session}/sse",
             axum::routing::get(sse),
         )
         .route(
-            "/dp/v1/orgs/{org}/sessions/{session}/{command}",
+            "/v1/namespaces/{org}/sessions/{session}/commands/{command}",
             axum::routing::post(command),
         )
         .with_state(seen.clone());
