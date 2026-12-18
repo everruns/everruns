@@ -494,8 +494,20 @@ impl HttpDataPlane {
     async fn capabilities(&self) -> anyhow::Result<dp::LinkCapabilities> {
         let url = format!("{}/v1/capabilities", self.row.url);
         let response = self.request(reqwest::Method::GET, url).send().await?;
-        serde_json::from_value(bounded_link_json(response.error_for_status()?, 64 << 10).await?)
-            .map_err(Into::into)
+        Ok(
+            if matches!(
+                response.status(),
+                reqwest::StatusCode::NOT_FOUND | reqwest::StatusCode::METHOD_NOT_ALLOWED
+            ) {
+                // An agentd without the discovery endpoint speaks only the
+                // baseline; do not send it new source kinds.
+                dp::LinkCapabilities::default()
+            } else {
+                serde_json::from_value(
+                    bounded_link_json(response.error_for_status()?, 64 << 10).await?,
+                )?
+            },
+        )
     }
 
     async fn require_features(
@@ -554,13 +566,25 @@ impl DataPlane for HttpDataPlane {
         session: everruns_contracts::typed_id::SessionId,
         operations: &[Value],
     ) -> anyhow::Result<()> {
-        self.session_command(
-            org,
-            session,
-            &everruns_contracts::session_commands::STORAGE_BATCH,
-            &serde_json::json!({ "operations": operations }),
-        )
-        .await?;
+        use everruns_contracts::session_commands::{STORAGE, STORAGE_BATCH};
+
+        if self
+            .capabilities()
+            .await?
+            .supports(dp::SESSION_STORAGE_BATCH)
+        {
+            self.session_command(
+                org,
+                session,
+                &STORAGE_BATCH,
+                &serde_json::json!({ "operations": operations }),
+            )
+            .await?;
+        } else {
+            for op in operations {
+                self.session_command(org, session, &STORAGE, op).await?;
+            }
+        }
         Ok(())
     }
 
