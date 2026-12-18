@@ -231,12 +231,12 @@ async fn typed_runtime_policy_waits_for_negotiation_and_bootstraps_before_defini
         panic!("typed runtime policy")
     };
     assert!(policy.egress.open);
-    assert!(seen.lock().updates.iter().any(|(_, update)| {
-        update
-            .changes
+    assert!(
+        seen.lock()
+            .calls
             .iter()
-            .any(|change| change["kind"] == "RuntimePolicy")
-    }));
+            .any(|call| call.kind() == "RuntimePolicy")
+    );
     cp.db
         .set_org_egress_grants(ORG, None, Some(false))
         .await
@@ -257,12 +257,12 @@ async fn typed_runtime_policy_waits_for_negotiation_and_bootstraps_before_defini
 
     // Nothing changed since: an agent publish neither re-syncs the settings
     // nor pushes config again (the publish sweep runs this for every key).
-    let pushes = seen.lock().updates.len();
+    let pushes = seen.lock().calls.len();
     let revision = item.revision;
     for _ in 0..3 {
         org_settings::ensure_runtime_policy(&cp, ORG).await.unwrap();
     }
-    assert_eq!(seen.lock().updates.len(), pushes);
+    assert_eq!(seen.lock().calls.len(), pushes);
     assert_eq!(
         cp.db
             .dp_item(ORG, "policy", "runtime")
@@ -282,7 +282,7 @@ async fn typed_runtime_policy_waits_for_negotiation_and_bootstraps_before_defini
         panic!("typed policy")
     };
     assert!(policy.egress.open);
-    assert!(seen.lock().updates.len() > pushes);
+    assert!(seen.lock().calls.len() > pushes);
 }
 
 async fn runtime_policy(cp: &ControlPlane) -> dp::ConfigChange {
@@ -317,7 +317,7 @@ async fn typed_policy_revocation_is_delivered_after_executor_readiness_disappear
         5
     );
     let reads = seen.lock().capability_reads;
-    let before = seen.lock().updates.len();
+    let before = seen.lock().calls.len();
     // Even a refused capability endpoint cannot erase the established decode
     // floor or block delivery of a restrictive replacement policy.
     seen.lock().capabilities_refused = true;
@@ -340,11 +340,8 @@ async fn typed_policy_revocation_is_delivered_after_executor_readiness_disappear
         reads,
         "policy production/delivery use durable proof"
     );
-    assert!(seen.lock().updates[before..].iter().any(|(_, update)| {
-        update.changes.iter().any(|change| {
-            matches!(dp::ConfigChange::parse(change),
-            Some(dp::ConfigChange::RuntimePolicy(policy)) if !policy.egress.open)
-        })
+    assert!(seen.lock().calls[before..].iter().any(|call| {
+        call.kind() == "RuntimePolicy" && call.body["egress"]["open"] == json!(false)
     }));
     // New declarations still require current executor capacity, despite floor5.
     assert!(
@@ -453,10 +450,10 @@ async fn a_runtime_shaped_user_setting_cannot_bootstrap_a_legacy_fleet() {
         0
     );
     assert!(org_settings::ensure_runtime_policy(&cp, ORG).await.is_err());
-    assert!(seen.lock().updates.iter().all(|(_, update)| {
-        update
-            .changes
+    assert!(
+        seen.lock()
+            .calls
             .iter()
-            .all(|change| change.get("kind").and_then(Value::as_str) != Some("RuntimePolicy"))
-    }));
+            .all(|call| call.kind() != "RuntimePolicy")
+    );
 }

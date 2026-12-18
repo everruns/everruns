@@ -176,7 +176,10 @@ services:
   # ==========================================================================
   agentd:
     image: ghcr.io/everruns/agentd:${EVERRUNS_TAG:-latest}
-    command: ["node", "--shard", "0", "--node", "1", "--data", "/data", "--listen", "0.0.0.0:7000"]
+    # `--install`: the node serves the namespace API the server drives it
+    # through, and is its own control plane (it keeps the feed the server
+    # reads from /v1/stream).
+    command: ["node", "--install", "--shard", "0", "--node", "1", "--data", "/data", "--listen", "0.0.0.0:7000"]
     environment: &agentd-env
       AGENTD_TOPOLOGY: /etc/agentd/topology.json
       AGENTD_STORE: ${AGENTD_STORE:-file:///store}

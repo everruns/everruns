@@ -372,7 +372,7 @@ async fn republishing_an_unchanged_agent_stays_within_its_database_budget() {
             .is_some(),
         "the first publish settles the runtime policy"
     );
-    let pushes = seen.lock().updates.len();
+    let pushes = seen.lock().calls.len();
 
     let (_, spent) = crate::storage::query_budget::measure(publish(&cp, &agent.key)).await;
     // ~46 one-row reads today, most of them the agent's layers resolved
@@ -386,5 +386,5 @@ async fn republishing_an_unchanged_agent_stays_within_its_database_budget() {
             "SET settings_synced_rev",
         ],
     );
-    assert_eq!(seen.lock().updates.len(), pushes, "no config push\n{spent}");
+    assert_eq!(seen.lock().calls.len(), pushes, "no config push\n{spent}");
 }

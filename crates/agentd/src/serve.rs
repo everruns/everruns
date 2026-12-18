@@ -303,6 +303,7 @@ async fn start_on_runtime(cfg: ServeConfig, host: Arc<dyn Host>) -> anyhow::Resu
             token: Some(link_token.clone()),
             jwks_url: None,
             dp_key: Some(DpKey(dp_key)),
+            controller: None,
         }),
         services: cfg.services.clone(),
     };

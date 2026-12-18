@@ -87,7 +87,7 @@ data_plane_local_start() {
   local node
   for node in 1 2 3; do
     AGENTD_EXECUTOR_CAP=256 \
-      "$bin" agentd node --topology "$dir/topology.json" --shard 0 --node "$node" \
+      "$bin" agentd node --install --topology "$dir/topology.json" --shard 0 --node "$node" \
       --data "$dir/data/n$node" --store "$store" \
       --control-plane "$AGENTD_CONTROL_PLANE" \
       >> "$dir/logs/n$node.log" 2>&1 &

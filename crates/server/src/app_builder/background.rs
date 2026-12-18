@@ -627,6 +627,18 @@ pub(super) fn spawn_data_plane_feed(
     };
     let cp =
         crate::domains::data_plane::ControlPlane::new(db, encryption, link).with_egress(egress);
+    let pull = cp.clone();
+    supervisor.spawn(
+        "data_plane_stream",
+        RestartPolicy::always_after(Duration::from_secs(5)),
+        move || crate::domains::data_plane::stream_pull::run(pull.clone()),
+    );
+    let gate_cp = cp.clone();
+    supervisor.spawn(
+        "data_plane_spend_gate",
+        RestartPolicy::always_after(Duration::from_secs(5)),
+        move || crate::domains::data_plane::spend_gate::run(gate_cp.clone()),
+    );
     // `db` is the background storage: the gate keeps half its pool free.
     let gate = crate::domains::data_plane::feed_worker::FeedGate::for_pool(cp.db.pool());
     let health = (cp.clone(), gate.clone());

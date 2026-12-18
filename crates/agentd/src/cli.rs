@@ -115,6 +115,13 @@ enum Mode {
         /// Named MCP service root: `--service catalog=https://example.com`.
         #[arg(long = "service", value_name = "NAME=URL")]
         services: Vec<String>,
+        /// Serve the install API (namespaces, `/v1/stream`) on this node's
+        /// own listener, behind the fleet token, and be its shard's control
+        /// plane: the feed goes to this node, not to `--control-plane`,
+        /// which then only names the controller whose injected capabilities
+        /// turns call (`install.rs`, "A node as the install").
+        #[arg(long, env = "AGENTD_INSTALL")]
+        install: bool,
     },
     /// Run an executor: pull turns from every shard and run them.
     Executor {
@@ -573,6 +580,7 @@ where
             executor_cap,
             control_plane,
             services,
+            install,
         } => {
             if let Some(url) = control_plane.as_deref() {
                 anyhow::ensure!(
@@ -583,8 +591,11 @@ where
                     crate::node_control::link_token().as_deref(),
                     std::env::var("AGENTD_JWKS_URL").ok().as_deref(),
                     std::env::var("AGENTD_DATA_PLANE").ok().as_deref(),
-                    truthy("AGENTD_INSTALL"),
+                    install,
                 )?;
+            }
+            if install {
+                require_install_link(crate::node_control::link_token().as_deref())?;
             }
             let node = match node {
                 Some(node) => node,
@@ -621,7 +632,19 @@ where
                         max_running: executor_cap,
                     }
                 },
-                control_plane: control_plane.map(crate::node_control::ControlPlane::new),
+                control_plane: if install {
+                    // The node is its shard's control plane: its feed goes
+                    // to its own listener (`install_on_node`).
+                    let addr: SocketAddr = addr.parse()?;
+                    let mut cp = crate::node_control::ControlPlane::new(format!(
+                        "http://127.0.0.1:{}",
+                        addr.port()
+                    ));
+                    cp.controller = control_plane.clone();
+                    Some(cp)
+                } else {
+                    control_plane.map(crate::node_control::ControlPlane::new)
+                },
                 services: parse_services(&services)?,
             };
             // A node out of memory restarts itself (`pressure`, level 4).
@@ -634,7 +657,18 @@ where
                 () = crate::pressure::restart_requested() => {
                     std::process::exit(crate::memwatch::RESTART_EXIT)
                 }
-                served = serve_node(cfg, host, source, addr.parse()?, join) => served,
+                served = async {
+                    if install {
+                        let store = cfg.store.clone();
+                        let listener = bind_retrying(addr.parse()?).await?;
+                        serve_node_with(cfg, host, source, listener, join, move |gateway| {
+                            install_on_node(gateway, store)
+                        })
+                        .await
+                    } else {
+                        serve_node(cfg, host, source, addr.parse()?, join).await
+                    }
+                } => served,
             }
         }
         Mode::Executor {
@@ -1154,6 +1188,44 @@ pub(crate) async fn serve_node_with_gateway(
     node.spawn_loops();
     server.await??;
     Ok(())
+}
+
+/// The install a node serves itself (`node --install`): the push API and
+/// `/v1/stream` beside the node's own routes, and its shard's control plane.
+///
+/// Decision: no separate gateway process. A hosted fleet's controller
+/// already reaches every node with the fleet token, so the install's routes
+/// sit behind the same token on the node listener, and its caller is the
+/// fleet's controller. Turning a fleet into an install is then one
+/// environment flag, with no new pods, Services or credentials.
+pub(crate) fn install_on_node(gateway: Arc<Gateway>, store: crate::store::Store) -> axum::Router {
+    let dp_key = match crate::executor::data_plane_key() {
+        Ok(Some(key)) => key,
+        _ => {
+            tracing::error!("node --install needs AGENTD_DP_KEY; serving no install");
+            return axum::Router::new();
+        }
+    };
+    let install = crate::install::Install::new(
+        crate::install::INSTALL,
+        dp_key,
+        Some(store.clone()),
+        crate::install_auth::Auth::default(),
+    );
+    gateway.set_install(install.clone());
+    tokio::spawn(crate::serve::bootstrap(gateway.clone(), install, false));
+    tokio::spawn(crate::install_stream::trim_loop(
+        gateway.clone(),
+        store.clone(),
+    ));
+    let api = crate::install::routes()
+        .merge(crate::install_stream::routes(store))
+        .layer(axum::Extension(crate::install::Caller(
+            crate::install::FLEET_CALLER.into(),
+        )))
+        .with_state(gateway.clone());
+    // The node listener already requires the fleet token on every route.
+    crate::install_stream::control_plane(gateway).merge(api)
 }
 
 /// Raft's listener on `addr`, not yet tied to any runtime. Reusing the

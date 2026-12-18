@@ -66,6 +66,7 @@ pub mod mcp;
 pub mod memory;
 pub mod moves;
 pub mod mutable_recovery;
+pub mod namespace_sync;
 pub mod operator_cli;
 pub mod org_settings;
 pub mod outbox;
@@ -77,8 +78,10 @@ pub mod schedules;
 pub mod session_plane;
 pub mod session_records;
 pub mod sessions;
+pub mod spend_gate;
 pub mod spend_holds;
 pub(crate) mod storage_batches;
+pub mod stream_pull;
 pub mod subagents;
 pub mod task_webhooks;
 pub mod tokens;
@@ -237,12 +240,23 @@ pub trait DataPlane: Send + Sync {
 
     /// Which data plane, if any.
     fn id(&self) -> Option<&str>;
-    /// `PUT /dp/v1/orgs/{org}/config/{epoch}/{version}`.
-    async fn push_config(
+    /// `{method} /v1/namespaces/{org}{path}`: agentd's public API for the
+    /// org's namespace (its properties, agents, secrets, settings). A
+    /// `DELETE` of something already gone succeeds.
+    async fn namespace(
         &self,
         org: &str,
-        update: &dp::ConfigUpdate,
-    ) -> anyhow::Result<dp::ConfigAck>;
+        method: reqwest::Method,
+        path: &str,
+        body: Option<&Value>,
+    ) -> anyhow::Result<Value>;
+    /// Refuse when the data plane lacks a feature a config change needs.
+    async fn check_features(
+        &self,
+        _required: &std::collections::BTreeSet<&'static str>,
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
     /// An org admin call on a node (`/dp/v1/orgs/...`, feed replay).
     async fn admin(
         &self,
@@ -250,14 +264,14 @@ pub trait DataPlane: Send + Sync {
         path: &str,
         body: &Value,
     ) -> anyhow::Result<Value>;
-    /// `POST /dp/v1/orgs/{org}/sessions`: create the org's session
+    /// `POST /v1/namespaces/{org}/sessions`: create the org's session
     /// ([`NewSession`]). Creating again is a no-op.
     async fn create_session(&self, org: &str, session: &NewSession<'_>) -> anyhow::Result<()>;
-    /// `POST /dp/v1/orgs/{org}/session-checks`: whether the data plane would
+    /// The same with `?dry_run=true`: whether the data plane would
     /// take [`create_session`](Self::create_session) with the same body,
     /// changing nothing there. The refusal's reason when it would not.
     async fn check_session(&self, org: &str, session: &NewSession<'_>) -> anyhow::Result<()>;
-    /// `POST /dp/v1/orgs/{org}/sessions/{id}/{command}`: a declared session
+    /// `POST /v1/namespaces/{org}/sessions/{id}/commands/{command}`: a declared session
     /// command the control plane runs on one of the org's sessions itself
     /// (`messages`: an agent trigger's run, a channel's message, where a
     /// retry with the same message id admits once; `cancel-turn`; `seed`, a
@@ -288,7 +302,7 @@ pub trait DataPlane: Send + Sync {
         }
         Ok(())
     }
-    /// `GET /dp/v1/orgs/{org}/sessions/{id}/{read}?{query}`: a declared
+    /// `GET /v1/namespaces/{org}/sessions/{id}/reads/{read}?{query}`: a declared
     /// session read of one of the org's sessions (`trace`, `events`, ...;
     /// step 11.6).
     async fn session_read(
@@ -319,7 +333,7 @@ pub trait DataPlane: Send + Sync {
         )
         .await
     }
-    /// `GET /dp/v1/orgs/{org}/sessions/{id}/sse`: the session's committed
+    /// `GET /v1/namespaces/{org}/sessions/{id}/sse`: the session's committed
     /// events after `after_sequence`, then live, as event envelopes. The
     /// stream ends when the data plane cycles the connection; the caller
     /// reconnects from the last sequence it saw.
@@ -333,9 +347,9 @@ pub trait DataPlane: Send + Sync {
 
 /// The body of a session create, and of its check.
 fn session_body(session: &NewSession<'_>) -> anyhow::Result<Value> {
-    let mut body = serde_json::json!({ "id": session.id, "agent_ref": session.agent_key });
+    let mut body = serde_json::json!({ "id": session.id, "agent_id": session.agent_key });
     if let Some(definition) = session.definition {
-        body["definition"] = definition.clone();
+        body["agent"] = definition.clone();
     }
     if !session.initial_files.is_empty() {
         body["initial_files"] = serde_json::to_value(session.initial_files)?;
@@ -391,14 +405,14 @@ impl DataPlane for NoDataPlane {
         None
     }
 
-    async fn push_config(
+    async fn namespace(
         &self,
         _: &str,
-        update: &dp::ConfigUpdate,
-    ) -> anyhow::Result<dp::ConfigAck> {
-        Ok(dp::ConfigAck::Ok {
-            applied_version: update.version,
-        })
+        _: reqwest::Method,
+        _: &str,
+        _: Option<&Value>,
+    ) -> anyhow::Result<Value> {
+        Ok(Value::Null)
     }
 
     async fn admin(&self, _: reqwest::Method, _: &str, _: &Value) -> anyhow::Result<Value> {
@@ -472,23 +486,16 @@ impl HttpDataPlane {
         }
     }
 
+    /// The org's namespace on this data plane: `/v1/namespaces/{org}`.
+    fn namespace_url(&self, org: &str) -> String {
+        format!("{}/v1/namespaces/{org}", self.row.url)
+    }
+
     async fn capabilities(&self) -> anyhow::Result<dp::LinkCapabilities> {
-        let url = format!("{}{}/capabilities", self.row.url, dp::PREFIX);
+        let url = format!("{}/v1/capabilities", self.row.url);
         let response = self.request(reqwest::Method::GET, url).send().await?;
-        Ok(
-            if matches!(
-                response.status(),
-                reqwest::StatusCode::NOT_FOUND | reqwest::StatusCode::METHOD_NOT_ALLOWED
-            ) {
-                // The previous release has no discovery endpoint. It still
-                // speaks baseline /dp/v1; do not send new source kinds to it.
-                dp::LinkCapabilities::default()
-            } else {
-                serde_json::from_value(
-                    bounded_link_json(response.error_for_status()?, 64 << 10).await?,
-                )?
-            },
-        )
+        serde_json::from_value(bounded_link_json(response.error_for_status()?, 64 << 10).await?)
+            .map_err(Into::into)
     }
 
     async fn require_features(
@@ -516,6 +523,16 @@ impl HttpDataPlane {
         }
         Ok(())
     }
+
+    /// A session's path in its org's namespace.
+    fn session_url(
+        &self,
+        org: &str,
+        session: everruns_contracts::typed_id::SessionId,
+        rest: &str,
+    ) -> String {
+        format!("{}/sessions/{session}{rest}", self.namespace_url(org))
+    }
 }
 
 #[async_trait::async_trait]
@@ -537,54 +554,48 @@ impl DataPlane for HttpDataPlane {
         session: everruns_contracts::typed_id::SessionId,
         operations: &[Value],
     ) -> anyhow::Result<()> {
-        use everruns_contracts::session_commands::{STORAGE, STORAGE_BATCH};
-
-        if self
-            .capabilities()
-            .await?
-            .supports(dp::SESSION_STORAGE_BATCH)
-        {
-            self.session_command(
-                org,
-                session,
-                &STORAGE_BATCH,
-                &serde_json::json!({
-                    "operations": operations,
-                }),
-            )
-            .await?;
-        } else {
-            for op in operations {
-                self.session_command(org, session, &STORAGE, op).await?;
-            }
-        }
+        self.session_command(
+            org,
+            session,
+            &everruns_contracts::session_commands::STORAGE_BATCH,
+            &serde_json::json!({ "operations": operations }),
+        )
+        .await?;
         Ok(())
     }
 
-    async fn push_config(
+    async fn check_features(
+        &self,
+        required: &std::collections::BTreeSet<&'static str>,
+    ) -> anyhow::Result<()> {
+        self.require_features(required).await
+    }
+
+    async fn namespace(
         &self,
         org: &str,
-        update: &dp::ConfigUpdate,
-    ) -> anyhow::Result<dp::ConfigAck> {
-        self.require_features(&update.required_features()?).await?;
-        let url = format!(
-            "{}{}/orgs/{org}/config/{}/{}",
-            self.row.url,
-            dp::PREFIX,
-            update.epoch,
-            update.version
-        );
-        let response = self
-            .request(reqwest::Method::PUT, url)
-            .json(update)
-            .send()
-            .await?;
+        method: reqwest::Method,
+        path: &str,
+        body: Option<&Value>,
+    ) -> anyhow::Result<Value> {
+        let url = format!("{}{path}", self.namespace_url(org));
+        let mut request = self.request(method.clone(), url);
+        if let Some(body) = body {
+            request = request.json(body);
+        }
+        let response = request.send().await?;
         let status = response.status();
+        if method == reqwest::Method::DELETE && status == reqwest::StatusCode::NOT_FOUND {
+            return Ok(Value::Null);
+        }
         if !status.is_success() {
             let reason = everruns_contracts::http_body::error_text(response).await;
-            anyhow::bail!("the data plane refused config (HTTP {status}): {reason}");
+            anyhow::bail!("the data plane refused {method} {path} (HTTP {status}): {reason}");
         }
-        Ok(response.json().await?)
+        if status == reqwest::StatusCode::NO_CONTENT || status == reqwest::StatusCode::ACCEPTED {
+            return Ok(Value::Null);
+        }
+        bounded_link_json(response, 4 << 20).await
     }
 
     async fn admin(
@@ -602,7 +613,7 @@ impl DataPlane for HttpDataPlane {
     }
 
     async fn create_session(&self, org: &str, session: &NewSession<'_>) -> anyhow::Result<()> {
-        let url = format!("{}{}/orgs/{org}/sessions", self.row.url, dp::PREFIX);
+        let url = format!("{}/sessions", self.namespace_url(org));
         let response = self
             .request(reqwest::Method::POST, url)
             .json(&session_body(session)?)
@@ -617,7 +628,7 @@ impl DataPlane for HttpDataPlane {
     }
 
     async fn check_session(&self, org: &str, session: &NewSession<'_>) -> anyhow::Result<()> {
-        let url = format!("{}{}/orgs/{org}/session-checks", self.row.url, dp::PREFIX);
+        let url = format!("{}/sessions?dry_run=true", self.namespace_url(org));
         let response = self
             .request(reqwest::Method::POST, url)
             .json(&session_body(session)?)
@@ -626,14 +637,6 @@ impl DataPlane for HttpDataPlane {
         let status = response.status();
         if status.is_success() {
             return Ok(());
-        }
-        // Fail closed: a data plane without the route cannot vouch for the
-        // create, so nothing moves until it runs one that can.
-        if matches!(
-            status,
-            reqwest::StatusCode::NOT_FOUND | reqwest::StatusCode::METHOD_NOT_ALLOWED
-        ) {
-            anyhow::bail!("the data plane predates session checks (HTTP {status}); roll it first");
         }
         let reason = everruns_contracts::http_body::error_text(response).await;
         anyhow::bail!("the data plane would refuse the session (HTTP {status}): {reason}")
@@ -647,12 +650,7 @@ impl DataPlane for HttpDataPlane {
         body: &Value,
     ) -> anyhow::Result<Value> {
         debug_assert_eq!(command.kind, Kind::Command);
-        let url = format!(
-            "{}{}/orgs/{org}/sessions/{session}/{}",
-            self.row.url,
-            dp::PREFIX,
-            command.name
-        );
+        let url = self.session_url(org, session, &format!("/commands/{}", command.name));
         let mut waits = SESSION_CREATING_RETRIES_MS.iter();
         loop {
             let response = self
@@ -681,18 +679,7 @@ impl DataPlane for HttpDataPlane {
         session: everruns_contracts::typed_id::SessionId,
         query: &str,
     ) -> anyhow::Result<Value> {
-        let read = if feed_custody::is_reference_query(query)
-            || self.capabilities().await?.supports("feed.events")
-        {
-            "feed-events"
-        } else {
-            "events"
-        };
-        let url = format!(
-            "{}{}/orgs/{org}/sessions/{session}/{read}?{query}",
-            self.row.url,
-            dp::PREFIX
-        );
+        let url = self.session_url(org, session, &format!("/history?{query}"));
         // Stream to disk and decode bounded rows on a blocking worker. One
         // oversized event remains a valid complete payload, including 17 MiB.
         let response = self
@@ -712,12 +699,7 @@ impl DataPlane for HttpDataPlane {
         query: &str,
     ) -> anyhow::Result<Value> {
         debug_assert_eq!(read.kind, Kind::Read);
-        let mut url = format!(
-            "{}{}/orgs/{org}/sessions/{session}/{}",
-            self.row.url,
-            dp::PREFIX,
-            read.name
-        );
+        let mut url = self.session_url(org, session, &format!("/reads/{}", read.name));
         if !query.is_empty() {
             url.push('?');
             url.push_str(query);
@@ -737,11 +719,7 @@ impl DataPlane for HttpDataPlane {
         session: everruns_contracts::typed_id::SessionId,
         after_sequence: Option<i64>,
     ) -> anyhow::Result<futures::stream::BoxStream<'static, Value>> {
-        let mut url = format!(
-            "{}{}/orgs/{org}/sessions/{session}/sse",
-            self.row.url,
-            dp::PREFIX
-        );
+        let mut url = self.session_url(org, session, "/sse");
         if let Some(after) = after_sequence {
             url.push_str(&format!("?after_sequence={after}"));
         }
@@ -1039,16 +1017,18 @@ pub async fn set_org_state(
         dp::OrgState::Active => "active",
         dp::OrgState::Suspended => "suspended",
     };
-    let command = dp::OrgStateCommand {
-        command_id: format!("state-{}", uuid::Uuid::new_v4().simple()),
-        state,
-        reason,
-    };
+    if let Some(reason) = &reason {
+        tracing::info!(org_id, label, %reason, "org namespace state");
+    }
+    // A suspended org's namespace is closed: no new turn starts there.
     plane
-        .admin(
-            reqwest::Method::POST,
-            &format!("{}/orgs/{}/state", dp::PREFIX, org_public(org_id)),
-            &serde_json::to_value(&command)?,
+        .namespace(
+            &org_public(org_id),
+            reqwest::Method::PUT,
+            "",
+            Some(&serde_json::json!({
+                "open": state == dp::OrgState::Active && !cp.db.dp_spend_closed(org_id).await?,
+            })),
         )
         .await?;
     cp.db.dp_set_org_state(org_id, label).await?;

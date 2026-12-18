@@ -121,7 +121,7 @@ spec:
         - name: node
           image: {{ include "everruns.shardImage" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
-          args: ["node", "--shard", "0", "--data", "/data", "--listen", "0.0.0.0:7000"]
+          args: ["node", "--install", "--shard", "0", "--data", "/data", "--listen", "0.0.0.0:7000"]
           ports:
             - { name: shard, containerPort: 7000 }
             - { name: raft, containerPort: 7001 }

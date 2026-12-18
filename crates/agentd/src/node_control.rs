@@ -60,6 +60,11 @@ pub struct ControlPlane {
     /// key: the gateway seals what a request hands it for the control plane
     /// (a push config's signing secret) with it.
     pub dp_key: Option<DpKey>,
+    /// The controller whose injected capabilities and Memory this node's
+    /// own turns call, when it is not `url`: a node that is its install's
+    /// control plane delivers its feed to itself (`url`) while its turns
+    /// still call the controller (`AGENTD_CONTROL_PLANE`).
+    pub controller: Option<String>,
 }
 
 /// The data plane's key, kept out of `Debug` output.
@@ -88,6 +93,7 @@ impl ControlPlane {
                 .ok()
                 .filter(|u| !u.is_empty()),
             dp_key: crate::executor::data_plane_key().ok().flatten().map(DpKey),
+            controller: None,
         }
     }
 

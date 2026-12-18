@@ -183,6 +183,11 @@ bucket:
 - **Stateless gateways** (`agentd gateway --install`): serve the HTTP API and
   `/v1/stream`. Add gateways for HTTP and SSE connection scale.
 
+A small deployment can skip the gateways: `agentd node --install` (or
+`AGENTD_INSTALL=true`) makes each node serve the install's HTTP API and
+`/v1/stream` on its own listener, behind the fleet link token. Put a Service
+over the nodes and point your controller at it.
+
 On Kubernetes, `agentd k8s up --ha` deploys a 3-node HA cell with separate
 executors and gateways using the official Helm chart:
 
