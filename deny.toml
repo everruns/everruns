@@ -20,6 +20,10 @@ ignore = [
     # scripts/test-nonworkspace-advisories.sh rejects older versions elsewhere
     # and a nightly production toolchain while this exception is present.
     { id = "RUSTSEC-2026-0620", reason = "Unreachable on stable for the unpatched nkeys 4.1.3 dependency; all 5.x locks upgraded to 5.1.0" },
+    # Temporary (owner decision 2026-12-18): bashkit 0.24.0 pins wasmtime
+    # =48.0.11; the fix is 48.0.12. Impact is a host abort from a guest, which
+    # production already runs. Remove when bashkit moves to the patched wasmtime.
+    { id = "RUSTSEC-2026-0691", reason = "Temporary until bashkit releases on wasmtime >=48.0.12; bashkit pins =48.0.11" },
 ]
 
 [licenses]
