@@ -453,6 +453,15 @@ impl Range {
 /// what it was asked for.
 const NEWEST_FIRST_WINDOW: i32 = 2_000;
 
+/// The first newest-first window. Decision (2026-12-18): a read wanting the
+/// newest few rows started with a full 2,000-event window, so on a session
+/// whose recent events sit in one large stored segment it paged that
+/// segment several times (every 4 MiB page reloads it) before answering;
+/// Housekeeping's `events?limit=3` took over two minutes after a cell
+/// restart. Windows now start here and grow fourfold up to the full size,
+/// so a newest read touches only the tail it needs.
+const NEWEST_FIRST_START: i32 = 32;
+
 /// The session's last committed sequence (`SessionView::last_sequence`).
 async fn last_sequence(gateway: &Arc<Gateway>, session: SessionId) -> Result<i32, ApiError> {
     use crate::api::{Lookup, SessionView};
@@ -519,12 +528,13 @@ where
     let keep = range.last.map_or(MAX_EVENTS, |last| last.min(MAX_EVENTS));
     let wants_all_messages = range.last.is_none() && !range.messages.is_empty();
     let mut hi = range.to.min(head);
+    let mut size = NEWEST_FIRST_START.min(window);
     // Newest first while collecting; reversed at the end.
     let mut rows: Vec<SessionEventRow> = Vec::new();
     let mut bytes = 0usize;
     let mut found = std::collections::HashSet::new();
     'windows: while hi >= range.from && keep > 0 {
-        let lo = hi.saturating_sub(window - 1).max(range.from);
+        let lo = hi.saturating_sub(size - 1).max(range.from);
         let events = read(lo, hi).await?;
         for event in events.iter().rev() {
             if !range.matching(std::slice::from_ref(event)).any(|_| true) {
@@ -550,6 +560,7 @@ where
             break;
         }
         hi = lo - 1;
+        size = size.saturating_mul(4).min(window);
     }
     rows.reverse();
     Ok(rows)
@@ -734,6 +745,62 @@ mod tests {
         let (rows, reads) = walk(&log, "messages=message_missing&from=9981").await;
         assert!(rows.is_empty());
         assert_eq!(reads.last(), Some(&(9_981, 9_990)));
+    }
+
+    #[tokio::test]
+    async fn a_newest_read_starts_small_and_grows_its_window() {
+        // 2026-12-18: `limit=3` on Housekeeping read a 2,000-event window
+        // first. Now it reads 32, then 128, 512, 2,000 at most.
+        let session = SessionId::new();
+        let id = TurnId::new();
+        let log: Vec<Event> = (1..=10_000)
+            .map(|seq| {
+                if seq == 9_000 {
+                    input(session, seq)
+                } else {
+                    turn(session, id, "turn.started", seq)
+                }
+            })
+            .collect();
+        let range = Range::parse(Some("last=3")).unwrap();
+        let mut reads = Vec::new();
+        let rows = newest_first_from(&range, false, 10_000, NEWEST_FIRST_WINDOW, |lo, hi| {
+            reads.push((lo, hi));
+            let window: Vec<Event> = log
+                .iter()
+                .filter(|e| e.sequence.is_some_and(|s| (lo..=hi).contains(&s)))
+                .cloned()
+                .collect();
+            async move { Ok(window) }
+        })
+        .await
+        .unwrap();
+        assert_eq!(rows.len(), 3);
+        assert_eq!(reads, vec![(9_969, 10_000)]);
+
+        let range = Range::parse(Some("types=input.message&last=1")).unwrap();
+        let mut reads = Vec::new();
+        let rows = newest_first_from(&range, true, 10_000, NEWEST_FIRST_WINDOW, |lo, hi| {
+            reads.push((lo, hi));
+            let window: Vec<Event> = log
+                .iter()
+                .filter(|e| e.sequence.is_some_and(|s| (lo..=hi).contains(&s)))
+                .cloned()
+                .collect();
+            async move { Ok(window) }
+        })
+        .await
+        .unwrap();
+        assert_eq!(rows[0].sequence, 9_000);
+        assert_eq!(
+            reads,
+            vec![
+                (9_969, 10_000),
+                (9_841, 9_968),
+                (9_329, 9_840),
+                (7_329, 9_328)
+            ]
+        );
     }
 
     #[test]
