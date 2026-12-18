@@ -1,6 +1,6 @@
 ---
 title: Mistral AI
-description: Run Everruns agents on Mistral models (Mistral Large 4, Medium, Small, Codestral) through La Plateforme, with reasoning and automatic model discovery.
+description: Run Everruns agents on Mistral models (Mistral Large 4, Mistral 5 Flash and Nano, Medium, Small, Codestral) through La Plateforme, with reasoning and automatic model discovery.
 sidebar:
   label: Mistral AI
 ---
@@ -8,14 +8,17 @@ sidebar:
 <svg role="img" aria-label="Mistral AI logo" width="56" height="56" viewBox="0 0 24 24" fill="currentColor" xmlns="http://www.w3.org/2000/svg" style="float: right; margin-left: 16px;"><path d="M17.143 3.429v3.428h-3.429v3.429h-3.428V6.857H6.857V3.43H3.43v13.714H0v3.428h10.286v-3.428H6.857v-3.429h3.429v3.429h3.429v-3.429h3.428v3.429h-3.428v3.428H24v-3.428h-3.43V3.429z"/></svg>
 
 Everruns runs agents on [Mistral AI](https://mistral.ai/) models through La
-Plateforme's Chat Completions API: Mistral Large 4, Mistral Medium, Mistral
-Small, Ministral and Codestral, with the same agent, prompt, and capabilities
+Plateforme's Chat Completions API: Mistral Large 4, Mistral 5 Flash and Nano,
+Mistral Medium, Mistral Small, Ministral and Codestral, with the same agent, prompt, and capabilities
 you run on any other provider.
 
 ## What you get
 
 - **Mistral Large 4**: Mistral's 1T-parameter multimodal model with a 512K
   context window, tool calling, image input, structured output, and reasoning.
+- **Mistral 5 Flash and Nano** (preview): open-weight multimodal models with a
+  1M-token context window, 256K output, tool calling and image input. They
+  always reason; pick **Low**, **High** (default) or **Max** effort.
 - **Reasoning on demand**: Mistral Large 4's thinking is on or off. Set the
   agent's reasoning effort to **On** (`high`) to stream its reasoning
   separately from the answer; the default, **Off**, answers directly.
@@ -44,8 +47,14 @@ Use Mistral's model ids, for example `mistral-large-4` (alias
 Mistral Large 4 is also reachable through [OpenRouter](/providers/openrouter/)
 as `mistralai/mistral-large-4-0`, with the same profile.
 
-Everruns ships profiles (context, pricing, reasoning toggle) for Mistral
-Large 4, Mistral Medium 3.5 (`mistral-medium-2604`, also
+Mistral 5 Flash is `mistral-5-flash` (alias `mistral-5-0-flash`) and Mistral 5
+Nano is `mistral-5-nano` (alias `mistral-5-0-nano`); through OpenRouter they are
+`mistralai/mistral-5-flash` and `mistralai/mistral-5-nano`. Mistral serves them
+to some plans only during the preview; a key without access gets "model not
+available", and OpenRouter is the other way in.
+
+Everruns ships profiles (context, pricing, reasoning grades) for Mistral 5 Flash
+and Nano, Mistral Large 4, Mistral Medium 3.5 (`mistral-medium-2604`, also
 `mistral-medium-latest`), and Mistral Small 4 (`mistral-small-2603`, also
 `mistral-small-latest`).
 
