@@ -334,6 +334,7 @@ Some capabilities depend on others. Dependencies are resolved automatically at r
 | [Coordinator](/capabilities/coordinator/) | [Threads](/capabilities/threads/) |
 | [A2A Agent Delegation](/capabilities/a2a-agent-delegation/) | Session Tasks |
 | AG-UI Agent Delegation | Session Tasks |
+| [Slack](/capabilities/slack/) | [Agent Skills](/capabilities/agent-skills/) (its `slack-cards` skill) |
 
 ### Features
 

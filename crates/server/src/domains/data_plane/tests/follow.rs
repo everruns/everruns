@@ -118,11 +118,23 @@ async fn sessions_follow_their_agent_to_its_new_harness_unless_they_chose_one() 
     let (cp, _, _) = control_plane().await;
     let old = harness(&cp.db, ORG).await;
     let new = harness(&cp.db, ORG).await;
-    // The agent runs `new` now; both sessions started on `old`.
-    let agent = agent(&cp, new, false).await;
+    // Both sessions start on `old` while the agent runs it, then the agent
+    // moves to `new`. Moving the agent only after the sessions exist
+    // matters: creating a session publishes the agent, and a publish
+    // starts this same follow in the background, which would move the
+    // sessions before the call under test.
+    let agent = agent(&cp, old, false).await;
     let follows = session_with_box(&cp, old, agent).await;
     let chose = session_with_box(&cp, old, agent).await;
     cp.db.set_session_own_setup(ORG, chose, true).await.unwrap();
+    // Let those background follows finish while the agent still runs `old`.
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    sqlx::query("UPDATE agents SET harness_id = $2 WHERE id = $1")
+        .bind(agent)
+        .bind(new)
+        .execute(cp.db.pool())
+        .await
+        .unwrap();
 
     let moved = follow::agent_harness_changed(cp.clone(), ORG, agent)
         .await
