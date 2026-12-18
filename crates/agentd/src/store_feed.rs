@@ -20,6 +20,8 @@ const RANGE_BYTES: u64 = 1 << 20;
 const ARCHIVE_RECORDS: usize = crate::dp::FEED_INGEST_MAX_RECORDS;
 static READERS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
 type Position = (u64, u32);
+/// The first window of shard log indexes listed before `after` (`feed_archives`).
+const FEED_WINDOW: u64 = 256;
 #[path = "store_feed_health.rs"]
 mod health;
 use health::{Emission, Output, RowSeed};
@@ -101,23 +103,20 @@ impl Store {
             limit > 0 && limit <= PAGE_RECORDS,
             "invalid feed page limit"
         );
-        let dir = self.key(&format!("feed/{source}/{incarnation}"));
-        let mut listing = self.inner.list(Some(&dir));
-        let mut seed: Option<Archive> = None;
-        while let Some(meta) = listing.try_next().await? {
-            let candidate = archive(meta)?;
+        let listed = self.feed_archives(source, incarnation, after).await?;
+        let mut seed: Option<&Archive> = None;
+        for candidate in &listed {
             if after.is_some_and(|after| candidate.last <= after) {
                 continue;
             }
-            if seed.as_ref().is_none_or(|old| {
+            if seed.is_none_or(|old| {
                 (&candidate.first, &candidate.last, &candidate.meta.location)
                     < (&old.first, &old.last, &old.meta.location)
             }) {
                 seed = Some(candidate);
             }
         }
-        drop(listing);
-        let Some(seed) = seed else {
+        let Some(seed) = seed.cloned() else {
             return Ok(Vec::new());
         };
         let mut prefix = self
@@ -126,9 +125,7 @@ impl Store {
         let cutoff = prefix
             .last()
             .ok_or_else(|| anyhow::anyhow!("feed archive bounds name no eligible record"))?;
-        let mut listing = self.inner.list(Some(&dir));
-        while let Some(meta) = listing.try_next().await? {
-            let candidate = archive(meta)?;
+        for candidate in listed {
             if after.is_some_and(|after| candidate.last <= after) || candidate.first > cutoff {
                 continue;
             }
@@ -201,34 +198,85 @@ impl Store {
         .await?
     }
 
-    /// The next incarnation is selected with bounded metadata, not a complete
-    /// history of common prefixes retained by list_with_delimiter.
+    /// The archives of one incarnation that can hold a record after `after`.
+    ///
+    /// Decision: an incarnation's archive grows for as long as the shard
+    /// lives (hundreds of thousands of objects on a busy production
+    /// shard), so a reader that is caught up must not list all of it on
+    /// every poll. Archive names start with their first position,
+    /// zero-padded, so a listing from an offset skips everything that
+    /// starts earlier. Each archive is one delivered batch, a contiguous
+    /// run of the feed, and delivery continues from where the last batch
+    /// ended; so once the window holds an archive starting at or before
+    /// `after`, every later record is in that archive or one starting after
+    /// it. The window starts small and widens until it holds one, or covers
+    /// the whole incarnation. No position: the whole incarnation.
+    async fn feed_archives(
+        &self,
+        source: &str,
+        incarnation: u64,
+        after: Option<Position>,
+    ) -> anyhow::Result<Vec<Archive>> {
+        let dir = self.key(&format!("feed/{source}/{incarnation}"));
+        let Some((index, _)) = after else {
+            return self
+                .inner
+                .list(Some(&dir))
+                .map_err(anyhow::Error::from)
+                .and_then(|meta| async move { archive(meta) })
+                .try_collect()
+                .await;
+        };
+        let mut span: u64 = FEED_WINDOW;
+        loop {
+            let lower = index.saturating_sub(span);
+            let listed: Vec<Archive> = if lower == 0 {
+                self.inner
+                    .list(Some(&dir))
+                    .map_err(anyhow::Error::from)
+                    .and_then(|meta| async move { archive(meta) })
+                    .try_collect()
+                    .await?
+            } else {
+                let offset = self.key(&format!("feed/{source}/{incarnation}/{lower:020}"));
+                self.inner
+                    .list_with_offset(Some(&dir), &offset)
+                    .map_err(anyhow::Error::from)
+                    .and_then(|meta| async move { archive(meta) })
+                    .try_collect()
+                    .await?
+            };
+            if lower == 0
+                || listed
+                    .iter()
+                    .any(|a| after.is_some_and(|after| a.first <= after))
+            {
+                return Ok(listed);
+            }
+            span = span.saturating_mul(16);
+        }
+    }
+
+    /// The next incarnation after `after` (the first with none).
+    ///
+    /// Decision: listed by directory (`list_with_delimiter`), never by
+    /// object. A source has a handful of incarnations, one per restore, but
+    /// each holds its whole archive; a caught-up stream reader asks this on
+    /// every poll, and listing every object of every incarnation then took
+    /// longer than the poll itself on production (2026-12-18).
     pub async fn next_feed_incarnation(
         &self,
         source: &str,
         after: Option<u64>,
     ) -> anyhow::Result<Option<u64>> {
         let root = self.key(&format!("feed/{source}"));
-        let mut listing = self.inner.list(Some(&root));
-        let mut next: Option<u64> = None;
-        while let Some(meta) = listing.try_next().await? {
-            let Some(part) = meta
-                .location
-                .prefix_match(&root)
-                .and_then(|mut parts| parts.next())
-            else {
-                continue;
-            };
-            let Ok(incarnation) = part.as_ref().parse::<u64>() else {
-                continue;
-            };
-            if after.is_none_or(|after| incarnation > after)
-                && next.is_none_or(|next| incarnation < next)
-            {
-                next = Some(incarnation);
-            }
-        }
-        Ok(next)
+        let listed = self.inner.list_with_delimiter(Some(&root)).await?;
+        Ok(listed
+            .common_prefixes
+            .iter()
+            .filter_map(|p| p.filename()?.parse::<u64>().ok())
+            .filter(|incarnation| after.is_none_or(|after| *incarnation > after))
+            .min())
     }
 
     async fn read_feed_archive(

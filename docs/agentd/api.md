@@ -163,8 +163,9 @@ resumes cleanly.
 
 Each record carries `type`, `shard` (cell id), `incarnation`, `index`, and
 `ordinal` (its position), `namespace`, `at_unix_ms`, the session's `labels`, and
-kind-specific fields. Cursors older than the 30-day retention window return
-`410 Gone`.
+kind-specific fields. Cursors older than the retention window return `410 Gone`:
+30 days by default, set with `AGENTD_STREAM_RETENTION_DAYS` (`0` keeps the
+archive for good, for a controller that replays its feed from it).
 
 Continue from the returned cursor even when a filtered page is empty: the server
 may have advanced past records that do not match your filters. Large event-pointer
