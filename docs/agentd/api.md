@@ -19,8 +19,10 @@ and its `sessions:write` scope lets it create and drive that namespace's session
 only. Hand one to a browser or an edge server so session traffic reaches `agentd`
 without your controller in the path.
 
-Names (namespaces, agent ids, secret names, label names) allow letters,
-digits, `-`, `_`, and `.`, up to 128 characters.
+Names (namespaces, agent ids, label names) allow letters, digits, `-`, `_`,
+and `.`, up to 128 characters. Secret and setting names can be a
+controller's own ids: any text up to 200 bytes without control characters,
+`/`, `\`, `@`, or leading or trailing spaces; percent-encode them in the path.
 
 ## Namespaces
 

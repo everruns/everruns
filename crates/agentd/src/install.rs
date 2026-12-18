@@ -333,16 +333,18 @@ pub fn valid_name(name: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
 }
 
-/// Names of secrets and settings: printable ASCII without spaces, `/`
-/// (a path segment) or `@` (which separates a scoped secret's name from
-/// its scope), so a controller can use its own ids (`web-search-key:{id}`,
-/// `MCP_{agent}_{server}_{header}`); percent-encode them in the path.
+/// Names of secrets and settings: any text without control characters,
+/// `/` or `\\` (a path segment) or `@` (which separates a scoped secret's
+/// name from its scope), so a controller can use its own ids
+/// (`web-search-key:{id}`, `MCP_{agent}_{server}_{header}`, `llm:{provider
+/// name}` with the spaces a person typed); percent-encode them in the path.
 pub fn valid_key(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 200
+        && name.trim() == name
         && name
-            .bytes()
-            .all(|b| b.is_ascii_graphic() && !matches!(b, b'/' | b'@' | b'\\'))
+            .chars()
+            .all(|c| !c.is_control() && !matches!(c, '/' | '@' | '\\'))
 }
 
 fn internal(error: impl std::fmt::Display) -> ApiError {
@@ -1451,6 +1453,24 @@ fn is_policy(change: &Value) -> bool {
 #[cfg(test)]
 mod list_tests {
     use super::*;
+
+    #[test]
+    fn a_controller_names_secrets_with_its_own_ids() {
+        // The hosted control plane names a provider's key after the name a
+        // person typed (2026-12-18: "llm:notebook llmsim 82bf6cd5" was
+        // refused, so the org's whole config never arrived).
+        for ok in [
+            "llm:notebook llmsim 82bf6cd5",
+            "web-search-key:42",
+            "llm:Café",
+            "MCP_a_b_X",
+        ] {
+            assert!(valid_key(ok), "{ok}");
+        }
+        for bad in ["", " lead", "trail ", "a/b", "a@scope", "a\\b", "tab\there"] {
+            assert!(!valid_key(bad), "{bad:?}");
+        }
+    }
 
     #[test]
     fn pages_do_not_skip_sessions_with_equal_timestamps() {
