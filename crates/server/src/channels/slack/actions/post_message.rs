@@ -113,6 +113,35 @@ impl DbSlackActionInvoker {
             })?;
         let ingress_id = ingress_public_id.to_string();
         let endpoint_id = endpoint.public_id.to_string();
+        // Decision (2026-12-18): `reply_to: "channel"` starts new talk at the
+        // top of the conversation. Housekeeping wrote its daily report in a
+        // turn a threaded message had started, so the report landed in that
+        // thread; nothing let the agent say "not a reply". Only a session
+        // bound to the whole conversation may: in a per-thread session a new
+        // top-level message would start a thread no session listens to.
+        if reply_to.map(str::trim) == Some(TOP_OF_CONVERSATION) {
+            if config.session_strategy == SessionBinding::Thread {
+                return Err(SlackActionError::InvalidArgument(
+                    "reply_to \"channel\" needs a session bound to the whole channel; this session follows one thread, so leave reply_to out".into(),
+                ));
+            }
+            let (channel, _) = self
+                .conversation_target(&ingress_id, endpoint, SessionBinding::Conversation)
+                .await?;
+            if config.channel_id.as_deref().is_some_and(|id| id != channel) {
+                return Err(SlackActionError::ChannelUnavailable);
+            }
+            return Ok(SlackActionContext {
+                channel_id: endpoint.internal_id,
+                channel_revision: endpoint.updated_at,
+                installation: endpoint.public_id.to_string(),
+                team: config.team_id,
+                bot_token: config.bot_token,
+                channel,
+                thread_ts: String::new(),
+                lent_to: None,
+            });
+        }
         if let Some(reply_to) = reply_to {
             let (channel, thread_ts) = self.reply_target(reply_to, &ingress_id, endpoint).await?;
             if config.channel_id.as_deref().is_some_and(|id| id != channel) {
@@ -362,6 +391,10 @@ impl DbSlackActionInvoker {
             .ok_or_else(not_found)
     }
 }
+
+/// `reply_to` value that posts at the top of the conversation, not in a
+/// thread.
+pub(super) const TOP_OF_CONVERSATION: &str = "channel";
 
 /// The tool error for a post whose turn holds Slack messages from two
 /// threads: names both so the agent can pass the one it answers.

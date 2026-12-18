@@ -16,4 +16,4 @@ Agents with Slack now get a `slack-cards` skill that shows how to write a report
 For any report, count or summary, use the slack-cards skill.
 ```
 
-Replies also stay where they belong. When a message from another thread arrives mid-turn, the agent [must name the thread it answers](/capabilities/slack/#how-the-agent-replies) instead of posting under the newest one, and a wake-up after finished work answers in its thread instead of top-level.
+Replies also stay where they belong. When a message from another thread arrives mid-turn, the agent [must name the thread it answers](/capabilities/slack/#how-the-agent-replies) instead of posting under the newest one, and a wake-up after finished work answers in its thread instead of top-level. A report that comes due while the agent is busy in a thread can still go to the top of the channel: the agent sends it with `reply_to: "channel"`.

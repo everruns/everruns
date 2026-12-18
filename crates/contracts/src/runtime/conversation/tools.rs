@@ -47,7 +47,8 @@ To say something to the person, call `send_message`. Everything they see from yo
 - If sending fails, read the error. An uncertain failure may already have been delivered, so do not blindly resend.
 - When a message needs no answer from you (an acknowledgement, people talking among themselves), call `no_reply` instead of sending something empty.
 - Close the loop. When a person asks you to do something, tell them you are on it. When it is done, even in a later turn that a result or a wake-up started, tell them the outcome. A button press arrives as a message from the person: treat it the same way.
-- To answer an earlier message from a later turn, pass the reference shown on that message (for Slack, its `timestamp`) as `reply_to`, so the answer lands in the same thread. Keep that reference with the open request in your notes or memory until you have reported the outcome."#;
+- To answer an earlier message from a later turn, pass the reference shown on that message (for Slack, its `timestamp`) as `reply_to`, so the answer lands in the same thread. Keep that reference with the open request in your notes or memory until you have reported the outcome.
+- To start new talk at the top of the channel instead of the thread the turn came from (a scheduled report, an announcement), pass `reply_to: "channel"`. It works when the session is bound to the whole channel."#;
 
 /// Delivers sent messages to an external conversation, such as a Slack thread.
 ///
@@ -213,7 +214,7 @@ impl Tool for SendMessageTool {
             },
             "reply_to": {
                 "type":"string", "minLength":1, "maxLength":64,
-                "description":"Optional reference of an earlier message in this conversation to answer in its thread, as shown on that message (for Slack, its `timestamp`). Use it to report the outcome of a request from a later turn."
+                "description":"Optional reference of an earlier message in this conversation to answer in its thread, as shown on that message (for Slack, its `timestamp`). Use it to report the outcome of a request from a later turn. Pass \"channel\" to post at the top of the channel instead of in a thread."
             }
         }, "required":["message"], "additionalProperties":false})
     }

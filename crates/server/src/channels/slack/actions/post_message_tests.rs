@@ -994,3 +994,57 @@ async fn reply_to_an_unknown_unsigned_or_malformed_reference_is_refused() {
             .is_empty()
     );
 }
+
+#[tokio::test]
+async fn reply_to_channel_starts_new_talk_at_the_top_of_a_channel_session() {
+    // Housekeeping's daily report (2026-12-18) came due in a turn a threaded
+    // message had started and landed in that thread. `reply_to: "channel"`
+    // posts it at the top of the channel, even while the turn holds messages
+    // from two threads.
+    let (fixture, session, app, endpoint) = setup_bound("per_channel").await;
+    let slack = slack_ok().await;
+    let turn_input = input(&fixture, session, &app, &endpoint, "C1", "3.4", true).await;
+    input(&fixture, session, &app, &endpoint, "C1", "7.8", true).await;
+    // An unsigned input claiming another channel cannot pick the target.
+    input(&fixture, session, &app, &endpoint, "C_EVIL", "6.6", false).await;
+    post_reply(&fixture, session, &slack, turn_input, Some("channel"))
+        .await
+        .unwrap();
+    let payloads =
+        posted(&crate::channels::slack::events::tests_support::provider_requests(&slack).await);
+    assert_eq!(payloads.len(), 1);
+    assert_eq!(payloads[0]["channel"], "C1");
+    assert!(payloads[0].get("thread_ts").is_none(), "{}", payloads[0]);
+}
+
+#[tokio::test]
+async fn reply_to_channel_is_refused_in_a_session_that_follows_one_thread() {
+    let (fixture, session, app, endpoint) = setup_bound("per_thread").await;
+    let slack = slack_ok().await;
+    let turn_input = input(&fixture, session, &app, &endpoint, "C1", "3.4", true).await;
+    let result = post_reply(&fixture, session, &slack, turn_input, Some("channel")).await;
+    match result {
+        Err(SlackActionError::InvalidArgument(message)) => {
+            assert!(message.contains("leave reply_to out"), "{message}")
+        }
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+    assert!(
+        crate::channels::slack::events::tests_support::provider_requests(&slack)
+            .await
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn reply_to_channel_without_a_signed_slack_input_has_no_slack_session() {
+    let (fixture, session, app, endpoint) = setup_bound("per_channel").await;
+    let slack = slack_ok().await;
+    input(&fixture, session, &app, &endpoint, "C_EVIL", "6.6", false).await;
+    let wake = wake_input(&fixture, session).await;
+    let result = post_reply(&fixture, session, &slack, wake, Some("channel")).await;
+    assert!(
+        matches!(result, Err(SlackActionError::NoSlackSession)),
+        "{result:?}"
+    );
+}
