@@ -1,6 +1,6 @@
 ---
 title: "Mistral 5 Flash and Nano with 1M-token context"
-description: "Mistral's new open-weight Flash and Nano models have built-in profiles: 1M-token context, vision, tool calling and Low/High/Max reasoning, on La Plateforme or OpenRouter."
+description: "Mistral's open-weight Flash and Nano previews have built-in profiles: 1M-token context, vision, tool calling and Low, High or Max reasoning effort."
 date: 2026-12-18
 kind: improvement
 significance: minor
