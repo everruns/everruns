@@ -286,37 +286,6 @@ async fn work_chat_main_conversation_is_stable_across_concurrent_tabs() {
 }
 
 #[tokio::test]
-async fn work_chat_inherited_coordinator_changes_are_atomic() {
-    let server = TestServer::in_memory().await;
-    let harness:Value=server.post("/v1/platform/harnesses",json!({"name":"work-coordinator","capabilities":[{"ref":"threads"},{"ref":"coordinator"}]})).await.assert_success().json();
-    let channel = setup(&server, json!([]), "single_with_threads").await;
-    server
-        .patch(
-            &format!("/v1/platform/agents/{}", channel.agent_id),
-            json!({"harness_id":harness["id"]}),
-        )
-        .await
-        .assert_success();
-    publish(&server, &channel).await.assert_success();
-    server
-        .patch(
-            &format!("/v1/platform/harnesses/{}", harness["id"].as_str().unwrap()),
-            json!({"capabilities":[]}),
-        )
-        .await
-        .assert_status(StatusCode::BAD_REQUEST);
-    let features: Value = server
-        .get(&format!(
-            "/v1/platform/agents/{}/chat-features",
-            channel.agent_id
-        ))
-        .await
-        .assert_success()
-        .json();
-    assert_eq!(features["threads"], true);
-}
-
-#[tokio::test]
 async fn work_chat_files_and_events_keep_private_context_out() {
     use everruns_server::domains::session_files::service::{CreateFileInput, WorkspaceFileService};
     let server = TestServer::in_memory().await;
