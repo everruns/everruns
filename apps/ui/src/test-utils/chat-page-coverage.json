@@ -116,6 +116,7 @@
     "email/page.tsx",
     "orgs/[orgId]/setup/page.tsx",
     "settings/ai-clients/page.tsx",
+    "settings/organization-ai-clients/page.tsx",
     "settings/connections/page.tsx",
     "settings/features/page.tsx",
     "settings/slack/page.tsx",
