@@ -25,13 +25,14 @@ use super::preflight::visible_call;
 
 /// The plan for `script`, as the JSON `tools plan` prints.
 pub(super) async fn plan(context: &ToolContext, catalog: &Catalog, script: &str) -> Value {
-    // Text-only analysis: a fresh `Bash` would count `tools` and the other
-    // commands this shell registers as unknown and call every script opaque.
-    // TODO: switch to analysing against the live shell once Bashkit lets a
-    // builtin do that (requested for the release after 0.24), so the plan
-    // also sees functions and aliases earlier calls left in the session,
-    // exactly as the approval preflight does.
-    let analysis = match bashkit::analysis::analyze(script) {
+    // Analysed against a shell that registers `tools`, by the same route the
+    // run shell does. Bashkit 0.24 counts a name that is no registered builtin
+    // as a script file it cannot see (THREAT[TM-ESC-032]), so a bare
+    // `bashkit::analysis::analyze` reads every script that calls `tools` as
+    // opaque and reports `complete: false`. Registering the command keeps the
+    // plan's answer about the calls this shell serves truthful.
+    let shell = super::install(bashkit::Bash::builder(), context).build();
+    let analysis = match shell.analyze(script) {
         Ok(analysis) => analysis,
         Err(failure) => {
             return json!({"error": format!("the script does not parse: {failure}")});
