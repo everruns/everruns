@@ -1,10 +1,5 @@
 import { act, renderHook } from "@testing-library/react";
-import {
-  AgentIcon,
-  SessionIcon,
-  KnowledgeIcon,
-  SkillsIcon,
-} from "@/components/icons/facet-icons";
+import { AgentIcon, SessionIcon, KnowledgeIcon, SkillsIcon } from "@/components/icons/facet-icons";
 import { useGlobalSearch } from "@/hooks/use-global-search";
 import { settingsNavigationSections } from "@/lib/settings-navigation";
 import { defaultNavigationSections } from "@/lib/navigation";
