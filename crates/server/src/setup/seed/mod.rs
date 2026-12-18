@@ -1302,42 +1302,18 @@ mod tests {
     }
 
     #[test]
-    fn test_worker_harness_capabilities_are_registered() {
-        // Verify all capability IDs referenced by Worker harness exist in the registry
+    fn test_every_preset_capability_is_registered() {
         let registry =
             crate::platform::oss_capability_registry_for_grade(everruns_core::DeploymentGrade::Dev);
-
-        let built_in_harnesses = built_in_harnesses();
-        let worker = built_in_harnesses
-            .iter()
-            .find(|h| h.name == "worker")
-            .expect("Worker harness should exist");
-
-        for cap in &worker.capabilities {
-            assert!(
-                registry.has(cap.capability_id()),
-                "Capability '{}' referenced by Worker harness must be registered",
-                cap.capability_id()
-            );
-        }
-    }
-
-    #[test]
-    fn test_coding_capabilities_are_registered() {
-        let registry =
-            crate::platform::oss_capability_registry_for_grade(everruns_core::DeploymentGrade::Dev);
-
-        let coding = built_in_harnesses()
-            .into_iter()
-            .find(|h| h.name == "coding")
-            .expect("coding is a built-in preset");
-
-        for cap in &coding.capabilities {
-            assert!(
-                registry.has(cap.capability_id()),
-                "Capability '{}' referenced by Coding must be registered",
-                cap.capability_id()
-            );
+        for harness in built_in_harnesses() {
+            for cap in &harness.capabilities {
+                assert!(
+                    registry.has(cap.capability_id()),
+                    "Capability '{}' referenced by {} must be registered",
+                    cap.capability_id(),
+                    harness.name
+                );
+            }
         }
     }
 
