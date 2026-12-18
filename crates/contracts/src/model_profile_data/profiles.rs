@@ -83,6 +83,19 @@ fn reasoning_effort_toggle() -> ReasoningEffortConfig {
     }
 }
 
+/// Mistral 5 Nano and Flash: reasoning is always on (`none` is a 400) and
+/// the effort takes low, high and max. Default high.
+fn reasoning_effort_mistral_5() -> ReasoningEffortConfig {
+    ReasoningEffortConfig {
+        values: vec![
+            effort(ReasoningEffort::Low, "Low"),
+            effort(ReasoningEffort::High, "High"),
+            effort(ReasoningEffort::Max, "Max"),
+        ],
+        default: ReasoningEffort::High,
+    }
+}
+
 /// Reasoning effort for pre-gpt-5.1 models (gpt-5, gpt-5-mini, gpt-5-nano, gpt-5-codex)
 /// Default: medium, supports: low, medium, high (no none)
 fn reasoning_effort_gpt5_pre51() -> ReasoningEffortConfig {
@@ -690,6 +703,29 @@ static REGISTRY: &[ModelDescriptor] = &[
             "mistral-small-2603",
             "mistral-small-latest",
             "mistralai/mistral-small-2603",
+        ],
+        ModelVendor::Mistral,
+        MISTRAL,
+    ),
+    // Mistral 5 Nano and Flash (public preview 2026-12-17, codename
+    // NemoChonk). La Plateforme serves `mistral-5-<size>` and the versioned
+    // `mistral-5-0-<size>`; OpenRouter `mistralai/`, Vercel `mistral/`.
+    md(
+        &[
+            "mistral-5-nano",
+            "mistral-5-0-nano",
+            "mistralai/mistral-5-nano",
+            "mistral/mistral-5-nano",
+        ],
+        ModelVendor::Mistral,
+        MISTRAL,
+    ),
+    md(
+        &[
+            "mistral-5-flash",
+            "mistral-5-0-flash",
+            "mistralai/mistral-5-flash",
+            "mistral/mistral-5-flash",
         ],
         ModelVendor::Mistral,
         MISTRAL,
