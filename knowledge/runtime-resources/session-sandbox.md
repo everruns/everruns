@@ -259,6 +259,20 @@ Hosted managed-Sandbox state is queryable product state in `sandboxes`,
 `sandbox_instances`, and `sandbox_checkpoints`. The Daytona sandbox id belongs
 to a disposable incarnation and may change after recovery.
 
+### Following the agent
+
+A session's primary Sandbox is pinned at create, but it is not pinned for
+life against its agent (owner, 2026-12-18). When the agent drops its Sandbox
+or moves to another harness, the sessions already running it follow from
+their next turn: the dropped Sandbox is released (`sandboxes.released_at`,
+the row kept, the provider box reclaimed by its lease) and the session's
+harness moves to the agent's. A session that chose its own harness or
+Sandbox at create (`sessions.own_setup`) keeps them; one older than that
+record is judged once from the agent revision it started on. A Sandbox the
+agent changed to another one is kept, since the session's files live there.
+Older sessions catch up with `everruns-server dataplane follow-agents <org>`.
+See [`data_plane/follow.rs`](../../crates/server/src/domains/data_plane/follow.rs).
+
 ### Fleet view and history
 
 The Sandboxes page (`/sandboxes`, `GET /v1/platform/sandboxes[/stats|/timeline|/{id}]`,

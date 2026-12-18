@@ -1,5 +1,11 @@
 # Everruns Knowledge Update Log
 
+## 2026-12-18
+
+- [Session sandbox](runtime-resources/session-sandbox.md#following-the-agent): sessions follow
+  their agent's harness and a dropped Sandbox unless they chose their own; older sessions catch up
+  with `dataplane follow-agents`.
+
 ## 2026-12-17
 
 - [Segment packs](execution/data-plane-v2/segment-packs.md): a new turn reads whole only the

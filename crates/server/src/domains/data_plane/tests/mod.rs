@@ -1336,6 +1336,7 @@ mod feed_mutable;
 mod feed_support;
 mod feed_wake;
 use feed_support::{ingest_and_process, summary};
+mod follow;
 mod mcp;
 mod memory;
 mod moves;

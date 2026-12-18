@@ -62,6 +62,7 @@ pub(crate) mod feed_custody;
 pub mod feed_health;
 mod feed_page;
 pub mod feed_worker;
+pub mod follow;
 pub mod mcp;
 pub mod memory;
 pub mod moves;
@@ -913,6 +914,26 @@ pub async fn agent_published(
     // sessions already running the agent from their next turn, as a v1
     // turn read its agent afresh. Off the edit's request: an agent may
     // have thousands of sessions.
+    // An agent that moved to another harness publishes a new key: the
+    // sessions still on its old harness follow it there (`follow.rs`).
+    if held.is_none_or(|held| held < n as i64)
+        && let Some(target) = db.engine_agent_key_target(agent_key).await?
+        && let Some(agent_id) = target.agent_id
+    {
+        let agent_id = everruns_contracts::typed_id::AgentId::from_uuid(agent_id);
+        let followed = follow::agent_harness_changed(cp.clone(), org_id, agent_id);
+        tokio::spawn(async move {
+            match followed.await {
+                Ok(0) => {}
+                Ok(moved) => {
+                    tracing::info!(org_id, %agent_id, moved, "sessions followed their agent's harness")
+                }
+                Err(error) => {
+                    tracing::warn!(org_id, %agent_id, %error, "sessions did not follow their agent's harness")
+                }
+            }
+        });
+    }
     if held.is_some_and(|held| held < n as i64) {
         let redefined = sessions::redefine_agent_sessions(cp.clone(), org_id, agent_key.to_owned());
         let agent_key = agent_key.to_owned();
