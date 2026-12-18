@@ -36,6 +36,24 @@ import { useConnectedClients, useRevokeConnectedClient } from "@/hooks/use-conne
 import { formatRelativeTime, formatShortDate } from "@/lib/formatting";
 import type { ConnectedClient } from "@/lib/api/types";
 
+function ClientLogo({ client }: { client: ConnectedClient }) {
+  // The server serves the logo as a data: URL it fetched once, so this never
+  // loads a third-party image (and the page CSP allows only self and data:).
+  if (client.logo?.startsWith("data:image/")) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={client.logo}
+        alt=""
+        className="size-7 shrink-0 border bg-background object-contain"
+        width={28}
+        height={28}
+      />
+    );
+  }
+  return <ClientInitial name={client.client_name} />;
+}
+
 function ClientInitial({ name }: { name: string }) {
   const initial = name.trim().charAt(0).toUpperCase() || "?";
   return (
@@ -128,9 +146,30 @@ export function ConnectedClientsPanel() {
                 {items.map((client) => (
                   <TableRow key={client.id}>
                     <TableCell>
-                      <div className="flex items-center gap-2 font-medium">
-                        <ClientInitial name={client.client_name} />
-                        <span>{client.client_name}</span>
+                      <div className="flex items-center gap-2">
+                        <ClientLogo client={client} />
+                        <div className="min-w-0">
+                          <div className="font-medium">
+                            {client.client_uri ? (
+                              <a
+                                href={client.client_uri}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="hover:underline"
+                              >
+                                {client.client_name}
+                              </a>
+                            ) : (
+                              client.client_name
+                            )}
+                          </div>
+                          {client.metadata_document_host && (
+                            <div className="text-xs text-muted-foreground">
+                              {ui("Verified by")}{" "}
+                              <span className="font-mono">{client.metadata_document_host}</span>
+                            </div>
+                          )}
+                        </div>
                       </div>
                     </TableCell>
                     <TableCell className="font-mono text-xs">

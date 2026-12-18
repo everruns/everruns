@@ -336,4 +336,5 @@ export const messages: Readonly<Record<string, string>> = {
   Scheduled: "预定",
   "Scheduled runs, last 24h": "过去 24 小时的预定运行次数",
   Schedules: "时间表",
+  "Verified by": "验证来源",
 };

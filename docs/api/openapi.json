@@ -48683,6 +48683,14 @@
             "type": "string",
             "description": "Name the client registered with. Self-declared: show it with the\nredirect hosts, which tell a real client apart from a lookalike."
           },
+          "client_uri": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The client's home page (HTTPS).",
+            "example": "https://claude.ai/"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -48700,6 +48708,22 @@
             ],
             "format": "date-time",
             "description": "Last request the client made on `/mcp`. Updated at most every few\nminutes."
+          },
+          "logo": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The client's logo as a `data:` image URL, fetched once from the URL\nthe client declared, so the page never loads a third-party image.",
+            "example": "data:image/png;base64,iVBORw0KGgo="
+          },
+          "metadata_document_host": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Host of the client's metadata document, for clients identified by a\nClient ID Metadata Document (an HTTPS URL as `client_id`). Unlike the\nname, this is verified: the document is served from that host.",
+            "example": "claude.ai"
           },
           "redirect_hosts": {
             "type": "array",

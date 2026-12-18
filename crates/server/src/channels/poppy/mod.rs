@@ -51,7 +51,7 @@ use crate::domains::sessions::SessionService;
 use crate::live_updates::event_delivery::EventDelivery;
 use crate::storage::{EncryptionService, StorageBackend};
 
-mod client;
+pub(crate) mod client;
 mod conversations;
 mod discovery;
 mod dpop;

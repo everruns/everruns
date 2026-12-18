@@ -171,8 +171,7 @@ cover organization overrides, tasks, resources, events, interactive replies, and
 refresh/reapproval without widening a narrowed grant. Exposing a selector before
 those checks exist would misrepresent consent.
 
-Inbound CIMD remains a separate authorization-server change. Outbound support in
-[runtime MCP](runtime-mcp.md) does not enable it. Before fetching an inbound client
-metadata URL, define allowed origins and implement pinned egress, redirect and
-size limits, client-id/document matching, bounded cache behavior, and metadata
-change handling. The current DCR flow continues without adding that SSRF surface.
+Clients identified by a Client ID Metadata Document (CIMD) list like any
+other: a grant keys on their URL `client_id`. The list adds the document host
+as "Verified by", the cached logo and the home page link; see
+[mcp.md](mcp.md#client-id-metadata-documents-cimd).

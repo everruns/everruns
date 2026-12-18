@@ -32,6 +32,81 @@ fn auth_user_for_render() -> AuthUser {
     }
 }
 
+fn client_row(name: &str) -> OAuthClientRow {
+    OAuthClientRow {
+        id: uuid::Uuid::nil(),
+        client_id: "mcp_client_test".to_string(),
+        client_secret_hash: String::new(),
+        client_name: name.to_string(),
+        redirect_uris: serde_json::json!([]),
+        created_at: chrono::Utc::now(),
+        source: "registered".to_string(),
+        client_uri: None,
+        logo_uri: None,
+        tos_uri: None,
+        policy_uri: None,
+        logo_data_url: None,
+        token_endpoint_auth_method: "client_secret_post".to_string(),
+        jwks_uri: None,
+        jwks: None,
+        metadata_fetched_at: None,
+    }
+}
+
+#[test]
+fn consent_shows_metadata_document_identity_logo_and_links() {
+    let mut client = client_row("Claude <b>");
+    client.client_id = "https://claude.ai/oauth/mcp-oauth-client-metadata".to_string();
+    client.source = "metadata_document".to_string();
+    client.logo_data_url = Some("data:image/png;base64,iVBORw0KGgo=".to_string());
+    client.client_uri = Some("https://claude.ai".to_string());
+    client.policy_uri = Some("https://anthropic.com/privacy\"onmouseover=\"x".to_string());
+    let html = render_authorize_confirm_page(
+        &authorize_query(),
+        &client,
+        &auth_user_for_render(),
+        "csrf",
+        "https://example.com",
+        None,
+    );
+    assert!(html.contains("metadata document at <strong>claude.ai</strong>"));
+    assert!(html.contains(r#"<img class="client-logo" src="data:image/png;base64,iVBORw0KGgo=""#));
+    assert!(html.contains(r#"href="https://claude.ai""#));
+    assert!(html.contains("Claude &lt;b&gt;"));
+    assert!(!html.contains("\"onmouseover"));
+
+    // A registered client without a logo gets its initial and the
+    // self-declared notice.
+    let html = render_authorize_confirm_page(
+        &authorize_query(),
+        &client_row("cursor"),
+        &auth_user_for_render(),
+        "csrf",
+        "https://example.com",
+        None,
+    );
+    assert!(html.contains(r#"client-initial" aria-hidden="true">C</span>"#));
+    assert!(html.contains("self-declared and not verified"));
+}
+
+#[test]
+fn assertion_issuer_reads_unverified_iss() {
+    use base64::Engine;
+    let enc = |v: serde_json::Value| {
+        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(v.to_string())
+    };
+    let jwt = format!(
+        "{}.{}.sig",
+        enc(serde_json::json!({"alg":"ES256"})),
+        enc(serde_json::json!({"iss":"https://chatgpt.com/oauth/client.json"}))
+    );
+    assert_eq!(
+        assertion_issuer(&jwt).as_deref(),
+        Some("https://chatgpt.com/oauth/client.json")
+    );
+    assert_eq!(assertion_issuer("not-a-jwt"), None);
+}
+
 #[test]
 fn consent_rejects_unimplemented_scopes_and_explains_localhost_trust() {
     for scope in ["mcp:read", "mcp read", "custom", "MCP"] {
@@ -43,7 +118,7 @@ fn consent_rejects_unimplemented_scopes_and_explains_localhost_trust() {
     query.redirect_uri = "http://localhost:9999/callback".into();
     let html = render_authorize_confirm_page(
         &query,
-        "<Trusted App>",
+        &client_row("<Trusted App>"),
         &auth_user_for_render(),
         "csrf",
         "https://example.com",
@@ -122,7 +197,7 @@ fn test_pkce_s256_rfc_example() {
 fn test_authorize_confirm_page_lists_grant_details() {
     let html = render_authorize_confirm_page(
         &authorize_query(),
-        "Cursor",
+        &client_row("Cursor"),
         &auth_user_for_render(),
         "csrf",
         "https://app.example.com",
@@ -160,7 +235,7 @@ fn test_authorize_confirm_page_escapes_dynamic_values() {
 
     let html = render_authorize_confirm_page(
         &query,
-        "Cursor <script>alert(\"x\")</script>",
+        &client_row("Cursor <script>alert(\"x\")</script>"),
         &user,
         "csrf&token",
         "https://app.example.com",
@@ -182,7 +257,7 @@ fn test_authorize_confirm_page_escapes_dynamic_values() {
 fn test_authorize_confirm_page_switch_account_link() {
     let html = render_authorize_confirm_page(
         &authorize_query(),
-        "Cursor",
+        &client_row("Cursor"),
         &auth_user_for_render(),
         "csrf",
         "https://app.example.com",
@@ -203,7 +278,7 @@ fn test_authorize_confirm_page_normalizes_empty_scope() {
 
     let html = render_authorize_confirm_page(
         &query,
-        "ChatGPT",
+        &client_row("ChatGPT"),
         &auth_user_for_render(),
         "csrf",
         "https://app.example.com",
