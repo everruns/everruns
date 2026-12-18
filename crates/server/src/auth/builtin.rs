@@ -297,6 +297,43 @@ impl BuiltinAuthBackend {
     /// tokens) and [`validate_mcp_token`](AuthBackend::validate_mcp_token)
     /// (MCP-scoped tokens). `auth_method` distinguishes the two so downstream
     /// extractors and audit can tell an MCP-resource caller apart.
+    /// Narrow an MCP caller to what its grant and its organizations allow:
+    /// read-only grants act as a read-only token, and organizations the
+    /// person did not select, or whose admins refuse the client, drop out of
+    /// the memberships every `/mcp` org lookup reads
+    /// (knowledge/integrations/mcp-connected-clients.md).
+    async fn limit_to_grant(
+        &self,
+        user: &mut AuthUser,
+        client: &super::mcp_attribution::McpClientAttribution,
+        client_source: &str,
+        access: super::mcp_grant_guard::GrantAccess,
+    ) -> Result<(), AuthError> {
+        if access.read_only {
+            user.pat_scope = Some(super::pat_scope::PatScope::Read);
+        }
+        if let Some(allowed) = &access.allowed_org_ids {
+            user.organizations
+                .retain(|org| allowed.contains(&org.org_id));
+        }
+        let org_ids: Vec<i64> = user.organizations.iter().map(|org| org.org_id).collect();
+        let refusals = self
+            .mcp_grant_guard
+            .org_refusals(
+                client.grant_id,
+                user.id,
+                &client.client_id,
+                client_source,
+                &org_ids,
+            )
+            .await?;
+        if !refusals.is_empty() {
+            user.organizations
+                .retain(|org| !refusals.iter().any(|(id, _)| *id == org.org_id));
+        }
+        Ok(())
+    }
+
     async fn auth_user_from_claims(
         &self,
         claims: super::jwt::AccessTokenClaims,
@@ -377,7 +414,7 @@ impl AuthBackend for BuiltinAuthBackend {
             })?;
         // A token minted under a grant stops working once the user revokes
         // that client (cached ~30s; fails closed on lookup errors).
-        self.mcp_grant_guard.check(&claims).await?;
+        let access = self.mcp_grant_guard.check(&claims).await?;
 
         let client = match (&claims.client_id, claims.grant_id) {
             (Some(client_id), Some(grant_id)) => {
@@ -387,16 +424,30 @@ impl AuthBackend for BuiltinAuthBackend {
                     .await
                     .map_err(|_| AuthError::unavailable("Could not load MCP client"))?
                     .ok_or_else(|| AuthError::unauthorized("Invalid MCP client"))?;
-                Some(super::mcp_attribution::McpClientAttribution {
-                    client_id: client_id.clone(),
-                    grant_id,
-                    client_name: row.client_name,
-                })
+                // The operator's policy applies to clients approved before it
+                // was tightened, too.
+                if super::mcp_client_policy::instance().refusal(&row).is_some() {
+                    return Err(AuthError::unauthorized(
+                        "This AI client is not allowed on this server",
+                    ));
+                }
+                Some((
+                    super::mcp_attribution::McpClientAttribution {
+                        client_id: client_id.clone(),
+                        grant_id,
+                        client_name: row.client_name.clone(),
+                    },
+                    row.source,
+                ))
             }
             _ => None,
         };
         let mut user = self.auth_user_from_claims(claims, AuthMethod::Mcp).await?;
-        user.mcp_client = client;
+        if let (Some((attribution, source)), Some(access)) = (&client, access) {
+            self.limit_to_grant(&mut user, attribution, source, access)
+                .await?;
+        }
+        user.mcp_client = client.map(|(attribution, _)| attribution);
         Ok(user)
     }
 
@@ -445,6 +496,10 @@ impl AuthBackend for BuiltinAuthBackend {
 
     async fn on_mcp_grant_revoked(&self, grant_id: Uuid) {
         self.mcp_grant_guard.forget(grant_id).await;
+    }
+
+    async fn on_mcp_client_policy_changed(&self) {
+        self.mcp_grant_guard.forget_org_refusals();
     }
 
     fn public_routes(&self) -> Option<Router> {

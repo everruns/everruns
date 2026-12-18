@@ -65,6 +65,11 @@ pub trait AuthBackend: Send + Sync + 'static {
     /// that do not override this, catch up when their cache expires (~30s).
     async fn on_mcp_grant_revoked(&self, _grant_id: uuid::Uuid) {}
 
+    /// Called after an organization changes which MCP clients it accepts, so
+    /// this replica drops cached organization refusals at once. Other
+    /// replicas catch up within the guard's cache lifetime.
+    async fn on_mcp_client_policy_changed(&self) {}
+
     /// Return root-level public routes that must not be nested under the API prefix.
     ///
     /// Used for endpoints like `/.well-known/*` and other browser-facing pages that

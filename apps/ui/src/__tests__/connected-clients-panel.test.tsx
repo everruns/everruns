@@ -5,10 +5,16 @@ import { ConnectedClientsPanel } from "@/components/connections/connected-client
 // (knowledge/integrations/mcp-connected-clients.md, phase 1).
 const mockUseConnectedClients = jest.fn();
 const mockUseRevokeConnectedClient = jest.fn();
+const mockUpdate = jest.fn();
 
 jest.mock("@/hooks/use-connected-clients", () => ({
   useConnectedClients: () => mockUseConnectedClients(),
   useRevokeConnectedClient: () => mockUseRevokeConnectedClient(),
+  useUpdateConnectedClient: () => ({
+    mutateAsync: mockUpdate,
+    isPending: false,
+    error: null,
+  }),
 }));
 
 const cursor = {
@@ -17,6 +23,10 @@ const cursor = {
   redirect_hosts: ["anysphere.cursor-retrieval"],
   access: "read_and_run",
   all_organizations: true,
+  organizations: [
+    { id: "org_personal", name: "Personal", selected: true },
+    { id: "org_acme", name: "Acme", selected: true, refused_because: "Blocked by an admin" },
+  ],
   created_at: "2026-01-02T00:00:00Z",
   last_used_at: null,
 };
@@ -131,5 +141,33 @@ describe("ConnectedClientsPanel", () => {
 
     await waitFor(() => expect(screen.queryByText("Disconnect Cursor?")).not.toBeInTheDocument());
     expect(mutateAsync).not.toHaveBeenCalled();
+  });
+
+  it("marks organizations whose admins refuse the client", () => {
+    mockUseConnectedClients.mockReturnValue({ data: [cursor], isLoading: false, error: null });
+    render(<ConnectedClientsPanel />);
+    expect(screen.getByText("Blocked in Acme")).toBeInTheDocument();
+  });
+
+  it("narrows a client to read only in selected organizations", async () => {
+    mockUpdate.mockResolvedValue(undefined);
+    mockUseConnectedClients.mockReturnValue({ data: [cursor], isLoading: false, error: null });
+
+    render(<ConnectedClientsPanel />);
+    fireEvent.click(screen.getByRole("button", { name: "Manage" }));
+    expect(await screen.findByText("Manage Cursor")).toBeInTheDocument();
+    expect(screen.getByText("Blocked by an admin")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByLabelText(/Read only/));
+    fireEvent.click(document.getElementById("client_all_orgs")!);
+    fireEvent.click(document.getElementById("client_org_org_acme")!);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(mockUpdate).toHaveBeenCalledWith({
+        grantId: cursor.id,
+        input: { access: "read_only", organization_ids: ["org_personal"] },
+      }),
+    );
   });
 });

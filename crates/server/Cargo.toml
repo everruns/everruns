@@ -177,6 +177,9 @@ image.workspace = true  # For image thumbnail generation
 tonic.workspace = true
 prost.workspace = true
 serde_urlencoded.workspace = true
+# Repeated form fields (consent organization checkboxes); also what
+# axum-extra::extract::Query uses.
+serde_html_form = "0.4"
 url.workspace = true
 
 everruns-core = { path = "../core", features = ["agent-package", "ag-ui", "ag-ui-projection", "builtins", "channel-auth", "channels", "direct-egress", "host", "mcp", "mcp-wag", "observability", "session-token", "tree-sitter-outlines", "ui-capabilities", "voice", "engine", "actor-runtime"], default-features = false }
@@ -188,7 +191,6 @@ a2a.workspace = true
 a2a-client.workspace = true
 reqwest = { workspace = true, default-features = false, features = ["json", "stream", "rustls", "blocking", "http2"] }
 futures.workspace = true
-serde_html_form = "0.4"  # Same deserializer axum-extra::extract::Query uses
 everruns-sdk.workspace = true
 everruns-test-support = { path = "../test-support", default-features = false }
 # Template tests check the `github` capability enforces template settings.

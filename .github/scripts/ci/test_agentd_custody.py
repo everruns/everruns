@@ -215,7 +215,7 @@ class CustodyPolicy(unittest.TestCase):
                                         cp_fleet="real", provider="owned_local_tls_capture",
                                         earlier_reply_thread=True, first_durable_trigger=True,
                                         forged_reference_refused=True, persisted_schedule=True,
-                                        task_wake_latest_thread=True,
+                                        requester_wake_top_level=True, task_wake_latest_thread=True,
                                     ),
                                 )
                             (output / "report.json").write_text(json.dumps(report))

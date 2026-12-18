@@ -910,6 +910,11 @@ pub const ROUTES: &[(&str, &str, RouteAccess)] = &[
     ("POST", "/v1/platform/orgs", Never),
     ("GET", "/v1/platform/orgs/{org}", Read),
     ("PATCH", "/v1/platform/orgs/{org}", Write),
+    ("GET", "/v1/platform/orgs/{org}/ai-clients", Read),
+    // Organization policy over connected AI clients governs credentials, like
+    // revoking one: never through a personal access token.
+    ("PUT", "/v1/platform/orgs/{org}/ai-clients/mode", Never),
+    ("PUT", "/v1/platform/orgs/{org}/ai-clients/rules", Never),
     ("GET", "/v1/platform/orgs/{org}/feature-flags", Read),
     ("PATCH", "/v1/platform/orgs/{org}/feature-flags", Write),
     (
@@ -1262,6 +1267,11 @@ pub const ROUTES: &[(&str, &str, RouteAccess)] = &[
     ("GET", "/v1/platform/user/connected-clients", Read),
     (
         "DELETE",
+        "/v1/platform/user/connected-clients/{grant_id}",
+        Never,
+    ),
+    (
+        "PATCH",
         "/v1/platform/user/connected-clients/{grant_id}",
         Never,
     ),

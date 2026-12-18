@@ -19,7 +19,8 @@ use tower::ServiceExt;
 use everruns_server::api::state::ApiState;
 use everruns_server::auth::backend::AuthBackend;
 use everruns_server::auth::config::{AuthConfig, AuthMode, JwtConfig};
-use everruns_server::auth::middleware::extract_mcp_auth_user;
+use everruns_server::auth::middleware::{AuthUser, extract_mcp_auth_user};
+use everruns_server::auth::pat_scope::PatScope;
 use everruns_server::auth::{self, AuthState, BuiltinAuthBackend};
 use everruns_server::services::CapabilityService;
 use everruns_server::storage::StorageBackend;
@@ -32,6 +33,7 @@ const CODE_CHALLENGE: &str = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
 struct Harness {
     router: Router,
     auth_state: AuthState,
+    db: Arc<StorageBackend>,
 }
 
 fn harness() -> Harness {
@@ -55,7 +57,7 @@ fn harness() -> Harness {
     let api_state = ApiState::basic(
         db.clone(),
         None,
-        Arc::new(CapabilityService::new(db, None)),
+        Arc::new(CapabilityService::new(db.clone(), None)),
         auth_state.clone(),
     );
     let mut router = auth::routes(backend.clone())
@@ -63,7 +65,33 @@ fn harness() -> Harness {
     if let Some(public) = backend.public_routes() {
         router = router.merge(public);
     }
-    Harness { router, auth_state }
+    Harness {
+        router,
+        auth_state,
+        db,
+    }
+}
+
+/// Register a user who owns an organization of their own (registration alone
+/// leaves a user without one until onboarding). Returns the session cookie
+/// and the organization's public id.
+async fn register_owner(router: &Router, db: &StorageBackend, prefix: &str) -> (String, String) {
+    let email = unique_email(prefix);
+    let cookie = register_user(router, &email).await;
+    let user = db.get_user_by_email(&email).await.unwrap().unwrap();
+    let public_id = format!("org_{}", uuid::Uuid::now_v7().simple());
+    let org = db
+        .create_organization(everruns_server::storage::CreateOrganizationRow {
+            public_id: public_id.clone(),
+            name: format!("{prefix} org"),
+            created_by: Some(user.id),
+        })
+        .await
+        .unwrap();
+    db.add_organization_member(org.org_id, user.id, "owner")
+        .await
+        .unwrap();
+    (cookie, public_id)
 }
 
 async fn send(
@@ -135,9 +163,21 @@ async fn register_client(router: &Router) -> String {
 
 /// Approve the client on the consent page and return the authorization code.
 async fn approve(router: &Router, client_id: &str, cookie: &str) -> String {
+    approve_with(router, client_id, cookie, "mcp", "").await
+}
+
+/// Approve with a requested scope and extra consent form fields
+/// (`&access=read_only&org_scope=selected&org=...`).
+async fn approve_with(
+    router: &Router,
+    client_id: &str,
+    cookie: &str,
+    scope: &str,
+    choices: &str,
+) -> String {
     let path = format!(
         "/oauth/authorize?response_type=code&client_id={client_id}\
-         &redirect_uri={REDIRECT_URI}&scope=mcp&state=s1\
+         &redirect_uri={REDIRECT_URI}&scope={scope}&state=s1\
          &code_challenge={CODE_CHALLENGE}&code_challenge_method=S256"
     );
     let (status, _, html) = send(router, Method::GET, &path, None, Some(cookie)).await;
@@ -145,7 +185,7 @@ async fn approve(router: &Router, client_id: &str, cookie: &str) -> String {
     assert!(html.contains("self-declared name"));
     assert!(html.contains("Selected redirect host"));
     assert!(html.contains("Localhost does not verify"));
-    assert!(html.contains("not read-only"));
+    assert!(html.contains(r#"name="access" value="read_only""#));
     let marker = r#"name="csrf_token" value=""#;
     let start = html.find(marker).unwrap() + marker.len();
     let csrf = &html[start..start + html[start..].find('"').unwrap()];
@@ -153,7 +193,7 @@ async fn approve(router: &Router, client_id: &str, cookie: &str) -> String {
     let form = format!(
         "client_id={client_id}&redirect_uri={REDIRECT_URI}&response_type=code\
          &code_challenge={CODE_CHALLENGE}&code_challenge_method=S256\
-         &state=s1&scope=mcp&csrf_token={csrf}"
+         &state=s1&scope={scope}&csrf_token={csrf}{choices}"
     );
     let (status, headers, _) = send(
         router,
@@ -216,6 +256,10 @@ fn claims(token: &str) -> Value {
 
 /// Authenticate a bearer token the way the `/mcp` endpoint does.
 async fn mcp_auth(auth_state: &AuthState, token: &str) -> Result<(), StatusCode> {
+    mcp_user(auth_state, token).await.map(|_| ())
+}
+
+async fn mcp_user(auth_state: &AuthState, token: &str) -> Result<AuthUser, StatusCode> {
     let resource = claims(token)["aud"].as_str().unwrap().to_string();
     let (mut parts, _) = Request::builder()
         .uri("/mcp")
@@ -225,13 +269,14 @@ async fn mcp_auth(auth_state: &AuthState, token: &str) -> Result<(), StatusCode>
         .into_parts();
     extract_mcp_auth_user(&mut parts, auth_state, Some(&resource))
         .await
-        .map(|_| ())
         .map_err(|e| e.status)
 }
 
 #[tokio::test]
 async fn revoked_client_is_cut_off_and_reapproval_starts_a_new_grant() {
-    let Harness { router, auth_state } = harness();
+    let Harness {
+        router, auth_state, ..
+    } = harness();
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
@@ -345,55 +390,236 @@ async fn connected_clients_require_a_session() {
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
 
-#[tokio::test]
-async fn unsupported_scope_cannot_be_presented_or_approved_as_narrow_access() {
-    let Harness { router, .. } = harness();
-    let cookie = register_user(
-        &router,
-        &format!("scope-{}@example.com", uuid::Uuid::now_v7()),
-    )
-    .await;
-    let client_id = register_client(&router).await;
-    let path = format!(
-        "/oauth/authorize?response_type=code&client_id={client_id}&redirect_uri={REDIRECT_URI}&scope=mcp:read&state=s1&code_challenge={CODE_CHALLENGE}&code_challenge_method=S256"
-    );
-    let (status, _, _) = send(&router, Method::GET, &path, None, Some(&cookie)).await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
-    let (_, _, html) = send(
-        &router,
-        Method::GET,
-        &path.replace("mcp:read", "mcp"),
-        None,
-        Some(&cookie),
-    )
-    .await;
-    let marker = r#"name="csrf_token" value=""#;
-    let start = html.find(marker).unwrap() + marker.len();
-    let csrf = &html[start..start + html[start..].find('"').unwrap()];
-    let form = format!(
-        "client_id={client_id}&redirect_uri={REDIRECT_URI}&response_type=code&code_challenge={CODE_CHALLENGE}&code_challenge_method=S256&state=s1&scope=mcp:read&csrf_token={csrf}"
-    );
-    let (status, _, _) = send(
-        &router,
-        Method::POST,
-        "/oauth/authorize",
-        Some(("application/x-www-form-urlencoded", form)),
-        Some(&cookie),
-    )
-    .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
-    let (_, _, body) = send(
-        &router,
+async fn list_clients(router: &Router, cookie: &str) -> Value {
+    let (status, _, body) = send(
+        router,
         Method::GET,
         "/v1/platform/user/connected-clients",
         None,
+        Some(cookie),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    serde_json::from_str(&body).unwrap()
+}
+
+fn unique_email(prefix: &str) -> String {
+    format!("{prefix}-{}@example.com", uuid::Uuid::now_v7())
+}
+
+#[tokio::test]
+async fn unknown_scope_is_refused_before_consent() {
+    let Harness { router, .. } = harness();
+    let cookie = register_user(&router, &unique_email("scope")).await;
+    let client_id = register_client(&router).await;
+    let path = format!(
+        "/oauth/authorize?response_type=code&client_id={client_id}&redirect_uri={REDIRECT_URI}&scope=mcp:write&state=s1&code_challenge={CODE_CHALLENGE}&code_challenge_method=S256"
+    );
+    let (status, _, _) = send(&router, Method::GET, &path, None, Some(&cookie)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(list_clients(&router, &cookie).await["data"], json!([]));
+}
+
+#[tokio::test]
+async fn a_read_only_request_stays_read_only_even_if_the_form_asks_for_more() {
+    let Harness {
+        router, auth_state, ..
+    } = harness();
+    let cookie = register_user(&router, &unique_email("readonly")).await;
+    let client_id = register_client(&router).await;
+
+    // A forged form field cannot raise a mcp:read request.
+    let code = approve_with(
+        &router,
+        &client_id,
+        &cookie,
+        "mcp:read",
+        "&access=read_and_run",
+    )
+    .await;
+    let tokens = exchange(&router, &client_id, &code).await;
+    assert_eq!(tokens["scope"], "mcp:read");
+    let access = tokens["access_token"].as_str().unwrap();
+
+    // /mcp sees the same read scope a read-only personal access token has.
+    let user = mcp_user(&auth_state, access).await.unwrap();
+    assert_eq!(user.pat_scope, Some(PatScope::Read));
+
+    let list = list_clients(&router, &cookie).await;
+    assert_eq!(list["data"][0]["access"], "read_only");
+
+    // Refresh keeps the grant's access, not a wider default.
+    let (status, refreshed) = token_request(
+        &router,
+        json!({
+            "grant_type": "refresh_token",
+            "refresh_token": tokens["refresh_token"],
+            "client_id": client_id,
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{refreshed}");
+    assert_eq!(refreshed["scope"], "mcp:read");
+}
+
+#[tokio::test]
+async fn the_person_narrows_a_client_in_manage_and_it_applies_on_mcp() {
+    let Harness {
+        router,
+        auth_state,
+        db,
+    } = harness();
+    let (cookie, _) = register_owner(&router, &db, "manage").await;
+    let client_id = register_client(&router).await;
+    let code = approve(&router, &client_id, &cookie).await;
+    let tokens = exchange(&router, &client_id, &code).await;
+    assert_eq!(tokens["scope"], "mcp");
+    let access = tokens["access_token"].as_str().unwrap();
+    let before = mcp_user(&auth_state, access).await.unwrap();
+    assert_eq!(before.pat_scope, None);
+    assert!(!before.organizations.is_empty());
+
+    let list = list_clients(&router, &cookie).await;
+    let grant_id = list["data"][0]["id"].as_str().unwrap().to_string();
+    let orgs = list["data"][0]["organizations"].as_array().unwrap().clone();
+    assert!(orgs.iter().all(|org| org["selected"] == true));
+    let org_id = orgs[0]["id"].as_str().unwrap().to_string();
+
+    // An organization the person is not in is refused.
+    let (status, _, body) = send(
+        &router,
+        Method::PATCH,
+        &format!("/v1/platform/user/connected-clients/{grant_id}"),
+        Some((
+            "application/json",
+            json!({"access": "read_only", "organization_ids": ["org_00000000000000000000000000000000"]})
+                .to_string(),
+        )),
         Some(&cookie),
     )
     .await;
-    assert!(
-        serde_json::from_str::<Value>(&body).unwrap()["data"]
-            .as_array()
-            .unwrap()
-            .is_empty()
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+
+    let (status, _, body) = send(
+        &router,
+        Method::PATCH,
+        &format!("/v1/platform/user/connected-clients/{grant_id}"),
+        Some((
+            "application/json",
+            json!({"access": "read_only", "organization_ids": [org_id]}).to_string(),
+        )),
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+
+    // The same token is narrowed at once on this replica.
+    let after = mcp_user(&auth_state, access).await.unwrap();
+    assert_eq!(after.pat_scope, Some(PatScope::Read));
+    assert_eq!(after.organizations.len(), 1);
+    assert_eq!(after.organizations[0].public_id, org_id);
+    let list = list_clients(&router, &cookie).await;
+    assert_eq!(list["data"][0]["access"], "read_only");
+    assert_eq!(list["data"][0]["all_organizations"], false);
+}
+
+#[tokio::test]
+async fn an_organization_admin_sees_blocks_and_removes_a_client() {
+    let Harness {
+        router,
+        auth_state,
+        db,
+    } = harness();
+    let (cookie, org) = register_owner(&router, &db, "orgadmin").await;
+    let client_id = register_client(&router).await;
+    let code = approve(&router, &client_id, &cookie).await;
+    let tokens = exchange(&router, &client_id, &code).await;
+    let access = tokens["access_token"].as_str().unwrap();
+    let user = mcp_user(&auth_state, access).await.unwrap();
+    assert!(user.organizations.iter().any(|o| o.public_id == org));
+
+    // The admin view lists the client, the person using it, and its status.
+    let (status, _, body) = send(
+        &router,
+        Method::GET,
+        &format!("/v1/platform/orgs/{org}/ai-clients"),
+        None,
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let view: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(view["mode"], "any");
+    assert_eq!(view["clients"][0]["client_id"], client_id.as_str());
+    assert_eq!(view["clients"][0]["status"], "allowed_by_policy");
+    assert_eq!(view["clients"][0]["people"][0]["access"], "read_and_run");
+    let user_id = view["clients"][0]["people"][0]["user_id"].clone();
+
+    // Verified-only refuses this self-registered client here.
+    let (status, _, body) = send(
+        &router,
+        Method::PUT,
+        &format!("/v1/platform/orgs/{org}/ai-clients/mode"),
+        Some(("application/json", json!({"mode": "verified"}).to_string())),
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let user = mcp_user(&auth_state, access).await.unwrap();
+    assert!(user.organizations.iter().all(|o| o.public_id != org));
+    let list = list_clients(&router, &cookie).await;
+    let here = list["data"][0]["organizations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|o| o["id"] == org.as_str())
+        .unwrap()
+        .clone();
+    assert!(here["refused_because"].is_string(), "{list}");
+
+    // Allowing the client overrides the mode.
+    let rule = |body: Value| {
+        let router = router.clone();
+        let cookie = cookie.clone();
+        let org = org.clone();
+        async move {
+            send(
+                &router,
+                Method::PUT,
+                &format!("/v1/platform/orgs/{org}/ai-clients/rules"),
+                Some(("application/json", body.to_string())),
+                Some(&cookie),
+            )
+            .await
+            .0
+        }
+    };
+    assert_eq!(
+        rule(json!({"client_id": client_id, "rule": "allow"})).await,
+        StatusCode::NO_CONTENT
     );
+    let user = mcp_user(&auth_state, access).await.unwrap();
+    assert!(user.organizations.iter().any(|o| o.public_id == org));
+
+    // Removing one person beats the allow; a member rule cannot be "allow".
+    assert_eq!(
+        rule(json!({"client_id": client_id, "user_id": user_id, "rule": "allow"})).await,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        rule(json!({"client_id": client_id, "user_id": user_id, "rule": "block"})).await,
+        StatusCode::NO_CONTENT
+    );
+    let user = mcp_user(&auth_state, access).await.unwrap();
+    assert!(user.organizations.iter().all(|o| o.public_id != org));
+    let (_, _, body) = send(
+        &router,
+        Method::GET,
+        &format!("/v1/platform/orgs/{org}/ai-clients"),
+        None,
+        Some(&cookie),
+    )
+    .await;
+    let view: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(view["clients"][0]["people"][0]["removed"], true);
 }

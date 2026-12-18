@@ -27429,6 +27429,141 @@
         }
       }
     },
+    "/v1/platform/orgs/{org}/ai-clients": {
+      "get": {
+        "tags": [
+          "Organizations"
+        ],
+        "summary": "List AI clients acting in the organization",
+        "description": "Admins only. External AI clients (Claude, ChatGPT, Cursor, ...) that members approved to act as them in this organization, who uses each, and the organization's policy over them.",
+        "operationId": "list_org_ai_clients",
+        "parameters": [
+          {
+            "name": "org",
+            "in": "path",
+            "description": "Organization public id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrgAiClientsResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admins only"
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "identity-access",
+          "support": "preview"
+        }
+      }
+    },
+    "/v1/platform/orgs/{org}/ai-clients/mode": {
+      "put": {
+        "tags": [
+          "Organizations"
+        ],
+        "summary": "Set which AI clients may act in the organization",
+        "description": "Admins only. `any`: every client a member approves; `verified`: only clients identified by a Client ID Metadata Document; `approved`: only clients an admin allowed. Applies to members' existing connections within about 30 seconds.",
+        "operationId": "set_org_ai_client_mode",
+        "parameters": [
+          {
+            "name": "org",
+            "in": "path",
+            "description": "Organization public id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetOrgAiClientModeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Updated"
+          },
+          "403": {
+            "description": "Admins only"
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "identity-access",
+          "support": "preview"
+        }
+      }
+    },
+    "/v1/platform/orgs/{org}/ai-clients/rules": {
+      "put": {
+        "tags": [
+          "Organizations"
+        ],
+        "summary": "Allow, block or remove an AI client in the organization",
+        "description": "Admins only. Without `user_id`: allow the client whatever the policy, block it for every member, or (`none`) let the policy decide. With `user_id`: `block` removes that member's use of the client in this organization only, `none` restores it.",
+        "operationId": "set_org_ai_client_rule",
+        "parameters": [
+          {
+            "name": "org",
+            "in": "path",
+            "description": "Organization public id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetOrgAiClientRuleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Updated"
+          },
+          "400": {
+            "description": "Invalid rule"
+          },
+          "403": {
+            "description": "Admins only"
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "identity-access",
+          "support": "preview"
+        }
+      }
+    },
     "/v1/platform/orgs/{org}/audit-logs": {
       "get": {
         "tags": [
@@ -40243,6 +40378,56 @@
           "group": "identity-access",
           "support": "preview"
         }
+      },
+      "patch": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Change an AI client's access",
+        "description": "Sets the access level (read only, or read and run) and the organizations one of your connected AI clients may act in. Applies to tokens already issued within about 30 seconds. Organizations whose admins refuse the client stay refused.",
+        "operationId": "update_connected_client",
+        "parameters": [
+          {
+            "name": "grant_id",
+            "in": "path",
+            "description": "Connected client (grant) id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateConnectedClientRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Updated"
+          },
+          "400": {
+            "description": "Invalid organizations"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "x-docs": {
+          "audience": "public",
+          "availability": "Everruns Cloud and self-hosted Platform",
+          "group": "identity-access",
+          "support": "preview"
+        }
       }
     },
     "/v1/platform/user/connection-migrations": {
@@ -48698,6 +48883,7 @@
           "redirect_hosts",
           "access",
           "all_organizations",
+          "organizations",
           "created_at"
         ],
         "properties": {
@@ -48754,6 +48940,13 @@
             "description": "Host of the client's metadata document, for clients identified by a\nClient ID Metadata Document (an HTTPS URL as `client_id`). Unlike the\nname, this is verified: the document is served from that host.",
             "example": "claude.ai"
           },
+          "organizations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConnectedClientOrganization"
+            },
+            "description": "Every organization the person belongs to, with whether the client\nmay act there and why an organization refuses it."
+          },
           "redirect_hosts": {
             "type": "array",
             "items": {
@@ -48770,6 +48963,36 @@
           "read_only",
           "read_and_run"
         ]
+      },
+      "ConnectedClientOrganization": {
+        "type": "object",
+        "description": "One of the person's organizations, as it applies to a connected client.",
+        "required": [
+          "id",
+          "name",
+          "selected"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Organization public id.",
+            "example": "org_0123456789abcdef0123456789abcdef"
+          },
+          "name": {
+            "type": "string"
+          },
+          "refused_because": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the organization refuses the client, when it does."
+          },
+          "selected": {
+            "type": "boolean",
+            "description": "Whether the person lets the client act here (always true when the\nclient may use all of the person's organizations)."
+          }
+        }
       },
       "ConnectedClientsResponse": {
         "type": "object",
@@ -72097,6 +72320,167 @@
           "deleted"
         ]
       },
+      "OrgAiClient": {
+        "type": "object",
+        "description": "A client acting (or ruled on) in the organization.",
+        "required": [
+          "client_id",
+          "client_name",
+          "redirect_hosts",
+          "rule",
+          "status",
+          "people"
+        ],
+        "properties": {
+          "client_id": {
+            "type": "string"
+          },
+          "client_name": {
+            "type": "string",
+            "description": "Self-declared unless `metadata_document_host` is set."
+          },
+          "client_uri": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_used_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "logo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "metadata_document_host": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "people": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrgAiClientPerson"
+            }
+          },
+          "redirect_hosts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "rule": {
+            "$ref": "#/components/schemas/OrgAiClientRule"
+          },
+          "status": {
+            "$ref": "#/components/schemas/OrgAiClientStatus"
+          }
+        }
+      },
+      "OrgAiClientMode": {
+        "type": "string",
+        "description": "Which clients may act in the organization.",
+        "enum": [
+          "any",
+          "verified",
+          "approved"
+        ]
+      },
+      "OrgAiClientPerson": {
+        "type": "object",
+        "description": "A member using a client in this organization.",
+        "required": [
+          "grant_id",
+          "user_id",
+          "name",
+          "email",
+          "access",
+          "approved_at",
+          "removed"
+        ],
+        "properties": {
+          "access": {
+            "$ref": "#/components/schemas/ConnectedClientAccess"
+          },
+          "approved_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "email": {
+            "type": "string"
+          },
+          "grant_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The member's grant (their approval of the client)."
+          },
+          "last_used_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Last request the client made for this member, in any organization."
+          },
+          "name": {
+            "type": "string"
+          },
+          "removed": {
+            "type": "boolean",
+            "description": "An admin removed this member's use of the client here."
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "OrgAiClientRule": {
+        "type": "string",
+        "description": "The organization's own decision about one client.",
+        "enum": [
+          "allow",
+          "block",
+          "none"
+        ]
+      },
+      "OrgAiClientStatus": {
+        "type": "string",
+        "description": "Whether the client may act in the organization, and why.",
+        "enum": [
+          "allowed",
+          "allowed_by_policy",
+          "blocked",
+          "not_verified",
+          "not_approved"
+        ]
+      },
+      "OrgAiClientsResponse": {
+        "type": "object",
+        "description": "The organization's AI clients page.",
+        "required": [
+          "mode",
+          "clients"
+        ],
+        "properties": {
+          "clients": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrgAiClient"
+            }
+          },
+          "mode": {
+            "$ref": "#/components/schemas/OrgAiClientMode"
+          }
+        }
+      },
       "OrgDecisionSettings": {
         "type": "object",
         "description": "The decision-model selection for the active organization.",
@@ -84871,6 +85255,44 @@
           }
         }
       },
+      "SetOrgAiClientModeRequest": {
+        "type": "object",
+        "description": "Set the organization's mode.",
+        "required": [
+          "mode"
+        ],
+        "properties": {
+          "mode": {
+            "$ref": "#/components/schemas/OrgAiClientMode"
+          }
+        }
+      },
+      "SetOrgAiClientRuleRequest": {
+        "type": "object",
+        "description": "Allow or block a client for every member, or remove one member's use.",
+        "required": [
+          "client_id",
+          "rule"
+        ],
+        "properties": {
+          "client_id": {
+            "type": "string",
+            "description": "The client's `client_id` (a metadata document URL for verified\nclients).",
+            "example": "https://claude.ai/oauth/mcp-oauth-client-metadata"
+          },
+          "rule": {
+            "$ref": "#/components/schemas/OrgAiClientRule"
+          },
+          "user_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Set to rule on one member's use only (`block` removes it here, `none`\nrestores it). Omit for a rule covering every member."
+          }
+        }
+      },
       "SetPluginChoice": {
         "type": "object",
         "description": "Request body for a person's choice about one plugin.",
@@ -91128,6 +91550,28 @@
               "null"
             ],
             "description": "Current lifecycle status."
+          }
+        }
+      },
+      "UpdateConnectedClientRequest": {
+        "type": "object",
+        "description": "Manage: new access and organizations for one of the person's clients.",
+        "required": [
+          "access"
+        ],
+        "properties": {
+          "access": {
+            "$ref": "#/components/schemas/ConnectedClientAccess"
+          },
+          "organization_ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Organization public ids the client may act in. Omit (or `null`) for\nall of the person's organizations."
           }
         }
       },

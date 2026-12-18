@@ -104,6 +104,15 @@ export const settingsNavigationSections: NavigationSection[] = [
         description: "Limit what schedules and other unattended work may run and spend",
       },
       {
+        // External AI clients members use here and which ones the org accepts.
+        name: "AI clients",
+        href: "/settings/organization-ai-clients",
+        keywords: ["claude", "chatgpt", "cursor", "connected clients", "mcp clients", "policy"],
+        icon: AppWindow,
+        minimumRole: "admin",
+        description: "See the AI apps members use here and choose which ones may act",
+      },
+      {
         name: "Approvals",
         href: "/settings/approvals",
         keywords: [
@@ -165,7 +174,7 @@ export const settingsNavigationSections: NavigationSection[] = [
         description: "Approved plugins you add to your own conversations",
       },
       {
-        name: "AI clients",
+        name: "My AI clients",
         href: "/settings/ai-clients",
         keywords: ["coding agent", "codex", "claude", "cursor", "chatgpt", "connected clients"],
         icon: AppWindow,

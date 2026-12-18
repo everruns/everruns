@@ -10,9 +10,10 @@ tags:
 ---
 # Connected AI Clients
 
-> Status: **Accepted** (2026-10-09). Phase 1 built (grants, revoke with the cached `/mcp`
-> check, `last_used_at`, Connected AI clients panel). Phase 2 now records inbound
-> client provenance and clarifies consent; phase 3 permission selection remains separate.
+> Status: **Accepted** (2026-10-09). Phases 1-3 built: grants and revoke (phase 1),
+> inbound client provenance (phase 2), and permissions on consent and in Manage with
+> `mcp:read` (phase 3, 2026-12-18). Organization control and the instance client
+> policy were added with phase 3 (sections 6 and 7).
 
 ## The problem
 
@@ -99,29 +100,33 @@ Implementation: [request context](../../crates/server/src/auth/mcp_attribution.r
 [message intake](../../crates/server/src/domains/messages/service/mod.rs), and
 [session creation](../../crates/server/src/domains/sessions/service/create.rs).
 
-### 4. Permissions (planned phase 3)
+### 4. Permissions
 
-The planned consent and Manage UI will offer two choices:
+Consent and **Manage** offer two choices for the workspace resource (`/mcp`):
 
 | Choice | Options | Enforced at |
 |---|---|---|
-| Access | **Read only**: `query`, `discover`, `me`, read-only commands, `resources/*`. **Read and run**: everything, including `execute` mutations, `agent_run` and `session_send_message` | MCP tool dispatch, using the command's `read_only()` flag. `agent_run` and messaging count as writes because they spend money and act |
-| Organizations | All my organizations, or selected ones | `McpResolvedOrg` and the per-call `organization_id` override |
+| Access | **Read only**: `query`, `discover`, `me`, read-only commands, `resources/*`. **Read and run**: everything, including `execute` mutations, `agent_run` and `session_send_message` | A read-only grant gives the request the same read scope a read-only personal access token has, so tool listing, dispatch, tasks and resources apply one gate ([builtin.rs](../../crates/server/src/auth/builtin.rs) `limit_to_grant`) |
+| Organizations | All my organizations, or selected ones | The request's organization list is narrowed to the grant's, and an explicit organization outside it reads as unknown (`AuthUser::may_use_org`) |
 
-After phase 3, a client may request `mcp:read` instead of `mcp`. The consent page will start
-from what the client asked for, and the user can only lower it. Personal access
-tokens keep their own page and full access. Giving them the same choices is a
-follow-up.
+A client may request `mcp:read` instead of `mcp`. Consent then offers only Read
+only; the person can lower a `mcp` request but never raise a `mcp:read` one.
+Token responses report the grant's effective scope. Re-approving replaces the
+grant's choices with the new consent; Manage only changes what the person picks,
+and the guard cache is dropped so the change lands within a minute.
+
+Personal access tokens keep their own page and their own scopes.
 
 ### 5. UI
 
-**Connected AI clients** is **Settings > AI clients**. Each row shows:
+**My AI clients** is **Settings > My AI clients**. Each row shows:
 
 - the client name and icon (from the registered `logo_uri` when given, else
   its initial)
 - the host it redirects to, which tells "Cursor" apart from a lookalike
 - when it was approved and when it was last used
-- access level and organizations, shown as badges
+- access level and organizations, shown as badges, and the organizations
+  whose admins refuse the client
 - **Manage**, to change access or organizations
 - **Revoke**, which confirms and then cuts the client off immediately
 
@@ -129,15 +134,44 @@ Registration starts accepting the optional RFC 7591 `logo_uri` and
 `client_uri` (HTTPS only, never fetched by the server, rendered as an image
 with a fallback) so rows aren't all letters.
 
-Org admins see nothing new in this proposal. An admin view of the clients
-acting in their organization is a natural follow-up once grants exist.
+### 6. Organization control
+
+Admins open **Settings > AI clients** (organization section, admin only) to see
+every client members use in the organization, who uses it, with which access and
+when, and to decide which clients may act there:
+
+| Mode | Admits |
+|---|---|
+| Any client (default) | every client a member approves |
+| Verified clients only | clients identified by a Client ID Metadata Document |
+| Approved clients only | clients an admin allowed |
+
+Per client an admin can **Allow** or **Block** it for everyone, and in Manage
+**Remove** one member's use of it. Precedence: a member removal, then block,
+then allow, then the mode. A refusal only applies inside that organization: the
+client keeps working in the member's other organizations, and the member sees a
+"Blocked in ..." badge and a disabled checkbox on consent. Rules are soft-deleted
+when changed (never purged) and every change is audited
+(`auth.mcp_oauth.org_policy.*`). Storage:
+[org_policy.rs](../../crates/server/src/storage/repositories/oauth_grants/org_policy.rs).
+
+### 7. Instance client policy
+
+Operators can refuse self-registered clients for the whole instance:
+`MCP_OAUTH_CLIENT_POLICY=verified` admits only metadata-document clients, and
+`MCP_OAUTH_TRUSTED_CLIENT_HOSTS` (comma-separated) narrows that to listed hosts
+and their subdomains. An unknown policy value fails closed to `verified`. The
+authorize page shows a refusal instead of consent, and `/mcp` rejects tokens of
+a refused client even if they were issued before the policy changed
+([mcp_client_policy.rs](../../crates/server/src/auth/mcp_client_policy.rs)).
 
 ## Phases
 
 1. Grants, the client and grant claims in the token, revoke with the
    cached check, `last_used_at`, and the list and Revoke in the UI.
 2. Attribution in change history and the audit log.
-3. Permissions on the consent page and in Manage, plus `mcp:read`.
+3. Permissions on the consent page and in Manage, plus `mcp:read`, organization
+   control and the instance client policy.
 
 Each phase is one PR and ships on its own.
 
@@ -149,6 +183,9 @@ Each phase is one PR and ships on its own.
 | A lookalike client name ("Cursor") | The list and consent page show the redirect host next to the self-declared name |
 | `logo_uri` used for tracking or SSRF | HTTPS only, the server never fetches it, and the UI loads it with `referrerpolicy=no-referrer` |
 | A read-only grant escalates through a command that writes | Read-only means `read_only()` commands only, so a command that does not declare it is denied |
+| A narrowed grant widens on refresh | Refresh reads the grant, not the original request; only a new consent or Manage changes it |
+| A member's client acts in an organization that refused it | The org list is narrowed per request from the grant and the org's rules (cached about 30 s, rejected if the lookup fails) |
+| A lookalike self-registered client | Organizations can require verified clients; operators can require them instance-wide |
 
 ## Decisions
 
@@ -158,18 +195,7 @@ Each phase is one PR and ships on its own.
 - A new grant covers **all organizations** by default, with "selected
   organizations" as an option.
 
-## Remaining authorization work
-
-Current inbound OAuth supports only full `mcp` access across the user's current
-memberships. Unsupported scopes, including `mcp:read`, are rejected before consent
-or approval; blank scope retains the existing `mcp` default. Consent and token
-responses describe effective authority, not arbitrary requested strings.
-
-Permission selection remains phase 3. The existing PAT read-only gate and domain
-command policies are useful building blocks, but OAuth grant enforcement must also
-cover organization overrides, tasks, resources, events, interactive replies, and
-refresh/reapproval without widening a narrowed grant. Exposing a selector before
-those checks exist would misrepresent consent.
+## Client ID Metadata Documents
 
 Clients identified by a Client ID Metadata Document (CIMD) list like any
 other: a grant keys on their URL `client_id`. The list adds the document host

@@ -1,20 +1,26 @@
 // Connected AI clients API: list and revoke the external MCP clients the
 // signed-in person approved on `/oauth/authorize`.
 //
-// Spec: knowledge/integrations/mcp-connected-clients.md (phase 1). User-scoped
+// Spec: knowledge/integrations/mcp-connected-clients.md. The member routes are user-scoped
 // like `/v1/platform/user/preferences`: a grant spans all of the person's organizations.
 // MCP access tokens are rejected on `/api/*`, so a connected client cannot list
-// or revoke grants itself.
+// or revoke grants itself. The organization routes (admins) list the clients
+// members use in the organization and set its policy over them.
 
 use crate::api::state::ApiState;
 use crate::auth::audit;
-use crate::auth::middleware::AuthUser;
-use crate::domains::connected_clients::{self, ConnectedClientsResponse};
+use crate::auth::middleware::{AuthUser, OrgAdmin};
+use crate::domains::connected_clients::{
+    self, ConnectedClientsResponse, UpdateConnectedClientRequest, UpdateError,
+};
+use crate::domains::org_ai_clients::{
+    self, OrgAiClientsResponse, RuleError, SetOrgAiClientModeRequest, SetOrgAiClientRuleRequest,
+};
 use axum::{
     Json, Router,
     extract::{ConnectInfo, Extension, Path, State},
     http::{HeaderMap, StatusCode},
-    routing::{delete, get},
+    routing::{delete, get, put},
 };
 use std::net::SocketAddr;
 use uuid::Uuid;
@@ -31,7 +37,19 @@ pub fn routes(state: ApiState) -> Router {
         )
         .route(
             "/v1/platform/user/connected-clients/{grant_id}",
-            delete(revoke_connected_client),
+            delete(revoke_connected_client).patch(update_connected_client),
+        )
+        .route(
+            "/v1/platform/orgs/{org}/ai-clients",
+            get(list_org_ai_clients),
+        )
+        .route(
+            "/v1/platform/orgs/{org}/ai-clients/mode",
+            put(set_org_ai_client_mode),
+        )
+        .route(
+            "/v1/platform/orgs/{org}/ai-clients/rules",
+            put(set_org_ai_client_rule),
         )
         .with_state(state)
 }
@@ -47,7 +65,7 @@ pub async fn list_connected_clients(
     State(state): State<ApiState>,
     user: AuthUser,
 ) -> Result<Json<ConnectedClientsResponse>, ApiError> {
-    let data = connected_clients::list(&state.db, user.id)
+    let data = connected_clients::list(&state.db, user.id, &user.organizations)
         .await
         .map_err(|e| internal("Failed to list connected AI clients", e))?;
     Ok(Json(ConnectedClientsResponse { data }))
@@ -79,6 +97,114 @@ pub async fn revoke_connected_client(
         "auth.mcp_oauth.revoke",
         audit::client_ip_from_connect_info(connect_info, &headers),
         serde_json::json!({"client_id": client_id, "grant_id": grant_id.to_string()}),
+    );
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(summary = "Change an AI client's access.", description = "Sets the access level (read only, or read and run) and the organizations one of your connected AI clients may act in. Applies to tokens already issued within about 30 seconds. Organizations whose admins refuse the client stay refused.", patch, path = "/v1/platform/user/connected-clients/{grant_id}", params(("grant_id" = Uuid, Path, description = "Connected client (grant) id")), request_body = UpdateConnectedClientRequest, responses((status = 204, description = "Updated"), (status = 400, description = "Invalid organizations"), (status = 401, description = "Authentication required"), (status = 404, description = "Not found")), tag = "users")]
+pub async fn update_connected_client(
+    State(state): State<ApiState>,
+    connect_info: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    user: AuthUser,
+    Path(grant_id): Path<Uuid>,
+    Json(request): Json<UpdateConnectedClientRequest>,
+) -> Result<StatusCode, ApiError> {
+    let client_id =
+        connected_clients::update(&state.db, user.id, &user.organizations, grant_id, &request)
+            .await
+            .map_err(|error| match error {
+                UpdateError::NotFound => ErrorResponse::new("Connected client not found")
+                    .into_response(StatusCode::NOT_FOUND),
+                UpdateError::InvalidOrganizations(message) => {
+                    ErrorResponse::new(message).into_response(StatusCode::BAD_REQUEST)
+                }
+                UpdateError::Storage(e) => internal("Failed to update connected AI client", e),
+            })?;
+    state.auth.backend.on_mcp_grant_revoked(grant_id).await;
+    audit::emit(
+        state.db.clone(),
+        user.organizations
+            .first()
+            .map(|o| o.org_id)
+            .unwrap_or(everruns_core::DEFAULT_ORG_ID),
+        Some(user.id),
+        "auth.mcp_oauth.grant.update",
+        audit::client_ip_from_connect_info(connect_info, &headers),
+        serde_json::json!({
+            "client_id": client_id,
+            "grant_id": grant_id.to_string(),
+            "access": request.access,
+            "organization_ids": request.organization_ids,
+        }),
+    );
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(summary = "List AI clients acting in the organization.", description = "Admins only. External AI clients (Claude, ChatGPT, Cursor, ...) that members approved to act as them in this organization, who uses each, and the organization's policy over them.", get, path = "/v1/platform/orgs/{org}/ai-clients", params(("org" = String, Path, description = "Organization public id")), responses((status = 200, description = "Success", body = OrgAiClientsResponse), (status = 403, description = "Admins only")), tag = "Organizations")]
+pub async fn list_org_ai_clients(
+    State(state): State<ApiState>,
+    OrgAdmin(org): OrgAdmin,
+) -> Result<Json<OrgAiClientsResponse>, ApiError> {
+    org_ai_clients::list(&state.db, org.org_id)
+        .await
+        .map(Json)
+        .map_err(|e| internal("Failed to list organization AI clients", e))
+}
+
+#[utoipa::path(summary = "Set which AI clients may act in the organization.", description = "Admins only. `any`: every client a member approves; `verified`: only clients identified by a Client ID Metadata Document; `approved`: only clients an admin allowed. Applies to members' existing connections within about 30 seconds.", put, path = "/v1/platform/orgs/{org}/ai-clients/mode", params(("org" = String, Path, description = "Organization public id")), request_body = SetOrgAiClientModeRequest, responses((status = 204, description = "Updated"), (status = 403, description = "Admins only")), tag = "Organizations")]
+pub async fn set_org_ai_client_mode(
+    State(state): State<ApiState>,
+    connect_info: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    user: AuthUser,
+    OrgAdmin(org): OrgAdmin,
+    Json(request): Json<SetOrgAiClientModeRequest>,
+) -> Result<StatusCode, ApiError> {
+    org_ai_clients::set_mode(&state.db, org.org_id, request.mode, user.id)
+        .await
+        .map_err(|e| internal("Failed to set organization AI client policy", e))?;
+    state.auth.backend.on_mcp_client_policy_changed().await;
+    audit::emit(
+        state.db.clone(),
+        org.org_id,
+        Some(user.id),
+        "auth.mcp_oauth.org_policy.mode",
+        audit::client_ip_from_connect_info(connect_info, &headers),
+        serde_json::json!({"mode": request.mode}),
+    );
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(summary = "Allow, block or remove an AI client in the organization.", description = "Admins only. Without `user_id`: allow the client whatever the policy, block it for every member, or (`none`) let the policy decide. With `user_id`: `block` removes that member's use of the client in this organization only, `none` restores it.", put, path = "/v1/platform/orgs/{org}/ai-clients/rules", params(("org" = String, Path, description = "Organization public id")), request_body = SetOrgAiClientRuleRequest, responses((status = 204, description = "Updated"), (status = 400, description = "Invalid rule"), (status = 403, description = "Admins only")), tag = "Organizations")]
+pub async fn set_org_ai_client_rule(
+    State(state): State<ApiState>,
+    connect_info: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    user: AuthUser,
+    OrgAdmin(org): OrgAdmin,
+    Json(request): Json<SetOrgAiClientRuleRequest>,
+) -> Result<StatusCode, ApiError> {
+    org_ai_clients::set_rule(&state.db, org.org_id, &request, user.id)
+        .await
+        .map_err(|error| match error {
+            RuleError::Invalid(message) => {
+                ErrorResponse::new(message).into_response(StatusCode::BAD_REQUEST)
+            }
+            RuleError::Storage(e) => internal("Failed to set organization AI client rule", e),
+        })?;
+    state.auth.backend.on_mcp_client_policy_changed().await;
+    audit::emit(
+        state.db.clone(),
+        org.org_id,
+        Some(user.id),
+        "auth.mcp_oauth.org_policy.rule",
+        audit::client_ip_from_connect_info(connect_info, &headers),
+        serde_json::json!({
+            "client_id": request.client_id,
+            "user_id": request.user_id,
+            "rule": request.rule,
+        }),
     );
     Ok(StatusCode::NO_CONTENT)
 }
