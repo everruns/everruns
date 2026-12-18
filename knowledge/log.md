@@ -6,6 +6,8 @@
   their agent's harness and a dropped Sandbox unless they chose their own; older sessions catch up
   with `dataplane follow-agents`.
 
+- [Slack integration](integrations/slack-integration.md): an explicit post no longer jumps to the newest Slack thread: a turn holding messages from two threads must name the one it answers, and thread results, continuations and reactions in channel-bound sessions answer in the newest thread instead of top-level.
+
 ## 2026-12-17
 
 - [Segment packs](execution/data-plane-v2/segment-packs.md): a new turn reads whole only the
