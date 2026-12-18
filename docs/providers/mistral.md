@@ -1,6 +1,6 @@
 ---
 title: Mistral AI
-description: Run Everruns agents on Mistral models (Mistral Large 4, Mistral 5 Flash and Nano, Medium, Small, Codestral) through La Plateforme, with reasoning and automatic model discovery.
+description: Run Everruns agents on Mistral models (Large 4, Mistral 5 Flash and Nano, Medium, Small, Codestral) through La Plateforme, with reasoning and model discovery.
 sidebar:
   label: Mistral AI
 ---
