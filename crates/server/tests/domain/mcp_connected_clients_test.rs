@@ -33,6 +33,7 @@ const CODE_CHALLENGE: &str = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
 struct Harness {
     router: Router,
     auth_state: AuthState,
+    db: Arc<StorageBackend>,
 }
 
 fn harness() -> Harness {
@@ -56,7 +57,7 @@ fn harness() -> Harness {
     let api_state = ApiState::basic(
         db.clone(),
         None,
-        Arc::new(CapabilityService::new(db, None)),
+        Arc::new(CapabilityService::new(db.clone(), None)),
         auth_state.clone(),
     );
     let mut router = auth::routes(backend.clone())
@@ -64,7 +65,33 @@ fn harness() -> Harness {
     if let Some(public) = backend.public_routes() {
         router = router.merge(public);
     }
-    Harness { router, auth_state }
+    Harness {
+        router,
+        auth_state,
+        db,
+    }
+}
+
+/// Register a user who owns an organization of their own (registration alone
+/// leaves a user without one until onboarding). Returns the session cookie
+/// and the organization's public id.
+async fn register_owner(router: &Router, db: &StorageBackend, prefix: &str) -> (String, String) {
+    let email = unique_email(prefix);
+    let cookie = register_user(router, &email).await;
+    let user = db.get_user_by_email(&email).await.unwrap().unwrap();
+    let public_id = format!("org_{}", uuid::Uuid::now_v7().simple());
+    let org = db
+        .create_organization(everruns_server::storage::CreateOrganizationRow {
+            public_id: public_id.clone(),
+            name: format!("{prefix} org"),
+            created_by: Some(user.id),
+        })
+        .await
+        .unwrap();
+    db.add_organization_member(org.org_id, user.id, "owner")
+        .await
+        .unwrap();
+    (cookie, public_id)
 }
 
 async fn send(
@@ -247,7 +274,9 @@ async fn mcp_user(auth_state: &AuthState, token: &str) -> Result<AuthUser, Statu
 
 #[tokio::test]
 async fn revoked_client_is_cut_off_and_reapproval_starts_a_new_grant() {
-    let Harness { router, auth_state } = harness();
+    let Harness {
+        router, auth_state, ..
+    } = harness();
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
@@ -393,7 +422,9 @@ async fn unknown_scope_is_refused_before_consent() {
 
 #[tokio::test]
 async fn a_read_only_request_stays_read_only_even_if_the_form_asks_for_more() {
-    let Harness { router, auth_state } = harness();
+    let Harness {
+        router, auth_state, ..
+    } = harness();
     let cookie = register_user(&router, &unique_email("readonly")).await;
     let client_id = register_client(&router).await;
 
@@ -433,8 +464,12 @@ async fn a_read_only_request_stays_read_only_even_if_the_form_asks_for_more() {
 
 #[tokio::test]
 async fn the_person_narrows_a_client_in_manage_and_it_applies_on_mcp() {
-    let Harness { router, auth_state } = harness();
-    let cookie = register_user(&router, &unique_email("manage")).await;
+    let Harness {
+        router,
+        auth_state,
+        db,
+    } = harness();
+    let (cookie, _) = register_owner(&router, &db, "manage").await;
     let client_id = register_client(&router).await;
     let code = approve(&router, &client_id, &cookie).await;
     let tokens = exchange(&router, &client_id, &code).await;
@@ -490,14 +525,18 @@ async fn the_person_narrows_a_client_in_manage_and_it_applies_on_mcp() {
 
 #[tokio::test]
 async fn an_organization_admin_sees_blocks_and_removes_a_client() {
-    let Harness { router, auth_state } = harness();
-    let cookie = register_user(&router, &unique_email("orgadmin")).await;
+    let Harness {
+        router,
+        auth_state,
+        db,
+    } = harness();
+    let (cookie, org) = register_owner(&router, &db, "orgadmin").await;
     let client_id = register_client(&router).await;
     let code = approve(&router, &client_id, &cookie).await;
     let tokens = exchange(&router, &client_id, &code).await;
     let access = tokens["access_token"].as_str().unwrap();
     let user = mcp_user(&auth_state, access).await.unwrap();
-    let org = user.organizations[0].public_id.clone();
+    assert!(user.organizations.iter().any(|o| o.public_id == org));
 
     // The admin view lists the client, the person using it, and its status.
     let (status, _, body) = send(
