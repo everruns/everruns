@@ -627,21 +627,17 @@
     },
     {
       "category": "Data",
-      "dependencies": [
-        "session_file_system"
-      ],
+      "dependencies": [],
       "docs_slug": "data-knowledge",
       "feature_flag": null,
-      "features": [
-        "file_system"
-      ],
+      "features": [],
       "grades": [
         "prod",
         "dev"
       ],
       "id": "data_knowledge",
       "name": "Data Knowledge",
-      "status": "available",
+      "status": "retired",
       "tier": "agent",
       "tools": []
     },

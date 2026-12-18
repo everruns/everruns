@@ -482,7 +482,7 @@ async fn platform_store_uses_session_owner_permissions() {
 
     let script_error = store
         .platform_execute(serde_json::json!({
-            "commands": "create_harness --name forbidden-script"
+            "commands": "create_provider --name forbidden-script --provider-type openai"
         }))
         .await
         .expect_err("member should not mutate through the command surface");

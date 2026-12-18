@@ -123,24 +123,24 @@ fn test_update_session_request_sets_actor_when_present() {
 }
 
 #[tokio::test]
-async fn test_resolve_session_harness_id_defaults_to_generic() {
+async fn test_resolve_session_harness_id_defaults_to_base() {
     let db = StorageBackend::test_database();
     let row = db
         .create_harness(
             42,
             CreateHarnessRow {
                 localizations: Default::default(),
-                name: "generic".to_string(),
-                display_name: Some("Generic".to_string()),
+                name: "base".to_string(),
+                display_name: Some("Base".to_string()),
                 icon: None,
-                description: Some("Generic".to_string()),
+                description: Some("Base".to_string()),
                 intro_markdown: None,
                 short_description: None,
                 starters: serde_json::json!([]),
                 system_prompt: Some("You are helpful.".to_string()),
                 parent_harness_id: None,
                 default_model_id: None,
-                tags: vec!["generic".to_string()],
+                tags: vec![],
                 initial_files: serde_json::json!([]),
                 mcp_servers: serde_json::json!({}),
                 is_built_in: true,

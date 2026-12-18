@@ -502,8 +502,11 @@ fn every_restorable_kind_names_an_update_command_that_takes_its_id() {
     for kind in EntityKind::ALL {
         let Some((command, id_param)) = snapshot::restore_command(*kind) else {
             assert!(
-                matches!(kind, EntityKind::Session | EntityKind::KnowledgeIndexer),
-                "only conversation state and immutable search-account definitions have no update command"
+                matches!(
+                    kind,
+                    EntityKind::Session | EntityKind::KnowledgeIndexer | EntityKind::Harness
+                ),
+                "only conversation state, immutable search-account definitions and read-only harness presets have no update command"
             );
             continue;
         };
@@ -1269,7 +1272,7 @@ fn pre_localization_snapshots_match_empty_overlays_but_detect_edits() {
 
 #[test]
 fn restoring_pre_localization_history_clears_current_overlays() {
-    for kind in [EntityKind::Agent, EntityKind::Harness] {
+    for kind in [EntityKind::Agent] {
         let (_, params) = super::snapshot::restore_call(
             kind,
             "resource",
