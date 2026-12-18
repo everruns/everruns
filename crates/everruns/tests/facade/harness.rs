@@ -205,8 +205,8 @@ async fn conversation_preset_runs_a_minimal_framework_session() {
         .start()
         .await
         .unwrap();
-    // Conversation carries dialogue, approval, retained-history retrieval and
-    // durable memory: no workspace, shell or web search.
+    // Conversation carries dialogue, approval, retained-history retrieval,
+    // tool search, budgets and durable memory: no workspace, shell or web search.
     let tools = session.inspect().await.unwrap().tools;
     assert!(
         tools.iter().all(|tool| tool.name.contains("approval")
@@ -214,6 +214,8 @@ async fn conversation_preset_runs_a_minimal_framework_session() {
                 tool.name.as_str(),
                 "ask_user"
                     | "query_history"
+                    | "tool_search"
+                    | "check_budget"
                     | "remember"
                     | "recall"
                     | "forget"

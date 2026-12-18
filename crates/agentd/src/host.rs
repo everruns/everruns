@@ -677,7 +677,7 @@ mod tests {
                 .filter(|id| {
                     !registry.has(id)
                         && !everruns::hosting::services::is_framework_capability(id)
-                        && overrides.get(id.as_str()).is_none()
+                        && !overrides.contains_key(id.as_str())
                 })
                 .collect();
             assert!(
