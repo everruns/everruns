@@ -219,15 +219,34 @@ pub fn resolve_capability_configs(
         crate::capability::delegation::canonicalize_delegation_capabilities(selected_configs);
     let selected_configs = canonical.as_slice();
     let mut selected_ids: Vec<String> = Vec::new();
+    // Configs a definition (a plugin) installs with: used only when the agent
+    // has no config of its own for that capability. First install wins.
+    let mut installed_configs: std::collections::HashMap<String, serde_json::Value> =
+        std::collections::HashMap::new();
     for config in selected_configs {
         // `declarative:`, `plugin:` and `injected:` carry a
-        // `DeclarativeCapabilityDefinition` config that may declare dependencies.
+        // `DeclarativeCapabilityDefinition` config that may declare dependencies
+        // and capabilities to install.
         if carries_declarative_definition(config.capability_id())
             && let Ok(definition) = serde_json::from_value::<DeclarativeCapabilityDefinition>(
                 config.config_value().clone(),
             )
         {
             selected_ids.extend(definition.dependencies);
+            for installed in definition.installs {
+                // Only built-in refs; a nested definition is never installed.
+                if carries_declarative_definition(&installed.capability_ref) {
+                    continue;
+                }
+                let id = registry
+                    .canonical_id(&installed.capability_ref)
+                    .unwrap_or(&installed.capability_ref)
+                    .to_string();
+                installed_configs
+                    .entry(id)
+                    .or_insert_with(|| installed.config.clone());
+                selected_ids.push(installed.capability_ref);
+            }
         }
         selected_ids.push(config.capability_id().to_string());
     }
@@ -250,6 +269,7 @@ pub fn resolve_capability_configs(
         .map(|capability_id| {
             explicit_configs
                 .get(&capability_id)
+                .or_else(|| installed_configs.get(&capability_id))
                 .cloned()
                 .map(|config| AgentCapabilityConfig::with_config(capability_id.clone(), config))
                 .unwrap_or_else(|| AgentCapabilityConfig::new(capability_id))

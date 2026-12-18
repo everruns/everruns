@@ -239,6 +239,24 @@ plugins carry only a declared requirement, so installs from before
 declarations keep working where they already run; plugins that come from "all
 approved" carry the strict default.
 
+## Installed capabilities
+
+A plugin can turn on built-in capabilities that are neither MCP, skills nor
+hooks, such as image generation: `extensions["com.everruns"].capabilities`, a
+list of `{"ref": "<capability id>", "config": {...}}` (a bare string is a ref
+with no config). The compiler keeps them as the definition's `installs`;
+resolution (`resolve_capability_configs`) turns each on with its config unless
+the agent configures the same capability itself, which wins. Decision
+(harness model, 2026-12-18): this is how first-party features reach an agent as
+plugins instead of as harness or picker entries.
+
+Only built-in refs are accepted, at most eight, each once. The installing
+server drops an entry it does not run, whose config its capability rejects, or
+that is high-risk (a plugin can be attached by people who may not assign
+high-risk capabilities), and reports each drop as an install warning. Org
+declarative capabilities may carry `installs` too; they pass the same
+high-risk assignment gate as `dependencies`.
+
 ## Agent plugins
 
 An agent takes either every approved plugin or the ones it names. "All" is one
