@@ -126,6 +126,7 @@ impl DbSlackActionInvoker {
                 bot_token: config.bot_token,
                 channel,
                 thread_ts,
+                lent_to: None,
             });
         }
         // Decision (2026-12-15): an input the platform delivered had its
@@ -186,6 +187,7 @@ impl DbSlackActionInvoker {
             bot_token: config.bot_token,
             channel,
             thread_ts,
+            lent_to: None,
         })
     }
 

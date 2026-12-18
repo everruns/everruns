@@ -220,6 +220,15 @@ session's latest Slack message: inline in a direct message, top-level in a
 `per_channel` channel, and in the thread for a `per_thread` session. A session
 that has never received a Slack message cannot post.
 
+An agent started by another agent, as a subagent or thread, has no Slack
+conversation of its own. If its starter came from Slack, it can post into the
+starter's current thread instead, as the starter's bot, with its own name in
+bold in front of the message, after you allow it:
+`everruns agents helper-connections set --agent-id <helper> --kind slack --mode inherit`.
+It can only post and share files there: no other channel, no reply to an
+earlier message, no reactions. This is off by default, so a helper's messages
+stay with its starter, which posts the result.
+
 To run on a clock in a conversation from the start, before anyone has written,
 give a schedule trigger a Slack target instead: see
 [Run in a Slack conversation](/features/agent-triggers/#run-in-a-slack-conversation).

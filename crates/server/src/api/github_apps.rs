@@ -109,6 +109,8 @@ pub fn agent_routes(state: super::state::ApiState) -> Router {
         .command::<DisconnectAgentGitHub>()
         .command::<UseAgentEverrunsApp>()
         .command::<SetAgentGitHubAsHelper>()
+        .command::<crate::domains::agents::helper_connections::GetAgentHelperConnections>()
+        .command::<crate::domains::agents::helper_connections::SetAgentHelperConnection>()
         .with_state(state)
 }
 

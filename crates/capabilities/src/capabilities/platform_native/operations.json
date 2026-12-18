@@ -12509,6 +12509,24 @@
     "read_only": true
   },
   {
+    "description": "Show, for GitHub, Slack and MCP sign-ins, whether an agent acts through the starting agent's connection (`inherit`) or its own (`own`) when another agent starts it as a helper (a subagent or thread). GitHub and MCP default to `inherit`, Slack to `own`.",
+    "input_schema": {
+      "description": "Show how an agent uses each kind of connection when another agent starts it.",
+      "properties": {
+        "agent_id": {
+          "description": "Agent's prefixed public identifier.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "agent_id"
+      ],
+      "type": "object"
+    },
+    "name": "get_agent_helper_connections",
+    "read_only": true
+  },
+  {
     "description": "Get a single saved script by id.",
     "input_schema": {
       "description": "Get a single saved script by id.",
@@ -21364,6 +21382,53 @@
       "description": "Choose how an agent acts on GitHub when another agent starts it."
     },
     "name": "set_agent_github_as_helper",
+    "read_only": false
+  },
+  {
+    "description": "Choose whether an agent acts through the starting agent's connection (`inherit`) or its own (`own`) for one kind of connection (`github`, `slack` or `mcp`) when another agent starts it as a helper. A helper that inherits Slack posts its messages into the starting agent's current Slack thread, as that agent's bot; one that inherits MCP uses the MCP servers the starting agent signed in to as itself. Lent connections are narrowed to what this agent may do.",
+    "input_schema": {
+      "$defs": {
+        "HelperConnectionRequest": {
+          "description": "One kind's mode.",
+          "properties": {
+            "kind": {
+              "description": "`github`, `slack` or `mcp`.",
+              "example": "slack",
+              "type": "string"
+            },
+            "mode": {
+              "description": "`inherit`: act through the starting agent's connection. `own`: act\nthrough this agent's own.",
+              "example": "inherit",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "mode"
+          ],
+          "type": "object"
+        }
+      },
+      "allOf": [
+        {
+          "$ref": "#/$defs/HelperConnectionRequest"
+        },
+        {
+          "properties": {
+            "agent_id": {
+              "description": "Agent's prefixed public identifier.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "agent_id"
+          ],
+          "type": "object"
+        }
+      ],
+      "description": "Choose how an agent uses one kind of connection when another agent starts it."
+    },
+    "name": "set_agent_helper_connection",
     "read_only": false
   },
   {
