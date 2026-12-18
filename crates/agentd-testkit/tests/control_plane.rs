@@ -849,3 +849,43 @@ async fn a_moved_session_takes_no_message_until_its_import_is_done() {
         .await;
     assert_eq!(listed["data"][0]["name"], "notes", "{listed}");
 }
+
+/// Decision: a fleet whose control plane drives it stands each node up
+/// with an install, as production does (`AGENTD_INSTALL`, `node --install`).
+/// The control plane reaches a node only through the public namespace API,
+/// its first call being `PUT /v1/namespaces/{org}`; a fleet started without
+/// one answers 404 and every session create ends as `data_plane_unavailable`.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fleet_started_with_an_install_serves_the_namespace_api() {
+    use base64::Engine as _;
+    use everruns_agentd::node_control::{ControlPlane, DpKey};
+    use everruns_contracts::dataplane_seal as seal;
+    use reqwest::Method;
+
+    let key = seal::random_key();
+    let mut cp = ControlPlane::new("http://127.0.0.1:9");
+    cp.data_plane = "install-e2e".into();
+    cp.token = Some(uuid::Uuid::new_v4().simple().to_string());
+    cp.dp_key = Some(DpKey(key));
+    cp.jwks_url = None;
+    let fleet = Fleet::start_with_install(Some(cp)).await;
+    fleet.check();
+
+    let encoded = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(key);
+    for base in fleet.bases() {
+        let made = fleet
+            .http
+            .request(
+                Method::PUT,
+                format!("{base}/v1/namespaces/install-e2e-check"),
+            )
+            .json(&json!({ "key": encoded }))
+            .send()
+            .await
+            .unwrap();
+        let status = made.status();
+        let body = made.text().await.unwrap();
+        assert_eq!(status, 200, "{base}: {body}");
+    }
+    fleet.check();
+}

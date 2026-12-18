@@ -1206,6 +1206,16 @@ pub(crate) fn install_on_node(gateway: Arc<Gateway>, store: crate::store::Store)
             return axum::Router::new();
         }
     };
+    install_on_node_with(gateway, store, dp_key)
+}
+
+/// [`install_on_node`], the plane's key given by the caller rather than
+/// read from `AGENTD_DP_KEY`: for a fleet that holds one key per plane.
+pub fn install_on_node_with(
+    gateway: Arc<Gateway>,
+    store: crate::store::Store,
+    dp_key: everruns_contracts::dataplane_seal::Key,
+) -> axum::Router {
     let install = crate::install::Install::new(
         crate::install::INSTALL,
         dp_key,

@@ -41,7 +41,10 @@ async fn real_cp_runtime5_injection_and_external_maintenance() {
     cp.token = Some(token.clone());
     cp.dp_key = Some(DpKey(key));
     cp.jwks_url = None;
-    let mut fleet = Fleet::start_with_cp(Some(cp)).await;
+    // The control plane drives agentd only through the public namespace
+    // API, which a node serves only when it runs an install
+    // (`AGENTD_INSTALL`, `node --install`).
+    let mut fleet = Fleet::start_with_install(Some(cp)).await;
     // The CP seals even the empty LlmSim provider key with this plane key.
     fleet.executor(1).set_dp_key(key);
     for shard in [0, 1] {

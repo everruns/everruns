@@ -123,6 +123,12 @@ pub struct Fleet {
     /// Set before the test stops a node, so the error its serve returns
     /// as the runtime winds down (a cancelled task) is not a failure.
     stopping: BTreeMap<(u32, u64), Arc<AtomicBool>>,
+    /// The plane key every node serves an install with, when the fleet
+    /// stands up one ([`start_with_install`](Self::start_with_install)); a
+    /// fleet that does not keeps [`serve_node_on`] as before.
+    ///
+    /// [`serve_node_on`]: everruns_agentd::cli::serve_node_on
+    install_key: Option<everruns_contracts::dataplane_seal::Key>,
 }
 
 impl Drop for Fleet {
@@ -157,25 +163,50 @@ impl Fleet {
     pub async fn start_with_cp(
         control_plane: Option<everruns_agentd::node_control::ControlPlane>,
     ) -> Self {
-        Self::start_opts(control_plane, 0).await
+        Self::start_opts(control_plane, 0, None).await
+    }
+
+    /// [`start_with_cp`](Self::start_with_cp), every node also serving the
+    /// install its control plane drives it through: the push and namespace
+    /// API ([`install::routes`]) and `/v1/stream`. A node serves those only
+    /// when an install runs, which production turns on with
+    /// `AGENTD_INSTALL`/`node --install`; without them the control plane's
+    /// `PUT /v1/namespaces/{org}` and `POST .../sessions` reach nothing.
+    ///
+    /// The plane key comes from `control_plane.dp_key` rather than the
+    /// environment, so a fleet can hold one key per plane (as
+    /// `serve_node_with_gateway` already applies). The install's caller is
+    /// the fleet's controller (`FLEET_CALLER`), so the control plane needs
+    /// only the link token it already sends.
+    ///
+    /// [`install::routes`]: everruns_agentd::install::routes
+    pub async fn start_with_install(
+        control_plane: Option<everruns_agentd::node_control::ControlPlane>,
+    ) -> Self {
+        let key = control_plane
+            .as_ref()
+            .and_then(|cp| cp.dp_key.as_ref())
+            .map(|key| key.0);
+        Self::start_opts(control_plane, 0, key).await
     }
 
     /// [`start`](Self::start), every node serving Raft on its own listener
     /// (its port plus one) and threads.
     pub async fn start_isolated() -> Self {
-        Self::start_opts(None, 1).await
+        Self::start_opts(None, 1, None).await
     }
 
     /// An isolated Raft listener with the same fleet token as its node API.
     pub async fn start_isolated_with_token(token: &str) -> Self {
         let mut cp = everruns_agentd::node_control::ControlPlane::new("http://127.0.0.1:9");
         cp.token = Some(token.into());
-        Self::start_opts(Some(cp), 1).await
+        Self::start_opts(Some(cp), 1, None).await
     }
 
     async fn start_opts(
         control_plane: Option<everruns_agentd::node_control::ControlPlane>,
         raft_port_offset: u16,
+        install_key: Option<everruns_contracts::dataplane_seal::Key>,
     ) -> Self {
         let mut headers = reqwest::header::HeaderMap::new();
         if let Some(token) = control_plane.as_ref().and_then(|cp| cp.token.as_deref()) {
@@ -218,6 +249,7 @@ impl Fleet {
             raft_ports,
             failed: Arc::default(),
             stopping: BTreeMap::new(),
+            install_key,
             dir,
         };
         for (shard, members) in &topology.shards {
@@ -256,6 +288,9 @@ impl Fleet {
     /// (Re)start a node from its data directory, on its reserved port.
     pub fn start_node(&mut self, shard: u32, node: u64) {
         let cfg = self.configs[&(shard, node)].clone();
+        // Read both before `nodes.get_mut` takes its mutable borrow.
+        let install_key = self.install_key;
+        let store = self.store();
         let (addr, slot) = self.nodes.get_mut(&(shard, node)).unwrap();
         let listen: SocketAddr = addr.parse().unwrap();
         let rt = runtime();
@@ -278,8 +313,27 @@ impl Fleet {
         let stopping = Arc::new(AtomicBool::new(false));
         self.stopping.insert((shard, node), stopping.clone());
         rt.spawn(async move {
-            let served =
-                everruns_agentd::cli::serve_node_on(cfg, host, topology, listener, false).await;
+            let served = match install_key {
+                // The node serves the install its control plane drives it
+                // through, as `node --install` does; the public helper
+                // exists because this testkit is its own crate.
+                Some(key) => {
+                    everruns_agentd::cli::serve_node_with(
+                        cfg,
+                        host,
+                        topology,
+                        listener,
+                        false,
+                        move |gateway| {
+                            everruns_agentd::cli::install_on_node_with(gateway, store, key)
+                        },
+                    )
+                    .await
+                }
+                None => {
+                    everruns_agentd::cli::serve_node_on(cfg, host, topology, listener, false).await
+                }
+            };
             if let Err(error) = served
                 && !stopping.load(Ordering::SeqCst)
             {
