@@ -126,7 +126,11 @@ impl Capability for ClaudeToolSearchCapability {
         })
     }
 
-    async fn system_prompt_contribution(&self, _ctx: &SystemPromptContext) -> Option<String> {
+    async fn system_prompt_contribution(
+        &self,
+        _ctx: &SystemPromptContext,
+        _config: &serde_json::Value,
+    ) -> Option<String> {
         None // No system prompt needed — deferral is handled server-side.
     }
 }

@@ -162,7 +162,11 @@ impl Capability for LspCapability {
         Some("Code Navigation")
     }
 
-    async fn system_prompt_contribution(&self, _ctx: &SystemPromptContext) -> Option<String> {
+    async fn system_prompt_contribution(
+        &self,
+        _ctx: &SystemPromptContext,
+        _config: &serde_json::Value,
+    ) -> Option<String> {
         // Directive on purpose: with a softer "prefer them" phrasing, models
         // solved symbol-level tasks around these tools with grep/read
         // (adoption measured near zero in evals/lsp_integration).

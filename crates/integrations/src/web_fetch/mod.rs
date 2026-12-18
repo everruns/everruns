@@ -134,7 +134,7 @@ impl Capability for WebFetchCapability {
         )
     }
 
-    async fn system_prompt_contribution_with_config(
+    async fn system_prompt_contribution(
         &self,
         _ctx: &SystemPromptContext,
         config: &serde_json::Value,

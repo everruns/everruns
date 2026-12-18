@@ -370,7 +370,8 @@ impl TurnAgentBuilder {
     ///
     /// Resolves dependencies, then collects contributions from capabilities:
     /// - Dependencies are automatically included (topologically sorted)
-    /// - `system_prompt_contribution(ctx)` called on each (may read from filesystem)
+    /// - `system_prompt_contribution(ctx, config)` supplies system instructions
+    /// - Workspace instructions and inventory updates use separate user-role contributions
     /// - System prompt additions are appended after the current system prompt
     /// - Tool definitions are added to the tools list
     ///

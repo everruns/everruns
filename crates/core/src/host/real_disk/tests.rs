@@ -97,7 +97,7 @@ async fn multi_root_escape_attempts_fail() {
 }
 
 #[tokio::test]
-async fn multi_root_blocklist_applies_to_every_root() {
+async fn multi_root_policy_applies_to_every_root() {
     let primary = TempDir::new().unwrap();
     let backend = TempDir::new().unwrap();
     let root_set = WorkspaceRootSet::new(
@@ -106,14 +106,19 @@ async fn multi_root_blocklist_applies_to_every_root() {
     )
     .unwrap();
     let inner = multi_root_file_system(&root_set).unwrap();
-    let store: Arc<dyn SessionFileSystem> =
-        Arc::new(crate::host::WriteBlocklistFileStore::new(inner));
+    let store: Arc<dyn SessionFileSystem> = Arc::new(crate::host::PolicyFileStore::new(
+        inner,
+        crate::WorkspacePolicy::read_write(),
+    ));
 
     let primary_err = store
         .write_file(sid(), "/workspace/target/out.txt", "nope", "text")
         .await
         .unwrap_err();
-    assert!(primary_err.to_string().contains("write blocklist rejected"));
+    assert!(
+        primary_err.to_string().contains("target"),
+        "expected policy error for primary root, got: {primary_err}"
+    );
 
     let backend_err = store
         .write_file(
@@ -124,7 +129,10 @@ async fn multi_root_blocklist_applies_to_every_root() {
         )
         .await
         .unwrap_err();
-    assert!(backend_err.to_string().contains("write blocklist rejected"));
+    assert!(
+        backend_err.to_string().contains("node_modules"),
+        "expected policy error for secondary root, got: {backend_err}"
+    );
 }
 
 #[tokio::test]

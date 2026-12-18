@@ -159,7 +159,7 @@ impl Capability for PoppyClientCapability {
         ]
     }
 
-    async fn system_prompt_contribution_with_config(
+    async fn system_prompt_contribution(
         &self,
         _ctx: &everruns_core::capabilities::SystemPromptContext,
         _config: &Value,

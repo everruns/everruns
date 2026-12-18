@@ -974,6 +974,7 @@ impl everruns_core::capabilities::Capability for SwitchedHowToCapability {
     async fn system_prompt_contribution(
         &self,
         _ctx: &everruns_core::capabilities::SystemPromptContext,
+        _config: &serde_json::Value,
     ) -> Option<String> {
         self.0
             .load(std::sync::atomic::Ordering::SeqCst)
@@ -1003,6 +1004,7 @@ impl everruns_core::capabilities::Capability for ReferenceNotesCapability {
     async fn system_prompt_contribution(
         &self,
         _ctx: &everruns_core::capabilities::SystemPromptContext,
+        _config: &serde_json::Value,
     ) -> Option<String> {
         Some(long_cacheable_system_prompt())
     }

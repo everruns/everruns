@@ -511,7 +511,7 @@ async fn system_prompt_within_budget() {
         SessionId::new(),
     );
     let prompt = ImageGenerationCapability::new()
-        .system_prompt_contribution(&ctx)
+        .system_prompt_contribution(&ctx, &serde_json::Value::Null)
         .await
         .unwrap();
     assert!(prompt.len() <= 850, "prompt is {} bytes", prompt.len());

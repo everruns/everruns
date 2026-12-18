@@ -184,7 +184,7 @@ impl Capability for SessionCapability {
             .map_err(|error| format!("invalid session config: {error}"))
     }
 
-    async fn system_prompt_contribution_with_config(
+    async fn system_prompt_contribution(
         &self,
         _ctx: &crate::capabilities::SystemPromptContext,
         config: &Value,
@@ -624,12 +624,12 @@ mod tests {
 
         assert!(
             capability
-                .system_prompt_contribution_with_config(&ctx, &json!({}))
+                .system_prompt_contribution(&ctx, &json!({}))
                 .await
                 .is_none()
         );
         let prompt = capability
-            .system_prompt_contribution_with_config(&ctx, &json!({"auto_title": true}))
+            .system_prompt_contribution(&ctx, &json!({"auto_title": true}))
             .await
             .expect("auto-title prompt");
         assert_eq!(

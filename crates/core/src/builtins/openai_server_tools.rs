@@ -406,7 +406,11 @@ impl Capability for OpenAiServerToolsCapability {
         hosted_tools_from_config(config).web_search.is_some()
     }
 
-    async fn system_prompt_contribution(&self, _ctx: &SystemPromptContext) -> Option<String> {
+    async fn system_prompt_contribution(
+        &self,
+        _ctx: &SystemPromptContext,
+        _config: &serde_json::Value,
+    ) -> Option<String> {
         None
     }
 

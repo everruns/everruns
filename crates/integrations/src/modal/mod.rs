@@ -201,7 +201,7 @@ mod tests {
                 everruns_contracts::typed_id::SessionId::new(),
             );
         let prompt = ModalCapability
-            .system_prompt_contribution(&ctx)
+            .system_prompt_contribution(&ctx, &serde_json::Value::Null)
             .await
             .unwrap();
         assert!(prompt.contains("modal_create_sandbox"));

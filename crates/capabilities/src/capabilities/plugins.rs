@@ -153,7 +153,7 @@ impl Capability for PluginsCapability {
         vec![Box::new(PluginsTool::Search), Box::new(PluginsTool::Load)]
     }
 
-    async fn system_prompt_contribution_with_config(
+    async fn system_prompt_contribution(
         &self,
         _ctx: &everruns_core::capabilities::SystemPromptContext,
         _config: &Value,

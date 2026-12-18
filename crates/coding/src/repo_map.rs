@@ -95,7 +95,11 @@ impl Capability for RepoMapCapability {
     /// Measured on claude-sonnet-4-5 too, where it costs nothing: that model
     /// recovers cleanly either way (`duplicate_exploration_calls` 0 in all
     /// trials, both binaries).
-    async fn system_prompt_contribution(&self, _ctx: &SystemPromptContext) -> Option<String> {
+    async fn system_prompt_contribution(
+        &self,
+        _ctx: &SystemPromptContext,
+        _config: &serde_json::Value,
+    ) -> Option<String> {
         Some(
             "<capability id=\"repo_map\">\n\
              If a `repo_map` or `repo_symbols` result is truncated, do not repeat the same \
