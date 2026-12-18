@@ -10,7 +10,7 @@ links:
   docs: [/agentd/api/, /agentd/production/, /agentd/examples/controller/]
 ---
 
-Give every customer a namespace and agentd keeps them apart: each has its own
+Give every customer a [namespace](/agentd/production/) and agentd keeps them apart: each has its own
 agents, model keys, settings and sessions, and its own key sealing its
 secrets. A session only ever sees its namespace.
 
@@ -21,8 +21,8 @@ curl -X PUT  $AGENTD/v1/namespaces/acme/agents/support -d @agents/support.json
 curl -X POST $AGENTD/v1/namespaces/acme/sessions -d '{"agent_id":"support"}'
 ```
 
-agentd keeps no balances. Every `Usage` record on `/v1/stream` names its
-namespace, so your app bills from one feed, and `{"open": false}` stops a
+agentd keeps no balances. Every `Usage` record on [`/v1/stream`](/agentd/api/) names its
+namespace, so your app bills from one feed ([example](/agentd/examples/controller/)), and `{"open": false}` stops a
 customer's turns when it should. A JWT without the `admin` scope now drives
 only its own namespace's sessions, so a browser can talk to agentd directly.
 A controller with several instances can split the stream by shard
