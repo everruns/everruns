@@ -98,7 +98,7 @@ clap = { workspace = true, features = ["string"], optional = true }
 # zstd off: connectrpc 0.9 pins zstd 0.13, which has open advisories
 # (RUSTSEC-2026-0398, -0403, -0410) and no patched 0.13 release. Without it the
 # client does not offer zstd, so E2B answers with gzip or no compression.
-connectrpc = { version = "0.9.0", default-features = false, features = ["client", "client-tls", "gzip", "json"], optional = true }
+connectrpc = { version = "0.10.0", default-features = false, features = ["client", "client-tls", "gzip", "json"], optional = true }
 everruns-cli-contract = { workspace = true, optional = true }
 everruns-drivers = { workspace = true, default-features = false, optional = true }
 fetchkit = { version = "=0.7.2", optional = true }
@@ -140,7 +140,7 @@ uuid = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 openapiv3 = { version = "2.2", optional = true }
 progenitor = { version = "0.17", optional = true, default-features = false }
-connectrpc-build = { version = "0.9.0", optional = true }
+connectrpc-build = { version = "0.10.0", optional = true }
 prost = { workspace = true, optional = true }
 prost-types = { workspace = true, optional = true }
 protox = { version = "0.10", optional = true }
