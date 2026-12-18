@@ -4,7 +4,7 @@ description: The harness for agents that do work, with files, a shell, the web, 
 ---
 
 Worker inherits [Base](/built-ins/harnesses/base/) and adds what a working agent needs: session
-files, project instructions (`AGENTS.md`), session tools, agent memory and [Dreaming](/features/dreaming/),
+files, project instructions (`AGENTS.md`), session tools, the `/btw` side question, agent memory and [Dreaming](/features/dreaming/),
 durable and distilled tool output, skills, todo lists, task controls,
 [Web Search](/capabilities/web-search/) on the organization's default provider, Web Fetch,
 [Image Generation](/capabilities/image-generation/) on the organization's default image model, and a shell.

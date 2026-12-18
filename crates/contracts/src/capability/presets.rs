@@ -119,6 +119,8 @@ impl BuiltInHarnessPreset {
                 ),
                 CapabilityRef::new("agent_instructions"),
                 CapabilityRef::new("session"),
+                // `/btw`: a side question answered without touching the run.
+                CapabilityRef::new("btw"),
                 CapabilityRef::new("tool_output_persistence"),
                 CapabilityRef::new("tool_output_distillation"),
                 CapabilityRef::new("skills"),

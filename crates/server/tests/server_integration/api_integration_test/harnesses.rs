@@ -251,7 +251,7 @@ async fn test_copy_harness_not_found() {
 // ============================================
 
 #[tokio::test]
-async fn test_session_features_generic_harness() {
+async fn test_session_features_worker_harness() {
     let server = TestServer::new().await;
 
     let agent: Agent = server
@@ -263,7 +263,7 @@ async fn test_session_features_generic_harness() {
         .assert_status(StatusCode::CREATED)
         .json();
 
-    // Generic harness has session_file_system, bashkit_shell, session_storage, etc.
+    // Worker has session_file_system and bashkit_shell, both a file system.
     let session: Session = server
         .post(
             "/v1/platform/sessions",
@@ -278,17 +278,7 @@ async fn test_session_features_generic_harness() {
 
     assert!(
         session.features.contains(&"file_system".to_string()),
-        "Generic harness should include file_system feature, got: {:?}",
-        session.features,
-    );
-    assert!(
-        session.features.contains(&"secrets".to_string()),
-        "Generic harness should include secrets feature, got: {:?}",
-        session.features,
-    );
-    assert!(
-        session.features.contains(&"key_value".to_string()),
-        "Generic harness should include key_value feature, got: {:?}",
+        "Worker should include file_system feature, got: {:?}",
         session.features,
     );
     // file_system should only appear once despite session_file_system + bashkit_shell

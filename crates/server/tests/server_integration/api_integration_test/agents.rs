@@ -98,9 +98,10 @@ async fn test_agent_preview_keeps_base_minimal_and_rejects_missing_harness() {
             "preview tools: {names:?}"
         );
         assert!(
-            names
-                .iter()
-                .all(|name| *name == "query_history" || name.contains("approval")),
+            names.iter().all(|name| matches!(
+                *name,
+                "query_history" | "tool_search" | "check_budget"
+            ) || name.contains("approval")),
             "unexpected Base tools: {names:?}"
         );
         if history_tools == 0 {
@@ -571,10 +572,7 @@ async fn test_list_agents_resolves_explicit_inherited_and_missing_harnesses() {
         explicit_item["effective_harness"]["id"],
         generic_id.to_string()
     );
-    assert_eq!(
-        explicit_item["effective_harness"]["display_name"],
-        "Generic — deprecated"
-    );
+    assert_eq!(explicit_item["effective_harness"]["display_name"], "Worker");
     assert_eq!(explicit_item["effective_harness"]["source"], "explicit");
     assert_eq!(explicit_item["effective_harness"]["status"], "active");
 

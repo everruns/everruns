@@ -436,8 +436,18 @@ async fn verify_upgrade(db: Arc<StorageBackend>, opted_in: bool) {
             .as_deref(),
         Some("new shared note")
     );
+    // One shared Platform Chat memory; Worker's own memory adds the org's
+    // default, never a second shared one.
     assert_eq!(
-        db.list_memories(org_id, None, false).await.unwrap().len(),
+        db.list_memories(org_id, None, false)
+            .await
+            .unwrap()
+            .iter()
+            .filter(|memory| memory.owner_agent_id.is_none()
+                && memory.owner_user_id.is_none()
+                && memory.name
+                    != everruns_server::domains::session_files::memory_mounts::ORG_MEMORY_NAME)
+            .count(),
         1
     );
     assert!(
