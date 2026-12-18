@@ -141,7 +141,7 @@ pub async fn update_connected_client(
     Ok(StatusCode::NO_CONTENT)
 }
 
-#[utoipa::path(summary = "List AI clients acting in the organization.", description = "Admins only. External AI clients (Claude, ChatGPT, Cursor, ...) that members approved to act as them in this organization, who uses each, and the organization's policy over them.", get, path = "/v1/platform/orgs/{org}/ai-clients", params(("org" = String, Path, description = "Organization public id")), responses((status = 200, description = "Success", body = OrgAiClientsResponse), (status = 403, description = "Admins only")), tag = "organizations")]
+#[utoipa::path(summary = "List AI clients acting in the organization.", description = "Admins only. External AI clients (Claude, ChatGPT, Cursor, ...) that members approved to act as them in this organization, who uses each, and the organization's policy over them.", get, path = "/v1/platform/orgs/{org}/ai-clients", params(("org" = String, Path, description = "Organization public id")), responses((status = 200, description = "Success", body = OrgAiClientsResponse), (status = 403, description = "Admins only")), tag = "Organizations")]
 pub async fn list_org_ai_clients(
     State(state): State<ApiState>,
     OrgAdmin(org): OrgAdmin,
@@ -152,7 +152,7 @@ pub async fn list_org_ai_clients(
         .map_err(|e| internal("Failed to list organization AI clients", e))
 }
 
-#[utoipa::path(summary = "Set which AI clients may act in the organization.", description = "Admins only. `any`: every client a member approves; `verified`: only clients identified by a Client ID Metadata Document; `approved`: only clients an admin allowed. Applies to members' existing connections within about 30 seconds.", put, path = "/v1/platform/orgs/{org}/ai-clients/mode", params(("org" = String, Path, description = "Organization public id")), request_body = SetOrgAiClientModeRequest, responses((status = 204, description = "Updated"), (status = 403, description = "Admins only")), tag = "organizations")]
+#[utoipa::path(summary = "Set which AI clients may act in the organization.", description = "Admins only. `any`: every client a member approves; `verified`: only clients identified by a Client ID Metadata Document; `approved`: only clients an admin allowed. Applies to members' existing connections within about 30 seconds.", put, path = "/v1/platform/orgs/{org}/ai-clients/mode", params(("org" = String, Path, description = "Organization public id")), request_body = SetOrgAiClientModeRequest, responses((status = 204, description = "Updated"), (status = 403, description = "Admins only")), tag = "Organizations")]
 pub async fn set_org_ai_client_mode(
     State(state): State<ApiState>,
     connect_info: Option<Extension<ConnectInfo<SocketAddr>>>,
@@ -176,7 +176,7 @@ pub async fn set_org_ai_client_mode(
     Ok(StatusCode::NO_CONTENT)
 }
 
-#[utoipa::path(summary = "Allow, block or remove an AI client in the organization.", description = "Admins only. Without `user_id`: allow the client whatever the policy, block it for every member, or (`none`) let the policy decide. With `user_id`: `block` removes that member's use of the client in this organization only, `none` restores it.", put, path = "/v1/platform/orgs/{org}/ai-clients/rules", params(("org" = String, Path, description = "Organization public id")), request_body = SetOrgAiClientRuleRequest, responses((status = 204, description = "Updated"), (status = 400, description = "Invalid rule"), (status = 403, description = "Admins only")), tag = "organizations")]
+#[utoipa::path(summary = "Allow, block or remove an AI client in the organization.", description = "Admins only. Without `user_id`: allow the client whatever the policy, block it for every member, or (`none`) let the policy decide. With `user_id`: `block` removes that member's use of the client in this organization only, `none` restores it.", put, path = "/v1/platform/orgs/{org}/ai-clients/rules", params(("org" = String, Path, description = "Organization public id")), request_body = SetOrgAiClientRuleRequest, responses((status = 204, description = "Updated"), (status = 400, description = "Invalid rule"), (status = 403, description = "Admins only")), tag = "Organizations")]
 pub async fn set_org_ai_client_rule(
     State(state): State<ApiState>,
     connect_info: Option<Extension<ConnectInfo<SocketAddr>>>,
