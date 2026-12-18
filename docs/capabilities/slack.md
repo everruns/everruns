@@ -203,7 +203,10 @@ the turn, as this channel's bot, at most once per call. The Agent cannot choose
 another channel. To answer an earlier message from a later turn, it passes that
 message's `timestamp` (shown on each Slack message it reads) as `reply_to`, and
 the post goes to that message's thread. Only a timestamp one of the session's
-own Slack messages carried is accepted. Messages can be up to 12,000 characters of Markdown.
+own Slack messages carried is accepted. If a message from another thread
+arrives while a turn runs, a post without `reply_to` is refused with both
+threads named, so the Agent picks the thread it is answering instead of
+guessing. Messages can be up to 12,000 characters of Markdown.
 To share files the Agent made, it lists their session paths in `send_message`'s
 `files` (up to 10 files, 8 MiB combined). Slack shows them in the same thread,
 right under the text. The bot needs the `files:write` scope.
@@ -213,10 +216,11 @@ timestamp: use it as `timestamp` with `slack_update_message` when the Slack
 actions capability is enabled. If delivery is uncertain, the error says so;
 the Agent should not resend blindly because the message may already be visible.
 
-A turn started by a session schedule (the Agent's `create_schedule`), a
-wake-up after a thread or task finished, or another automatic input has no
-Slack message of its own. Its `send_message` goes to the conversation of the
-session's latest Slack message: inline in a direct message, top-level in a
+A turn with no Slack message of its own posts by what started it. A wake-up
+after a thread or task finished, a continuation or a reaction carries on
+earlier talk, so its `send_message` goes to the thread of the session's latest
+Slack message. A session schedule (the Agent's `create_schedule`) or another
+automatic input starts new talk: inline in a direct message, top-level in a
 `per_channel` channel, and in the thread for a `per_thread` session. A session
 that has never received a Slack message cannot post.
 
@@ -258,6 +262,25 @@ If Slack rejects a reply's blocks, for example over a mention of a user group
 that does not exist, Everruns posts the same reply once more as plain text so
 it still arrives. Agents with the [Slack actions](#slack-actions) capability
 get these rules in their instructions.
+
+### Cards
+
+A reply can carry one card: an `a2ui` code block that Everruns draws as
+native Slack blocks, with lists of facts, tables, status badges and buttons.
+A chart is shown as a table of its data. Every Agent with Slack gets a
+`slack-cards` [skill](/features/skills/) that shows the shape, so reports,
+counts and decisions arrive as cards without card rules in the Agent's own
+instructions. Ask for it in plain words, for example "for any report, use
+the slack-cards skill".
+
+````markdown
+**Weekly report · Dec 14-18**
+Shipped 17, one blocked.
+
+```a2ui
+{"version":"1.0","createSurface":{"surfaceId":"report","components":[...]}}
+```
+````
 
 ## Session Strategies
 
