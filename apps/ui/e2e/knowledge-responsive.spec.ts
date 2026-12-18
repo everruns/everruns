@@ -59,8 +59,6 @@ async function mockAppApi(page: Page) {
         id: DEFAULT_ORG_ID,
         name: "Default",
         default_model_id: null,
-        default_harness_id: null,
-        base_harness_id: null,
       };
     } else {
       json = { data: [], has_more: false, total: 0 };

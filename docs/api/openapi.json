@@ -20713,37 +20713,6 @@
         }
       }
     },
-    "/v1/platform/harness-examples": {
-      "get": {
-        "tags": [
-          "harness-examples"
-        ],
-        "summary": "List all available harness examples",
-        "description": "list all available harness examples.",
-        "operationId": "list_examples",
-        "responses": {
-          "200": {
-            "description": "List of harness examples",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/HarnessExample"
-                  }
-                }
-              }
-            }
-          }
-        },
-        "x-docs": {
-          "audience": "public",
-          "availability": "Everruns Cloud and self-hosted Platform",
-          "group": "agents-authoring",
-          "support": "preview"
-        }
-      }
-    },
     "/v1/platform/harnesses": {
       "get": {
         "tags": [
@@ -20751,35 +20720,9 @@
         ],
         "summary": "List harnesses",
         "operationId": "list_harnesses",
-        "parameters": [
-          {
-            "name": "search",
-            "in": "query",
-            "description": "Search by name or description (case-insensitive substring match).",
-            "required": false,
-            "schema": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          {
-            "name": "include_archived",
-            "in": "query",
-            "description": "Include archived harnesses. Deleted harnesses never appear in lists.",
-            "required": false,
-            "schema": {
-              "type": [
-                "boolean",
-                "null"
-              ]
-            }
-          }
-        ],
         "responses": {
           "200": {
-            "description": "List of harnesses",
+            "description": "The harness presets",
             "content": {
               "application/json": {
                 "schema": {
@@ -20801,301 +20744,21 @@
           "group": "agents-authoring",
           "support": "preview"
         }
-      },
-      "post": {
-        "tags": [
-          "harnesses"
-        ],
-        "summary": "Create harness",
-        "operationId": "create_harness",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateHarnessRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "Harness created",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WithUrls_Harness"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid input",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal server error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "x-docs": {
-          "audience": "public",
-          "availability": "Everruns Cloud and self-hosted Platform",
-          "group": "agents-authoring",
-          "support": "preview"
-        }
       }
     },
-    "/v1/platform/harnesses/check-name": {
-      "get": {
-        "tags": [
-          "harnesses"
-        ],
-        "summary": "Check harness name",
-        "description": "Returns whether a harness name is available for use. Optionally excludes\na specific harness ID (for edit forms where the harness's own name is valid).",
-        "operationId": "check_harness_name",
-        "parameters": [
-          {
-            "name": "name",
-            "in": "query",
-            "description": "The harness name to check.",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "exclude_id",
-            "in": "query",
-            "description": "Optional harness ID to exclude (for edit forms where the current harness's own name is valid).",
-            "required": false,
-            "schema": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Name availability result",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CheckNameResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid exclude_id",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "x-docs": {
-          "audience": "public",
-          "availability": "Everruns Cloud and self-hosted Platform",
-          "group": "agents-authoring",
-          "support": "preview"
-        }
-      }
-    },
-    "/v1/platform/harnesses/config": {
-      "get": {
-        "tags": [
-          "harnesses"
-        ],
-        "summary": "Harness config",
-        "description": "Returns which harness policies the caller satisfies.\nUI uses this to show/hide controls (e.g. delete button).",
-        "operationId": "harness_config",
-        "responses": {
-          "200": {
-            "description": "Resource config for harnesses",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ResourceConfigResponse"
-                }
-              }
-            }
-          }
-        },
-        "x-docs": {
-          "audience": "public",
-          "availability": "Everruns Cloud and self-hosted Platform",
-          "group": "agents-authoring",
-          "support": "preview"
-        }
-      }
-    },
-    "/v1/platform/harnesses/import": {
-      "post": {
-        "tags": [
-          "harnesses"
-        ],
-        "summary": "Adopt a harness example as a regular org-owned harness",
-        "description": "Creates a normal harness (`is_built_in = false`) from a code-defined\nexample. The new harness inherits from the example's parent harness\nresolved by name in the org;\nno UUIDs are hardcoded. Capabilities and other config flow through\nthe same validation paths as `POST /v1/platform/harnesses`.\n\nReturns 201 on creation. If the example name collides with an existing\nharness in the org, a random alphanumeric suffix is appended (parity with\nagent example import). Delegates to the `adopt_harness_example` command.",
-        "operationId": "import_harness",
-        "parameters": [
-          {
-            "name": "from-example",
-            "in": "query",
-            "description": "Import from a built-in harness example by name (e.g. `data-analyst`).\nRequired: the only currently supported import mode is from-example.",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": "Harness adopted from example",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WithUrls_Harness"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid input or missing capabilities",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Example not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal server error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "x-docs": {
-          "audience": "public",
-          "availability": "Everruns Cloud and self-hosted Platform",
-          "group": "agents-authoring",
-          "support": "preview"
-        }
-      }
-    },
-    "/v1/platform/harnesses/preview": {
-      "post": {
-        "tags": [
-          "harnesses"
-        ],
-        "summary": "Preview harness",
-        "operationId": "preview_harness",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PreviewHarnessRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Harness preview generated",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HarnessPreviewResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal server error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "x-docs": {
-          "audience": "public",
-          "availability": "Everruns Cloud and self-hosted Platform",
-          "group": "agents-authoring",
-          "support": "preview"
-        }
-      }
-    },
-    "/v1/platform/harnesses/{harness_id}": {
+    "/v1/platform/harnesses/{harness}": {
       "get": {
         "tags": [
           "harnesses"
         ],
         "summary": "Get harness",
-        "description": "Accepts either a harness ID (e.g. `harness_01933b5a...`) or a\nname (e.g. `generic`). The virtual name `default` resolves to the org's\nconfigured default harness. Names are resolved within the caller's org.",
+        "description": "Shows one preset by name: `base`, `conversation`, `worker` or `coding`.",
         "operationId": "get_harness",
         "parameters": [
           {
-            "name": "harness_id",
+            "name": "harness",
             "in": "path",
-            "description": "Harness ID (prefixed) or name",
+            "description": "Preset name: base, conversation, worker or coding",
             "required": true,
             "schema": {
               "type": "string"
@@ -21104,7 +20767,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Harness found",
+            "description": "Harness preset",
             "content": {
               "application/json": {
                 "schema": {
@@ -21113,322 +20776,21 @@
               }
             }
           },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Harness not found"
-          },
-          "500": {
-            "description": "Internal server error"
-          }
-        },
-        "x-docs": {
-          "audience": "public",
-          "availability": "Everruns Cloud and self-hosted Platform",
-          "group": "agents-authoring",
-          "support": "preview"
-        }
-      },
-      "delete": {
-        "tags": [
-          "harnesses"
-        ],
-        "summary": "Delete harness",
-        "operationId": "delete_harness",
-        "parameters": [
-          {
-            "name": "harness_id",
-            "in": "path",
-            "description": "Harness ID (prefixed)",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Harness archived"
-          },
           "400": {
-            "description": "Invalid harness ID"
+            "description": "Unknown harness name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "403": {
             "description": "Forbidden"
           },
-          "404": {
-            "description": "Harness not found"
-          },
           "500": {
             "description": "Internal server error"
-          }
-        },
-        "x-docs": {
-          "audience": "public",
-          "availability": "Everruns Cloud and self-hosted Platform",
-          "group": "agents-authoring",
-          "support": "preview"
-        }
-      },
-      "patch": {
-        "tags": [
-          "harnesses"
-        ],
-        "summary": "Update harness",
-        "operationId": "update_harness",
-        "parameters": [
-          {
-            "name": "harness_id",
-            "in": "path",
-            "description": "Harness ID (prefixed)",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateHarnessRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Harness updated",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WithUrls_Harness"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid input",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Harness not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal server error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "x-docs": {
-          "audience": "public",
-          "availability": "Everruns Cloud and self-hosted Platform",
-          "group": "agents-authoring",
-          "support": "preview"
-        }
-      }
-    },
-    "/v1/platform/harnesses/{harness_id}/copy": {
-      "post": {
-        "tags": [
-          "harnesses"
-        ],
-        "summary": "Copy a harness",
-        "description": "Creates a new harness with the same configuration as the source harness.\nThe new harness's name will be \"{original name} (copy)\".",
-        "operationId": "copy_harness",
-        "parameters": [
-          {
-            "name": "harness_id",
-            "in": "path",
-            "description": "Source harness ID to copy",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": "Harness copied successfully",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WithUrls_Harness"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid harness ID",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Source harness not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal server error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "x-docs": {
-          "audience": "public",
-          "availability": "Everruns Cloud and self-hosted Platform",
-          "group": "agents-authoring",
-          "support": "preview"
-        }
-      }
-    },
-    "/v1/platform/harnesses/{harness_id}/stats": {
-      "get": {
-        "tags": [
-          "harnesses"
-        ],
-        "summary": "Get aggregate usage stats for a harness",
-        "operationId": "get_harness_stats",
-        "parameters": [
-          {
-            "name": "harness_id",
-            "in": "path",
-            "description": "Harness ID (prefixed) or name",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Harness aggregate stats",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ResourceStats"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Harness not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal server error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "x-docs": {
-          "audience": "public",
-          "availability": "Everruns Cloud and self-hosted Platform",
-          "group": "agents-authoring",
-          "support": "preview"
-        }
-      }
-    },
-    "/v1/platform/harnesses/{id}/delete": {
-      "post": {
-        "tags": [
-          "harnesses"
-        ],
-        "summary": "Permanently delete an archived harness",
-        "operationId": "destroy_harness",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "Prefixed public identifier",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "No content"
-          },
-          "404": {
-            "description": "Harness not found"
           }
         },
         "x-docs": {
@@ -44013,13 +43375,6 @@
           }
         }
       },
-      "AgentHarnessSource": {
-        "type": "string",
-        "enum": [
-          "explicit",
-          "organization_default"
-        ]
-      },
       "AgentHarnessStatus": {
         "type": "string",
         "enum": [
@@ -44031,20 +43386,13 @@
       },
       "AgentHarnessSummary": {
         "type": "object",
-        "description": "Harness that a newly created session for this agent will resolve to.",
+        "description": "Harness preset a newly created session for this agent runs on.",
         "required": [
           "localizations",
-          "source",
           "status"
         ],
         "properties": {
           "display_name": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "id": {
             "type": [
               "string",
               "null"
@@ -44058,10 +43406,9 @@
             "type": [
               "string",
               "null"
-            ]
-          },
-          "source": {
-            "$ref": "#/components/schemas/AgentHarnessSource"
+            ],
+            "description": "Preset name: `base`, `conversation`, `worker` or `coding`.",
+            "example": "worker"
           },
           "status": {
             "$ref": "#/components/schemas/AgentHarnessStatus"
@@ -48034,19 +47381,6 @@
           }
         }
       },
-      "CheckNameResponse": {
-        "type": "object",
-        "description": "Response for name availability check.",
-        "required": [
-          "available"
-        ],
-        "properties": {
-          "available": {
-            "type": "boolean",
-            "description": "Whether the name is available for use."
-          }
-        }
-      },
       "CheckStatus": {
         "type": "string",
         "description": "How a check came out. Ordered from best to worst so the report's verdict\nis the maximum.",
@@ -51045,21 +50379,13 @@
             "description": "Human-readable display name shown in UI.\nFalls back to `name` when absent.",
             "example": "Customer Support Agent"
           },
-          "harness_id": {
+          "harness": {
             "type": [
               "string",
               "null"
             ],
-            "description": "Harness ID used as this agent's base execution environment. If omitted,\nthe organization default is used (Conversation for new organizations).",
-            "example": "harness_01933b5a00007000800000000000001"
-          },
-          "harness_name": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Addressable harness name. Alternative to `harness_id`.",
-            "example": "conversation"
+            "description": "Harness preset the agent runs on: `base`, `conversation`, `worker` or\n`coding`. Omit for `base`.",
+            "example": "worker"
           },
           "id": {
             "type": [
@@ -51993,150 +51319,6 @@
           }
         }
       },
-      "CreateHarnessRequest": {
-        "type": "object",
-        "description": "Request to create a new harness",
-        "required": [
-          "name"
-        ],
-        "properties": {
-          "capabilities": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/AgentCapabilityConfig"
-            },
-            "description": "Capabilities to enable with per-harness configuration.",
-            "example": [
-              {
-                "config": {},
-                "ref": "current_time"
-              },
-              {
-                "config": {},
-                "ref": "web_fetch"
-              }
-            ]
-          },
-          "default_model_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Default LLM model ID for this harness. Lowest priority in model chain.",
-            "example": "model_01933b5a00007000800000000000001"
-          },
-          "description": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Description of what the harness does.",
-            "example": "Research harness with planning and web capabilities"
-          },
-          "display_name": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Human-readable display name shown in UI.",
-            "example": "Deep Research"
-          },
-          "embedder_metadata": {
-            "type": "object",
-            "description": "Arbitrary key-value metadata injected into LLM requests for observability.",
-            "additionalProperties": {
-              "type": "string"
-            },
-            "propertyNames": {
-              "type": "string"
-            }
-          },
-          "initial_files": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/InitialFile"
-            },
-            "description": "Starter files copied into each new session for this harness."
-          },
-          "intro_markdown": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Deprecated: configure conversation presentation on the Agent instead.",
-            "deprecated": true,
-            "example": "I triage incidents, dig through logs, and draft the update."
-          },
-          "localizations": {
-            "$ref": "#/components/schemas/EntityLocalizations",
-            "description": "Locale-keyed display overlays; identifiers and execution instructions are unchanged."
-          },
-          "mcpServers": {
-            "$ref": "#/components/schemas/BTreeMap",
-            "description": "Remote MCP servers scoped to this harness."
-          },
-          "name": {
-            "type": "string",
-            "description": "Name, unique per org. Lowercase alphanumeric and hyphens.",
-            "example": "deep-research"
-          },
-          "network_access": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/NetworkAccessList",
-                "description": "Network access list controlling which hosts/URLs sessions can reach."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "parent_harness_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Optional parent harness to inherit from.",
-            "example": "harness_01933b5a000070008000000000000602"
-          },
-          "short_description": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Deprecated: configure conversation presentation on the Agent instead.",
-            "deprecated": true,
-            "example": "Triage incidents, dig through logs, draft the update."
-          },
-          "starters": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ConversationStarter"
-            },
-            "description": "Deprecated: configure conversation presentation on the Agent instead.",
-            "deprecated": true
-          },
-          "system_prompt": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Base system prompt defining the harness's behavior. Optional: omit (or\nsend an empty string) to contribute no base prompt, in which case the\neffective prompt comes from the parent harness, agent, session, and\ncapability layers.",
-            "example": "You are a research assistant with deep analytical capabilities."
-          },
-          "tags": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "Tags for organizing harnesses.",
-            "example": [
-              "research",
-              "planning"
-            ]
-          }
-        }
-      },
       "CreateMcpServerRequest": {
         "type": "object",
         "description": "Request to create a new MCP server",
@@ -53046,21 +52228,13 @@
             "description": "Optional objective for the session. Visible to the agent at system-prompt level.",
             "example": "Investigate the queue latency regression and propose a fix"
           },
-          "harness_id": {
+          "harness": {
             "type": [
               "string",
               "null"
             ],
-            "description": "ID of the harness for this session (format: harness_{32-hex}).\nIf omitted, the harness is derived from the agent (when one is supplied),\nelse the org default harness, else the built-in fallback. New orgs default\nthat to Conversation. Mutually exclusive with `harness_name`.",
-            "example": "harness_01933b5a00007000800000000000001"
-          },
-          "harness_name": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Harness name (e.g. \"conversation\", \"deep-research\").\nAlternative to `harness_id` — looked up by name within the org.\nMutually exclusive with `harness_id`.",
-            "example": "conversation"
+            "description": "Harness preset for this session: `base`, `conversation`, `worker` or\n`coding`. Omit to use the agent's harness, or Base without an agent.",
+            "example": "worker"
           },
           "hints": {
             "type": [
@@ -55861,19 +55035,13 @@
                 ],
                 "description": "Agent to work in this session."
               },
-              "harness_id": {
+              "harness": {
                 "type": [
                   "string",
                   "null"
                 ],
-                "description": "Harness for the session. If omitted, org default harness is used."
-              },
-              "harness_name": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "description": "Addressable harness name (alternative to harness_id)."
+                "description": "Harness preset name (`base`, `conversation`, `worker`, `coding`).\nIf omitted, the agent's harness is used, then Base.",
+                "example": "worker"
               },
               "max_iterations": {
                 "type": [
@@ -55930,7 +55098,7 @@
             }
           }
         ],
-        "description": "Defines how to instantiate a session for an eval case.\n\nTwo modes:\n- `Session`: mirrors `CreateSessionRequest` — full control over session creation parameters.\n- `External`: labels imported results.\n\nResolution order: EvalRun.target → EvalCase.target → Eval.target → org default harness."
+        "description": "Defines how to instantiate a session for an eval case.\n\nTwo modes:\n- `Session`: mirrors `CreateSessionRequest` — full control over session creation parameters.\n- `External`: labels imported results.\n\nResolution order: EvalRun.target → EvalCase.target → Eval.target, then the\nagent's harness, then Base."
       },
       "Event": {
         "type": "object",
@@ -59678,98 +58846,6 @@
             "format": "date-time",
             "description": "Timestamp when the harness was last updated.",
             "example": "2026-05-20T14:00:00Z"
-          }
-        }
-      },
-      "HarnessExample": {
-        "type": "object",
-        "description": "A read-only harness example defined in code, adoptable as an org harness.",
-        "required": [
-          "localizations",
-          "name",
-          "display_name",
-          "description",
-          "tags",
-          "capabilities",
-          "dev_only"
-        ],
-        "properties": {
-          "capabilities": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/AgentCapabilityConfig"
-            },
-            "description": "Capabilities the example will assign with their per-harness config."
-          },
-          "description": {
-            "type": "string",
-            "description": "Short description."
-          },
-          "dev_only": {
-            "type": "boolean",
-            "description": "Whether this example is only available when experimental features are on."
-          },
-          "display_name": {
-            "type": "string",
-            "description": "Human-readable display name (e.g. `Coding`).",
-            "example": "Coding"
-          },
-          "icon": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Display glyph name rendered by the UI (e.g. `bar-chart`)."
-          },
-          "localizations": {
-            "$ref": "#/components/schemas/EntityLocalizations",
-            "description": "Locale-keyed display names and descriptions."
-          },
-          "name": {
-            "type": "string",
-            "description": "Unique slug (e.g. `coding`).",
-            "example": "coding"
-          },
-          "parent_name": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Name of the parent harness this example inherits from when adopted\n(e.g. `worker`). Resolved per org at adoption; no UUIDs are\nhardcoded."
-          },
-          "tags": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "Tags for categorization."
-          }
-        }
-      },
-      "HarnessPreviewResponse": {
-        "type": "object",
-        "description": "Preview response showing merged prompt and tools",
-        "required": [
-          "features",
-          "system_prompt",
-          "tools"
-        ],
-        "properties": {
-          "features": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "Session features from effective capabilities and their dependencies."
-          },
-          "system_prompt": {
-            "type": "string"
-          },
-          "tools": {
-            "type": "array",
-            "items": {
-              "type": "object"
-            }
           }
         }
       },
@@ -64710,14 +63786,6 @@
                   "$ref": "#/components/schemas/BackgroundLimits",
                   "description": "Limits on unattended background work (Settings → Limits): schedule\nlifetime and run cap for agent-created schedules, the default and\nlargest schedule budget, and the daily unattended spend cap. Code\ndefaults when the organization never set any."
                 },
-                "base_harness_id": {
-                  "type": [
-                    "string",
-                    "null"
-                  ],
-                  "description": "Base harness used when session creation omits harness_id.",
-                  "example": "harness_01933b5a00007000800000000000001"
-                },
                 "chat_model_id": {
                   "type": [
                     "string",
@@ -64743,14 +63811,6 @@
                   "format": "date-time",
                   "description": "When the organization was created",
                   "example": "2026-11-01T12:00:00Z"
-                },
-                "default_harness_id": {
-                  "type": [
-                    "string",
-                    "null"
-                  ],
-                  "description": "Default harness to preselect in the UI.",
-                  "example": "harness_01933b5a00007000800000000000001"
                 },
                 "default_model_id": {
                   "type": [
@@ -72743,14 +71803,6 @@
             "$ref": "#/components/schemas/BackgroundLimits",
             "description": "Limits on unattended background work (Settings → Limits): schedule\nlifetime and run cap for agent-created schedules, the default and\nlargest schedule budget, and the daily unattended spend cap. Code\ndefaults when the organization never set any."
           },
-          "base_harness_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Base harness used when session creation omits harness_id.",
-            "example": "harness_01933b5a00007000800000000000001"
-          },
           "chat_model_id": {
             "type": [
               "string",
@@ -72776,14 +71828,6 @@
             "format": "date-time",
             "description": "When the organization was created",
             "example": "2026-11-01T12:00:00Z"
-          },
-          "default_harness_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Default harness to preselect in the UI.",
-            "example": "harness_01933b5a00007000800000000000001"
           },
           "default_model_id": {
             "type": [
@@ -75268,16 +74312,13 @@
               }
             ]
           },
-          "harness_id": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/harnessId",
-                "description": "Harness to layer beneath this draft. Omit to preview the agent layer alone."
-              },
-              {
-                "type": "null"
-              }
-            ]
+          "harness": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Harness preset to layer beneath this draft (`base`, `conversation`,\n`worker` or `coding`). Omit to preview the agent layer alone.",
+            "example": "worker"
           },
           "initial_files": {
             "type": "array",
@@ -75301,51 +74342,6 @@
               "type": "object"
             },
             "description": "Client-side tools to include in the preview."
-          }
-        }
-      },
-      "PreviewHarnessRequest": {
-        "type": "object",
-        "description": "Request to preview harness shape with capabilities applied",
-        "properties": {
-          "capabilities": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/AgentCapabilityConfig"
-            },
-            "description": "Capability configurations to layer onto the preview. Empty list means none.",
-            "example": [
-              {
-                "config": {},
-                "ref": "web.search"
-              },
-              {
-                "config": {
-                  "root": "/workspace"
-                },
-                "ref": "filesystem.read"
-              }
-            ]
-          },
-          "mcpServers": {
-            "$ref": "#/components/schemas/BTreeMap",
-            "description": "MCP servers scoped to this preview, keyed by scope (`shared` / per-agent / etc.).\nUse the camelCase key `mcpServers` (preferred) or the snake_case alias `mcp_servers`. Empty by default."
-          },
-          "parent_harness_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Parent harness to extend. When set, its prompt, capabilities, and MCP servers are\nmerged with the fields in this request before rendering.",
-            "example": "harness_01933b5a000070008000000000000602"
-          },
-          "system_prompt": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "System prompt to render as the base prompt for the preview. Optional:\nomit to preview a harness that contributes no base prompt of its own.",
-            "example": "You are a research assistant."
           }
         }
       },
@@ -91076,21 +90072,13 @@
             "description": "Human-readable display name shown in UI.",
             "example": "Updated Support Agent"
           },
-          "harness_id": {
+          "harness": {
             "type": [
               "string",
               "null"
             ],
-            "description": "Harness ID used as this agent's base execution environment. Omit to leave unchanged.",
-            "example": "harness_01933b5a00007000800000000000001"
-          },
-          "harness_name": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Addressable harness name. Alternative to `harness_id`; omit to leave unchanged.",
-            "example": "conversation"
+            "description": "Harness preset to move the agent to (`base`, `conversation`, `worker`\nor `coding`). Omit to leave unchanged.",
+            "example": "worker"
           },
           "identity_id": {
             "type": [
@@ -91915,195 +90903,6 @@
           }
         }
       },
-      "UpdateHarnessRequest": {
-        "type": "object",
-        "description": "Request to update a harness. Only provided fields will be updated.",
-        "properties": {
-          "capabilities": {
-            "type": [
-              "array",
-              "null"
-            ],
-            "items": {
-              "$ref": "#/components/schemas/AgentCapabilityConfig"
-            },
-            "description": "Replace the capability list entirely; omit to leave unchanged.",
-            "example": [
-              {
-                "config": {},
-                "ref": "current_time"
-              },
-              {
-                "config": {},
-                "ref": "web_fetch"
-              }
-            ]
-          },
-          "default_model_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "New default model selected when sessions inherit from this harness; omit to leave unchanged.",
-            "example": "model_01933b5a00007000800000000000001"
-          },
-          "description": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Human-readable description. Safe to render in user-facing messages.",
-            "example": "Research harness with web tools"
-          },
-          "display_name": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Human-readable display name.",
-            "example": "Updated Research Harness"
-          },
-          "embedder_metadata": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "description": "Replace the embedder metadata map entirely; omit to leave unchanged.",
-            "additionalProperties": {
-              "type": "string"
-            },
-            "propertyNames": {
-              "type": "string"
-            }
-          },
-          "initial_files": {
-            "type": [
-              "array",
-              "null"
-            ],
-            "items": {
-              "$ref": "#/components/schemas/InitialFile"
-            },
-            "description": "Replace the initial-files list entirely; omit to leave unchanged.",
-            "example": [
-              {
-                "content": "Cite sources verbatim.\n",
-                "path": "INSTRUCTIONS.md"
-              }
-            ]
-          },
-          "intro_markdown": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Deprecated: configure conversation presentation on the Agent instead.",
-            "deprecated": true,
-            "example": "I triage incidents, dig through logs, and draft the update."
-          },
-          "localizations": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/EntityLocalizations",
-                "description": "Locale-keyed display overlays; identifiers and execution instructions are unchanged."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "mcpServers": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/BTreeMap",
-                "description": "Replace the scoped MCP server set entirely; omit to leave unchanged."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "name": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Name, unique per org.",
-            "example": "updated-research"
-          },
-          "network_access": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/NetworkAccessList",
-                "description": "Network access list. Send `{}` (empty object) to clear. Omit to leave unchanged.\nExample shape is defined on `NetworkAccessList`."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "parent_harness_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "New parent harness for inheritance. Outer `None` leaves unchanged; inner `None` removes inheritance (becomes a root harness)."
-          },
-          "short_description": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Deprecated: configure conversation presentation on the Agent instead.",
-            "deprecated": true,
-            "example": "Triage incidents, dig through logs, draft the update."
-          },
-          "starters": {
-            "type": [
-              "array",
-              "null"
-            ],
-            "items": {
-              "$ref": "#/components/schemas/ConversationStarter"
-            },
-            "description": "Deprecated: configure conversation presentation on the Agent instead.",
-            "deprecated": true
-          },
-          "status": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/HarnessStatus",
-                "description": "Current lifecycle status. Example shape is defined on `HarnessStatus`."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "system_prompt": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "New system prompt the harness contributes to sessions; omit to leave unchanged.",
-            "example": "You are a research assistant. Cite sources verbatim."
-          },
-          "tags": {
-            "type": [
-              "array",
-              "null"
-            ],
-            "items": {
-              "type": "string"
-            },
-            "description": "Replace the tag list entirely; omit to leave unchanged.",
-            "example": [
-              "research",
-              "web-tools"
-            ]
-          }
-        }
-      },
       "UpdateInstalledPluginRequest": {
         "type": "object",
         "description": "Request body for updating an installed plugin.",
@@ -92608,14 +91407,6 @@
               }
             ]
           },
-          "base_harness_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Base harness to use when a session is started without an explicit harness_id.",
-            "example": "harness_01933b5a000070008000000000000601"
-          },
           "chat_model_id": {
             "type": [
               "string",
@@ -92640,22 +91431,6 @@
                 "type": "null"
               }
             ]
-          },
-          "default_harness_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Default harness to preselect in the UI for new sessions.\nMutually exclusive with `default_harness_name`.",
-            "example": "harness_01933b5a000070008000000000000602"
-          },
-          "default_harness_name": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Alternative to `default_harness_id` — looked up by stable name within the org.\nMutually exclusive with `default_harness_id`.",
-            "example": "conversation"
           },
           "default_model_id": {
             "type": [
@@ -94936,216 +93711,6 @@
                 "type": "string",
                 "format": "date-time",
                 "description": "Timestamp when this resource was last updated (RFC 3339)."
-              }
-            }
-          },
-          {
-            "type": "object",
-            "required": [
-              "self_url",
-              "view_url",
-              "ui_link"
-            ],
-            "properties": {
-              "allowed_actions": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/AllowedAction"
-                },
-                "description": "State-aware hypermedia actions the caller can take on this resource\nnext (e.g. `cancel`, `events`, `update`). Omitted from the wire\nshape when empty so resources that haven't opted into the\nconvention don't grow their payloads."
-              },
-              "self_url": {
-                "type": "string",
-                "description": "Full API endpoint URL for this resource."
-              },
-              "ui_link": {
-                "type": "string",
-                "description": "Alias for `view_url`, used by command and MCP outputs."
-              },
-              "view_url": {
-                "type": "string",
-                "description": "Full UI URL for viewing this resource."
-              }
-            }
-          }
-        ],
-        "description": "Wrapper that adds API and UI links to a serialized resource.\n\nUses `self_url` (not `url`) for the API link to avoid collision with\nresources that already have a `url` field (e.g. McpServer). The\n`allowed_actions` array carries state-aware hypermedia links — empty\n(and omitted from the wire shape) until the underlying resource opts\ninto the convention by overriding `ResourceUrlable::allowed_actions`."
-      },
-      "WithUrls_Harness": {
-        "allOf": [
-          {
-            "type": "object",
-            "description": "Harness configuration for sessions.\nA harness defines the base behavior and capabilities that apply to all sessions.",
-            "required": [
-              "id",
-              "name",
-              "status",
-              "created_at",
-              "updated_at"
-            ],
-            "properties": {
-              "archived_at": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "format": "date-time",
-                "description": "Timestamp when the harness was archived.",
-                "example": "2026-05-26T00:00:00Z"
-              },
-              "capabilities": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/AgentCapabilityConfig"
-                },
-                "description": "Capabilities enabled for this harness with per-harness configuration."
-              },
-              "created_at": {
-                "type": "string",
-                "format": "date-time",
-                "description": "Timestamp when the harness was created.",
-                "example": "2026-04-01T10:00:00Z"
-              },
-              "default_model_id": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "description": "Default LLM model ID for this harness.\nLowest priority in chain: controls > session > agent > harness.",
-                "example": "model_01933b5a00007000800000000000001"
-              },
-              "deleted_at": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "format": "date-time",
-                "description": "Timestamp when the harness was deleted.",
-                "example": "2026-05-26T00:00:00Z"
-              },
-              "description": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "description": "Human-readable description of what the harness does.",
-                "example": "Default harness with file-system + secrets capabilities; safe baseline for new agents."
-              },
-              "display_name": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "description": "Human-readable display name shown in UI.",
-                "example": "Conversation"
-              },
-              "embedder_metadata": {
-                "type": "object",
-                "description": "Arbitrary key-value metadata injected into LLM requests for observability.\nKeys from system context (session_id, org_id, etc.) always take precedence.",
-                "additionalProperties": {
-                  "type": "string"
-                },
-                "propertyNames": {
-                  "type": "string"
-                },
-                "example": {
-                  "env": "production",
-                  "team": "platform"
-                }
-              },
-              "icon": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "description": "Display glyph name rendered by the UI (e.g. \"message-circle\").\n\nBuilt-in harnesses declare it in their definition; custom harnesses\nleave it unset and fall back to the UI's generic harness glyph.",
-                "example": "message-circle"
-              },
-              "id": {
-                "type": "string",
-                "description": "Unique identifier for the harness (format: harness_{32-hex}).",
-                "example": "harness_01933b5a00007000800000000000001"
-              },
-              "initial_files": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/InitialFile"
-                },
-                "description": "Starter files copied into each new session for this harness."
-              },
-              "is_built_in": {
-                "type": "boolean",
-                "description": "Whether this harness is built-in (system-managed, readonly).\nBuilt-in harnesses are provisioned during org initialization and\ncannot be modified or deleted via the API. Users can copy them.",
-                "example": false
-              },
-              "localizations": {
-                "$ref": "#/components/schemas/EntityLocalizations",
-                "description": "Locale-keyed display overlays; identifiers and execution instructions are unchanged."
-              },
-              "mcpServers": {
-                "$ref": "#/components/schemas/BTreeMap",
-                "description": "Remote MCP servers scoped to this harness and inherited by descendant layers."
-              },
-              "name": {
-                "type": "string",
-                "description": "Name, unique per org (e.g. \"conversation\").",
-                "example": "conversation"
-              },
-              "network_access": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/NetworkAccessList",
-                    "description": "Network access list controlling which hosts/URLs sessions can reach.\nMerged with agent and session layers (allowed: intersect, blocked: union)."
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "parallel_tool_calls": {
-                "type": [
-                  "boolean",
-                  "null"
-                ],
-                "description": "Request-level parallel tool calling preference (EVE-598).\n\n`None` (default) preserves provider defaults. `Some(true)` signals the\nprovider that parallel tool calls are wanted; `Some(false)` requests at\nmost one tool call per turn and forces serial execution. Merged across\nharness/agent/session layers (overlay wins).",
-                "example": true
-              },
-              "parent_harness_id": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "description": "Optional parent harness that this harness inherits from.",
-                "example": "harness_01933b5a000070008000000000000602"
-              },
-              "status": {
-                "$ref": "#/components/schemas/HarnessStatus",
-                "description": "Current lifecycle status of the harness."
-              },
-              "system_prompt": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "description": "System prompt that defines the harness's base behavior.\n\nForms the foundation of the prompt stack. Optional: when absent the\nharness contributes no base prompt, so the effective prompt comes\nentirely from the parent harness (if any), the agent, the session, and\ncapability contributions. Empty/whitespace-only values normalize to\n`None`.",
-                "example": "You are an Everruns agent. Be concise, cite sources when possible, and decline tasks outside your assigned scope."
-              },
-              "tags": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                },
-                "description": "Tags for organizing and filtering harnesses.",
-                "example": [
-                  "baseline",
-                  "production"
-                ]
-              },
-              "updated_at": {
-                "type": "string",
-                "format": "date-time",
-                "description": "Timestamp when the harness was last updated.",
-                "example": "2026-05-20T14:00:00Z"
               }
             }
           },
@@ -97819,10 +96384,6 @@
       "x-displayName": "Agent examples"
     },
     {
-      "name": "harness-examples",
-      "x-displayName": "Harness examples"
-    },
-    {
       "name": "history",
       "description": "Recorded changes to entities (who changed what, through which surface, and why) and the manager context their managers keep about them",
       "x-displayName": "History"
@@ -98055,7 +96616,6 @@
         "agent_views",
         "agent-triggers",
         "agent-examples",
-        "harness-examples",
         "history",
         "voice"
       ],

@@ -493,26 +493,6 @@
       "type": "object"
     }
   },
-  "adopt_harness_example": {
-    "param_schema": {
-      "description": "Create an org harness from a harness example.",
-      "properties": {
-        "name": {
-          "description": "Example name from list_harness_examples, such as `coding`.",
-          "type": "string"
-        }
-      },
-      "required": [
-        "name"
-      ],
-      "type": "object"
-    },
-    "output_schema": {
-      "additionalProperties": true,
-      "description": "Output schema is not declared for this command yet.",
-      "type": "object"
-    }
-  },
   "analyze_agent": {
     "param_schema": {
       "$defs": {
@@ -1067,12 +1047,6 @@
             "client_side"
           ],
           "type": "string"
-        },
-        "harnessId": {
-          "description": "Prefixed identifier with 'harness' prefix",
-          "example": "harness_01933b5a000070008000000000000001",
-          "pattern": "^harness_[0-9a-f]{32}$",
-          "type": "string"
         }
       },
       "description": "Run advisory checks (built-in rules + LLM analysis) against an agent shape.",
@@ -1090,14 +1064,11 @@
           },
           "type": "array"
         },
-        "harness_id": {
-          "oneOf": [
-            {
-              "$ref": "#/$defs/harnessId"
-            },
-            {
-              "type": "null"
-            }
+        "harness": {
+          "description": "Harness preset beneath the agent (`base`, `conversation`, `worker` or\n`coding`).",
+          "type": [
+            "string",
+            "null"
           ]
         },
         "initial_files": {
@@ -1902,33 +1873,6 @@
       "type": "object"
     }
   },
-  "check_harness_name": {
-    "param_schema": {
-      "description": "Check whether a harness name is available.",
-      "properties": {
-        "exclude_id": {
-          "description": "Harness id to ignore, so a harness can keep its own name.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "name": {
-          "description": "Human-readable name. Safe to render in user-facing messages.",
-          "type": "string"
-        }
-      },
-      "required": [
-        "name"
-      ],
-      "type": "object"
-    },
-    "output_schema": {
-      "additionalProperties": true,
-      "description": "Output schema is not declared for this command yet.",
-      "type": "object"
-    }
-  },
   "check_health_issue": {
     "param_schema": {
       "description": "Request fresh, non-mutating verification of one health issue.",
@@ -2274,26 +2218,6 @@
   "copy_agent": {
     "param_schema": {
       "description": "Copy an agent. Generates a unique name ({name}-copy, -copy-2, etc.)",
-      "properties": {
-        "id": {
-          "description": "Prefixed public identifier. See [ID Schema](https://everruns.com/docs/advanced/id-schema/).",
-          "type": "string"
-        }
-      },
-      "required": [
-        "id"
-      ],
-      "type": "object"
-    },
-    "output_schema": {
-      "additionalProperties": true,
-      "description": "Output schema is not declared for this command yet.",
-      "type": "object"
-    }
-  },
-  "copy_harness": {
-    "param_schema": {
-      "description": "Copy a harness. Generates a unique name ({name}-copy, -copy-2, etc.)",
       "properties": {
         "id": {
           "description": "Prefixed public identifier. See [ID Schema](https://everruns.com/docs/advanced/id-schema/).",
@@ -3489,17 +3413,9 @@
             "null"
           ]
         },
-        "harness_id": {
-          "description": "Harness ID used as this agent's base execution environment. If omitted,\nthe organization default is used (Conversation for new organizations).",
-          "example": "harness_01933b5a00007000800000000000001",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "harness_name": {
-          "description": "Addressable harness name. Alternative to `harness_id`.",
-          "example": "conversation",
+        "harness": {
+          "description": "Harness preset the agent runs on: `base`, `conversation`, `worker` or\n`coding`. Omit for `base`.",
+          "example": "worker",
           "type": [
             "string",
             "null"
@@ -5701,7 +5617,7 @@
     "param_schema": {
       "$defs": {
         "EvalTarget": {
-          "description": "Defines how to instantiate a session for an eval case.\n\nTwo modes:\n- `Session`: mirrors `CreateSessionRequest` — full control over session creation parameters.\n- `External`: labels imported results.\n\nResolution order: EvalRun.target → EvalCase.target → Eval.target → org default harness.",
+          "description": "Defines how to instantiate a session for an eval case.\n\nTwo modes:\n- `Session`: mirrors `CreateSessionRequest` — full control over session creation parameters.\n- `External`: labels imported results.\n\nResolution order: EvalRun.target → EvalCase.target → Eval.target, then the\nagent's harness, then Base.",
           "oneOf": [
             {
               "description": "Session creation parameters (mirrors CreateSessionRequest).",
@@ -5713,15 +5629,9 @@
                     "null"
                   ]
                 },
-                "harness_id": {
-                  "description": "Harness for the session. If omitted, org default harness is used.",
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "harness_name": {
-                  "description": "Addressable harness name (alternative to harness_id).",
+                "harness": {
+                  "description": "Harness preset name (`base`, `conversation`, `worker`, `coding`).\nIf omitted, the agent's harness is used, then Base.",
+                  "example": "worker",
                   "type": [
                     "string",
                     "null"
@@ -6040,7 +5950,7 @@
           "type": "object"
         },
         "EvalTarget": {
-          "description": "Defines how to instantiate a session for an eval case.\n\nTwo modes:\n- `Session`: mirrors `CreateSessionRequest` — full control over session creation parameters.\n- `External`: labels imported results.\n\nResolution order: EvalRun.target → EvalCase.target → Eval.target → org default harness.",
+          "description": "Defines how to instantiate a session for an eval case.\n\nTwo modes:\n- `Session`: mirrors `CreateSessionRequest` — full control over session creation parameters.\n- `External`: labels imported results.\n\nResolution order: EvalRun.target → EvalCase.target → Eval.target, then the\nagent's harness, then Base.",
           "oneOf": [
             {
               "description": "Session creation parameters (mirrors CreateSessionRequest).",
@@ -6052,15 +5962,9 @@
                     "null"
                   ]
                 },
-                "harness_id": {
-                  "description": "Harness for the session. If omitted, org default harness is used.",
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "harness_name": {
-                  "description": "Addressable harness name (alternative to harness_id).",
+                "harness": {
+                  "description": "Harness preset name (`base`, `conversation`, `worker`, `coding`).\nIf omitted, the agent's harness is used, then Base.",
+                  "example": "worker",
                   "type": [
                     "string",
                     "null"
@@ -6721,7 +6625,7 @@
           "type": "object"
         },
         "EvalTarget": {
-          "description": "Defines how to instantiate a session for an eval case.\n\nTwo modes:\n- `Session`: mirrors `CreateSessionRequest` — full control over session creation parameters.\n- `External`: labels imported results.\n\nResolution order: EvalRun.target → EvalCase.target → Eval.target → org default harness.",
+          "description": "Defines how to instantiate a session for an eval case.\n\nTwo modes:\n- `Session`: mirrors `CreateSessionRequest` — full control over session creation parameters.\n- `External`: labels imported results.\n\nResolution order: EvalRun.target → EvalCase.target → Eval.target, then the\nagent's harness, then Base.",
           "oneOf": [
             {
               "description": "Session creation parameters (mirrors CreateSessionRequest).",
@@ -6733,15 +6637,9 @@
                     "null"
                   ]
                 },
-                "harness_id": {
-                  "description": "Harness for the session. If omitted, org default harness is used.",
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "harness_name": {
-                  "description": "Addressable harness name (alternative to harness_id).",
+                "harness": {
+                  "description": "Harness preset name (`base`, `conversation`, `worker`, `coding`).\nIf omitted, the agent's harness is used, then Base.",
+                  "example": "worker",
                   "type": [
                     "string",
                     "null"
@@ -6927,7 +6825,7 @@
           "type": "object"
         },
         "EvalTarget": {
-          "description": "Defines how to instantiate a session for an eval case.\n\nTwo modes:\n- `Session`: mirrors `CreateSessionRequest` — full control over session creation parameters.\n- `External`: labels imported results.\n\nResolution order: EvalRun.target → EvalCase.target → Eval.target → org default harness.",
+          "description": "Defines how to instantiate a session for an eval case.\n\nTwo modes:\n- `Session`: mirrors `CreateSessionRequest` — full control over session creation parameters.\n- `External`: labels imported results.\n\nResolution order: EvalRun.target → EvalCase.target → Eval.target, then the\nagent's harness, then Base.",
           "oneOf": [
             {
               "description": "Session creation parameters (mirrors CreateSessionRequest).",
@@ -6939,15 +6837,9 @@
                     "null"
                   ]
                 },
-                "harness_id": {
-                  "description": "Harness for the session. If omitted, org default harness is used.",
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "harness_name": {
-                  "description": "Addressable harness name (alternative to harness_id).",
+                "harness": {
+                  "description": "Harness preset name (`base`, `conversation`, `worker`, `coding`).\nIf omitted, the agent's harness is used, then Base.",
+                  "example": "worker",
                   "type": [
                     "string",
                     "null"
@@ -7053,492 +6945,6 @@
       "required": [
         "eval_id",
         "run_id"
-      ],
-      "type": "object"
-    },
-    "output_schema": {
-      "additionalProperties": true,
-      "description": "Output schema is not declared for this command yet.",
-      "type": "object"
-    }
-  },
-  "create_harness": {
-    "param_schema": {
-      "$defs": {
-        "AgentCapabilityConfig": {
-          "description": "Per-agent capability configuration\n\nAssociates a capability with an agent, including optional per-agent configuration.\nThe config field allows the same capability to behave differently per-agent.",
-          "properties": {
-            "config": {
-              "description": "Per-agent configuration for this capability (capability-specific)"
-            },
-            "ref": {
-              "description": "Reference to the capability ID",
-              "type": "string"
-            }
-          },
-          "required": [
-            "ref"
-          ],
-          "type": "object"
-        },
-        "BTreeMap": {
-          "additionalProperties": {
-            "description": "Session-, agent-, or harness-scoped remote MCP server configuration.\n\nThis intentionally mirrors the `mcpServers` object shape used by common MCP\nclient config files while staying within Everruns' current remote-HTTP-only\nsupport.",
-            "properties": {
-              "actsAs": {
-                "$ref": "#/$defs/McpServerActsAs",
-                "description": "Identity whose grant this attachment requests."
-              },
-              "args": {
-                "description": "Arguments passed to the stdio `command`.",
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "auth_mode": {
-                "$ref": "#/$defs/McpServerAuthMode",
-                "description": "Authentication mode used when executing tools from this scoped server."
-              },
-              "command": {
-                "description": "Executable to spawn for a stdio transport server.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "connectInChat": {
-                "$ref": "#/$defs/McpConnectInChat",
-                "description": "Whether a missing sign-in may pause the turn with an in-chat Connect\ncard (`ask`, the default) or fails the call with a settings link\n(`never`)."
-              },
-              "deferred": {
-                "description": "Whether the server's tools are listed only when the model asks for\nthem through tool search (`false`, the default, lists them at turn\nstart).",
-                "example": true,
-                "type": "boolean"
-              },
-              "description": {
-                "description": "Searchable server context supplied by its attachment or catalog. It is\nmetadata, not an instruction or a credential.",
-                "example": "Issue tracker tools",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "elicitation_policy": {
-                "$ref": "#/$defs/McpElicitationPolicy",
-                "description": "Which elicitation modes this server may use (`url` by default)."
-              },
-              "env": {
-                "additionalProperties": {
-                  "type": "string"
-                },
-                "description": "Environment variables set for the stdio `command`.",
-                "propertyNames": {
-                  "type": "string"
-                },
-                "type": "object"
-              },
-              "headers": {
-                "additionalProperties": {
-                  "type": "string"
-                },
-                "description": "Additional HTTP headers sent on MCP requests (HTTP transport only).",
-                "propertyNames": {
-                  "type": "string"
-                },
-                "type": "object"
-              },
-              "native_tool_names": {
-                "description": "Controller-owned injected servers may retain native model tool names.\nEvery call still routes to its exact namespaced MCP operation.",
-                "example": false,
-                "type": "boolean"
-              },
-              "oauth_provider_id": {
-                "description": "Provider id used to resolve a user-scoped bearer token.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "protocol_mode": {
-                "$ref": "#/$defs/McpProtocolMode",
-                "description": "Protocol-era adoption policy for the MCP client (`auto` negotiates)."
-              },
-              "tool_discovery": {
-                "description": "Whether to discover tool definitions live from this server.",
-                "example": true,
-                "type": "boolean"
-              },
-              "tool_labels": {
-                "additionalProperties": {
-                  "$ref": "#/$defs/McpToolLabel"
-                },
-                "description": "Risk labels for this server's tools, by the tool's own name:\n`read_only` never asks for approval in the normal mode, `changes`\nalways asks. They win over the tool's annotations and over a catalog\npreset's saved labels. Honored on harness, agent and person-owned\nservers; dropped from session-scoped servers.",
-                "propertyNames": {
-                  "type": "string"
-                },
-                "type": "object"
-              },
-              "tool_timeout_ms": {
-                "description": "How long one `tools/call` to this server may take, in milliseconds.\nUnset means [`MCP_TOOL_TIMEOUT_DEFAULT_MS`] (60 s); accepted range is\n[`MCP_TOOL_TIMEOUT_MIN_MS`]..=[`MCP_TOOL_TIMEOUT_MAX_MS`]. `timeout`\nis accepted as an alias, matching common `mcpServers` config files.",
-                "format": "int64",
-                "minimum": 0,
-                "type": [
-                  "integer",
-                  "null"
-                ]
-              },
-              "type": {
-                "$ref": "#/$defs/McpServerTransportType",
-                "description": "MCP transport type. Only remote HTTP is supported today."
-              },
-              "url": {
-                "description": "URL of the remote MCP server endpoint. Required for HTTP transport;\nempty/ignored for stdio.",
-                "example": "https://mcp.example.com/mcp",
-                "type": "string"
-              },
-              "use": {
-                "oneOf": [
-                  {
-                    "$ref": "#/$defs/McpServerPresetRef",
-                    "description": "Organization catalog preset that supplies transport and authentication policy."
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              }
-            },
-            "type": "object"
-          },
-          "propertyNames": {
-            "type": "string"
-          },
-          "type": "object"
-        },
-        "ConversationStarter": {
-          "description": "A conversation starter shown on a fresh Platform Chat thread.\nSelecting one inserts its text into the composer. `icon` reuses the\nharness icon name set (`HarnessIcon`); unknown names fall back to the\ndefault glyph.",
-          "properties": {
-            "icon": {
-              "description": "Optional icon name from the harness icon set.",
-              "example": "zap",
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "text": {
-              "description": "Prompt text inserted into the composer when selected.",
-              "example": "Triage the newest P1",
-              "type": "string"
-            }
-          },
-          "required": [
-            "text"
-          ],
-          "type": "object"
-        },
-        "EntityLocalization": {
-          "additionalProperties": false,
-          "description": "Display-only translations shared by portable agent files and platform resources.\nAddresses, tool identifiers and execution instructions never use these values.",
-          "properties": {
-            "description": {
-              "description": "Localized description (1–2000 characters when set).",
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "display_name": {
-              "description": "Localized display name (1–255 characters when set).",
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          "type": "object"
-        },
-        "EntityLocalizations": {
-          "additionalProperties": {
-            "$ref": "#/$defs/EntityLocalization"
-          },
-          "description": "Locale-keyed display overlays. Deserialization normalizes tags and bounds input.",
-          "propertyNames": {
-            "type": "string"
-          },
-          "type": "object"
-        },
-        "InitialFile": {
-          "description": "Starter file copied into a new session from an agent or harness.",
-          "properties": {
-            "content": {
-              "description": "File content: plain text or base64-encoded binary.",
-              "type": "string"
-            },
-            "encoding": {
-              "description": "Content encoding: `text` or `base64`.",
-              "type": "string"
-            },
-            "is_readonly": {
-              "description": "Prevent session-side edits or deletes when true.",
-              "type": "boolean"
-            },
-            "path": {
-              "description": "Absolute path within the session workspace. `/workspace` prefix is accepted.",
-              "type": "string"
-            }
-          },
-          "required": [
-            "path",
-            "content"
-          ],
-          "type": "object"
-        },
-        "McpConnectInChat": {
-          "description": "Whether a missing sign-in for an agent MCP attachment may pause the turn\nwith an in-chat Connect card.\n\nDecision: `never` exists for agents behind channels that cannot render a\ncard (user MCP servers D5). The call then fails like any other tool error,\nnaming the server and where to connect it, and the turn keeps going. It\nchanges only how a missing grant is reported, never which grant is used.",
-          "enum": [
-            "ask",
-            "never"
-          ],
-          "example": "ask",
-          "type": "string"
-        },
-        "McpElicitationPolicy": {
-          "description": "Which MCP elicitation modes the client declares to one server.\n\nAn operator decision on the server record, never a per-call negotiation and\nnever something the model can widen. Under MRTR a server must not ask for an\ninput type the client did not declare, so this is what stops a configured\nserver from putting questions in front of a person.\n\nTHREAT[TM-TOOL-045]: form mode is opt-in per server. The default keeps the\nbehaviour every existing deployment already had, and it is omitted from\nserialized config so stored records stay byte-identical.",
-          "enum": [
-            "url",
-            "url_and_form",
-            "none"
-          ],
-          "example": "url",
-          "type": "string"
-        },
-        "McpProtocolMode": {
-          "description": "Per-server policy for which MCP protocol era the client uses.\n\n`Auto` (the default) probes the server and adapts — it tries the stateless\n`2026-07-28` path first and transparently falls back to the stateful\nhandshake when a server demands it, so a single configuration speaks to\nevery era without operator action. The pinned variants skip negotiation when\nan operator knows a server's era (or to work around a server that\nmis-signals it).\n\nWire values are the version dates. The pre-release names (`legacy`,\n`stable`, `rc`) stay accepted as deserialization aliases so stored config\nkeeps loading, but they are no longer emitted.",
-          "enum": [
-            "auto",
-            "2025-03-26",
-            "2025-06-18",
-            "2026-07-28"
-          ],
-          "example": "auto",
-          "type": "string"
-        },
-        "McpServerActsAs": {
-          "description": "Identity whose OAuth grant a scoped MCP attachment requests.",
-          "enum": [
-            "none",
-            "service",
-            "user",
-            "user_or_service"
-          ],
-          "example": "service",
-          "type": "string"
-        },
-        "McpServerAuthMode": {
-          "description": "MCP server authentication mode.",
-          "enum": [
-            "none",
-            "api_key",
-            "oauth",
-            "session_token"
-          ],
-          "example": "api_key",
-          "type": "string"
-        },
-        "McpServerPresetRef": {
-          "description": "Reference to an organization MCP server catalog entry.",
-          "example": "catalog:linear",
-          "type": "string"
-        },
-        "McpServerTransportType": {
-          "description": "MCP Server transport type.",
-          "enum": [
-            "http",
-            "stdio"
-          ],
-          "example": "http",
-          "type": "string"
-        },
-        "McpToolLabel": {
-          "description": "A person's saved risk label for one MCP tool.\n\nDecision (2026-10-10): a person's label always wins over the tool's own\nannotations, because a remote server describes itself and a person who\nowns the integration knows better. `read_only` also clears `open_world`,\nsince tool approval treats an outward-reaching tool like a destructive one;\nwithout that a read-only MCP tool would still ask every time.",
-          "enum": [
-            "read_only",
-            "changes"
-          ],
-          "type": "string"
-        },
-        "NetworkAccessList": {
-          "description": "Network access list controlling which hosts/URLs an agent session can reach.\n\n- `allowed`: if non-empty, only URLs matching these patterns are permitted.\n- `blocked`: URLs matching these patterns are always denied (takes precedence over allowed).\n\nPattern format:\n- `example.com` — exact domain match (any port, any path)\n- `*.example.com` — domain and all subdomains\n- `https://example.com/api/` — exact URL prefix (scheme + host + path)",
-          "example": {
-            "allowed": [
-              "*.example.com",
-              "https://api.acme.com/"
-            ],
-            "blocked": [
-              "169.254.169.254"
-            ]
-          },
-          "properties": {
-            "allowed": {
-              "description": "Allowed host patterns. If non-empty, only matching URLs are permitted.\nAn empty list means \"no restriction from this layer\" (inherit parent).",
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            "blocked": {
-              "description": "Blocked host patterns. Always denied, even if matched by `allowed`.",
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            }
-          },
-          "type": "object"
-        }
-      },
-      "description": "Request to create a new harness",
-      "properties": {
-        "capabilities": {
-          "description": "Capabilities to enable with per-harness configuration.",
-          "example": [
-            {
-              "config": {},
-              "ref": "current_time"
-            },
-            {
-              "config": {},
-              "ref": "web_fetch"
-            }
-          ],
-          "items": {
-            "$ref": "#/$defs/AgentCapabilityConfig"
-          },
-          "type": "array"
-        },
-        "default_model_id": {
-          "description": "Default LLM model ID for this harness. Lowest priority in model chain.",
-          "example": "model_01933b5a00007000800000000000001",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "description": {
-          "description": "Description of what the harness does.",
-          "example": "Research harness with planning and web capabilities",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "display_name": {
-          "description": "Human-readable display name shown in UI.",
-          "example": "Deep Research",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "embedder_metadata": {
-          "additionalProperties": {
-            "type": "string"
-          },
-          "description": "Arbitrary key-value metadata injected into LLM requests for observability.",
-          "propertyNames": {
-            "type": "string"
-          },
-          "type": "object"
-        },
-        "initial_files": {
-          "description": "Starter files copied into each new session for this harness.",
-          "items": {
-            "$ref": "#/$defs/InitialFile"
-          },
-          "type": "array"
-        },
-        "intro_markdown": {
-          "deprecated": true,
-          "description": "Deprecated: configure conversation presentation on the Agent instead.",
-          "example": "I triage incidents, dig through logs, and draft the update.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "localizations": {
-          "$ref": "#/$defs/EntityLocalizations",
-          "description": "Locale-keyed display overlays; identifiers and execution instructions are unchanged."
-        },
-        "mcpServers": {
-          "$ref": "#/$defs/BTreeMap",
-          "description": "Remote MCP servers scoped to this harness."
-        },
-        "name": {
-          "description": "Name, unique per org. Lowercase alphanumeric and hyphens.",
-          "example": "deep-research",
-          "type": "string"
-        },
-        "network_access": {
-          "oneOf": [
-            {
-              "$ref": "#/$defs/NetworkAccessList",
-              "description": "Network access list controlling which hosts/URLs sessions can reach."
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "parent_harness_id": {
-          "description": "Optional parent harness to inherit from.",
-          "example": "harness_01933b5a000070008000000000000602",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "short_description": {
-          "deprecated": true,
-          "description": "Deprecated: configure conversation presentation on the Agent instead.",
-          "example": "Triage incidents, dig through logs, draft the update.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "starters": {
-          "deprecated": true,
-          "description": "Deprecated: configure conversation presentation on the Agent instead.",
-          "items": {
-            "$ref": "#/$defs/ConversationStarter"
-          },
-          "type": "array"
-        },
-        "system_prompt": {
-          "description": "Base system prompt defining the harness's behavior. Optional: omit (or\nsend an empty string) to contribute no base prompt, in which case the\neffective prompt comes from the parent harness, agent, session, and\ncapability layers.",
-          "example": "You are a research assistant with deep analytical capabilities.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "tags": {
-          "description": "Tags for organizing harnesses.",
-          "example": [
-            "research",
-            "planning"
-          ],
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        }
-      },
-      "required": [
-        "name"
       ],
       "type": "object"
     },
@@ -11888,17 +11294,9 @@
             "null"
           ]
         },
-        "harness_id": {
-          "description": "ID of the harness for this session (format: harness_{32-hex}).\nIf omitted, the harness is derived from the agent (when one is supplied),\nelse the org default harness, else the built-in fallback. New orgs default\nthat to Conversation. Mutually exclusive with `harness_name`.",
-          "example": "harness_01933b5a00007000800000000000001",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "harness_name": {
-          "description": "Harness name (e.g. \"conversation\", \"deep-research\").\nAlternative to `harness_id` — looked up by name within the org.\nMutually exclusive with `harness_id`.",
-          "example": "conversation",
+        "harness": {
+          "description": "Harness preset for this session: `base`, `conversation`, `worker` or\n`coding`. Omit to use the agent's harness, or Base without an agent.",
+          "example": "worker",
           "type": [
             "string",
             "null"
@@ -12454,26 +11852,6 @@
       "type": "object"
     }
   },
-  "delete_harness": {
-    "param_schema": {
-      "description": "Archive a harness (soft delete).",
-      "properties": {
-        "id": {
-          "description": "Prefixed public identifier. See [ID Schema](https://everruns.com/docs/advanced/id-schema/).",
-          "type": "string"
-        }
-      },
-      "required": [
-        "id"
-      ],
-      "type": "object"
-    },
-    "output_schema": {
-      "additionalProperties": true,
-      "description": "Output schema is not declared for this command yet.",
-      "type": "object"
-    }
-  },
   "delete_knowledge_base": {
     "param_schema": {
       "properties": {
@@ -13007,26 +12385,6 @@
   },
   "destroy_declarative_capability": {
     "param_schema": {
-      "properties": {
-        "id": {
-          "description": "Prefixed public identifier. See [ID Schema](https://everruns.com/docs/advanced/id-schema/).",
-          "type": "string"
-        }
-      },
-      "required": [
-        "id"
-      ],
-      "type": "object"
-    },
-    "output_schema": {
-      "additionalProperties": true,
-      "description": "Output schema is not declared for this command yet.",
-      "type": "object"
-    }
-  },
-  "destroy_harness": {
-    "param_schema": {
-      "description": "Permanently delete an archived harness.",
       "properties": {
         "id": {
           "description": "Prefixed public identifier. See [ID Schema](https://everruns.com/docs/advanced/id-schema/).",
@@ -15525,10 +14883,10 @@
   },
   "get_harness": {
     "param_schema": {
-      "description": "Get a single harness by ID or name.",
+      "description": "Show one harness preset by name.",
       "properties": {
         "id": {
-          "description": "Prefixed public identifier. See [ID Schema](https://everruns.com/docs/advanced/id-schema/).",
+          "description": "Preset name: `base`, `conversation`, `worker` or `coding`.",
           "type": "string"
         }
       },
@@ -22301,145 +21659,9 @@
       "type": "object"
     }
   },
-  "list_harness_examples": {
-    "param_schema": {
-      "description": "List the harness examples this deployment offers.",
-      "type": "object"
-    },
-    "output_schema": {
-      "items": {
-        "$defs": {
-          "AgentCapabilityConfig": {
-            "description": "Per-agent capability configuration\n\nAssociates a capability with an agent, including optional per-agent configuration.\nThe config field allows the same capability to behave differently per-agent.",
-            "properties": {
-              "config": {
-                "description": "Per-agent configuration for this capability (capability-specific)"
-              },
-              "ref": {
-                "description": "Reference to the capability ID",
-                "type": "string"
-              }
-            },
-            "required": [
-              "ref"
-            ],
-            "type": "object"
-          },
-          "EntityLocalization": {
-            "additionalProperties": false,
-            "description": "Display-only translations shared by portable agent files and platform resources.\nAddresses, tool identifiers and execution instructions never use these values.",
-            "properties": {
-              "description": {
-                "description": "Localized description (1–2000 characters when set).",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "display_name": {
-                "description": "Localized display name (1–255 characters when set).",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              }
-            },
-            "type": "object"
-          },
-          "EntityLocalizations": {
-            "additionalProperties": {
-              "$ref": "#/$defs/EntityLocalization"
-            },
-            "description": "Locale-keyed display overlays. Deserialization normalizes tags and bounds input.",
-            "propertyNames": {
-              "type": "string"
-            },
-            "type": "object"
-          }
-        },
-        "description": "A read-only harness example defined in code, adoptable as an org harness.",
-        "properties": {
-          "capabilities": {
-            "description": "Capabilities the example will assign with their per-harness config.",
-            "items": {
-              "$ref": "#/$defs/AgentCapabilityConfig"
-            },
-            "type": "array"
-          },
-          "description": {
-            "description": "Short description.",
-            "type": "string"
-          },
-          "dev_only": {
-            "description": "Whether this example is only available when experimental features are on.",
-            "type": "boolean"
-          },
-          "display_name": {
-            "description": "Human-readable display name (e.g. `Coding`).",
-            "example": "Coding",
-            "type": "string"
-          },
-          "icon": {
-            "description": "Display glyph name rendered by the UI (e.g. `bar-chart`).",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "localizations": {
-            "$ref": "#/$defs/EntityLocalizations",
-            "description": "Locale-keyed display names and descriptions."
-          },
-          "name": {
-            "description": "Unique slug (e.g. `coding`).",
-            "example": "coding",
-            "type": "string"
-          },
-          "parent_name": {
-            "description": "Name of the parent harness this example inherits from when adopted\n(e.g. `worker`). Resolved per org at adoption; no UUIDs are\nhardcoded.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "tags": {
-            "description": "Tags for categorization.",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "localizations",
-          "name",
-          "display_name",
-          "description",
-          "tags",
-          "capabilities",
-          "dev_only"
-        ],
-        "type": "object"
-      },
-      "type": "array"
-    }
-  },
   "list_harnesses": {
     "param_schema": {
-      "description": "List harnesses. Supports search and include_archived.",
-      "properties": {
-        "include_archived": {
-          "description": "Include archived harnesses.",
-          "type": "boolean"
-        },
-        "search": {
-          "description": "Only harnesses whose name matches this text.",
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
+      "description": "List the harness presets.",
       "type": "object"
     },
     "output_schema": {
@@ -28727,15 +27949,12 @@
               },
               "type": "array"
             },
-            "harness_id": {
-              "oneOf": [
-                {
-                  "$ref": "#/$defs/harnessId",
-                  "description": "Harness to layer beneath this draft. Omit to preview the agent layer alone."
-                },
-                {
-                  "type": "null"
-                }
+            "harness": {
+              "description": "Harness preset to layer beneath this draft (`base`, `conversation`,\n`worker` or `coding`). Omit to preview the agent layer alone.",
+              "example": "worker",
+              "type": [
+                "string",
+                "null"
               ]
             },
             "initial_files": {
@@ -28766,12 +27985,6 @@
             "system_prompt"
           ],
           "type": "object"
-        },
-        "harnessId": {
-          "description": "Prefixed identifier with 'harness' prefix",
-          "example": "harness_01933b5a000070008000000000000001",
-          "pattern": "^harness_[0-9a-f]{32}$",
-          "type": "string"
         }
       },
       "properties": {
@@ -29545,12 +28758,6 @@
             "client_side"
           ],
           "type": "string"
-        },
-        "harnessId": {
-          "description": "Prefixed identifier with 'harness' prefix",
-          "example": "harness_01933b5a000070008000000000000001",
-          "pattern": "^harness_[0-9a-f]{32}$",
-          "type": "string"
         }
       },
       "description": "Preview the final agent shape with capabilities applied.",
@@ -29568,15 +28775,11 @@
           },
           "type": "array"
         },
-        "harness_id": {
-          "oneOf": [
-            {
-              "$ref": "#/$defs/harnessId",
-              "description": "Harness to layer beneath this draft. Omit to preview the agent layer alone."
-            },
-            {
-              "type": "null"
-            }
+        "harness": {
+          "description": "Harness preset to layer beneath this draft (`base`, `conversation`,\n`worker` or `coding`). Omit to preview the agent layer alone.",
+          "type": [
+            "string",
+            "null"
           ]
         },
         "initial_files": {
@@ -29673,281 +28876,6 @@
           "type": "object"
         }
       ]
-    },
-    "output_schema": {
-      "additionalProperties": true,
-      "description": "Output schema is not declared for this command yet.",
-      "type": "object"
-    }
-  },
-  "preview_harness": {
-    "param_schema": {
-      "$defs": {
-        "AgentCapabilityConfig": {
-          "description": "Per-agent capability configuration\n\nAssociates a capability with an agent, including optional per-agent configuration.\nThe config field allows the same capability to behave differently per-agent.",
-          "properties": {
-            "config": {
-              "description": "Per-agent configuration for this capability (capability-specific)"
-            },
-            "ref": {
-              "description": "Reference to the capability ID",
-              "type": "string"
-            }
-          },
-          "required": [
-            "ref"
-          ],
-          "type": "object"
-        },
-        "BTreeMap": {
-          "additionalProperties": {
-            "description": "Session-, agent-, or harness-scoped remote MCP server configuration.\n\nThis intentionally mirrors the `mcpServers` object shape used by common MCP\nclient config files while staying within Everruns' current remote-HTTP-only\nsupport.",
-            "properties": {
-              "actsAs": {
-                "$ref": "#/$defs/McpServerActsAs",
-                "description": "Identity whose grant this attachment requests."
-              },
-              "args": {
-                "description": "Arguments passed to the stdio `command`.",
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "auth_mode": {
-                "$ref": "#/$defs/McpServerAuthMode",
-                "description": "Authentication mode used when executing tools from this scoped server."
-              },
-              "command": {
-                "description": "Executable to spawn for a stdio transport server.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "connectInChat": {
-                "$ref": "#/$defs/McpConnectInChat",
-                "description": "Whether a missing sign-in may pause the turn with an in-chat Connect\ncard (`ask`, the default) or fails the call with a settings link\n(`never`)."
-              },
-              "deferred": {
-                "description": "Whether the server's tools are listed only when the model asks for\nthem through tool search (`false`, the default, lists them at turn\nstart).",
-                "example": true,
-                "type": "boolean"
-              },
-              "description": {
-                "description": "Searchable server context supplied by its attachment or catalog. It is\nmetadata, not an instruction or a credential.",
-                "example": "Issue tracker tools",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "elicitation_policy": {
-                "$ref": "#/$defs/McpElicitationPolicy",
-                "description": "Which elicitation modes this server may use (`url` by default)."
-              },
-              "env": {
-                "additionalProperties": {
-                  "type": "string"
-                },
-                "description": "Environment variables set for the stdio `command`.",
-                "propertyNames": {
-                  "type": "string"
-                },
-                "type": "object"
-              },
-              "headers": {
-                "additionalProperties": {
-                  "type": "string"
-                },
-                "description": "Additional HTTP headers sent on MCP requests (HTTP transport only).",
-                "propertyNames": {
-                  "type": "string"
-                },
-                "type": "object"
-              },
-              "native_tool_names": {
-                "description": "Controller-owned injected servers may retain native model tool names.\nEvery call still routes to its exact namespaced MCP operation.",
-                "example": false,
-                "type": "boolean"
-              },
-              "oauth_provider_id": {
-                "description": "Provider id used to resolve a user-scoped bearer token.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "protocol_mode": {
-                "$ref": "#/$defs/McpProtocolMode",
-                "description": "Protocol-era adoption policy for the MCP client (`auto` negotiates)."
-              },
-              "tool_discovery": {
-                "description": "Whether to discover tool definitions live from this server.",
-                "example": true,
-                "type": "boolean"
-              },
-              "tool_labels": {
-                "additionalProperties": {
-                  "$ref": "#/$defs/McpToolLabel"
-                },
-                "description": "Risk labels for this server's tools, by the tool's own name:\n`read_only` never asks for approval in the normal mode, `changes`\nalways asks. They win over the tool's annotations and over a catalog\npreset's saved labels. Honored on harness, agent and person-owned\nservers; dropped from session-scoped servers.",
-                "propertyNames": {
-                  "type": "string"
-                },
-                "type": "object"
-              },
-              "tool_timeout_ms": {
-                "description": "How long one `tools/call` to this server may take, in milliseconds.\nUnset means [`MCP_TOOL_TIMEOUT_DEFAULT_MS`] (60 s); accepted range is\n[`MCP_TOOL_TIMEOUT_MIN_MS`]..=[`MCP_TOOL_TIMEOUT_MAX_MS`]. `timeout`\nis accepted as an alias, matching common `mcpServers` config files.",
-                "format": "int64",
-                "minimum": 0,
-                "type": [
-                  "integer",
-                  "null"
-                ]
-              },
-              "type": {
-                "$ref": "#/$defs/McpServerTransportType",
-                "description": "MCP transport type. Only remote HTTP is supported today."
-              },
-              "url": {
-                "description": "URL of the remote MCP server endpoint. Required for HTTP transport;\nempty/ignored for stdio.",
-                "example": "https://mcp.example.com/mcp",
-                "type": "string"
-              },
-              "use": {
-                "oneOf": [
-                  {
-                    "$ref": "#/$defs/McpServerPresetRef",
-                    "description": "Organization catalog preset that supplies transport and authentication policy."
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              }
-            },
-            "type": "object"
-          },
-          "propertyNames": {
-            "type": "string"
-          },
-          "type": "object"
-        },
-        "McpConnectInChat": {
-          "description": "Whether a missing sign-in for an agent MCP attachment may pause the turn\nwith an in-chat Connect card.\n\nDecision: `never` exists for agents behind channels that cannot render a\ncard (user MCP servers D5). The call then fails like any other tool error,\nnaming the server and where to connect it, and the turn keeps going. It\nchanges only how a missing grant is reported, never which grant is used.",
-          "enum": [
-            "ask",
-            "never"
-          ],
-          "example": "ask",
-          "type": "string"
-        },
-        "McpElicitationPolicy": {
-          "description": "Which MCP elicitation modes the client declares to one server.\n\nAn operator decision on the server record, never a per-call negotiation and\nnever something the model can widen. Under MRTR a server must not ask for an\ninput type the client did not declare, so this is what stops a configured\nserver from putting questions in front of a person.\n\nTHREAT[TM-TOOL-045]: form mode is opt-in per server. The default keeps the\nbehaviour every existing deployment already had, and it is omitted from\nserialized config so stored records stay byte-identical.",
-          "enum": [
-            "url",
-            "url_and_form",
-            "none"
-          ],
-          "example": "url",
-          "type": "string"
-        },
-        "McpProtocolMode": {
-          "description": "Per-server policy for which MCP protocol era the client uses.\n\n`Auto` (the default) probes the server and adapts — it tries the stateless\n`2026-07-28` path first and transparently falls back to the stateful\nhandshake when a server demands it, so a single configuration speaks to\nevery era without operator action. The pinned variants skip negotiation when\nan operator knows a server's era (or to work around a server that\nmis-signals it).\n\nWire values are the version dates. The pre-release names (`legacy`,\n`stable`, `rc`) stay accepted as deserialization aliases so stored config\nkeeps loading, but they are no longer emitted.",
-          "enum": [
-            "auto",
-            "2025-03-26",
-            "2025-06-18",
-            "2026-07-28"
-          ],
-          "example": "auto",
-          "type": "string"
-        },
-        "McpServerActsAs": {
-          "description": "Identity whose OAuth grant a scoped MCP attachment requests.",
-          "enum": [
-            "none",
-            "service",
-            "user",
-            "user_or_service"
-          ],
-          "example": "service",
-          "type": "string"
-        },
-        "McpServerAuthMode": {
-          "description": "MCP server authentication mode.",
-          "enum": [
-            "none",
-            "api_key",
-            "oauth",
-            "session_token"
-          ],
-          "example": "api_key",
-          "type": "string"
-        },
-        "McpServerPresetRef": {
-          "description": "Reference to an organization MCP server catalog entry.",
-          "example": "catalog:linear",
-          "type": "string"
-        },
-        "McpServerTransportType": {
-          "description": "MCP Server transport type.",
-          "enum": [
-            "http",
-            "stdio"
-          ],
-          "example": "http",
-          "type": "string"
-        },
-        "McpToolLabel": {
-          "description": "A person's saved risk label for one MCP tool.\n\nDecision (2026-10-10): a person's label always wins over the tool's own\nannotations, because a remote server describes itself and a person who\nowns the integration knows better. `read_only` also clears `open_world`,\nsince tool approval treats an outward-reaching tool like a destructive one;\nwithout that a read-only MCP tool would still ask every time.",
-          "enum": [
-            "read_only",
-            "changes"
-          ],
-          "type": "string"
-        },
-        "harnessId": {
-          "description": "Prefixed identifier with 'harness' prefix",
-          "example": "harness_01933b5a000070008000000000000001",
-          "pattern": "^harness_[0-9a-f]{32}$",
-          "type": "string"
-        }
-      },
-      "description": "Preview the final harness shape with capabilities applied.",
-      "properties": {
-        "capabilities": {
-          "description": "Capabilities to apply, each `{\"ref\": ..., \"config\": ...}`.",
-          "items": {
-            "$ref": "#/$defs/AgentCapabilityConfig"
-          },
-          "type": "array"
-        },
-        "mcp_servers": {
-          "$ref": "#/$defs/BTreeMap",
-          "description": "Remote MCP servers scoped to the previewed harness."
-        },
-        "parent_harness_id": {
-          "oneOf": [
-            {
-              "$ref": "#/$defs/harnessId",
-              "description": "Parent harness to inherit from."
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "system_prompt": {
-          "description": "Base system prompt to preview.",
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
-      "type": "object"
     },
     "output_schema": {
       "additionalProperties": true,
@@ -34851,17 +33779,9 @@
                 "null"
               ]
             },
-            "harness_id": {
-              "description": "Harness ID used as this agent's base execution environment. Omit to leave unchanged.",
-              "example": "harness_01933b5a00007000800000000000001",
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "harness_name": {
-              "description": "Addressable harness name. Alternative to `harness_id`; omit to leave unchanged.",
-              "example": "conversation",
+            "harness": {
+              "description": "Harness preset to move the agent to (`base`, `conversation`, `worker`\nor `coding`). Omit to leave unchanged.",
+              "example": "worker",
               "type": [
                 "string",
                 "null"
@@ -36433,7 +35353,7 @@
     "param_schema": {
       "$defs": {
         "EvalTarget": {
-          "description": "Defines how to instantiate a session for an eval case.\n\nTwo modes:\n- `Session`: mirrors `CreateSessionRequest` — full control over session creation parameters.\n- `External`: labels imported results.\n\nResolution order: EvalRun.target → EvalCase.target → Eval.target → org default harness.",
+          "description": "Defines how to instantiate a session for an eval case.\n\nTwo modes:\n- `Session`: mirrors `CreateSessionRequest` — full control over session creation parameters.\n- `External`: labels imported results.\n\nResolution order: EvalRun.target → EvalCase.target → Eval.target, then the\nagent's harness, then Base.",
           "oneOf": [
             {
               "description": "Session creation parameters (mirrors CreateSessionRequest).",
@@ -36445,15 +35365,9 @@
                     "null"
                   ]
                 },
-                "harness_id": {
-                  "description": "Harness for the session. If omitted, org default harness is used.",
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "harness_name": {
-                  "description": "Addressable harness name (alternative to harness_id).",
+                "harness": {
+                  "description": "Harness preset name (`base`, `conversation`, `worker`, `coding`).\nIf omitted, the agent's harness is used, then Base.",
+                  "example": "worker",
                   "type": [
                     "string",
                     "null"
@@ -36637,7 +35551,7 @@
           "type": "object"
         },
         "EvalTarget": {
-          "description": "Defines how to instantiate a session for an eval case.\n\nTwo modes:\n- `Session`: mirrors `CreateSessionRequest` — full control over session creation parameters.\n- `External`: labels imported results.\n\nResolution order: EvalRun.target → EvalCase.target → Eval.target → org default harness.",
+          "description": "Defines how to instantiate a session for an eval case.\n\nTwo modes:\n- `Session`: mirrors `CreateSessionRequest` — full control over session creation parameters.\n- `External`: labels imported results.\n\nResolution order: EvalRun.target → EvalCase.target → Eval.target, then the\nagent's harness, then Base.",
           "oneOf": [
             {
               "description": "Session creation parameters (mirrors CreateSessionRequest).",
@@ -36649,15 +35563,9 @@
                     "null"
                   ]
                 },
-                "harness_id": {
-                  "description": "Harness for the session. If omitted, org default harness is used.",
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "harness_name": {
-                  "description": "Addressable harness name (alternative to harness_id).",
+                "harness": {
+                  "description": "Harness preset name (`base`, `conversation`, `worker`, `coding`).\nIf omitted, the agent's harness is used, then Base.",
+                  "example": "worker",
                   "type": [
                     "string",
                     "null"
@@ -37581,567 +36489,6 @@
           "type": "object"
         }
       ]
-    },
-    "output_schema": {
-      "additionalProperties": true,
-      "description": "Output schema is not declared for this command yet.",
-      "type": "object"
-    }
-  },
-  "update_harness": {
-    "param_schema": {
-      "$defs": {
-        "AgentCapabilityConfig": {
-          "description": "Per-agent capability configuration\n\nAssociates a capability with an agent, including optional per-agent configuration.\nThe config field allows the same capability to behave differently per-agent.",
-          "properties": {
-            "config": {
-              "description": "Per-agent configuration for this capability (capability-specific)"
-            },
-            "ref": {
-              "description": "Reference to the capability ID",
-              "type": "string"
-            }
-          },
-          "required": [
-            "ref"
-          ],
-          "type": "object"
-        },
-        "BTreeMap": {
-          "additionalProperties": {
-            "description": "Session-, agent-, or harness-scoped remote MCP server configuration.\n\nThis intentionally mirrors the `mcpServers` object shape used by common MCP\nclient config files while staying within Everruns' current remote-HTTP-only\nsupport.",
-            "properties": {
-              "actsAs": {
-                "$ref": "#/$defs/McpServerActsAs",
-                "description": "Identity whose grant this attachment requests."
-              },
-              "args": {
-                "description": "Arguments passed to the stdio `command`.",
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "auth_mode": {
-                "$ref": "#/$defs/McpServerAuthMode",
-                "description": "Authentication mode used when executing tools from this scoped server."
-              },
-              "command": {
-                "description": "Executable to spawn for a stdio transport server.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "connectInChat": {
-                "$ref": "#/$defs/McpConnectInChat",
-                "description": "Whether a missing sign-in may pause the turn with an in-chat Connect\ncard (`ask`, the default) or fails the call with a settings link\n(`never`)."
-              },
-              "deferred": {
-                "description": "Whether the server's tools are listed only when the model asks for\nthem through tool search (`false`, the default, lists them at turn\nstart).",
-                "example": true,
-                "type": "boolean"
-              },
-              "description": {
-                "description": "Searchable server context supplied by its attachment or catalog. It is\nmetadata, not an instruction or a credential.",
-                "example": "Issue tracker tools",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "elicitation_policy": {
-                "$ref": "#/$defs/McpElicitationPolicy",
-                "description": "Which elicitation modes this server may use (`url` by default)."
-              },
-              "env": {
-                "additionalProperties": {
-                  "type": "string"
-                },
-                "description": "Environment variables set for the stdio `command`.",
-                "propertyNames": {
-                  "type": "string"
-                },
-                "type": "object"
-              },
-              "headers": {
-                "additionalProperties": {
-                  "type": "string"
-                },
-                "description": "Additional HTTP headers sent on MCP requests (HTTP transport only).",
-                "propertyNames": {
-                  "type": "string"
-                },
-                "type": "object"
-              },
-              "native_tool_names": {
-                "description": "Controller-owned injected servers may retain native model tool names.\nEvery call still routes to its exact namespaced MCP operation.",
-                "example": false,
-                "type": "boolean"
-              },
-              "oauth_provider_id": {
-                "description": "Provider id used to resolve a user-scoped bearer token.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "protocol_mode": {
-                "$ref": "#/$defs/McpProtocolMode",
-                "description": "Protocol-era adoption policy for the MCP client (`auto` negotiates)."
-              },
-              "tool_discovery": {
-                "description": "Whether to discover tool definitions live from this server.",
-                "example": true,
-                "type": "boolean"
-              },
-              "tool_labels": {
-                "additionalProperties": {
-                  "$ref": "#/$defs/McpToolLabel"
-                },
-                "description": "Risk labels for this server's tools, by the tool's own name:\n`read_only` never asks for approval in the normal mode, `changes`\nalways asks. They win over the tool's annotations and over a catalog\npreset's saved labels. Honored on harness, agent and person-owned\nservers; dropped from session-scoped servers.",
-                "propertyNames": {
-                  "type": "string"
-                },
-                "type": "object"
-              },
-              "tool_timeout_ms": {
-                "description": "How long one `tools/call` to this server may take, in milliseconds.\nUnset means [`MCP_TOOL_TIMEOUT_DEFAULT_MS`] (60 s); accepted range is\n[`MCP_TOOL_TIMEOUT_MIN_MS`]..=[`MCP_TOOL_TIMEOUT_MAX_MS`]. `timeout`\nis accepted as an alias, matching common `mcpServers` config files.",
-                "format": "int64",
-                "minimum": 0,
-                "type": [
-                  "integer",
-                  "null"
-                ]
-              },
-              "type": {
-                "$ref": "#/$defs/McpServerTransportType",
-                "description": "MCP transport type. Only remote HTTP is supported today."
-              },
-              "url": {
-                "description": "URL of the remote MCP server endpoint. Required for HTTP transport;\nempty/ignored for stdio.",
-                "example": "https://mcp.example.com/mcp",
-                "type": "string"
-              },
-              "use": {
-                "oneOf": [
-                  {
-                    "$ref": "#/$defs/McpServerPresetRef",
-                    "description": "Organization catalog preset that supplies transport and authentication policy."
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              }
-            },
-            "type": "object"
-          },
-          "propertyNames": {
-            "type": "string"
-          },
-          "type": "object"
-        },
-        "ConversationStarter": {
-          "description": "A conversation starter shown on a fresh Platform Chat thread.\nSelecting one inserts its text into the composer. `icon` reuses the\nharness icon name set (`HarnessIcon`); unknown names fall back to the\ndefault glyph.",
-          "properties": {
-            "icon": {
-              "description": "Optional icon name from the harness icon set.",
-              "example": "zap",
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "text": {
-              "description": "Prompt text inserted into the composer when selected.",
-              "example": "Triage the newest P1",
-              "type": "string"
-            }
-          },
-          "required": [
-            "text"
-          ],
-          "type": "object"
-        },
-        "EntityLocalization": {
-          "additionalProperties": false,
-          "description": "Display-only translations shared by portable agent files and platform resources.\nAddresses, tool identifiers and execution instructions never use these values.",
-          "properties": {
-            "description": {
-              "description": "Localized description (1–2000 characters when set).",
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "display_name": {
-              "description": "Localized display name (1–255 characters when set).",
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          "type": "object"
-        },
-        "EntityLocalizations": {
-          "additionalProperties": {
-            "$ref": "#/$defs/EntityLocalization"
-          },
-          "description": "Locale-keyed display overlays. Deserialization normalizes tags and bounds input.",
-          "propertyNames": {
-            "type": "string"
-          },
-          "type": "object"
-        },
-        "HarnessStatus": {
-          "description": "Harness lifecycle status.\n- `active`: Harness is available for use\n- `archived`: Harness is hidden from listings and cannot be modified or assigned\n- `deleted`: Harness is a tombstone kept only for historical references",
-          "enum": [
-            "active",
-            "archived",
-            "deleted"
-          ],
-          "example": "active",
-          "type": "string"
-        },
-        "InitialFile": {
-          "description": "Starter file copied into a new session from an agent or harness.",
-          "properties": {
-            "content": {
-              "description": "File content: plain text or base64-encoded binary.",
-              "type": "string"
-            },
-            "encoding": {
-              "description": "Content encoding: `text` or `base64`.",
-              "type": "string"
-            },
-            "is_readonly": {
-              "description": "Prevent session-side edits or deletes when true.",
-              "type": "boolean"
-            },
-            "path": {
-              "description": "Absolute path within the session workspace. `/workspace` prefix is accepted.",
-              "type": "string"
-            }
-          },
-          "required": [
-            "path",
-            "content"
-          ],
-          "type": "object"
-        },
-        "McpConnectInChat": {
-          "description": "Whether a missing sign-in for an agent MCP attachment may pause the turn\nwith an in-chat Connect card.\n\nDecision: `never` exists for agents behind channels that cannot render a\ncard (user MCP servers D5). The call then fails like any other tool error,\nnaming the server and where to connect it, and the turn keeps going. It\nchanges only how a missing grant is reported, never which grant is used.",
-          "enum": [
-            "ask",
-            "never"
-          ],
-          "example": "ask",
-          "type": "string"
-        },
-        "McpElicitationPolicy": {
-          "description": "Which MCP elicitation modes the client declares to one server.\n\nAn operator decision on the server record, never a per-call negotiation and\nnever something the model can widen. Under MRTR a server must not ask for an\ninput type the client did not declare, so this is what stops a configured\nserver from putting questions in front of a person.\n\nTHREAT[TM-TOOL-045]: form mode is opt-in per server. The default keeps the\nbehaviour every existing deployment already had, and it is omitted from\nserialized config so stored records stay byte-identical.",
-          "enum": [
-            "url",
-            "url_and_form",
-            "none"
-          ],
-          "example": "url",
-          "type": "string"
-        },
-        "McpProtocolMode": {
-          "description": "Per-server policy for which MCP protocol era the client uses.\n\n`Auto` (the default) probes the server and adapts — it tries the stateless\n`2026-07-28` path first and transparently falls back to the stateful\nhandshake when a server demands it, so a single configuration speaks to\nevery era without operator action. The pinned variants skip negotiation when\nan operator knows a server's era (or to work around a server that\nmis-signals it).\n\nWire values are the version dates. The pre-release names (`legacy`,\n`stable`, `rc`) stay accepted as deserialization aliases so stored config\nkeeps loading, but they are no longer emitted.",
-          "enum": [
-            "auto",
-            "2025-03-26",
-            "2025-06-18",
-            "2026-07-28"
-          ],
-          "example": "auto",
-          "type": "string"
-        },
-        "McpServerActsAs": {
-          "description": "Identity whose OAuth grant a scoped MCP attachment requests.",
-          "enum": [
-            "none",
-            "service",
-            "user",
-            "user_or_service"
-          ],
-          "example": "service",
-          "type": "string"
-        },
-        "McpServerAuthMode": {
-          "description": "MCP server authentication mode.",
-          "enum": [
-            "none",
-            "api_key",
-            "oauth",
-            "session_token"
-          ],
-          "example": "api_key",
-          "type": "string"
-        },
-        "McpServerPresetRef": {
-          "description": "Reference to an organization MCP server catalog entry.",
-          "example": "catalog:linear",
-          "type": "string"
-        },
-        "McpServerTransportType": {
-          "description": "MCP Server transport type.",
-          "enum": [
-            "http",
-            "stdio"
-          ],
-          "example": "http",
-          "type": "string"
-        },
-        "McpToolLabel": {
-          "description": "A person's saved risk label for one MCP tool.\n\nDecision (2026-10-10): a person's label always wins over the tool's own\nannotations, because a remote server describes itself and a person who\nowns the integration knows better. `read_only` also clears `open_world`,\nsince tool approval treats an outward-reaching tool like a destructive one;\nwithout that a read-only MCP tool would still ask every time.",
-          "enum": [
-            "read_only",
-            "changes"
-          ],
-          "type": "string"
-        },
-        "NetworkAccessList": {
-          "description": "Network access list controlling which hosts/URLs an agent session can reach.\n\n- `allowed`: if non-empty, only URLs matching these patterns are permitted.\n- `blocked`: URLs matching these patterns are always denied (takes precedence over allowed).\n\nPattern format:\n- `example.com` — exact domain match (any port, any path)\n- `*.example.com` — domain and all subdomains\n- `https://example.com/api/` — exact URL prefix (scheme + host + path)",
-          "example": {
-            "allowed": [
-              "*.example.com",
-              "https://api.acme.com/"
-            ],
-            "blocked": [
-              "169.254.169.254"
-            ]
-          },
-          "properties": {
-            "allowed": {
-              "description": "Allowed host patterns. If non-empty, only matching URLs are permitted.\nAn empty list means \"no restriction from this layer\" (inherit parent).",
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            "blocked": {
-              "description": "Blocked host patterns. Always denied, even if matched by `allowed`.",
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            }
-          },
-          "type": "object"
-        },
-        "UpdateHarnessRequest": {
-          "description": "Request to update a harness. Only provided fields will be updated.",
-          "properties": {
-            "capabilities": {
-              "description": "Replace the capability list entirely; omit to leave unchanged.",
-              "example": [
-                {
-                  "config": {},
-                  "ref": "current_time"
-                },
-                {
-                  "config": {},
-                  "ref": "web_fetch"
-                }
-              ],
-              "items": {
-                "$ref": "#/$defs/AgentCapabilityConfig"
-              },
-              "type": [
-                "array",
-                "null"
-              ]
-            },
-            "default_model_id": {
-              "description": "New default model selected when sessions inherit from this harness; omit to leave unchanged.",
-              "example": "model_01933b5a00007000800000000000001",
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "description": {
-              "description": "Human-readable description. Safe to render in user-facing messages.",
-              "example": "Research harness with web tools",
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "display_name": {
-              "description": "Human-readable display name.",
-              "example": "Updated Research Harness",
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "embedder_metadata": {
-              "additionalProperties": {
-                "type": "string"
-              },
-              "description": "Replace the embedder metadata map entirely; omit to leave unchanged.",
-              "propertyNames": {
-                "type": "string"
-              },
-              "type": [
-                "object",
-                "null"
-              ]
-            },
-            "initial_files": {
-              "description": "Replace the initial-files list entirely; omit to leave unchanged.",
-              "example": [
-                {
-                  "content": "Cite sources verbatim.\n",
-                  "path": "INSTRUCTIONS.md"
-                }
-              ],
-              "items": {
-                "$ref": "#/$defs/InitialFile"
-              },
-              "type": [
-                "array",
-                "null"
-              ]
-            },
-            "intro_markdown": {
-              "deprecated": true,
-              "description": "Deprecated: configure conversation presentation on the Agent instead.",
-              "example": "I triage incidents, dig through logs, and draft the update.",
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "localizations": {
-              "oneOf": [
-                {
-                  "$ref": "#/$defs/EntityLocalizations",
-                  "description": "Locale-keyed display overlays; identifiers and execution instructions are unchanged."
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "mcpServers": {
-              "oneOf": [
-                {
-                  "$ref": "#/$defs/BTreeMap",
-                  "description": "Replace the scoped MCP server set entirely; omit to leave unchanged."
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "name": {
-              "description": "Name, unique per org.",
-              "example": "updated-research",
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "network_access": {
-              "oneOf": [
-                {
-                  "$ref": "#/$defs/NetworkAccessList",
-                  "description": "Network access list. Send `{}` (empty object) to clear. Omit to leave unchanged.\nExample shape is defined on `NetworkAccessList`."
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "parent_harness_id": {
-              "description": "New parent harness for inheritance. Outer `None` leaves unchanged; inner `None` removes inheritance (becomes a root harness).",
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "short_description": {
-              "deprecated": true,
-              "description": "Deprecated: configure conversation presentation on the Agent instead.",
-              "example": "Triage incidents, dig through logs, draft the update.",
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "starters": {
-              "deprecated": true,
-              "description": "Deprecated: configure conversation presentation on the Agent instead.",
-              "items": {
-                "$ref": "#/$defs/ConversationStarter"
-              },
-              "type": [
-                "array",
-                "null"
-              ]
-            },
-            "status": {
-              "oneOf": [
-                {
-                  "$ref": "#/$defs/HarnessStatus",
-                  "description": "Current lifecycle status. Example shape is defined on `HarnessStatus`."
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "system_prompt": {
-              "description": "New system prompt the harness contributes to sessions; omit to leave unchanged.",
-              "example": "You are a research assistant. Cite sources verbatim.",
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "tags": {
-              "description": "Replace the tag list entirely; omit to leave unchanged.",
-              "example": [
-                "research",
-                "web-tools"
-              ],
-              "items": {
-                "type": "string"
-              },
-              "type": [
-                "array",
-                "null"
-              ]
-            }
-          },
-          "type": "object"
-        }
-      },
-      "allOf": [
-        {
-          "$ref": "#/$defs/UpdateHarnessRequest"
-        },
-        {
-          "properties": {
-            "id": {
-              "description": "Prefixed public identifier. See [ID Schema](https://everruns.com/docs/advanced/id-schema/).",
-              "type": "string"
-            }
-          },
-          "required": [
-            "id"
-          ],
-          "type": "object"
-        }
-      ],
-      "description": "Update a harness. Only provided fields are changed."
     },
     "output_schema": {
       "additionalProperties": true,
@@ -40589,14 +38936,6 @@
                 }
               ]
             },
-            "base_harness_id": {
-              "description": "Base harness to use when a session is started without an explicit harness_id.",
-              "example": "harness_01933b5a000070008000000000000601",
-              "type": [
-                "string",
-                "null"
-              ]
-            },
             "chat_model_id": {
               "description": "Independent model for the built-in Everruns Chat. Omit to preserve; null inherits\nthe agents/sessions default. Must be an available shared chat model with tools.",
               "type": [
@@ -40620,22 +38959,6 @@
                 {
                   "type": "null"
                 }
-              ]
-            },
-            "default_harness_id": {
-              "description": "Default harness to preselect in the UI for new sessions.\nMutually exclusive with `default_harness_name`.",
-              "example": "harness_01933b5a000070008000000000000602",
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "default_harness_name": {
-              "description": "Alternative to `default_harness_id` — looked up by stable name within the org.\nMutually exclusive with `default_harness_id`.",
-              "example": "conversation",
-              "type": [
-                "string",
-                "null"
               ]
             },
             "default_model_id": {
@@ -42504,17 +40827,9 @@
                 "null"
               ]
             },
-            "harness_id": {
-              "description": "Harness ID used as this agent's base execution environment. If omitted,\nthe organization default is used (Conversation for new organizations).",
-              "example": "harness_01933b5a00007000800000000000001",
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "harness_name": {
-              "description": "Addressable harness name. Alternative to `harness_id`.",
-              "example": "conversation",
+            "harness": {
+              "description": "Harness preset the agent runs on: `base`, `conversation`, `worker` or\n`coding`. Omit for `base`.",
+              "example": "worker",
               "type": [
                 "string",
                 "null"

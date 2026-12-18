@@ -1,7 +1,6 @@
 use crate::domains::common::{CommandError, Ctx};
 use crate::domains::sessions::record::Session;
 use crate::storage::StorageBackend;
-use anyhow::Context;
 use everruns_contracts::typed_id::HarnessId;
 use everruns_core::host::TurnBackend;
 use std::sync::Arc;

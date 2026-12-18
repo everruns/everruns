@@ -2,7 +2,7 @@ use super::types::{
     AddSessionParticipantRequest, CancelStatus, CancelTurnResponse, CreateSessionRequest,
     ForkSessionRequest, SessionFacetsResponse, SessionStatsResponse, UpdateSessionRequest,
 };
-use super::validation::{limit_validation_error, validation_error};
+use super::validation::limit_validation_error;
 use super::{platform_chat_starter as starter, queries as q};
 use crate::domains::common::*;
 use crate::domains::organizations::record::ANONYMOUS_USER_ID;
