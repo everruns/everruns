@@ -28,7 +28,8 @@ Cascaded OpenAI speech defaults to `gpt-realtime-2.1-mini` over Realtime,
 preserving 24 kHz PCM. Explicit Speech API overrides retain their transport
 until [retirement on January 6, 2027](https://developers.openai.com/api/docs/guides/text-to-speech).
 Exact-text instructions express intent; generative speech is not guaranteed
-verbatim.
+verbatim. Caller transcription defaults to `gpt-transcribe` in both modes;
+explicit model overrides remain unchanged.
 
 See [Voice](/features/voice/), [Framework voice](/framework/voice/) and
 [#4394](https://github.com/everruns/everruns/pull/4394),
