@@ -176,11 +176,14 @@ services:
   # ==========================================================================
   agentd:
     image: ghcr.io/everruns/agentd:${EVERRUNS_TAG:-latest}
-    # `--install`: the node serves the namespace API the server drives it
-    # through, and is its own control plane (it keeps the feed the server
-    # reads from /v1/stream).
-    command: ["node", "--install", "--shard", "0", "--node", "1", "--data", "/data", "--listen", "0.0.0.0:7000"]
+    command: ["node", "--shard", "0", "--node", "1", "--data", "/data", "--listen", "0.0.0.0:7000"]
     environment: &agentd-env
+      # The node serves the namespace API the server drives it through, and
+      # is its own control plane (it keeps the feed the server reads from
+      # /v1/stream). An env var, not `--install`, so an older image (one
+      # `EVERRUNS_TAG` behind this file) still starts; other agentd
+      # commands sharing this block ignore it.
+      AGENTD_INSTALL: "true"
       AGENTD_TOPOLOGY: /etc/agentd/topology.json
       AGENTD_STORE: ${AGENTD_STORE:-file:///store}
       AGENTD_DATA_PLANE: local

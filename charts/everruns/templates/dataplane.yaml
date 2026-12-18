@@ -121,13 +121,16 @@ spec:
         - name: node
           image: {{ include "everruns.shardImage" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
-          args: ["node", "--install", "--shard", "0", "--data", "/data", "--listen", "0.0.0.0:7000"]
+          args: ["node", "--shard", "0", "--data", "/data", "--listen", "0.0.0.0:7000"]
           ports:
             - { name: shard, containerPort: 7000 }
             - { name: raft, containerPort: 7001 }
           env:
             {{- include "everruns.shardEnv" . | nindent 12 }}
             - { name: AGENTD_RAFT_PORT_OFFSET, value: "1" }
+            # The node serves the namespace API the server drives it through
+            # (an env var, not `--install`, so an older image still starts).
+            - { name: AGENTD_INSTALL, value: "true" }
             # Turns the shard hands to executors at once: room for every slot,
             # with turns that wait on tools and models.
             - { name: AGENTD_EXECUTOR_CAP, value: {{ mul (int .Values.dataPlane.executor.replicas) (int .Values.dataPlane.executor.slots) 4 | quote }} }
