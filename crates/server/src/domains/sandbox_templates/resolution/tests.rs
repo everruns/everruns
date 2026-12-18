@@ -139,7 +139,7 @@ fn managed_profile_replaces_the_session_filesystem_tool_surface() {
     );
 }
 
-/// Sandbox Worker inherits Worker's session file system. Under a managed
+/// A Worker with a managed sandbox keeps Worker's session file system. Under a managed
 /// template the sandbox must own every file tool the model can call, or a
 /// file the sandbox just cloned reads as "File not found".
 #[tokio::test]
@@ -151,7 +151,6 @@ async fn sandbox_worker_under_a_managed_template_exposes_no_vfs_file_tool() {
     };
 
     let managed = resolve_spec(&profile(SandboxTargetSpec::managed("daytona"))).unwrap();
-    // Sandbox Worker adds no capability of its own; Worker is its whole set.
     let harness = BuiltInHarnessPreset::Worker.effective_capabilities();
     let session = apply_sandbox_to_capabilities(&[], &harness, Some(&managed));
     let effective = everruns_core::merge_capabilities(&harness, &session);

@@ -44,7 +44,7 @@ async fn userless_session_binds_session_user_template_to_sole_org_account() {
         system_prompt: "Review pull requests.".to_string(),
         default_model_id: None,
         harness_id: None,
-        harness_name: Some("sandbox-worker".to_string()),
+        harness_name: Some("coding".to_string()),
         tags: vec![],
         capabilities: vec![],
         sandbox_policy: Some(sandbox_policy),
@@ -61,7 +61,7 @@ async fn userless_session_binds_session_user_template_to_sole_org_account() {
     .await
     .unwrap();
     let harness_id = db
-        .get_harness_by_name(DEFAULT_ORG_ID, "sandbox-worker")
+        .get_harness_by_name(DEFAULT_ORG_ID, "coding")
         .await
         .unwrap()
         .unwrap()

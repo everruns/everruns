@@ -115,13 +115,26 @@ pub async fn get_by_id(
     }
 }
 
-/// Load harness by name, with capabilities.
+/// The name a caller's harness name resolves to: a retired built-in name
+/// (`generic`, `bashkit-worker`, ...) is the preset it retired onto, so a
+/// client still naming one keeps working. Other names are unchanged.
+pub fn current_harness_name(name: &str) -> &str {
+    everruns_contracts::capability::RETIRED_HARNESS_NAMES
+        .iter()
+        .find(|(retired, _)| *retired == name)
+        .map_or(name, |(_, preset)| preset.name())
+}
+
+/// Load harness by name (a retired built-in name resolves to its
+/// replacement), with capabilities.
 pub async fn get_by_name(
     db: &StorageBackend,
     org_id: i64,
     name: &str,
 ) -> anyhow::Result<Option<Harness>> {
-    let row = db.get_harness_by_name(org_id, name).await?;
+    let row = db
+        .get_harness_by_name(org_id, current_harness_name(name))
+        .await?;
     match row {
         Some(row) if row.status != "deleted" => {
             let caps = get_capabilities(db, row.org_id, row.id.uuid()).await?;
@@ -307,8 +320,7 @@ pub async fn resolve_effective(
 
 /// Where a Harness's workspace runs, from its nearest built-in ancestor that
 /// declares an execution rule. Custom children inherit the rule, so a child of
-/// Bashkit Worker stays sealed and a child of Sandbox Worker still needs a full
-/// sandbox.
+/// Coding still needs a full sandbox.
 pub async fn execution_rule(
     db: &StorageBackend,
     org_id: i64,
@@ -573,16 +585,12 @@ mod tests {
             .create_harness(org_id, built_in("worker", None))
             .await
             .unwrap();
-        let sealed = db
-            .create_harness(org_id, built_in("bashkit-worker", Some(worker.id)))
-            .await
-            .unwrap();
         let full = db
-            .create_harness(org_id, built_in("sandbox-worker", Some(worker.id)))
+            .create_harness(org_id, built_in("coding", Some(worker.id)))
             .await
             .unwrap();
         let support = db
-            .create_harness(org_id, harness_row("support-worker", Some(sealed.id)))
+            .create_harness(org_id, harness_row("support-worker", Some(worker.id)))
             .await
             .unwrap();
         let coder = db
@@ -591,15 +599,12 @@ mod tests {
             .unwrap();
         // A custom harness that merely reuses the name is not sealed.
         let impostor = db
-            .create_harness(org_id, harness_row("bashkit-worker-copy", None))
+            .create_harness(org_id, harness_row("coding-copy", None))
             .await
             .unwrap();
 
         let rule = |id| execution_rule(&db, org_id, id);
-        assert_eq!(
-            rule(support.id).await.unwrap(),
-            HarnessExecution::FixedBashkit
-        );
+        assert_eq!(rule(support.id).await.unwrap(), HarnessExecution::Unbound);
         assert_eq!(rule(coder.id).await.unwrap(), HarnessExecution::FullSandbox);
         assert_eq!(rule(worker.id).await.unwrap(), HarnessExecution::Unbound);
         assert_eq!(rule(impostor.id).await.unwrap(), HarnessExecution::Unbound);

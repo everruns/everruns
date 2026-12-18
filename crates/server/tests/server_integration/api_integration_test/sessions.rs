@@ -744,7 +744,7 @@ async fn test_session_commands_are_scoped_to_active_capabilities() {
         .post(
             "/v1/platform/sessions",
             json!({
-                "harness_id": server.seed_generic_harness_id,
+                "harness_id": server.seed_worker_harness_id,
                 "title": "Generic command session"
             }),
         )
@@ -1085,7 +1085,7 @@ async fn test_session_features_persisted_in_get() {
         .post(
             "/v1/platform/sessions",
             json!({
-                "harness_id": server.seed_generic_harness_id,
+                "harness_id": server.seed_worker_harness_id,
                 "agent_id": agent.public_id,
             }),
         )
@@ -1123,7 +1123,7 @@ async fn test_session_features_in_list() {
         .post(
             "/v1/platform/sessions",
             json!({
-                "harness_id": server.seed_generic_harness_id,
+                "harness_id": server.seed_worker_harness_id,
                 "agent_id": agent.public_id,
             }),
         )

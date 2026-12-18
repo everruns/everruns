@@ -328,7 +328,7 @@ async fn service_grant_authorize_call_refresh_and_revoke_uses_shared_postgres() 
     )
     .await
     .unwrap();
-    let harness_id: HarnessId = server.seed_generic_harness_id.parse().unwrap();
+    let harness_id: HarnessId = server.seed_worker_harness_id.parse().unwrap();
     let agent = db
         .create_agent(
             everruns_core::DEFAULT_ORG_ID,

@@ -111,7 +111,7 @@ async fn selected_template_is_pinned_and_reported() {
         .post(
             "/v1/platform/sessions",
             json!({
-                "harness_id": server.seed_generic_harness_id,
+                "harness_id": server.seed_worker_harness_id,
                 "agent_id": agent["id"],
                 "title": "Inherited Sandbox"
             }),
@@ -168,7 +168,7 @@ async fn selected_template_is_pinned_and_reported() {
         .post(
             "/v1/platform/sessions",
             json!({
-                "harness_id": server.seed_generic_harness_id,
+                "harness_id": server.seed_worker_harness_id,
                 "agent_id": agent["id"],
                 "sandbox": {"use": "missing"},
                 "title": "Invalid Sandbox binding"
@@ -186,7 +186,7 @@ async fn execution_harness_pins_managed_bashkit_sandbox() {
         .post(
             "/v1/platform/sessions",
             json!({
-                "harness_id": server.seed_generic_harness_id,
+                "harness_id": server.seed_worker_harness_id,
                 "title": "Sandbox smoke",
             }),
         )
@@ -234,9 +234,9 @@ async fn execution_harness_pins_managed_bashkit_sandbox() {
     assert_eq!(sandbox["generation"], 1);
 }
 
-/// Each worker owns one answer to "where does the workspace run": Worker has
-/// no compute unless the Agent adds one, Bashkit Worker is sealed to Bashkit,
-/// and Sandbox Worker needs a full sandbox with no Bashkit fallback.
+/// Each preset owns one answer to "where does the workspace run": Worker runs
+/// the managed Bashkit shell unless the Agent adds a sandbox, and Coding needs
+/// a full sandbox with no Bashkit fallback.
 #[tokio::test]
 async fn worker_harnesses_enforce_their_execution_rule() {
     let server = TestServer::in_memory().await;
@@ -252,8 +252,7 @@ async fn worker_harnesses_enforce_their_execution_rule() {
         }
     };
     let worker = harness_id("worker").await;
-    let bashkit_worker = harness_id("bashkit-worker").await;
-    let sandbox_worker = harness_id("sandbox-worker").await;
+    let coding = harness_id("coding").await;
     let daytona = json!({
         "mode": "fixed", "default": "build",
         "templates": {"build": {"target": {"kind": "managed", "provider": "daytona"}}}
@@ -277,7 +276,7 @@ async fn worker_harnesses_enforce_their_execution_rule() {
         body
     };
 
-    // Worker: no shell and no primary sandbox by default.
+    // Worker: the managed Bashkit shell by default.
     let plain: Value = server
         .post("/v1/platform/sessions", session(&worker, None))
         .await
@@ -291,41 +290,38 @@ async fn worker_harnesses_enforce_their_execution_rule() {
         .await
         .assert_status(StatusCode::OK)
         .json();
-    assert!(
-        sandbox["target"].is_null(),
-        "Worker has no compute: {sandbox}"
+    assert_eq!(
+        sandbox["target"]["kind"], "vfs",
+        "Worker runs Bashkit: {sandbox}"
     );
 
-    // Bashkit Worker: sealed, so an Agent policy is rejected.
+    // Worker takes an Agent sandbox policy in place of Bashkit.
     server
         .post(
             "/v1/platform/agents",
-            agent("sealed", &bashkit_worker, Some(daytona.clone())),
+            agent("worker-on-daytona", &worker, Some(daytona.clone())),
         )
         .await
-        .assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+        .assert_status(StatusCode::CREATED);
 
-    // Sandbox Worker: a Bashkit-only policy cannot satisfy it.
+    // Coding: a Bashkit-only policy cannot satisfy it.
     server
         .post(
             "/v1/platform/agents",
-            agent("bashkit-on-sandbox", &sandbox_worker, Some(bashkit_only)),
+            agent("bashkit-on-sandbox", &coding, Some(bashkit_only)),
         )
         .await
         .assert_status(StatusCode::UNPROCESSABLE_ENTITY);
     // No policy is accepted on the Agent, but a Session cannot start on it.
     let unconfigured: Value = server
-        .post(
-            "/v1/platform/agents",
-            agent("unconfigured", &sandbox_worker, None),
-        )
+        .post("/v1/platform/agents", agent("unconfigured", &coding, None))
         .await
         .assert_status(StatusCode::CREATED)
         .json();
     server
         .post(
             "/v1/platform/sessions",
-            session(&sandbox_worker, Some(&unconfigured)),
+            session(&coding, Some(&unconfigured)),
         )
         .await
         .assert_status(StatusCode::BAD_REQUEST);
@@ -333,16 +329,13 @@ async fn worker_harnesses_enforce_their_execution_rule() {
     let builder: Value = server
         .post(
             "/v1/platform/agents",
-            agent("builder", &sandbox_worker, Some(daytona)),
+            agent("builder", &coding, Some(daytona)),
         )
         .await
         .assert_status(StatusCode::CREATED)
         .json();
     let built: Value = server
-        .post(
-            "/v1/platform/sessions",
-            session(&sandbox_worker, Some(&builder)),
-        )
+        .post("/v1/platform/sessions", session(&coding, Some(&builder)))
         .await
         .assert_status(StatusCode::CREATED)
         .json();
@@ -413,7 +406,7 @@ async fn sandbox_fleet_lists_rolls_up_and_shows_history() {
         .post(
             "/v1/platform/sessions",
             json!({
-                "harness_id": server.seed_generic_harness_id,
+                "harness_id": server.seed_worker_harness_id,
                 "agent_id": agent["id"],
                 "title": title,
             }),

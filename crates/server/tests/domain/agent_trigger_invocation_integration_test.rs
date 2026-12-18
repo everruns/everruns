@@ -26,7 +26,7 @@ async fn create_agent(server: &TestServer, name: &str) -> Value {
             json!({
                 "name": name,
                 "system_prompt": "you are a scheduled worker",
-                "harness_id": server.seed_generic_harness_id.clone(),
+                "harness_id": server.seed_worker_harness_id.clone(),
             }),
         )
         .await

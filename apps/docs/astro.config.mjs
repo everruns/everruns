@@ -81,6 +81,13 @@ export default defineConfig({
     "/framework/runtime-compatibility/": "/framework/custom-backends/",
     "/advanced/embedding-everruns/": "/framework/custom-backends/",
     "/framework/direct-classification/": "/framework/direct-model-calls/",
+    // Built-in harnesses became four code presets (2026-12-18): retired pages
+    // point at the preset that replaced them.
+    "/built-ins/harnesses/bashkit-worker/": "/built-ins/harnesses/worker/",
+    "/built-ins/harnesses/sandbox-worker/": "/built-ins/harnesses/coding/",
+    "/built-ins/harnesses/worker-base/": "/built-ins/harnesses/worker/",
+    "/built-ins/harnesses/generic/": "/built-ins/harnesses/worker/",
+    "/built-ins/harnesses/data-analyst/": "/built-ins/harnesses/worker/",
     // The Bashkit ecosystem overview was folded into the capability page.
     "/ecosystem/bashkit/": "/capabilities/bashkit-shell/",
     // Duplicate pages consolidated: each removed slug points at the page that

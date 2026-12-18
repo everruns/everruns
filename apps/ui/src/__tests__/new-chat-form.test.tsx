@@ -387,48 +387,6 @@ describe("NewPlaygroundChatForm", () => {
     );
   });
 
-  it("shows the harness-owned Bashkit sandbox without allowing an override", () => {
-    setup({
-      harnesses: [
-        {
-          id: "harness_bashkit",
-          name: "bashkit-worker",
-          display_name: "Bashkit Worker",
-        },
-      ],
-    });
-
-    render(<NewPlaygroundChatForm endUserId="identity_customer" />);
-
-    fireEvent.change(screen.getByRole("combobox", { name: "Chat counterpart" }), {
-      target: { value: "harness:bashkit-worker" },
-    });
-    expect(
-      screen.getByText("Bashkit Virtual Workspace · fixed by Bashkit Worker"),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole("combobox", { name: "Sandbox" })).not.toBeInTheDocument();
-  });
-
-  it("shows the harness-owned Bashkit sandbox for an Agent", () => {
-    setup({
-      agents: [
-        {
-          id: "agent_1",
-          name: "scout",
-          display_name: "Scout",
-          effective_harness: { name: "bashkit-worker" },
-        },
-      ],
-    });
-
-    render(<NewPlaygroundChatForm initialAgentId="agent_1" endUserId="identity_customer" />);
-
-    expect(
-      screen.getByText("Bashkit Virtual Workspace · fixed by Bashkit Worker"),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole("combobox", { name: "Sandbox" })).not.toBeInTheDocument();
-  });
-
   it("points at agent creation when there is nothing to talk to", () => {
     setup({ agents: [], harnesses: [] });
 

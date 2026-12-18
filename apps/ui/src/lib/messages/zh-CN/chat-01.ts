@@ -88,8 +88,6 @@ export const messages: Readonly<Record<string, string>> = {
   "Background dreaming ·": "背景做梦 ·",
   "Background dreaming activity could not be loaded.": "无法加载后台做梦活动。",
   bash: "重击",
-  "Bashkit Virtual Workspace · fixed by Bashkit Worker":
-    "Bashkit 虚拟工作空间 · 由 Bashkit Worker 修复",
   "Cache created": "已创建缓存",
   "Cache read": "缓存读取",
   "cache read ·": "缓存读取·",

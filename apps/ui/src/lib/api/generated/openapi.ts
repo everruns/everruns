@@ -5512,7 +5512,7 @@ export interface paths {
      * Adopt a harness example as a regular org-owned harness
      * @description Creates a normal harness (`is_built_in = false`) from a code-defined
      *     example. The new harness inherits from the example's parent harness
-     *     (for example `sandbox-worker` for Coding), resolved by name in the org;
+     *     resolved by name in the org;
      *     no UUIDs are hardcoded. Capabilities and other config flow through
      *     the same validation paths as `POST /v1/platform/harnesses`.
      *
@@ -12657,6 +12657,11 @@ export interface components {
       features: string[];
       /** @description Advisory findings from built-in checks */
       findings: components["schemas"]["Finding"][];
+      /**
+       * @description Capabilities the harness supplies beneath the draft (parents folded
+       *     in), with their configs. Empty when the request names no harness.
+       */
+      harness_capabilities?: Record<string, unknown>[];
       /** @description Effective starter files after merging the harness and agent. */
       initial_files: components["schemas"]["InitialFile"][];
       /** @description The full system prompt with capability additions prepended */
@@ -14139,6 +14144,11 @@ export interface components {
        */
       features?: string[];
       /**
+       * @description System capability the model profile turns on or off; read-only per agent.
+       * @example false
+       */
+      follows_model?: boolean;
+      /**
        * Format: int64
        * @description Number of active harnesses referencing this capability in the org.
        * @example 7
@@ -14185,6 +14195,11 @@ export interface components {
         [key: string]: components["schemas"]["CapabilityLocalizationInfo"];
       };
       /**
+       * @description System capability the loop cannot run without: shown, never switched off.
+       * @example false
+       */
+      locked?: boolean;
+      /**
        * @description Display name
        * @example Session File System
        */
@@ -14201,6 +14216,12 @@ export interface components {
        * @example You can read and write files in /workspace via the session_file_system tools.
        */
       system_prompt?: string | null;
+      /**
+       * @description `system` for loop behaviour every harness supplies (compaction, tool
+       *     search, repair): kept out of capability pickers and edited in an
+       *     agent's Advanced, Runtime section. Absent for capabilities people add.
+       */
+      tier?: components["schemas"]["CapabilityTier"];
       /**
        * @description Tool definitions provided by this capability
        * @example [
@@ -14230,6 +14251,11 @@ export interface components {
       /** @description Localized display name; absent means fall back to `name`. */
       name?: string | null;
     };
+    /**
+     * @description Who chooses a capability.
+     * @enum {string}
+     */
+    CapabilityTier: "agent" | "system";
     /** @description Data for capability.usage events. */
     CapabilityUsageData: {
       records: components["schemas"]["CapabilityUsageRecord"][];
@@ -21113,7 +21139,7 @@ export interface components {
       name: string;
       /**
        * @description Name of the parent harness this example inherits from when adopted
-       *     (e.g. `sandbox-worker`). Resolved per org at adoption; no UUIDs are
+       *     (e.g. `worker`). Resolved per org at adoption; no UUIDs are
        *     hardcoded.
        */
       parent_name?: string | null;
@@ -22611,6 +22637,11 @@ export interface components {
          */
         features?: string[];
         /**
+         * @description System capability the model profile turns on or off; read-only per agent.
+         * @example false
+         */
+        follows_model?: boolean;
+        /**
          * Format: int64
          * @description Number of active harnesses referencing this capability in the org.
          * @example 7
@@ -22657,6 +22688,11 @@ export interface components {
           [key: string]: components["schemas"]["CapabilityLocalizationInfo"];
         };
         /**
+         * @description System capability the loop cannot run without: shown, never switched off.
+         * @example false
+         */
+        locked?: boolean;
+        /**
          * @description Display name
          * @example Session File System
          */
@@ -22673,6 +22709,12 @@ export interface components {
          * @example You can read and write files in /workspace via the session_file_system tools.
          */
         system_prompt?: string | null;
+        /**
+         * @description `system` for loop behaviour every harness supplies (compaction, tool
+         *     search, repair): kept out of capability pickers and edited in an
+         *     agent's Advanced, Runtime section. Absent for capabilities people add.
+         */
+        tier?: components["schemas"]["CapabilityTier"];
         /**
          * @description Tool definitions provided by this capability
          * @example [
@@ -29032,6 +29074,11 @@ export interface components {
          */
         features?: string[];
         /**
+         * @description System capability the model profile turns on or off; read-only per agent.
+         * @example false
+         */
+        follows_model?: boolean;
+        /**
          * Format: int64
          * @description Number of active harnesses referencing this capability in the org.
          * @example 7
@@ -29078,6 +29125,11 @@ export interface components {
           [key: string]: components["schemas"]["CapabilityLocalizationInfo"];
         };
         /**
+         * @description System capability the loop cannot run without: shown, never switched off.
+         * @example false
+         */
+        locked?: boolean;
+        /**
          * @description Display name
          * @example Session File System
          */
@@ -29094,6 +29146,12 @@ export interface components {
          * @example You can read and write files in /workspace via the session_file_system tools.
          */
         system_prompt?: string | null;
+        /**
+         * @description `system` for loop behaviour every harness supplies (compaction, tool
+         *     search, repair): kept out of capability pickers and edited in an
+         *     agent's Advanced, Runtime section. Absent for capabilities people add.
+         */
+        tier?: components["schemas"]["CapabilityTier"];
         /**
          * @description Tool definitions provided by this capability
          * @example [
@@ -40134,6 +40192,11 @@ export interface components {
        */
       features?: string[];
       /**
+       * @description System capability the model profile turns on or off; read-only per agent.
+       * @example false
+       */
+      follows_model?: boolean;
+      /**
        * Format: int64
        * @description Number of active harnesses referencing this capability in the org.
        * @example 7
@@ -40180,6 +40243,11 @@ export interface components {
         [key: string]: components["schemas"]["CapabilityLocalizationInfo"];
       };
       /**
+       * @description System capability the loop cannot run without: shown, never switched off.
+       * @example false
+       */
+      locked?: boolean;
+      /**
        * @description Display name
        * @example Session File System
        */
@@ -40196,6 +40264,12 @@ export interface components {
        * @example You can read and write files in /workspace via the session_file_system tools.
        */
       system_prompt?: string | null;
+      /**
+       * @description `system` for loop behaviour every harness supplies (compaction, tool
+       *     search, repair): kept out of capability pickers and edited in an
+       *     agent's Advanced, Runtime section. Absent for capabilities people add.
+       */
+      tier?: components["schemas"]["CapabilityTier"];
       /**
        * @description Tool definitions provided by this capability
        * @example [

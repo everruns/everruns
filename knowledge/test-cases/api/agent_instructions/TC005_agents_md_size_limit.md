@@ -22,12 +22,12 @@ Verify that AGENTS.md content exceeding 32 KiB is truncated with a warning, not 
 
 | Field | Value |
 |-------|-------|
-| Harness | Generic |
+| Harness | Worker |
 | AGENTS.md Size | > 32,768 bytes |
 
 ## Steps
 
-1. Create session with Generic harness.
+1. Create session with Worker harness.
 
 2. Write oversized AGENTS.md (> 32 KiB):
    ```bash

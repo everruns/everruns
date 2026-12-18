@@ -385,7 +385,7 @@ Everruns distinguishes two orthogonal concerns:
 | Platform-enforced limit | `budgeting` | Budgets table / usage ledger | Session paused/stopped automatically at exhaustion |
 | User-requested indicative target ("you have $7") | `self_budget` | Session spend in USD (`get_session_info` `spend`, see `knowledge/execution/session-spend.md`) | None, agent adapts behavior via prompt guidance |
 
-The `self_budget` capability contributes prompt-only guidance. It ships no tools (cumulative usage is already exposed by `get_session_info` from the `session` capability, which is present in the Generic harness). The prompt:
+The `self_budget` capability contributes prompt-only guidance. It ships no tools (cumulative usage is already exposed by `get_session_info` from the `session` capability, which is present in Worker). The prompt:
 
 - frames the self-budget as an **agent-managed soft target**, not a hard limit
 - directs the agent to `get_session_info` for current spend

@@ -17,7 +17,7 @@ Verify current harness parent relationships, deeper ancestry, and locally declar
 ## Preconditions
 
 - Canonical stack with current built-in harnesses.
-- An owner-created child of Bashkit Worker with a long display name and a harmless locally declared capability.
+- An owner-created child of Worker with a long display name and a harmless locally declared capability.
 
 ## Test Data
 
@@ -26,14 +26,13 @@ Verify current harness parent relationships, deeper ancestry, and locally declar
 | Base | None |
 | Conversation | Base |
 | Worker | Base |
-| Bashkit Worker | Worker |
-| Sandbox Worker | Worker |
-| Custom child | Bashkit Worker |
+| Coding | Worker |
+| Custom child | Worker |
 
 ## Steps
 
 1. Open Harnesses in grid view and verify the table's direct parents.
-2. Inspect the custom child's ancestry tooltip; it should show Base → Worker → Bashkit Worker → child.
+2. Inspect the custom child's ancestry tooltip; it should show Base → Worker → child.
 3. Inspect locally declared capability chips and compare them with the effective preview.
 4. Switch to list view and repeat; follow the parent link and return.
 5. Repeat at a narrow viewport using keyboard navigation to links and tooltips.

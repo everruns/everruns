@@ -20,7 +20,7 @@ async fn test_agent_preview_inherits_harness_tools_prompt_and_features() {
             "/v1/platform/harnesses",
             json!({
                 "name": "preview-child",
-                "parent_harness_id": server.seed_generic_harness_id,
+                "parent_harness_id": server.seed_worker_harness_id,
                 "system_prompt": "Child harness instructions.",
                 "capabilities": [
                     {"ref": "current_time", "config": {}},
@@ -98,9 +98,10 @@ async fn test_agent_preview_keeps_base_minimal_and_rejects_missing_harness() {
             "preview tools: {names:?}"
         );
         assert!(
-            names
-                .iter()
-                .all(|name| *name == "query_history" || name.contains("approval")),
+            names.iter().all(|name| matches!(
+                *name,
+                "query_history" | "tool_search" | "check_budget"
+            ) || name.contains("approval")),
             "unexpected Base tools: {names:?}"
         );
         if history_tools == 0 {
@@ -478,7 +479,7 @@ async fn test_session_records_the_agent_revision_it_started_on() {
 async fn test_list_agents_resolves_explicit_inherited_and_missing_harnesses() {
     let server = TestServer::in_memory().await;
     let generic_id: everruns_contracts::typed_id::HarnessId =
-        server.seed_generic_harness_id.parse().unwrap();
+        server.seed_worker_harness_id.parse().unwrap();
     let base_id: everruns_contracts::typed_id::HarnessId =
         server.seed_base_harness_id.parse().unwrap();
 
@@ -571,10 +572,7 @@ async fn test_list_agents_resolves_explicit_inherited_and_missing_harnesses() {
         explicit_item["effective_harness"]["id"],
         generic_id.to_string()
     );
-    assert_eq!(
-        explicit_item["effective_harness"]["display_name"],
-        "Generic — deprecated"
-    );
+    assert_eq!(explicit_item["effective_harness"]["display_name"], "Worker");
     assert_eq!(explicit_item["effective_harness"]["source"], "explicit");
     assert_eq!(explicit_item["effective_harness"]["status"], "active");
 

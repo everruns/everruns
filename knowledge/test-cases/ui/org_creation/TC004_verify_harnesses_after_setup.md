@@ -27,7 +27,7 @@ Verify that built-in harnesses are provisioned for the new organisation by navig
 ## Expected Result
 
 - The post-setup application loads without errors
-- Harnesses shows the current built-ins: `base`, `conversation`, `worker`, `bashkit-worker`, and `sandbox-worker`; each links to the corresponding detail. Generic and Worker Base appear only when Show deprecated is enabled.
+- Harnesses shows the current built-ins: `base`, `conversation`, `worker`, and `coding`; each links to the corresponding detail. The retired Bashkit Worker, Sandbox Worker, Worker Base and Generic rows appear only when Show deprecated is enabled.
 - Each harness card shows a "Built-in" badge
 - Each harness card is clickable and links to a detail page
 

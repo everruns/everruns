@@ -216,9 +216,9 @@ sign in for nothing.
 
 What a plugin needs from the agent that runs it is declared, never guessed:
 `extensions["com.everruns"].environment` in `plugin.json`, one of
-`conversation` (no workspace, no shell), `workspace` (files and skills, the
-Worker level), `virtual-shell` (Bashkit Worker) and `sandbox` (Sandbox
-Worker). Each includes the ones before it. Agent Plugins 1.0.0 has no field for
+`conversation` (no workspace, no shell), `workspace` (files and skills) and
+`virtual-shell` (a shell), both shown as Worker, and `sandbox`, shown as
+Coding. Each includes the ones before it. Agent Plugins 1.0.0 has no field for
 it, and a plugin's files cannot tell a skill that reads docs from one that runs
 scripts. The Plugin directory sets it on every entry after review.
 

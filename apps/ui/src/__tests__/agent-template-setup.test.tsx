@@ -53,7 +53,7 @@ const reviewerSetup: AgentExampleSetup = {
 };
 
 const example = (name: string, setup?: AgentExampleSetup): GuidedAgentExample => ({
-  harness_name: "bashkit-worker",
+  harness_name: "worker",
   localizations: {},
   name,
   display_name: name,

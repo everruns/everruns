@@ -31,8 +31,9 @@ dynamic references through the single `capability(...)` entrypoint; see
 ## Harness foundations
 
 Choose `Harness::base()` for the system essentials only, `conversation()` for
-dialogue, `worker()` for files, skills, long context, budgeting and task
-coordination without a shell, or `bashkit_worker()` to add the Bashkit shell. These constructors share the hosted platform's
+dialogue, `worker()` for files, a shell, skills, memory, the web and task
+coordination, or `coding()` for software work (it needs an Environment with
+native processes). These constructors share the hosted platform's
 [preset definitions](/features/harnesses/).
 
 ```rust
@@ -52,8 +53,7 @@ let response = session.send_and_wait("Tell me a joke.").await?;
 
 Enable optional host integrations for the tools your application needs. Worker
 [delegation requires host backends](/built-ins/harnesses/worker/); the default
-in-memory host does not supply them. `Harness::generic()` is deprecated and
-preserves its legacy capabilities. With `builtins` enabled, sessions without a
+in-memory host does not supply them. With `builtins` enabled, sessions without a
 bound harness include managed compaction and history retrieval. Explicit custom
 harnesses keep their own capability selection. Compaction observation is available
 through the [Framework event API](/framework/evaluation-and-traces/#compaction-observation);

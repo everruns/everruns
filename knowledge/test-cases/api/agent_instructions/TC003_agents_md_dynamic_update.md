@@ -22,13 +22,13 @@ Verify that changes to AGENTS.md are picked up on the next turn without restarti
 
 | Field | Value |
 |-------|-------|
-| Harness | Generic |
+| Harness | Worker |
 | Initial AGENTS.md | `Always respond in uppercase.` |
 | Updated AGENTS.md | `Always respond in French.` |
 
 ## Steps
 
-1. Create session with Generic harness.
+1. Create session with Worker harness.
 
 2. Write initial AGENTS.md:
    ```bash

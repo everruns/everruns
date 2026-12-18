@@ -144,7 +144,10 @@ impl Command for CreateSession {
             } else {
                 let row = ctx
                     .db
-                    .get_harness_by_name(ctx.org_id(), &name)
+                    .get_harness_by_name(
+                        ctx.org_id(),
+                        crate::domains::harnesses::queries::current_harness_name(&name),
+                    )
                     .await?
                     .ok_or_else(|| CommandError::not_found("Harness"))?;
                 req.harness_id = Some(row.id);
@@ -247,11 +250,9 @@ impl Command for CreateSession {
                 "Chat requires the managed Platform Chat; use Playground to test agents",
             ));
         }
-        if is_platform_chat
-            && (source == SessionSource::Playground || harness.name != "bashkit-worker")
-        {
+        if is_platform_chat && (source == SessionSource::Playground || harness.name != "worker") {
             return Err(CommandError::bad_request(
-                "Platform Chat requires Bashkit Worker and cannot run in Playground",
+                "Platform Chat requires Worker and cannot run in Playground",
             ));
         }
         if is_platform_chat

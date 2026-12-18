@@ -81,7 +81,7 @@ async fn client_driver() {
     let refresher = server.mcp_event_triggers.spawn_refresher();
     tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     let agent: Value = server.post("/v1/platform/agents", json!({
-        "name":"events-conformance", "system_prompt":"unused", "harness_id":server.seed_generic_harness_id,
+        "name":"events-conformance", "system_prompt":"unused", "harness_id":server.seed_worker_harness_id,
         "mcpServers":{"events":{"url":REMOTE}}
     })).await.assert_status(axum::http::StatusCode::CREATED).json();
     for descriptor in list["events"].as_array().unwrap() {

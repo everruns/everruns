@@ -1,4 +1,4 @@
-//! The managed operator Agent. Bashkit Worker supplies its sealed runtime.
+//! The managed operator Agent. Worker supplies its runtime and Bashkit shell.
 use crate::storage::{CreateAgentRow, StorageBackend};
 use anyhow::Result;
 use everruns_contracts::typed_id::{AgentId, HarnessId};
@@ -34,16 +34,14 @@ completion_check: Default::default(),
 
 pub async fn initialize(db: &StorageBackend, org_id: i64) -> Result<()> {
     db.consolidate_platform_chat(org_id).await?;
-    let bashkit_worker = db
-        .get_harness_by_name(org_id, "bashkit-worker")
+    let worker = db
+        .get_harness_by_name(org_id, "worker")
         .await?
         .filter(|h| h.is_built_in)
         .map(|h| h.id)
-        .ok_or_else(|| anyhow::anyhow!("Bashkit Worker not provisioned for org {org_id}"))?;
-    let id = db
-        .ensure_platform_chat_agent_id(org_id, bashkit_worker)
-        .await?;
-    db.create_agent_with_id(org_id, id, definition(bashkit_worker, id))
+        .ok_or_else(|| anyhow::anyhow!("Worker not provisioned for org {org_id}"))?;
+    let id = db.ensure_platform_chat_agent_id(org_id, worker).await?;
+    db.create_agent_with_id(org_id, id, definition(worker, id))
         .await?;
     avatar::ensure(db, org_id, id).await?;
     let capabilities = vec![
@@ -112,8 +110,7 @@ pub async fn initialize(db: &StorageBackend, org_id: i64) -> Result<()> {
     {
         db.set_agent_capabilities(id.uuid(), capabilities).await?;
     }
-    db.migrate_platform_chat_agent(org_id, id, bashkit_worker)
-        .await?;
+    db.migrate_platform_chat_agent(org_id, id, worker).await?;
     Ok(())
 }
 
@@ -236,7 +233,7 @@ pass the agent id as `worker` to run it on that agent, or omit it to do the work
 
 ## Harness creation
 
-Avoid creating new harnesses unless the user explicitly needs a custom one. Choose Conversation for dialogue, Worker for files, skills and delegation without a shell, Bashkit Worker to add a Bashkit shell, or Sandbox Worker for a full sandbox. Generic is deprecated and remains for existing bindings.
+Avoid creating new harnesses unless the user explicitly needs a custom one. Choose Base when the agent picks every tool itself, Conversation for dialogue, Worker for files, memory, tasks, the web and a Bashkit shell (an agent sandbox policy replaces the shell with a full sandbox), or Coding for software work across repositories on a full sandbox.
 
 ## Scheduled autonomous work
 

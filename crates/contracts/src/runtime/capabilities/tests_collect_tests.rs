@@ -1084,6 +1084,56 @@ fn plugin_installs_turn_on_builtins_with_their_config() {
 }
 
 #[test]
+fn turned_off_builtins_leave_the_resolved_list_unless_locked() {
+    struct Locked;
+    impl Capability for Locked {
+        fn id(&self) -> &str {
+            "tool_call_repair"
+        }
+        fn name(&self) -> &str {
+            "Tool call repair"
+        }
+        fn description(&self) -> &str {
+            "Locked system capability fixture."
+        }
+    }
+    let mut registry = fixture_registry();
+    registry.register(Locked);
+    let off = || serde_json::json!({"enabled": false});
+    let definition = DeclarativeCapabilityDefinition {
+        name: "shell-kit".to_string(),
+        description: "Installs a shell".to_string(),
+        installs: vec![InstalledCapability {
+            capability_ref: "bashkit_shell".to_string(),
+            config: serde_json::json!({}),
+        }],
+        ..Default::default()
+    };
+    let plugin = AgentCapabilityConfig::with_config(
+        "plugin:shell-kit".to_string(),
+        serde_json::to_value(&definition).unwrap(),
+    );
+    let selected = vec![
+        plugin,
+        AgentCapabilityConfig::new("current_time".to_string()),
+        AgentCapabilityConfig::with_config("current_time".to_string(), off()),
+        // The agent's turn-off beats the plugin's install.
+        AgentCapabilityConfig::with_config("bashkit_shell".to_string(), off()),
+        // Locked: the marker is ignored and does not become its config.
+        AgentCapabilityConfig::with_config("tool_call_repair".to_string(), off()),
+    ];
+    let resolved = resolve_capability_configs(&selected, &registry).unwrap();
+    let ids: Vec<&str> = resolved.iter().map(|c| c.capability_id()).collect();
+    assert!(!ids.contains(&"current_time"), "{ids:?}");
+    assert!(!ids.contains(&"bashkit_shell"), "{ids:?}");
+    let repair = resolved
+        .iter()
+        .find(|c| c.capability_id() == "tool_call_repair")
+        .expect("locked capability stays");
+    assert!(!crate::capability::is_turned_off(repair.config_value()));
+}
+
+#[test]
 fn installs_must_name_builtins_once_with_object_config() {
     let entry = |id: &str, config: serde_json::Value| InstalledCapability {
         capability_ref: id.to_string(),

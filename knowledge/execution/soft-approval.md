@@ -166,18 +166,17 @@ soft-approval layer this capability generalizes.
 
 ### Defaults
 
-Enabled at `normal` on the auto-provisioned Generic harness:
+Enabled at `normal` in Base, so every built-in harness has it:
 
-- **Generic** (`crates/server/src/harnesses/generic.rs`): shell, file system,
-  and network, so an unattended agent can delete or publish for real.
+- **Worker** and **Coding**: shell, file system, and network, so an
+  unattended agent can delete or publish for real.
 - **Platform Chat** (`crates/server/src/platform_chat_agent/mod.rs`) inherits
-  soft approval from Generic for platform
+  soft approval from Worker for platform
   tools that create, mutate, and delete entities for a whole organization. Its
   prompt keeps the platform-specific confirmation cases (creating a harness or
   agent) and defers the mechanics of pausing to `request_approval`.
 
-`base` stays bare, as it is a parent for composition rather than a harness that
-acts. Any agent overrides the level, including to `off`.
+Any agent overrides the level, including to `off`.
 
 ## Composition
 

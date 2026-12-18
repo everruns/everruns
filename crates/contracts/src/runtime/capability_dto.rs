@@ -147,6 +147,47 @@ pub struct CapabilityInfo {
         )
     )]
     pub localizations: std::collections::BTreeMap<String, CapabilityLocalizationInfo>,
+    /// `system` for loop behaviour every harness supplies (compaction, tool
+    /// search, repair): kept out of capability pickers and edited in an
+    /// agent's Advanced, Runtime section. Absent for capabilities people add.
+    #[serde(default, skip_serializing_if = "CapabilityTier::is_agent")]
+    #[cfg_attr(feature = "openapi", schema(example = "system"))]
+    pub tier: CapabilityTier,
+    /// System capability the loop cannot run without: shown, never switched off.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "openapi", schema(example = false))]
+    pub locked: bool,
+    /// System capability the model profile turns on or off; read-only per agent.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "openapi", schema(example = false))]
+    pub follows_model: bool,
+}
+
+/// Who chooses a capability.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(ToSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum CapabilityTier {
+    /// Added on an agent by a person, a plugin or a harness preset.
+    #[default]
+    Agent,
+    /// Supplied by every harness; hidden from pickers.
+    System,
+}
+
+impl CapabilityTier {
+    /// The tier of a capability id.
+    pub fn of(id: &str) -> Self {
+        if crate::capability::is_system_capability(id) {
+            Self::System
+        } else {
+            Self::Agent
+        }
+    }
+
+    fn is_agent(&self) -> bool {
+        *self == Self::Agent
+    }
 }
 
 /// Localized display strings for one locale of a capability.
@@ -323,6 +364,9 @@ impl CapabilityInfo {
                     )
                 })
                 .collect(),
+            tier: CapabilityTier::of(id_str),
+            locked: crate::capability::is_locked_capability(id_str),
+            follows_model: crate::capability::MODEL_SYSTEM_CAPABILITIES.contains(&id_str),
         }
     }
 }
@@ -366,6 +410,9 @@ mod tests {
             docs_slug: None,
             feature_flag: None,
             localizations: Default::default(),
+            tier: Default::default(),
+            locked: false,
+            follows_model: false,
         }
     }
 

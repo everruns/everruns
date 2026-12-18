@@ -18,7 +18,7 @@ Verify that `agent_instructions` keeps `AGENTS.md` as the default and reads addi
 
 | Item | Value |
 |------|-------|
-| Harness | Generic |
+| Harness | Worker |
 | Capability config | `{ "files": ["AGENTS.md", "CLAUDE.md"] }` |
 | AGENTS.md Content | `Always end with "-- agents"` |
 | CLAUDE.md Content | `Always start with "claude:"` |

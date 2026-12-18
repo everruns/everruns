@@ -114,7 +114,7 @@ When sandbox tools (`bash`, `daytona_exec`, `e2b_exec`, etc.) produce output, th
 
 ### How It Works
 
-The `tool_output_persistence` capability (included in the Generic harness) writes full output before truncation:
+The `tool_output_persistence` capability (included in the Worker harness) writes full output before truncation:
 
 - **stdout** → `/.outputs/{tool_call_id}.stdout`
 - **stderr** → `/.outputs/{tool_call_id}.stderr`

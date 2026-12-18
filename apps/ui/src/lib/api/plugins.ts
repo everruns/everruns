@@ -141,9 +141,9 @@ export function pluginEnvironmentLabel(environment: string | undefined): string 
     case "workspace":
       return "Worker";
     case "virtual-shell":
-      return "Bashkit Worker";
+      return "Worker";
     default:
-      return "Sandbox Worker";
+      return "Coding";
   }
 }
 

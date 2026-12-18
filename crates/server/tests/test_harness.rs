@@ -90,7 +90,7 @@ pub struct TestServer {
     /// at construction time; no hardcoded UUIDs).
     pub seed_base_harness_id: String,
     /// Public ID of the built-in `generic` harness for the default org.
-    pub seed_generic_harness_id: String,
+    pub seed_worker_harness_id: String,
     /// Public ID of the built-in `bashkit-worker` Harness used by Platform Chat.
     pub seed_chat_harness_id: String,
     /// Public ID of the managed Platform Chat.
@@ -1184,8 +1184,8 @@ impl TestServer {
         );
 
         let seed_base_harness_id = lookup_built_in_harness(&db, "base").await;
-        let seed_generic_harness_id = lookup_built_in_harness(&db, "generic").await;
-        let seed_chat_harness_id = lookup_built_in_harness(&db, "bashkit-worker").await;
+        let seed_worker_harness_id = lookup_built_in_harness(&db, "worker").await;
+        let seed_chat_harness_id = lookup_built_in_harness(&db, "worker").await;
         let seed_chat_agent_id = db
             .get_agent_by_name(1, "platform-chat")
             .await
@@ -1203,7 +1203,7 @@ impl TestServer {
             runner,
             event_service,
             seed_base_harness_id,
-            seed_generic_harness_id,
+            seed_worker_harness_id,
             seed_chat_harness_id,
             seed_chat_agent_id,
             mcp_events,
