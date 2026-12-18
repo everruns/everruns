@@ -55,3 +55,7 @@ Forms, inputs and other components are dropped. Use buttons for choices.
   week or by repository, or link to the full list.
 - A trend goes in a `Table` (or a `Chart`) with one row per day or week.
 - Ids are short and unique within the card.
+- A report nobody asked for in this turn (a scheduled report, a digest) starts
+  new talk: send it with `reply_to: "channel"` so it lands at the top of the
+  channel, not in the thread the turn came from. An answer to a question stays
+  in that question's thread.

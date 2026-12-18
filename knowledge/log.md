@@ -12,6 +12,8 @@
 
 - [Slack integration](integrations/slack-integration.md): the Slack capability contributes a `slack-cards` skill, so any Slack agent can write reports and decisions as native cards without that guidance in its own instructions.
 
+- [Slack integration](integrations/slack-integration.md): `send_message` accepts `reply_to: "channel"` to post at the top of a channel-bound conversation, so a report that comes due mid-thread still starts new talk.
+
 ## 2026-12-17
 
 - [Segment packs](execution/data-plane-v2/segment-packs.md): a new turn reads whole only the

@@ -224,6 +224,12 @@ automatic input starts new talk: inline in a direct message, top-level in a
 `per_channel` channel, and in the thread for a `per_thread` session. A session
 that has never received a Slack message cannot post.
 
+To start new talk at the top of the channel from any turn, for example a
+daily report that comes due while the Agent is answering in a thread, the Agent
+passes `reply_to: "channel"`. That works for a session bound to the whole
+channel (`per_channel`, or a direct message); a `per_thread` session is refused,
+because a new top-level message there would start a thread no session follows.
+
 An agent started by another agent, as a subagent or thread, has no Slack
 conversation of its own. If its starter came from Slack, it can post into the
 starter's current thread instead, as the starter's bot, with its own name in
