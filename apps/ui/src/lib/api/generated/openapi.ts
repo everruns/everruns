@@ -7154,6 +7154,66 @@ export interface paths {
     patch: operations["update_organization"];
     trace?: never;
   };
+  "/v1/platform/orgs/{org}/ai-clients": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List AI clients acting in the organization
+     * @description Admins only. External AI clients (Claude, ChatGPT, Cursor, ...) that members approved to act as them in this organization, who uses each, and the organization's policy over them.
+     */
+    get: operations["list_org_ai_clients"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/platform/orgs/{org}/ai-clients/mode": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Set which AI clients may act in the organization
+     * @description Admins only. `any`: every client a member approves; `verified`: only clients identified by a Client ID Metadata Document; `approved`: only clients an admin allowed. Applies to members' existing connections within about 30 seconds.
+     */
+    put: operations["set_org_ai_client_mode"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/platform/orgs/{org}/ai-clients/rules": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Allow, block or remove an AI client in the organization
+     * @description Admins only. Without `user_id`: allow the client whatever the policy, block it for every member, or (`none`) let the policy decide. With `user_id`: `block` removes that member's use of the client in this organization only, `none` restores it.
+     */
+    put: operations["set_org_ai_client_rule"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/platform/orgs/{org}/audit-logs": {
     parameters: {
       query?: never;
@@ -10845,7 +10905,11 @@ export interface paths {
     delete: operations["revoke_connected_client"];
     options?: never;
     head?: never;
-    patch?: never;
+    /**
+     * Change an AI client's access
+     * @description Sets the access level (read only, or read and run) and the organizations one of your connected AI clients may act in. Applies to tokens already issued within about 30 seconds. Organizations whose admins refuse the client stay refused.
+     */
+    patch: operations["update_connected_client"];
     trace?: never;
   };
   "/v1/platform/user/connection-migrations": {
@@ -15034,9 +15098,13 @@ export interface components {
        * @example claude.ai
        */
       metadata_document_host?: string | null;
+      /**
+       * @description Every organization the person belongs to, with whether the client
+       *     may act there and why an organization refuses it.
+       */
+      organizations: components["schemas"]["ConnectedClientOrganization"][];
       /** @description Hosts the client's registered redirect URIs point at. */
       redirect_hosts: string[];
-      organizations: components["schemas"]["ConnectedClientOrganization"][];
     };
     /**
      * @description What a connected client may do.
@@ -15045,10 +15113,19 @@ export interface components {
     ConnectedClientAccess: "read_only" | "read_and_run";
     /** @description One of the person's organizations, as it applies to a connected client. */
     ConnectedClientOrganization: {
+      /**
+       * @description Organization public id.
+       * @example org_0123456789abcdef0123456789abcdef
+       */
       id: string;
       name: string;
-      selected: boolean;
+      /** @description Why the organization refuses the client, when it does. */
       refused_because?: string | null;
+      /**
+       * @description Whether the person lets the client act here (always true when the
+       *     client may use all of the person's organizations).
+       */
+      selected: boolean;
     };
     /** @description List response for connected clients. */
     ConnectedClientsResponse: {
@@ -27987,47 +28064,67 @@ export interface components {
      * @enum {string}
      */
     ObserverStatus: "active" | "paused" | "archived" | "deleted";
+    /** @description A client acting (or ruled on) in the organization. */
     OrgAiClient: {
       client_id: string;
+      /** @description Self-declared unless `metadata_document_host` is set. */
       client_name: string;
-      metadata_document_host?: string | null;
-      redirect_hosts: string[];
-      logo?: string | null;
       client_uri?: string | null;
-      rule: components["schemas"]["OrgAiClientRule"];
-      status: components["schemas"]["OrgAiClientStatus"];
-      people: components["schemas"]["OrgAiClientPerson"][];
       /** Format: date-time */
       last_used_at?: string | null;
+      logo?: string | null;
+      metadata_document_host?: string | null;
+      people: components["schemas"]["OrgAiClientPerson"][];
+      redirect_hosts: string[];
+      rule: components["schemas"]["OrgAiClientRule"];
+      status: components["schemas"]["OrgAiClientStatus"];
     };
-    /** @enum {string} */
+    /**
+     * @description Which clients may act in the organization.
+     * @enum {string}
+     */
     OrgAiClientMode: "any" | "verified" | "approved";
+    /** @description A member using a client in this organization. */
     OrgAiClientPerson: {
-      /** Format: uuid */
-      grant_id: string;
-      /** Format: uuid */
-      user_id: string;
-      name: string;
-      email: string;
       access: components["schemas"]["ConnectedClientAccess"];
       /** Format: date-time */
       approved_at: string;
-      /** Format: date-time */
+      email: string;
+      /**
+       * Format: uuid
+       * @description The member's grant (their approval of the client).
+       */
+      grant_id: string;
+      /**
+       * Format: date-time
+       * @description Last request the client made for this member, in any organization.
+       */
       last_used_at?: string | null;
+      name: string;
+      /** @description An admin removed this member's use of the client here. */
       removed: boolean;
+      /** Format: uuid */
+      user_id: string;
     };
-    /** @enum {string} */
+    /**
+     * @description The organization's own decision about one client.
+     * @enum {string}
+     */
     OrgAiClientRule: "allow" | "block" | "none";
-    /** @enum {string} */
+    /**
+     * @description Whether the client may act in the organization, and why.
+     * @enum {string}
+     */
     OrgAiClientStatus:
       | "allowed"
       | "allowed_by_policy"
       | "blocked"
       | "not_verified"
       | "not_approved";
+    /** @description The organization's AI clients page. */
     OrgAiClientsResponse: {
-      mode: components["schemas"]["OrgAiClientMode"];
       clients: components["schemas"]["OrgAiClient"][];
+      mode: components["schemas"]["OrgAiClientMode"];
     };
     /** @description The decision-model selection for the active organization. */
     OrgDecisionSettings: {
@@ -34943,6 +35040,26 @@ export interface components {
        */
       expected_revision?: number | null;
     };
+    /** @description Set the organization's mode. */
+    SetOrgAiClientModeRequest: {
+      mode: components["schemas"]["OrgAiClientMode"];
+    };
+    /** @description Allow or block a client for every member, or remove one member's use. */
+    SetOrgAiClientRuleRequest: {
+      /**
+       * @description The client's `client_id` (a metadata document URL for verified
+       *     clients).
+       * @example https://claude.ai/oauth/mcp-oauth-client-metadata
+       */
+      client_id: string;
+      rule: components["schemas"]["OrgAiClientRule"];
+      /**
+       * Format: uuid
+       * @description Set to rule on one member's use only (`block` removes it here, `none`
+       *     restores it). Omit for a rule covering every member.
+       */
+      user_id?: string | null;
+    };
     /** @description Request body for a person's choice about one plugin. */
     SetPluginChoice: {
       /**
@@ -38422,6 +38539,15 @@ export interface components {
       soft_limit?: number | null;
       /** @description Current lifecycle status. */
       status?: string | null;
+    };
+    /** @description Manage: new access and organizations for one of the person's clients. */
+    UpdateConnectedClientRequest: {
+      access: components["schemas"]["ConnectedClientAccess"];
+      /**
+       * @description Organization public ids the client may act in. Omit (or `null`) for
+       *     all of the person's organizations.
+       */
+      organization_ids?: string[] | null;
     };
     UpdateCostSettings: {
       /** @description IANA timezone, or null for UTC. */
@@ -59829,6 +59955,107 @@ export interface operations {
       };
     };
   };
+  list_org_ai_clients: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Organization public id */
+        org: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OrgAiClientsResponse"];
+        };
+      };
+      /** @description Admins only */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  set_org_ai_client_mode: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Organization public id */
+        org: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SetOrgAiClientModeRequest"];
+      };
+    };
+    responses: {
+      /** @description Updated */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Admins only */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  set_org_ai_client_rule: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Organization public id */
+        org: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SetOrgAiClientRuleRequest"];
+      };
+    };
+    responses: {
+      /** @description Updated */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Invalid rule */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Admins only */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   list_audit_logs: {
     parameters: {
       query?: {
@@ -68085,6 +68312,52 @@ export interface operations {
     responses: {
       /** @description Revoked */
       204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  update_connected_client: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Connected client (grant) id */
+        grant_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UpdateConnectedClientRequest"];
+      };
+    };
+    responses: {
+      /** @description Updated */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Invalid organizations */
+      400: {
         headers: {
           [name: string]: unknown;
         };
