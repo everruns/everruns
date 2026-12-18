@@ -165,7 +165,7 @@ pub async fn start(cfg: LinkedConfig, host: Arc<dyn Host>) -> anyhow::Result<Lin
         executors: ExecutorMode::Pull {
             max_running: cfg.slots,
         },
-        // The node is the install (`cli::install_on_node`): its feed goes to
+        // The node is the install (`serve::install_on_node`): its feed goes to
         // its own listener, its turns call the control plane.
         control_plane: Some({
             let mut cp = ControlPlane::new(format!("http://{node_addr}"));
@@ -217,7 +217,7 @@ pub async fn start(cfg: LinkedConfig, host: Arc<dyn Host>) -> anyhow::Result<Lin
             node_listener,
             false,
             node_gateway,
-            move |gateway| crate::cli::install_on_node(gateway, install_store),
+            move |gateway| crate::serve::install_on_node(gateway, install_store),
         )
         .await
     }));
