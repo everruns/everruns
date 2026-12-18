@@ -16,6 +16,7 @@ One container image (`ghcr.io/everruns/agentd`) runs every role:
 | Cell node (`shard`) | Owns a slice of sessions: messages, events, workspace files, and SQLite databases. Each cell is 1 node locally, or 3 nodes replicating via Raft in HA. *(Called `shard` in CLI flags and Prometheus metrics.)* | Its local data directory (`/data`) and object storage (S3) |
 | Executor | Runs turns: calls models and tools, committing each step back to the session's cell. | None; another executor picks up the turn if it stops |
 | Gateway / Edge | Serves the HTTP API and `/v1/stream` (standalone `--install`) or routes Platform requests to each session's cell (`edge`). | None |
+| File service (`fsd`) | Serves `/v1/fsd/`, which sandboxes mount session files from (see [Sandbox file mounts](/agentd/production/#sandbox-file-mounts)). `agentd serve` and install gateways run it in process. | None; contents go to the object store and the cell records each change |
 
 For standalone setup, see [Quickstart](/agentd/quickstart/) and
 [Production & HA](/agentd/production/). For running `agentd` inside the

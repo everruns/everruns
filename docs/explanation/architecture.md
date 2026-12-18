@@ -29,9 +29,11 @@ A running Everruns Platform deployment has two halves behind one reverse proxy:
   stateless `agentd` **executors** run turns (model calls and tools), and the
   platform-owned **edge** (the `edge` role, `everruns-server agentd edge`) routes session requests
   to the shard that holds each session. Credential exchange and Platform API
-  routing belong to that edge, outside generic agentd.
+  routing belong to that edge, outside generic agentd. The **file service**
+  (`fsd`) lets sandboxes mount a session's files (see
+  [Session files in sandboxes](#session-files-in-sandboxes)).
 
-![Platform overview: your application calls one reverse proxy; management calls go to the API server and PostgreSQL (control plane), while session and SSE calls go to the agentd data plane (edge, shards with object store, and stateless executors calling LLM providers). Control plane pushes configuration and receives batched usage and summaries from shards.](../images/architecture/platform-overview.svg)
+![Platform overview: your application calls one reverse proxy; management calls go to the API server and PostgreSQL (control plane), while session and SSE calls go to the agentd data plane (edge, shards with object store, the file service that sandboxes mount session files from, and stateless executors calling LLM providers). Control plane pushes configuration and receives batched usage and summaries from shards.](../images/architecture/platform-overview.svg)
 
 Callers talk to one URL; the reverse proxy sends management calls to the API
 server and session calls to the platform edge.
@@ -54,6 +56,35 @@ jobs (agent triggers, scheduled channel posts, leased-resource cleanup). The
 data plane scales independently: add shards for more sessions and executors for
 more concurrent turns. See [Physical Architecture](/advanced/physical-architecture/)
 for every deployable component and port.
+
+## Session files in sandboxes
+
+A session's workspace files live in its shard, but a sandbox runs at its
+provider (Daytona, for example), outside the deployment. On a Daytona sandbox,
+the files appear at `/workspace` through a FUSE mount instead of being copied in:
+
+- The sandbox runs `fsdmount`, a small client that it downloads from `fsd`
+  when the mount is set up.
+- `fsdmount` reads and writes the session's files through `fsd`, on the
+  deployment's public address under `/v1/fsd/`. File contents go from `fsd`
+  to the object store, and the shard records each change, so a file the agent
+  writes in the sandbox is a session file as soon as it is saved. The console
+  and the API see it at once.
+- Each mount uses a short-lived token for one session and one sandbox. A
+  replaced or deleted sandbox loses access.
+- `fsd` keeps no state and runs as its own service, so a burst of file traffic
+  cannot take session routing down with it.
+
+Only a new sandbox mounts, because a mount hides whatever the folder already
+held. A sandbox created before mounting was enabled, or one whose first mount
+failed, keeps getting the session's files copied in before each command for
+its whole life. With a mount, repository checkouts stay on the sandbox's own
+disk under `/repos`. See [Sandbox Templates](/features/sandbox-templates/) for
+what agents see.
+
+The deployment needs a public address that the sandbox provider can reach (the
+Helm chart's `publicUrl`, or `PUBLIC_APP_URL` in Docker Compose). Without one,
+sandboxes get one-way copies as before.
 
 ## Why split the two?
 
