@@ -24,6 +24,11 @@ ignore = [
     # =48.0.11; the fix is 48.0.12. Impact is a host abort from a guest, which
     # production already runs. Remove when bashkit moves to the patched wasmtime.
     { id = "RUSTSEC-2026-0691", reason = "Temporary until bashkit releases on wasmtime >=48.0.12; bashkit pins =48.0.11" },
+    # Same wasmtime batch and fix (owner decision 2026-12-18). 0692 is Winch
+    # only: the graph builds wasmtime with Cranelift and no Winch crate.
+    # 0693 is a GC host panic, same impact class as 0691.
+    { id = "RUSTSEC-2026-0692", reason = "Winch backend is not in the dependency graph (Cranelift only); temporary until bashkit moves to wasmtime >=48.0.12" },
+    { id = "RUSTSEC-2026-0693", reason = "Host panic, same as 0691; temporary until bashkit moves to wasmtime >=48.0.12" },
 ]
 
 [licenses]
