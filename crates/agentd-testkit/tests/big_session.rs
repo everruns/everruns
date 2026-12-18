@@ -93,12 +93,17 @@ async fn a_prod_sized_sessions_next_turn_decodes_only_its_newest_events() {
     // Grow the log behind the turn.
     let started = Instant::now();
     let id = SessionId::parse(&session).unwrap();
-    for _ in 0..EVENTS / BATCH {
+    let since = EventId::new();
+    for batch in 0..EVENTS / BATCH {
         let commands: Vec<Command> = (0..BATCH)
-            .map(|_| Command::Platform {
+            .map(|index| Command::Platform {
                 session: id,
                 action: Op::Record {
-                    event_id: EventId::new(),
+                    event_id: if batch * BATCH + index == EVENTS - 1 {
+                        since
+                    } else {
+                        EventId::new()
+                    },
                     request: Box::new(reaction(&session, &reply)),
                 },
                 now_ms: chrono::Utc::now().timestamp_millis(),
@@ -137,6 +142,26 @@ async fn a_prod_sized_sessions_next_turn_decodes_only_its_newest_events() {
         );
     }
     eprintln!("{} stored segments", segments.len());
+
+    // A browser cycling its stream should not have to decode all 40k
+    // stored events just to find the last one.
+    let before = EVENTS_DECODED.load(Ordering::Relaxed);
+    let response = fleet
+        .http
+        .get(format!(
+            "{}/v1/sessions/{session}/sse?since_id={since}",
+            fleet.base()
+        ))
+        .send()
+        .await
+        .unwrap();
+    assert!(response.status().is_success(), "{}", response.status());
+    drop(response);
+    let decoded = EVENTS_DECODED.load(Ordering::Relaxed) - before;
+    assert!(
+        decoded < SEGMENT_MAX_EVENTS as u64,
+        "reconnect decoded {decoded} stored events"
+    );
 
     // The next turn reads its own events and the messages it needs, not
     // the history behind them.

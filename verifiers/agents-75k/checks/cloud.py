@@ -45,7 +45,7 @@ def read_run(path):
     fin = (load("finished") or "").strip()
     start = (load("started") or "").strip()
     return {"started": int(start) if start.isdigit() else None, "pods": load("pods.json"),
-            "driver_totals": evidence.driver_totals(path),
+            "driver_totals": evidence.driver_totals(path), "victims": load("victims.tsv") or "",
             "summary": load("summary.json"), "samples": load("samples.jsonl", True),
             "usage": load("usage.jsonl", True), "chaos": load("chaos.log") or "",
             "finished": int(fin) if fin.isdigit() else None}
@@ -101,6 +101,65 @@ def restart_kinds(restarts):
         else:
             kinds["unknown"] += n
     return kinds
+
+
+def workload_failures(run, job, fault_groups, limits, fault_executors=0):
+    """Check the requested workload, independently of eligibility for fleet credit."""
+    spec = job["spec"]
+    args = spec["template"]["spec"]["containers"][0]["args"]
+
+    def arg(name, default=None):
+        return args[args.index(name) + 1] if name in args else default
+
+    failures = []
+    summary = run["summary"]
+    totals = run.get("driver_totals") or {}
+    reports = totals.get("workloads", [])
+    if (not evidence.complete(run, limits["errors_share_max"])
+            or not evidence.positive(spec["completions"]) or len(reports) != spec["completions"]):
+        failures.append("Missing drivers, failed outcomes, excessive shedding or unreconciled counts.")
+    if summary.get("restarts") != {}:
+        failures.append("Missing restart evidence or unexpected container restarts.")
+    interval = int(arg("--steady-interval", 0))
+    turns, sessions = int(arg("--turns")), int(arg("--sessions"))
+    share = float(arg("--stream"))
+    for d in reports:
+        if (d["agent"] != arg("--agent") or d["turns_per_session"] != turns
+                or ("--rate" not in args and d["sessions"] != sessions)):
+            failures.append("Driver ran a different agent, population or turn count.")
+        # Untimed Poisson arrivals have a ceiling. A timed ramp owes every session.
+        if interval:
+            ramp = float(arg("--duration"))
+            wall = d["wall_secs"]
+            last_due = ramp + interval * (10 + (5 - 0.5 / sessions) / 3)
+            if (d["steady_interval"] != interval or d["ramp_secs"] != ramp or d["sessions"] != sessions
+                    or turns != 16 or d["steady_offered"] != 10 * sessions or d["peak_offered"] != 5 * sessions
+                    or type(wall) not in (float, int) or not last_due - 1 <= wall <= WORKFLOW_STOP_S):
+                failures.append("Driver missed the requested ramp, steady or peak workload.")
+        # Poisson arrivals can stop partway through the shuffled list.
+        # Only a complete list owes the exact quota. Check every live stream.
+        quota = math.floor(share * d["sessions"])
+        streams = d["streaming_sessions"]
+        exact = interval or "--rate" not in args or d["sessions"] == sessions
+        lag = evidence.delivery_lag(d)
+        if interval and streams >= 1000 and not d["sampled_mix"]:
+            failures.append("The timed stream sample does not cover every completed scenario.")
+        if ((exact and streams != quota) or (quota and not streams) or streams > d["sessions"]
+                or (streams and (lag is None or lag > limits["stream_p99_ms"]))):
+            failures.append("Incomplete streams, gaps, duplicates or excessive delivery latency.")
+    if not evidence.zero(summary.get("stream_errors")):
+        failures.append("Stream requests failed.")
+    if fault_groups:
+        rows = condense(run["samples"])
+        groups = {n["id"].split("/")[0] for row in rows for n in row["nodes"]}
+        expected = math.floor(share * sessions) * spec["completions"] if interval else 0
+        if (groups != {str(i) for i in range(fault_groups)}
+                or evidence.drivers_at_fault(run) != spec["completions"]
+                or not evidence.fault_covered(run, rows, streams=expected or None, pilot=True)):
+            failures.append("Missing concurrent driver, loss or catch-up evidence.")
+        if not evidence.executors_replaced(run, fault_executors):
+            failures.append("Missing executor loss or readiness evidence.")
+    return list(dict.fromkeys(failures))
 
 
 def import_run(run, run_id, level, goal_agents, stream_p99_ms=1000, streaming_share=0.2, max_shed=0.001):

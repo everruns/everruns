@@ -96,3 +96,38 @@ async fn every_session_of_the_load_feature_mix_finishes_its_turns() {
         "every mcp turn called the stub server"
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn every_turn_can_recover_from_a_first_attempt_rate_limit() {
+    let mut fleet = Fleet::start().await;
+    fleet.executor(1);
+    fleet.executor(2);
+    let id = fleet.create("sim").await;
+    for turn in 1..=16 {
+        fleet
+            .say(
+                &id,
+                &format!("[[llmsim:flaky-429 speed=0.001]] turn {turn}"),
+            )
+            .await;
+        fleet.turns(&id, turn).await;
+        let events = fleet.events(&id).await;
+        assert_eq!(
+            events
+                .iter()
+                .filter(|e| e["type"] == "llm.generation"
+                    && e["data"]["metadata"]["retry"]["attempts"] == 1)
+                .count() as u64,
+            turn
+        );
+        let failure = events.iter().find(|e| e["type"] == "turn.failed");
+        assert!(failure.is_none(), "turn {turn}: {failure:?}");
+        assert_eq!(
+            events
+                .iter()
+                .filter(|e| e["type"] == "turn.completed")
+                .count() as u64,
+            turn
+        );
+    }
+}

@@ -221,6 +221,20 @@ pub type Restored = (
 /// Restore the generation's count and wall time into the existing bounded
 /// streaming loop. In-flight attempts remain bounded after process loss too.
 pub async fn restore(operation: &str, fallback: &LlmRetryConfig) -> Result<Restored> {
+    restore_budget(operation, fallback, false).await
+}
+
+/// Called once at the dispatch boundary, after assembling context and
+/// fencing reason.started. Inner stream restores never credit provider time.
+pub async fn restore_for_dispatch(operation: &str, fallback: &LlmRetryConfig) -> Result<Restored> {
+    restore_budget(operation, fallback, true).await
+}
+
+async fn restore_budget(
+    operation: &str,
+    fallback: &LlmRetryConfig,
+    dispatch: bool,
+) -> Result<Restored> {
     let Ok(host) = HOST.try_with(Arc::clone) else {
         return Ok((fallback.clone(), RetryMetadata::default(), None, None));
     };
@@ -228,6 +242,13 @@ pub async fn restore(operation: &str, fallback: &LlmRetryConfig) -> Result<Resto
         return Ok((fallback.clone(), RetryMetadata::default(), None, None));
     };
     let now = host.now_ms().await?;
+    // Saving the credit can itself block. Start the local deadline before
+    // that write so it cannot extend the authority's remaining window.
+    let started = crate::rt::Instant::now();
+    let mut checkpoint = checkpoint;
+    if dispatch {
+        credit_stall(&*host, operation, &mut checkpoint, now).await?;
+    }
     let mut policy = checkpoint.policy.clone();
     // A new isolate's monotonic clock may start at zero. Reconstruct a
     // remaining window instead of subtracting persisted time from that origin.
@@ -236,12 +257,33 @@ pub async fn restore(operation: &str, fallback: &LlmRetryConfig) -> Result<Resto
     let mut restored = metadata(&checkpoint);
     restored.total_retry_elapsed =
         Duration::from_millis(now.saturating_sub(checkpoint.started_at_ms).max(0) as u64);
-    Ok((
-        policy,
-        restored,
-        Some(crate::rt::Instant::now()),
-        checkpoint.last_failure,
-    ))
+    Ok((policy, restored, Some(started), checkpoint.last_failure))
+}
+
+async fn credit_stall(
+    host: &dyn RetryHost,
+    operation: &str,
+    checkpoint: &mut RetryCheckpoint,
+    now: i64,
+) -> Result<(u64, u64)> {
+    // Decision: the window bounds the provider's recovery, not ours. Time a
+    // parked retry spent past its wake waiting on us (a late wake, a queue,
+    // a move, a kill) extends the window, up to one more window in all, so an
+    // overloaded or recovering shard does not turn a recoverable 429 into a
+    // failed turn, and a shard that stays stalled still ends it.
+    let late_ms = now.saturating_sub(checkpoint.wake_at_ms).max(0) as u64;
+    let cap_ms = u64::try_from(checkpoint.policy.max_retry_elapsed.as_millis()).unwrap_or(u64::MAX);
+    let credit_ms = late_ms.min(cap_ms.saturating_sub(checkpoint.stall_credit_ms));
+    if credit_ms > 0 {
+        checkpoint.stall_credit_ms += credit_ms;
+        checkpoint.expires_at_ms = checkpoint
+            .expires_at_ms
+            .saturating_add(i64::try_from(credit_ms).unwrap_or(i64::MAX));
+        // Credited once: a later prepare counts lateness from here.
+        checkpoint.wake_at_ms = now;
+        host.save(operation, checkpoint).await?;
+    }
+    Ok((late_ms, credit_ms))
 }
 
 /// Before any provider I/O, re-arm early wakes or surface an exhausted budget
@@ -259,24 +301,8 @@ pub async fn prepare(operation: &str) -> Result<Option<AgentLoopError>> {
         ));
     }
     let now = host.now_ms().await?;
-    // Decision: the window bounds the provider's recovery, not ours. Time a
-    // parked retry spent past its wake waiting on us (a late wake, a queue,
-    // a move, a kill) extends the window, up to one more window in all, so an
-    // overloaded or recovering shard does not turn a recoverable 429 into a
-    // failed turn, and a shard that stays stalled still ends it.
     let mut checkpoint = checkpoint;
-    let late_ms = now.saturating_sub(checkpoint.wake_at_ms).max(0) as u64;
-    let cap_ms = u64::try_from(checkpoint.policy.max_retry_elapsed.as_millis()).unwrap_or(u64::MAX);
-    let credit_ms = late_ms.min(cap_ms.saturating_sub(checkpoint.stall_credit_ms));
-    if credit_ms > 0 {
-        checkpoint.stall_credit_ms += credit_ms;
-        checkpoint.expires_at_ms = checkpoint
-            .expires_at_ms
-            .saturating_add(i64::try_from(credit_ms).unwrap_or(i64::MAX));
-        // Credited once: a later prepare counts lateness from here.
-        checkpoint.wake_at_ms = now;
-        host.save(operation, &checkpoint).await?;
-    }
+    let (late_ms, credit_ms) = credit_stall(&*host, operation, &mut checkpoint, now).await?;
     tracing::debug!(
         target: "everruns_contracts::durable_retry",
         operation,
@@ -522,6 +548,25 @@ mod tests {
             let exhausted = retry("turn/1", &config, failure()).await;
             assert!(!is_parked(&exhausted));
             assert_eq!(exhausted.llm_retry_attempts(), 2);
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn preparing_context_does_not_consume_the_provider_window() {
+        let host = Arc::new(Host::default());
+        scope(host.clone(), async {
+            assert!(is_parked(&retry("turn/1", &policy(), failure()).await));
+            host.now.store(2_000, Ordering::SeqCst);
+            assert!(prepare("turn/1").await.unwrap().is_none());
+            // Loading context and fencing reason.started held the executor
+            // for another 30 s. The original 30 s credit cap still applies.
+            host.now.store(32_000, Ordering::SeqCst);
+            let (config, _, _, _) = restore_for_dispatch("turn/1", &policy()).await.unwrap();
+            assert_eq!(config.max_retry_elapsed, Duration::from_secs(28));
+            host.now.store(60_001, Ordering::SeqCst);
+            let (expired, _, _, _) = restore_for_dispatch("turn/1", &policy()).await.unwrap();
+            assert!(expired.max_retry_elapsed.is_zero());
         })
         .await;
     }

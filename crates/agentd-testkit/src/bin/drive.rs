@@ -564,10 +564,16 @@ async fn create(client: &Client, agent: &Value) -> anyhow::Result<String> {
     Ok(session["id"].as_str().unwrap_or_default().to_string())
 }
 
-/// Run `turns` turns in session `id`, pausing `think` (mean) between them.
-/// Whether session `i` holds its stream open (`--stream`): spread evenly.
-fn streams(i: usize, share: f64) -> bool {
-    share > 0.0 && ((i + 1) as f64 * share).floor() > (i as f64 * share).floor()
+/// Every fifth session in a 15-entry mix sampled just three scenarios.
+/// Shuffle the exact quota independently of plan order. Unbounded arrivals
+/// repeat a prime-length sample, coprime with both built-in mixes.
+fn stream_sample(sessions: usize, share: f64) -> Vec<bool> {
+    use rand::{SeedableRng, rngs::StdRng, seq::SliceRandom};
+    let count = if sessions == 0 { 1009 } else { sessions };
+    let mut mask = vec![false; count];
+    mask[..(count as f64 * share).floor() as usize].fill(true);
+    mask.shuffle(&mut StdRng::seed_from_u64(75_000));
+    mask
 }
 
 #[derive(Default)]
@@ -718,7 +724,19 @@ fn follow(
                     tokio::time::sleep(Duration::from_millis(500)).await;
                 }
                 Ok(response) => {
-                    progress.stream_error(response.status().as_str());
+                    let status = response.status();
+                    // Never put response bodies, event ids or session ids into labels.
+                    let reason = if matches!(status.as_u16(), 404 | 503) {
+                        tokio::time::timeout(
+                            Duration::from_secs(2),
+                            everruns_contracts::http_body::capped_text(response, 96),
+                        )
+                        .await
+                        .unwrap_or_default()
+                    } else {
+                        String::new()
+                    };
+                    progress.stream_error(stream_failure(&status, &reason));
                     tokio::time::sleep(Duration::from_millis(500)).await;
                 }
                 Err(e) => {
@@ -734,6 +752,16 @@ fn follow(
             }
         }
     })
+}
+
+fn stream_failure<'a>(status: &'a reqwest::StatusCode, reason: &str) -> &'a str {
+    match status.as_u16() {
+        404 if reason.starts_with("unknown since_id ") => "404_cursor",
+        404 if reason.starts_with("no session ") || reason == "session not found" => "404_session",
+        404 if reason.starts_with("session ") && reason.ends_with(" not found") => "404_placement",
+        503 if reason.starts_with("cursor lookup timed out") => "503_cursor",
+        _ => status.as_str(),
+    }
 }
 
 async fn sleep_until(at: Instant) {
@@ -752,6 +780,17 @@ struct Pace {
 }
 
 impl Pace {
+    // A late turn cannot fill a previous slot just because the entire
+    // hour has not ended. Keep a single outstanding input per session.
+    fn deadline(&self, turn: u64) -> Instant {
+        let intervals = if turn <= 11 {
+            (turn - 1) as f64
+        } else {
+            10.0 + (turn - 11) as f64 / 3.0
+        };
+        self.start + Duration::from_secs_f64(intervals * self.interval)
+    }
+
     fn due(&self, turn: u64) -> Instant {
         let intervals = if turn <= 11 {
             (turn - 2) as f64 + self.phase
@@ -771,6 +810,13 @@ async fn drive_session(
     streaming: bool,
     progress: Arc<Progress>,
 ) -> anyhow::Result<SessionRun> {
+    if streaming {
+        *progress
+            .stream_scenarios
+            .lock()
+            .entry(scenario.clone())
+            .or_default() += 1;
+    }
     let stream = streaming.then(|| follow(&client, &id, turns, progress.clone()));
     let run = run_turns(&client, &id, turns, &scenario, timing, &progress).await;
     if let Some(mut stream) = stream {
@@ -783,6 +829,13 @@ async fn drive_session(
             }
         }
         stream.abort();
+    }
+    if run.is_err() {
+        *progress
+            .failed_scenarios
+            .lock()
+            .entry(scenario.clone())
+            .or_default() += 1;
     }
     let (admits, turn_latency) = run?;
     anyhow::Ok((admits, turn_latency, scenario))
@@ -822,10 +875,10 @@ async fn run_turns(
                 Timing::Think(think) => tokio::time::sleep(exponential(*think)).await,
                 Timing::Fixed(pace) => {
                     sleep_until(pace.due(turn)).await;
-                    let elapsed = pace.start.elapsed().as_secs_f64();
-                    if turn <= 11 && elapsed < pace.interval * 10.0 {
+                    let on_time = Instant::now() < pace.deadline(turn);
+                    if turn <= 11 && on_time {
                         progress.steady.fetch_add(1, Ordering::Relaxed);
-                    } else if turn > 11 && elapsed < pace.interval * (10.0 + 5.0 / 3.0) {
+                    } else if turn > 11 && on_time {
                         progress.peak.fetch_add(1, Ordering::Relaxed);
                     }
                 }
@@ -878,6 +931,14 @@ async fn run_turns(
         progress.running.fetch_sub(1, Ordering::Relaxed);
         progress.waiting.lock().remove(id);
         waited?;
+        if let Timing::Fixed(pace) = &timing {
+            let now = Instant::now();
+            if now >= pace.start && now < pace.deadline(11) {
+                progress.steady_completed.fetch_add(1, Ordering::Relaxed);
+            } else if now >= pace.deadline(11) && now < pace.deadline(16) {
+                progress.peak_completed.fetch_add(1, Ordering::Relaxed);
+            }
+        }
         progress.turns.fetch_add(1, Ordering::Relaxed);
         turn_latency.push(at.elapsed().as_micros());
     }
@@ -891,6 +952,10 @@ struct Progress {
     turns: AtomicUsize,
     steady: AtomicUsize,
     peak: AtomicUsize,
+    stream_scenarios: parking_lot::Mutex<BTreeMap<String, usize>>,
+    failed_scenarios: parking_lot::Mutex<BTreeMap<String, usize>>,
+    steady_completed: AtomicUsize,
+    peak_completed: AtomicUsize,
     /// SSE events read by sessions holding their stream (`--stream`).
     streamed: AtomicUsize,
     lags: parking_lot::Mutex<BTreeMap<u32, usize>>,
@@ -1037,6 +1102,11 @@ async fn load(
         message_bytes: _,
     } = shape;
 
+    anyhow::ensure!(
+        (0.0..=1.0).contains(&stream_share),
+        "--stream must be in [0,1]"
+    );
+    let sample = stream_sample(sessions, stream_share);
     if let Some(interval) = steady_interval {
         anyhow::ensure!(
             rate > 0.0
@@ -1090,6 +1160,7 @@ async fn load(
                 let (agent, scenario) = plans.get(i);
                 let (tx, rx) = tokio::sync::oneshot::channel();
                 created.push(rx);
+                let streaming = sample[i % sample.len()];
                 tasks.spawn(async move {
                     let asked = Instant::now();
                     let id = create(&client, &agent).await;
@@ -1098,7 +1169,6 @@ async fn load(
                     }
                     let _ = tx.send(id.as_ref().ok().cloned());
                     progress.sessions.fetch_add(1, Ordering::Relaxed);
-                    let streaming = streams(i, stream_share);
                     let timing = match steady_interval {
                         Some(interval) => Timing::Fixed(Pace {
                             start: started + Duration::from_secs_f64(duration),
@@ -1154,7 +1224,7 @@ async fn load(
                     turns,
                     plans.get(i).1,
                     Timing::Think(think),
-                    streams(i, stream_share),
+                    sample[i % sample.len()],
                     progress.clone(),
                 );
                 // Each failed session, when it failed: the report keeps only
@@ -1204,6 +1274,7 @@ async fn load(
         .send("GET", "/v1/shards", None)
         .await
         .unwrap_or(Value::Null);
+    let stream_scenarios = progress.stream_scenarios.lock().clone();
     let report = json!({
         "sessions": ids.len(),
         "turns_per_session": turns,
@@ -1215,7 +1286,11 @@ async fn load(
         "steady_offered": progress.steady.load(Ordering::Relaxed),
         "peak_offered": progress.peak.load(Ordering::Relaxed),
         "stream_delivery": progress.delivery_report(),
-        "streaming_sessions": (0..ids.len()).filter(|i| streams(*i, stream_share)).count(),
+        "streaming_sessions": stream_scenarios.values().sum::<usize>(),
+        "stream_scenarios": stream_scenarios,
+        "failed_scenarios": *progress.failed_scenarios.lock(),
+        "steady_completed": progress.steady_completed.load(Ordering::Relaxed),
+        "peak_completed": progress.peak_completed.load(Ordering::Relaxed),
         "streamed_events": progress.streamed.load(Ordering::Relaxed),
         "stream_errors": progress.stream_errors.load(Ordering::Relaxed),
         "stream_error_kinds": *progress.stream_error_kinds.lock(),
