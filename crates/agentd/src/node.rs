@@ -25,6 +25,7 @@ use crate::wal::Wal;
 mod health;
 mod membership;
 pub mod protocol;
+mod register;
 mod scheduler;
 mod slots;
 use scheduler::LoadCounts;
@@ -610,66 +611,6 @@ impl Node {
                 Ok(Response::Ok) => gateway.rebalanced.inc(&[("kind", kind)]),
                 Ok(other) => tracing::debug!(%session, ?other, "rebalance freeze refused"),
                 Err((_, error)) => tracing::debug!(%session, %error, "rebalance freeze failed"),
-            }
-        }
-    }
-
-    /// While this node leads, keep the shard's entry in the directory's shard
-    /// registry equal to its Raft membership: that is how a new shard joins
-    /// the fleet and how gateways learn a shard's nodes changed.
-    async fn register_loop(self: Arc<Self>) {
-        let mut registered: Option<BTreeMap<NodeId, String>> = None;
-        let mut tick = tokio::time::interval(Duration::from_secs(1));
-        loop {
-            tick.tick().await;
-            if !self.is_leader() {
-                registered = None;
-                continue;
-            }
-            let Some(gateway) = self.gateway.get() else {
-                continue;
-            };
-            let members = self.members();
-            if registered.as_ref() == Some(&members) {
-                continue;
-            }
-            let Ok(directory) = gateway.directory_shard() else {
-                continue;
-            };
-            let local_protocol = self.shared.state.read().active_protocol_version();
-            let directory_protocol = gateway
-                .call::<crate::inspect::ShardReport>(directory, "/shard/inspect", None)
-                .await
-                .map(|report| report.active_protocol_version)
-                .unwrap_or(1);
-            let command = if local_protocol >= 4 && directory_protocol >= 4 {
-                Command::RegisterQuotaShard {
-                    shard: self.cfg.shard,
-                    members: members.clone().into_iter().collect(),
-                    active_protocol: local_protocol,
-                    empty_metered_schedules: !self
-                        .shared
-                        .state
-                        .read()
-                        .schedule_inventory
-                        .has_metered(),
-                }
-            } else {
-                Command::RegisterShard {
-                    shard: self.cfg.shard,
-                    members: members.clone().into_iter().collect(),
-                }
-            };
-            match gateway.propose(directory, &command).await {
-                Ok(Response::Ok | Response::Duplicate) => {
-                    tracing::info!(shard = self.cfg.shard, ?members, "shard registered");
-                    registered = Some(members);
-                }
-                Ok(other) => tracing::debug!(
-                    ?other,
-                    "shard registration refused; finalize protocol4 for an empty new shard when quota is active"
-                ),
-                Err((_, error)) => tracing::debug!(%error, "shard registration failed"),
             }
         }
     }

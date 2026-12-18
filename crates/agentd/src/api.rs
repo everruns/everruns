@@ -686,13 +686,19 @@ pub struct Registry {
 }
 
 async fn registry(State(node): State<Arc<Node>>) -> Json<Registry> {
-    let state = node.shared.state.read();
-    Json(Registry {
-        shards: state.shards.clone(),
-        draining: state.draining.clone(),
-        retired: state.retired.clone(),
-        slots: state.slots.clone(),
-    })
+    Json(Registry::of(&node.shared.state.read()))
+}
+
+impl Registry {
+    /// The registry held in a directory shard's state.
+    pub(crate) fn of(state: &crate::state::ShardState) -> Self {
+        Self {
+            shards: state.shards.clone(),
+            draining: state.draining.clone(),
+            retired: state.retired.clone(),
+            slots: state.slots.clone(),
+        }
+    }
 }
 
 async fn members(State(node): State<Arc<Node>>) -> Json<serde_json::Value> {
