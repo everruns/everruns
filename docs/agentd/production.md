@@ -114,7 +114,9 @@ routing down with it. Each mount uses a token scoped to one session and one
 sandbox, renewed in place before it expires.
 
 A sandbox chooses once, when it is created: one that started with copies (or
-whose first mount failed) keeps copies for its life.
+whose first mount failed) keeps copies for its life. See
+[File service (fsd)](/agentd/fsd/) for how the mount and the `fsdmount` client
+work.
 
 ## Authentication and TLS
 

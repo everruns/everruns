@@ -447,6 +447,7 @@ export default defineConfig({
                   items: [
                     { label: "HTTP API", slug: "agentd/api" },
                     { label: "Guarantees & Operations", slug: "agentd/operations" },
+                    { label: "File service (fsd)", slug: "agentd/fsd" },
                   ],
                 },
                 {

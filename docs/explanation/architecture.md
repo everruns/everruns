@@ -79,8 +79,8 @@ Only a new sandbox mounts, because a mount hides whatever the folder already
 held. A sandbox created before mounting was enabled, or one whose first mount
 failed, keeps getting the session's files copied in before each command for
 its whole life. With a mount, repository checkouts stay on the sandbox's own
-disk under `/repos`. See [Sandbox Templates](/features/sandbox-templates/) for
-what agents see.
+disk under `/repos`. See [File service (fsd)](/agentd/fsd/) for how it works
+and [Sandbox Templates](/features/sandbox-templates/) for what agents see.
 
 The deployment needs a public address that the sandbox provider can reach (the
 Helm chart's `publicUrl`, or `PUBLIC_APP_URL` in Docker Compose). Without one,
