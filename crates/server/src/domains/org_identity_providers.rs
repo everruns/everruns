@@ -217,10 +217,14 @@ mod tests {
     #[test]
     fn issuer_and_keys_must_be_https() {
         let ok = request("https://acme.okta.com", None);
-        let (name, issuer, tenant, jwks) = validate(&ok).unwrap();
         assert_eq!(
-            (name, issuer, tenant, jwks),
-            ("Acme Okta", "https://acme.okta.com", None, None)
+            validate(&ok).unwrap(),
+            Validated {
+                name: "Acme Okta",
+                issuer: "https://acme.okta.com",
+                tenant: None,
+                jwks_uri: None,
+            }
         );
         assert!(validate(&request("http://acme.okta.com", None)).is_err());
         assert!(validate(&request("acme", None)).is_err());
