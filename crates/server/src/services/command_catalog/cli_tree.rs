@@ -569,11 +569,11 @@ mod tests {
                 "--system-prompt",
                 "Triage incoming issues",
                 "-H",
-                "generic",
+                "worker",
             ])
             .expect("-H parses");
         let params = everruns_cli_contract::params_from(contract, &matches);
-        assert_eq!(params["harness_name"], "generic");
+        assert_eq!(params["harness"], "worker");
     }
 
     /// A running session can be moved to another model from the CLI.
