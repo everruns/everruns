@@ -531,6 +531,41 @@ impl Fleet {
         self.rebuild_from(shard, None, Some(survivor)).await
     }
 
+    /// Move `shard`'s nodes to new ports, as a namespace move renames
+    /// them: stop them, reserve new addresses, and seed the topology file
+    /// and node configs with those. The old ports stay reserved and closed,
+    /// so a call to a stale address fails as a vanished DNS name would.
+    /// Follow with a rebuild. The new addresses, by node.
+    pub fn readdress(&mut self, shard: u32) -> BTreeMap<u64, String> {
+        let nodes: Vec<u64> = self
+            .configs
+            .keys()
+            .filter(|(c, _)| *c == shard)
+            .map(|(_, n)| *n)
+            .collect();
+        for node in &nodes {
+            self.kill_node(shard, *node);
+        }
+        let offset = self.configs[&(shard, nodes[0])].raft_port_offset;
+        let mut moved = BTreeMap::new();
+        for node in &nodes {
+            let (port, raft) = reserve_with(offset);
+            moved.insert(*node, port.local_addr().unwrap().to_string());
+            // Keep the old reservation too: nothing else may take it.
+            let old = self.ports.insert((shard, *node), port);
+            self.ports.insert((u32::MAX - shard, *node), old.unwrap());
+            self.raft_ports.extend(raft);
+            self.nodes.get_mut(&(shard, *node)).unwrap().0 = moved[node].clone();
+        }
+        for node in &nodes {
+            self.configs.get_mut(&(shard, *node)).unwrap().members = moved.clone();
+        }
+        let mut topology = self.topology.read().unwrap();
+        topology.shards.insert(shard, moved.clone());
+        std::fs::write(&self.topology.path, serde_json::to_vec(&topology).unwrap()).unwrap();
+        moved
+    }
+
     async fn rebuild_from(
         &mut self,
         shard: u32,

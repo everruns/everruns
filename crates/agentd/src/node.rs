@@ -637,11 +637,23 @@ impl Node {
                 continue;
             };
             let local_protocol = self.shared.state.read().active_protocol_version();
-            let directory_protocol = gateway
-                .call::<crate::inspect::ShardReport>(directory, "/shard/inspect", None)
-                .await
-                .map(|report| report.active_protocol_version)
-                .unwrap_or(1);
+            // Decision (prod 2026-12-18): the directory shard registers itself
+            // through its own log, never through a gateway. A gateway finds
+            // a shard's nodes in the directory's registry, so after a restore
+            // at new addresses (a namespace move) the directory's own entry
+            // still names the old ones: routing this write through it could
+            // never land, and every call to the shard failed until DNS for
+            // the old name was faked.
+            let own_directory = directory == self.cfg.shard;
+            let directory_protocol = if own_directory {
+                local_protocol
+            } else {
+                gateway
+                    .call::<crate::inspect::ShardReport>(directory, "/shard/inspect", None)
+                    .await
+                    .map(|report| report.active_protocol_version)
+                    .unwrap_or(1)
+            };
             let command = if local_protocol >= 4 && directory_protocol >= 4 {
                 Command::RegisterQuotaShard {
                     shard: self.cfg.shard,
@@ -660,8 +672,30 @@ impl Node {
                     members: members.clone().into_iter().collect(),
                 }
             };
-            match gateway.propose(directory, &command).await {
+            let proposed = if own_directory {
+                self.propose(command)
+                    .await
+                    .map(|(response, _)| response)
+                    .map_err(|error| {
+                        (
+                            axum::http::StatusCode::SERVICE_UNAVAILABLE,
+                            format!("{error:#}"),
+                        )
+                    })
+            } else {
+                gateway.propose(directory, &command).await
+            };
+            match proposed {
                 Ok(Response::Ok | Response::Duplicate) => {
+                    // The gateway sharing this node routes by the new entry
+                    // now; a directory node reads it from its own state, as
+                    // a remote read would go through the stale entry.
+                    if own_directory {
+                        let registry = crate::api::Registry::of(&self.shared.state.read());
+                        gateway.set_registry(registry);
+                    } else {
+                        gateway.refresh_registry().await;
+                    }
                     tracing::info!(shard = self.cfg.shard, ?members, "shard registered");
                     registered = Some(members);
                 }

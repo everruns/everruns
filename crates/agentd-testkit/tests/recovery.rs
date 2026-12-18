@@ -388,3 +388,32 @@ async fn a_one_org_restore_takes_back_only_that_org() {
         "one dense history: {sequences:?}"
     );
 }
+
+/// A namespace move rebuilds the directory shard at new addresses. The
+/// directory's registry still names the old ones, and gateways route by it,
+/// so the shard must re-register itself without going through them; before
+/// that, every call to it failed (prod 2026-12-18, a 51-minute outage).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_directory_shard_rebuilt_at_new_addresses_registers_them() {
+    let mut fleet = Fleet::start().await;
+    fleet.executor(1);
+    let session = fleet.create_in("worker", 0).await;
+    fleet.say(&session, "before the move").await;
+    fleet.turns(&session, 1).await;
+
+    // As the relocation does: one node's disk is the survivor.
+    let survivor = fleet.leader(0).await;
+    let moved = fleet.readdress(0);
+    let rebuilt = fleet.rebuild_with_survivor(0, survivor).await;
+    assert!(rebuilt.sessions >= 1, "{rebuilt:?}");
+
+    fleet
+        .until("the directory names the new addresses", || async {
+            let registry = fleet.get("/shard/registry").await;
+            registry["shards"]["0"] == serde_json::to_value(&moved).unwrap()
+        })
+        .await;
+    fleet.say(&session, "after the move").await;
+    fleet.turns(&session, 2).await;
+    assert_eq!(completed(&fleet.events(&session).await), 2);
+}
