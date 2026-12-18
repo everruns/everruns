@@ -17,12 +17,15 @@ everruns agents create --name triage --system-prompt 'Triage incoming issues' --
 ```
 
 ```json
-{ "agent_id": "agent_...", "harness": "coding" }
+{
+  "agent_id": "agent_...",
+  "harness": "coding"
+}
 ```
 
-- **`harness` replaces `harness_id`** on agents, sessions, agent previews and eval targets. Old names such as `generic` still resolve to their preset.
-- **No org default harness.** A session uses the harness it names, then its agent's, then Base. The two harness pickers are gone from organization settings.
-- **Custom harnesses fold into their agents.** When the server upgrades, each custom harness's prompt, capabilities, starter files, MCP servers and network access are written onto the agents that used it, the agents move to the preset underneath, and the harness is archived. Agents keep doing what they did.
-- **Harnesses are read-only.** `everruns harnesses list` and `get` show the presets; create, copy, edit, delete and the harness examples are gone, along with the Harnesses pages in the console. To share capabilities across agents, use a [plugin](/capabilities/plugins/).
+- **`harness` replaces `harness_id`** on agents, sessions, agent previews and eval targets. Old names like `generic` still resolve.
+- **No org default harness.** A session uses the harness it names, then its agent's, then Base.
+- **Custom harnesses fold into their agents.** On upgrade, each custom harness's prompt, capabilities and files move onto its agents ([how to customize an agent's runtime](/how-to/customize-a-harness/)), and the harness is archived.
+- **Harnesses are read-only.** Harness editing and the Harnesses pages are gone. To share capabilities across agents, use a [plugin](/capabilities/plugins/).
 
-The Data Knowledge capability is retired too. Agents that still list it keep running; it just adds nothing.
+The Data Knowledge capability is retired too. Agents that list it keep running.
