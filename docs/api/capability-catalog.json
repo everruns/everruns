@@ -1656,7 +1656,9 @@
     },
     {
       "category": "Integrations",
-      "dependencies": [],
+      "dependencies": [
+        "skills"
+      ],
       "docs_slug": "slack",
       "feature_flag": null,
       "features": [
@@ -1678,7 +1680,9 @@
     },
     {
       "category": "Integrations",
-      "dependencies": [],
+      "dependencies": [
+        "skills"
+      ],
       "docs_slug": null,
       "feature_flag": null,
       "features": [],

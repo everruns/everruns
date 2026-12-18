@@ -16,7 +16,9 @@
 
 use async_trait::async_trait;
 use everruns_contracts::runtime::session_file::SessionFile;
-use everruns_core::capabilities::{Capability, CapabilityLocalization, CapabilityStatus};
+use everruns_core::capabilities::{
+    Capability, CapabilityLocalization, CapabilityStatus, SkillContribution,
+};
 use everruns_core::tool_context::ToolContext;
 use everruns_core::tools::{Tool, ToolExecutionResult};
 use serde_json::{Value, json};
@@ -39,6 +41,33 @@ pub const SLACK_MODEL_VIEW_CAPABILITY_ID: &str = "slack_model_view";
 /// it. The cap is applied before the bytes cross the invoker seam so an
 /// oversized argument costs a rejected tool call rather than a transfer.
 const MAX_UPLOAD_BYTES: usize = 8 * 1024 * 1024;
+
+/// The `slack-cards` skill: how to write a report or decision as a native
+/// Slack card (an `a2ui` block the delivery path draws as Block Kit).
+///
+/// Decision (2026-12-18): a skill, not prompt text. Every Slack agent sees
+/// its one-line description; the component list and example load only when
+/// the agent writes a card. Before this, only the separate `a2ui`
+/// capability taught the format, and it teaches the whole web catalog
+/// (forms, charts) that Slack cannot draw, so Slack agents answered reports
+/// in plain text unless their own instructions carried an example.
+const SLACK_CARDS_SKILL: &str = include_str!("slack/cards.md");
+
+/// The skills every Slack agent gets, native or injected.
+pub fn slack_skills() -> Vec<SkillContribution> {
+    // Authored with the crate and checked by the tests below.
+    #[expect(
+        clippy::expect_used,
+        reason = "embedded authored skill is validated by tests"
+    )]
+    let parsed = everruns_contracts::runtime::skill::parse_skill_md(SLACK_CARDS_SKILL)
+        .expect("valid slack-cards skill");
+    vec![SkillContribution::new(
+        parsed.name,
+        parsed.description,
+        parsed.instructions,
+    )]
+}
 
 /// Slack capability: the agent acts as the bot already in the room.
 pub struct SlackCapability;
@@ -72,6 +101,14 @@ impl Capability for SlackModelViewCapability {
 
     fn category(&self) -> Option<&str> {
         Some("Integrations")
+    }
+
+    fn dependencies(&self) -> Vec<&'static str> {
+        vec!["skills"]
+    }
+
+    fn contribute_skills(&self) -> Vec<SkillContribution> {
+        slack_skills()
     }
 
     fn model_input_transform(
@@ -151,6 +188,14 @@ impl Capability for SlackCapability {
 
     fn features(&self) -> Vec<&'static str> {
         vec!["slack_actions"]
+    }
+
+    fn dependencies(&self) -> Vec<&'static str> {
+        vec!["skills"]
+    }
+
+    fn contribute_skills(&self) -> Vec<SkillContribution> {
+        slack_skills()
     }
 
     fn model_input_transform(
@@ -1034,5 +1079,26 @@ mod tests {
                 "slack_upload_file",
             ]
         );
+    }
+
+    #[test]
+    fn both_slack_capabilities_teach_the_slack_cards_skill() {
+        let skills = slack_skills();
+        assert_eq!(skills.len(), 1);
+        assert_eq!(skills[0].name, "slack-cards");
+        assert!(skills[0].description.contains("Slack card"));
+        assert!(skills[0].instructions.contains("```a2ui"));
+        for capability in [
+            &SlackCapability as &dyn Capability,
+            &SlackModelViewCapability as &dyn Capability,
+        ] {
+            assert_eq!(capability.dependencies(), vec!["skills"]);
+            let names: Vec<_> = capability
+                .contribute_skills()
+                .into_iter()
+                .map(|skill| skill.name)
+                .collect();
+            assert_eq!(names, ["slack-cards"]);
+        }
     }
 }

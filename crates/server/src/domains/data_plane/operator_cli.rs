@@ -38,6 +38,7 @@ USAGE:
     everruns-server dataplane move-orgs <data_plane_id> <org_public_id>... | - | all-v1 [--archived]
     everruns-server dataplane check-orgs <org_public_id>... [--archived]
     everruns-server dataplane settle-moved <org_public_id>...
+    everruns-server dataplane follow-agents <org_public_id>...
     everruns-server dataplane move-inline-prompts [--dry-run] [--batch N] [--pause-ms N] [--after <event_id>]
     everruns-server dataplane revoke-org-signing-key <kid>
 
@@ -452,6 +453,21 @@ pub async fn run(args: Vec<String>) -> Result<()> {
             }
             if failed > 0 {
                 anyhow::bail!("{failed} sandboxes could not be paused; run settle-moved again");
+            }
+        }
+        "follow-agents" => {
+            // Sessions older than "sessions follow their agent's setup"
+            // (`follow.rs`) catch up with their agent's harness and sandbox.
+            anyhow::ensure!(args.len() > 1, "name the orgs");
+            for name in &args[1..] {
+                let org_id = org(&db, Some(name)).await?;
+                let followed = data_plane::follow::follow_org(&cp, org_id).await?;
+                println!(
+                    "{}: {} sessions moved to their agent's harness, {} run something new",
+                    data_plane::org_public(org_id),
+                    followed.moved,
+                    followed.redefined
+                );
             }
         }
         "move-inline-prompts" => {

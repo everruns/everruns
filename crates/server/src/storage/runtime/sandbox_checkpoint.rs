@@ -93,8 +93,14 @@ impl PgSandboxCheckpointStore {
                 profile_name = EXCLUDED.profile_name,
                 profile_snapshot = EXCLUDED.profile_snapshot,
                 environment_revision_id = EXCLUDED.environment_revision_id,
+                desired_state = CASE WHEN sandboxes.released_at IS NULL
+                    THEN sandboxes.desired_state ELSE 'ready' END,
+                released_at = NULL,
                 updated_at = NOW()
             WHERE sandboxes.profile_snapshot IS NULL
+               -- A sandbox the session's agent dropped is pinned anew
+               -- when the agent sets one again.
+               OR sandboxes.released_at IS NOT NULL
                OR (sandboxes.profile_name = EXCLUDED.profile_name
                    AND sandboxes.profile_snapshot = EXCLUDED.profile_snapshot
                    AND sandboxes.provider = EXCLUDED.provider)
@@ -123,6 +129,30 @@ impl PgSandboxCheckpointStore {
         self.get_primary_sandbox(session_id)
             .await?
             .ok_or_else(|| SandboxStateError::Storage("pinned Sandbox disappeared".to_string()))
+    }
+
+    /// Release `session_id`'s primary sandbox: its agent dropped it, so the
+    /// session no longer runs one. The row stays as history; the provider
+    /// resource is reclaimed by its lease cleanup, as for a deleted session.
+    /// Whether a pinned sandbox was released.
+    pub async fn release_primary_sandbox(
+        &self,
+        session_id: SessionId,
+    ) -> Result<bool, SandboxStateError> {
+        let released = sqlx::query(
+            r#"
+            UPDATE sandboxes
+            SET released_at = NOW(), desired_state = 'deleted', updated_at = NOW()
+            WHERE session_id = $1
+              AND profile_snapshot IS NOT NULL
+              AND released_at IS NULL
+            "#,
+        )
+        .bind(session_id)
+        .execute(&self.tx_pool)
+        .await
+        .map_err(state_storage_error)?;
+        Ok(released.rows_affected() > 0)
     }
 
     pub async fn get_primary_sandbox(
@@ -154,6 +184,7 @@ impl PgSandboxCheckpointStore {
             FROM sandboxes
             WHERE session_id = $1
               AND profile_snapshot IS NOT NULL
+              AND released_at IS NULL
             "#,
         )
         .bind(session_id)

@@ -157,24 +157,36 @@ impl DbSlackActionInvoker {
                     .await?
             }
         };
-        let (mut channel, mut thread_ts) = target.ok_or_else(|| {
+        let (channel, thread_ts) = target.ok_or_else(|| {
             SlackActionError::InvalidArgument(
                 "The input has no Slack thread reference; send a new Slack message before posting"
                     .into(),
             )
         })?;
-        // A message that steered this turn mid-flight gets no delivery of its
-        // own, so the answer goes to the newest Slack input of the session
-        // when it is newer than the turn's own: the question it answers. Same
-        // signed-ingress checks; anything else keeps the turn's own input.
+        // Decision (2026-12-18, replaces the 2026-10-11 steering redirect): a
+        // post with no reply_to went to the session's newest Slack input when
+        // it was newer than the turn's own, on the guess that the newest
+        // message is the question being answered. When that message came from
+        // another thread the guess was wrong: Housekeeping answered a
+        // question from one thread under a different person's question. A
+        // newer input from the SAME thread changes nothing. One from another
+        // thread makes the target ambiguous, so the post is refused with both
+        // threads named and the agent says which one it answers (reply_to
+        // takes a thread ts). Same signed-ingress check as before: an input
+        // without it cannot make a post ambiguous.
         if let Some(latest) = self
             .canonical_newest()
             .await
             .map_err(|e| SlackActionError::Transient(e.to_string()))?
             .filter(|latest| input_message_id_of(latest) != Some(message_id.to_string()))
-            && let Ok(Some(target)) = slack_target(&latest, &ingress_id, &endpoint_id)
+            && let Ok(Some((other_channel, other_thread))) =
+                slack_target(&latest, &ingress_id, &endpoint_id)
+            && (other_channel != channel || other_thread != thread_ts)
         {
-            (channel, thread_ts) = target;
+            return Err(SlackActionError::InvalidArgument(two_threads_message(
+                &thread_ts,
+                &other_thread,
+            )));
         }
         if config.channel_id.as_deref().is_some_and(|id| id != channel) {
             return Err(SlackActionError::ChannelUnavailable);
@@ -215,6 +227,18 @@ impl DbSlackActionInvoker {
                     // as "not from Slack", so the agent's report stayed in the
                     // session while the tool said it was sent. It now speaks to
                     // the conversation the way a schedule does.
+                    // Decision (2026-12-18): a turn that carries on earlier
+                    // talk (a thread result, a completion check's
+                    // continuation, a reaction, a platform notice) answers in
+                    // the thread of the newest Slack message, whatever the
+                    // binding. Posting it top-level in a channel-bound
+                    // session split Housekeeping's follow-ups away from the
+                    // thread they belonged to. Schedules, triggers and
+                    // webhooks start new talk and keep speaking top-level.
+                    Err(SlackActionError::NoSlackSession) if continues_talk(input) => Some(
+                        self.conversation_target(ingress_id, endpoint, SessionBinding::Thread)
+                            .await?,
+                    ),
                     Err(SlackActionError::NoSlackSession) if is_automatic_input(input) => Some(
                         self.conversation_target(ingress_id, endpoint, binding)
                             .await?,
@@ -339,6 +363,35 @@ impl DbSlackActionInvoker {
     }
 }
 
+/// The tool error for a post whose turn holds Slack messages from two
+/// threads: names both so the agent can pass the one it answers.
+fn two_threads_message(own_thread: &str, other_thread: &str) -> String {
+    let name = |thread: &str| {
+        if thread.is_empty() {
+            "the top-level conversation".to_string()
+        } else {
+            format!("thread {thread}")
+        }
+    };
+    format!(
+        "This turn started from a Slack message in {own}, and a newer message arrived in {other}. \
+         Pass reply_to with the thread you are answering ({own_ts} or {other_ts}); \
+         to answer both, post once to each.",
+        own = name(own_thread),
+        other = name(other_thread),
+        own_ts = if own_thread.is_empty() {
+            "the person's message ts"
+        } else {
+            own_thread
+        },
+        other_ts = if other_thread.is_empty() {
+            "the person's message ts"
+        } else {
+            other_thread
+        },
+    )
+}
+
 /// The `(channel, thread_ts)` a recorded reply target names.
 fn recorded_target(
     row: &crate::storage::ChannelInputTargetRow,
@@ -363,6 +416,19 @@ fn is_automatic_input(input: &crate::storage::EventRow) -> bool {
     input.data["message"]["metadata"]
         .get(everruns_core::message::MESSAGE_ORIGIN_METADATA_KEY)
         .is_some_and(|origin| !origin.is_null())
+}
+
+/// Whether an automatic input carries on earlier talk rather than starting
+/// new talk: a thread result (`task_wake`, also the legacy string form), a
+/// completion check's continuation, a reaction, or a platform notice.
+fn continues_talk(input: &crate::storage::EventRow) -> bool {
+    let origin =
+        &input.data["message"]["metadata"][everruns_core::message::MESSAGE_ORIGIN_METADATA_KEY];
+    let kind = origin["kind"].as_str().or_else(|| origin.as_str());
+    matches!(
+        kind,
+        Some("task_wake" | "turn_continuation" | "reaction" | "system")
+    )
 }
 
 /// A Slack `ts`: digits, a dot, digits.
