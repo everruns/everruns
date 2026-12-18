@@ -30,7 +30,7 @@ host and the access you are granting. Everruns accepts two kinds of clients:
 - **Client ID Metadata Documents** (CIMD): the client's ID is an HTTPS URL that
   serves its metadata, as recommended by the MCP authorization specification.
   Everruns fetches the document, accepts only the redirect URIs it lists, and
-  names the document's host on the authorization page and in **Settings > AI
+  names the document's host on the authorization page and in **Settings > My AI
   clients** ("Verified by app.example.com"). Clients that declare `private_key_jwt` must sign each token
   request with a key from the document's `jwks_uri` or `jwks`.
 - **Dynamic client registration**: the client registers itself first. Its
@@ -38,9 +38,41 @@ host and the access you are granting. Everruns accepts two kinds of clients:
 
 A familiar name or localhost callback does not verify an application's
 publisher. Logos are fetched once and stored, so the authorization page never
-loads images from a client's server. The `mcp` scope permits reading and
-changing data and running agents across your accessible organizations. Runs can
-incur costs. Narrower OAuth scopes are not currently supported.
+loads images from a client's server.
+
+On the authorization page you choose what the client may do and where:
+
+- **Read and run** (scope `mcp`) reads and changes data, runs agents and sends
+  messages. Runs can incur costs. **Read only** (scope `mcp:read`) reads agents,
+  sessions, files and history, and the client sees only read tools. A client
+  that asks for `mcp:read` can only get Read only.
+- **All my organizations**, or the ones you select. In any other organization the
+  client is told the organization does not exist.
+
+Change either later with **Manage** in **Settings > My AI clients**. Narrowing
+takes effect within a minute and never needs a new approval.
+
+### Which clients an organization accepts
+
+Organization admins see every AI client members use in the organization, who
+uses it and with which access, in **Settings > AI clients**. There they choose
+which clients may act in the organization: any client (the default), only
+verified clients (Client ID Metadata Documents), or only clients an admin
+allowed. Admins can also allow or block one client for everyone, or remove one
+member's use of it. A refused client stops working in that organization within
+a minute and keeps working in the member's other organizations; the member sees
+"Blocked in ..." next to it. Changes are recorded in the audit log.
+
+Self-hosted operators can refuse self-registered clients for the whole
+instance:
+
+| Variable | Effect |
+|---|---|
+| `MCP_OAUTH_CLIENT_POLICY` | `any` (default) or `verified`. `verified` admits only Client ID Metadata Document clients; any other value is treated as `verified` |
+| `MCP_OAUTH_TRUSTED_CLIENT_HOSTS` | Comma-separated hosts, for example `claude.ai,chatgpt.com`. Admits only documents served from these hosts or their subdomains, and implies `verified` |
+
+A refused client sees an explanation instead of the authorization page, and
+tokens it already holds stop working on `/mcp`.
 
 A session's information tooltip identifies the MCP client that created it.
 Each user input records its own client, visible beside the message and in its
@@ -48,7 +80,7 @@ information tooltip. Change history also identifies the client. A later client
 or web message does not inherit the original client's attribution. Older
 sessions and credentials without a grant have no inferred client identity.
 Names remain labeled as self-declared; client and grant IDs distinguish clients
-with the same name. Manage or revoke connections in **Settings > AI clients**.
+with the same name. Manage or revoke connections in **Settings > My AI clients**.
 
 ### Skills for MCP clients
 

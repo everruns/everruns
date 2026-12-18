@@ -1,7 +1,8 @@
 // Connected AI clients: the external MCP clients (Claude, ChatGPT, Cursor, ...)
 // a person approved to act as them on `/mcp`, and revoking them.
 //
-// Spec: knowledge/integrations/mcp-connected-clients.md (phase 1).
+// Spec: knowledge/integrations/mcp-connected-clients.md (phases 1 and 3,
+// "Organization control").
 //
 // Decision: user-scoped, not a domain command. A grant spans every
 // organization the person belongs to, and like personal access tokens it is a
@@ -15,16 +16,52 @@ use std::collections::BTreeSet;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::storage::{OAuthGrantWithClientRow, StorageBackend};
+use crate::domains::organizations::record::OrgMembership;
+use crate::storage::{
+    OAUTH_GRANT_ACCESS_READ_AND_RUN, OAUTH_GRANT_ACCESS_READ_ONLY, OAuthGrantWithClientRow,
+    StorageBackend,
+};
 
 /// What a connected client may do.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ConnectedClientAccess {
     /// Read-only tools and commands.
     ReadOnly,
     /// Everything the person can do, including running agents.
     ReadAndRun,
+}
+
+impl ConnectedClientAccess {
+    fn stored(self) -> &'static str {
+        match self {
+            Self::ReadOnly => OAUTH_GRANT_ACCESS_READ_ONLY,
+            Self::ReadAndRun => OAUTH_GRANT_ACCESS_READ_AND_RUN,
+        }
+    }
+
+    pub(crate) fn from_stored(access: &str) -> Self {
+        if access == OAUTH_GRANT_ACCESS_READ_ONLY {
+            Self::ReadOnly
+        } else {
+            Self::ReadAndRun
+        }
+    }
+}
+
+/// One of the person's organizations, as it applies to a connected client.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct ConnectedClientOrganization {
+    /// Organization public id.
+    #[schema(example = "org_0123456789abcdef0123456789abcdef")]
+    pub id: String,
+    pub name: String,
+    /// Whether the person lets the client act here (always true when the
+    /// client may use all of the person's organizations).
+    pub selected: bool,
+    /// Why the organization refuses the client, when it does.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub refused_because: Option<String>,
 }
 
 /// An external MCP client the person approved.
@@ -55,6 +92,9 @@ pub struct ConnectedClient {
     pub access: ConnectedClientAccess,
     /// True when the client may act in every organization the person belongs to.
     pub all_organizations: bool,
+    /// Every organization the person belongs to, with whether the client
+    /// may act there and why an organization refuses it.
+    pub organizations: Vec<ConnectedClientOrganization>,
     /// When the person approved the client.
     pub created_at: DateTime<Utc>,
     /// Last request the client made on `/mcp`. Updated at most every few
@@ -89,6 +129,7 @@ fn redirect_hosts(redirect_uris: &serde_json::Value) -> Vec<String> {
 impl From<OAuthGrantWithClientRow> for ConnectedClient {
     fn from(row: OAuthGrantWithClientRow) -> Self {
         Self {
+            organizations: Vec::new(),
             id: row.id,
             redirect_hosts: redirect_hosts(&row.redirect_uris),
             metadata_document_host: (row.client_source == "metadata_document")
@@ -103,11 +144,7 @@ impl From<OAuthGrantWithClientRow> for ConnectedClient {
                 .filter(|url| url.starts_with("data:image/")),
             client_uri: row.client_uri,
             client_name: row.client_name,
-            access: if row.access == "read_only" {
-                ConnectedClientAccess::ReadOnly
-            } else {
-                ConnectedClientAccess::ReadAndRun
-            },
+            access: ConnectedClientAccess::from_stored(&row.access),
             all_organizations: row.allowed_org_ids.is_none(),
             created_at: row.created_at,
             last_used_at: row.last_used_at,
@@ -115,10 +152,104 @@ impl From<OAuthGrantWithClientRow> for ConnectedClient {
     }
 }
 
-/// The person's connected clients, most recently used first.
-pub async fn list(db: &StorageBackend, user_id: Uuid) -> anyhow::Result<Vec<ConnectedClient>> {
+/// The person's connected clients, most recently used first, with the
+/// organizations each may act in and the ones that refuse it.
+pub async fn list(
+    db: &StorageBackend,
+    user_id: Uuid,
+    memberships: &[OrgMembership],
+) -> anyhow::Result<Vec<ConnectedClient>> {
     let rows = db.list_active_oauth_grants_for_user(user_id).await?;
-    Ok(rows.into_iter().map(ConnectedClient::from).collect())
+    let org_ids: Vec<i64> = memberships.iter().map(|org| org.org_id).collect();
+    let mut clients = Vec::with_capacity(rows.len());
+    for row in rows {
+        let refusals = db
+            .mcp_client_org_refusals(user_id, &row.client_id, &row.client_source, &org_ids)
+            .await?;
+        let selected = row.allowed_org_ids.clone();
+        let mut client = ConnectedClient::from(row);
+        client.organizations = memberships
+            .iter()
+            .map(|org| {
+                let refusal = refusals.iter().find(|r| r.org_id == org.org_id);
+                ConnectedClientOrganization {
+                    id: org.public_id.clone(),
+                    name: org.name.clone(),
+                    selected: selected
+                        .as_ref()
+                        .is_none_or(|ids| ids.contains(&org.org_id)),
+                    refused_because: refusal.map(|r| {
+                        crate::auth::mcp_client_policy::org_refusal_text(&r.reason).to_string()
+                    }),
+                }
+            })
+            .collect();
+        clients.push(client);
+    }
+    Ok(clients)
+}
+
+/// Manage: new access and organizations for one of the person's clients.
+#[derive(Debug, serde::Deserialize, ToSchema)]
+pub struct UpdateConnectedClientRequest {
+    pub access: ConnectedClientAccess,
+    /// Organization public ids the client may act in. Omit (or `null`) for
+    /// all of the person's organizations.
+    #[serde(default)]
+    pub organization_ids: Option<Vec<String>>,
+}
+
+/// Why a Manage change was refused.
+#[derive(Debug)]
+pub enum UpdateError {
+    NotFound,
+    /// A selected organization is not one of the person's, or none selected.
+    InvalidOrganizations(&'static str),
+    Storage(anyhow::Error),
+}
+
+/// Change the access and organizations of one of the person's connected
+/// clients. `/mcp` applies it within the grant cache window (about 30
+/// seconds), to tokens already issued too.
+pub async fn update(
+    db: &StorageBackend,
+    user_id: Uuid,
+    memberships: &[OrgMembership],
+    grant_id: Uuid,
+    request: &UpdateConnectedClientRequest,
+) -> Result<String, UpdateError> {
+    let allowed = match &request.organization_ids {
+        None => None,
+        Some(ids) => {
+            let mut allowed = Vec::new();
+            for id in ids {
+                let org = memberships.iter().find(|org| &org.public_id == id).ok_or(
+                    UpdateError::InvalidOrganizations(
+                        "You are not a member of a selected organization",
+                    ),
+                )?;
+                if !allowed.contains(&org.org_id) {
+                    allowed.push(org.org_id);
+                }
+            }
+            if allowed.is_empty() {
+                return Err(UpdateError::InvalidOrganizations(
+                    "Select at least one organization, or all of them",
+                ));
+            }
+            Some(allowed)
+        }
+    };
+    db.update_oauth_grant_permissions(
+        grant_id,
+        user_id,
+        request.access.stored(),
+        allowed.as_deref(),
+    )
+    .await
+    .map_err(UpdateError::Storage)?
+    .map(|grant| grant.client_id)
+    .ok_or(UpdateError::NotFound)
 }
 
 /// Revoke one of the person's connected clients: the grant is marked revoked,

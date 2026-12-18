@@ -8,6 +8,8 @@
 // client. An active grant is kept as is. Either way there is one row per client
 // and user.
 
+mod org_policy;
+pub use org_policy::ORG_MCP_CLIENT_MODES;
 pub(super) mod rows;
 use rows::*;
 
@@ -16,8 +18,11 @@ use anyhow::Result;
 use everruns_server_macros::sql;
 use uuid::Uuid;
 
-/// Access level written for every grant until the consent page offers a choice.
+/// Full access: everything the person can do, including running agents.
 pub const OAUTH_GRANT_ACCESS_READ_AND_RUN: &str = "read_and_run";
+/// Read-only tools and commands (the same set as a read-only personal access
+/// token).
+pub const OAUTH_GRANT_ACCESS_READ_ONLY: &str = "read_only";
 
 /// Upper bound on one user's listed grants. Each install of a client registers
 /// its own client id, so the list grows with installs, not requests.
@@ -52,6 +57,70 @@ impl Database {
         .bind(user_id)
         .bind(OAUTH_GRANT_ACCESS_READ_AND_RUN)
         .fetch_one(&self.pool)
+        .await?;
+        Ok(row)
+    }
+
+    /// Record an approval with the access and organizations the person chose
+    /// on the consent page. Like [`Self::approve_oauth_grant`], but an active
+    /// grant takes the new choice: the latest consent is what the person
+    /// agreed to. `allowed_org_ids = None` means every organization.
+    pub async fn approve_oauth_grant_with(
+        &self,
+        client_id: &str,
+        user_id: Uuid,
+        access: &str,
+        allowed_org_ids: Option<&[i64]>,
+    ) -> Result<OAuthGrantRow> {
+        sqlx::query(
+            "DELETE FROM oauth_grants WHERE client_id = $1 AND user_id = $2 AND revoked_at IS NOT NULL",
+        )
+        .bind(client_id)
+        .bind(user_id)
+        .execute(&self.pool)
+        .await?;
+
+        let row = sqlx::query_as::<_, OAuthGrantRow>(sql!(
+            r#"
+            INSERT INTO oauth_grants (client_id, user_id, access, allowed_org_ids)
+            VALUES ($1, $2, $3, $4)
+            ON CONFLICT (client_id, user_id) DO UPDATE
+                SET access = EXCLUDED.access, allowed_org_ids = EXCLUDED.allowed_org_ids
+            RETURNING {OAuthGrantRow}
+            "#
+        ))
+        .bind(client_id)
+        .bind(user_id)
+        .bind(access)
+        .bind(allowed_org_ids)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(row)
+    }
+
+    /// Change the access and organizations of one of the user's active
+    /// grants (Manage). Returns `None` when the grant is not the user's or is
+    /// revoked.
+    pub async fn update_oauth_grant_permissions(
+        &self,
+        id: Uuid,
+        user_id: Uuid,
+        access: &str,
+        allowed_org_ids: Option<&[i64]>,
+    ) -> Result<Option<OAuthGrantRow>> {
+        let row = sqlx::query_as::<_, OAuthGrantRow>(sql!(
+            r#"
+            UPDATE oauth_grants
+            SET access = $3, allowed_org_ids = $4
+            WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL
+            RETURNING {OAuthGrantRow}
+            "#
+        ))
+        .bind(id)
+        .bind(user_id)
+        .bind(access)
+        .bind(allowed_org_ids)
+        .fetch_optional(&self.pool)
         .await?;
         Ok(row)
     }

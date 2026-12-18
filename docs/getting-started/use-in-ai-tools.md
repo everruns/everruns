@@ -83,8 +83,8 @@ The plugin's built-in MCP connection points at the
 [demo instance](/getting-started/cloud/), because a plugin cannot know your
 address; register your own endpoint as above to use your install. In the
 Everruns UI, the user menu's **Connect your coding agent** gives a setup prompt
-with your deployment's address already in it. **Settings → AI clients** shows
-OAuth approvals and lets you revoke them.
+with your deployment's address already in it. **Settings → My AI clients** shows
+OAuth approvals and lets you narrow or revoke them.
 
 ## First run
 
