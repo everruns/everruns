@@ -225,11 +225,10 @@ checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 
 [[package]]
 name = "bashkit"
-version = "0.23.0"
+version = "0.24.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c72c13922958addece203e6c520b25a471163b391a97d2793dea8177064291f2"
+checksum = "6dd6c9ef84a00c821a00af5257bd6d5cc43b5bb325954aa78772963192521180"
 dependencies = [
- "anyhow",
  "async-trait",
  "base64 0.23.1",
  "bashkit-cpython-wasm",
@@ -242,7 +241,7 @@ dependencies = [
  "chrono",
  "chrono-tz",
  "clap",
- "fancy-regex",
+ "fancy-regex 0.21.0",
  "flate2",
  "foldhash",
  "futures-core",
@@ -278,9 +277,9 @@ dependencies = [
 
 [[package]]
 name = "bashkit-cpython-wasm"
-version = "0.23.0"
+version = "0.24.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "be4d59e124e4f1a99c09460ec0f0994e6a9581e283010401a3a74b6ba7a14bb4"
+checksum = "c15cdd1cb6814e25f1e59d58b1b12ca9d7f5692b43e6a1759f70fcfadb099133"
 dependencies = [
  "lzma-rs",
  "wasmtime",
@@ -1248,6 +1247,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "fancy-regex"
+version = "0.21.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f4c0c707940e9d2a4b631e00c38ca68e562893adadfb411ec81e4dad22e052f2"
+dependencies = [
+ "bit-set",
+ "regex-automata",
+ "regex-syntax",
+]
+
+[[package]]
 name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2069,7 +2079,7 @@ dependencies = [
  "bytecount",
  "data-encoding",
  "email_address",
- "fancy-regex",
+ "fancy-regex 0.20.2",
  "getrandom 0.3.4",
  "itoa",
  "jsonschema-regex",
@@ -3436,7 +3446,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
