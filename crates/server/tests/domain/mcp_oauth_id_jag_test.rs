@@ -375,6 +375,7 @@ async fn a_member_signs_in_through_the_identity_provider_and_the_admin_ends_it()
     // The client exchanges the provider's assertion: no consent, no refresh
     // token, access to this organization only.
     let assertion = key.id_jag(
+        &h.issuer,
         &idp,
         &client_id,
         "sub-1",
