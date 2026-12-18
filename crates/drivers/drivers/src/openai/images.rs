@@ -2,7 +2,8 @@
 //!
 //! One driver serves every account that speaks `/v1/images/generations` and
 //! `/v1/images/edits`: OpenAI, Azure OpenAI's `/openai/v1` surface (api-key
-//! header), Meta's Model API (`muse-image-1.0`) and OpenRouter, which serves
+//! header), Meta's Model API (`muse-image-2.0`, `muse-image-1.0`) and
+//! OpenRouter, which serves
 //! generations at `/api/v1/images`. GPT Image 2.6 adds `complexity`, `markup`
 //! edits and `gif`/`svg` output; GIF takes `frame_count` and
 //! `frame_duration_ms` and is never streamed.
@@ -26,7 +27,7 @@ use serde_json::Value;
 
 /// OpenAI API root.
 pub const DEFAULT_OPENAI_BASE_URL: &str = "https://api.openai.com/v1";
-/// Meta Model API root (serves `muse-image-1.0`).
+/// Meta Model API root (serves the Muse Image models).
 pub const DEFAULT_META_BASE_URL: &str = "https://api.meta.ai/v1";
 /// OpenRouter API root.
 pub const DEFAULT_OPENROUTER_BASE_URL: &str = "https://openrouter.ai/api/v1";
@@ -101,6 +102,14 @@ impl OpenAIImagesDriver {
         }
     }
 
+    /// Meta's Model API takes the OpenAI shape but rejects fields it does
+    /// not know (`quality`, `background`, `partial_images`: HTTP 400
+    /// "unknown parameter", probed 2026-12-18), never streams, and numbers
+    /// several edit sources `image[0]`, `image[1]` instead of `image[]`.
+    fn is_meta(&self) -> bool {
+        self.provider_type == "meta"
+    }
+
     fn http_request(
         &self,
         endpoint: &str,
@@ -125,6 +134,7 @@ impl OpenAIImagesDriver {
         }
         headers.extend(self.headers.iter().cloned());
         Ok(ImagesHttpRequest {
+            method: "POST".to_string(),
             url,
             headers,
             body,
@@ -269,11 +279,13 @@ fn generation_body(request: &ImageRequest, partial_images: Option<u8>) -> Genera
 fn edit_form(
     request: &ImageRequest,
     partial_images: Option<u8>,
+    indexed_sources: bool,
 ) -> Result<(String, Vec<u8>), ImagesDriverError> {
-    let image_field = if request.sources.len() > 1 {
-        "image[]"
-    } else {
-        "image"
+    let several = request.sources.len() > 1;
+    let image_field = |index: usize| match (several, indexed_sources) {
+        (false, _) => "image".to_string(),
+        (true, true) => format!("image[{index}]"),
+        (true, false) => "image[]".to_string(),
     };
     let boundary = multipart_boundary();
     let mut body = Vec::new();
@@ -325,8 +337,8 @@ fn edit_form(
         body.extend_from_slice(b"\r\n");
         Ok(())
     };
-    for image in &request.sources {
-        file(image_field, image)?;
+    for (index, image) in request.sources.iter().enumerate() {
+        file(&image_field(index), image)?;
     }
     if let Some(markup) = &request.markup {
         file("markup", markup)?;
@@ -481,9 +493,20 @@ impl ImagesDriver for OpenAIImagesDriver {
         request: ImageRequest,
         progress: Option<ImageProgressSender>,
     ) -> Result<ImageResponse, ImagesDriverError> {
+        let mut request = request;
+        if self.is_meta() {
+            request.partial_images = None;
+            request.quality = None;
+            if request.background.as_deref() == Some("transparent") {
+                return Err(ImagesDriverError(
+                    "Muse Image models do not make transparent backgrounds".into(),
+                ));
+            }
+            request.background = None;
+        }
         let partial_images = streams(&request);
         let http = if request.is_edit() {
-            let (content_type, body) = edit_form(&request, partial_images)?;
+            let (content_type, body) = edit_form(&request, partial_images, self.is_meta())?;
             self.http_request("images/edits", content_type, body, partial_images.is_some())?
         } else {
             let body = serde_json::to_vec(&generation_body(&request, partial_images)).map_err(

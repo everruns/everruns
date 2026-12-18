@@ -205,7 +205,7 @@ message's `timestamp` (shown on each Slack message it reads) as `reply_to`, and
 the post goes to that message's thread. Only a timestamp one of the session's
 own Slack messages carried is accepted. Messages can be up to 12,000 characters of Markdown.
 To share files the Agent made, it lists their session paths in `send_message`'s
-`files` (up to 10 files, 8 MiB combined). Slack shows them in the same thread,
+`files` (up to 10 files, 25 MiB combined). Slack shows them in the same thread,
 right under the text. The bot needs the `files:write` scope.
 Success means Slack accepted the post; the `conversation.message` event carries
 `platform`, `channel` and `message_ref`. For Slack, `message_ref` is the message
@@ -483,7 +483,7 @@ arrive with its message. This tool is for Agents that reply directly.
 | `session_path` | string | conditional | Existing text or binary file in the session workspace |
 | `initial_comment` | string | no | Message posted alongside the file |
 
-Content is capped at 8 MiB.
+Content is capped at 25 MiB.
 
 ### Notes
 

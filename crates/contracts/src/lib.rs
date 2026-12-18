@@ -266,6 +266,8 @@ pub mod decisions;
 pub mod extraction_driver;
 pub mod extractions;
 pub mod images;
+/// Video generation driver contract.
+pub mod videos;
 
 /// Voice channels and speech-to-speech provider sessions.
 pub mod voice;

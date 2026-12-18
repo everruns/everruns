@@ -451,6 +451,12 @@ static REGISTRY: &[ModelDescriptor] = &[
         ServiceKind::Images,
     ),
     md_service(
+        &["muse-image-2.0", "meta/muse-image-2"],
+        ModelVendor::Meta,
+        &["meta", "openrouter"],
+        ServiceKind::Images,
+    ),
+    md_service(
         &["muse-image-1.0", "meta/muse-image"],
         ModelVendor::Meta,
         &["meta", "openrouter"],

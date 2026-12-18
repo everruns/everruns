@@ -38,7 +38,7 @@ pub const SLACK_MODEL_VIEW_CAPABILITY_ID: &str = "slack_model_view";
 /// is model-chosen and unbounded by Slack's own limits at the point we accept
 /// it. The cap is applied before the bytes cross the invoker seam so an
 /// oversized argument costs a rejected tool call rather than a transfer.
-const MAX_UPLOAD_BYTES: usize = 8 * 1024 * 1024;
+const MAX_UPLOAD_BYTES: usize = 25 * 1024 * 1024;
 
 /// Slack capability: the agent acts as the bot already in the room.
 pub struct SlackCapability;
@@ -685,7 +685,7 @@ impl Tool for SlackUploadFileTool {
                 };
                 if file.size_bytes > MAX_UPLOAD_BYTES as i64 {
                     return ToolExecutionResult::tool_error(
-                        "Session file exceeds the 8 MiB upload limit",
+                        "Session file exceeds the 25 MiB upload limit",
                     );
                 }
                 let Some(content) = file.content else {

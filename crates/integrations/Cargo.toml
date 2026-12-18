@@ -33,6 +33,7 @@ duckduckgo = ["dep:reqwest", "dep:serde", "dep:serde_json", "dep:async-trait", "
 e2b = ["dep:async-trait", "dep:base64", "dep:chrono", "dep:reqwest", "dep:serde", "dep:serde_json", "dep:tracing", "dep:urlencoding", "dep:http", "dep:http-body", "dep:futures", "dep:connectrpc", "dep:buffa", "dep:rustls", "dep:rustls-native-certs", "dep:tokio", "dep:inventory", "dep:everruns-contracts", "everruns-contracts/runtime", "everruns-contracts/session-sandbox", "dep:connectrpc-build", "dep:protox", "dep:prost"]
 filesystem = ["dep:anyhow", "dep:async-trait", "dep:base64", "dep:globset", "dep:serde_json", "dep:sha2", "dep:hex", "dep:similar", "dep:everruns-contracts", "everruns-contracts/runtime"]
 github = ["dep:reqwest", "dep:flate2", "dep:tar", "dep:futures", "dep:tokio", "dep:serde", "dep:serde_json", "dep:async-trait", "dep:tracing", "dep:base64", "dep:chrono", "dep:everruns-contracts", "everruns-contracts/definition", "everruns-contracts/runtime", "everruns-contracts/http-body"]
+video-generation = ["image-generation", "dep:tracing"]
 image-generation = ["dep:everruns-drivers", "everruns-drivers/openai", "dep:image", "dep:serde", "dep:serde_json", "dep:async-trait", "dep:tokio", "dep:futures", "dep:base64", "dep:tracing", "dep:everruns-contracts", "everruns-contracts/runtime"]
 monty-runtime-tests = ["monty", "bashkit", "web-fetch"]
 monty-isolation-tests = ["monty"]
@@ -146,6 +147,7 @@ protox = { version = "0.10", optional = true }
 tonic-prost-build = { workspace = true, optional = true }
 
 [dev-dependencies]
+tokio-util = { workspace = true }
 axum = { workspace = true, features = ["http2", "json"] }
 anyhow.workspace = true
 base64.workspace = true

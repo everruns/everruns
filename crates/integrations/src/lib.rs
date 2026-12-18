@@ -47,6 +47,8 @@ pub mod sandbox_guest;
 pub mod slack_channel;
 #[cfg(feature = "typesafe")]
 pub mod typesafe;
+#[cfg(feature = "video-generation")]
+pub mod video_generation;
 #[cfg(feature = "web-fetch")]
 pub mod web_fetch;
 #[cfg(feature = "web-search")]

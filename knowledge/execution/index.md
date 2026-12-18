@@ -20,6 +20,7 @@
 * [Injected Capabilities](injected-capabilities.md) - Hosted capabilities a controller serves over MCP to any data plane: definition, session tokens, Everruns MCP extensions.
 * [Ask User](ask-user.md) - Structured choice questions that pause through the client-side tool-results lifecycle.
 * [Image Generation](image-generation.md) - Provider-neutral image capability: model resolution, GIF and SVG outputs, egress.
+* [Video Generation](video-generation.md) - Muse Video 2 capability: jobs, continuation, background waits, sandbox delivery.
 * [Session Spend](session-spend.md) - What a session spent in dollars, for the session itself (`get_session_info`): sources, pricing basis, privacy, hosts.
 * [Soft Approval](soft-approval.md) - Spoken-consent confirmation before critical actions, as prompt guidance rather than a permission gate.
 * [Tool Approval](tool-approval.md) - The hard per-call approval gate, and how hosted sessions park a turn on it durably until a person answers.

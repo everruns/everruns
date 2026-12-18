@@ -151,6 +151,12 @@ pub const CATALOG: &[CatalogEntry] = &[
         feature_flags: &[],
     },
     CatalogEntry {
+        crate_name: "everruns-integrations::video_generation",
+        capabilities: everruns_integrations::video_generation::CAPABILITY_PLUGINS,
+        connectors: &[],
+        feature_flags: &[],
+    },
+    CatalogEntry {
         crate_name: "everruns-integrations::parallel",
         capabilities: everruns_integrations::parallel::CAPABILITY_PLUGINS,
         connectors: everruns_integrations::parallel::CONNECTOR_PLUGINS,

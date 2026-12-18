@@ -4601,6 +4601,7 @@ dependencies = [
  "tokio",
  "tokio-stream",
  "tokio-tungstenite 0.30.0",
+ "tokio-util",
  "tonic",
  "tonic-prost",
  "tonic-prost-build",

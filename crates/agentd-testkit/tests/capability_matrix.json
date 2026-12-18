@@ -105,6 +105,7 @@
     "usage_limit_auto_continue": "runs",
     "user_hooks": "runs",
     "user_mcp": "runs",
+    "video_generation": "runs",
     "web_fetch": "runs",
     "web_search": "runs"
   }

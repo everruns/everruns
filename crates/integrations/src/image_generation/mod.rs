@@ -20,8 +20,8 @@
 //! origins.
 
 mod capability;
-mod outputs;
-mod resolve;
+pub(crate) mod outputs;
+pub(crate) mod resolve;
 mod standalone;
 mod tools;
 

@@ -119,7 +119,11 @@ class WiringDiff(unittest.TestCase):
         self.assertTrue(S.passes(p, {"value": 0}, CFG.target(p)))
 
     def test_the_recorded_manifests_cover_the_same_rows(self):
-        self.assertEqual(set(wiring.load("v1")), set(wiring.load("agentd")))
+        # v1.json is frozen at v1 retirement (2026-12-11): a capability added
+        # after it exists on agentd only. Every v1 row must still be on agentd.
+        v1, agentd = set(wiring.load("v1")), set(wiring.load("agentd"))
+        self.assertEqual(v1 - agentd, set())
+        self.assertLessEqual(agentd - v1, {"video_generation"})
 
 
 SHAPES = [{"id": "harness_only"}, {"id": "capability:web_fetch"}, {"id": "mcp:record_oauth", "stage": "turn"}]

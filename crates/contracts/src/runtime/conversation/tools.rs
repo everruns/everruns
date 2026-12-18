@@ -28,7 +28,9 @@ pub const MAX_MESSAGE_CHARS: usize = 12_000;
 pub const MAX_MESSAGE_FILES: usize = 10;
 /// Combined size of the files one sent message carries. Matches the Slack
 /// upload cap, so a message that passes here is never refused there for size.
-pub const MAX_MESSAGE_FILE_BYTES: usize = 8 * 1024 * 1024;
+/// 25 MiB (raised from 8 MiB on 2026-12-18) fits a generated video clip of
+/// about 15 seconds or a re-encoded short film.
+pub const MAX_MESSAGE_FILE_BYTES: usize = 25 * 1024 * 1024;
 
 const PROMPT_MARKER: &str = "# How you talk";
 const SYSTEM_PROMPT: &str = r#"# How you talk
@@ -207,7 +209,7 @@ impl Tool for SendMessageTool {
             "files": {
                 "type":"array", "maxItems":MAX_MESSAGE_FILES, "uniqueItems":true,
                 "items": {"type":"string", "minLength":1},
-                "description":"Optional paths of existing session files to deliver with the message, such as \"/out/chart.png\". 8 MiB combined."
+                "description":"Optional paths of existing session files to deliver with the message, such as \"/out/chart.png\". 25 MiB combined."
             },
             "reply_to": {
                 "type":"string", "minLength":1, "maxLength":64,
