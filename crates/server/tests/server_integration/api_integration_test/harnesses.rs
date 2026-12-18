@@ -85,7 +85,16 @@ async fn test_agent_and_session_take_a_harness_name() {
         .await
         .assert_status(StatusCode::CREATED)
         .json();
-    assert_eq!(agent["effective_harness"]["name"], "conversation");
+    // Create answers with the agent record; reads carry the resolved harness.
+    let read: Value = server
+        .get(&format!(
+            "/v1/platform/agents/{}",
+            agent["id"].as_str().unwrap()
+        ))
+        .await
+        .assert_status(StatusCode::OK)
+        .json();
+    assert_eq!(read["effective_harness"]["name"], "conversation");
 
     let session: Value = server
         .post(

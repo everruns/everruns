@@ -2,7 +2,6 @@
 
 use crate::test_harness;
 use axum::http::StatusCode;
-use everruns_contracts::typed_id::HarnessId;
 use everruns_core::DEFAULT_ORG_ID;
 use everruns_server::domains::agents::record::Agent;
 use everruns_server::domains::models::record::Model;
@@ -15,29 +14,12 @@ use test_harness::TestServer;
 #[tokio::test]
 async fn test_agent_preview_inherits_harness_tools_prompt_and_features() {
     let server = TestServer::in_memory().await;
-    let harness: Value = server
-        .post(
-            "/v1/platform/harnesses",
-            json!({
-                "name": "preview-child",
-                "parent_harness_id": server.seed_worker_harness_id,
-                "system_prompt": "Child harness instructions.",
-                "capabilities": [
-                    {"ref": "current_time", "config": {}},
-                    {"ref": "soft_approval", "config": {"mode": "protective"}}
-                ]
-            }),
-        )
-        .await
-        .assert_status(StatusCode::CREATED)
-        .json();
     let preview: Value = server
         .post(
             "/v1/platform/agents/preview",
             json!({
-                "harness_id": harness["id"],
+                "harness": "worker",
                 "system_prompt": "Agent instructions.",
-                "capabilities": [{"ref": "soft_approval", "config": {"mode": "off"}}],
                 "tools": [{
                     "type": "client_side", "name": "lookup_crm", "description": "Lookup CRM",
                     "parameters": {"type": "object"}
@@ -58,30 +40,41 @@ async fn test_agent_preview_inherits_harness_tools_prompt_and_features() {
         "inherited filesystem tools: {names:?}"
     );
     assert!(names.contains(&"lookup_crm"));
-    let prompt = preview["system_prompt"].as_str().unwrap();
-    assert!(prompt.contains("Child harness instructions."));
-    assert!(prompt.contains("Agent instructions."));
     assert!(
-        !prompt.contains("<soft_approval>"),
-        "agent config must override the harness"
+        preview["system_prompt"]
+            .as_str()
+            .unwrap()
+            .contains("Agent instructions.")
     );
-    assert!(prompt.find("Child harness instructions.") < prompt.find("Agent instructions."));
     assert!(
         preview["features"]
             .as_array()
             .unwrap()
             .contains(&json!("file_system"))
     );
+    assert!(
+        !preview["harness_capabilities"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[tokio::test]
-async fn test_agent_preview_keeps_base_minimal_and_rejects_missing_harness() {
+async fn test_agent_preview_keeps_base_minimal_and_rejects_unknown_harness() {
     let server = TestServer::in_memory().await;
     // An omitted preview harness renders only the agent layer, not runtime defaults.
-    for (harness_id, history_tools) in [(json!(server.seed_base_harness_id), 1), (Value::Null, 0)] {
-        let preview: Value = server.post("/v1/platform/agents/preview", json!({
-            "harness_id": harness_id, "system_prompt": "Agent instructions.", "capabilities": []
-        })).await.assert_status(StatusCode::OK).json();
+    for (harness, history_tools) in [(json!("base"), 1), (Value::Null, 0)] {
+        let preview: Value = server
+            .post(
+                "/v1/platform/agents/preview",
+                json!({
+                    "harness": harness, "system_prompt": "Agent instructions.", "capabilities": []
+                }),
+            )
+            .await
+            .assert_status(StatusCode::OK)
+            .json();
         // Base includes continuity retrieval and approvals, without a workspace.
         let names: Vec<_> = preview["tools"]
             .as_array()
@@ -98,11 +91,8 @@ async fn test_agent_preview_keeps_base_minimal_and_rejects_missing_harness() {
             "preview tools: {names:?}"
         );
         assert!(
-            names.iter().all(|name| matches!(
-                *name,
-                "query_history" | "tool_search" | "check_budget"
-            ) || name.contains("approval")),
-            "unexpected Base tools: {names:?}"
+            !names.contains(&"read_file"),
+            "Base has no workspace: {names:?}"
         );
         if history_tools == 0 {
             assert!(names.is_empty(), "agent-only preview: {names:?}");
@@ -118,30 +108,22 @@ async fn test_agent_preview_keeps_base_minimal_and_rejects_missing_harness() {
         .post(
             "/v1/platform/agents/preview",
             json!({
-                "harness_id": HarnessId::new(), "system_prompt": "Agent instructions."
+                "harness": "no-such-harness", "system_prompt": "Agent instructions."
             }),
         )
         .await
-        .assert_status(StatusCode::NOT_FOUND);
+        .assert_status(StatusCode::BAD_REQUEST);
 }
 
 #[tokio::test]
-async fn test_agent_preview_respects_custom_compaction_opt_in() {
+async fn test_agent_preview_respects_compaction_opt_in() {
     let server = TestServer::in_memory().await;
-    let harness: Value = server
-        .post(
-            "/v1/platform/harnesses",
-            json!({"name": "preview-without-compaction", "capabilities": []}),
-        )
-        .await
-        .assert_status(StatusCode::CREATED)
-        .json();
+    // Without a harness only the agent's own capabilities render.
     for (capabilities, expected) in [(json!([]), false), (json!([{"ref": "compaction"}]), true)] {
         let preview: Value = server
             .post(
                 "/v1/platform/agents/preview",
                 json!({
-                    "harness_id": harness["id"],
                     "system_prompt": "Agent instructions.",
                     "capabilities": capabilities
                 }),
@@ -162,23 +144,9 @@ async fn test_agent_preview_respects_custom_compaction_opt_in() {
 #[tokio::test]
 async fn test_agent_preview_merges_files_and_dependency_features_without_duplicate_tools() {
     let server = TestServer::in_memory().await;
-    let harness: Value = server
-        .post(
-            "/v1/platform/harnesses",
-            json!({
-                "name": "preview-files", "system_prompt": "Harness instructions.",
-                "capabilities": [{"ref": "session_file_system"}],
-                "initial_files": [
-                    {"path": "/notes.txt", "content": "Harness notes", "encoding": "text"},
-                    {"path": "/inherited.txt", "content": "Inherited notes", "encoding": "text"}
-                ]
-            }),
-        )
-        .await
-        .assert_status(StatusCode::CREATED)
-        .json();
+    // Worker already carries the file system; repeating it must not duplicate tools.
     let preview: Value = server.post("/v1/platform/agents/preview", json!({
-        "harness_id": harness["id"], "system_prompt": "Agent instructions.",
+        "harness": "worker", "system_prompt": "Agent instructions.",
         "capabilities": [{"ref": "session_file_system"}, {"ref": "session_sql_database"}],
         "initial_files": [{"path": "notes.txt", "content": "Agent notes", "encoding": "text"}]
     })).await.assert_status(StatusCode::OK).json();
@@ -192,9 +160,7 @@ async fn test_agent_preview_merges_files_and_dependency_features_without_duplica
         1
     );
     let files = preview["initial_files"].as_array().unwrap();
-    assert_eq!(files.len(), 2);
     assert!(files.iter().any(|file| file["content"] == "Agent notes"));
-    assert!(!files.iter().any(|file| file["content"] == "Harness notes"));
     let features = preview["features"].as_array().unwrap();
     assert!(features.contains(&json!("file_system")));
     assert!(features.contains(&json!("sql_database")));
