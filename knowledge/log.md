@@ -10,6 +10,8 @@
 
 - [Slack integration](integrations/slack-integration.md): an explicit post no longer jumps to the newest Slack thread: a turn holding messages from two threads must name the one it answers, and thread results, continuations and reactions in channel-bound sessions answer in the newest thread instead of top-level.
 
+- [Slack integration](integrations/slack-integration.md): the Slack capability contributes a `slack-cards` skill, so any Slack agent can write reports and decisions as native cards without that guidance in its own instructions.
+
 ## 2026-12-17
 
 - [Segment packs](execution/data-plane-v2/segment-packs.md): a new turn reads whole only the
