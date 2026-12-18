@@ -20,8 +20,6 @@ export interface Organization {
   id: string;
   name: string;
   default_model_id: string | null;
-  default_harness_id: string | null;
-  base_harness_id: string | null;
   /** Default provider per service kind (EVE-569); empty object when none. */
   default_provider_per_service: Record<string, string>;
   /** Who answers guardrail jev checks and the Slack relevance check. */
@@ -54,8 +52,6 @@ export interface UpdateOrganizationRequest {
   coding_model_id?: string | null;
   name?: string;
   default_model_id?: string | null;
-  default_harness_id?: string | null;
-  base_harness_id?: string | null;
   /** Default provider per service kind (EVE-569); replaces the whole map. */
   default_provider_per_service?: Record<string, string>;
   system_decisions?: SystemDecisionsSource;

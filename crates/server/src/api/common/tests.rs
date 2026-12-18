@@ -710,17 +710,14 @@ fn agent_actions_offer_copy_only_when_active() {
 }
 
 #[test]
-fn harness_actions_offer_copy_only_when_active() {
-    use crate::domains::harnesses::record::HarnessStatus;
-    let active =
-        harness_allowed_actions("harness_01", &HarnessStatus::Active, "https://api.example");
-    let archived = harness_allowed_actions(
-        "harness_01",
-        &HarnessStatus::Archived,
-        "https://api.example",
+fn harness_presets_are_read_only_and_addressed_by_name() {
+    let actions = harness_allowed_actions("worker", "https://api.example");
+    let rels: Vec<_> = actions.iter().map(|a| a.rel.as_str()).collect();
+    assert_eq!(rels, ["self"]);
+    assert_eq!(
+        actions[0].href.as_deref(),
+        Some("https://api.example/v1/platform/harnesses/worker")
     );
-    assert!(active.iter().any(|a| a.rel == "copy"));
-    assert!(!archived.iter().any(|a| a.rel == "copy"));
 }
 
 #[test]

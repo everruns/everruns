@@ -19,13 +19,13 @@ test("the same key holds different data per org", () => {
   const client = createAppQueryClient();
 
   setActiveOrgId("org_personal");
-  client.setQueryData(queryKeys.harnesses.list(false), ["personal-harness"]);
+  client.setQueryData(queryKeys.harnesses.list(), ["personal-harness"]);
   setActiveOrgId("org_test1");
-  client.setQueryData(queryKeys.harnesses.list(false), ["test1-harness"]);
+  client.setQueryData(queryKeys.harnesses.list(), ["test1-harness"]);
 
-  expect(client.getQueryData(queryKeys.harnesses.list(false))).toEqual(["test1-harness"]);
+  expect(client.getQueryData(queryKeys.harnesses.list())).toEqual(["test1-harness"]);
   setActiveOrgId("org_personal");
-  expect(client.getQueryData(queryKeys.harnesses.list(false))).toEqual(["personal-harness"]);
+  expect(client.getQueryData(queryKeys.harnesses.list())).toEqual(["personal-harness"]);
 });
 
 test("a key with no org in it still reads cold in another org", () => {
@@ -57,15 +57,13 @@ test("a server render's entries hydrate in the org it rendered for", () => {
   // publishes that same value before children hydrate. Were the two to
   // disagree, every seeded page would silently refetch.
   const server = createAppQueryClient(() => "org_test1");
-  server.setQueryData([...queryKeys.harnesses.list(false), "org_test1"], ["seeded"]);
+  server.setQueryData([...queryKeys.harnesses.list(), "org_test1"], ["seeded"]);
 
   const browser = createAppQueryClient();
   setActiveOrgId("org_test1");
   hydrate(browser, dehydrate(server));
 
-  expect(browser.getQueryData([...queryKeys.harnesses.list(false), "org_test1"])).toEqual([
-    "seeded",
-  ]);
+  expect(browser.getQueryData([...queryKeys.harnesses.list(), "org_test1"])).toEqual(["seeded"]);
 });
 
 test("account identity and public auth config stay stable across organization switches", () => {

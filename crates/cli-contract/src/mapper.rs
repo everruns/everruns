@@ -229,15 +229,7 @@ pub const NODE_ABOUT: &[(&str, &str)] = &[
     ("evals runs share", "Read-only share links for an eval run."),
     (
         "harnesses",
-        "Reusable base setups (prompt plus capabilities) agents build on.",
-    ),
-    (
-        "harnesses check-name",
-        "Check whether a harness name is free.",
-    ),
-    (
-        "harnesses examples",
-        "Ready-made harnesses (such as coding) to adopt into the org.",
+        "Built-in runtime presets (base, conversation, worker, coding) agents run on.",
     ),
     (
         "health-issues",
@@ -748,8 +740,8 @@ mod tests {
     /// reachable through the mapper too.
     #[test]
     fn hard_delete_is_its_own_verb() {
-        assert_eq!(run("harnesses destroy h_1").0, "destroy_harness");
-        assert_eq!(run("harnesses delete --id h_1").0, "delete_harness");
+        assert_eq!(run("agents destroy agent_1").0, "destroy_agent");
+        assert_eq!(run("agents delete --id agent_1").0, "delete_agent");
     }
 
     #[test]

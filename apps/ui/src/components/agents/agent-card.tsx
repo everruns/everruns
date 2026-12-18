@@ -64,14 +64,12 @@ export function AgentCard({
   const harnessName = harness?.name
     ? getDisplayName({ ...harness, name: harness.name }, displayLocale)
     : undefined;
-  const harnessSourceLabel =
-    harness?.source === "organization_default" ? "organization default" : "explicit";
   const harnessStatusLabel = harness?.status === "unresolved" ? "unavailable" : harness?.status;
   const harnessTooltip = harnessName
-    ? `Harness: ${harnessName} (${harnessSourceLabel}${harnessStatusLabel && harnessStatusLabel !== "active" ? `, ${harnessStatusLabel}` : ""})`
-    : `Harness: unavailable (${harnessSourceLabel})`;
+    ? `Harness: ${harnessName}${harnessStatusLabel && harnessStatusLabel !== "active" ? ` (${harnessStatusLabel})` : ""}`
+    : "Harness: unavailable";
   const harnessIsLinked =
-    harness?.id && harness.status !== "deleted" && harness.status !== "unresolved";
+    !!harness?.name && harness.status !== "deleted" && harness.status !== "unresolved";
 
   return (
     <EntityCard
@@ -135,27 +133,23 @@ export function AgentCard({
         }
       >
         {harnessIsLinked ? (
-          <Link
-            href={`/harnesses/${harness.id}`}
-            className="min-w-0 truncate font-medium text-foreground hover:underline"
+          <span
+            className="min-w-0 truncate font-medium text-foreground"
             title={harnessName ?? undefined}
             aria-label={harnessTooltip}
           >
             {harnessName}
-          </Link>
+          </span>
         ) : (
           <span
             className="min-w-0 truncate italic"
-            title={harness?.id ?? ui("Harness could not be resolved")}
+            title={harness?.name ?? ui("Harness could not be resolved")}
           >
             {harnessName
               ? ui("{value0} ({value1})", { value0: harnessName, value1: harnessStatusLabel })
               : ui("unavailable harness")}
           </span>
         )}
-        <span className="shrink-0 text-muted-foreground">
-          {harness?.source === "organization_default" ? ui("Org default") : ui("Explicit")}
-        </span>
       </EntityCardDetail>
 
       <div className="space-y-3">

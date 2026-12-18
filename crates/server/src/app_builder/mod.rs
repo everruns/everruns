@@ -735,11 +735,6 @@ impl ServerAppBuilder {
             grade_for_harnesses,
             host_composition.clone(),
         );
-        let harness_examples_state = api::harness_examples::AppState {
-            auth: auth_state.clone(),
-            grade: grade_for_harnesses,
-            host_composition: host_composition.clone(),
-        };
         let commands_state = api::commands::AppState::new(
             capability_service.clone(),
             command_service,
@@ -1105,7 +1100,6 @@ impl ServerAppBuilder {
             .merge(api::external_agents::routes(agent_triggers_state.clone()))
             .merge(api::agent_triggers::routes(agent_triggers_state))
             // Evals routes are conditionally merged below based on feature flag.
-            .merge(api::harness_examples::routes(harness_examples_state))
             .merge(api::harnesses::routes(harnesses_state))
             .merge(api::sessions::routes(sessions_state))
             .merge(api::applications::routes(application_state))

@@ -71,6 +71,7 @@ class SmokeClientTest(unittest.TestCase):
                 requests.append(self.headers.get("Authorization"))
                 self.send_response(200)
                 self.end_headers()
+            do_POST = do_GET
             def log_message(self, *_args):
                 pass
 
@@ -81,6 +82,7 @@ class SmokeClientTest(unittest.TestCase):
                 self.send_response(302)
                 self.send_header("Location", f"http://127.0.0.1:{receiver.server_port}/sink")
                 self.end_headers()
+            do_POST = do_GET
             def log_message(self, *_args):
                 pass
 

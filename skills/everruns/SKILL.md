@@ -81,8 +81,8 @@ install first; offer the demo only as a way to look around.
   ship as examples that an organization adopts, so they are not in `agents
   list` until someone does. List them with `everruns agents examples list`
   (MCP operation `list_agent_examples`), adopt the closest with `examples adopt
-  <name>`, and adapt it. Harnesses are built in; the harness examples
-  catalogue is empty.
+  <name>`, and adapt it. Harnesses are four built-in presets picked by name
+  with `harness` (`base`, `conversation`, `worker`, `coding`).
 - **End with a check the person can see**: a health check, a session result, a
   link. Saved configuration is not proof that an agent works.
 

@@ -43,7 +43,7 @@ pub(crate) async fn handle(
             return super::bridge::call(name, args, user, &org, state).await;
         }
         let (kind, operation, field, arg) = match name {
-            "harness_get_card" => ("harness", "get_harness", "id", "harness_id"),
+            "harness_get_card" => ("harness", "get_harness", "id", "harness"),
             "capability_get_card" => ("capability", "get_capability", "id", "capability_id"),
             "knowledge_get_card" => (
                 "knowledge",

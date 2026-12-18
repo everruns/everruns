@@ -2,7 +2,7 @@ use super::types::{
     AddSessionParticipantRequest, CancelStatus, CancelTurnResponse, CreateSessionRequest,
     ForkSessionRequest, SessionFacetsResponse, SessionStatsResponse, UpdateSessionRequest,
 };
-use super::validation::{limit_validation_error, validation_error};
+use super::validation::limit_validation_error;
 use super::{platform_chat_starter as starter, queries as q};
 use crate::domains::common::*;
 use crate::domains::organizations::record::ANONYMOUS_USER_ID;
@@ -41,7 +41,7 @@ impl CommandSchema for CreateSession {
     method = "POST",
     path = "/v1/platform/sessions",
     policy = super::SESSION_MANAGE,
-    cli = CliRoute::new(&["sessions"], "create").with_args(&[CliArg::new("agent_id").short('a').long("agent"), CliArg::new("harness_name").short('H').long("harness"), CliArg::new("tag").short('t'),]).with_examples(&[CliExample::new("Start a session for an agent", "everruns sessions create --agent agent_01h9 --reason 'Investigate the failed release'",)]),
+    cli = CliRoute::new(&["sessions"], "create").with_args(&[CliArg::new("agent_id").short('a').long("agent"), CliArg::new("harness").short('H').long("harness"), CliArg::new("tag").short('t'),]).with_examples(&[CliExample::new("Start a session for an agent", "everruns sessions create --agent agent_01h9 --reason 'Investigate the failed release'",)]),
 )]
 impl Command for CreateSession {
     type Output = Session;
@@ -110,8 +110,7 @@ impl Command for CreateSession {
                     .public_id
                     .parse()
                     .unwrap_or_else(|_| AgentId::from_uuid(row.id.uuid()));
-                let harness_id =
-                    (row.harness_source != "organization_default").then_some(row.harness_id);
+                let harness_id = Some(row.harness_id);
                 (Some(row.id.uuid()), Some(public_id), harness_id)
             } else if let Some(name) = req.agent_name.as_deref() {
                 let row = ctx
@@ -123,35 +122,16 @@ impl Command for CreateSession {
                     .public_id
                     .parse()
                     .unwrap_or_else(|_| AgentId::from_uuid(row.id.uuid()));
-                let harness_id =
-                    (row.harness_source != "organization_default").then_some(row.harness_id);
+                let harness_id = Some(row.harness_id);
                 (Some(row.id.uuid()), Some(public_id), harness_id)
             } else {
                 (None, None, None)
             };
 
         if let Some(name) = req.harness_name.clone() {
-            crate::domains::validation::validate_harness_name(&name).map_err(validation_error)?;
-            if name == "default" {
-                let settings = ctx.db.get_organization_settings(ctx.org_id()).await?;
-                req.harness_id = Some(settings.and_then(|row| row.default_harness_id).ok_or_else(
-                    || {
-                        CommandError::not_found_msg(
-                            "Default harness not configured for this organization".to_string(),
-                        )
-                    },
-                )?);
-            } else {
-                let row = ctx
-                    .db
-                    .get_harness_by_name(
-                        ctx.org_id(),
-                        crate::domains::harnesses::queries::current_harness_name(&name),
-                    )
-                    .await?
-                    .ok_or_else(|| CommandError::not_found("Harness"))?;
-                req.harness_id = Some(row.id);
-            }
+            req.harness_id = Some(
+                crate::domains::harnesses::queries::preset_id(&ctx.db, ctx.org_id(), &name).await?,
+            );
         }
 
         let assigns_harness =

@@ -120,7 +120,6 @@ export const config = {
     "/dashboard/:path*",
     "/durable/:path*",
     "/evals/:path*",
-    "/harnesses/:path*",
     "/models/:path*",
     "/orgs/:path*",
     "/sessions/:path*",

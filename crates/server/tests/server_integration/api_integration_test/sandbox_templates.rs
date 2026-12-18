@@ -5,21 +5,11 @@ use axum::http::StatusCode;
 use serde_json::{Value, json};
 
 #[tokio::test]
-async fn raw_sandbox_bindings_are_rejected_on_agent_harness_and_session_writes() {
+async fn raw_sandbox_bindings_are_rejected_on_agent_and_session_writes() {
     let server = TestServer::in_memory().await;
     let agent: Value = server
         .post(
             "/v1/platform/agents",
-            json!({
-                "name": "sandbox-boundary", "system_prompt": "Test",
-            }),
-        )
-        .await
-        .assert_status(StatusCode::CREATED)
-        .json();
-    let harness: Value = server
-        .post(
-            "/v1/platform/harnesses",
             json!({
                 "name": "sandbox-boundary", "system_prompt": "Test",
             }),
@@ -56,27 +46,9 @@ async fn raw_sandbox_bindings_are_rejected_on_agent_harness_and_session_writes()
             .assert_status(StatusCode::BAD_REQUEST);
         server
             .post(
-                "/v1/platform/harnesses",
-                json!({
-                    "name": "forged", "system_prompt": "Test", "capabilities": capabilities,
-                }),
-            )
-            .await
-            .assert_status(StatusCode::BAD_REQUEST);
-        server
-            .patch(
-                &format!("/v1/platform/harnesses/{}", harness["id"].as_str().unwrap()),
-                json!({
-                    "capabilities": capabilities,
-                }),
-            )
-            .await
-            .assert_status(StatusCode::BAD_REQUEST);
-        server
-            .post(
                 "/v1/platform/sessions",
                 json!({
-                    "harness_id": server.seed_base_harness_id,
+                    "harness": "base",
                     "agent_id": agent["id"], "capabilities": capabilities,
                 }),
             )

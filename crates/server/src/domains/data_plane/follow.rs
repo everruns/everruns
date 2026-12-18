@@ -25,20 +25,14 @@ use super::ControlPlane;
 use crate::domains::sandbox_templates::record::SandboxTargetKind;
 use crate::storage::{AgentRow, SessionRow};
 
-/// The harness `agent` runs now: its own, or the org's default when it
-/// takes that.
+/// The harness `agent` runs now. There is no organization default harness
+/// (2026-12-18): an agent always names its own.
 pub async fn agent_harness(
-    cp: &ControlPlane,
-    org_id: i64,
+    _cp: &ControlPlane,
+    _org_id: i64,
     agent: &AgentRow,
 ) -> anyhow::Result<HarnessId> {
-    if agent.harness_source != "organization_default" {
-        return Ok(agent.harness_id);
-    }
-    let settings = cp.db.get_organization_settings(org_id).await?;
-    Ok(settings
-        .and_then(|row| row.default_harness_id)
-        .unwrap_or(agent.harness_id))
+    Ok(agent.harness_id)
 }
 
 /// Whether `session` follows its agent's setup: recorded at create, or

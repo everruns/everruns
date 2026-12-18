@@ -70,8 +70,6 @@ pub async fn build_organization_response(
             crate::domains::organizations::types::DEFAULT_MONTHLY_AGENT_LIMIT,
             |s| s.monthly_agent_limit,
         ),
-        default_harness_id: settings.as_ref().and_then(|s| s.default_harness_id),
-        base_harness_id: settings.as_ref().and_then(|s| s.base_harness_id),
         default_provider_per_service: settings
             .as_ref()
             .map(|s| s.default_provider_per_service.0.clone())

@@ -34,7 +34,7 @@ curl -X POST http://localhost:9300/api/v1/platform/agents \
   -H "Content-Type: application/json" \
   -d '{
     "name": "Minimal Agent",
-    "harness_name": "base",
+    "harness": "base",
     "capabilities": ["web_fetch"]
   }'
 ```

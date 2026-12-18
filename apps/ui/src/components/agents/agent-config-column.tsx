@@ -99,7 +99,7 @@ export function AgentConfigColumn({
       <div className="flex flex-col gap-4 border-b p-4">
         {!external && (
           <>
-            <ChatChangeMark field="harness_id" className="flex flex-col gap-1.5">
+            <ChatChangeMark field="harness" className="flex flex-col gap-1.5">
               <Label className="text-xs font-medium text-muted-foreground" htmlFor="harness">
                 {ui("Harness")}
               </Label>
@@ -112,14 +112,14 @@ export function AgentConfigColumn({
               ) : (
                 <HarnessSelect
                   id="harness"
-                  value={draft.fields.harness_id}
-                  onValueChange={edit((value: string) => draft.setField("harness_id", value))}
+                  value={draft.fields.harness}
+                  onValueChange={edit((value: string) => draft.setField("harness", value))}
                   placeholder={ui("Select a harness")}
                   className="w-full bg-background"
                 />
               )}
-              {draft.errors.harness_id && (
-                <p className="text-xs text-destructive">{draft.errors.harness_id}</p>
+              {draft.errors.harness && (
+                <p className="text-xs text-destructive">{draft.errors.harness}</p>
               )}
             </ChatChangeMark>
 
@@ -272,7 +272,7 @@ export function AgentConfigColumn({
             <AgentRuntimeSection
               capabilities={allCapabilities}
               selected={draft.capabilities}
-              harnessId={draft.fields.harness_id || agent.effective_harness?.id}
+              harness={draft.fields.harness || agent.effective_harness?.name || undefined}
               readOnly={readOnly}
               onChange={edit(draft.setCapabilities)}
             />

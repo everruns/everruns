@@ -27,7 +27,7 @@ In the Framework, `Harness::coding()` needs an Environment that provides native 
 Members cannot assign Coding themselves, because it inherits Worker's high-risk shell and Web Fetch
 capabilities. Organization admins can.
 
-Choose `coding` with the API's `harness_name` or the CLI's `--harness` option.
+Choose `coding` with the API's `harness` field or the CLI's `--harness` option.
 
 ```rust
 let harness = everruns::Harness::coding();

@@ -89,14 +89,21 @@ pub struct CreateAgentRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(example = "provider:gemini")]
     pub model_preset: Option<String>,
-    /// Harness ID used as this agent's base execution environment. If omitted,
-    /// the organization default is used (Conversation for new organizations).
+    /// Internal: a harness the server already resolved (forks, templates,
+    /// runtime callers). Not part of the documented API; callers name a
+    /// harness with `harness`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schema(value_type = Option<String>, example = "harness_01933b5a00007000800000000000001")]
+    #[schema(ignore)]
     pub harness_id: Option<HarnessId>,
-    /// Addressable harness name. Alternative to `harness_id`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schema(example = "conversation")]
+    /// Harness preset the agent runs on: `base`, `conversation`, `worker` or
+    /// `coding`. Omit for `base`.
+    #[serde(
+        default,
+        rename = "harness",
+        alias = "harness_name",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schema(example = "worker")]
     pub harness_name: Option<String>,
     /// Tags for organizing and filtering agents.
     #[serde(default)]
@@ -235,13 +242,20 @@ pub struct UpdateAgentRequest {
     )]
     #[schema(value_type = Option<String>, example = "provider:gemini")]
     pub model_preset: Option<Option<String>>,
-    /// Harness ID used as this agent's base execution environment. Omit to leave unchanged.
+    /// Internal: a harness the server already resolved. Not part of the
+    /// documented API.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schema(value_type = Option<String>, example = "harness_01933b5a00007000800000000000001")]
+    #[schema(ignore)]
     pub harness_id: Option<HarnessId>,
-    /// Addressable harness name. Alternative to `harness_id`; omit to leave unchanged.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schema(example = "conversation")]
+    /// Harness preset to move the agent to (`base`, `conversation`, `worker`
+    /// or `coding`). Omit to leave unchanged.
+    #[serde(
+        default,
+        rename = "harness",
+        alias = "harness_name",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schema(example = "worker")]
     pub harness_name: Option<String>,
     /// Tags for organizing and filtering agents.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -320,9 +334,11 @@ pub struct UpdateAgentRequest {
 /// Request to preview the final agent shape with capabilities applied
 #[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
 pub struct PreviewAgentRequest {
-    /// Harness to layer beneath this draft. Omit to preview the agent layer alone.
-    #[serde(default)]
-    pub harness_id: Option<HarnessId>,
+    /// Harness preset to layer beneath this draft (`base`, `conversation`,
+    /// `worker` or `coding`). Omit to preview the agent layer alone.
+    #[serde(default, alias = "harness_name")]
+    #[schema(example = "worker")]
+    pub harness: Option<String>,
     /// Draft starter files; agent paths override inherited harness files.
     #[serde(default)]
     pub initial_files: Vec<InitialFile>,

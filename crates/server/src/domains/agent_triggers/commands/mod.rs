@@ -1204,15 +1204,7 @@ pub(super) async fn resolve_trigger_execution_context(
     trigger: &AgentTriggerRow,
 ) -> Result<TriggerExecutionContext, CommandError> {
     let (actor_id, owner) = ensure_identity_for_agent(db, org_id, agent).await?;
-    let harness_id = match trigger.execution_harness_id {
-        Some(harness_id) => harness_id,
-        None if agent.harness_source == "organization_default" => db
-            .get_organization_settings(org_id)
-            .await?
-            .and_then(|settings| settings.default_harness_id)
-            .unwrap_or(agent.harness_id),
-        None => agent.harness_id,
-    };
+    let harness_id = trigger.execution_harness_id.unwrap_or(agent.harness_id);
 
     Ok(TriggerExecutionContext {
         harness_id,

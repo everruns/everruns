@@ -42,8 +42,8 @@ pub(crate) mod contracts {
     }
 
     pub(crate) use ::everruns_contracts::{
-        driver_registry, error, model_profiles, model_spec, openresponses_types, tool_types,
-        typed_id, url_validation, user_facing_error,
+        driver_registry, error, model_profiles, model_spec, tool_types, typed_id, url_validation,
+        user_facing_error,
     };
 }
 

@@ -140,7 +140,9 @@ async fn an_unknown_example_is_not_found_and_creates_nothing() {
 #[tokio::test]
 async fn guided_examples_resume_the_same_paused_installation() {
     let db = Arc::new(StorageBackend::test_database());
-    seed_conversation_harness(&db).await;
+    crate::setup::org_init::initialize_org_harnesses(&db, DEFAULT_ORG_ID)
+        .await
+        .unwrap();
     let admin = ctx(&db, OrgRole::Admin);
     let adopt = || run(&admin, "adopt_agent_example", json!({"name":"pr-reviewer"}));
     let first = adopt().await.unwrap();

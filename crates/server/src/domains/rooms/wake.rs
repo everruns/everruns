@@ -441,14 +441,7 @@ async fn wake_one(
         .filter(|agent| agent.status == "active" && !agent.exposures_suspended)
         .ok_or_else(|| anyhow::anyhow!("agent is not active"))?;
     let (actor_id, owner) = ensure_identity_for_agent(db, room.org_id, &agent).await?;
-    let harness_id = if agent.harness_source == "organization_default" {
-        db.get_organization_settings(room.org_id)
-            .await?
-            .and_then(|settings| settings.default_harness_id)
-            .unwrap_or(agent.harness_id)
-    } else {
-        agent.harness_id
-    };
+    let harness_id = agent.harness_id;
 
     let scope_id = match SessionScope::parse(&member.session_scope) {
         SessionScope::Thread => message.thread_id.unwrap_or(message.id).uuid(),

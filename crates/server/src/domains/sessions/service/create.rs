@@ -280,18 +280,7 @@ impl SessionService {
         // changes them, unless it chose its own here
         // (`data_plane::follow`).
         let own_setup = match &agent {
-            Some(agent) => {
-                let agent_harness = if agent.harness_source == "organization_default" {
-                    self.db
-                        .get_organization_settings(org_id)
-                        .await?
-                        .and_then(|row| row.default_harness_id)
-                        .unwrap_or(agent.harness_id)
-                } else {
-                    agent.harness_id
-                };
-                agent_harness != harness_id || req.sandbox.is_some()
-            }
+            Some(agent) => agent.harness_id != harness_id || req.sandbox.is_some(),
             None => false,
         };
 

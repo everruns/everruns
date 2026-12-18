@@ -70,8 +70,8 @@ until adopted, so the catalogs above and `agents list` do not show them.
 Before building an agent, run `everruns agents examples list` through `query`
 (operation `list_agent_examples`), then adopt the closest through `execute`
 with `everruns agents examples adopt <name> --reason '...'`. Harnesses are
-built in (`base`, `conversation`, `worker`, `coding`); the harness examples
-catalogue is empty. See [agent-authoring.md](agent-authoring.md).
+built-in presets picked by name with `harness` (`base`, `conversation`,
+`worker`, `coding`). See [agent-authoring.md](agent-authoring.md).
 
 When offered, `agent_get_card`, `harness_get_card`, `capability_get_card` and
 `knowledge_get_card` show the shared entity cards. `everruns_home` opens the full

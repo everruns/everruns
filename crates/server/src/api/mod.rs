@@ -52,7 +52,6 @@ pub mod files;
 pub mod github_apps;
 pub mod github_everruns_app_webhook;
 pub mod github_webhooks;
-pub mod harness_examples;
 pub mod harnesses;
 pub mod health_issues;
 pub mod history;

@@ -30,7 +30,7 @@ impl_auth_state!(AppState);
 /// Create agent example routes
 pub fn routes(state: AppState) -> Router {
     Router::new()
-        .route("/v1/platform/agent-examples", get(list_examples))
+        .route("/v1/platform/agent-examples", get(list_agent_examples))
         .with_state(state)
 }
 
@@ -44,7 +44,7 @@ pub fn routes(state: AppState) -> Router {
     ),
     tag = "agent-examples"
 )]
-pub async fn list_examples(
+pub async fn list_agent_examples(
     _org: ResolvedOrg,
     State(state): State<AppState>,
 ) -> Json<Vec<AgentExample>> {

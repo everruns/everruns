@@ -114,4 +114,4 @@ Export reconstructs each entry's frontmatter from the preserved raw `type` (or a
 
 The `data_knowledge` capability mounts a readonly `/knowledge/` scaffold shaped as an OKF bundle (frontmatter + `index.md` navigation). Agents with the capability enabled read it as ground truth before writing SQL. Import an OKF bundle into a Knowledge Base, and that curated context is available to your agents and portable to any other OKF consumer.
 
-See also: [Data Knowledge](/capabilities/data-knowledge/).
+See also: [Knowledge](/capabilities/knowledge/).

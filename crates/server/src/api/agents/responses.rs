@@ -11,13 +11,6 @@ use utoipa::ToSchema;
 
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
-pub enum AgentHarnessSource {
-    Explicit,
-    OrganizationDefault,
-}
-
-#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
 pub enum AgentHarnessStatus {
     Active,
     Archived,
@@ -25,25 +18,33 @@ pub enum AgentHarnessStatus {
     Unresolved,
 }
 
-/// Harness that a newly created session for this agent will resolve to.
+/// Harness preset a newly created session for this agent runs on.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct AgentHarnessSummary {
     /// Locale-keyed display names and descriptions.
     pub localizations: everruns_contracts::runtime::localization::EntityLocalizations,
-    #[schema(value_type = Option<String>)]
-    pub id: Option<HarnessId>,
+    /// Preset name: `base`, `conversation`, `worker` or `coding`.
+    #[schema(example = "worker")]
     pub name: Option<String>,
+    /// Preset name as shown in the console.
+    #[schema(example = "Worker")]
     pub display_name: Option<String>,
-    pub source: AgentHarnessSource,
+    /// Whether the agent's harness is still usable.
     pub status: AgentHarnessStatus,
 }
 
 /// Non-secret metadata for an agent's inbound channels. Schedules are triggers.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct AgentChannelSummary {
+    /// Channel ID.
+    #[schema(example = "channel_01933b5a000070008000000000000001")]
     pub id: String,
+    /// Where the channel receives messages from.
     pub channel_type: ChannelType,
+    /// Whether the channel accepts messages.
+    #[schema(example = true)]
     pub enabled: bool,
+    /// Health of the channel's connection.
     pub status: ChannelStatus,
 }
 
@@ -75,14 +76,6 @@ impl ResourceUrlable for AgentWithCounts {
     }
 }
 
-fn harness_source(value: &str) -> AgentHarnessSource {
-    if value == "organization_default" {
-        AgentHarnessSource::OrganizationDefault
-    } else {
-        AgentHarnessSource::Explicit
-    }
-}
-
 fn harness_status(value: &str) -> AgentHarnessStatus {
     match value {
         "active" => AgentHarnessStatus::Active,
@@ -96,83 +89,38 @@ async fn resolve_agent_harnesses(
     db: &StorageBackend,
     org_id: i64,
     agents: &[Agent],
-    fallback_harness_name: Option<&str>,
+    _fallback_harness_name: Option<&str>,
 ) -> Result<HashMap<uuid::Uuid, AgentHarnessSummary>, (StatusCode, Json<ErrorResponse>)> {
-    let agent_ids: Vec<AgentId> = agents
-        .iter()
-        .map(|agent| AgentId::from_uuid(agent.internal_id))
-        .collect();
-    let rows = db
-        .get_agents_by_ids(org_id, &agent_ids)
-        .await
-        .log_internal_error_json("load agent harness bindings")?;
-
-    let inherited_harness_id = if rows
-        .iter()
-        .any(|row| row.harness_source == "organization_default")
-    {
-        crate::domains::sessions::queries::resolve_session_harness_id(
-            db,
-            org_id,
-            None,
-            None,
-            fallback_harness_name,
-        )
-        .await
-        .ok()
-    } else {
-        None
-    };
-
-    let effective_ids: Vec<HarnessId> = rows
-        .iter()
-        .filter_map(|row| {
-            if row.harness_source == "organization_default" {
-                inherited_harness_id
-            } else {
-                Some(row.harness_id)
-            }
-        })
-        .collect();
-    let harnesses = if effective_ids.is_empty() {
+    let ids: Vec<HarnessId> = agents.iter().map(|agent| agent.harness_id).collect();
+    let harnesses = if ids.is_empty() {
         Vec::new()
     } else {
-        db.get_harness_ancestry_by_ids(org_id, &effective_ids)
+        db.get_harness_ancestry_by_ids(org_id, &ids)
             .await
-            .log_internal_error_json("load effective agent harnesses")?
+            .log_internal_error_json("load agent harnesses")?
     };
     let harnesses_by_id: HashMap<HarnessId, _> = harnesses
         .into_iter()
         .map(|harness| (harness.id, harness))
         .collect();
-
-    Ok(rows
-        .into_iter()
-        .map(|row| {
-            let source = harness_source(&row.harness_source);
-            let effective_id = match source {
-                AgentHarnessSource::Explicit => Some(row.harness_id),
-                AgentHarnessSource::OrganizationDefault => inherited_harness_id,
-            };
-            let summary = effective_id
-                .and_then(|id| harnesses_by_id.get(&id).map(|harness| (id, harness)))
-                .map(|(id, harness)| AgentHarnessSummary {
+    Ok(agents
+        .iter()
+        .map(|agent| {
+            let summary = harnesses_by_id
+                .get(&agent.harness_id)
+                .map(|harness| AgentHarnessSummary {
                     localizations: harness.localizations.clone(),
-                    id: Some(id),
                     name: Some(harness.name.clone()),
                     display_name: harness.display_name.clone(),
-                    source,
                     status: harness_status(&harness.status),
                 })
                 .unwrap_or(AgentHarnessSummary {
                     localizations: Default::default(),
-                    id: effective_id,
                     name: None,
                     display_name: None,
-                    source,
                     status: AgentHarnessStatus::Unresolved,
                 });
-            (row.id.uuid(), summary)
+            (agent.internal_id, summary)
         })
         .collect())
 }
@@ -234,10 +182,8 @@ pub(super) async fn add_agents_counts(
                 .remove(&agent.internal_id)
                 .unwrap_or(AgentHarnessSummary {
                     localizations: Default::default(),
-                    id: None,
                     name: None,
                     display_name: None,
-                    source: AgentHarnessSource::Explicit,
                     status: AgentHarnessStatus::Unresolved,
                 });
         let agent_channels = channels.remove(&agent.internal_id).unwrap_or_default();

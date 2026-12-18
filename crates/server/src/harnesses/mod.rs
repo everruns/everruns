@@ -8,14 +8,11 @@
 //! a managed Agent on Worker.
 
 mod coding_prompt;
-pub mod examples;
 mod levels;
 pub(crate) mod localizations;
 
 use crate::domains::harnesses::record::BuiltInHarnessDefinition;
 use everruns_contracts::capability::BuiltInHarnessPreset;
-
-pub use examples::{HarnessExampleDef, find_harness_example, harness_examples};
 
 /// All built-in harness definitions in provisioning order (parents first).
 pub fn built_in_harnesses() -> Vec<BuiltInHarnessDefinition> {

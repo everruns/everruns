@@ -232,14 +232,13 @@ When users provide data (CSV, JSON, or raw values):
 - Use appropriate types (INTEGER, REAL, TEXT)
 - Results are limited to 1000 rows per query
 - Databases persist for the session
-- Check /knowledge/ files for curated schema docs and business rules"#,
+- Ask for curated schema docs and business rules when a question depends on them"#,
         tags: &["data", "sql", "analytics", "demo", "seed"],
         capabilities: &[
             SeedCapability::new("session_sql_database"),
             SeedCapability::new("session_file_system"),
             SeedCapability::new("stateless_todo_list"),
             SeedCapability::new("openui"),
-            SeedCapability::new("data_knowledge"),
         ],
         dev_only: false,
         communication: Communication::Direct,

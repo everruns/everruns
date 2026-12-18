@@ -461,20 +461,10 @@ fn schema_extensions_mut(schema: &mut Schema) -> Option<&mut Option<Extensions>>
         api::schedules::get_execution,
         api::schedules::get_schedule_stats,
         // Harnesses
-        api::harnesses::create_harness,
         api::harnesses::list_harnesses,
         api::harnesses::get_harness,
-        api::harnesses::get_harness_stats,
-        api::harnesses::update_harness,
-        api::harnesses::delete_harness,
-        api::harnesses::copy_harness,
-        api::harnesses::preview_harness,
-        api::harnesses::harness_config,
-        api::harnesses::import_harness,
-        api::harnesses::check_harness_name,
-        // Harness examples
-        api::agent_examples::list_examples,
-        api::harness_examples::list_examples,
+        // Agent examples
+        api::agent_examples::list_agent_examples,
         // Agents - additional
         api::agents::preview::preview_agent,
         api::agents::analyze_agent,
@@ -774,12 +764,7 @@ fn schema_extensions_mut(schema: &mut Schema) -> Option<&mut Option<Extensions>>
             everruns_core::GuardrailAction,
             // Harness types
             crate::domains::harnesses::record::Harness, crate::domains::harnesses::record::HarnessStatus, everruns_core::ResourceConfigResponse,
-            domains::harnesses::types::CreateHarnessRequest,
-            domains::harnesses::types::UpdateHarnessRequest,
-            domains::harnesses::types::PreviewHarnessRequest,
-            domains::harnesses::types::HarnessPreviewResponse,
             api::agent_examples::AgentExample,
-            api::harness_examples::HarnessExample,
             ListResponse<crate::domains::harnesses::record::Harness>,
             api::users::User,
             api::users::ListUsersQuery,

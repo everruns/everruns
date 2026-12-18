@@ -66,7 +66,7 @@ The full list of built-in capabilities, organised by category, lives in the refe
 
 - [Equip an agent with tools](/how-to/equip-agents-with-tools/), the practical recipe.
 - [Give an agent web access](/how-to/give-an-agent-web-access/), narrower task with network policies.
-- [Customize a harness](/how-to/customize-a-harness/), bundle capabilities at the harness layer.
+- [Customize an agent's runtime](/how-to/customize-a-harness/), pick a harness preset and tune it per agent.
 
 ## See also
 

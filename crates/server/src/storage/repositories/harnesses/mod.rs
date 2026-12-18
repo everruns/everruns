@@ -1,5 +1,6 @@
 // PostgreSQL repository: Harnesses (base configuration for sessions), Harness Capabilities
 
+mod fold;
 pub(super) mod rows;
 use rows::*;
 

@@ -33,7 +33,7 @@ agent execution is configured with Agent Triggers.
 Members cannot assign Worker themselves, because it includes the high-risk shell and Web Fetch
 capabilities. Organization admins can.
 
-Choose `worker` with the API's `harness_name` or the CLI's `--harness` option.
+Choose `worker` with the API's `harness` field or the CLI's `--harness` option.
 
 ```rust
 let harness = everruns::Harness::worker();

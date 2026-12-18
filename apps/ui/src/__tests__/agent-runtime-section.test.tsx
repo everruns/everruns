@@ -34,7 +34,7 @@ function renderSection(onChange = jest.fn()) {
       <AgentRuntimeSection
         capabilities={capabilities}
         selected={[{ ref: "slack", config: {} }]}
-        harnessId="harness_1"
+        harness="harness_1"
         readOnly={false}
         onChange={onChange}
       />

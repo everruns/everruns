@@ -26,16 +26,17 @@ available in the target organization and preserve the user's explicit choice.
 ## Start from an example
 
 Review the examples before writing a new definition. They are ready-made
-agents and harnesses that ship with the deployment but are not in the
-organization until someone adopts them, so `agents list` and `harnesses list`
-do not show them. The harness examples catalogue is currently empty:
-Base, Conversation, Worker and Coding are built-ins addressed by name. Use
+agents that ship with the deployment but are not in the organization until
+someone adopts them, so `agents list` does not show them. Harnesses are four
+read-only presets picked by name with `harness`: Base (the default),
+Conversation, Worker and Coding. There is no org default harness and no custom
+harness: put the agent's own prompt, capabilities and files on the agent. Use
 Coding for software work on repositories, and give the agent a sandbox policy
 naming a container or managed provider.
 
 ```bash
 everruns agents examples list       # MCP: list_agent_examples
-everruns harnesses examples list    # MCP: list_harness_examples (empty today)
+everruns harnesses list             # the four presets
 everruns agents examples adopt pr-reviewer --reason 'Set up PR reviews for the repo'
 ```
 

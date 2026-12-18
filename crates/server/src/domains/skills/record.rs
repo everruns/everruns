@@ -121,7 +121,12 @@ pub struct Skill {
 /// map and the UI defaults missing entries to zero.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
 pub struct SkillUsage {
+    /// Agents that list this skill.
+    #[schema(example = 3)]
     pub agents: u64,
+    /// Harnesses that list this skill. Presets carry no skills, so this is
+    /// zero unless a retired custom harness still does.
+    #[schema(example = 0)]
     pub harnesses: u64,
 }
 

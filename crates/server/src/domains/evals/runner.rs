@@ -560,23 +560,18 @@ async fn execute_case_inner(
             let hid = if let Some(hid) = harness_id {
                 hid.uuid()
             } else if let Some(name) = harness_name {
-                let h = ctx
-                    .db
-                    .get_harness_by_name(org_id, name)
-                    .await?
-                    .ok_or_else(|| anyhow::anyhow!("harness '{name}' not found"))?;
-                h.id.uuid()
+                crate::domains::harnesses::queries::preset_id(&ctx.db, org_id, name)
+                    .await
+                    .map_err(|error| anyhow::anyhow!(error.to_string()))?
+                    .uuid()
             } else {
                 // No harness on the target: resolve it the way session
-                // creation does (agent harness -> org default -> built-in),
-                // which is what the target contract and the UI's
-                // "Use org default" promise (EVE-1348).
+                // creation does (agent harness, then Base).
                 let agent_harness_id = match agent_id {
                     Some(aid) => ctx
                         .db
                         .get_agent(org_id, *aid)
                         .await?
-                        .filter(|row| row.harness_source != "organization_default")
                         .map(|row| row.harness_id),
                     None => None,
                 };

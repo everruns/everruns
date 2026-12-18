@@ -1,96 +1,86 @@
 ---
-title: Customize a harness
-description: Create a custom harness that bundles your preferred capabilities, system prompt baseline, and default model, then use it as the starting point for many agents.
+title: Customize an agent's runtime
+description: Pick one of the four harness presets, then tune what it gives an agent with Advanced · Runtime, agent capabilities and plugins.
 appliesTo: [platform, cloud]
 ---
 
-A harness is the base environment for sessions: a system prompt baseline, a default model, and pre-bundled capabilities. Create a custom one when you have a set of defaults you want to share across many agents.
+Harnesses are four presets in code: [Base](/built-ins/harnesses/base/),
+[Conversation](/built-ins/harnesses/conversation/), [Worker](/built-ins/harnesses/worker/) and
+[Coding](/built-ins/harnesses/coding/). You do not build your own. You pick the preset closest to the
+work and shape the rest on the agent.
 
 For the design rationale, see [Why three configuration layers](/getting-started/concepts/#turnagent).
 
-## Create a harness via API
+## Pick a preset
+
+Name it with `harness` when you create the agent:
 
 ```bash
-curl -X POST http://localhost:9300/api/v1/platform/harnesses \
+curl -X POST http://localhost:9300/api/v1/platform/agents \
   -H "Content-Type: application/json" \
   -d '{
     "name": "research-assistant",
-    "display_name": "Research Assistant",
-    "description": "Harness with research capabilities",
     "system_prompt": "You are a research assistant. Cite primary sources.",
+    "harness": "worker"
+  }'
+
+# Or with the CLI
+everruns agents create --name research-assistant \
+  --system-prompt 'You are a research assistant. Cite primary sources.' --harness worker
+```
+
+An agent without a harness runs on Base. A session can run an agent on another preset for one
+conversation:
+
+```bash
+everruns sessions create --agent research-assistant --harness coding
+```
+
+## Add what the agent needs
+
+Instructions, capabilities, starter files, MCP servers and network access all go on the agent. They
+are added on top of the preset:
+
+```bash
+curl -X PATCH http://localhost:9300/api/v1/platform/agents/agent_... \
+  -H "Content-Type: application/json" \
+  -d '{
     "capabilities": [
-      {"ref": "session_file_system"},
       {"ref": "web_fetch"},
       {"ref": "stateless_todo_list"}
     ]
   }'
 ```
 
-Names follow `[a-z0-9]+(-[a-z0-9]+)*` (up to 64 characters, no consecutive hyphens) and are unique per organization. Use `name` in API calls; `display_name` is for the UI only.
-
-`system_prompt` is optional. Omit it when a harness exists only to bundle capabilities or MCP servers on top of a parent, the effective prompt is then composed from the parent harness, agent, session, and capabilities. For example, a capability-only harness that inherits its prompt from `worker`:
+Preview the merged result (prompt, tools, and what the harness contributes) before saving:
 
 ```bash
-curl -X POST http://localhost:9300/api/v1/platform/harnesses \
+curl -X POST http://localhost:9300/api/v1/platform/agents/preview \
   -H "Content-Type: application/json" \
-  -d '{
-    "name": "research-tools",
-    "display_name": "Research Tools",
-    "parent_harness_id": "harness_...",
-    "capabilities": [
-      {"ref": "web_fetch"},
-      {"ref": "stateless_todo_list"}
-    ]
-  }'
+  -d '{"harness": "worker", "system_prompt": "You are a helpful assistant."}'
 ```
 
-## Preview before creating
+## Change or switch off a system capability
 
-```bash
-curl -X POST http://localhost:9300/api/v1/platform/harnesses/preview \
-  -H "Content-Type: application/json" \
-  -d '{
-    "system_prompt": "You are a helpful assistant.",
-    "capabilities": [
-      {"ref": "session_file_system"},
-      {"ref": "bashkit_shell"}
-    ]
-  }'
+Every preset carries the same system set: compaction, tool search, tool-call repair, budgeting and
+the rest. On the agent page, open **Advanced · Runtime** to give one its own settings or switch it
+off for that agent. In the API or `agent.toml`, add the capability to the agent with its config, or
+with `{"enabled": false}`:
+
+```json
+{"capabilities": [{"ref": "compaction", "config": {"enabled": false}}]}
 ```
 
-Preview returns the merged system prompt and the tool list. Useful when capability ordering matters or when you're not sure which capability adds which prompt fragment.
+Tool-call repair and error disclosure are locked on. See [Capabilities](/features/capabilities/).
 
-## Use the harness for sessions
+## Share a bundle across many agents
 
-```bash
-# By name
-curl -X POST http://localhost:9300/api/v1/platform/sessions \
-  -H "Content-Type: application/json" \
-  -d '{
-    "harness_name": "research-assistant",
-    "agent_id": "agent_..."
-  }'
-
-# Or via the CLI
-everruns sessions create --harness research-assistant --agent agent_...
-```
-
-## Inheritance
-
-Harnesses support single-parent inheritance, a child harness can extend another, layering on extra capabilities or a longer system prompt. The merge is associative: a chain of N harnesses produces the same `TurnAgent` as a single pre-merged harness.
-
-This is useful when one team owns a base harness and other teams add their own specialisation on top.
-
-## When to use a harness vs. an agent
-
-- **Harness**: defaults shared across *many agents* (e.g., "all our internal agents have file access, web fetch, and the company AGENTS.md").
-- **Agent**: per-role configuration (system prompt, voice, role-specific tools).
-- **Session**: per-conversation tweaks (extra capability for this user, narrower network policy).
-
-Don't pack agent-specific behaviour into a harness, it makes the harness a god-object and erodes the layering benefit.
+What a custom harness used to do, a [plugin](/capabilities/plugins/) does now: it can carry skills,
+MCP servers and hooks, and switch on built-in capabilities for every agent that installs it. Keep
+role-specific behaviour on the agent.
 
 ## See also
 
-- [Harnesses feature page](/features/harnesses/)
-- [Built-in harnesses](/built-ins/harnesses/base/), the shipped baselines you can extend.
+- [Harnesses](/features/harnesses/)
+- [Built-in harnesses](/built-ins/harnesses/base/), what each preset ships with.
 - [Equip an agent with tools](/how-to/equip-agents-with-tools/), at the agent layer.

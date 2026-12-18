@@ -54,8 +54,7 @@ pub use everruns_core::capabilities::{
     DelegationTargetProvider, SPAWN_AGENT_CONCURRENCY_CLASS,
 };
 pub(crate) use everruns_core::capabilities::{
-    Capability, CapabilityLocalization, CapabilityStatus, MountDirectoryBuilder, MountPoint,
-    RiskLevel, SpawnMode, SystemPromptContext,
+    Capability, CapabilityLocalization, CapabilityStatus, RiskLevel, SpawnMode, SystemPromptContext,
 };
 pub use sandbox_workspace::{ManagedSandboxWorkspace, install_sandbox_workspace};
 

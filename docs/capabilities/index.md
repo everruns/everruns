@@ -111,7 +111,6 @@ Structured data, knowledge retrieval, and memory.
 | [Retrieval Citations](/capabilities/citation-retrieval/) | `citation_retrieval` | 0 |
 | [Citation Verification](/capabilities/citation-verification/) | `citation_verification` | 0 |
 | [Web Citations](/capabilities/citation-web/) | `citation_web` | 0 |
-| [Data Knowledge](/capabilities/data-knowledge/) | `data_knowledge` | 0 |
 | [Knowledge](/capabilities/knowledge/) | `knowledge` | 2; `FEATURE_KNOWLEDGE` grade |
 | [Memory](/capabilities/memory/) | `agent_memory` | 5 |
 
@@ -328,7 +327,6 @@ Some capabilities depend on others. Dependencies are resolved automatically at r
 | [Browserless](/capabilities/browserless/) | [Storage](/capabilities/session-storage/) |
 | [Browser Use](/capabilities/browser-use/) | [Storage](/capabilities/session-storage/) |
 | [Computer Use](/capabilities/computer-use/) | [Storage](/capabilities/session-storage/) |
-| [Data Knowledge](/capabilities/data-knowledge/) | [File System](/capabilities/file-system/) |
 | [Knowledge](/capabilities/knowledge/) | [File System](/capabilities/file-system/) |
 | [Dreaming](/features/dreaming/) | [File System](/capabilities/file-system/) |
 | [Container Sandbox](/capabilities/container-sandbox/) | [Storage](/capabilities/session-storage/) |

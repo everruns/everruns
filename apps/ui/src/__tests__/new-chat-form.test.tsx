@@ -379,7 +379,7 @@ describe("NewPlaygroundChatForm", () => {
     await waitFor(() =>
       expect(mutateAsync).toHaveBeenCalledWith({
         request: {
-          harness_name: "generic",
+          harness: "generic",
           source: "playground",
           playground_user_id: "identity_customer",
         },
