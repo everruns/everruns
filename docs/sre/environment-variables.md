@@ -663,6 +663,7 @@ set these; the Compose guide's `.env` needs the first two.
 | `EVERRUNS_DP_KEY` | 32 random bytes in base64 that wrap each organization's data key. Shards get the same value as `AGENTD_DP_KEY`. Generate with `openssl rand -base64 32`. Keep it: a new key cannot open what the old one wrapped. |
 | `EVERRUNS_DEFAULT_DATA_PLANE_URL` | The data plane's gateway: a node of its directory shard, or a Service over its ready nodes, such as `http://shard:7000`. Any node forwards to the shard that holds an organization or session, so one address covers every shard. The API registers it, puts every new organization on it at once, and moves organizations still on data plane v1 there with their sessions ([Moving from data plane v1](/agentd/operations/#moving-from-data-plane-v1)). |
 | `EVERRUNS_DEFAULT_DATA_PLANE` | That data plane's id. Default `local`. |
+| `AGENTD_FSD_SANDBOX_URL` | On executors: the public origin sandboxes reach the file service at (`/v1/fsd/`), such as `https://everruns.example.com`. New Daytona sandboxes then mount the session's files at `/workspace` ([Session files in sandboxes](/explanation/architecture/#session-files-in-sandboxes)). Compose sets it from `PUBLIC_APP_URL`, the Helm chart from `publicUrl`. Unset: sandboxes get one-way copies. |
 
 When running the roles separately, a shard node with `AGENTD_CONTROL_PLANE`
 also needs nonempty `AGENTD_DP_TOKEN`, `AGENTD_JWKS_URL` and

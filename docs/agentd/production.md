@@ -91,6 +91,33 @@ Everruns Platform deployments run the data plane from the server binary,
 credentials in the control plane; standalone installations keep their own
 composition.
 
+## Sandbox file mounts
+
+Sandboxes run at their provider, outside your install. On providers checked to
+support it (Daytona today), a new sandbox mounts the session's files at
+`/workspace` with FUSE, instead of getting a copy before each command. Files the
+agent writes there are session files as soon as they are saved.
+
+The sandbox downloads the `fsdmount` client from the file service and reaches it
+at `/v1/fsd/` on your install's public address. Tell the executors that address:
+
+- `AGENTD_FSD_SANDBOX_URL` on every process that runs turns, such as
+  `https://agentd.example.com`.
+- Helm chart: `publicUrl`; `agentd k8s up --public-url`.
+- Docker Compose: `PUBLIC_APP_URL`.
+
+The address must be reachable from the provider. Without it, sandboxes get
+one-way copies of the session's files. `agentd serve` and install gateways
+serve `/v1/fsd/` themselves; a larger install can run it apart with
+`agentd fsd --listen 0.0.0.0:7200`, so heavy file traffic cannot take session
+routing down with it. Each mount uses a token scoped to one session and one
+sandbox, renewed in place before it expires.
+
+A sandbox chooses once, when it is created: one that started with copies (or
+whose first mount failed) keeps copies for its life. See
+[File service (fsd)](/agentd/fsd/) for how the mount and the `fsdmount` client
+work.
+
 ## Authentication and TLS
 
 Outside `--dev`, `agentd` refuses to start unless at least one authentication
