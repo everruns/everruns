@@ -416,6 +416,12 @@ jobs:
               - 'apps/docs/scripts/render-notebooks.mjs'
               - 'apps/docs/scripts/check-python-snippets.py'
               - 'docs/tutorials/**'
+              # The notebooks run against all-in-one: its data plane wiring
+              # broke them unseen once (#6116), so changes there run them too.
+              - 'crates/server/src/all_in_one/**'
+              - 'crates/agentd/src/linked.rs'
+              - 'crates/agentd/src/install_stream.rs'
+              - 'crates/server/src/domains/data_plane/namespace_sync.rs'
             # Framework pages whose Rust blocks crates/docs-snippets compiles.
             # A change under crates/ already sets `rust`, which runs it too.
             docs_snippets:
@@ -3153,7 +3159,9 @@ jobs:
           ./target/debug/everruns-server all-in-one --listen 127.0.0.1:9301 \
             --data .everruns-docs > /tmp/everruns-server.log 2>&1 &
           SERVER_PID=$!
-          trap 'kill $SERVER_PID 2>/dev/null || true; wait $SERVER_PID 2>/dev/null || true' EXIT
+          # On a failure, the server's warnings say why (a refused session
+          # names the data plane's answer only there).
+          trap 'status=$?; kill $SERVER_PID 2>/dev/null || true; wait $SERVER_PID 2>/dev/null || true; if [ "$status" -ne 0 ]; then grep -E "WARN|ERROR" /tmp/everruns-server.log | tail -n 80 || true; fi' EXIT
 
           for i in {1..120}; do
             if curl -fsS http://127.0.0.1:9301/health > /dev/null; then
