@@ -942,6 +942,21 @@ fn enforce_org_override_auth_scope(
 }
 
 /// Resolve and validate an organization by public ID for the given user.
+/// Fresh memberships from the DB (token orgs may be stale), minus the ones an
+/// OAuth grant or organization policy keeps this client out of.
+async fn usable_orgs(
+    auth_user: &AuthUser,
+    state: &AppState,
+) -> Result<Vec<crate::storage::OrganizationWithRoleRow>, String> {
+    let mut orgs = state
+        .db
+        .list_user_organizations(auth_user.id)
+        .await
+        .map_err(|e| format!("Failed to list user organizations: {e}"))?;
+    orgs.retain(|o| auth_user.may_use_org(o.org_id));
+    Ok(orgs)
+}
+
 async fn resolve_org_by_id(
     org_public_id: &str,
     auth_user: &AuthUser,
@@ -951,16 +966,11 @@ async fn resolve_org_by_id(
         return Err(format!("Invalid organization_id format: {org_public_id}"));
     }
 
-    // Query DB for fresh membership (JWT orgs may be stale)
-    let user_orgs = state
-        .db
-        .list_user_organizations(auth_user.id)
-        .await
-        .map_err(|e| format!("Failed to list user organizations: {e}"))?;
+    let user_orgs = usable_orgs(auth_user, state).await?;
 
     let org_row = user_orgs
         .iter()
-        .find(|o| o.public_id == org_public_id && auth_user.may_use_org(o.org_id))
+        .find(|o| o.public_id == org_public_id)
         .ok_or_else(|| {
             format!("Organization not found or you are not a member: {org_public_id}")
         })?;
@@ -994,16 +1004,10 @@ async fn tool_me(
     org: &ResolvedOrg,
     state: &AppState,
 ) -> Result<String, String> {
-    // Get fresh org memberships from DB
-    let user_orgs = state
-        .db
-        .list_user_organizations(auth_user.id)
-        .await
-        .map_err(|e| format!("Failed to list user organizations: {e}"))?;
+    let user_orgs = usable_orgs(auth_user, state).await?;
 
     let orgs: Vec<Value> = user_orgs
         .iter()
-        .filter(|o| auth_user.may_use_org(o.org_id))
         .map(|o| {
             let is_current = o.public_id == org.public_id;
             json!({
@@ -1036,15 +1040,10 @@ async fn tool_me(
 // ============================================================================
 
 async fn tool_list_organizations(auth_user: &AuthUser, state: &AppState) -> Result<String, String> {
-    let user_orgs = state
-        .db
-        .list_user_organizations(auth_user.id)
-        .await
-        .map_err(|e| format!("Failed to list user organizations: {e}"))?;
+    let user_orgs = usable_orgs(auth_user, state).await?;
 
     let orgs: Vec<Value> = user_orgs
         .iter()
-        .filter(|o| auth_user.may_use_org(o.org_id))
         .map(|o| {
             json!({
                 "id": o.public_id,
