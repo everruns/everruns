@@ -282,7 +282,7 @@ function AddAgentSheet({
           name: name.trim(),
           description: description.trim() || undefined,
           system_prompt: description.trim() || "Do the work you are given and report back.",
-          harness_id: agent.harness_id,
+          harness: agent.effective_harness?.name ?? undefined,
           default_model_id: agent.default_model_id ?? undefined,
           owner_agent_id: agent.id,
         });

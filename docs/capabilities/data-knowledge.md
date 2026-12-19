@@ -1,62 +1,31 @@
 ---
-title: Data Knowledge
-description: Mount a read-only /knowledge/ Open Knowledge Format scaffold for table docs, business rules, and validated SQL, used by the Data Analyst harness.
+title: Data Knowledge (removed)
+description: Removed capability. Curated data knowledge now lives in a Knowledge Base or organization Memory.
 appliesTo: [platform, cloud]
 ---
+
+> **This capability has been removed.** Agents that still list
+> `data_knowledge` keep running, but it mounts nothing and adds no system
+> prompt.
 
 | | |
 |---|---|
 | **ID** | `data_knowledge` |
 | **Category** | Data |
+| **Status** | Retired |
 | **Tools** | None |
-| **Features** | `file_system` |
-| **Dependencies** | [File System](/capabilities/file-system/) |
-| **Risk** | Low |
+| **Replacement** | [`knowledge`](/capabilities/knowledge/) |
 
-The `data_knowledge` capability mounts a read-only `/knowledge/` directory into
-the session and tells the agent to read it before writing SQL. The directory is
-shaped as an [Open Knowledge Format](/how-to/share-knowledge-with-okf/) (OKF)
-bundle: Markdown files with YAML frontmatter, navigated through `index.md`
-files.
+## Why it was removed
 
-The [Data Analyst](/built-ins/harnesses/data-analyst/) harness includes it.
+It mounted a fixed, empty `/knowledge/` scaffold that explained how to document
+tables, metrics and queries, but gave no way to put your own documents in it.
+It was only ever paired with the retired Data Analyst harness.
 
-## What gets mounted
+## What to do
 
-```text
-/knowledge/
-  index.md              # OKF root index (okf_version "0.1")
-  tables/index.md       # how to document a table or data source
-  business/index.md     # how to document metrics and business rules
-  queries/index.md      # how to document validated query patterns
-```
-
-Each `index.md` explains what belongs in its directory. The mount is a fixed,
-read-only scaffold built into the capability: the agent cannot write to it,
-and the capability has no configuration for adding your own files to it.
-
-To give the agent your organization's curated data knowledge, put it in a
+Put curated table docs, business rules and validated queries in a
 [Knowledge Base](/capabilities/knowledge-base/) (OKF bundles import directly)
-or in an organization [Memory](/capabilities/memory/) mounted under
-`/workspace`.
-
-## System prompt
-
-The capability adds one instruction: curated data knowledge is mounted at
-`/knowledge/{tables,business,queries}`, and the agent should read it before
-writing SQL and treat it as ground truth for schema semantics, metrics, and
-validated queries.
-
-## Configuration
-
-None.
-
-```json
-{ "ref": "data_knowledge" }
-```
-
-## See also
-
-- [Data Analyst harness](/built-ins/harnesses/data-analyst/)
-- [Share knowledge with OKF](/how-to/share-knowledge-with-okf/)
-- [Knowledge Base](/capabilities/knowledge-base/)
+and give the agent the [Knowledge](/capabilities/knowledge/) capability, or
+keep them in an organization [Memory](/capabilities/memory/). Then remove
+`data_knowledge` from the agent.

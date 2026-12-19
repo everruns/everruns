@@ -300,8 +300,8 @@ async fn test_switch_org_cookie_lists_built_in_harnesses_for_fresh_org() {
         "freshly created org should have base harness after switch"
     );
     assert!(
-        switched_names.contains(&"generic"),
-        "freshly created org should have generic harness after switch"
+        switched_names.contains(&"worker"),
+        "freshly created org should have worker harness after switch"
     );
 }
 

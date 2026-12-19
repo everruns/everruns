@@ -225,7 +225,11 @@ async fn real_cp_history_custody_survives_lifecycle() {
     cp.token = Some(token.clone());
     cp.dp_key = Some(DpKey(key));
     cp.jwks_url = None;
-    let mut fleet = Fleet::start_with_cp(Some(cp)).await;
+    // The control plane drives agentd only through the public namespace
+    // API (`PUT /v1/namespaces/{org}`, `POST .../sessions`), which a node
+    // serves only when it runs an install, as production does
+    // (`AGENTD_INSTALL`, `node --install`).
+    let mut fleet = Fleet::start_with_install(Some(cp)).await;
     // This executor runs the CP-created provider connection, whose empty
     // LlmSim key is still sealed with this fixture's plane key.
     fleet.executor(1).set_dp_key(key);

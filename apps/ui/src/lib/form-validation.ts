@@ -71,7 +71,8 @@ export const agentFormSchema = z.object({
   display_name: optionalString(),
   description: optionalString(),
   system_prompt: requiredString("Instructions"),
-  harness_id: requiredString("Harness"),
+  // Optional: an agent without a harness runs on Base.
+  harness: optionalString(),
   default_model_id: optionalString(),
   tags: z.preprocess(trimInput, z.string()).optional().default(""),
   /** Markdown intro shown as an intro box on a fresh Platform Chat thread. */
@@ -105,39 +106,6 @@ export const agentFormSchema = z.object({
       )
       .optional(),
   ),
-});
-
-export const harnessFormSchema = z.object({
-  name: requiredString("Name").refine(
-    (value) => VALID_NAME_PATTERN.test(value),
-    "Name must contain only lowercase letters, numbers, and hyphens",
-  ),
-  display_name: optionalString(),
-  description: optionalString(),
-  // Optional: a harness may contribute no base prompt and rely on the parent
-  // harness, agent, session, and capability layers.
-  system_prompt: optionalString(),
-  parent_harness_id: optionalString(),
-  default_model_id: optionalString(),
-  tags: z.preprocess(trimInput, z.string()).optional().default(""),
-  /** Markdown intro shown as an intro box on a fresh Platform Chat thread. */
-  intro_markdown: z.preprocess(
-    trimInput,
-    z
-      .string()
-      .max(24 * 1024, "Intro is too long")
-      .optional(),
-  ),
-  /** One-line description in simplified Markdown, shown below the chat title. */
-  short_description: z.preprocess(
-    trimInput,
-    z
-      .string()
-      .max(2 * 1024, "Description is too long")
-      .optional(),
-  ),
-  /** Conversation starters for a fresh Platform Chat thread. */
-  starters: startersSchema.optional(),
 });
 
 export const virtualUserFormSchema = z.object({

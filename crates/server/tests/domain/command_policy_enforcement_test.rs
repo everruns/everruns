@@ -7,7 +7,7 @@
 //! custom resolvers would never be consulted during write operations.
 //!
 //! Covers:
-//!  1. Role-based denial (Member cannot manage harnesses; default resolver).
+//!  1. Role-based denial (Member cannot manage providers; default resolver).
 //!  2. Role-based success (Member can view; Owner can manage).
 //!  3. A custom `PermissionResolver` plugged into `Ctx` overrides the default
 //!     role map (including denying an Owner) — the SaaS enforcement contract.
@@ -32,8 +32,7 @@ use everruns_server::domains::common::{
     Command, CommandError, CommandErrorKind, Ctx, catalog_entries, dispatch,
 };
 use everruns_server::domains::evals::{CreateEvalRun, ListEvals};
-use everruns_server::domains::harnesses::types::CreateHarnessRequest;
-use everruns_server::domains::harnesses::{CreateHarness, ListHarnesses};
+use everruns_server::domains::harnesses::ListHarnesses;
 use everruns_server::domains::messages::{ExportSessionMessages, SessionExportFormat};
 use everruns_server::domains::providers::{CreateProvider, ListProviders};
 use everruns_server::domains::session_files::{GetWorkspaceFile, ListWorkspaceFiles};
@@ -69,35 +68,15 @@ fn make_ctx(caller: Caller, resolver: Arc<dyn PermissionResolver>) -> Ctx {
     Ctx::new(caller, db, capability_service, None, resolver)
 }
 
-fn minimal_harness(name: &str) -> CreateHarnessRequest {
-    CreateHarnessRequest {
-        localizations: Default::default(),
-        name: name.to_string(),
-        display_name: None,
-        description: None,
-        intro_markdown: None,
-        short_description: None,
-        starters: Vec::new(),
-        system_prompt: Some("test prompt".to_string()),
-        parent_harness_id: None,
-        default_model_id: None,
-        tags: Vec::new(),
-        capabilities: Vec::new(),
-        initial_files: Vec::new(),
-        mcp_servers: Default::default(),
-        network_access: None,
-        embedder_metadata: Default::default(),
-    }
-}
-
 #[tokio::test]
 async fn agent_preview_requires_harness_view_before_resolving_inheritance() {
     let ctx = make_ctx(
         caller_with_role(OrgRole::Owner),
         Arc::new(AgentsOnlyResolver),
     );
-    let preview = |harness_id| everruns_server::domains::agents::PreviewAgent {
-        harness_id,
+    let preview = |harness: Option<&str>| everruns_server::domains::agents::PreviewAgent {
+        harness_id: None,
+        harness: harness.map(str::to_string),
         initial_files: Vec::new(),
         system_prompt: Some("Draft instructions".to_string()),
         capabilities: Vec::new(),
@@ -109,7 +88,7 @@ async fn agent_preview_requires_harness_view_before_resolving_inheritance() {
         .run(&ctx)
         .await
         .expect("agent-only preview is allowed");
-    let error = preview(Some(everruns_contracts::typed_id::HarnessId::new()))
+    let error = preview(Some("worker"))
         .run(&ctx)
         .await
         .expect_err("harness contents require harness.view, even for agent viewers");
@@ -143,32 +122,21 @@ impl PermissionResolver for HarnessReadOnlyResolver {
     }
 }
 
+fn provider(name: &str) -> CreateProvider {
+    CreateProvider {
+        api: None,
+        name: name.to_string(),
+        provider_type: DriverId::OpenAI,
+        base_url: None,
+        api_key: None,
+        trace: None,
+        request_options: None,
+    }
+}
+
 // ============================================================================
 // 1. Role-based enforcement via Command::run (the HTTP path)
 // ============================================================================
-
-#[tokio::test]
-async fn run_blocks_member_from_manage_command() {
-    // Members have OrgHarnessesView but not OrgHarnessesManage. Create must fail.
-    let ctx = make_ctx(
-        caller_with_role(OrgRole::Member),
-        Arc::new(DefaultPermissionResolver),
-    );
-    let err = CreateHarness(minimal_harness("member-denied"))
-        .run(&ctx)
-        .await
-        .expect_err("Member must not be allowed to create harnesses");
-    assert!(
-        matches!(
-            err,
-            CommandError {
-                kind: CommandErrorKind::Forbidden(_),
-                ..
-            }
-        ),
-        "expected Forbidden, got {err:?}"
-    );
-}
 
 #[tokio::test]
 async fn run_blocks_member_from_creating_a_provider() {
@@ -222,13 +190,10 @@ async fn run_allows_member_view_command() {
         caller_with_role(OrgRole::Member),
         Arc::new(DefaultPermissionResolver),
     );
-    ListHarnesses {
-        search: None,
-        include_archived: false,
-    }
-    .run(&ctx)
-    .await
-    .expect("Member should be allowed to list harnesses");
+    ListHarnesses {}
+        .run(&ctx)
+        .await
+        .expect("Member should be allowed to list harnesses");
 }
 
 #[tokio::test]
@@ -237,10 +202,13 @@ async fn run_allows_owner_manage_command() {
         caller_with_role(OrgRole::Owner),
         Arc::new(DefaultPermissionResolver),
     );
-    CreateHarness(minimal_harness("owner-allowed"))
-        .run(&ctx)
-        .await
-        .expect("Owner should be allowed to create harnesses");
+    // The policy passes; whatever happens after it is not a permission error.
+    if let Err(err) = provider("owner-allowed").run(&ctx).await {
+        assert!(
+            !matches!(err.kind, CommandErrorKind::Forbidden(_)),
+            "Owner should be allowed to manage providers, got {err:?}"
+        );
+    }
 }
 
 // ============================================================================
@@ -253,7 +221,7 @@ async fn run_honors_custom_resolver_denying_owner_write() {
     // Owner role would normally pass — SaaS resolver denies. This is the
     // exact property SaaS enforcement depends on (billing tier, etc.).
     let ctx = make_ctx(caller_with_role(OrgRole::Owner), Arc::new(DenyAllResolver));
-    let err = CreateHarness(minimal_harness("saas-denied"))
+    let err = provider("saas-denied")
         .run(&ctx)
         .await
         .expect_err("Custom resolver must block Owner write");
@@ -357,15 +325,12 @@ async fn run_honors_read_only_resolver() {
         Arc::new(HarnessReadOnlyResolver),
     );
 
-    ListHarnesses {
-        search: None,
-        include_archived: false,
-    }
-    .run(&ctx)
-    .await
-    .expect("Read-only resolver must allow view");
+    ListHarnesses {}
+        .run(&ctx)
+        .await
+        .expect("Read-only resolver must allow view");
 
-    let err = CreateHarness(minimal_harness("ro-create"))
+    let err = provider("ro-create")
         .run(&ctx)
         .await
         .expect_err("Read-only resolver must block create");
@@ -390,9 +355,9 @@ async fn dispatch_blocks_member_from_manage_command() {
     );
     let params = serde_json::json!({
         "name": "dispatch-member",
-        "system_prompt": "test prompt",
+        "provider_type": "openai",
     });
-    let err = dispatch("create_harness", params, &ctx)
+    let err = dispatch("create_provider", params, &ctx)
         .await
         .expect_err("dispatch must enforce Command::policy()");
     assert!(
@@ -412,9 +377,9 @@ async fn dispatch_honors_custom_resolver() {
     let ctx = make_ctx(caller_with_role(OrgRole::Owner), Arc::new(DenyAllResolver));
     let params = serde_json::json!({
         "name": "dispatch-saas",
-        "system_prompt": "test prompt",
+        "provider_type": "openai",
     });
-    let err = dispatch("create_harness", params, &ctx)
+    let err = dispatch("create_provider", params, &ctx)
         .await
         .expect_err("dispatch must consult custom resolver");
     assert!(matches!(
@@ -1122,7 +1087,6 @@ const ALLOWED_NON_GET_READ_ONLY: &[&str] = &[
     "diff_agent_package",
     "grep_workspace_files",
     "preview_agent",
-    "preview_harness",
     // Cited retrieval: no collection/file mutations; ordinary usage accounting applies.
     "search_knowledge_collections",
     "search_workspace_files",

@@ -106,7 +106,7 @@ everruns sessions create [OPTIONS]
 
 | Flag | Description |
 |---|---|
-| `-H`, `--harness <HARNESS>` | Harness ID or name (e.g. harness_xxx or "generic"). Omit to derive from the agent (when given), else the org default. |
+| `-H`, `--harness <HARNESS>` | Harness preset: base, conversation, worker or coding. Omit to use the agent's harness (when given), else Base. |
 | `-a`, `--agent <AGENT>` | Agent ID or name (optional, e.g. agent_xxx or "support"). When set without --harness, the session runs on the agent's harness. |
 | `--title <TITLE>` | Session title. |
 | `--locale <LOCALE>` | Session locale (BCP 47, e.g. uk-UA) |

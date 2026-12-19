@@ -123,42 +123,6 @@ async fn guarded_knowledge_name_undo_preserves_current_collection_configuration(
 }
 
 #[tokio::test]
-async fn guarded_harness_restore_preserves_other_fields_and_refuses_stale_undo() {
-    let ctx = owner();
-    crate::setup::org_init::initialize_org_harnesses(&ctx.db, DEFAULT_ORG_ID)
-        .await
-        .unwrap();
-    let harness = run("create_harness", json!({"name":"parity-harness","system_prompt":"Original","description":"Original description"}), &ctx).await.unwrap();
-    let id = harness["id"].as_str().unwrap();
-    run(
-        "update_harness",
-        json!({"id":id,"system_prompt":"Chat prompt","description":"Keep this description"}),
-        &ctx,
-    )
-    .await
-    .unwrap();
-    let restored = run(
-        "restore_entity_revision",
-        json!({"entity_ref":id,"revision":1,"expected_revision":2,"fields":["system_prompt"]}),
-        &with_reason(&ctx, "Undo reviewed instructions"),
-    )
-    .await
-    .unwrap();
-    assert_eq!(restored["entity"]["system_prompt"], "Original");
-    assert_eq!(restored["entity"]["description"], "Keep this description");
-    assert_eq!(restored["revision"], 3);
-    let error = run(
-        "restore_entity_revision",
-        json!({"entity_ref":id,"revision":1,"expected_revision":2,"fields":["description"]}),
-        &ctx,
-    )
-    .await
-    .unwrap_err();
-    assert_eq!(error.code.as_deref(), Some("entity_revision_changed"));
-    assert_eq!(history(&ctx, id).await[0]["revision"], 3);
-}
-
-#[tokio::test]
 async fn reviewed_save_returns_its_exact_revision_and_rejects_stale_or_mismatched_guards() {
     let ctx = owner();
     crate::setup::org_init::initialize_org_harnesses(&ctx.db, DEFAULT_ORG_ID)
@@ -538,8 +502,11 @@ fn every_restorable_kind_names_an_update_command_that_takes_its_id() {
     for kind in EntityKind::ALL {
         let Some((command, id_param)) = snapshot::restore_command(*kind) else {
             assert!(
-                matches!(kind, EntityKind::Session | EntityKind::KnowledgeIndexer),
-                "only conversation state and immutable search-account definitions have no update command"
+                matches!(
+                    kind,
+                    EntityKind::Session | EntityKind::KnowledgeIndexer | EntityKind::Harness
+                ),
+                "only conversation state, immutable search-account definitions and read-only harness presets have no update command"
             );
             continue;
         };
@@ -1006,71 +973,6 @@ async fn resource_guard_serializes_a_nontransactional_writer_and_releases_on_can
 }
 
 #[tokio::test]
-async fn organization_default_harness_undo_clears_to_the_initial_setting() {
-    let mut ctx = owner();
-    let user = ctx
-        .db
-        .create_user(crate::storage::CreateUserRow {
-            email: "org-parity@example.test".into(),
-            name: "Org reviewer".into(),
-            avatar_url: None,
-            roles: vec!["user".into()],
-            password_hash: None,
-            email_verified: true,
-            auth_provider: None,
-            auth_provider_id: None,
-            external_id: None,
-        })
-        .await
-        .unwrap();
-    let org = ctx
-        .db
-        .create_organization(crate::storage::CreateOrganizationRow {
-            public_id: format!("org_{}", Uuid::now_v7().simple()),
-            name: "Parity organization".into(),
-            created_by: Some(user.id),
-        })
-        .await
-        .unwrap();
-    ctx.db
-        .add_organization_member(org.org_id, user.id, "owner")
-        .await
-        .unwrap();
-    ctx.caller.org_id = org.org_id;
-    ctx.caller.org_public_id = org.public_id.clone();
-    ctx.caller.user_id = Some(user.id);
-    crate::setup::org_init::initialize_org_harnesses(&ctx.db, ctx.org_id())
-        .await
-        .unwrap();
-    ctx.db
-        .patch_organization_settings(
-            ctx.org_id(),
-            crate::storage::UpdateOrganizationSettings {
-                default_harness_id: crate::storage::UpdateField::Clear,
-                ..Default::default()
-            },
-        )
-        .await
-        .unwrap();
-    let harness = run(
-        "create_harness",
-        json!({"name":"parity-default","system_prompt":"Fixture"}),
-        &ctx,
-    )
-    .await
-    .unwrap();
-    run(
-        "update_org",
-        json!({"org":org.public_id,"default_harness_id":harness["id"]}),
-        &ctx,
-    )
-    .await
-    .unwrap();
-    let restored=run("restore_entity_revision",json!({"entity_ref":org.public_id,"revision":1,"expected_revision":2,"fields":["default_harness_id"]}),&ctx).await.unwrap();
-    assert!(restored["entity"]["default_harness_id"].is_null());
-}
-
-#[tokio::test]
 async fn provider_diagnostics_undo_keeps_current_header_names_and_values() {
     let ctx = owner();
     let provider=run("create_provider",json!({"name":"header-parity","provider_type":"openai","request_options":{"headers":[{"name":"x-first-fixture","value":"first-private-header"}],"cache_diagnostics":false}}),&ctx).await.unwrap();
@@ -1154,19 +1056,17 @@ async fn guarded_undo_bypasses_a_live_stale_configuration_cache() {
     crate::setup::org_init::initialize_org_harnesses(&ctx.db, DEFAULT_ORG_ID)
         .await
         .unwrap();
-    let harness = run(
-        "create_harness",
-        json!({"name":"cached-review","description":"Original"}),
+    let agent = run(
+        "create_agent",
+        json!({"name":"cached-review","system_prompt":"Review","description":"Original"}),
         &ctx,
     )
     .await
     .unwrap();
-    let id = harness["id"].as_str().unwrap();
-    let harness_id = id
-        .parse::<everruns_contracts::typed_id::HarnessId>()
-        .unwrap();
+    let id = agent["id"].as_str().unwrap();
+    let agent_id = id.parse::<everruns_contracts::typed_id::AgentId>().unwrap();
     run(
-        "update_harness",
+        "update_agent",
         json!({"id":id,"description":"Reviewed"}),
         &ctx,
     )
@@ -1175,32 +1075,25 @@ async fn guarded_undo_bypasses_a_live_stale_configuration_cache() {
     // Hold back invalidation delivery to exercise the interval after commit
     // when ordinary reads may still see the old configuration.
     ctx.db.config_row_cache().set_live(true);
-    assert_eq!(
+    let cached_description = || async {
         ctx.db
-            .get_harness(ctx.org_id(), harness_id)
+            .get_agent_config(ctx.org_id(), agent_id)
             .await
             .unwrap()
             .unwrap()
             .description
-            .as_deref(),
-        Some("Reviewed")
-    );
+    };
+    assert_eq!(cached_description().await.as_deref(), Some("Reviewed"));
     sqlx::query(
-        "UPDATE harnesses SET description='Unrecorded foreign edit' WHERE id=$1 AND org_id=$2",
+        "UPDATE agents SET description='Unrecorded foreign edit' WHERE public_id=$1 AND org_id=$2",
     )
-    .bind(harness_id)
+    .bind(id)
     .bind(ctx.org_id())
     .execute(ctx.db.pool())
     .await
     .unwrap();
     assert_eq!(
-        ctx.db
-            .get_harness(ctx.org_id(), harness_id)
-            .await
-            .unwrap()
-            .unwrap()
-            .description
-            .as_deref(),
+        cached_description().await.as_deref(),
         Some("Reviewed"),
         "the ordinary cache read must really be stale for this regression"
     );
@@ -1213,8 +1106,8 @@ async fn guarded_undo_bypasses_a_live_stale_configuration_cache() {
     .unwrap_err();
     assert_eq!(failure.code.as_deref(), Some("entity_revision_changed"));
     let actual: String =
-        sqlx::query_scalar("SELECT description FROM harnesses WHERE id=$1 AND org_id=$2")
-            .bind(harness_id)
+        sqlx::query_scalar("SELECT description FROM agents WHERE public_id=$1 AND org_id=$2")
+            .bind(id)
             .bind(ctx.org_id())
             .fetch_one(ctx.db.pool())
             .await
@@ -1379,53 +1272,14 @@ fn pre_localization_snapshots_match_empty_overlays_but_detect_edits() {
 
 #[test]
 fn restoring_pre_localization_history_clears_current_overlays() {
-    for kind in [EntityKind::Agent, EntityKind::Harness] {
-        let (_, params) = super::snapshot::restore_call(
-            kind,
-            "resource",
-            &json!({"name":"original"}),
-            &json!({"name":"original", "localizations":{"uk":{"display_name":"Назва"}}}),
-        )
-        .unwrap();
-        assert_eq!(params["localizations"], json!({}));
-    }
-}
-
-#[tokio::test]
-async fn harness_localizations_follow_partial_updates_and_revision_restore() {
-    let ctx = owner();
-    let harness = run(
-        "create_harness",
-        json!({"name":"translated-harness","localizations":{"de":{"display_name":"Hilfe"}}}),
-        &ctx,
+    let (_, params) = super::snapshot::restore_call(
+        EntityKind::Agent,
+        "resource",
+        &json!({"name":"original"}),
+        &json!({"name":"original", "localizations":{"uk":{"display_name":"Назва"}}}),
     )
-    .await
     .unwrap();
-    let id = harness["id"].as_str().unwrap();
-    run(
-        "update_harness",
-        json!({"id":id,"description":"New description"}),
-        &ctx,
-    )
-    .await
-    .unwrap();
-    let current = run("get_harness", json!({"id":id}), &ctx).await.unwrap();
-    assert_eq!(current["localizations"]["de"]["display_name"], "Hilfe");
-    run("update_harness", json!({"id":id,"localizations":{}}), &ctx)
-        .await
-        .unwrap();
-    let restored = run(
-        "restore_entity_revision",
-        json!({"entity_ref":id,"revision":1,"expected_revision":3,"fields":["localizations"]}),
-        &ctx,
-    )
-    .await
-    .unwrap();
-    assert_eq!(
-        restored["entity"]["localizations"]["de"]["display_name"],
-        "Hilfe"
-    );
-    assert_eq!(restored["entity"]["description"], "New description");
+    assert_eq!(params["localizations"], json!({}));
 }
 
 #[test]

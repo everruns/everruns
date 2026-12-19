@@ -76,7 +76,7 @@ When the capability is enabled without an explicit `mode`, the default is
 `prefer`. `none` is equivalent to not enabling the capability; it is useful to
 neutralize a preference inherited from a parent harness.
 
-**Base** and every harness built on it, plus the deprecated **Generic** and **Worker Base**, enable this
+**Base** and every harness built on it enable this
 capability with `mode: "prefer"` by default.
 
 ## Precedence

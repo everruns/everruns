@@ -14,7 +14,6 @@ async function useChatFirstLayout(page: Page) {
 
 const DEFAULT_ORG_ID = "org_00000000000000000000000000000001";
 const AGENT_ID = "agent_019fd9b43fa37512b8f25226b21c2c8b";
-const HARNESS_ID = "harness_019fd9b43fa37512b8f25226b21c2c8b";
 
 async function mockAgentDetailApi(page: Page, displayName = "Jokes Agent") {
   await page.route("**/api/v1/**", async (route) => {
@@ -73,6 +72,12 @@ async function mockAgentDetailApi(page: Page, displayName = "Jokes Agent") {
         id: AGENT_ID,
         name: "jokes-agent",
         harness_id: "harness_test",
+        effective_harness: {
+          name: "worker",
+          display_name: "Worker",
+          status: "active",
+          localizations: {},
+        },
         display_name: displayName,
         description:
           "A cheerful agent with a deliberately longer localized description for responsive layout testing.",
@@ -104,37 +109,12 @@ async function mockAgentDetailApi(page: Page, displayName = "Jokes Agent") {
       };
     } else if (pathname === "/api/v1/platform/plugins/config") {
       json = { policies: { "plugin.view": true, "plugin.manage": true } };
-    } else if (
-      pathname === "/api/v1/platform/agents/config" ||
-      pathname === "/api/v1/platform/harnesses/config"
-    ) {
-      json = { policies: { "agent.manage": true, "harness.manage": true } };
+    } else if (pathname === "/api/v1/platform/agents/config") {
+      json = { policies: { "agent.manage": true } };
     } else if (pathname === `/api/v1/platform/history/${AGENT_ID}`) {
       json = [];
     } else if (pathname === `/api/v1/platform/context/${AGENT_ID}`) {
       json = { entity_kind: "agent", entity_ref: AGENT_ID, content: "", revision: 0 };
-    } else if (pathname === `/api/v1/platform/harnesses/${HARNESS_ID}`) {
-      json = {
-        id: HARNESS_ID,
-        name: "responsive-harness",
-        display_name: "Responsive Harness",
-        description: "A representative detail page using the standard masthead action cluster.",
-        system_prompt: "Help the user.",
-        default_model_id: null,
-        parent_harness_id: null,
-        tags: [],
-        capabilities: [],
-        initial_files: [],
-        is_built_in: false,
-        status: "active",
-        session_count: 4,
-        created_at: "2026-08-01T00:00:00Z",
-        updated_at: "2026-08-01T00:00:00Z",
-        archived_at: null,
-        deleted_at: null,
-      };
-    } else if (pathname === `/api/v1/platform/harnesses/${HARNESS_ID}/stats`) {
-      json = { sessions: 4, messages: 8, input_tokens: 400, output_tokens: 200 };
     } else if (pathname === "/api/v1/platform/sessions") {
       json = { data: [], has_more: false, total: 0, offset: 0, limit: 10 };
     } else if (
@@ -148,8 +128,6 @@ async function mockAgentDetailApi(page: Page, displayName = "Jokes Agent") {
         id: DEFAULT_ORG_ID,
         name: "Default",
         default_model_id: null,
-        default_harness_id: null,
-        base_harness_id: null,
       };
     } else {
       json = { data: [], has_more: false, total: 0 };
@@ -453,43 +431,6 @@ test.describe("Page masthead responsive layout", () => {
     expect(actionsBox!.y).toBeLessThan(titleBox!.y + titleBox!.height);
     await expect(page.getByRole("button", { name: "Open navigation" })).toBeHidden();
     await expect(page.locator('[data-slot="page-masthead"] a > button')).toHaveCount(0);
-  });
-
-  test("keeps a representative standard-action consumer contained on mobile", async ({ page }) => {
-    // This is the suite's first harness-detail visit. Allow its cold dev-server
-    // compilation, as for the agent/trigger pages above; UI assertions keep
-    // their normal budgets.
-    test.slow();
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto(`/harnesses/${HARNESS_ID}`);
-
-    const title = page.getByRole("heading", { name: "Responsive Harness" });
-    const masthead = title.locator("xpath=ancestor::div[@data-slot='page-masthead'][1]");
-    const edit = page.getByRole("button", { name: "Edit", exact: true });
-    const moreActions = page.getByRole("button", { name: "More actions for Responsive Harness" });
-
-    await expect(title).toBeVisible();
-    await expect(page.getByRole("link", { name: "Create app" })).toHaveCount(0);
-    // Copy lives in the overflow menu, same as on the agent page.
-    await expect(page.getByRole("button", { name: "Copy", exact: true })).toHaveCount(0);
-    await expect(edit).toBeVisible();
-    await expect(moreActions).toBeVisible();
-    await edit.click({ trial: true });
-    await moreActions.click();
-    await expect(page.getByRole("menuitem", { name: "Copy" })).toBeVisible();
-    await expect(page.getByRole("menuitem", { name: "History", exact: true })).toBeVisible();
-    await expect(page.getByRole("menuitem", { name: "Archive harness" })).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(masthead.locator("a > button")).toHaveCount(0);
-
-    const mastheadBox = await masthead.boundingBox();
-    expect(mastheadBox).not.toBeNull();
-    expect(mastheadBox!.x + mastheadBox!.width).toBeLessThanOrEqual(
-      await page.evaluate(() => document.documentElement.clientWidth),
-    );
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
-      await page.evaluate(() => document.documentElement.clientWidth),
-    );
   });
 
   for (const width of [390, 1440]) {

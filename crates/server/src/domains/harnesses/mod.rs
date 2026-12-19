@@ -5,13 +5,16 @@
 use everruns_core::{Permission, Policy, Rule};
 
 pub mod commands;
-pub mod examples;
 pub mod queries;
 pub mod record;
 pub mod types;
 
+#[cfg(test)]
+mod test_fixtures;
+
 pub use commands::*;
-pub use examples::{AdoptHarnessExample, HarnessExample, ListHarnessExamples};
+#[cfg(test)]
+pub use test_fixtures::CreateHarness;
 
 /// Policy: View harnesses (read-only).
 pub const HARNESS_VIEW: Policy = Policy {
@@ -19,17 +22,8 @@ pub const HARNESS_VIEW: Policy = Policy {
     rules: &[Rule::UserHasPermission(Permission::OrgHarnessesView)],
 };
 
-/// Policy: CRUD on harnesses (create, update, copy).
+/// Policy: manage runtime setup that sits beside harnesses (sandbox templates).
 pub const HARNESS_MANAGE: Policy = Policy {
     id: "harness.manage",
     rules: &[Rule::UserHasPermission(Permission::OrgHarnessesManage)],
-};
-
-/// Policy: Dangerous harness operations (delete).
-pub const HARNESS_DANGEROUS: Policy = Policy {
-    id: "harness.dangerous",
-    rules: &[
-        Rule::UserHasPermission(Permission::OrgHarnessesManage),
-        Rule::UserHasPermission(Permission::OrgHarnessesDangerous),
-    ],
 };

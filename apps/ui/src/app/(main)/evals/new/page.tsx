@@ -30,7 +30,7 @@ function NewEvalForm() {
     description: "",
     model_override: "",
   });
-  const [harnessId, setHarnessId] = useState("");
+  const [harness, setHarness] = useState("");
   // `?agent=` preselects the agent, from an agent's Evals tab.
   const searchParams = useSearchParams();
   const [agentId, setAgentId] = useState(searchParams.get("agent") ?? "");
@@ -42,7 +42,7 @@ function NewEvalForm() {
     schema: evalCreateDraftSchema,
     values: {
       ...formData,
-      harness_id: harnessId,
+      harness_name: harness,
       agent_id: agentId,
       system_prompt: systemPrompt,
       model_id: modelId,
@@ -53,16 +53,16 @@ function NewEvalForm() {
     baseline: "new",
     dirty: !!(
       Object.values(formData).some(Boolean) ||
-      harnessId ||
+      harness ||
       agentId ||
       systemPrompt ||
       modelId ||
       tags.length
     ),
     writable: !createEval.isPending,
-    apply: ({ harness_id, agent_id, system_prompt, model_id, tags: nextTags, ...fields }) => {
+    apply: ({ harness_name, agent_id, system_prompt, model_id, tags: nextTags, ...fields }) => {
       setFormData(fields);
-      setHarnessId(harness_id);
+      setHarness(harness_name);
       setAgentId(agent_id);
       setSystemPrompt(system_prompt);
       setModelId(model_id);
@@ -73,7 +73,7 @@ function NewEvalForm() {
   const buildTarget = (): EvalTarget | undefined => {
     return {
       type: "session",
-      harness_id: harnessId || undefined,
+      harness: harness || undefined,
       agent_id: agentId || undefined,
       model_id: modelId || undefined,
       system_prompt: systemPrompt || undefined,
@@ -148,8 +148,8 @@ function NewEvalForm() {
               <div className="space-y-2">
                 <Label>{ui("Harness (optional)")}</Label>
                 <HarnessSelect
-                  value={harnessId}
-                  onValueChange={setHarnessId}
+                  value={harness}
+                  onValueChange={setHarness}
                   placeholder={ui("Use org default")}
                   className="w-full"
                 />

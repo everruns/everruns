@@ -1,3 +1,4 @@
+import { messages as harnessRuntime } from "./uk/harness-runtime";
 import { messages as agentSetup } from "./uk/agent-setup";
 import { messages as agentCost } from "./uk/agent-cost";
 import { messages as agentStats } from "./uk/agent-stats";
@@ -143,4 +144,5 @@ export const messages: Readonly<Record<string, string>> = Object.assign(
   rooms,
   mcpApps,
   email,
+  harnessRuntime,
 );

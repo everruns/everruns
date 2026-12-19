@@ -16,7 +16,7 @@ Declare `[requires]` for destination providers, connections by provider/name,
 GitHub permission levels, credentialed channel names and secret names. Requirements
 are dependency checks, not credential values. Prefer destination model defaults;
 an explicit unavailable model or harness needs resolution before configuration
-can finish. A missing Coding harness may be an adoptable harness example.
+can finish. Coding is a built-in harness, but it needs an Agent sandbox policy naming a container or managed provider.
 
 Add a versioned `[setup]` with:
 

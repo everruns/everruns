@@ -140,8 +140,6 @@ export const messages: Readonly<Record<string, string>> = {
   "Loading the Slack app manifest…": "正在加载 Slack 应用程序清单...",
   "Loading trigger...": "正在加载触发器...",
   "Loading triggers…": "正在加载触发器...",
-  "Locked by the selected Harness. Agent and Session overrides are disabled.":
-    "由所选的执行框架锁定。智能体和会话覆盖已禁用。",
   "Logo URL": "徽标网址",
   "Lower this if the provider says it can only afford fewer tokens.":
     "如果提供商表示只能负担更少的代币，请降低此值。",

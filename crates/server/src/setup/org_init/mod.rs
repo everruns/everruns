@@ -14,6 +14,8 @@
 //   It is NEVER re-seeded on read or reconciliation; a user who deletes it loses it permanently.
 //   This ensures "default" means seeded, not privileged.
 
+mod fold_custom;
+
 use crate::domains::harnesses::record::{
     BuiltInCapabilityDefinition, BuiltInHarnessDefinition, BuiltInHarnessRole,
 };
@@ -226,13 +228,13 @@ pub async fn base_harness_id(db: &StorageBackend, org_id: i64) -> Result<Harness
         .with_context(|| format!("base harness not provisioned for org {org_id}"))
 }
 
-/// Resolve the `generic` built-in harness ID for an org at runtime.
-pub async fn generic_harness_id(db: &StorageBackend, org_id: i64) -> Result<HarnessId> {
-    db.get_harness_by_name(org_id, "generic")
+/// Resolve the `worker` built-in harness ID for an org at runtime.
+pub async fn worker_harness_id(db: &StorageBackend, org_id: i64) -> Result<HarnessId> {
+    db.get_harness_by_name(org_id, "worker")
         .await?
         .filter(|h| h.is_built_in)
         .map(|h| h.id)
-        .with_context(|| format!("generic harness not provisioned for org {org_id}"))
+        .with_context(|| format!("worker harness not provisioned for org {org_id}"))
 }
 
 /// Initialize built-in harnesses for a specific organization.
@@ -259,19 +261,14 @@ pub async fn initialize_org_harnesses_with_definitions(
     // receives its own logical Sandbox and Workspace.
     db.ensure_managed_bashkit_sandbox_template(org_id).await?;
 
-    // Release legacy built-ins that were demoted to example harnesses.
-    // We keep the rows (so existing sessions/agents that reference them keep
-    // working) but flip `is_built_in` to false so they become editable, regular
-    // org-owned harnesses. New orgs are unaffected because no row exists.
-    release_legacy_built_ins(db, org_id).await?;
-
-    split_legacy_worker(db, org_id, harnesses, &mut result).await?;
-
     for harness in harnesses {
         upsert_built_in_harness(db, org_id, harnesses, harness, &mut result).await?;
     }
 
-    if harnesses.iter().any(|h| h.name == "bashkit-worker") {
+    retire_built_ins(db, org_id, harnesses, &mut result).await?;
+    fold_custom::fold_custom_harnesses(db, org_id, &mut result).await?;
+
+    if harnesses.iter().any(|h| h.name == "worker") {
         crate::platform_chat_agent::initialize(db, org_id).await?;
     }
 
@@ -341,23 +338,6 @@ async fn upsert_built_in_harness(
     };
 
     if let Some(existing_row) = existing_row {
-        // Consume the legacy default marker before syncing Generic's tags.
-        // This makes the upgrade retryable and preserves a later explicit
-        // choice to use Generic as the organization default.
-        if harness.name == "generic"
-            && harnesses
-                .iter()
-                .any(|h| h.name == "conversation" && h.has_role(BuiltInHarnessRole::Default))
-        {
-            let conversation = db
-                .get_harness_by_name(org_id, "conversation")
-                .await?
-                .filter(|h| h.is_built_in)
-                .context("missing built-in Conversation during migration")?;
-            if db.migrate_generic_default(org_id, conversation.id).await? {
-                result.updated += 1;
-            }
-        }
         match db
             .create_harness_with_id(org_id, existing_row.id, input)
             .await?
@@ -393,77 +373,164 @@ async fn upsert_built_in_harness(
     Ok(())
 }
 
-/// One-time move off the pre-tree `worker`, which carried a shell.
+/// Move what is bound to a retired built-in onto the preset that replaced it.
 ///
-/// Detected by shape rather than a marker: the old `worker` row is parented on
-/// `worker-base`, the new one on `base`. The two shell workers are upserted
-/// first so they exist to receive the bindings, then everything moves in one
-/// transaction before the main loop drops the shell from `worker`. A crash in
-/// between leaves the old shape in place, so the next startup retries.
-async fn split_legacy_worker(
+/// Decision (2026-12-18 harness redesign): Bashkit Worker, Sandbox Worker,
+/// Worker Base and Generic all become Worker. The difference is written into
+/// the agent, not lost: any capability the old harness had that Worker lacks,
+/// or configures differently, is added to each moved agent (and to custom
+/// harnesses that inherited from it), unless the agent already sets it.
+/// Capabilities Worker adds are the new default and stay. Runs after the
+/// upserts so the replacement row exists; the old chain is read from the
+/// database, so a rerun after a crash computes the same difference.
+async fn retire_built_ins(
     db: &StorageBackend,
     org_id: i64,
     harnesses: &[BuiltInHarnessDefinition],
     result: &mut InitResult,
 ) -> Result<()> {
-    let named = |name: &str| harnesses.iter().find(|h| h.name == name);
-    let (Some(bashkit), Some(sandbox)) = (named("bashkit-worker"), named("sandbox-worker")) else {
-        return Ok(());
-    };
-    let Some(worker) = db
-        .get_harness_by_name(org_id, "worker")
-        .await?
-        .filter(|h| h.is_built_in)
-    else {
-        return Ok(());
-    };
-    let Some(parent_id) = worker.parent_harness_id else {
-        return Ok(());
-    };
-    let legacy_shape = db
-        .get_harness(org_id, parent_id)
-        .await?
-        .is_some_and(|parent| parent.is_built_in && parent.name == "worker-base");
-    if !legacy_shape {
-        return Ok(());
-    }
-    for definition in [bashkit, sandbox] {
-        upsert_built_in_harness(db, org_id, harnesses, definition, result).await?;
-    }
-    let id_of = |name: &'static str| async move {
-        db.get_harness_by_name(org_id, name)
+    // The Default-role preset takes over an organization default that pointed
+    // at a retired harness; the agents that followed it move to Worker.
+    let default_name = harnesses
+        .iter()
+        .find(|h| h.has_role(BuiltInHarnessRole::Default))
+        .map(|h| h.name.as_str());
+    for (name, preset) in everruns_contracts::capability::RETIRED_HARNESS_NAMES {
+        // A caller that still provisions the name (an embedder, an upgrade
+        // test reproducing an old org) keeps it.
+        if harnesses.iter().any(|h| h.name == *name) {
+            continue;
+        }
+        let Some(retired) = db
+            .get_harness_by_name(org_id, name)
+            .await?
+            .filter(|h| h.is_built_in && h.archived_at.is_none())
+        else {
+            continue;
+        };
+        let Some(replacement) = db
+            .get_harness_by_name(org_id, preset.name())
             .await?
             .filter(|h| h.is_built_in)
-            .map(|h| h.id)
-            .with_context(|| format!("missing built-in {name} during the worker split"))
-    };
-    let bashkit_id = id_of("bashkit-worker").await?;
-    let sandbox_id = id_of("sandbox-worker").await?;
-    db.split_legacy_worker(org_id, worker.id, bashkit_id, sandbox_id)
+        else {
+            continue;
+        };
+        let default_replacement = match default_name {
+            Some(name) => db
+                .get_harness_by_name(org_id, name)
+                .await?
+                .filter(|h| h.is_built_in)
+                .map_or(replacement.id, |h| h.id),
+            None => replacement.id,
+        };
+        let old = effective_row_capabilities(db, org_id, retired.id).await?;
+        let new = effective_definition_capabilities(harnesses, preset.name());
+        let carried = carried_capabilities(&old, &new);
+        db.retire_built_in_harness(
+            org_id,
+            retired.id,
+            replacement.id,
+            default_replacement,
+            &carried,
+        )
         .await?;
-    tracing::info!(
-        org_id,
-        "Moved pre-tree Worker bindings onto Bashkit and Sandbox Worker"
-    );
-    result.updated += 1;
+        tracing::info!(
+            org_id,
+            retired = name,
+            replacement = preset.name(),
+            carried = ?carried.iter().map(|(id, _)| id).collect::<Vec<_>>(),
+            "Retired built-in harness"
+        );
+        result.updated += 1;
+    }
     Ok(())
 }
 
-/// Demote rows for legacy provider-specific coding harnesses and `data-analyst`
-/// to regular org-owned harnesses. Idempotent
-/// — only flips rows that are still flagged `is_built_in = true`.
-async fn release_legacy_built_ins(db: &StorageBackend, org_id: i64) -> Result<()> {
-    for name in crate::harnesses::LEGACY_BUILT_IN_NAMES {
-        let flipped = db.release_built_in_harness(org_id, name).await?;
-        if flipped {
-            tracing::info!(
-                org_id,
-                name,
-                "Released legacy built-in harness; row preserved as org-owned"
+/// A stored harness's capabilities with its parents', root first, a child's
+/// entry replacing its parent's.
+async fn effective_row_capabilities(
+    db: &StorageBackend,
+    org_id: i64,
+    harness: HarnessId,
+) -> Result<Vec<(String, serde_json::Value)>> {
+    let mut chain = vec![];
+    let mut next = Some(harness);
+    while let Some(id) = next {
+        if chain.contains(&id) || chain.len() > 16 {
+            break;
+        }
+        chain.push(id);
+        next = db
+            .get_harness(org_id, id)
+            .await?
+            .and_then(|row| row.parent_harness_id);
+    }
+    let mut merged: Vec<(String, serde_json::Value)> = vec![];
+    for id in chain.into_iter().rev() {
+        for row in db.get_harness_capabilities(id.uuid()).await? {
+            merge_capability(&mut merged, row.capability_id, row.config);
+        }
+    }
+    Ok(merged)
+}
+
+fn effective_definition_capabilities(
+    harnesses: &[BuiltInHarnessDefinition],
+    name: &str,
+) -> Vec<(String, serde_json::Value)> {
+    let mut chain = vec![];
+    let mut next = harnesses.iter().find(|h| h.name == name);
+    while let Some(definition) = next {
+        chain.push(definition);
+        next = definition
+            .parent_name
+            .as_deref()
+            .and_then(|parent| harnesses.iter().find(|h| h.name == parent));
+    }
+    let mut merged = vec![];
+    for definition in chain.into_iter().rev() {
+        for capability in &definition.capabilities {
+            merge_capability(
+                &mut merged,
+                capability.capability_id().to_string(),
+                capability.config_value().clone(),
             );
         }
     }
-    Ok(())
+    merged
+}
+
+fn merge_capability(
+    merged: &mut Vec<(String, serde_json::Value)>,
+    id: String,
+    config: serde_json::Value,
+) {
+    match merged.iter_mut().find(|(existing, _)| *existing == id) {
+        Some(entry) => entry.1 = config,
+        None => merged.push((id, config)),
+    }
+}
+
+/// What `old` has that `new` lacks or configures differently. An empty object
+/// and a missing config are the same default.
+fn carried_capabilities(
+    old: &[(String, serde_json::Value)],
+    new: &[(String, serde_json::Value)],
+) -> Vec<(String, serde_json::Value)> {
+    let normalize = |config: &serde_json::Value| match config {
+        serde_json::Value::Null => serde_json::json!({}),
+        other => other.clone(),
+    };
+    old.iter()
+        .filter(|(id, config)| {
+            !everruns_contracts::capability::is_turned_off(config)
+                && new
+                    .iter()
+                    .find(|(new_id, _)| new_id == id)
+                    .is_none_or(|(_, new_config)| normalize(new_config) != normalize(config))
+        })
+        .map(|(id, config)| (id.clone(), normalize(config)))
+        .collect()
 }
 
 async fn resolve_built_in_parent_id(
@@ -711,7 +778,7 @@ mod tests {
         assert!(chat.is_built_in);
         assert_eq!(
             chat.harness_id,
-            db.get_harness_by_name(DEFAULT_ORG_ID, "bashkit-worker")
+            db.get_harness_by_name(DEFAULT_ORG_ID, "worker")
                 .await
                 .unwrap()
                 .unwrap()
@@ -864,28 +931,25 @@ mod tests {
             .unwrap();
         let built_in_harnesses = harnesses();
 
-        let generic_def = built_in_harnesses
+        let worker_def = built_in_harnesses
             .iter()
-            .find(|h| h.name == "generic")
+            .find(|h| h.name == "worker")
             .unwrap();
-        let generic_id = provisioned
+        let worker_id = provisioned
             .iter()
-            .find(|h| h.name == "generic")
-            .expect("generic harness")
+            .find(|h| h.name == "worker")
+            .expect("worker harness")
             .id;
-        let caps = db
-            .get_harness_capabilities(generic_id.uuid())
-            .await
-            .unwrap();
+        let caps = db.get_harness_capabilities(worker_id.uuid()).await.unwrap();
         let cap_ids: Vec<&str> = caps.iter().map(|c| c.capability_id.as_str()).collect();
-        let expected_ids: Vec<&str> = generic_def
+        let expected_ids: Vec<&str> = worker_def
             .capabilities
             .iter()
             .map(|c| c.capability_id())
             .collect();
         assert_eq!(
             cap_ids, expected_ids,
-            "Generic harness capabilities should match definition"
+            "Worker harness capabilities should match definition"
         );
 
         let base_id = provisioned
@@ -947,61 +1011,6 @@ mod tests {
         let result2 = initialize_org_harnesses(&db, DEFAULT_ORG_ID).await.unwrap();
         assert_eq!(result2.created, 0, "should be idempotent");
         assert_eq!(result2.unchanged, harnesses().len());
-    }
-
-    #[tokio::test]
-    async fn test_legacy_built_ins_are_released_on_reconcile() {
-        // Simulates an org upgraded from a previous version where
-        // `data-analyst` was a default built-in. After reconciliation, the row
-        // must remain (so existing references keep working) but with
-        // `is_built_in = false` so the user can edit/manage it.
-        let db = make_db();
-        seed_default_org(&db).await;
-
-        // Provision today's built-ins first so generic/base exist for parents.
-        initialize_org_harnesses(&db, DEFAULT_ORG_ID).await.unwrap();
-
-        // Inject a stale `data-analyst` built-in row directly.
-        let row = db
-            .create_harness(
-                DEFAULT_ORG_ID,
-                crate::storage::CreateHarnessRow {
-                    localizations: Default::default(),
-                    name: "data-analyst".to_string(),
-                    display_name: Some("Data Analyst".to_string()),
-                    icon: None,
-                    description: Some("legacy".to_string()),
-                    intro_markdown: None,
-                    short_description: None,
-                    starters: serde_json::json!([]),
-                    system_prompt: Some("legacy prompt".to_string()),
-                    parent_harness_id: None,
-                    default_model_id: None,
-                    tags: vec![],
-                    initial_files: serde_json::json!([]),
-                    mcp_servers: serde_json::json!({}),
-                    network_access: None,
-                    embedder_metadata: serde_json::json!({}),
-                    is_built_in: true,
-                },
-            )
-            .await
-            .unwrap();
-        assert!(row.is_built_in);
-
-        // Run reconciliation again — should release the legacy built-in.
-        initialize_org_harnesses(&db, DEFAULT_ORG_ID).await.unwrap();
-
-        let after = db
-            .get_harness_by_name(DEFAULT_ORG_ID, "data-analyst")
-            .await
-            .unwrap()
-            .expect("data-analyst row must still exist after reconcile");
-        assert!(
-            !after.is_built_in,
-            "legacy data-analyst row must no longer be flagged as built-in"
-        );
-        assert_eq!(after.id, row.id, "row identity preserved");
     }
 
     async fn seed_default_org(db: &StorageBackend) {

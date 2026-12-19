@@ -218,7 +218,7 @@ async fn create_agent(server: &TestServer) -> String {
             json!({
                 "name": format!("mcp-events-{}", uuid::Uuid::now_v7().simple()),
                 "system_prompt": "triage issues",
-                "harness_id": server.seed_generic_harness_id.clone(),
+                "harness_id": server.seed_worker_harness_id.clone(),
                 "mcpServers": {
                     "tracker": {
                         "url": MCP_URL,

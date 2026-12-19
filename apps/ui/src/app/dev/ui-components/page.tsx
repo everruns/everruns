@@ -119,10 +119,8 @@ const sampleAgent: Agent = {
   deleted_at: null,
   session_count: 12,
   effective_harness: {
-    id: "harness_generic",
     name: "generic",
     display_name: "Generic",
-    source: "explicit",
     status: "active",
   },
   channels: [

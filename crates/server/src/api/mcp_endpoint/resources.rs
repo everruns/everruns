@@ -213,13 +213,10 @@ async fn read_capabilities(org: &ResolvedOrg, state: &AppState) -> Result<String
 
 async fn read_harnesses(org: &ResolvedOrg, state: &AppState) -> Result<String, String> {
     let ctx = mcp_ctx(org, state);
-    let harnesses = crate::domains::harnesses::ListHarnesses {
-        search: None,
-        include_archived: false,
-    }
-    .run(&ctx)
-    .await
-    .map_err(|e| resource_error("harnesses", e))?;
+    let harnesses = crate::domains::harnesses::ListHarnesses {}
+        .run(&ctx)
+        .await
+        .map_err(|e| resource_error("harnesses", e))?;
 
     let summary: Vec<Value> = harnesses
         .into_iter()

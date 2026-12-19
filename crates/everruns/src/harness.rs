@@ -56,23 +56,35 @@ impl Harness {
         Self::preset(everruns_contracts::capability::BuiltInHarnessPreset::Conversation)
     }
 
-    /// The worker kit with no compute: working files, project instructions,
-    /// skills, long context, budgeting, subagents and task coordination.
-    /// Enable the corresponding host integrations to execute these capabilities.
-    /// Delegation needs a host with subagent and task backends.
+    /// The worker kit: working files, memory, project instructions, skills,
+    /// tasks, the web and the Bashkit shell. Enable the corresponding host
+    /// integrations to execute these capabilities. An Environment with its
+    /// own shell replaces Bashkit.
     pub fn worker() -> Self {
         Self::preset(everruns_contracts::capability::BuiltInHarnessPreset::Worker)
     }
 
-    /// Worker plus the Bashkit virtual shell.
-    pub fn bashkit_worker() -> Self {
-        Self::preset(everruns_contracts::capability::BuiltInHarnessPreset::BashkitWorker)
+    /// Worker plus repositories, GitHub and code navigation. Requires an
+    /// Environment that runs native processes (a sandbox or the host).
+    ///
+    /// The Harness carries no prompt: coding instructions belong to the Agent.
+    pub fn coding() -> Self {
+        Self::preset(everruns_contracts::capability::BuiltInHarnessPreset::Coding)
     }
 
-    /// Retired level; the closest current foundation with a shell.
-    #[deprecated(note = "Worker Base was retired; use bashkit_worker() for files and bash.")]
-    pub fn worker_base() -> Self {
-        Self::bashkit_worker()
+    /// A built-in preset by name: `base`, `conversation`, `worker` or `coding`.
+    ///
+    /// Retired names (`bashkit-worker`, `sandbox-worker`, `worker-base`,
+    /// `generic`) resolve to the preset that replaced them, so stored names
+    /// keep working on the server, agentd and in applications alike.
+    pub fn by_name(name: &str) -> Option<Self> {
+        everruns_contracts::capability::BuiltInHarnessPreset::by_name(name).map(Self::preset)
+    }
+
+    /// Worker; the Bashkit shell is part of every Worker now.
+    #[deprecated(note = "Bashkit Worker was folded into Worker; use worker().")]
+    pub fn bashkit_worker() -> Self {
+        Self::worker()
     }
 
     fn preset(preset: everruns_contracts::capability::BuiltInHarnessPreset) -> Self {
@@ -80,35 +92,15 @@ impl Harness {
         for capability in preset.effective_capabilities() {
             builder = builder.capability(capability);
         }
-        builder
-            .build()
-            .expect("built-in harness capabilities are valid")
-    }
-
-    /// Deprecated legacy Generic bundle, identical to the hosted legacy harness.
-    ///
-    /// Shares its capability definition with platform provisioning, so an application
-    /// preserves its existing bundle without a separate builder list that drifts.
-    ///
-    /// What it does *not* carry is the platform's base system prompt or its
-    /// presentation fields — a Harness holds neither, by design. Compose
-    /// instructions on the Agent and code-defined capabilities on top; the
-    /// harness is the floor, not a ceiling.
-    ///
-    /// Capabilities the built binary did not compile in are inert rather than
-    /// fatal, the same as any other reference to an unregistered capability,
-    /// so this is usable from a facade built with a narrower feature set.
-    #[deprecated(
-        note = "Choose base(), conversation(), worker(), or bashkit_worker(); Generic retains its legacy tool surface."
-    )]
-    pub fn generic() -> Self {
-        let mut builder = Harness::builder(everruns_contracts::capability::GENERIC_HARNESS_NAME);
-        for capability in everruns_contracts::generic_capabilities() {
-            builder = builder.capability(capability);
+        if preset.requires_sandbox() {
+            builder = builder.requires_capabilities(ComputeCapabilities {
+                native_processes: true,
+                ..Default::default()
+            });
         }
         builder
             .build()
-            .expect("the shared generic capability list is a valid Harness")
+            .expect("built-in harness capabilities are valid")
     }
 
     /// The application-defined Harness name.
@@ -602,7 +594,7 @@ mod tests {
             (Base, Harness::base()),
             (Conversation, Harness::conversation()),
             (Worker, Harness::worker()),
-            (BashkitWorker, Harness::bashkit_worker()),
+            (Coding, Harness::coding()),
         ] {
             let expected = preset.effective_capabilities();
             assert_eq!(harness.name(), preset.name());
@@ -620,20 +612,16 @@ mod tests {
     }
 
     #[test]
-    fn generic_carries_capability_config_through() {
-        // The floor is references *plus config*; dropping the config half
-        // would make the two surfaces agree on names while behaving
-        // differently, which is the drift this is meant to end.
-        let harness = Harness::generic();
-        let web_fetch = harness
-            .capabilities()
-            .iter()
-            .find(|capability| capability.capability_id() == "web_fetch")
-            .expect("web_fetch is part of generic");
-        assert_eq!(
-            web_fetch.config_value().get("enable_file_download"),
-            Some(&everruns_contracts::capability::serde_json::json!(true))
-        );
+    fn by_name_resolves_presets_and_retired_names() {
+        for name in ["base", "conversation", "worker", "coding"] {
+            assert_eq!(Harness::by_name(name).unwrap().name(), name);
+        }
+        for retired in ["bashkit-worker", "sandbox-worker", "worker-base", "generic"] {
+            assert_eq!(Harness::by_name(retired).unwrap().name(), "worker");
+        }
+        assert!(Harness::by_name("data-analyst").is_none());
+        assert!(Harness::coding().required_capabilities().native_processes);
+        assert!(!Harness::worker().required_capabilities().native_processes);
     }
 
     #[test]

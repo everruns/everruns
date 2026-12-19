@@ -58,7 +58,7 @@ async fn activity_buckets_turns_by_hour_and_reports_load_and_triggers() {
     org_init::initialize_org_harnesses(&backend, DEFAULT_ORG_ID)
         .await
         .expect("initialize built-in harnesses");
-    let harness_id = org_init::generic_harness_id(&backend, DEFAULT_ORG_ID)
+    let harness_id = org_init::worker_harness_id(&backend, DEFAULT_ORG_ID)
         .await
         .expect("generic harness id");
     let agent = backend
@@ -189,7 +189,7 @@ async fn channel_audience_counts_people_once_and_takes_the_median_first_reply() 
     org_init::initialize_org_harnesses(&backend, DEFAULT_ORG_ID)
         .await
         .expect("initialize built-in harnesses");
-    let harness_id = org_init::generic_harness_id(&backend, DEFAULT_ORG_ID)
+    let harness_id = org_init::worker_harness_id(&backend, DEFAULT_ORG_ID)
         .await
         .expect("generic harness id");
     let agent = backend

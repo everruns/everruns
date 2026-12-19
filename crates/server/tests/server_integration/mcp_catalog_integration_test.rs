@@ -47,7 +47,7 @@ async fn ensure_test_harness_id(
     org_init::initialize_org_harnesses(backend, TEST_ORG_ID)
         .await
         .expect("initialize built-in harnesses");
-    org_init::generic_harness_id(backend, TEST_ORG_ID)
+    org_init::worker_harness_id(backend, TEST_ORG_ID)
         .await
         .expect("generic harness id")
 }
@@ -133,7 +133,7 @@ async fn mcp_catalog_usage_counts_active_agents_once_and_stays_org_scoped() {
         .await
         .expect("initialize other org harnesses");
     let org1_harness = ensure_test_harness_id(&backend).await;
-    let org2_harness = org_init::generic_harness_id(&backend, other_org)
+    let org2_harness = org_init::worker_harness_id(&backend, other_org)
         .await
         .expect("other org generic harness");
 

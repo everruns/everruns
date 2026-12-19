@@ -55,7 +55,7 @@ async fn ensure_test_harness_id(
     org_init::initialize_org_harnesses(backend, TEST_ORG_ID)
         .await
         .expect("initialize built-in harnesses");
-    org_init::generic_harness_id(backend, TEST_ORG_ID)
+    org_init::worker_harness_id(backend, TEST_ORG_ID)
         .await
         .expect("generic harness id")
 }
@@ -2200,7 +2200,7 @@ async fn test_organization_settings_harness_roundtrip() {
         .list_harnesses(org.org_id, None, false)
         .await
         .expect("Failed to list harnesses");
-    let generic_id = harnesses.iter().find(|h| h.name == "generic").unwrap().id;
+    let generic_id = harnesses.iter().find(|h| h.name == "worker").unwrap().id;
     let base_id = harnesses.iter().find(|h| h.name == "base").unwrap().id;
 
     backend

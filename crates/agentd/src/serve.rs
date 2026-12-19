@@ -448,3 +448,54 @@ async fn bootstrap_once(
     }
     Ok(())
 }
+
+/// The install a node serves itself (`node --install`): the push API and
+/// `/v1/stream` beside the node's own routes, and its shard's control plane.
+///
+/// Decision: no separate gateway process. A hosted fleet's controller
+/// already reaches every node with the fleet token, so the install's routes
+/// sit behind the same token on the node listener, and its caller is the
+/// fleet's controller. Turning a fleet into an install is then one
+/// environment flag, with no new pods, Services or credentials.
+pub(crate) fn install_on_node(
+    gateway: Arc<crate::gateway::Gateway>,
+    store: crate::store::Store,
+) -> axum::Router {
+    let dp_key = match crate::executor::data_plane_key() {
+        Ok(Some(key)) => key,
+        _ => {
+            tracing::error!("node --install needs AGENTD_DP_KEY; serving no install");
+            return axum::Router::new();
+        }
+    };
+    install_on_node_with(gateway, store, dp_key)
+}
+
+/// [`install_on_node`], the plane's key given by the caller rather than
+/// read from `AGENTD_DP_KEY`: for a fleet that holds one key per plane.
+pub fn install_on_node_with(
+    gateway: Arc<crate::gateway::Gateway>,
+    store: crate::store::Store,
+    dp_key: seal::Key,
+) -> axum::Router {
+    let install = crate::install::Install::new(
+        crate::install::INSTALL,
+        dp_key,
+        Some(store.clone()),
+        Auth::default(),
+    );
+    gateway.set_install(install.clone());
+    tokio::spawn(crate::serve::bootstrap(gateway.clone(), install, false));
+    tokio::spawn(crate::install_stream::trim_loop(
+        gateway.clone(),
+        store.clone(),
+    ));
+    let api = crate::install::routes()
+        .merge(crate::install_stream::routes(store))
+        .layer(axum::Extension(crate::install::Caller(
+            crate::install::FLEET_CALLER.into(),
+        )))
+        .with_state(gateway.clone());
+    // The node listener already requires the fleet token on every route.
+    crate::install_stream::control_plane(gateway).merge(api)
+}

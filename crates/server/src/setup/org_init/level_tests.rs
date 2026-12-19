@@ -75,6 +75,8 @@ async fn new_built_in_names_preserve_colliding_custom_harnesses() {
         .unwrap();
     assert_eq!(preserved.name, "worker-custom-2");
     assert_eq!(preserved.display_name.as_deref(), Some("worker"));
+    // Custom harnesses fold into their agents and are archived, never deleted.
+    assert_eq!(preserved.status, "archived");
     assert_eq!(preserved.system_prompt, custom.system_prompt);
     assert_eq!(preserved.tags, custom.tags);
     assert!(!preserved.is_built_in);
@@ -90,13 +92,14 @@ async fn new_built_in_names_preserve_colliding_custom_harnesses() {
             .parent_harness_id,
         Some(custom.id)
     );
+    // Nothing points at the archived custom harness any more.
     assert_eq!(
         db.get_organization_settings(DEFAULT_ORG_ID)
             .await
             .unwrap()
             .unwrap()
             .default_harness_id,
-        Some(custom.id)
+        Some(base_harness_id(&db, DEFAULT_ORG_ID).await.unwrap())
     );
     let built_in = db
         .get_harness_by_name(DEFAULT_ORG_ID, "worker")
@@ -105,184 +108,6 @@ async fn new_built_in_names_preserve_colliding_custom_harnesses() {
         .unwrap();
     assert!(built_in.is_built_in);
     assert_ne!(built_in.id, custom.id);
-}
-
-#[tokio::test]
-async fn upgrade_pins_inherited_agents_without_changing_legacy_tools() {
-    let db = StorageBackend::test_database();
-    db.create_organization_with_id(
-        DEFAULT_ORG_ID,
-        CreateOrganizationRow {
-            public_id: DEFAULT_ORG_PUBLIC_ID.to_string(),
-            name: "Upgrade".into(),
-            created_by: None,
-        },
-    )
-    .await
-    .unwrap();
-    let legacy = vec![
-        crate::harnesses::built_in_harnesses()
-            .into_iter()
-            .find(|h| h.name == "base")
-            .unwrap(),
-    ];
-    // Reproduce the old org: Base, Generic default, with already-created agents.
-    let mut generic = crate::harnesses::built_in_harnesses()
-        .into_iter()
-        .find(|h| h.name == "generic")
-        .unwrap();
-    generic.roles = vec![BuiltInHarnessRole::Default];
-    generic.tags.push("default".into());
-    let mut legacy = legacy;
-    legacy.push(generic);
-    initialize_org_harnesses_with_definitions(&db, DEFAULT_ORG_ID, &legacy)
-        .await
-        .unwrap();
-    let generic = db
-        .get_harness_by_name(DEFAULT_ORG_ID, "generic")
-        .await
-        .unwrap()
-        .unwrap();
-    let base = db
-        .get_harness_by_name(DEFAULT_ORG_ID, "base")
-        .await
-        .unwrap()
-        .unwrap();
-    let legacy_caps = db
-        .get_harness_capabilities(generic.id.uuid())
-        .await
-        .unwrap();
-    let mut ids = vec![];
-    for (name, harness, source) in [
-        ("inherited", base.id, "organization_default"),
-        ("explicit", base.id, "explicit"),
-    ] {
-        let id = AgentId::new();
-        let agent = db
-            .create_agent(
-                DEFAULT_ORG_ID,
-                CreateAgentRow {
-                    completion_check: Default::default(),
-                    localizations: Default::default(),
-                    public_id: id.to_string(),
-                    name: name.into(),
-                    display_name: None,
-                    description: None,
-                    intro_markdown: None,
-                    short_description: None,
-                    starters: json!([]),
-                    system_prompt: "Test".into(),
-                    default_model_id: None,
-                    harness_id: harness,
-                    tags: vec![],
-                    initial_files: json!([]),
-                    tools: json!([]),
-                    mcp_servers: json!({}),
-                    network_access: None,
-                    max_iterations: None,
-                    parallel_tool_calls: None,
-                    max_output_tokens: None,
-                    communication: Default::default(),
-                    environments: None,
-                    is_built_in: false,
-                },
-            )
-            .await
-            .unwrap();
-        db.update_agent(
-            DEFAULT_ORG_ID,
-            agent.id,
-            UpdateAgent {
-                harness_source: Some(source.into()),
-                ..Default::default()
-            },
-        )
-        .await
-        .unwrap();
-        ids.push(agent.id);
-    }
-    initialize_org_harnesses(&db, DEFAULT_ORG_ID).await.unwrap();
-    let conversation = db
-        .get_harness_by_name(DEFAULT_ORG_ID, "conversation")
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(
-        db.get_organization_settings(DEFAULT_ORG_ID)
-            .await
-            .unwrap()
-            .unwrap()
-            .default_harness_id,
-        Some(conversation.id)
-    );
-    let inherited = db.get_agent(DEFAULT_ORG_ID, ids[0]).await.unwrap().unwrap();
-    assert_eq!(inherited.harness_id, generic.id);
-    assert_eq!(inherited.harness_source, "explicit");
-    assert_eq!(
-        db.get_agent(DEFAULT_ORG_ID, ids[1])
-            .await
-            .unwrap()
-            .unwrap()
-            .harness_id,
-        base.id
-    );
-    let after = db
-        .get_harness_by_name(DEFAULT_ORG_ID, "generic")
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(after.id, generic.id);
-    assert_eq!(after.status, "active");
-    assert!(after.tags.iter().any(|tag| tag == "deprecated"));
-    let caps = db.get_harness_capabilities(after.id.uuid()).await.unwrap();
-    assert_eq!(
-        caps.iter()
-            .map(|c| (&c.capability_id, &c.config))
-            .collect::<Vec<_>>(),
-        legacy_caps
-            .iter()
-            .map(|c| (&c.capability_id, &c.config))
-            .collect::<Vec<_>>()
-    );
-    db.patch_organization_settings(
-        DEFAULT_ORG_ID,
-        UpdateOrganizationSettings {
-            default_harness_id: UpdateField::Set(generic.id),
-            ..Default::default()
-        },
-    )
-    .await
-    .unwrap();
-    initialize_org_harnesses(&db, DEFAULT_ORG_ID).await.unwrap();
-    assert_eq!(
-        db.get_organization_settings(DEFAULT_ORG_ID)
-            .await
-            .unwrap()
-            .unwrap()
-            .default_harness_id,
-        Some(generic.id)
-    );
-    let again = initialize_org_harnesses(&db, DEFAULT_ORG_ID).await.unwrap();
-    assert_eq!(again.created, 0);
-    assert_eq!(again.updated, 0);
-    db.patch_organization_settings(
-        DEFAULT_ORG_ID,
-        UpdateOrganizationSettings {
-            default_harness_id: UpdateField::Set(base.id),
-            ..Default::default()
-        },
-    )
-    .await
-    .unwrap();
-    initialize_org_harnesses(&db, DEFAULT_ORG_ID).await.unwrap();
-    assert_eq!(
-        db.get_organization_settings(DEFAULT_ORG_ID)
-            .await
-            .unwrap()
-            .unwrap()
-            .default_harness_id,
-        Some(base.id)
-    );
 }
 
 #[tokio::test]
@@ -319,17 +144,10 @@ async fn worker_assignment_checks_inherited_high_risk_capabilities() {
     caller.user_id = Some(Uuid::now_v7());
     let ctx = Ctx::minimal_for_test(caller, db.clone(), None);
     assert!(check_harness_assignment(&ctx, base.id).await.is_ok());
-    let bashkit_worker = db
-        .get_harness_by_name(DEFAULT_ORG_ID, "bashkit-worker")
-        .await
-        .unwrap()
-        .unwrap();
-    let shell_error = check_harness_assignment(&ctx, bashkit_worker.id)
-        .await
-        .unwrap_err();
+    // Worker brings the Bashkit shell, so a member cannot assign it; an
+    // admin can.
+    let shell_error = check_harness_assignment(&ctx, worker.id).await.unwrap_err();
     assert!(shell_error.to_string().contains("bashkit_shell"));
-    // Worker no longer brings Spawn agents, so it holds no high-risk default.
-    assert!(check_harness_assignment(&ctx, worker.id).await.is_ok());
     let ctx = Ctx::minimal_for_test(Caller::internal(DEFAULT_ORG_ID), db, None);
     assert!(check_harness_assignment(&ctx, worker.id).await.is_ok());
 }
@@ -348,10 +166,8 @@ async fn startup_prepares_harness_upgrade_before_background_seed() {
     .await
     .unwrap();
     let mut legacy = crate::harnesses::built_in_harnesses();
-    legacy.retain(|h| h.name == "base" || h.name == "generic");
-    let generic = legacy.iter_mut().find(|h| h.name == "generic").unwrap();
-    generic.roles = vec![BuiltInHarnessRole::Default];
-    generic.tags.push("default".into());
+    legacy.retain(|h| h.name == "base");
+    legacy.push(legacy_generic().with_roles([BuiltInHarnessRole::Default]));
     initialize_org_harnesses_with_definitions(&db, DEFAULT_ORG_ID, &legacy)
         .await
         .unwrap();
@@ -380,33 +196,79 @@ async fn startup_prepares_harness_upgrade_before_background_seed() {
     );
 }
 
-/// Agents on the pre-tree Worker had a shell. After the split they keep the
-/// same compute: Bashkit by default, the full sandbox their policy names.
+fn legacy_generic() -> BuiltInHarnessDefinition {
+    BuiltInHarnessDefinition::new("generic", "Generic", "Legacy bundle", "")
+        .with_tags(["generic", "built-in"])
+        .with_capabilities([
+            BuiltInCapabilityDefinition::new("human_intent"),
+            BuiltInCapabilityDefinition::new("session_file_system"),
+            BuiltInCapabilityDefinition::with_config(
+                "web_fetch",
+                json!({"enable_file_download": true}),
+            ),
+            BuiltInCapabilityDefinition::with_config(
+                "error_disclosure",
+                json!({"mode": "detailed"}),
+            ),
+        ])
+}
+
+fn new_agent(name: &str, harness_id: HarnessId) -> CreateAgentRow {
+    CreateAgentRow {
+        completion_check: Default::default(),
+        localizations: Default::default(),
+        public_id: AgentId::new().to_string(),
+        name: name.into(),
+        display_name: None,
+        description: None,
+        intro_markdown: None,
+        short_description: None,
+        starters: json!([]),
+        system_prompt: "Test".into(),
+        default_model_id: None,
+        harness_id,
+        tags: vec![],
+        initial_files: json!([]),
+        tools: json!([]),
+        mcp_servers: json!({}),
+        network_access: None,
+        max_iterations: None,
+        parallel_tool_calls: None,
+        max_output_tokens: None,
+        communication: Default::default(),
+        environments: None,
+        is_built_in: false,
+    }
+}
+
+/// Bashkit Worker, Sandbox Worker and Generic retire onto Worker. Agents keep
+/// what they had: a capability Worker lacks or configures differently is
+/// written into the agent, and the retired rows stay, archived.
 #[tokio::test]
-async fn legacy_worker_bindings_move_to_the_worker_matching_their_compute() {
+async fn retired_built_ins_move_onto_worker_and_carry_the_difference() {
     let db = StorageBackend::test_database();
     db.create_organization_with_id(
         DEFAULT_ORG_ID,
         CreateOrganizationRow {
             public_id: DEFAULT_ORG_PUBLIC_ID.to_string(),
-            name: "Worker split".into(),
+            name: "Retire".into(),
             created_by: None,
         },
     )
     .await
     .unwrap();
-    // Reproduce the old chain: Worker under Worker Base, no Sandbox Worker.
-    let mut legacy: Vec<_> = crate::harnesses::built_in_harnesses()
-        .into_iter()
-        .filter(|h| h.name != "sandbox-worker")
-        .collect();
-    let position = |list: &Vec<BuiltInHarnessDefinition>, name: &str| {
-        list.iter().position(|h| h.name == name).unwrap()
-    };
-    let worker_base = legacy.remove(position(&legacy, "worker-base"));
-    legacy.insert(position(&legacy, "worker"), worker_base);
-    let worker_index = position(&legacy, "worker");
-    legacy[worker_index].parent_name = Some("worker-base".into());
+    // Reproduce an old org: today's presets plus the retired rows.
+    let mut legacy = crate::harnesses::built_in_harnesses();
+    legacy.push(
+        BuiltInHarnessDefinition::new("bashkit-worker", "Bashkit Worker", "", "")
+            .with_parent_name("worker")
+            .with_capabilities([BuiltInCapabilityDefinition::new("bashkit_shell")]),
+    );
+    legacy.push(
+        BuiltInHarnessDefinition::new("sandbox-worker", "Sandbox Worker", "", "")
+            .with_parent_name("worker"),
+    );
+    legacy.push(legacy_generic());
     initialize_org_harnesses_with_definitions(&db, DEFAULT_ORG_ID, &legacy)
         .await
         .unwrap();
@@ -420,13 +282,59 @@ async fn legacy_worker_bindings_move_to_the_worker_matching_their_compute() {
                 .id
         }
     };
-    let worker = id_of("worker").await;
-    let custom_child = db
+    let (bashkit, sandbox, generic) = (
+        id_of("bashkit-worker").await,
+        id_of("sandbox-worker").await,
+        id_of("generic").await,
+    );
+    db.patch_organization_settings(
+        DEFAULT_ORG_ID,
+        UpdateOrganizationSettings {
+            default_harness_id: UpdateField::Set(generic),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let on_bashkit = db
+        .create_agent(DEFAULT_ORG_ID, new_agent("shell", bashkit))
+        .await
+        .unwrap();
+    let on_generic = db
+        .create_agent(DEFAULT_ORG_ID, new_agent("generic", generic))
+        .await
+        .unwrap();
+    // Its own web_fetch config wins over the carried one.
+    db.set_agent_capabilities(
+        on_generic.id.uuid(),
+        vec![(
+            "web_fetch".into(),
+            0,
+            json!({"enable_file_download": false}),
+        )],
+    )
+    .await
+    .unwrap();
+    let following_default = db
+        .create_agent(DEFAULT_ORG_ID, new_agent("follower", generic))
+        .await
+        .unwrap();
+    db.update_agent(
+        DEFAULT_ORG_ID,
+        following_default.id,
+        UpdateAgent {
+            harness_source: Some("organization_default".into()),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let child = db
         .create_harness(
             DEFAULT_ORG_ID,
             CreateHarnessRow {
                 localizations: Default::default(),
-                name: "support".into(),
+                name: "my-coding".into(),
                 display_name: None,
                 icon: None,
                 description: None,
@@ -434,7 +342,7 @@ async fn legacy_worker_bindings_move_to_the_worker_matching_their_compute() {
                 short_description: None,
                 starters: json!([]),
                 system_prompt: None,
-                parent_harness_id: Some(worker),
+                parent_harness_id: Some(sandbox),
                 default_model_id: None,
                 tags: vec![],
                 initial_files: json!([]),
@@ -446,84 +354,49 @@ async fn legacy_worker_bindings_move_to_the_worker_matching_their_compute() {
         )
         .await
         .unwrap();
-    db.patch_organization_settings(
-        DEFAULT_ORG_ID,
-        UpdateOrganizationSettings {
-            default_harness_id: UpdateField::Set(worker),
-            ..Default::default()
-        },
-    )
-    .await
-    .unwrap();
-    let policy = |kind: &str| json!({"default": "main", "templates": {"main": {"target": {"kind": kind, "provider": "daytona"}}}});
-    let mut agents = vec![];
-    for (name, environments) in [
-        ("plain", None),
-        ("daytona", Some(policy("managed"))),
-        ("bashkit-policy", Some(policy("vfs"))),
-    ] {
-        let id = AgentId::new();
-        let agent = db
-            .create_agent(
-                DEFAULT_ORG_ID,
-                CreateAgentRow {
-                    completion_check: Default::default(),
-                    localizations: Default::default(),
-                    public_id: id.to_string(),
-                    name: name.into(),
-                    display_name: None,
-                    description: None,
-                    intro_markdown: None,
-                    short_description: None,
-                    starters: json!([]),
-                    system_prompt: "Test".into(),
-                    default_model_id: None,
-                    harness_id: worker,
-                    tags: vec![],
-                    initial_files: json!([]),
-                    tools: json!([]),
-                    mcp_servers: json!({}),
-                    network_access: None,
-                    max_iterations: None,
-                    parallel_tool_calls: None,
-                    max_output_tokens: None,
-                    communication: Default::default(),
-                    environments,
-                    is_built_in: false,
-                },
-            )
-            .await
-            .unwrap();
-        agents.push(agent.id);
-    }
 
     initialize_org_harnesses(&db, DEFAULT_ORG_ID).await.unwrap();
+    let again = initialize_org_harnesses(&db, DEFAULT_ORG_ID).await.unwrap();
+    assert!(!again.has_changes(), "retirement runs once: {again:?}");
 
-    let bashkit_worker = id_of("bashkit-worker").await;
-    let sandbox_worker = id_of("sandbox-worker").await;
-    assert_eq!(id_of("worker").await, worker, "Worker keeps its ID");
-    let agent = |index: usize| {
+    let worker = id_of("worker").await;
+    let agent = |id| {
         let db = &db;
-        let id = agents[index];
         async move { db.get_agent(DEFAULT_ORG_ID, id).await.unwrap().unwrap() }
     };
-    assert_eq!(agent(0).await.harness_id, bashkit_worker);
-    let daytona = agent(1).await;
-    assert_eq!(daytona.harness_id, sandbox_worker);
-    assert!(daytona.environments.is_some(), "full sandbox policy kept");
-    let bashkit_policy = agent(2).await;
-    assert_eq!(bashkit_policy.harness_id, bashkit_worker);
+    let caps = |id: AgentId| {
+        let db = &db;
+        async move {
+            db.get_agent_capabilities(id.uuid())
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|c| (c.capability_id, c.config))
+                .collect::<Vec<_>>()
+        }
+    };
+    assert_eq!(agent(on_bashkit.id).await.harness_id, worker);
     assert!(
-        bashkit_policy.environments.is_none(),
-        "the sealed harness already supplies Bashkit"
+        caps(on_bashkit.id).await.is_empty(),
+        "Worker already carries everything Bashkit Worker had"
     );
+    assert_eq!(agent(on_generic.id).await.harness_id, worker);
     assert_eq!(
-        db.get_harness(DEFAULT_ORG_ID, custom_child.id)
+        caps(on_generic.id).await,
+        vec![
+            ("web_fetch".into(), json!({"enable_file_download": false})),
+            ("human_intent".into(), json!({})),
+            ("error_disclosure".into(), json!({"mode": "detailed"})),
+        ]
+    );
+    let follower = agent(following_default.id).await;
+    assert_eq!(follower.harness_id, worker);
+    assert_eq!(follower.harness_source, "explicit");
+    assert!(
+        caps(following_default.id)
             .await
-            .unwrap()
-            .unwrap()
-            .parent_harness_id,
-        Some(bashkit_worker)
+            .iter()
+            .any(|(id, _)| id == "human_intent")
     );
     assert_eq!(
         db.get_organization_settings(DEFAULT_ORG_ID)
@@ -531,32 +404,159 @@ async fn legacy_worker_bindings_move_to_the_worker_matching_their_compute() {
             .unwrap()
             .unwrap()
             .default_harness_id,
-        Some(bashkit_worker)
+        Some(id_of("conversation").await)
     );
-    let worker_row = db
-        .get_harness(DEFAULT_ORG_ID, worker)
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(worker_row.parent_harness_id, Some(id_of("base").await));
-    let worker_caps = db.get_harness_capabilities(worker.uuid()).await.unwrap();
-    assert!(
-        !worker_caps
-            .iter()
-            .any(|capability| capability.capability_id == "bashkit_shell")
+    assert_eq!(
+        db.get_harness(DEFAULT_ORG_ID, child.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .parent_harness_id,
+        Some(worker)
     );
+    for retired in [bashkit, sandbox, generic] {
+        let row = db
+            .get_harness(DEFAULT_ORG_ID, retired)
+            .await
+            .unwrap()
+            .expect("retired rows are kept");
+        assert_eq!(row.status, "archived");
+        assert!(row.tags.iter().any(|tag| tag == "deprecated"));
+    }
+}
 
-    // New bindings to the new Worker survive later startups.
-    db.update_agent(
+/// A custom harness's layer is written beneath its agents' own configuration,
+/// the agents move to the preset it was built on, and the harness is archived.
+#[tokio::test]
+async fn custom_harnesses_fold_into_their_agents() {
+    let db = StorageBackend::test_database();
+    db.create_organization_with_id(
         DEFAULT_ORG_ID,
-        agents[0],
-        UpdateAgent {
-            harness_id: Some(worker),
-            ..Default::default()
+        CreateOrganizationRow {
+            public_id: DEFAULT_ORG_PUBLIC_ID.to_string(),
+            name: "Fold".into(),
+            created_by: None,
         },
     )
     .await
     .unwrap();
     initialize_org_harnesses(&db, DEFAULT_ORG_ID).await.unwrap();
-    assert_eq!(agent(0).await.harness_id, worker);
+    let worker = db
+        .get_harness_by_name(DEFAULT_ORG_ID, "worker")
+        .await
+        .unwrap()
+        .unwrap()
+        .id;
+    let custom = db
+        .create_harness(
+            DEFAULT_ORG_ID,
+            CreateHarnessRow {
+                localizations: Default::default(),
+                name: "support".into(),
+                display_name: None,
+                icon: None,
+                description: None,
+                intro_markdown: Some("I answer support questions.".into()),
+                short_description: None,
+                starters: json!([]),
+                system_prompt: Some("Harness prompt.".into()),
+                parent_harness_id: Some(worker),
+                default_model_id: None,
+                tags: vec![],
+                initial_files: json!([{"path": "/guide.md", "content": "Guide", "encoding": "text", "is_readonly": true}]),
+                mcp_servers: json!({}),
+                is_built_in: false,
+                network_access: None,
+                embedder_metadata: json!({}),
+            },
+        )
+        .await
+        .unwrap();
+    db.set_harness_capabilities(
+        custom.id.uuid(),
+        vec![("current_time".into(), 0, json!({}))],
+    )
+    .await
+    .unwrap();
+    let mut row = new_agent("helper", custom.id);
+    row.system_prompt = "Agent prompt.".into();
+    let agent = db.create_agent(DEFAULT_ORG_ID, row).await.unwrap();
+    db.set_agent_capabilities(agent.id.uuid(), vec![("web_fetch".into(), 0, json!({}))])
+        .await
+        .unwrap();
+
+    let first = initialize_org_harnesses(&db, DEFAULT_ORG_ID).await.unwrap();
+    assert!(first.has_changes());
+    let again = initialize_org_harnesses(&db, DEFAULT_ORG_ID).await.unwrap();
+    assert!(!again.has_changes(), "folding runs once: {again:?}");
+
+    let folded = db
+        .get_agent(DEFAULT_ORG_ID, agent.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(folded.harness_id, worker);
+    assert_eq!(folded.harness_source, "explicit");
+    assert_eq!(folded.system_prompt, "Harness prompt.\n\nAgent prompt.");
+    assert_eq!(
+        folded.intro_markdown.as_deref(),
+        Some("I answer support questions.")
+    );
+    assert!(folded.initial_files.to_string().contains("/guide.md"));
+    let caps: Vec<_> = db
+        .get_agent_capabilities(agent.id.uuid())
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|c| c.capability_id)
+        .collect();
+    assert!(caps.contains(&"current_time".to_string()), "{caps:?}");
+    assert!(caps.contains(&"web_fetch".to_string()), "{caps:?}");
+    let archived = db
+        .get_harness(DEFAULT_ORG_ID, custom.id)
+        .await
+        .unwrap()
+        .expect("custom rows are kept");
+    assert_eq!(archived.status, "archived");
+}
+
+/// Callers name a preset; retired names resolve to their replacement and an
+/// unknown name is a client error that lists the presets.
+#[tokio::test]
+async fn preset_names_resolve_to_the_org_rows() {
+    let db = StorageBackend::test_database();
+    db.create_organization_with_id(
+        DEFAULT_ORG_ID,
+        CreateOrganizationRow {
+            public_id: DEFAULT_ORG_PUBLIC_ID.to_string(),
+            name: "Presets".into(),
+            created_by: None,
+        },
+    )
+    .await
+    .unwrap();
+    initialize_org_harnesses(&db, DEFAULT_ORG_ID).await.unwrap();
+    let preset = |name: &'static str| {
+        let db = &db;
+        async move { crate::domains::harnesses::queries::preset_id(db, DEFAULT_ORG_ID, name).await }
+    };
+    let worker = db
+        .get_harness_by_name(DEFAULT_ORG_ID, "worker")
+        .await
+        .unwrap()
+        .unwrap()
+        .id;
+    assert_eq!(preset("worker").await.unwrap(), worker);
+    assert_eq!(preset("generic").await.unwrap(), worker);
+    assert_eq!(
+        preset("base").await.unwrap(),
+        base_harness_id(&db, DEFAULT_ORG_ID).await.unwrap()
+    );
+    let error = preset("research").await.unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("base, conversation, worker, coding"),
+        "{error}"
+    );
 }

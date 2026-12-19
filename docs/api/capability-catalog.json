@@ -18,6 +18,7 @@
       "id": "a2a_agent_delegation",
       "name": "A2A Agent Delegation",
       "status": "available",
+      "tier": "agent",
       "tools": []
     },
     {
@@ -35,6 +36,7 @@
       "id": "a2ui",
       "name": "A2UI",
       "status": "available",
+      "tier": "agent",
       "tools": []
     },
     {
@@ -54,6 +56,7 @@
       "id": "ag_ui_delegation",
       "name": "AG-UI Agent Delegation",
       "status": "available",
+      "tier": "agent",
       "tools": []
     },
     {
@@ -69,6 +72,7 @@
       "id": "agent_instructions",
       "name": "AGENTS.md",
       "status": "available",
+      "tier": "system",
       "tools": []
     },
     {
@@ -86,6 +90,7 @@
       "id": "agent_memory",
       "name": "Memory",
       "status": "available",
+      "tier": "agent",
       "tools": [
         "accept",
         "forget",
@@ -107,6 +112,7 @@
       "id": "agentid",
       "name": "[Experimental] AgentID sign-in",
       "status": "available",
+      "tier": "agent",
       "tools": [
         "agentid_authorize"
       ]
@@ -124,6 +130,7 @@
       "id": "ask_user",
       "name": "Ask User",
       "status": "available",
+      "tier": "agent",
       "tools": [
         "ask_user"
       ]
@@ -141,6 +148,7 @@
       "id": "ast_edit",
       "name": "AST Edit",
       "status": "available",
+      "tier": "agent",
       "tools": [
         "ast_edit"
       ]
@@ -158,6 +166,7 @@
       "id": "ast_grep",
       "name": "AST Grep",
       "status": "available",
+      "tier": "agent",
       "tools": [
         "ast_grep"
       ]
@@ -175,6 +184,7 @@
       "id": "auto_tool_search",
       "name": "Auto Tool Search",
       "status": "available",
+      "tier": "system",
       "tools": []
     },
     {
@@ -190,6 +200,7 @@
       "id": "automatic_session_titles",
       "name": "Automatic session titles",
       "status": "available",
+      "tier": "system",
       "tools": []
     },
     {
@@ -205,6 +216,7 @@
       "id": "background_execution",
       "name": "Background Execution",
       "status": "available",
+      "tier": "agent",
       "tools": [
         "spawn_background"
       ]
@@ -226,6 +238,7 @@
       "id": "bashkit_shell",
       "name": "Bashkit Shell",
       "status": "available",
+      "tier": "agent",
       "tools": [
         "bash"
       ]
@@ -247,6 +260,7 @@
       "id": "boxd",
       "name": "boxd",
       "status": "available",
+      "tier": "agent",
       "tools": [
         "boxd_create_sandbox",
         "boxd_exec",
@@ -269,6 +283,7 @@
       "id": "brave_search",
       "name": "[Experimental] Brave Search",
       "status": "available",
+      "tier": "agent",
       "tools": [
         "brave_web_search"
       ]
@@ -290,6 +305,7 @@
       "id": "browser_use",
       "name": "Browser Use",
       "status": "available",
+      "tier": "agent",
       "tools": [
         "browser"
       ]
@@ -311,6 +327,7 @@
       "id": "browserless",
       "name": "Browserless",
       "status": "available",
+      "tier": "agent",
       "tools": [
         "browserless_close_browser",
         "browserless_content",
@@ -336,6 +353,7 @@
       "id": "btw",
       "name": "BTW",
       "status": "available",
+      "tier": "system",
       "tools": []
     },
     {
@@ -353,6 +371,7 @@
       "id": "budgeting",
       "name": "Budgeting",
       "status": "available",
+      "tier": "system",
       "tools": [
         "check_budget"
       ]
@@ -370,6 +389,7 @@
       "id": "channel_context",
       "name": "Channel thread context",
       "status": "available",
+      "tier": "system",
       "tools": []
     },
     {
@@ -387,6 +407,7 @@
       "id": "citation_retrieval",
       "name": "Retrieval citations",
       "status": "available",
+      "tier": "agent",
       "tools": []
     },
     {
@@ -404,6 +425,7 @@
       "id": "citation_verification",
       "name": "Citation verification",
       "status": "available",
+      "tier": "agent",
       "tools": []
     },
     {
@@ -421,6 +443,7 @@
       "id": "citation_web",
       "name": "Web citations",
       "status": "available",
+      "tier": "agent",
       "tools": []
     },
     {
@@ -436,6 +459,7 @@
       "id": "claude_message_threads",
       "name": "Claude Message Threads",
       "status": "available",
+      "tier": "system",
       "tools": []
     },
     {
@@ -451,6 +475,7 @@
       "id": "claude_tool_search",
       "name": "Claude Tool Search",
       "status": "available",
+      "tier": "system",
       "tools": []
     },
     {
@@ -468,6 +493,7 @@
       "id": "compaction",
       "name": "Compaction",
       "status": "available",
+      "tier": "system",
       "tools": []
     },
     {
@@ -483,6 +509,7 @@
       "id": "completion_requirements",
       "name": "Completion Requirements",
       "status": "available",
+      "tier": "agent",
       "tools": []
     },
     {
@@ -502,6 +529,7 @@
       "id": "computer_use",
       "name": "Computer Use",
       "status": "available",
+      "tier": "agent",
       "tools": [
         "computer"
       ]
@@ -523,6 +551,7 @@
       "id": "container_sandbox",
       "name": "Container Sandbox",
       "status": "available",
+      "tier": "agent",
       "tools": [
         "sandbox_create",
         "sandbox_download",
@@ -549,6 +578,7 @@
       "id": "coordinator",
       "name": "Coordinator",
       "status": "available",
+      "tier": "agent",
       "tools": []
     },
     {
@@ -564,6 +594,7 @@
       "id": "current_time",
       "name": "Current Time",
       "status": "available",
+      "tier": "system",
       "tools": [
         "get_current_time"
       ]
@@ -581,6 +612,7 @@
       "id": "cursor",
       "name": "Cursor",
       "status": "available",
+      "tier": "agent",
       "tools": [
         "cursor_add_followup",
         "cursor_delete_agent",
@@ -595,21 +627,18 @@
     },
     {
       "category": "Data",
-      "dependencies": [
-        "session_file_system"
-      ],
+      "dependencies": [],
       "docs_slug": "data-knowledge",
       "feature_flag": null,
-      "features": [
-        "file_system"
-      ],
+      "features": [],
       "grades": [
         "prod",
         "dev"
       ],
       "id": "data_knowledge",
       "name": "Data Knowledge",
-      "status": "available",
+      "status": "retired",
+      "tier": "agent",
       "tools": []
     },
     {
@@ -629,6 +658,7 @@
       "id": "daytona",
       "name": "Daytona",
       "status": "available",
+      "tier": "agent",
       "tools": [
         "daytona_create_sandbox",
         "daytona_download_workspace",
@@ -657,6 +687,7 @@
       "id": "dreaming",
       "name": "Dreaming",
       "status": "available",
+      "tier": "agent",
       "tools": []
     },
     {
@@ -672,6 +703,7 @@
       "id": "dry_run",
       "name": "Dry Run",
       "status": "available",
+      "tier": "agent",
       "tools": []
     },
     {
@@ -687,6 +719,7 @@
       "id": "duckduckgo",
       "name": "[Experimental] DuckDuckGo",
       "status": "available",
+      "tier": "agent",
       "tools": [
         "duckduckgo_instant_answer"
       ]
@@ -708,6 +741,7 @@
       "id": "e2b",
       "name": "E2B",
       "status": "available",
+      "tier": "agent",
       "tools": [
         "e2b_create_sandbox",
         "e2b_exec",
@@ -730,6 +764,7 @@
       "id": "error_disclosure",
       "name": "Error Disclosure",
       "status": "available",
+      "tier": "system",
       "tools": []
     },
     {
@@ -745,6 +780,7 @@
       "id": "gemini_stateless",
       "name": "Gemini Stateless",
       "status": "available",
+      "tier": "system",
       "tools": []
     },
     {
@@ -760,6 +796,7 @@
       "id": "github",
       "name": "GitHub",
       "status": "available",
+      "tier": "agent",
       "tools": [
         "get_github_pull_request",
         "get_github_pull_request_diff",
@@ -784,6 +821,7 @@
       "id": "github_scout",
       "name": "GitHub Scout",
       "status": "available",
+      "tier": "agent",
       "tools": []
     },
     {
@@ -799,6 +837,7 @@
       "id": "guardrails",
       "name": "Guardrails",
       "status": "available",
+      "tier": "agent",
       "tools": []
     },
     {
@@ -814,6 +853,7 @@
       "id": "human_intent",
       "name": "Human Intent",
       "status": "available",
+      "tier": "system",
       "tools": []
     },
     {
@@ -829,6 +869,7 @@
       "id": "image_generation",
       "name": "Image Generation",
       "status": "available",
+      "tier": "agent",
       "tools": [
         "edit_image",
         "generate_image"
@@ -847,6 +888,7 @@
       "id": "infinity_context",
       "name": "Infinity Context",
       "status": "deprecated",
+      "tier": "system",
       "tools": [
         "query_history"
       ]
@@ -864,6 +906,7 @@
       "id": "jev",
       "name": "[Experimental] Jev Decisions",
       "status": "available",
+      "tier": "agent",
       "tools": [
         "jev_decision"
       ]
@@ -885,6 +928,7 @@
       "id": "knowledge",
       "name": "Knowledge",
       "status": "available",
+      "tier": "agent",
       "tools": [
         "browse_knowledge",
         "search_knowledge"
@@ -903,6 +947,7 @@
       "id": "loop_detection",
       "name": "Tool Loop Detection",
       "status": "available",
+      "tier": "system",
       "tools": []
     },
     {
@@ -918,6 +963,7 @@
       "id": "lsp",
       "name": "Language Server (LSP)",
       "status": "available",
+      "tier": "agent",
       "tools": [
         "lsp_code_actions",
         "lsp_definition",
@@ -941,6 +987,7 @@
       "id": "message_metadata",
       "name": "Message Metadata",
       "status": "available",
+      "tier": "system",
       "tools": []
     },
     {
@@ -960,6 +1007,7 @@
       "id": "modal",
       "name": "Modal",
       "status": "available",
+      "tier": "agent",
       "tools": [
         "modal_create_sandbox",
         "modal_exec",
@@ -984,6 +1032,7 @@
       "id": "model_scout",
       "name": "Model Scout",
       "status": "available",
+      "tier": "agent",
       "tools": []
     },
     {
@@ -999,6 +1048,7 @@
       "id": "native_async_tools",
       "name": "Native Async Tools",
       "status": "available",
+      "tier": "system",
       "tools": []
     },
     {
@@ -1014,6 +1064,7 @@
       "id": "openai_server_tools",
       "name": "OpenAI Server Tools",
       "status": "available",
+      "tier": "system",
       "tools": []
     },
     {
@@ -1029,6 +1080,7 @@
       "id": "openai_tool_search",
       "name": "OpenAI Tool Search",
       "status": "available",
+      "tier": "system",
       "tools": []
     },
     {
@@ -1044,6 +1096,7 @@
       "id": "openrouter_server_tools",
       "name": "OpenRouter Server Tools",
       "status": "available",
+      "tier": "system",
       "tools": []
     },
     {
@@ -1059,6 +1112,7 @@
       "id": "openrouter_workspace",
       "name": "OpenRouter Workspace",
       "status": "available",
+      "tier": "agent",
       "tools": [
         "check_openrouter_policy_compatibility",
         "inspect_openrouter_workspace"
@@ -1079,6 +1133,7 @@
       "id": "openui",
       "name": "OpenUI",
       "status": "available",
+      "tier": "agent",
       "tools": []
     },
     {
@@ -1094,6 +1149,7 @@
       "id": "output_truncation",
       "name": "Output Truncation",
       "status": "available",
+      "tier": "system",
       "tools": []
     },
     {
@@ -1109,6 +1165,7 @@
       "id": "parallel_search",
       "name": "Parallel Search and Fetch",
       "status": "available",
+      "tier": "agent",
       "tools": []
     },
     {
@@ -1124,6 +1181,7 @@
       "id": "parallel_tool_calls",
       "name": "Parallel Tool Calls",
       "status": "available",
+      "tier": "system",
       "tools": []
     },
     {
@@ -1142,6 +1200,7 @@
       "id": "platform",
       "name": "Platform",
       "status": "available",
+      "tier": "agent",
       "tools": [
         "discover",
         "execute",
@@ -1161,6 +1220,7 @@
       "id": "platform_management",
       "name": "Platform Management",
       "status": "retired",
+      "tier": "agent",
       "tools": []
     },
     {
@@ -1176,6 +1236,7 @@
       "id": "plugins",
       "name": "Plugins",
       "status": "available",
+      "tier": "system",
       "tools": [
         "load_plugin",
         "search_plugins"
@@ -1194,6 +1255,7 @@
       "id": "poppy_client",
       "name": "Poppy Personal Agent",
       "status": "available",
+      "tier": "agent",
       "tools": [
         "poppy_close",
         "poppy_discover",
@@ -1215,6 +1277,7 @@
       "id": "progress_guard",
       "name": "Progress Guard",
       "status": "available",
+      "tier": "system",
       "tools": []
     },
     {
@@ -1230,6 +1293,7 @@
       "id": "prompt_caching",
       "name": "Prompt Caching",
       "status": "available",
+      "tier": "system",
       "tools": []
     },
     {
@@ -1245,6 +1309,7 @@
       "id": "prompt_canary_guardrail",
       "name": "Prompt Canary Guardrail",
       "status": "available",
+      "tier": "agent",
       "tools": []
     },
     {
@@ -1260,6 +1325,7 @@
       "id": "published_views",
       "name": "Published views",
       "status": "available",
+      "tier": "agent",
       "tools": [
         "publish_view"
       ]
@@ -1277,6 +1343,7 @@
       "id": "reactions",
       "name": "Reactions",
       "status": "available",
+      "tier": "agent",
       "tools": [
         "react"
       ]
@@ -1294,6 +1361,7 @@
       "id": "repo_map",
       "name": "Repo Map",
       "status": "available",
+      "tier": "agent",
       "tools": [
         "repo_map",
         "repo_symbols"
@@ -1314,6 +1382,7 @@
       "id": "repositories",
       "name": "Repositories",
       "status": "available",
+      "tier": "agent",
       "tools": [
         "repo_add",
         "repo_status",
@@ -1333,6 +1402,7 @@
       "id": "resource_discovery",
       "name": "[Experimental] Agentic Resource Discovery",
       "status": "available",
+      "tier": "system",
       "tools": [
         "attach_resource",
         "discover_resources",
@@ -1352,6 +1422,7 @@
       "id": "roles",
       "name": "Roles",
       "status": "available",
+      "tier": "agent",
       "tools": [
         "roles_assign",
         "roles_current",
@@ -1374,6 +1445,7 @@
       "id": "sandbox_desktop",
       "name": "Sandbox Desktop",
       "status": "available",
+      "tier": "agent",
       "tools": [
         "computer"
       ]
@@ -1395,6 +1467,7 @@
       "id": "sandbox_fleet",
       "name": "Sandbox Fleet",
       "status": "available",
+      "tier": "agent",
       "tools": [
         "sandbox_checkpoint",
         "sandbox_create",
@@ -1419,6 +1492,7 @@
       "id": "self_budget",
       "name": "Self-Budget",
       "status": "available",
+      "tier": "system",
       "tools": []
     },
     {
@@ -1434,6 +1508,7 @@
       "id": "session",
       "name": "Session",
       "status": "available",
+      "tier": "system",
       "tools": [
         "get_session_info",
         "write_session_title"
@@ -1454,6 +1529,7 @@
       "id": "session_file_system",
       "name": "File System",
       "status": "available",
+      "tier": "agent",
       "tools": [
         "delete_file",
         "edit_file",
@@ -1484,6 +1560,7 @@
       "id": "session_sandbox",
       "name": "Managed Sandbox",
       "status": "available",
+      "tier": "agent",
       "tools": [
         "bash",
         "edit_file",
@@ -1511,6 +1588,7 @@
       "id": "session_schedule",
       "name": "Schedules",
       "status": "available",
+      "tier": "agent",
       "tools": [
         "cancel_schedule",
         "create_schedule",
@@ -1532,6 +1610,7 @@
       "id": "session_sql_database",
       "name": "SQL Database",
       "status": "available",
+      "tier": "agent",
       "tools": [
         "sql_execute",
         "sql_query",
@@ -1554,6 +1633,7 @@
       "id": "session_storage",
       "name": "Storage",
       "status": "available",
+      "tier": "agent",
       "tools": [
         "kv_store",
         "secret_store"
@@ -1574,6 +1654,7 @@
       "id": "session_tasks",
       "name": "Session Tasks",
       "status": "available",
+      "tier": "agent",
       "tools": [
         "cancel_task",
         "get_task",
@@ -1597,6 +1678,7 @@
       "id": "shell_code_mode",
       "name": "Shell Code Mode",
       "status": "available",
+      "tier": "agent",
       "tools": [
         "tools"
       ]
@@ -1614,6 +1696,7 @@
       "id": "sibling_communication",
       "name": "Sibling communication",
       "status": "available",
+      "tier": "agent",
       "tools": [
         "message_agent",
         "read_run_conversation"
@@ -1634,6 +1717,7 @@
       "id": "skills",
       "name": "Agent Skills",
       "status": "available",
+      "tier": "system",
       "tools": [
         "activate_skill",
         "list_skills"
@@ -1656,6 +1740,7 @@
       "id": "slack",
       "name": "Slack",
       "status": "available",
+      "tier": "agent",
       "tools": [
         "slack_add_reaction",
         "slack_lookup_user",
@@ -1678,6 +1763,7 @@
       "id": "slack_model_view",
       "name": "Slack messages",
       "status": "available",
+      "tier": "agent",
       "tools": []
     },
     {
@@ -1693,6 +1779,7 @@
       "id": "soft_approval",
       "name": "Soft Approval",
       "status": "available",
+      "tier": "agent",
       "tools": [
         "record_approval",
         "request_approval",
@@ -1716,6 +1803,7 @@
       "id": "spawn_agents",
       "name": "Spawn agents",
       "status": "available",
+      "tier": "agent",
       "tools": []
     },
     {
@@ -1731,6 +1819,7 @@
       "id": "stateless_todo_list",
       "name": "Task Management",
       "status": "available",
+      "tier": "agent",
       "tools": [
         "report_done",
         "report_problem",
@@ -1750,6 +1839,7 @@
       "id": "system_commands",
       "name": "System Commands",
       "status": "available",
+      "tier": "system",
       "tools": []
     },
     {
@@ -1767,6 +1857,7 @@
       "id": "threads",
       "name": "Threads",
       "status": "available",
+      "tier": "agent",
       "tools": [
         "close_thread",
         "get_thread",
@@ -1788,6 +1879,7 @@
       "id": "tool_approval",
       "name": "Tool Approval Gate",
       "status": "available",
+      "tier": "agent",
       "tools": []
     },
     {
@@ -1803,6 +1895,7 @@
       "id": "tool_call_repair",
       "name": "Tool Call Repair",
       "status": "available",
+      "tier": "system",
       "tools": []
     },
     {
@@ -1820,6 +1913,7 @@
       "id": "tool_output_distillation",
       "name": "Tool Output Distillation",
       "status": "available",
+      "tier": "system",
       "tools": []
     },
     {
@@ -1837,6 +1931,7 @@
       "id": "tool_output_persistence",
       "name": "Tool Output Persistence",
       "status": "available",
+      "tier": "system",
       "tools": []
     },
     {
@@ -1852,6 +1947,7 @@
       "id": "tool_search",
       "name": "Tool Search",
       "status": "available",
+      "tier": "system",
       "tools": [
         "tool_search"
       ]
@@ -1869,6 +1965,7 @@
       "id": "usage_limit_auto_continue",
       "name": "Auto-Continue After Usage Limit",
       "status": "available",
+      "tier": "system",
       "tools": []
     },
     {
@@ -1884,6 +1981,7 @@
       "id": "user_hooks",
       "name": "User Hooks",
       "status": "available",
+      "tier": "agent",
       "tools": []
     },
     {
@@ -1899,6 +1997,7 @@
       "id": "user_mcp",
       "name": "User MCP Servers",
       "status": "available",
+      "tier": "agent",
       "tools": [
         "add_user_mcp_server",
         "connect_mcp_server",
@@ -1924,6 +2023,7 @@
       "id": "video_generation",
       "name": "Video Generation",
       "status": "available",
+      "tier": "agent",
       "tools": [
         "generate_video"
       ]
@@ -1941,6 +2041,7 @@
       "id": "web_fetch",
       "name": "Web Fetch",
       "status": "available",
+      "tier": "agent",
       "tools": [
         "web_fetch"
       ]
@@ -1958,6 +2059,7 @@
       "id": "web_search",
       "name": "Web search",
       "status": "available",
+      "tier": "agent",
       "tools": [
         "web_search"
       ]

@@ -1302,40 +1302,18 @@ mod tests {
     }
 
     #[test]
-    fn test_generic_harness_capabilities_are_registered() {
-        // Verify all capability IDs referenced by Generic harness exist in the registry
+    fn test_every_preset_capability_is_registered() {
         let registry =
             crate::platform::oss_capability_registry_for_grade(everruns_core::DeploymentGrade::Dev);
-
-        let built_in_harnesses = built_in_harnesses();
-        let generic = built_in_harnesses
-            .iter()
-            .find(|h| h.name == "generic")
-            .expect("Generic harness should exist");
-
-        for cap in &generic.capabilities {
-            assert!(
-                registry.has(cap.capability_id()),
-                "Capability '{}' referenced by Generic harness must be registered",
-                cap.capability_id()
-            );
-        }
-    }
-
-    #[test]
-    fn test_provider_neutral_coding_example_capabilities_are_registered() {
-        let registry =
-            crate::platform::oss_capability_registry_for_grade(everruns_core::DeploymentGrade::Dev);
-
-        let example = crate::harnesses::find_harness_example("coding")
-            .expect("coding should exist in the example catalogue");
-
-        for cap in &example.definition.capabilities {
-            assert!(
-                registry.has(cap.capability_id()),
-                "Capability '{}' referenced by Coding example must be registered",
-                cap.capability_id()
-            );
+        for harness in built_in_harnesses() {
+            for cap in &harness.capabilities {
+                assert!(
+                    registry.has(cap.capability_id()),
+                    "Capability '{}' referenced by {} must be registered",
+                    cap.capability_id(),
+                    harness.name
+                );
+            }
         }
     }
 
@@ -1367,24 +1345,24 @@ mod tests {
 
     /// Regression test for "Tool not found: bash" bug.
     ///
-    /// When a session uses the Generic Harness without an agent, the worker must
+    /// When a session uses the Worker harness without an agent, the worker must
     /// build a ToolRegistry from harness capabilities. This test verifies that
-    /// collect_capabilities on the Generic Harness cap IDs actually produces a
+    /// collect_capabilities on the Worker harness cap IDs actually produces a
     /// registry containing the 'bash' tool — the exact path that was broken.
     #[tokio::test]
-    async fn test_generic_harness_capabilities_produce_bash_tool() {
+    async fn test_worker_harness_capabilities_produce_bash_tool() {
         use everruns_core::capabilities::{SystemPromptContext, collect_capabilities};
 
         let registry =
             crate::platform::oss_capability_registry_for_grade(everruns_core::DeploymentGrade::Dev);
 
         let built_in_harnesses = built_in_harnesses();
-        let generic = built_in_harnesses
+        let worker = built_in_harnesses
             .iter()
-            .find(|h| h.name == "generic")
-            .expect("Generic harness should exist");
+            .find(|h| h.name == "worker")
+            .expect("Worker harness should exist");
 
-        let cap_ids: Vec<String> = generic
+        let cap_ids: Vec<String> = worker
             .capabilities
             .iter()
             .map(|s| s.capability_id().to_string())
@@ -1401,14 +1379,14 @@ mod tests {
 
         assert!(
             tool_registry.has("bash"),
-            "ToolRegistry built from Generic Harness capabilities must include 'bash' tool. \
+            "ToolRegistry built from Worker harness capabilities must include 'bash' tool. \
              This was the root cause of the 'Tool not found: bash' bug."
         );
     }
 
-    /// Verify server-executed Generic tools have implementations.
+    /// Verify server-executed Worker tools have implementations.
     #[tokio::test]
-    async fn test_generic_harness_collected_tools_have_implementations() {
+    async fn test_worker_harness_collected_tools_have_implementations() {
         use everruns_contracts::tool_types::ToolPolicy;
         use everruns_core::capabilities::{SystemPromptContext, collect_capabilities};
 
@@ -1416,12 +1394,12 @@ mod tests {
             crate::platform::oss_capability_registry_for_grade(everruns_core::DeploymentGrade::Dev);
 
         let built_in_harnesses = built_in_harnesses();
-        let generic = built_in_harnesses
+        let worker = built_in_harnesses
             .iter()
-            .find(|h| h.name == "generic")
-            .expect("Generic harness should exist");
+            .find(|h| h.name == "worker")
+            .expect("Worker harness should exist");
 
-        let cap_ids: Vec<String> = generic
+        let cap_ids: Vec<String> = worker
             .capabilities
             .iter()
             .map(|s| s.capability_id().to_string())
@@ -1451,7 +1429,7 @@ mod tests {
             .map(|t| t.name())
             .collect();
         assert!(
-            ["bash", "list_skills", "activate_skill", "ask_user"]
+            ["bash", "list_skills", "activate_skill", "read_file"]
                 .iter()
                 .all(|expected| tool_names.contains(expected))
         );

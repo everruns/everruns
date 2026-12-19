@@ -1,10 +1,10 @@
 import { isPageQuery, pageLocation, summarizePageData } from "@/lib/chat-page-view";
 
 it("keeps useful page identity across resource and settings routes", () => {
-  expect(pageLocation("/harnesses/harness_123?tab=preview")).toMatchObject({
-    entity_type: "harness",
-    entity_id: "harness_123",
-    label: "Harnesses",
+  expect(pageLocation("/agents/agent_123?tab=preview")).toMatchObject({
+    entity_type: "agent",
+    entity_id: "agent_123",
+    label: "Agents",
   });
   expect(pageLocation("/agents/new").entity_id).toBeUndefined();
   expect(pageLocation("/settings/profile", "My profile").label).toBe("My profile");

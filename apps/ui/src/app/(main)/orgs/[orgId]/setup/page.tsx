@@ -64,8 +64,6 @@ interface SetupStep {
 interface StepContext {
   orgLoaded: boolean;
   harnessCount: number;
-  defaultHarnessId: string | null;
-  baseHarnessId: string | null;
 }
 
 // Provisioning checks only. Connections and model selection stay actionable
@@ -80,11 +78,6 @@ const SETUP_STEPS: SetupStep[] = [
     label: "Harnesses provisioned",
     description: "Built-in harnesses are ready",
     check: (ctx) => ctx.harnessCount > 0,
-  },
-  {
-    label: "Settings initialised",
-    description: "Default and base harnesses have been assigned",
-    check: (ctx) => !!ctx.defaultHarnessId && !!ctx.baseHarnessId,
   },
 ];
 
@@ -120,10 +113,7 @@ function OrgSetupContent({ orgId }: { orgId: string }) {
     queryKey: queryKeys.organizations.detail(orgId),
     queryFn: () => getOrganization(orgId),
     staleTime: 30_000,
-    refetchInterval: (query) => {
-      const data = query.state.data;
-      return data?.default_harness_id && data?.base_harness_id ? false : 5_000;
-    },
+    refetchInterval: (query) => (query.state.data ? false : 5_000),
   });
 
   // Gate harness query on org cookie being set for the correct org
@@ -161,8 +151,6 @@ function OrgSetupContent({ orgId }: { orgId: string }) {
   const stepContext: StepContext = {
     orgLoaded: !!org,
     harnessCount: harnesses.length,
-    defaultHarnessId: org?.default_harness_id ?? null,
-    baseHarnessId: org?.base_harness_id ?? null,
   };
 
   const allReady = SETUP_STEPS.every((s) => s.check(stepContext));

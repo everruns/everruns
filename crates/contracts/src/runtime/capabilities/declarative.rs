@@ -334,6 +334,9 @@ pub fn declarative_capability_info(
         docs_slug: None,
         feature_flag: None,
         localizations: Default::default(),
+        tier: Default::default(),
+        locked: false,
+        follows_model: false,
     }
 }
 
@@ -391,6 +394,9 @@ pub fn plugin_capability_info(
         docs_slug: None,
         feature_flag: None,
         localizations: Default::default(),
+        tier: Default::default(),
+        locked: false,
+        follows_model: false,
     }
 }
 

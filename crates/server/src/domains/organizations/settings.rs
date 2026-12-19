@@ -56,7 +56,7 @@ pub struct UpdateOrg {
     #[serde(flatten)]
     pub request: UpdateOrganizationRequest,
 }
-#[command(name = "update_org", category = "organizations", description = "Update the active organization's name and defaults.", method = "PATCH", path = "/v1/platform/orgs/{org}", policy = ORGANIZATION_MANAGE, cli = CliRoute::new(&["orgs"], "update").with_examples(&[CliExample::new("Rename the active organization while preserving its model and harness defaults", "everruns orgs update --org org_01h9 --name 'Northstar Support' --reason 'Use the team name'")]))]
+#[command(name = "update_org", category = "organizations", description = "Update the active organization's name and defaults.", method = "PATCH", path = "/v1/platform/orgs/{org}", policy = ORGANIZATION_MANAGE, cli = CliRoute::new(&["orgs"], "update").with_examples(&[CliExample::new("Rename the active organization while preserving its model defaults", "everruns orgs update --org org_01h9 --name 'Northstar Support' --reason 'Use the team name'")]))]
 impl Command for UpdateOrg {
     type Output = OrganizationResponse;
     async fn execute(self, ctx: &Ctx) -> Result<Self::Output, CommandError> {
@@ -91,9 +91,6 @@ impl Command for UpdateOrg {
             mut small_model_request_defaults,
             mut coding_model_request_defaults,
             mut research_model_request_defaults,
-            mut default_harness_id,
-            default_harness_name,
-            base_harness_id,
             default_provider_per_service,
             system_decisions,
             agentid_agents_per_owner,
@@ -151,22 +148,6 @@ impl Command for UpdateOrg {
                 "agentid_agents_per_owner cannot be negative",
             ));
         }
-        if default_harness_id.is_some() && default_harness_name.is_some() {
-            return Err(CommandError::bad_request(
-                "Cannot specify both default_harness_id and default_harness_name",
-            ));
-        }
-        if let Some(name) = &default_harness_name {
-            crate::domains::agents::record::validate_addressable_name(name)
-                .map_err(CommandError::bad_request)?;
-            default_harness_id = Some(Some(
-                ctx.db
-                    .get_harness_by_name(row.org_id, name)
-                    .await?
-                    .ok_or_else(|| CommandError::not_found("Harness"))?
-                    .id,
-            ));
-        }
         for (selection, label) in [
             (default_model_id.as_ref(), "Default model"),
             (chat_model_id.as_ref(), "Chat model"),
@@ -209,15 +190,6 @@ impl Command for UpdateOrg {
                     ));
                 }
             }
-        }
-        for id in [default_harness_id.flatten(), base_harness_id.flatten()]
-            .into_iter()
-            .flatten()
-        {
-            ctx.db
-                .get_harness(row.org_id, id)
-                .await?
-                .ok_or_else(|| CommandError::not_found("Harness"))?;
         }
         if let Some(defaults) = &default_provider_per_service {
             for id in defaults.values() {
@@ -285,8 +257,6 @@ impl Command for UpdateOrg {
             || small_model_request_defaults.is_some()
             || coding_model_request_defaults.is_some()
             || research_model_request_defaults.is_some()
-            || default_harness_id.is_some()
-            || base_harness_id.is_some()
             || default_provider_per_service.is_some()
             || system_decisions.is_some()
             || monthly_session_limit.is_some()
@@ -314,10 +284,8 @@ impl Command for UpdateOrg {
                             .map_or(UpdateField::Unchanged, UpdateField::from_option),
                         research_model_request_defaults: research_model_request_defaults
                             .map_or(UpdateField::Unchanged, UpdateField::from_option),
-                        default_harness_id: default_harness_id
-                            .map_or(UpdateField::Unchanged, UpdateField::from_option),
-                        base_harness_id: base_harness_id
-                            .map_or(UpdateField::Unchanged, UpdateField::from_option),
+                        default_harness_id: UpdateField::Unchanged,
+                        base_harness_id: UpdateField::Unchanged,
                         default_provider_per_service: default_provider_per_service
                             .map_or(UpdateField::Unchanged, UpdateField::Set),
                         system_decisions,

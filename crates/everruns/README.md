@@ -179,18 +179,19 @@ capabilities](https://everruns.com/docs/framework/advanced-capabilities/).
 ## Choose a reusable harness foundation
 
 `Harness::base()`, `Harness::conversation()`, `Harness::worker()` and
-`Harness::bashkit_worker()` share the hosted platform's presets. Base carries
-context management and tool-call robustness; Conversation adds chat
-affordances; Worker adds files, project instructions, skills, long context,
-budgeting and delegation without a shell; Bashkit Worker adds the Bashkit
-shell. Enable optional host integrations for the tools your application uses.
-Presets retain the read-only workspace default; file writes require an explicit
+`Harness::coding()` share the hosted platform's presets, and
+`Harness::by_name("worker")` resolves one by its stored name. Base carries
+context management and tool-call robustness; Conversation adds structured
+questions and memory; Worker adds files, memory, project instructions, skills,
+tasks, the web and the Bashkit shell; Coding adds repositories, GitHub and code
+navigation and requires an Environment that runs native processes. Enable
+optional host integrations for the tools your application uses. Presets retain
+the read-only workspace default; file writes require an explicit
 `Agent::builder().workspace_policy(WorkspacePolicy::read_write())`.
 
 Bind and start one with
 `engine.create(agent).harness(Harness::conversation()).start().await?`.
-`Harness::generic()` is deprecated and preserves its legacy behavior. Sessions
-without a bound harness retain their existing empty foundation.
+Sessions without a bound harness retain their existing empty foundation.
 
 ## Sessions that go beyond request/response
 

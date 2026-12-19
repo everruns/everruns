@@ -33,8 +33,6 @@ let mockOrganization = {
   id: "org-1",
   name: "Current Org",
   default_model_id: "model-1" as string | null,
-  default_harness_id: "harness-generic",
-  base_harness_id: "harness-base",
 };
 
 jest.mock("next/navigation", () => ({
@@ -90,12 +88,6 @@ jest.mock("@/hooks/use-organizations", () => ({
 }));
 
 jest.mock("@/hooks", () => ({
-  useHarnesses: () => ({
-    data: [
-      { id: "harness-generic", name: "Generic" },
-      { id: "harness-base", name: "Base" },
-    ],
-  }),
   usePageTitle: jest.fn(),
 }));
 
@@ -118,30 +110,6 @@ jest.mock("@/components/models/model-picker", () => ({
       <option value="">No default model</option>
       <option value="model-1">Default Model</option>
       <option value="model-2">Alternate Model</option>
-    </select>
-  ),
-}));
-
-jest.mock("@/components/harnesses/harness-select", () => ({
-  HarnessSelect: ({
-    value,
-    onValueChange,
-    placeholder,
-    disabled,
-  }: {
-    value: string;
-    onValueChange: (value: string) => void;
-    placeholder: string;
-    disabled?: boolean;
-  }) => (
-    <select
-      aria-label={placeholder}
-      value={value}
-      disabled={disabled}
-      onChange={(e) => onValueChange(e.target.value)}
-    >
-      <option value="harness-generic">Generic</option>
-      <option value="harness-base">Base</option>
     </select>
   ),
 }));
@@ -169,8 +137,6 @@ describe("OrganizationPage", () => {
       id: "org-1",
       name: "Current Org",
       default_model_id: "model-1",
-      default_harness_id: "harness-generic",
-      base_harness_id: "harness-base",
     };
   });
 
@@ -182,10 +148,9 @@ describe("OrganizationPage", () => {
 
     expect(screen.getByRole("heading", { name: "Organization" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Models" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Harnesses" })).toBeInTheDocument();
+    // Harnesses are named presets chosen per agent; the org has no harness defaults.
+    expect(screen.queryByRole("heading", { name: "Harnesses" })).not.toBeInTheDocument();
     expect(screen.getByLabelText("Default model")).toBeInTheDocument();
-    expect(screen.getByLabelText("Select default harness")).toBeInTheDocument();
-    expect(screen.getByLabelText("Select base harness")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Organizations" })).toBeInTheDocument();
     expect(screen.getByRole("table", { name: "Organizations" })).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "Organization" })).toBeInTheDocument();
@@ -214,8 +179,6 @@ describe("OrganizationPage", () => {
       ).toBeInTheDocument();
       expect(screen.getByLabelText("Organization name")).toHaveAttribute("readonly");
       expect(screen.getByLabelText("Default model")).toBeDisabled();
-      expect(screen.getByLabelText("Select default harness")).toBeDisabled();
-      expect(screen.getByLabelText("Select base harness")).toBeDisabled();
       // The idle "Saved" badge is misleading when the viewer cannot save at all.
       expect(screen.queryByText("Saved")).not.toBeInTheDocument();
     });
@@ -377,55 +340,7 @@ describe("OrganizationPage", () => {
 
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(message));
     expect(screen.getByRole("region", { name: "Models" })).toHaveTextContent(message);
-    expect(screen.getByRole("region", { name: "Harnesses" })).not.toHaveTextContent(message);
-
-    jest.useRealTimers();
-  });
-
-  it("saves model and harness changes independently while requests overlap", async () => {
-    jest.useFakeTimers();
-    let resolveModel: () => void = () => {};
-    let resolveHarness: () => void = () => {};
-    mockUpdateOrganization.mockImplementation((payload) => {
-      return new Promise<void>((resolve) => {
-        if ("default_model_id" in payload) resolveModel = resolve;
-        else resolveHarness = resolve;
-      });
-    });
-
-    render(<OrganizationPage />);
-    fireEvent.change(screen.getByLabelText("Default model"), {
-      target: { value: "model-2" },
-    });
-    fireEvent.change(screen.getByLabelText("Select default harness"), {
-      target: { value: "harness-base" },
-    });
-
-    await act(async () => {
-      jest.advanceTimersByTime(700);
-      await Promise.resolve();
-    });
-
-    expect(mockUpdateOrganization).toHaveBeenCalledWith({ default_model_id: "model-2" });
-    expect(mockUpdateOrganization).toHaveBeenCalledWith({
-      default_harness_id: "harness-base",
-      base_harness_id: "harness-base",
-    });
-    expect(screen.getByRole("region", { name: "Models" })).toHaveTextContent("Saving");
-    expect(screen.getByRole("region", { name: "Harnesses" })).toHaveTextContent("Saving");
-
-    await act(async () => {
-      resolveHarness();
-      await Promise.resolve();
-    });
-    expect(screen.getByRole("region", { name: "Harnesses" })).toHaveTextContent("Saved");
-    expect(screen.getByRole("region", { name: "Models" })).toHaveTextContent("Saving");
-
-    await act(async () => {
-      resolveModel();
-      await Promise.resolve();
-    });
-    expect(screen.getByRole("region", { name: "Models" })).toHaveTextContent("Saved");
+    expect(screen.getByRole("region", { name: "Identity" })).not.toHaveTextContent(message);
 
     jest.useRealTimers();
   });
@@ -481,8 +396,6 @@ describe("OrganizationPage", () => {
       id: "org-2",
       name: "Second Org",
       default_model_id: "model-1",
-      default_harness_id: "harness-generic",
-      base_harness_id: "harness-base",
     };
 
     rerender(<OrganizationPage />);
@@ -497,9 +410,7 @@ describe("OrganizationPage", () => {
     jest.useRealTimers();
   });
 
-  it("saves only changed Adoption settings without pinning implicit harness defaults", async () => {
-    mockOrganization.default_harness_id = "";
-    mockOrganization.base_harness_id = "";
+  it("saves only changed Adoption settings", async () => {
     const mode: ChatModeState = {
       page: { route: "/settings/organization", label: "Organization" },
       pageContainer: { current: null },

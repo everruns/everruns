@@ -9,23 +9,11 @@ export const virtualUserCreateDraftSchema = z.strictObject({
   locale: draftText,
   timezone: draftText,
 });
-export const harnessCreateDraftSchema = z.strictObject({
-  display_name: draftText,
-  name: draftText,
-  description: draftText,
-  system_prompt: draftText,
-  parent_harness_id: draftText,
-  default_model_id: draftText,
-  tags: draftText,
-  capabilities: agentDraftPatchSchema.shape.capabilities.unwrap(),
-  initial_files: agentDraftPatchSchema.shape.initial_files.unwrap(),
-  network_access: agentDraftPatchSchema.shape.network_access.unwrap(),
-});
 export const evalCreateDraftSchema = z.strictObject({
   name: draftText,
   description: draftText,
   model_override: draftText,
-  harness_id: draftText,
+  harness_name: draftText,
   agent_id: draftText,
   system_prompt: draftText,
   model_id: draftText,

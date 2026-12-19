@@ -30,7 +30,6 @@ const GROUPS: &[(&str, &str, &str, &[&str])] = &[
             "agent_views",
             "agent-triggers",
             "agent-examples",
-            "harness-examples",
             "history",
             "voice",
         ],
@@ -565,7 +564,7 @@ mod tests {
             "Every endpoint needs its own operation ID and documentation URL"
         );
         for (path, method, id) in [
-            ("/v1/platform/harness-examples", "get", "list_examples"),
+            ("/v1/platform/agent-examples", "get", "list_examples"),
             (
                 "/v1/platform/sessions/{session_id}/tasks",
                 "get",

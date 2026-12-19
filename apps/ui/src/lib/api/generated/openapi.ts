@@ -5419,26 +5419,6 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/v1/platform/harness-examples": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /**
-     * List all available harness examples
-     * @description list all available harness examples.
-     */
-    get: operations["list_examples"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
   "/v1/platform/harnesses": {
     parameters: {
       query?: never;
@@ -5449,28 +5429,6 @@ export interface paths {
     /** List harnesses */
     get: operations["list_harnesses"];
     put?: never;
-    /** Create harness */
-    post: operations["create_harness"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/platform/harnesses/check-name": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /**
-     * Check harness name
-     * @description Returns whether a harness name is available for use. Optionally excludes
-     *     a specific harness ID (for edit forms where the harness's own name is valid).
-     */
-    get: operations["check_harness_name"];
-    put?: never;
     post?: never;
     delete?: never;
     options?: never;
@@ -5478,73 +5436,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/v1/platform/harnesses/config": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /**
-     * Harness config
-     * @description Returns which harness policies the caller satisfies.
-     *     UI uses this to show/hide controls (e.g. delete button).
-     */
-    get: operations["harness_config"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/platform/harnesses/import": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /**
-     * Adopt a harness example as a regular org-owned harness
-     * @description Creates a normal harness (`is_built_in = false`) from a code-defined
-     *     example. The new harness inherits from the example's parent harness
-     *     (for example `sandbox-worker` for Coding), resolved by name in the org;
-     *     no UUIDs are hardcoded. Capabilities and other config flow through
-     *     the same validation paths as `POST /v1/platform/harnesses`.
-     *
-     *     Returns 201 on creation. If the example name collides with an existing
-     *     harness in the org, a random alphanumeric suffix is appended (parity with
-     *     agent example import). Delegates to the `adopt_harness_example` command.
-     */
-    post: operations["import_harness"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/platform/harnesses/preview": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Preview harness */
-    post: operations["preview_harness"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/platform/harnesses/{harness_id}": {
+  "/v1/platform/harnesses/{harness}": {
     parameters: {
       query?: never;
       header?: never;
@@ -5553,70 +5445,11 @@ export interface paths {
     };
     /**
      * Get harness
-     * @description Accepts either a harness ID (e.g. `harness_01933b5a...`) or a
-     *     name (e.g. `generic`). The virtual name `default` resolves to the org's
-     *     configured default harness. Names are resolved within the caller's org.
+     * @description Shows one preset by name: `base`, `conversation`, `worker` or `coding`.
      */
     get: operations["get_harness"];
     put?: never;
     post?: never;
-    /** Delete harness */
-    delete: operations["delete_harness"];
-    options?: never;
-    head?: never;
-    /** Update harness */
-    patch: operations["update_harness"];
-    trace?: never;
-  };
-  "/v1/platform/harnesses/{harness_id}/copy": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /**
-     * Copy a harness
-     * @description Creates a new harness with the same configuration as the source harness.
-     *     The new harness's name will be "{original name} (copy)".
-     */
-    post: operations["copy_harness"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/platform/harnesses/{harness_id}/stats": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** Get aggregate usage stats for a harness */
-    get: operations["get_harness_stats"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/platform/harnesses/{id}/delete": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Permanently delete an archived harness */
-    post: operations["destroy_harness"];
     delete?: never;
     options?: never;
     head?: never;
@@ -12064,9 +11897,19 @@ export interface components {
     };
     /** @description Non-secret metadata for an agent's inbound channels. Schedules are triggers. */
     AgentChannelSummary: {
+      /** @description Where the channel receives messages from. */
       channel_type: components["schemas"]["ChannelType"];
+      /**
+       * @description Whether the channel accepts messages.
+       * @example true
+       */
       enabled: boolean;
+      /**
+       * @description Channel ID.
+       * @example channel_01933b5a000070008000000000000001
+       */
       id: string;
+      /** @description Health of the channel's connection. */
       status: components["schemas"]["ChannelStatus"];
     };
     /** @description An agent's cost this month, for the agent page. */
@@ -12445,17 +12288,22 @@ export interface components {
       open: number;
     };
     /** @enum {string} */
-    AgentHarnessSource: "explicit" | "organization_default";
-    /** @enum {string} */
     AgentHarnessStatus: "active" | "archived" | "deleted" | "unresolved";
-    /** @description Harness that a newly created session for this agent will resolve to. */
+    /** @description Harness preset a newly created session for this agent runs on. */
     AgentHarnessSummary: {
+      /**
+       * @description Preset name as shown in the console.
+       * @example Worker
+       */
       display_name?: string | null;
-      id?: string | null;
       /** @description Locale-keyed display names and descriptions. */
       localizations: components["schemas"]["EntityLocalizations"];
+      /**
+       * @description Preset name: `base`, `conversation`, `worker` or `coding`.
+       * @example worker
+       */
       name?: string | null;
-      source: components["schemas"]["AgentHarnessSource"];
+      /** @description Whether the agent's harness is still usable. */
       status: components["schemas"]["AgentHarnessStatus"];
     };
     /** @description How an agent uses each kind of connection when another agent starts it. */
@@ -12657,6 +12505,11 @@ export interface components {
       features: string[];
       /** @description Advisory findings from built-in checks */
       findings: components["schemas"]["Finding"][];
+      /**
+       * @description Capabilities the harness supplies beneath the draft (parents folded
+       *     in), with their configs. Empty when the request names no harness.
+       */
+      harness_capabilities?: Record<string, unknown>[];
       /** @description Effective starter files after merging the harness and agent. */
       initial_files: components["schemas"]["InitialFile"][];
       /** @description The full system prompt with capability additions prepended */
@@ -14139,6 +13992,11 @@ export interface components {
        */
       features?: string[];
       /**
+       * @description System capability the model profile turns on or off; read-only per agent.
+       * @example false
+       */
+      follows_model?: boolean;
+      /**
        * Format: int64
        * @description Number of active harnesses referencing this capability in the org.
        * @example 7
@@ -14185,6 +14043,11 @@ export interface components {
         [key: string]: components["schemas"]["CapabilityLocalizationInfo"];
       };
       /**
+       * @description System capability the loop cannot run without: shown, never switched off.
+       * @example false
+       */
+      locked?: boolean;
+      /**
        * @description Display name
        * @example Session File System
        */
@@ -14201,6 +14064,12 @@ export interface components {
        * @example You can read and write files in /workspace via the session_file_system tools.
        */
       system_prompt?: string | null;
+      /**
+       * @description `system` for loop behaviour every harness supplies (compaction, tool
+       *     search, repair): kept out of capability pickers and edited in an
+       *     agent's Advanced, Runtime section. Absent for capabilities people add.
+       */
+      tier?: components["schemas"]["CapabilityTier"];
       /**
        * @description Tool definitions provided by this capability
        * @example [
@@ -14230,6 +14099,11 @@ export interface components {
       /** @description Localized display name; absent means fall back to `name`. */
       name?: string | null;
     };
+    /**
+     * @description Who chooses a capability.
+     * @enum {string}
+     */
+    CapabilityTier: "agent" | "system";
     /** @description Data for capability.usage events. */
     CapabilityUsageData: {
       records: components["schemas"]["CapabilityUsageRecord"][];
@@ -14584,11 +14458,6 @@ export interface components {
        * @description Trials per case and side, 1 to 20 (default 2).
        */
       trials?: number | null;
-    };
-    /** @description Response for name availability check. */
-    CheckNameResponse: {
-      /** @description Whether the name is available for use. */
-      available: boolean;
     };
     /**
      * @description How a check came out. Ordered from best to worst so the report's verdict
@@ -16338,16 +16207,11 @@ export interface components {
        */
       display_name?: string | null;
       /**
-       * @description Harness ID used as this agent's base execution environment. If omitted,
-       *     the organization default is used (Conversation for new organizations).
-       * @example harness_01933b5a00007000800000000000001
+       * @description Harness preset the agent runs on: `base`, `conversation`, `worker` or
+       *     `coding`. Omit for `base`.
+       * @example worker
        */
-      harness_id?: string | null;
-      /**
-       * @description Addressable harness name. Alternative to `harness_id`.
-       * @example conversation
-       */
-      harness_name?: string | null;
+      harness?: string | null;
       /**
        * @description Client-supplied agent ID (format: agent_{32-hex}).
        *     If not provided, one is auto-generated.
@@ -16892,92 +16756,6 @@ export interface components {
        */
       is_readonly?: boolean | null;
     };
-    /** @description Request to create a new harness */
-    CreateHarnessRequest: {
-      /**
-       * @description Capabilities to enable with per-harness configuration.
-       * @example [
-       *       {
-       *         "config": {},
-       *         "ref": "current_time"
-       *       },
-       *       {
-       *         "config": {},
-       *         "ref": "web_fetch"
-       *       }
-       *     ]
-       */
-      capabilities?: components["schemas"]["AgentCapabilityConfig"][];
-      /**
-       * @description Default LLM model ID for this harness. Lowest priority in model chain.
-       * @example model_01933b5a00007000800000000000001
-       */
-      default_model_id?: string | null;
-      /**
-       * @description Description of what the harness does.
-       * @example Research harness with planning and web capabilities
-       */
-      description?: string | null;
-      /**
-       * @description Human-readable display name shown in UI.
-       * @example Deep Research
-       */
-      display_name?: string | null;
-      /** @description Arbitrary key-value metadata injected into LLM requests for observability. */
-      embedder_metadata?: {
-        [key: string]: string;
-      };
-      /** @description Starter files copied into each new session for this harness. */
-      initial_files?: components["schemas"]["InitialFile"][];
-      /**
-       * @deprecated
-       * @description Deprecated: configure conversation presentation on the Agent instead.
-       * @example I triage incidents, dig through logs, and draft the update.
-       */
-      intro_markdown?: string | null;
-      /** @description Locale-keyed display overlays; identifiers and execution instructions are unchanged. */
-      localizations?: components["schemas"]["EntityLocalizations"];
-      /** @description Remote MCP servers scoped to this harness. */
-      mcpServers?: components["schemas"]["BTreeMap"];
-      /**
-       * @description Name, unique per org. Lowercase alphanumeric and hyphens.
-       * @example deep-research
-       */
-      name: string;
-      network_access?: components["schemas"]["NetworkAccessList"] | null;
-      /**
-       * @description Optional parent harness to inherit from.
-       * @example harness_01933b5a000070008000000000000602
-       */
-      parent_harness_id?: string | null;
-      /**
-       * @deprecated
-       * @description Deprecated: configure conversation presentation on the Agent instead.
-       * @example Triage incidents, dig through logs, draft the update.
-       */
-      short_description?: string | null;
-      /**
-       * @deprecated
-       * @description Deprecated: configure conversation presentation on the Agent instead.
-       */
-      starters?: components["schemas"]["ConversationStarter"][];
-      /**
-       * @description Base system prompt defining the harness's behavior. Optional: omit (or
-       *     send an empty string) to contribute no base prompt, in which case the
-       *     effective prompt comes from the parent harness, agent, session, and
-       *     capability layers.
-       * @example You are a research assistant with deep analytical capabilities.
-       */
-      system_prompt?: string | null;
-      /**
-       * @description Tags for organizing harnesses.
-       * @example [
-       *       "research",
-       *       "planning"
-       *     ]
-       */
-      tags?: string[];
-    };
     /** @description Request to create a new MCP server */
     CreateMcpServerRequest: {
       /**
@@ -17429,20 +17207,11 @@ export interface components {
        */
       goal?: string | null;
       /**
-       * @description ID of the harness for this session (format: harness_{32-hex}).
-       *     If omitted, the harness is derived from the agent (when one is supplied),
-       *     else the org default harness, else the built-in fallback. New orgs default
-       *     that to Conversation. Mutually exclusive with `harness_name`.
-       * @example harness_01933b5a00007000800000000000001
+       * @description Harness preset for this session: `base`, `conversation`, `worker` or
+       *     `coding`. Omit to use the agent's harness, or Base without an agent.
+       * @example worker
        */
-      harness_id?: string | null;
-      /**
-       * @description Harness name (e.g. "conversation", "deep-research").
-       *     Alternative to `harness_id` — looked up by name within the org.
-       *     Mutually exclusive with `harness_id`.
-       * @example conversation
-       */
-      harness_name?: string | null;
+      harness?: string | null;
       /**
        * @description Session-level client hints — arbitrary key-value pairs that tell the
        *     server what the client can handle. These are defaults for every turn;
@@ -19056,16 +18825,19 @@ export interface components {
      *     - `Session`: mirrors `CreateSessionRequest` — full control over session creation parameters.
      *     - `External`: labels imported results.
      *
-     *     Resolution order: EvalRun.target → EvalCase.target → Eval.target → org default harness.
+     *     Resolution order: EvalRun.target → EvalCase.target → Eval.target, then the
+     *     agent's harness, then Base.
      */
     EvalTarget:
       | {
           /** @description Agent to work in this session. */
           agent_id?: string | null;
-          /** @description Harness for the session. If omitted, org default harness is used. */
-          harness_id?: string | null;
-          /** @description Addressable harness name (alternative to harness_id). */
-          harness_name?: string | null;
+          /**
+           * @description Harness preset name (`base`, `conversation`, `worker`, `coding`).
+           *     If omitted, the agent's harness is used, then Base.
+           * @example worker
+           */
+          harness?: string | null;
           /** @description Max LLM iterations per turn. */
           max_iterations?: number | null;
           /** @description LLM model override. */
@@ -21089,44 +20861,6 @@ export interface components {
        */
       updated_at: string;
     };
-    /** @description A read-only harness example defined in code, adoptable as an org harness. */
-    HarnessExample: {
-      /** @description Capabilities the example will assign with their per-harness config. */
-      capabilities: components["schemas"]["AgentCapabilityConfig"][];
-      /** @description Short description. */
-      description: string;
-      /** @description Whether this example is only available when experimental features are on. */
-      dev_only: boolean;
-      /**
-       * @description Human-readable display name (e.g. `Coding`).
-       * @example Coding
-       */
-      display_name: string;
-      /** @description Display glyph name rendered by the UI (e.g. `bar-chart`). */
-      icon?: string | null;
-      /** @description Locale-keyed display names and descriptions. */
-      localizations: components["schemas"]["EntityLocalizations"];
-      /**
-       * @description Unique slug (e.g. `coding`).
-       * @example coding
-       */
-      name: string;
-      /**
-       * @description Name of the parent harness this example inherits from when adopted
-       *     (e.g. `sandbox-worker`). Resolved per org at adoption; no UUIDs are
-       *     hardcoded.
-       */
-      parent_name?: string | null;
-      /** @description Tags for categorization. */
-      tags: string[];
-    };
-    /** @description Preview response showing merged prompt and tools */
-    HarnessPreviewResponse: {
-      /** @description Session features from effective capabilities and their dependencies. */
-      features: string[];
-      system_prompt: string;
-      tools: Record<string, unknown>[];
-    };
     /**
      * @description Harness lifecycle status.
      *     - `active`: Harness is available for use
@@ -22611,6 +22345,11 @@ export interface components {
          */
         features?: string[];
         /**
+         * @description System capability the model profile turns on or off; read-only per agent.
+         * @example false
+         */
+        follows_model?: boolean;
+        /**
          * Format: int64
          * @description Number of active harnesses referencing this capability in the org.
          * @example 7
@@ -22657,6 +22396,11 @@ export interface components {
           [key: string]: components["schemas"]["CapabilityLocalizationInfo"];
         };
         /**
+         * @description System capability the loop cannot run without: shown, never switched off.
+         * @example false
+         */
+        locked?: boolean;
+        /**
          * @description Display name
          * @example Session File System
          */
@@ -22673,6 +22417,12 @@ export interface components {
          * @example You can read and write files in /workspace via the session_file_system tools.
          */
         system_prompt?: string | null;
+        /**
+         * @description `system` for loop behaviour every harness supplies (compaction, tool
+         *     search, repair): kept out of capability pickers and edited in an
+         *     agent's Advanced, Runtime section. Absent for capabilities people add.
+         */
+        tier?: components["schemas"]["CapabilityTier"];
         /**
          * @description Tool definitions provided by this capability
          * @example [
@@ -23866,11 +23616,6 @@ export interface components {
          */
         background_limits: components["schemas"]["BackgroundLimits"];
         /**
-         * @description Base harness used when session creation omits harness_id.
-         * @example harness_01933b5a00007000800000000000001
-         */
-        base_harness_id?: string | null;
-        /**
          * @description Default for the built-in Everruns Chat. None inherits the agents/sessions default.
          * @example model_01933b5a00007000800000000000001
          */
@@ -23889,11 +23634,6 @@ export interface components {
          * @example 2026-11-01T12:00:00Z
          */
         created_at: string;
-        /**
-         * @description Default harness to preselect in the UI.
-         * @example harness_01933b5a00007000800000000000001
-         */
-        default_harness_id?: string | null;
         /**
          * @description Default LLM model for the organization.
          * @example model_01933b5a00007000800000000000001
@@ -28259,11 +27999,6 @@ export interface components {
        */
       background_limits: components["schemas"]["BackgroundLimits"];
       /**
-       * @description Base harness used when session creation omits harness_id.
-       * @example harness_01933b5a00007000800000000000001
-       */
-      base_harness_id?: string | null;
-      /**
        * @description Default for the built-in Everruns Chat. None inherits the agents/sessions default.
        * @example model_01933b5a00007000800000000000001
        */
@@ -28282,11 +28017,6 @@ export interface components {
        * @example 2026-11-01T12:00:00Z
        */
       created_at: string;
-      /**
-       * @description Default harness to preselect in the UI.
-       * @example harness_01933b5a00007000800000000000001
-       */
-      default_harness_id?: string | null;
       /**
        * @description Default LLM model for the organization.
        * @example model_01933b5a00007000800000000000001
@@ -29032,6 +28762,11 @@ export interface components {
          */
         features?: string[];
         /**
+         * @description System capability the model profile turns on or off; read-only per agent.
+         * @example false
+         */
+        follows_model?: boolean;
+        /**
          * Format: int64
          * @description Number of active harnesses referencing this capability in the org.
          * @example 7
@@ -29078,6 +28813,11 @@ export interface components {
           [key: string]: components["schemas"]["CapabilityLocalizationInfo"];
         };
         /**
+         * @description System capability the loop cannot run without: shown, never switched off.
+         * @example false
+         */
+        locked?: boolean;
+        /**
          * @description Display name
          * @example Session File System
          */
@@ -29094,6 +28834,12 @@ export interface components {
          * @example You can read and write files in /workspace via the session_file_system tools.
          */
         system_prompt?: string | null;
+        /**
+         * @description `system` for loop behaviour every harness supplies (compaction, tool
+         *     search, repair): kept out of capability pickers and edited in an
+         *     agent's Advanced, Runtime section. Absent for capabilities people add.
+         */
+        tier?: components["schemas"]["CapabilityTier"];
         /**
          * @description Tool definitions provided by this capability
          * @example [
@@ -29735,7 +29481,12 @@ export interface components {
        *     ]
        */
       capabilities?: components["schemas"]["AgentCapabilityConfig"][];
-      harness_id?: components["schemas"]["harnessId"] | null;
+      /**
+       * @description Harness preset to layer beneath this draft (`base`, `conversation`,
+       *     `worker` or `coding`). Omit to preview the agent layer alone.
+       * @example worker
+       */
+      harness?: string | null;
       /** @description Draft starter files; agent paths override inherited harness files. */
       initial_files?: components["schemas"]["InitialFile"][];
       /** @description Remote MCP servers scoped to the previewed agent. */
@@ -29747,42 +29498,6 @@ export interface components {
       system_prompt: string;
       /** @description Client-side tools to include in the preview. */
       tools?: Record<string, unknown>[];
-    };
-    /** @description Request to preview harness shape with capabilities applied */
-    PreviewHarnessRequest: {
-      /**
-       * @description Capability configurations to layer onto the preview. Empty list means none.
-       * @example [
-       *       {
-       *         "config": {},
-       *         "ref": "web.search"
-       *       },
-       *       {
-       *         "config": {
-       *           "root": "/workspace"
-       *         },
-       *         "ref": "filesystem.read"
-       *       }
-       *     ]
-       */
-      capabilities?: components["schemas"]["AgentCapabilityConfig"][];
-      /**
-       * @description MCP servers scoped to this preview, keyed by scope (`shared` / per-agent / etc.).
-       *     Use the camelCase key `mcpServers` (preferred) or the snake_case alias `mcp_servers`. Empty by default.
-       */
-      mcpServers?: components["schemas"]["BTreeMap"];
-      /**
-       * @description Parent harness to extend. When set, its prompt, capabilities, and MCP servers are
-       *     merged with the fields in this request before rendering.
-       * @example harness_01933b5a000070008000000000000602
-       */
-      parent_harness_id?: string | null;
-      /**
-       * @description System prompt to render as the base prompt for the preview. Optional:
-       *     omit to preview a harness that contributes no base prompt of its own.
-       * @example You are a research assistant.
-       */
-      system_prompt?: string | null;
     };
     /**
      * @description Class of principal that can hold permissions or own resources. The one
@@ -35327,9 +35042,18 @@ export interface components {
      *     map and the UI defaults missing entries to zero.
      */
     SkillUsage: {
-      /** Format: int64 */
+      /**
+       * Format: int64
+       * @description Agents that list this skill.
+       * @example 3
+       */
       agents: number;
-      /** Format: int64 */
+      /**
+       * Format: int64
+       * @description Harnesses that list this skill. Presets carry no skills, so this is
+       *     zero unless a retired custom harness still does.
+       * @example 0
+       */
       harnesses: number;
     };
     /** @description Validation result for SKILL.md */
@@ -38297,15 +38021,11 @@ export interface components {
        */
       display_name?: string | null;
       /**
-       * @description Harness ID used as this agent's base execution environment. Omit to leave unchanged.
-       * @example harness_01933b5a00007000800000000000001
+       * @description Harness preset to move the agent to (`base`, `conversation`, `worker`
+       *     or `coding`). Omit to leave unchanged.
+       * @example worker
        */
-      harness_id?: string | null;
-      /**
-       * @description Addressable harness name. Alternative to `harness_id`; omit to leave unchanged.
-       * @example conversation
-       */
-      harness_name?: string | null;
+      harness?: string | null;
       /** @description The agent's own identity (service account). */
       identity_id?: string | null;
       /**
@@ -38722,93 +38442,6 @@ export interface components {
        */
       summary?: string | null;
     };
-    /** @description Request to update a harness. Only provided fields will be updated. */
-    UpdateHarnessRequest: {
-      /**
-       * @description Replace the capability list entirely; omit to leave unchanged.
-       * @example [
-       *       {
-       *         "config": {},
-       *         "ref": "current_time"
-       *       },
-       *       {
-       *         "config": {},
-       *         "ref": "web_fetch"
-       *       }
-       *     ]
-       */
-      capabilities?: components["schemas"]["AgentCapabilityConfig"][] | null;
-      /**
-       * @description New default model selected when sessions inherit from this harness; omit to leave unchanged.
-       * @example model_01933b5a00007000800000000000001
-       */
-      default_model_id?: string | null;
-      /**
-       * @description Human-readable description. Safe to render in user-facing messages.
-       * @example Research harness with web tools
-       */
-      description?: string | null;
-      /**
-       * @description Human-readable display name.
-       * @example Updated Research Harness
-       */
-      display_name?: string | null;
-      /** @description Replace the embedder metadata map entirely; omit to leave unchanged. */
-      embedder_metadata?: {
-        [key: string]: string;
-      } | null;
-      /**
-       * @description Replace the initial-files list entirely; omit to leave unchanged.
-       * @example [
-       *       {
-       *         "content": "Cite sources verbatim.\n",
-       *         "path": "INSTRUCTIONS.md"
-       *       }
-       *     ]
-       */
-      initial_files?: components["schemas"]["InitialFile"][] | null;
-      /**
-       * @deprecated
-       * @description Deprecated: configure conversation presentation on the Agent instead.
-       * @example I triage incidents, dig through logs, and draft the update.
-       */
-      intro_markdown?: string | null;
-      localizations?: components["schemas"]["EntityLocalizations"] | null;
-      mcpServers?: components["schemas"]["BTreeMap"] | null;
-      /**
-       * @description Name, unique per org.
-       * @example updated-research
-       */
-      name?: string | null;
-      network_access?: components["schemas"]["NetworkAccessList"] | null;
-      /** @description New parent harness for inheritance. Outer `None` leaves unchanged; inner `None` removes inheritance (becomes a root harness). */
-      parent_harness_id?: string | null;
-      /**
-       * @deprecated
-       * @description Deprecated: configure conversation presentation on the Agent instead.
-       * @example Triage incidents, dig through logs, draft the update.
-       */
-      short_description?: string | null;
-      /**
-       * @deprecated
-       * @description Deprecated: configure conversation presentation on the Agent instead.
-       */
-      starters?: components["schemas"]["ConversationStarter"][] | null;
-      status?: components["schemas"]["HarnessStatus"] | null;
-      /**
-       * @description New system prompt the harness contributes to sessions; omit to leave unchanged.
-       * @example You are a research assistant. Cite sources verbatim.
-       */
-      system_prompt?: string | null;
-      /**
-       * @description Replace the tag list entirely; omit to leave unchanged.
-       * @example [
-       *       "research",
-       *       "web-tools"
-       *     ]
-       */
-      tags?: string[] | null;
-    };
     /** @description Request body for updating an installed plugin. */
     UpdateInstalledPluginRequest: {
       /**
@@ -39012,11 +38645,6 @@ export interface components {
       agentid_agents_per_owner?: number | null;
       background_limits?: components["schemas"]["BackgroundLimits"] | null;
       /**
-       * @description Base harness to use when a session is started without an explicit harness_id.
-       * @example harness_01933b5a000070008000000000000601
-       */
-      base_harness_id?: string | null;
-      /**
        * @description Independent model for the built-in Everruns Chat. Omit to preserve; null inherits
        *     the agents/sessions default. Must be an available shared chat model with tools.
        */
@@ -39027,18 +38655,6 @@ export interface components {
        */
       coding_model_id?: string | null;
       coding_model_request_defaults?: components["schemas"]["ModelRequestDefaults"] | null;
-      /**
-       * @description Default harness to preselect in the UI for new sessions.
-       *     Mutually exclusive with `default_harness_name`.
-       * @example harness_01933b5a000070008000000000000602
-       */
-      default_harness_id?: string | null;
-      /**
-       * @description Alternative to `default_harness_id` — looked up by stable name within the org.
-       *     Mutually exclusive with `default_harness_id`.
-       * @example conversation
-       */
-      default_harness_name?: string | null;
       /**
        * @description Default LLM model for this organization. Must be enabled; pass null to use the platform
        *     default.
@@ -40134,6 +39750,11 @@ export interface components {
        */
       features?: string[];
       /**
+       * @description System capability the model profile turns on or off; read-only per agent.
+       * @example false
+       */
+      follows_model?: boolean;
+      /**
        * Format: int64
        * @description Number of active harnesses referencing this capability in the org.
        * @example 7
@@ -40180,6 +39801,11 @@ export interface components {
         [key: string]: components["schemas"]["CapabilityLocalizationInfo"];
       };
       /**
+       * @description System capability the loop cannot run without: shown, never switched off.
+       * @example false
+       */
+      locked?: boolean;
+      /**
        * @description Display name
        * @example Session File System
        */
@@ -40196,6 +39822,12 @@ export interface components {
        * @example You can read and write files in /workspace via the session_file_system tools.
        */
       system_prompt?: string | null;
+      /**
+       * @description `system` for loop behaviour every harness supplies (compaction, tool
+       *     search, repair): kept out of capability pickers and edited in an
+       *     agent's Advanced, Runtime section. Absent for capabilities people add.
+       */
+      tier?: components["schemas"]["CapabilityTier"];
       /**
        * @description Tool definitions provided by this capability
        * @example [
@@ -40295,152 +39927,6 @@ export interface components {
       /**
        * Format: date-time
        * @description Timestamp when this resource was last updated (RFC 3339).
-       */
-      updated_at: string;
-    } & {
-      /**
-       * @description State-aware hypermedia actions the caller can take on this resource
-       *     next (e.g. `cancel`, `events`, `update`). Omitted from the wire
-       *     shape when empty so resources that haven't opted into the
-       *     convention don't grow their payloads.
-       */
-      allowed_actions?: components["schemas"]["AllowedAction"][];
-      /** @description Full API endpoint URL for this resource. */
-      self_url: string;
-      /** @description Alias for `view_url`, used by command and MCP outputs. */
-      ui_link: string;
-      /** @description Full UI URL for viewing this resource. */
-      view_url: string;
-    };
-    /**
-     * @description Wrapper that adds API and UI links to a serialized resource.
-     *
-     *     Uses `self_url` (not `url`) for the API link to avoid collision with
-     *     resources that already have a `url` field (e.g. McpServer). The
-     *     `allowed_actions` array carries state-aware hypermedia links — empty
-     *     (and omitted from the wire shape) until the underlying resource opts
-     *     into the convention by overriding `ResourceUrlable::allowed_actions`.
-     */
-    WithUrls_Harness: {
-      /**
-       * Format: date-time
-       * @description Timestamp when the harness was archived.
-       * @example 2026-05-26T00:00:00Z
-       */
-      archived_at?: string | null;
-      /** @description Capabilities enabled for this harness with per-harness configuration. */
-      capabilities?: components["schemas"]["AgentCapabilityConfig"][];
-      /**
-       * Format: date-time
-       * @description Timestamp when the harness was created.
-       * @example 2026-04-01T10:00:00Z
-       */
-      created_at: string;
-      /**
-       * @description Default LLM model ID for this harness.
-       *     Lowest priority in chain: controls > session > agent > harness.
-       * @example model_01933b5a00007000800000000000001
-       */
-      default_model_id?: string | null;
-      /**
-       * Format: date-time
-       * @description Timestamp when the harness was deleted.
-       * @example 2026-05-26T00:00:00Z
-       */
-      deleted_at?: string | null;
-      /**
-       * @description Human-readable description of what the harness does.
-       * @example Default harness with file-system + secrets capabilities; safe baseline for new agents.
-       */
-      description?: string | null;
-      /**
-       * @description Human-readable display name shown in UI.
-       * @example Conversation
-       */
-      display_name?: string | null;
-      /**
-       * @description Arbitrary key-value metadata injected into LLM requests for observability.
-       *     Keys from system context (session_id, org_id, etc.) always take precedence.
-       * @example {
-       *       "env": "production",
-       *       "team": "platform"
-       *     }
-       */
-      embedder_metadata?: {
-        [key: string]: string;
-      };
-      /**
-       * @description Display glyph name rendered by the UI (e.g. "message-circle").
-       *
-       *     Built-in harnesses declare it in their definition; custom harnesses
-       *     leave it unset and fall back to the UI's generic harness glyph.
-       * @example message-circle
-       */
-      icon?: string | null;
-      /**
-       * @description Unique identifier for the harness (format: harness_{32-hex}).
-       * @example harness_01933b5a00007000800000000000001
-       */
-      id: string;
-      /** @description Starter files copied into each new session for this harness. */
-      initial_files?: components["schemas"]["InitialFile"][];
-      /**
-       * @description Whether this harness is built-in (system-managed, readonly).
-       *     Built-in harnesses are provisioned during org initialization and
-       *     cannot be modified or deleted via the API. Users can copy them.
-       * @example false
-       */
-      is_built_in?: boolean;
-      /** @description Locale-keyed display overlays; identifiers and execution instructions are unchanged. */
-      localizations?: components["schemas"]["EntityLocalizations"];
-      /** @description Remote MCP servers scoped to this harness and inherited by descendant layers. */
-      mcpServers?: components["schemas"]["BTreeMap"];
-      /**
-       * @description Name, unique per org (e.g. "conversation").
-       * @example conversation
-       */
-      name: string;
-      network_access?: components["schemas"]["NetworkAccessList"] | null;
-      /**
-       * @description Request-level parallel tool calling preference (EVE-598).
-       *
-       *     `None` (default) preserves provider defaults. `Some(true)` signals the
-       *     provider that parallel tool calls are wanted; `Some(false)` requests at
-       *     most one tool call per turn and forces serial execution. Merged across
-       *     harness/agent/session layers (overlay wins).
-       * @example true
-       */
-      parallel_tool_calls?: boolean | null;
-      /**
-       * @description Optional parent harness that this harness inherits from.
-       * @example harness_01933b5a000070008000000000000602
-       */
-      parent_harness_id?: string | null;
-      /** @description Current lifecycle status of the harness. */
-      status: components["schemas"]["HarnessStatus"];
-      /**
-       * @description System prompt that defines the harness's base behavior.
-       *
-       *     Forms the foundation of the prompt stack. Optional: when absent the
-       *     harness contributes no base prompt, so the effective prompt comes
-       *     entirely from the parent harness (if any), the agent, the session, and
-       *     capability contributions. Empty/whitespace-only values normalize to
-       *     `None`.
-       * @example You are an Everruns agent. Be concise, cite sources when possible, and decline tasks outside your assigned scope.
-       */
-      system_prompt?: string | null;
-      /**
-       * @description Tags for organizing and filtering harnesses.
-       * @example [
-       *       "baseline",
-       *       "production"
-       *     ]
-       */
-      tags?: string[];
-      /**
-       * Format: date-time
-       * @description Timestamp when the harness was last updated.
-       * @example 2026-05-20T14:00:00Z
        */
       updated_at: string;
     } & {
@@ -55691,7 +55177,7 @@ export interface operations {
       };
     };
   };
-  list_examples: {
+  list_harnesses: {
     parameters: {
       query?: never;
       header?: never;
@@ -55700,32 +55186,7 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description List of harness examples */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["HarnessExample"][];
-        };
-      };
-    };
-  };
-  list_harnesses: {
-    parameters: {
-      query?: {
-        /** @description Search by name or description (case-insensitive substring match). */
-        search?: string | null;
-        /** @description Include archived harnesses. Deleted harnesses never appear in lists. */
-        include_archived?: boolean | null;
-      };
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description List of harnesses */
+      /** @description The harness presets */
       200: {
         headers: {
           [name: string]: unknown;
@@ -55750,219 +55211,19 @@ export interface operations {
       };
     };
   };
-  create_harness: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["CreateHarnessRequest"];
-      };
-    };
-    responses: {
-      /** @description Harness created */
-      201: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["WithUrls_Harness"];
-        };
-      };
-      /** @description Invalid input */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorResponse"];
-        };
-      };
-      /** @description Forbidden */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorResponse"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorResponse"];
-        };
-      };
-    };
-  };
-  check_harness_name: {
-    parameters: {
-      query: {
-        /** @description The harness name to check. */
-        name: string;
-        /** @description Optional harness ID to exclude (for edit forms where the current harness's own name is valid). */
-        exclude_id?: string | null;
-      };
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Name availability result */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["CheckNameResponse"];
-        };
-      };
-      /** @description Invalid exclude_id */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorResponse"];
-        };
-      };
-      /** @description Forbidden */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorResponse"];
-        };
-      };
-    };
-  };
-  harness_config: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Resource config for harnesses */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ResourceConfigResponse"];
-        };
-      };
-    };
-  };
-  import_harness: {
-    parameters: {
-      query: {
-        /**
-         * @description Import from a built-in harness example by name (e.g. `data-analyst`).
-         *     Required: the only currently supported import mode is from-example.
-         */
-        "from-example": string;
-      };
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Harness adopted from example */
-      201: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["WithUrls_Harness"];
-        };
-      };
-      /** @description Invalid input or missing capabilities */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorResponse"];
-        };
-      };
-      /** @description Example not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorResponse"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorResponse"];
-        };
-      };
-    };
-  };
-  preview_harness: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["PreviewHarnessRequest"];
-      };
-    };
-    responses: {
-      /** @description Harness preview generated */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["HarnessPreviewResponse"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorResponse"];
-        };
-      };
-    };
-  };
   get_harness: {
     parameters: {
       query?: never;
       header?: never;
       path: {
-        /** @description Harness ID (prefixed) or name */
-        harness_id: string;
+        /** @description Preset name: base, conversation, worker or coding */
+        harness: string;
       };
       cookie?: never;
     };
     requestBody?: never;
     responses: {
-      /** @description Harness found */
+      /** @description Harness preset */
       200: {
         headers: {
           [name: string]: unknown;
@@ -55971,104 +55232,7 @@ export interface operations {
           "application/json": components["schemas"]["WithUrls_ResourceWithCounts_Harness"];
         };
       };
-      /** @description Forbidden */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Harness not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
-  delete_harness: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description Harness ID (prefixed) */
-        harness_id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Harness archived */
-      204: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Invalid harness ID */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Forbidden */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Harness not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
-  update_harness: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description Harness ID (prefixed) */
-        harness_id: string;
-      };
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["UpdateHarnessRequest"];
-      };
-    };
-    responses: {
-      /** @description Harness updated */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["WithUrls_Harness"];
-        };
-      };
-      /** @description Invalid input */
+      /** @description Unknown harness name */
       400: {
         headers: {
           [name: string]: unknown;
@@ -56082,160 +55246,10 @@ export interface operations {
         headers: {
           [name: string]: unknown;
         };
-        content: {
-          "application/json": components["schemas"]["ErrorResponse"];
-        };
-      };
-      /** @description Harness not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorResponse"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorResponse"];
-        };
-      };
-    };
-  };
-  copy_harness: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description Source harness ID to copy */
-        harness_id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Harness copied successfully */
-      201: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["WithUrls_Harness"];
-        };
-      };
-      /** @description Invalid harness ID */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorResponse"];
-        };
-      };
-      /** @description Forbidden */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorResponse"];
-        };
-      };
-      /** @description Source harness not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorResponse"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorResponse"];
-        };
-      };
-    };
-  };
-  get_harness_stats: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description Harness ID (prefixed) or name */
-        harness_id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Harness aggregate stats */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ResourceStats"];
-        };
-      };
-      /** @description Forbidden */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorResponse"];
-        };
-      };
-      /** @description Harness not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorResponse"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorResponse"];
-        };
-      };
-    };
-  };
-  destroy_harness: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description Prefixed public identifier */
-        id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description No content */
-      204: {
-        headers: {
-          [name: string]: unknown;
-        };
         content?: never;
       };
-      /** @description Harness not found */
-      404: {
+      /** @description Internal server error */
+      500: {
         headers: {
           [name: string]: unknown;
         };
