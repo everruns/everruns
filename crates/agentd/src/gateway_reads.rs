@@ -451,7 +451,7 @@ impl Range {
 
 /// Sequences one newest-first window reads before checking whether it has
 /// what it was asked for.
-const NEWEST_FIRST_WINDOW: i32 = 2_000;
+pub(crate) const NEWEST_FIRST_WINDOW: i32 = 2_000;
 
 /// The first newest-first window. Decision (2026-12-18): a read wanting the
 /// newest few rows started with a full 2,000-event window, so on a session
@@ -460,10 +460,13 @@ const NEWEST_FIRST_WINDOW: i32 = 2_000;
 /// Housekeeping's `events?limit=3` took over two minutes after a cell
 /// restart. Windows now start here and grow fourfold up to the full size,
 /// so a newest read touches only the tail it needs.
-const NEWEST_FIRST_START: i32 = 32;
+pub(crate) const NEWEST_FIRST_START: i32 = 32;
 
 /// The session's last committed sequence (`SessionView::last_sequence`).
-async fn last_sequence(gateway: &Arc<Gateway>, session: SessionId) -> Result<i32, ApiError> {
+pub(crate) async fn last_sequence(
+    gateway: &Arc<Gateway>,
+    session: SessionId,
+) -> Result<i32, ApiError> {
     use crate::api::{Lookup, SessionView};
     let gw = gateway.clone();
     let view = gateway
