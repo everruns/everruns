@@ -266,7 +266,7 @@ pub async fn follow_org(cp: &ControlPlane, org_id: i64) -> anyhow::Result<Follow
     let agents: std::collections::BTreeSet<uuid::Uuid> =
         keys.iter().filter_map(|key| key.agent_id).collect();
     let mut followed = Followed::default();
-    for agent_id in agents {
+    for &agent_id in &agents {
         followed.moved +=
             agent_harness_changed(cp.clone(), org_id, AgentId::from_uuid(agent_id)).await?;
     }
