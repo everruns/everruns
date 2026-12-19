@@ -171,8 +171,13 @@ pub enum SandboxFollow {
     Released,
     /// Pinned the sandbox the agent set.
     Pinned,
-    /// Already in line: both without one, or both with one (a session keeps
-    /// a sandbox the agent changed to another one).
+    /// Released a sandbox of another kind than the agent's now and pinned
+    /// the agent's (prod 2026-12-19: Housekeeping kept its Daytona box on
+    /// the Worker harness, whose shell resolves to managed Bashkit).
+    Replaced,
+    /// Already in line: both without one, or both on the same kind of
+    /// sandbox (a session keeps its box when only the agent's template
+    /// revision changed, so its workspace survives).
     InLine { has_sandbox: bool },
 }
 
@@ -233,10 +238,34 @@ pub async fn follow_sandbox(
             tracing::info!(org_id, session = %session.id, "session took the sandbox its agent set");
             SandboxFollow::Pinned
         }
+        (Some(pinned), Some(wanted)) if !same_kind(&pinned.spec, &wanted.spec) => {
+            cp.db.release_primary_sandbox(session.id).await?;
+            cp.db
+                .pin_primary_sandbox(session.id, &wanted.name, &wanted.spec)
+                .await?;
+            tracing::info!(
+                org_id,
+                session = %session.id,
+                from = %pinned.provider,
+                "session replaced its sandbox with the kind its agent runs now"
+            );
+            SandboxFollow::Replaced
+        }
         (pinned, _) => SandboxFollow::InLine {
             has_sandbox: pinned.is_some(),
         },
     })
+}
+
+/// Whether two sandbox specifications run on the same kind of box: target
+/// kind and provider. Decision: only a change of kind replaces a session's
+/// box. A new template revision of the same kind keeps it, because replacing
+/// loses the workspace and every revision bump would wipe every session.
+fn same_kind(
+    pinned: &crate::domains::sandbox_templates::record::ResolvedSandboxSpec,
+    wanted: &crate::domains::sandbox_templates::record::ResolvedSandboxSpec,
+) -> bool {
+    pinned.target.kind == wanted.target.kind && pinned.target.provider == wanted.target.provider
 }
 
 /// What [`follow_org`] did.
