@@ -1246,6 +1246,31 @@ impl Database {
         .await?)
     }
 
+    /// `agent_id`'s live sessions of `org_id` that still run a primary
+    /// sandbox: what `follow-agents` reports on after following.
+    pub async fn agent_sessions_with_primary_sandbox(
+        &self,
+        org_id: i64,
+        agent_id: AgentId,
+    ) -> Result<Vec<SessionId>> {
+        Ok(sqlx::query_scalar(
+            r#"
+            SELECT s.id FROM sessions s
+            WHERE s.org_id = $1 AND s.agent_id = $2 AND s.deleted_at IS NULL
+              AND EXISTS (
+                SELECT 1 FROM sandboxes b
+                WHERE b.session_id = s.id
+                  AND b.profile_snapshot IS NOT NULL
+                  AND b.released_at IS NULL)
+            ORDER BY s.updated_at DESC
+            "#,
+        )
+        .bind(org_id)
+        .bind(agent_id)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
     /// Update session by org and session id
     pub async fn update_session(
         &self,

@@ -468,6 +468,9 @@ pub async fn run(args: Vec<String>) -> Result<()> {
                     followed.moved,
                     followed.redefined
                 );
+                for (session, why) in &followed.kept_sandbox {
+                    println!("  {session} keeps its sandbox: {why:?}");
+                }
             }
         }
         "move-inline-prompts" => {

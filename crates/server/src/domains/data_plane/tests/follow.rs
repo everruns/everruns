@@ -140,6 +140,15 @@ async fn a_session_that_chose_its_own_sandbox_keeps_it() {
     sessions::redefine(&cp, ORG, session).await.unwrap();
 
     assert!(cp.db.get_primary_sandbox(session).await.unwrap().is_some());
+    // follow-agents says which sessions kept a box, and why.
+    let followed = follow::follow_org(&cp, ORG).await.unwrap();
+    assert!(
+        followed
+            .kept_sandbox
+            .contains(&(session, follow::SandboxFollow::OwnSetup)),
+        "{:?}",
+        followed.kept_sandbox
+    );
 }
 
 #[tokio::test]
