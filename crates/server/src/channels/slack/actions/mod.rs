@@ -13,7 +13,7 @@
 
 use std::sync::Arc;
 
-use crate::domains::agent_channels::record::{AgentChannel, ChannelType};
+use crate::domains::agent_channels::record::{AgentChannel, ChannelType, SessionBinding};
 use async_trait::async_trait;
 use everruns_contracts::slack_action::{
     SlackAction, SlackActionError, SlackActionInvoker, SlackActionOutcome,
@@ -33,6 +33,7 @@ use everruns_integrations::slack_channel::actions::{
 use everruns_integrations::slack_channel::web_api::SLACK_API_BASE;
 
 mod canonical_inputs;
+mod conversations;
 mod post_message;
 pub(crate) use post_message::slack_target as signed_slack_target;
 
@@ -99,6 +100,12 @@ impl DbSlackActionInvoker {
             .ok_or(SlackActionError::NoSlackSession)?;
 
         if session.channel_id.is_none() {
+            if let Some(context) = self
+                .work_thread_context(&session, input_message_id, reply_to)
+                .await?
+            {
+                return Ok(context);
+            }
             return self.lent_context(&session).await;
         }
         let (app_public_id, bound_channel) = self.resolve_action_channel(&session).await?;
@@ -118,7 +125,9 @@ impl DbSlackActionInvoker {
         }
 
         if let Some(input_message_id) = input_message_id {
-            return self
+            let coordinated = (config.session_strategy == SessionBinding::Coordinated)
+                .then(|| conversations::Speaker::coordinator(bound_channel.internal_id));
+            let mut context = self
                 .resolve_post_context(
                     input_message_id,
                     reply_to,
@@ -126,7 +135,9 @@ impl DbSlackActionInvoker {
                     &bound_channel,
                     config,
                 )
-                .await;
+                .await?;
+            context.speaker = coordinated;
+            return Ok(context);
         }
 
         let thread_context = self
@@ -170,6 +181,7 @@ impl DbSlackActionInvoker {
             channel_id: bound_channel.internal_id,
             channel_revision: bound_channel.updated_at,
             lent_to: None,
+            speaker: None,
         })
     }
 
@@ -226,6 +238,8 @@ struct SlackActionContext {
     /// helper: posts are labelled with it, and only posts and uploads are
     /// allowed.
     lent_to: Option<String>,
+    /// Who posts, in a coordinated channel (`conversations`).
+    speaker: Option<conversations::Speaker>,
 }
 
 impl SlackActionContext {
@@ -309,9 +323,11 @@ impl SlackActionInvoker for DbSlackActionInvoker {
                 files,
                 reply_to: _,
             } => {
-                let text = match &context.lent_to {
-                    Some(helper) => format!("*{helper}:* {text}"),
-                    None => text,
+                let said = text.clone();
+                let text = match (&context.lent_to, self.work_label(&context).await) {
+                    (Some(helper), _) => format!("*{helper}:* {text}"),
+                    (None, Some(label)) => format!("{label}\n{text}"),
+                    (None, None) => text,
                 };
                 let outcome = post_message::post_message(
                     &self.api_base,
@@ -323,6 +339,7 @@ impl SlackActionInvoker for DbSlackActionInvoker {
                     text,
                 )
                 .await?;
+                self.record_post(&context, &said).await;
                 if !files.is_empty() {
                     // Same trusted conversation the text just went to.
                     share_message_files_scoped(&self.api_base, &provider_context, files)
@@ -1385,5 +1402,7 @@ mod tests {
     }
 }
 
+#[cfg(test)]
+mod conversations_tests;
 #[cfg(test)]
 mod post_message_tests;

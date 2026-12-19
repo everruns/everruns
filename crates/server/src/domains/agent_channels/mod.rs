@@ -9,6 +9,7 @@ pub mod queries;
 pub mod record;
 mod redaction;
 pub(crate) mod slack_cleanup;
+mod slack_coordinated;
 pub(crate) mod slack_evidence;
 mod slack_reactions;
 pub mod types;

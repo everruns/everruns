@@ -269,7 +269,7 @@ export type * from "./channel-types";
  * The bindings a messaging transport can offer — it keys off an inbound message.
  * Mirrors `ChannelType::allowed_bindings()` for Slack.
  */
-export type SessionStrategy = Extract<SessionBinding, "per_thread" | "per_channel" | "per_user">;
+export type SessionStrategy = Exclude<SessionBinding, "shared_session" | "session_per_invocation">;
 
 /**
  * The bindings a trigger or request/reply endpoint can offer — nothing is

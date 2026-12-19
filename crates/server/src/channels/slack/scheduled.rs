@@ -82,14 +82,20 @@ pub(crate) fn target_problem(
     if config.bot_token.trim().is_empty() {
         return Some("The Slack channel is not connected to a workspace".into());
     }
-    if config.session_strategy != conversation.binding() {
+    // A coordinated channel's coordinator is keyed like a channel-bound
+    // session, so a schedule there runs in the coordinator.
+    let coordinated = config.session_strategy == SessionBinding::Coordinated
+        && conversation.binding() == SessionBinding::Conversation;
+    if config.session_strategy != conversation.binding() && !coordinated {
         let expected = match config.session_strategy {
             SessionBinding::Requester => "slack:user:{user_id}",
-            SessionBinding::Conversation => "slack:channel:{channel_id}",
+            SessionBinding::Conversation | SessionBinding::Coordinated => {
+                "slack:channel:{channel_id}"
+            }
             _ => {
                 return Some(
-                    "A schedule can run only in a Slack channel with per_user or per_channel \
-                     sessions"
+                    "A schedule can run only in a Slack channel with per_user, per_channel or \
+                     coordinated sessions"
                         .into(),
                 );
             }

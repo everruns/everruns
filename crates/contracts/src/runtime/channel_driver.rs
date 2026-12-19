@@ -17,6 +17,7 @@ use super::channel::{
     ChannelDeliveryAdapter, DeliveryContext, DeliveryTarget, ExternalActor, InboundChannelEvent,
     SessionBinding,
 };
+use super::channel_conversation::{ConversationRoute, RouteChoice, default_route};
 
 /// An inbound request to a channel.
 #[derive(Debug, Clone, Default)]
@@ -312,4 +313,12 @@ pub trait ChannelDriver: ChannelDeliveryAdapter + 'static {
     /// Called after a decision was applied, so the driver can update the
     /// prompt it rendered. The default does nothing.
     async fn decided(&self, _decision: &InboundDecision, _context: &DeliveryContext) {}
+
+    /// Which session of a coordinated channel takes a message of a
+    /// conversation that has linked work. The host asks only when there is
+    /// a choice to make. The default is the conversation's owner, else the
+    /// coordinator; a driver with a decision model asks it.
+    async fn route_conversation(&self, route: &ConversationRoute<'_>) -> RouteChoice {
+        default_route(route)
+    }
 }

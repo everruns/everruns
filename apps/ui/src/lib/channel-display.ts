@@ -94,6 +94,8 @@ export function getSessionStrategyDisplayName(strategy: SessionStrategy): string
       return "Per Channel";
     case "per_user":
       return "Per User";
+    case "coordinated":
+      return "One Agent, With Threads";
   }
 }
 

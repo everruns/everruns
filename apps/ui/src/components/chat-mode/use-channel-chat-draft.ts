@@ -45,7 +45,7 @@ const schemas = {
   }),
   slack: z.strictObject({
     ...common,
-    slackSessionStrategy: z.enum(["per_thread", "per_channel", "per_user"]),
+    slackSessionStrategy: z.enum(["per_thread", "per_channel", "per_user", "coordinated"]),
     slackResponsePolicy: z.enum(["all_messages", "mentions_only", "relevant_messages"]),
   }),
   voice: z.strictObject({

@@ -575,11 +575,11 @@ async fn slack_response_policies_are_available_without_feature_enrollment() {
     assert!(create("not_a_policy").run(&ctx).await.is_err());
 }
 
-/// New Slack channels start as a teammate in the room: one session per Slack
-/// channel, answering only relevant messages. An explicit choice wins, and a
+/// New Slack channels start as a teammate in the room: one coordinator per
+/// Slack channel with threads for work, answering only relevant messages. An explicit choice wins, and a
 /// stored config that never set the fields still reads as before.
 #[tokio::test]
-async fn new_slack_channels_default_to_per_channel_relevant_messages() {
+async fn new_slack_channels_default_to_coordinated_relevant_messages() {
     let db = Arc::new(StorageBackend::test_database());
     let agent_id = seed_agent(&db).await;
     let ctx = test_ctx(db);
@@ -593,7 +593,13 @@ async fn new_slack_channels_default_to_per_channel_relevant_messages() {
     };
 
     let defaulted = create(json!({})).run(&ctx).await.unwrap();
-    assert_eq!(defaulted.channel_config["session_strategy"], "per_channel");
+    assert_eq!(defaulted.channel_config["session_strategy"], "coordinated");
+    let capabilities = agent_capability_ids(&ctx, &agent_id).await;
+    assert!(
+        capabilities.iter().any(|id| id == "threads")
+            && capabilities.iter().any(|id| id == "agent_memory"),
+        "a coordinated channel turns on Threads and memory: {capabilities:?}"
+    );
     assert_eq!(
         defaulted.channel_config["response_policy"],
         "relevant_messages"

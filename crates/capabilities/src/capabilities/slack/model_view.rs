@@ -1,5 +1,8 @@
 //! Slack message references in the prompt-facing view, never in stored text.
 
+use everruns_contracts::runtime::channel_conversation::{
+    CONVERSATION_CONTEXT_KEY, render_conversation_context,
+};
 use everruns_core::capabilities::{ModelInputContext, ModelInputTransform};
 use everruns_core::message::{ContentPart, RuntimeMessage, RuntimeMessageRole};
 use serde_json::Value;
@@ -52,14 +55,25 @@ impl ModelInputTransform for SlackModelInputTransform {
                 }
                 None => format!("[slack channel={channel} timestamp={timestamp}]"),
             };
+            // A coordinated channel's routed message carries what its
+            // receiver missed of the conversation and the other work there
+            // (`channel_conversation`). Rendered here, like the reference,
+            // so stored text stays what the person wrote.
+            let context = metadata
+                .get(CONVERSATION_CONTEXT_KEY)
+                .and_then(render_conversation_context)
+                .map(|context| format!("\n\n[conversation context]\n{context}"))
+                .unwrap_or_default();
             if let Some(ContentPart::Text(text)) = message
                 .content
                 .iter_mut()
                 .find(|part| matches!(part, ContentPart::Text(_)))
             {
-                text.text = format!("{annotation} {}", text.text);
+                text.text = format!("{annotation} {}{context}", text.text);
             } else {
-                message.content.insert(0, ContentPart::text(annotation));
+                message
+                    .content
+                    .insert(0, ContentPart::text(format!("{annotation}{context}")));
             }
         }
         messages
@@ -125,6 +139,25 @@ mod tests {
                     provider_managed_reduction: false,
                 },
             )
+    }
+
+    #[test]
+    fn renders_a_routed_messages_conversation_context() {
+        let mut message = slack_message();
+        message.metadata.as_mut().unwrap().insert(
+            "conversation".into(),
+            json!({
+                "role": "thread",
+                "missed": [{"author": "Ann", "text": "please fix CI"}],
+                "work": [{"session_id": "session_2", "title": "Weekly report", "owner": false, "you": false}],
+            }),
+        );
+        let out = apply(vec![message.clone()]);
+        let text = out[0].text().unwrap();
+        assert!(text.starts_with("[slack channel=C0C62C0C50X timestamp=1791063223.531299] Can you like my message?\n\n[conversation context]\n"), "{text}");
+        assert!(text.contains("- Ann: please fix CI"), "{text}");
+        assert!(text.contains("Weekly report (session_2)"), "{text}");
+        assert_eq!(message.text().unwrap(), "Can you like my message?");
     }
 
     #[test]

@@ -33912,7 +33912,8 @@ export interface components {
       | "per_channel"
       | "per_user"
       | "shared_session"
-      | "session_per_invocation";
+      | "session_per_invocation"
+      | "coordinated";
     /**
      * @description Token-budget report for a session — a model-aware breakdown of the
      *     context window into named sections plus per-source contributions, so
