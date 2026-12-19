@@ -659,9 +659,14 @@ async fn first_slack_channel_turns_on_reactions_once() {
         },
     };
 
+    // Per-thread channels: a coordinated one also adds Threads and memory
+    // (`new_slack_channels_default_to_coordinated_relevant_messages`).
     let agent_id = seed_agent(&db).await;
     assert!(agent_capability_ids(&ctx, &agent_id).await.is_empty());
-    slack(&agent_id, json!({})).run(&ctx).await.unwrap();
+    slack(&agent_id, json!({"session_strategy": "per_thread"}))
+        .run(&ctx)
+        .await
+        .unwrap();
     assert_eq!(
         agent_capability_ids(&ctx, &agent_id).await,
         vec!["reactions"]
@@ -677,14 +682,20 @@ async fn first_slack_channel_turns_on_reactions_once() {
         .remove_agent_capability(agent.id.uuid(), "reactions")
         .await
         .unwrap();
-    slack(&agent_id, json!({})).run(&ctx).await.unwrap();
-    assert!(agent_capability_ids(&ctx, &agent_id).await.is_empty());
-
-    let packaged = seed_agent(&db).await;
-    slack(&packaged, json!({"package_name": "team-slack"}))
+    slack(&agent_id, json!({"session_strategy": "per_thread"}))
         .run(&ctx)
         .await
         .unwrap();
+    assert!(agent_capability_ids(&ctx, &agent_id).await.is_empty());
+
+    let packaged = seed_agent(&db).await;
+    slack(
+        &packaged,
+        json!({"package_name": "team-slack", "session_strategy": "per_thread"}),
+    )
+    .run(&ctx)
+    .await
+    .unwrap();
     assert!(agent_capability_ids(&ctx, &packaged).await.is_empty());
 
     let webhook_only = seed_agent(&db).await;
