@@ -12,20 +12,12 @@ use serde_json::{Value, json};
 use test_harness::TestServer;
 
 async fn seed_eval(server: &TestServer) -> String {
-    let harness: Value = server
-        .post(
-            "/v1/platform/harnesses",
-            json!({"name": "multistep-harness"}),
-        )
-        .await
-        .assert_success()
-        .json();
     let eval: Value = server
         .post(
             "/v1/platform/evals",
             json!({
                 "name": "multistep eval",
-                "target": {"type": "session", "harness_id": harness["id"]},
+                "target": {"type": "session", "harness": "base"},
             }),
         )
         .await
