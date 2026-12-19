@@ -155,6 +155,27 @@ async fn follow_harness(
     Ok(true)
 }
 
+/// What [`follow_sandbox`] did with a session's primary sandbox, so
+/// `follow-agents` can say why a box stayed (prod 2026-12-18: Housekeeping's
+/// main session kept its Daytona box after two runs, with nothing in the
+/// output to tell which rule kept it).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SandboxFollow {
+    /// No agent or harness on the session, or either is gone.
+    NoAgent,
+    /// The session chose its own setup.
+    OwnSetup,
+    /// The agent's sandbox does not resolve; the session keeps its own.
+    Unresolved(String),
+    /// Released the sandbox the agent dropped.
+    Released,
+    /// Pinned the sandbox the agent set.
+    Pinned,
+    /// Already in line: both without one, or both with one (a session keeps
+    /// a sandbox the agent changed to another one).
+    InLine { has_sandbox: bool },
+}
+
 /// Bring `session`'s primary sandbox in line with its agent before it is
 /// redefined: release one the agent dropped, pin one the agent set where
 /// the session has none. A session that chose its own is left alone.
@@ -162,21 +183,21 @@ pub async fn follow_sandbox(
     cp: &ControlPlane,
     org_id: i64,
     session: &SessionRow,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<SandboxFollow> {
     let (Some(agent_id), Some(harness_id)) = (session.agent_id, session.harness_id) else {
-        return Ok(());
+        return Ok(SandboxFollow::NoAgent);
     };
     if !follows(cp, org_id, session).await? {
-        return Ok(());
+        return Ok(SandboxFollow::OwnSetup);
     }
     let Some(agent) = cp.db.get_agent(org_id, agent_id).await? else {
-        return Ok(());
+        return Ok(SandboxFollow::NoAgent);
     };
     let Some(harness) =
         crate::harness_chain::resolve_effective_harness(cp.db.as_ref(), org_id, harness_id.uuid())
             .await?
     else {
-        return Ok(());
+        return Ok(SandboxFollow::NoAgent);
     };
     let wanted = match crate::domains::sessions::service::resolve_primary_sandbox(
         &cp.db,
@@ -192,14 +213,17 @@ pub async fn follow_sandbox(
         Ok(wanted) => wanted,
         Err(error) => {
             tracing::warn!(org_id, session = %session.id, %error, "the agent's sandbox does not resolve; the session keeps its own");
-            return Ok(());
+            return Ok(SandboxFollow::Unresolved(error.to_string()));
         }
     };
     let pinned = cp.db.get_primary_sandbox(session.id).await?;
-    match (pinned, wanted) {
+    Ok(match (pinned, wanted) {
         (Some(_), None) => {
             if cp.db.release_primary_sandbox(session.id).await? {
                 tracing::info!(org_id, session = %session.id, "session released the sandbox its agent dropped");
+                SandboxFollow::Released
+            } else {
+                SandboxFollow::InLine { has_sandbox: false }
             }
         }
         (None, Some(wanted)) => {
@@ -207,10 +231,12 @@ pub async fn follow_sandbox(
                 .pin_primary_sandbox(session.id, &wanted.name, &wanted.spec)
                 .await?;
             tracing::info!(org_id, session = %session.id, "session took the sandbox its agent set");
+            SandboxFollow::Pinned
         }
-        _ => {}
-    }
-    Ok(())
+        (pinned, _) => SandboxFollow::InLine {
+            has_sandbox: pinned.is_some(),
+        },
+    })
 }
 
 /// What [`follow_org`] did.
@@ -221,6 +247,9 @@ pub struct Followed {
     /// Sessions sent what they run now (their sandbox followed, if it had
     /// to).
     pub redefined: usize,
+    /// Sessions that still run a sandbox after following, and why: what
+    /// an operator reads when a box they expected gone stayed.
+    pub kept_sandbox: Vec<(SessionId, SandboxFollow)>,
 }
 
 /// Bring every session of `org_id` in line with its agent's current harness
@@ -231,7 +260,7 @@ pub async fn follow_org(cp: &ControlPlane, org_id: i64) -> anyhow::Result<Follow
     let agents: std::collections::BTreeSet<uuid::Uuid> =
         keys.iter().filter_map(|key| key.agent_id).collect();
     let mut followed = Followed::default();
-    for agent_id in agents {
+    for &agent_id in &agents {
         followed.moved +=
             agent_harness_changed(cp.clone(), org_id, AgentId::from_uuid(agent_id)).await?;
     }
@@ -239,6 +268,21 @@ pub async fn follow_org(cp: &ControlPlane, org_id: i64) -> anyhow::Result<Follow
         followed.redefined +=
             super::sessions::redefine_agent_sessions(cp.clone(), org_id, key.agent_key.clone())
                 .await?;
+    }
+    for agent_id in &agents {
+        for session in cp
+            .db
+            .agent_sessions_with_primary_sandbox(org_id, AgentId::from_uuid(*agent_id))
+            .await?
+        {
+            let Some(row) = cp.db.get_session(org_id, session).await? else {
+                continue;
+            };
+            let outcome = follow_sandbox(cp, org_id, &row).await?;
+            if cp.db.get_primary_sandbox(session).await?.is_some() {
+                followed.kept_sandbox.push((session, outcome));
+            }
+        }
     }
     Ok(followed)
 }
