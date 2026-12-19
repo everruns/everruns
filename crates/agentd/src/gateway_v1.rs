@@ -503,24 +503,6 @@ impl EventsQuery {
         Ok(query)
     }
 
-    /// Whether the read wants the newest events and can find them walking
-    /// back from the head ([`gather_newest`]).
-    fn reads_newest_first(&self) -> bool {
-        self.search.around.is_none()
-            && self.stream.since_id.is_none()
-            && (self.limit.is_some() || self.order_desc)
-    }
-
-    /// Whether `event` passes the type and search filters and
-    /// `before_sequence`.
-    fn matches(&self, event: &Event) -> bool {
-        self.stream.passes(&event.event_type)
-            && self.search.passes(event)
-            && self
-                .before_sequence
-                .is_none_or(|before| event.sequence.is_some_and(|s| s < before))
-    }
-
     /// Select from `events` (oldest first, after the cursor): filters,
     /// `before_sequence`, then the last `limit` (or the first, newest
     /// first, with `order_desc`).
@@ -569,17 +551,7 @@ async fn gather(
     query: &EventsQuery,
 ) -> Result<Gathered, ApiError> {
     if query.reads_newest_first() {
-        let head = crate::gateway_reads::last_sequence(gateway, session).await?;
-        return gather_newest(query, head, EVENTS_READ_MAX_BYTES, |lo, hi| async move {
-            let mut events = Vec::new();
-            each_event_page(gateway, session, lo.saturating_sub(1), hi, |page| {
-                events.extend(page);
-                true
-            })
-            .await?;
-            Ok(events)
-        })
-        .await;
+        return newest::read(gateway, session, query).await;
     }
     let mut fold = Gather::new(query, EVENTS_READ_MAX_BYTES);
     each_event_page(
@@ -591,67 +563,6 @@ async fn gather(
     )
     .await?;
     fold.finish()
-}
-
-/// [`gather`] for a read of the newest events (a `limit` or `order_desc`,
-/// without `since_id` or `around`): back from the head a window at a time,
-/// stopping once it holds `limit` matches or the byte bound.
-///
-/// Decision (2026-12-19): this read walked forward from the cursor over the
-/// whole log and kept the tail, so its cost grew with the session. The prod
-/// long-session canary's `events?limit=20` reached 5 s at 4,600 events (one
-/// `llm.generation` per turn carries a prompt reference list that grows
-/// with the conversation). `total` is still every event after the cursor:
-/// committed sequences are contiguous, so it is the head minus the cursor.
-async fn gather_newest<F, Fut>(
-    query: &EventsQuery,
-    head: i32,
-    max_bytes: usize,
-    mut read: F,
-) -> Result<Gathered, ApiError>
-where
-    F: FnMut(i32, i32) -> Fut,
-    Fut: std::future::Future<Output = Result<Vec<Event>, ApiError>>,
-{
-    use crate::gateway_reads::{NEWEST_FIRST_START, NEWEST_FIRST_WINDOW};
-    let after = query.stream.after_sequence.unwrap_or(0).max(0);
-    let total = usize::try_from(head.saturating_sub(after)).unwrap_or(0);
-    let limit = query.limit.unwrap_or(usize::MAX);
-    let mut hi = query
-        .before_sequence
-        .map_or(head, |before| head.min(before.saturating_sub(1)));
-    let mut size = NEWEST_FIRST_START;
-    // Newest first while collecting.
-    let mut kept: Vec<Event> = Vec::new();
-    let mut bytes = 0usize;
-    let mut more = false;
-    'windows: while hi > after && kept.len() < limit {
-        let lo = hi.saturating_sub(size - 1).max(after + 1);
-        for event in read(lo, hi).await?.into_iter().rev() {
-            if !query.matches(&event) {
-                continue;
-            }
-            let event_bytes = crate::event_pages::json_size(&event);
-            if !kept.is_empty() && bytes + event_bytes > max_bytes {
-                // Older matches exist that this read does not return.
-                more = true;
-                break 'windows;
-            }
-            bytes += event_bytes;
-            kept.push(event);
-            if kept.len() >= limit {
-                break 'windows;
-            }
-        }
-        hi = lo - 1;
-        size = size.saturating_mul(4).min(NEWEST_FIRST_WINDOW);
-    }
-    kept.reverse();
-    Ok(Gathered {
-        events: kept,
-        total,
-        more,
-    })
 }
 
 /// [`gather`]'s fold, an event at a time. A read for the newest events (a
@@ -964,239 +875,16 @@ async fn sse(
     }
 }
 
+#[path = "gateway_v1_newest.rs"]
+mod newest;
+
 #[cfg(test)]
 #[path = "gateway_v1_public_tests.rs"]
 mod public_tests;
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use everruns_core::events::{EventContext, SessionActivatedData};
-
-    fn events(n: i32) -> Vec<Event> {
-        let session = SessionId::new();
-        (1..=n)
-            .map(|seq| {
-                let mut event = Event::new(
-                    session,
-                    EventContext::default(),
-                    SessionActivatedData {
-                        turn_id: everruns_contracts::typed_id::TurnId::new(),
-                        input_message_id: MessageId::new(),
-                    },
-                );
-                event.sequence = Some(seq);
-                event
-            })
-            .collect()
-    }
-
-    fn seqs(events: &[Event]) -> Vec<i32> {
-        events.iter().filter_map(|e| e.sequence).collect()
-    }
-
-    fn gathered(raw: &str, events: Vec<Event>, max_bytes: usize) -> Gathered {
-        let query = EventsQuery::parse(Some(raw)).unwrap();
-        let mut fold = Gather::new(&query, max_bytes);
-        for event in events {
-            if !fold.push(event) {
-                break;
-            }
-        }
-        fold.finish().unwrap()
-    }
-
-    /// [`gather_newest`] over `all`, and the ranges it read.
-    fn newest(raw: &str, all: &[Event], max_bytes: usize) -> (Gathered, Vec<(i32, i32)>) {
-        let query = EventsQuery::parse(Some(raw)).unwrap();
-        assert!(query.reads_newest_first());
-        let head = all.last().and_then(|e| e.sequence).unwrap_or(0);
-        let reads = std::sync::Mutex::new(Vec::new());
-        let gathered =
-            futures::executor::block_on(gather_newest(&query, head, max_bytes, |lo, hi| {
-                reads.lock().unwrap().push((lo, hi));
-                let page: Vec<Event> = all
-                    .iter()
-                    .filter(|e| e.sequence.is_some_and(|s| (lo..=hi).contains(&s)))
-                    .cloned()
-                    .collect();
-                async move { Ok(page) }
-            }))
-            .unwrap();
-        (gathered, reads.into_inner().unwrap())
-    }
-
-    #[test]
-    fn a_newest_read_answers_as_the_forward_fold_did() {
-        let all = events(300);
-        let tail = all[290..].iter().map(crate::event_pages::json_size).sum();
-        for (raw, bound) in [
-            ("limit=1", usize::MAX),
-            ("limit=20", usize::MAX),
-            ("limit=500", usize::MAX),
-            ("limit=5&before_sequence=100", usize::MAX),
-            ("limit=5&after_sequence=297", usize::MAX),
-            ("limit=5&types=session.activated", usize::MAX),
-            ("limit=5&types=turn.completed", usize::MAX),
-            ("order_desc=true", tail),
-            ("order_desc=true&limit=3", usize::MAX),
-        ] {
-            let (walked, _) = newest(raw, &all, bound);
-            // The forward read starts after the cursor, as `each_event_page` does.
-            let after = EventsQuery::parse(Some(raw))
-                .unwrap()
-                .stream
-                .after_sequence
-                .unwrap_or(0);
-            let from_cursor = all
-                .iter()
-                .filter(|e| e.sequence > Some(after))
-                .cloned()
-                .collect();
-            let forward = gathered(raw, from_cursor, bound);
-            assert_eq!(seqs(&walked.events), seqs(&forward.events), "{raw}");
-            assert_eq!(walked.total, forward.total, "{raw}");
-            assert_eq!(walked.more, forward.more, "{raw}");
-        }
-    }
-
-    #[test]
-    fn a_newest_read_reads_only_the_tail_it_needs() {
-        let all = events(10_000);
-        let (read, ranges) = newest("limit=20", &all, usize::MAX);
-        assert_eq!(seqs(&read.events), (9_981..=10_000).collect::<Vec<_>>());
-        assert_eq!(read.total, 10_000);
-        assert_eq!(
-            ranges,
-            vec![(9_969, 10_000)],
-            "one small window from the head"
-        );
-    }
-
-    #[test]
-    fn reads_with_a_since_id_or_around_still_walk_forward() {
-        for raw in [
-            "limit=2&since_id=x",
-            "limit=2&around=x",
-            "",
-            "after_sequence=3",
-        ] {
-            assert!(
-                !EventsQuery::parse(Some(raw)).unwrap().reads_newest_first(),
-                "{raw}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_plain_read_stops_at_the_byte_bound_and_says_more() {
-        // Timestamp precision varies. Measure the exact events being read.
-        let page = events(10);
-        let bound = page[..3].iter().map(crate::event_pages::json_size).sum();
-        let read = gathered("", page, bound);
-        // Stops once past the bound: four events (the fourth crosses it).
-        assert_eq!(seqs(&read.events), vec![1, 2, 3, 4]);
-        assert!(read.more);
-        let all = gathered("", events(10), usize::MAX);
-        assert_eq!(all.events.len(), 10);
-        assert!(!all.more);
-    }
-
-    #[test]
-    fn a_newest_read_keeps_the_newest_within_the_bound() {
-        let page = events(10);
-        let bound = page[7..].iter().map(crate::event_pages::json_size).sum();
-        let read = gathered("order_desc=true", page, bound);
-        assert_eq!(seqs(&read.events), vec![8, 9, 10]);
-        assert!(read.more, "older events were left out for size");
-        let limited = gathered("limit=2", events(10), usize::MAX);
-        assert_eq!(seqs(&limited.events), vec![9, 10]);
-        assert_eq!(limited.total, 10);
-        assert!(!limited.more, "the limit, not the bound, cut it");
-    }
-
-    #[test]
-    fn an_around_read_keeps_the_window_and_stops_after_it() {
-        let all = events(20);
-        let anchor = all[9].id.to_string();
-        let read = gathered(&format!("around={anchor}&window=2"), all, usize::MAX);
-        assert_eq!(seqs(&read.events), vec![8, 9, 10, 11, 12]);
-        assert_eq!(read.total, 12, "stopped two past the anchor");
-    }
-
-    #[test]
-    fn an_unknown_since_id_is_refused() {
-        let query = EventsQuery::parse(Some("since_id=nope")).unwrap();
-        let mut fold = Gather::new(&query, usize::MAX);
-        events(3).into_iter().for_each(|e| {
-            fold.push(e);
-        });
-        assert!(fold.finish().is_err());
-    }
-
-    #[test]
-    fn limit_takes_the_last_events_oldest_first() {
-        let query = EventsQuery::parse(Some("limit=2")).unwrap();
-        assert_eq!(seqs(&query.select(events(5))), vec![4, 5]);
-    }
-
-    #[test]
-    fn order_desc_takes_the_newest_first() {
-        let query = EventsQuery::parse(Some("limit=1&order_desc=true")).unwrap();
-        assert_eq!(seqs(&query.select(events(5))), vec![5]);
-    }
-
-    #[test]
-    fn before_sequence_pages_backwards() {
-        let query = EventsQuery::parse(Some("limit=2&before_sequence=4")).unwrap();
-        assert_eq!(seqs(&query.select(events(5))), vec![2, 3]);
-    }
-
-    #[test]
-    fn types_and_exclude_filter() {
-        let query = EventsQuery::parse(Some("types=session.activated&exclude=x")).unwrap();
-        assert_eq!(query.select(events(3)).len(), 3);
-        let query = EventsQuery::parse(Some("exclude=session.activated")).unwrap();
-        assert!(query.select(events(3)).is_empty());
-    }
-
-    #[test]
-    fn summary_counts_by_type() {
-        let summary = summary(&events(3));
-        assert_eq!(summary["total"], 3);
-        assert_eq!(summary["by_type"][0]["event_type"], "session.activated");
-        assert_eq!(summary["by_type"][0]["count"], 3);
-        assert_eq!(summary["turn_count"], 0);
-    }
-
-    #[test]
-    fn search_filters_match_the_control_planes() {
-        let all = events(3);
-        let anchor = all[1].id.to_string();
-        let query = EventsQuery::parse(Some(&format!("around={anchor}&window=1"))).unwrap();
-        assert_eq!(
-            seqs(&query.search.around(all.clone()).unwrap()),
-            vec![1, 2, 3]
-        );
-        let query = EventsQuery::parse(Some(&format!("around={anchor}&window=0"))).unwrap();
-        assert_eq!(
-            seqs(&query.search.around(all.clone()).unwrap()),
-            vec![1, 2, 3]
-        );
-        let turn = serde_json::to_value(&all[1].data).unwrap()["turn_id"]
-            .as_str()
-            .unwrap()
-            .to_uppercase();
-        let query = EventsQuery::parse(Some(&format!("q={turn}"))).unwrap();
-        assert_eq!(seqs(&query.select(all.clone())), vec![2]);
-        let query = EventsQuery::parse(Some("turn_id=turn_x")).unwrap();
-        assert!(query.select(all.clone()).is_empty());
-        let query = EventsQuery::parse(Some("from_ts=2000-01-01T00:00:00Z")).unwrap();
-        assert_eq!(query.select(all.clone()).len(), 3);
-        assert!(EventsQuery::parse(Some("from_ts=yesterday")).is_err());
-        assert!(EventsQuery::parse(Some(&format!("q={}", "a".repeat(513)))).is_err());
-    }
-}
+#[path = "gateway_v1_tests.rs"]
+mod tests;
 
 /// A schedule command on the session's shard; a schedule it does not hold
 /// answers 404, as on the control plane.
