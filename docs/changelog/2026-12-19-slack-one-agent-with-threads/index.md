@@ -10,8 +10,14 @@ links:
   docs: [/capabilities/slack/#one-agent-with-threads, /how-to/publish-to-slack/]
 ---
 
-Two people ask an agent for two different things in two Slack threads. Before, a channel-wide session took both in one turn and could answer one person under the other's question. In a [coordinated](/capabilities/slack/#one-agent-with-threads) channel, one coordinator hears the channel and starts a [thread](/capabilities/threads/) for each piece of work. The thread answers in the Slack thread where it was asked, and the next message there goes straight to it.
+Two people ask an agent for two things in two Slack threads. Before, a channel-wide session could take both in one turn and answer one person under the other's question. In a [coordinated](/capabilities/slack/#one-agent-with-threads) channel, one coordinator hears the channel and starts a [thread](/capabilities/threads/) for each piece of work. That thread answers where it was asked.
 
-A message in a Slack thread that already has work in it goes to the thread it continues, chosen by your organization's decision model. When the model is unsure, or the message starts something new, the coordinator takes it. The receiving session also gets the lines of that conversation it missed, and the coordinator gets a quiet note of what its threads took, so nobody has to repeat themselves.
+Later messages in a Slack thread go to the work they continue, picked by your organization's decision model. When it is unsure, the coordinator takes the message. Each session also gets the conversation lines it missed.
 
-New Slack channels start as **One Agent, With Threads**, and the agent gets Threads and Agent memory if it lacks them. Existing channels keep their session strategy; switch one in the channel's **Conversation behavior** settings.
+[New Slack channels](/how-to/publish-to-slack/) start coordinated, and the agent gets Threads and Agent memory if it lacks them. Existing channels can switch in **Conversation behavior**, or in the channel config:
+
+```json
+{
+  "session_strategy": "coordinated"
+}
+```
