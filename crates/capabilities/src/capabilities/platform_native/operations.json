@@ -3950,7 +3950,8 @@
             "per_channel",
             "per_user",
             "shared_session",
-            "session_per_invocation"
+            "session_per_invocation",
+            "coordinated"
           ],
           "example": "per_thread",
           "type": "string"
@@ -23334,7 +23335,8 @@
             "per_channel",
             "per_user",
             "shared_session",
-            "session_per_invocation"
+            "session_per_invocation",
+            "coordinated"
           ],
           "example": "per_thread",
           "type": "string"

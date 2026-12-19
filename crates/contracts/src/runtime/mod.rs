@@ -19,6 +19,7 @@ pub mod capability_mcp_server;
 pub mod capability_types;
 pub mod causal;
 pub mod channel;
+pub mod channel_conversation;
 pub mod channel_driver;
 pub mod command;
 pub mod command_host;

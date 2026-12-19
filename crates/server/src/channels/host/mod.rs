@@ -23,6 +23,7 @@ mod webhook;
 pub use port::{HISTORY_NOTICE, ServerChannelPort, THREAD_VIEW_CONTEXT};
 pub use resolver::ServerChannelResolver;
 pub use store::PgChannelStore;
+pub(crate) use store::save_conversation;
 pub use webhook::{WEBHOOK_PLATFORM, WebhookDriver};
 
 use std::sync::Arc;

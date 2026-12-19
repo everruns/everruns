@@ -551,6 +551,31 @@ impl Database {
         .await?)
     }
 
+    /// The newest recorded input of `session` on `channel_id` received no
+    /// later than `at`: the conversation a coordinator was in when it
+    /// started a thread.
+    pub async fn channel_input_target_before(
+        &self,
+        session_id: Uuid,
+        channel_id: Uuid,
+        at: chrono::DateTime<chrono::Utc>,
+    ) -> Result<Option<ChannelInputTargetRow>> {
+        Ok(sqlx::query_as::<_, ChannelInputTargetRow>(
+            r#"
+            SELECT input_message_id, message_key, thread_ref, target
+            FROM channel_input_targets
+            WHERE session_id = $1 AND channel_id = $2 AND created_at <= $3
+            ORDER BY created_at DESC
+            LIMIT 1
+            "#,
+        )
+        .bind(session_id)
+        .bind(channel_id)
+        .bind(at)
+        .fetch_optional(&self.pool)
+        .await?)
+    }
+
     /// The newest recorded input of `session` on `channel_id` that is the
     /// platform message `reference` (its key ends in `:<reference>`) or
     /// sits in the thread `reference` starts.
@@ -574,6 +599,64 @@ impl Database {
         .bind(channel_id)
         .bind(reference)
         .fetch_optional(&self.pool)
+        .await?)
+    }
+}
+
+// Coordinated channel conversations (migration channel_conversations).
+impl Database {
+    /// A conversation record of a coordinated channel.
+    pub async fn channel_conversation(
+        &self,
+        channel_id: Uuid,
+        key: &str,
+    ) -> Result<Option<serde_json::Value>> {
+        Ok(sqlx::query_scalar::<_, serde_json::Value>(
+            "SELECT record FROM channel_conversations WHERE channel_id = $1 AND conversation_key = $2",
+        )
+        .bind(channel_id)
+        .bind(key)
+        .fetch_optional(&self.pool)
+        .await?)
+    }
+
+    /// Save a conversation record whole.
+    pub async fn save_channel_conversation(
+        &self,
+        channel_id: Uuid,
+        key: &str,
+        record: &serde_json::Value,
+        work_sessions: &[String],
+    ) -> Result<()> {
+        sqlx::query(
+            r#"
+            INSERT INTO channel_conversations (channel_id, conversation_key, record, work_sessions)
+            VALUES ($1, $2, $3, $4)
+            ON CONFLICT (channel_id, conversation_key)
+            DO UPDATE SET record = EXCLUDED.record, work_sessions = EXCLUDED.work_sessions, updated_at = now()
+            "#,
+        )
+        .bind(channel_id)
+        .bind(key)
+        .bind(record)
+        .bind(work_sessions)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Records of the conversations `session` is linked to, latest first.
+    pub async fn channel_conversations_of_work(
+        &self,
+        channel_id: Uuid,
+        session: &str,
+    ) -> Result<Vec<serde_json::Value>> {
+        Ok(sqlx::query_scalar::<_, serde_json::Value>(
+            "SELECT record FROM channel_conversations WHERE channel_id = $1 AND work_sessions @> ARRAY[$2]::text[] ORDER BY updated_at DESC LIMIT 20",
+        )
+        .bind(channel_id)
+        .bind(session)
+        .fetch_all(&self.pool)
         .await?)
     }
 }

@@ -136,7 +136,7 @@ export function getDefaultChannelFormState(
     slackAgentSurfaceEnabled: false,
     slackPrivateApprovals: false,
     // New-channel defaults; editing keeps the legacy read defaults below.
-    slackSessionStrategy: "per_channel",
+    slackSessionStrategy: "coordinated",
     slackResponsePolicy: "relevant_messages",
     scheduleCronExpression: "0 0 * * * * *",
     scheduleTimezone: "UTC",

@@ -1755,7 +1755,7 @@ everruns agents triggers create [OPTIONS] --agent-id <agent_id> --message <messa
 | `--rate-limit-per-minute <RATE_LIMIT_PER_MINUTE>` | Optional per-ingress, per-IP webhook request limit. |
 | `--repositories <REPOSITORIES>` | GitHub only: repositories (`owner/name`) to accept; empty accepts all. Comma-separated or a JSON array of strings. Repeatable. |
 | `--script <SCRIPT>` |  |
-| `--session-mode <SESSION_MODE>` | What identity keys a session, for every exposure and every transport. One enum replaces the ... One of `per_thread`, `per_channel`, `per_user`, `shared_session`, `session_per_invocation`. |
+| `--session-mode <SESSION_MODE>` | What identity keys a session, for every exposure and every transport. One enum replaces the ... One of `per_thread`, `per_channel`, `per_user`, `shared_session`, `session_per_invocation`, `coordinated`. |
 | `--subject-template <SUBJECT_TEMPLATE>` | Webhook and MCP event: template for the event subject. |
 | `--target-binding-key <TARGET_BINDING_KEY>` | Schedule and GitHub only: the conversation on `target_channel_id`, keyed the way the channel ... |
 | `--target-channel-id <TARGET_CHANNEL_ID>` | Schedule and GitHub only: the agent's channel whose conversation each run speaks in, instead ... |

@@ -539,5 +539,7 @@ pub fn bounded(value: &str, max_bytes: usize) -> String {
     value[..end].to_string()
 }
 
+mod route;
+
 #[cfg(test)]
 mod tests;

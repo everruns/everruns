@@ -350,6 +350,7 @@ impl Command for CreateAgentChannel {
         bind_email(ctx, &row).await?;
         if self.req.channel_type == ChannelType::Slack {
             super::slack_reactions::ensure_on_first_slack_channel(ctx, &agent, &config).await?;
+            super::slack_coordinated::ensure_threads(ctx, &agent, &config).await?;
         }
         row_to_channel(ctx, row)
     }
@@ -408,6 +409,7 @@ impl Command for UpdateAgentChannelCmd {
         }
         let channel_type = ChannelType::from_str_opt(&existing.channel_type)
             .ok_or_else(|| CommandError::bad_request("Channel has an unsupported channel type"))?;
+        let requested_config = self.req.channel_config.clone();
         let (channel_config, channel_config_encrypted, auth, auth_encrypted) =
             if let Some(config) = self.req.channel_config {
                 let config =
@@ -464,6 +466,11 @@ impl Command for UpdateAgentChannelCmd {
             .await?
             .ok_or_else(|| CommandError::not_found("Channel"))?;
         bind_email(ctx, &row).await?;
+        if row.channel_type == "slack"
+            && let Some(config) = &requested_config
+        {
+            super::slack_coordinated::ensure_threads(ctx, &agent, config).await?;
+        }
         if row.channel_type == "slack" {
             let service = crate::domains::health_issues::service::SlackHealthService::new(
                 ctx.db.clone(),
