@@ -326,14 +326,7 @@ async fn real_cp_history_custody_survives_lifecycle() {
         json!({"model_id":"custody","display_name":"Custody simulator","enabled":true}),
     )
     .await;
-    let harness = cp_post(
-        &http,
-        &base,
-        "/harnesses",
-        json!({"name":"custody-e2e","display_name":"Custody qualification","system_prompt":""}),
-    )
-    .await;
-    let agent=cp_post(&http,&base,"/agents",json!({"name":"custody-e2e","display_name":"Custody qualification","system_prompt":"Answer.","harness_id":harness["id"],"default_model_id":model["id"]})).await;
+    let agent=cp_post(&http,&base,"/agents",json!({"name":"custody-e2e","display_name":"Custody qualification","system_prompt":"Answer.","harness":"base","default_model_id":model["id"]})).await;
     let observer=cp_post(&http,&base,"/observers",json!({"name":"custody-e2e","sampling_rate":1.0,"scorers":[{"key":"original-turn","scope":"turn","method":"rule","rule":{"type":"contains","text":"done","weight":1.0}}]})).await;
     let created = cp_post(
         &http,

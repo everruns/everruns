@@ -190,14 +190,7 @@ async fn real_cp_runtime5_injection_and_external_maintenance() {
     )
     .await;
     cp_post(&http,&base,&format!("/providers/{}/models",provider["id"].as_str().unwrap()),json!({"model_id":"llmsim-scenario-dreaming-empty","display_name":"Valid empty consolidation","enabled":true})).await;
-    let harness = cp_post(
-        &http,
-        &base,
-        "/harnesses",
-        json!({"name":"runtime-e2e","display_name":"Runtime proof","system_prompt":""}),
-    )
-    .await;
-    let agent=cp_post(&http,&base,"/agents",json!({"name":"runtime-e2e","harness_id":harness["id"],"default_model_id":model["id"],"system_prompt":"Answer.","capabilities":[
+    let agent=cp_post(&http,&base,"/agents",json!({"name":"runtime-e2e","harness":"base","default_model_id":model["id"],"system_prompt":"Answer.","capabilities":[
         {"ref":"bashkit_shell"},{"ref":"shell_code_mode","config":{"mode":"hybrid"}},
         {"ref":"platform","config":{"surface":"shell"}},
         {"ref":"user_mcp","config":{"use":true,"manage":true}},
@@ -410,7 +403,6 @@ async fn real_cp_runtime5_injection_and_external_maintenance() {
         &http,
         &base,
         runtime_slack::Input {
-            harness: &harness,
             model: &model,
             capture: &capture,
             evidence: &evidence,
