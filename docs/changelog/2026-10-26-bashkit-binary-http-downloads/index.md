@@ -5,7 +5,7 @@ date: 2026-10-26
 cloud: 2026-10-26
 kind: fix
 significance: notable
-products: [bashkit, cloud]
+products: [bashkit]
 surfaces: [agent, code]
 links:
   docs: [/capabilities/bashkit-shell/]

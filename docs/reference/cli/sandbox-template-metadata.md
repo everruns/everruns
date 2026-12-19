@@ -3,7 +3,7 @@ title: everruns sandbox-template-metadata
 description: "Sandbox Template names and descriptions, without execution settings. CLI reference for everruns sandbox-template-metadata: usage, flags and examples."
 sidebar:
   label: sandbox-template-metadata
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 <!-- Generated from the everruns CLI by `UPDATE_CLI_REFERENCE=1 cargo test -p everruns-cli the_cli_reference`. Edit command descriptions and examples in the code, not here. -->

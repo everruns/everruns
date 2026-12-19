@@ -3,7 +3,7 @@ title: everruns sandboxes
 description: "Sandboxes across providers: state, history, usage. CLI reference for everruns sandboxes: usage, flags and examples."
 sidebar:
   label: sandboxes
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 <!-- Generated from the everruns CLI by `UPDATE_CLI_REFERENCE=1 cargo test -p everruns-cli the_cli_reference`. Edit command descriptions and examples in the code, not here. -->

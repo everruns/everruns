@@ -4,7 +4,7 @@ description: "Shared Before/After review, guarded Save and Undo across supported
 date: 2026-10-26
 kind: improvement
 significance: notable
-products: [platform, cloud]
+products: [platform]
 release: "0.50.1"
 surfaces: [ui]
 links:

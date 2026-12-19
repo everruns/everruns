@@ -4,7 +4,7 @@ description: Sessions whose history grew past 16 MB, such as long computer-use r
 date: 2026-10-26
 kind: fix
 significance: minor
-products: [platform, cloud]
+products: [platform]
 release: "0.50.1"
 surfaces: [api]
 links:

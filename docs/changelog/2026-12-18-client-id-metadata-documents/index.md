@@ -4,7 +4,7 @@ description: Everruns accepts and publishes OAuth Client ID Metadata Documents, 
 date: 2026-12-18
 kind: feature
 significance: notable
-products: [platform, cloud, framework]
+products: [platform, framework]
 surfaces: [api, ui]
 links:
   docs: [/features/mcp/, /framework/mcp-authentication/]

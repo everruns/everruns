@@ -5,7 +5,7 @@ date: 2026-11-04
 release: "0.51.0"
 kind: improvement
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [operations]
 links:
   docs: [/sre/environment-variables/]

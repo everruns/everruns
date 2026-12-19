@@ -4,7 +4,7 @@ description: Slack manager workspace connections now require the initiating brow
 date: 2026-10-16
 kind: fix
 significance: minor
-products: [platform, cloud]
+products: [platform]
 release: "0.49.0"
 surfaces: [api]
 links:

@@ -4,7 +4,7 @@ description: "Agent publishing, default versions and version pins are removed; c
 date: 2026-10-06
 kind: breaking
 significance: notable
-products: [platform, cloud, cli]
+products: [platform, cli]
 surfaces: [api, ui, cli]
 release: "0.44.0"
 links:

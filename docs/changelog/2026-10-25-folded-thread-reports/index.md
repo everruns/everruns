@@ -4,7 +4,7 @@ description: When a thread finishes, asks, or fails, Chat shows one folded line.
 date: 2026-10-25
 kind: improvement
 significance: minor
-products: [platform, cloud]
+products: [platform]
 release: "0.49.0"
 surfaces: [ui]
 links:

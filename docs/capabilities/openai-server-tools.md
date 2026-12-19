@@ -3,7 +3,7 @@ title: OpenAI Server Tools
 description: Enable OpenAI's hosted tools (web search, code interpreter, hosted shell, file search, remote MCP) for agents on the OpenAI or Azure OpenAI Responses API.
 sidebar:
   order: 94
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 | | |

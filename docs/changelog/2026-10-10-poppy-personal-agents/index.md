@@ -4,7 +4,7 @@ description: "The poppy_client capability lets an Everruns agent find a company'
 date: 2026-10-10
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [agent]
 release: "0.48.0"
 links:

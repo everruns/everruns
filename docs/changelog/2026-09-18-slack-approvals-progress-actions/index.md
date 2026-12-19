@@ -4,7 +4,7 @@ description: Agents deployed to Slack can take approvals through Approve and Dec
 date: 2026-09-18
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [agent]
 release: "0.30.0"
 links:

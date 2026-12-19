@@ -4,7 +4,7 @@ description: "The Guardrails settings panel lets authors add presets or single c
 date: 2026-10-10
 kind: improvement
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui, agent]
 release: "0.48.0"
 links:

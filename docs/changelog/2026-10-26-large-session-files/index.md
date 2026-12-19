@@ -4,7 +4,7 @@ description: Session and workspace files stream on download and upload, so recor
 date: 2026-10-26
 kind: improvement
 significance: minor
-products: [platform, cloud]
+products: [platform]
 release: "0.50.1"
 surfaces: [api, ui]
 links:

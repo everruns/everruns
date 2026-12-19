@@ -4,7 +4,7 @@ description: "The experimental browser_use capability lets an agent read pages a
 date: 2026-10-08
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [agent]
 release: "0.45.0"
 links:

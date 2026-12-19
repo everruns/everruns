@@ -4,7 +4,7 @@ description: A new Slack channel now keeps one session per Slack channel and ans
 date: 2026-11-16
 kind: improvement
 significance: minor
-products: [platform, cloud]
+products: [platform]
 release: "0.53.0"
 surfaces: [ui, api, cli]
 links:

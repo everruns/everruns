@@ -5,7 +5,7 @@ date: 2026-10-28
 supersededBy: 2026-10-28-smart-agent-cost-projections
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 release: "0.50.1"
 surfaces: [ui]
 links:

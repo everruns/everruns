@@ -1,7 +1,7 @@
 ---
 title: Dry Run
 description: Try an agent without its side effects. Read-only tools run for real; every other tool call returns a simulated result and changes nothing.
-appliesTo: [framework, platform, cloud]
+appliesTo: [framework, platform]
 ---
 
 | | |

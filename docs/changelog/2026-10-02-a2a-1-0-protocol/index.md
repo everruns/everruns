@@ -4,7 +4,7 @@ description: Everruns A2A channels negotiate protocol 1.0, return agent output a
 date: 2026-10-02
 kind: feature
 significance: major
-products: [platform, cloud, framework]
+products: [platform, framework]
 surfaces: [agent, code]
 release: "0.34.0"
 links:

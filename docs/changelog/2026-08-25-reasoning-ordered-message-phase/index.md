@@ -4,7 +4,7 @@ description: Session messages now carry ordered reasoning parts plus phase and p
 date: 2026-08-25
 kind: improvement
 significance: notable
-products: [platform, cloud, framework]
+products: [platform, framework]
 surfaces: [api, code]
 release: "0.22.0"
 links:

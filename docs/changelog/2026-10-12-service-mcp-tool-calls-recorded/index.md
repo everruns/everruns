@@ -4,7 +4,7 @@ description: "Tool calls through an MCP server acting as the agent now reach ses
 date: 2026-10-12
 kind: fix
 significance: minor
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui, api]
 links:
   docs: [/integrations/mcp-credentials/]

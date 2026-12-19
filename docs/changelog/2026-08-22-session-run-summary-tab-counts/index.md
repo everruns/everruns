@@ -4,7 +4,7 @@ description: A finished run gets a one-sentence summary in the session header, a
 date: 2026-08-22
 kind: improvement
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui, api]
 release: "0.21.0"
 links:

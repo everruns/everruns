@@ -1,5 +1,9 @@
 # Everruns Knowledge Update Log
 
+## 2026-12-19
+
+- [Documentation](ui/documentation.md) and [public skills](project/public-skills.md): the public demo instance is gone from the docs, README and skill. Everruns runs three ways (Framework, agentd, self-hosted Platform); the CLI and the OpenAPI server default to a local Platform at `http://localhost:9300/api`.
+
 ## 2026-12-18
 
 - [Session sandbox](runtime-resources/session-sandbox.md#following-the-agent): sessions follow

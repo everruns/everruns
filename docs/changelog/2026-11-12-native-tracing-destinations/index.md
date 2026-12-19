@@ -4,7 +4,7 @@ description: Send agent traces to Langfuse and LangSmith with organization defau
 date: 2026-11-12
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 release: "0.53.0"
 surfaces: [ui, api, operations]
 links:

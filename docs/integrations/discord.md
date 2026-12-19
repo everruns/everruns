@@ -1,7 +1,7 @@
 ---
 title: Discord
 description: Connect an Everruns agent to a Discord server channel using a bot and the Discord Gateway.
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 Give an agent a Discord bot. People mention the bot in a configured channel,

@@ -1,7 +1,7 @@
 ---
 title: Soft Approval
 description: Prompt-level consent gate. The agent pauses and asks before destructive or outward-facing actions, and runs safe work without interruption.
-appliesTo: [framework, platform, cloud]
+appliesTo: [framework, platform]
 ---
 
 | | |

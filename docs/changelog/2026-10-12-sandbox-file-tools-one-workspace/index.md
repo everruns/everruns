@@ -4,7 +4,7 @@ description: "With a managed Sandbox, read_many_files and list_directory now rea
 date: 2026-10-12
 kind: fix
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [agent]
 release: "0.48.0"
 links:

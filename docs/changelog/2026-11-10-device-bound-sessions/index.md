@@ -4,7 +4,7 @@ description: "Sign-ins now support Device Bound Session Credentials, so a sessio
 date: 2026-11-10
 kind: improvement
 significance: notable
-products: [platform, cloud]
+products: [platform]
 release: "0.52.0"
 surfaces: [ui, operations]
 links:

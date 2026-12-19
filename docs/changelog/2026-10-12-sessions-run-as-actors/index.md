@@ -4,7 +4,7 @@ description: One worker leases a session and runs its whole turn from the sessio
 date: 2026-10-12
 kind: improvement
 significance: major
-products: [platform, cloud, framework]
+products: [platform, framework]
 surfaces: [api, code, operations]
 release: "0.48.0"
 links:

@@ -4,7 +4,7 @@ description: Update platform REST calls to /api/v1/platform. Console, CLI and SD
 date: 2026-11-22
 kind: deprecation
 significance: notable
-products: [platform, cloud, cli, sdk]
+products: [platform, cli, sdk]
 release: "0.54.0"
 surfaces: [api, ui]
 links:

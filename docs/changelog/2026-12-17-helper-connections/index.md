@@ -4,7 +4,7 @@ description: One per-agent setting now decides, for GitHub, MCP sign-ins and Sla
 date: 2026-12-17
 kind: feature
 significance: minor
-products: [platform, cloud]
+products: [platform]
 surfaces: [api, cli]
 links:
   docs: [/features/mcp/#who-a-server-acts-as, /capabilities/slack/#how-the-agent-replies]

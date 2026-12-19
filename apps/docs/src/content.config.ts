@@ -16,7 +16,7 @@ export const collections = {
         // badge row under the title by components/PageTitle.astro. Omit it
         // when availability has not been checked against the code: an absent
         // row is better than a wrong one.
-        appliesTo: z.array(z.enum(["framework", "platform", "cloud"])).optional(),
+        appliesTo: z.array(z.enum(["framework", "platform"])).optional(),
         // Changelog entry fields (docs/changelog/<date>-<slug>/index.md). Only
         // changelog entries set them; scripts/check-changelog.mjs makes the
         // required ones required there. Taxonomy: src/lib/changelog.ts.
@@ -26,7 +26,7 @@ export const collections = {
           .optional(),
         significance: z.enum(["major", "notable", "minor"]).optional(),
         products: z
-          .array(z.enum(["cloud", "platform", "framework", "sdk", "cli", "yolop", "mira", "bashkit"]))
+          .array(z.enum(["platform", "framework", "sdk", "cli", "yolop", "mira", "bashkit"]))
           .optional(),
         surfaces: z.array(z.enum(["ui", "api", "code", "cli", "agent", "operations"])).optional(),
         // Social card icons by Facet name, hero first; overrides the automatic pick.
@@ -34,7 +34,8 @@ export const collections = {
         // First version of the product that shipped the change. Stamped by the
         // release skills, not by the entry's author.
         release: z.string().optional(),
-        // Date the change went live on Everruns Cloud. Stamped by /release-to-saas.
+        // Date the change went live on app.everruns.com. Stamped by /release-to-saas;
+        // kept for the record and not rendered.
         cloud: z.coerce.date().optional(),
         links: z
           .object({

@@ -4,7 +4,7 @@ description: "A2A, AG-UI and Public Chat channels accept AgentID tokens, Public 
 date: 2026-10-07
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [agent, ui, operations]
 release: "0.44.0"
 links:

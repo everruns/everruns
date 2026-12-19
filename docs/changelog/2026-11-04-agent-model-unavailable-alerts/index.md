@@ -5,7 +5,7 @@ date: 2026-11-04
 release: "0.51.0"
 kind: fix
 significance: minor
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui, agent]
 links:
   docs: [/features/ui/, /integrations/slack/]

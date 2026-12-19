@@ -4,7 +4,7 @@ description: "The documentation now lives at everruns.com/docs, and every docs.e
 date: 2026-10-12
 kind: improvement
 significance: notable
-products: [cloud, platform, framework]
+products: [platform, framework]
 surfaces: [agent]
 release: "0.48.0"
 links:

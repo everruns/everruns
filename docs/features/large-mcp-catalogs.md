@@ -3,7 +3,7 @@ title: Large MCP catalogs and tool surfaces
 description: Everruns paginates MCP catalogs, searches authorized server and tool metadata, and reveals bounded schemas through native calls or the session shell.
 sidebar:
   label: Large MCP catalogs
-appliesTo: [framework, platform, cloud]
+appliesTo: [framework, platform]
 ---
 
 Everruns reads MCP catalogs page by page, indexes the tools available to the

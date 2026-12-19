@@ -5,7 +5,7 @@ date: 2026-11-01
 release: "0.51.0"
 kind: fix
 significance: minor
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui]
 links:
   prs: [everruns/everruns#5133]

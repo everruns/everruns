@@ -4,7 +4,7 @@ description: A new GitHub setting lets an agent take a pull request out of draft
 date: 2026-11-15
 kind: feature
 significance: notable
-products: [platform, cloud, framework]
+products: [platform, framework]
 release: "0.53.0"
 surfaces: [agent, api]
 links:

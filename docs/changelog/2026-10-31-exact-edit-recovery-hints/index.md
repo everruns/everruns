@@ -5,7 +5,7 @@ date: 2026-10-31
 release: "0.51.0"
 kind: improvement
 significance: minor
-products: [framework, platform, cloud]
+products: [framework, platform]
 surfaces: [agent, code]
 links:
   docs: [/capabilities/file-system/]

@@ -4,7 +4,7 @@ description: "Gemini 4 Argon is the preferred default for new Gemini setups and 
 date: 2026-10-14
 kind: improvement
 significance: minor
-products: [platform, cloud]
+products: [platform]
 release: "0.49.0"
 surfaces: [ui, api]
 links:

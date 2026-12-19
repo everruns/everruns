@@ -4,7 +4,7 @@ description: Everruns stops sending OpenRouter a session id, which since Decembe
 date: 2026-12-10
 kind: fix
 significance: notable
-products: [platform, framework, cloud]
+products: [platform, framework]
 surfaces: [agent]
 links:
   docs: [/providers/openrouter/]

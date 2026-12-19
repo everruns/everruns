@@ -4,7 +4,7 @@ description: Approve Claude, ChatGPT or Cursor for read only or for some organiz
 date: 2026-12-18
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [api, ui]
 links:
   docs: [/features/mcp/]

@@ -4,7 +4,7 @@ description: Everruns adds model profiles for OpenAI GPT-6 Astra, Claude Fable 5
 date: 2026-09-04
 kind: feature
 significance: notable
-products: [platform, cloud, framework]
+products: [platform, framework]
 surfaces: [ui, api, code]
 release: "0.24.0"
 links:

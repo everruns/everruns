@@ -4,7 +4,7 @@ description: Built-in harnesses form progressive presets from Base to Worker, Co
 date: 2026-10-03
 kind: breaking
 significance: notable
-products: [platform, cloud, framework]
+products: [platform, framework]
 surfaces: [ui, api, code]
 release: "0.38.0"
 links:

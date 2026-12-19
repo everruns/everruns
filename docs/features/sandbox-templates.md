@@ -1,7 +1,7 @@
 ---
 title: Sandbox Templates
 description: Configure reusable sandbox recipes, bind one to an Agent, and recover Session workspace state after compute loss.
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 A **Sandbox Template** is reusable, versioned configuration for filesystem and compute. A new

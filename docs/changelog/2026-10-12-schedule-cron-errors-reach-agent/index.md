@@ -4,7 +4,7 @@ description: An invalid cron or timezone in create_schedule now returns the reas
 date: 2026-10-12
 kind: fix
 significance: minor
-products: [platform, cloud, framework]
+products: [platform, framework]
 surfaces: [api, code]
 release: "0.48.0"
 links:

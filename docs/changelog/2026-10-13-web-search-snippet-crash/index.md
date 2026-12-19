@@ -4,7 +4,7 @@ description: "A Brave or free search whose result text had an ampersand a few ch
 date: 2026-10-13
 kind: fix
 significance: minor
-products: [platform, cloud, framework]
+products: [platform, framework]
 surfaces: [api]
 release: "0.48.0"
 links:

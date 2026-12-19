@@ -1,7 +1,7 @@
 ---
 title: Define agents as files
 description: Load, validate, compare, import, export and serve portable agents with instructions, files, skills, MCP servers and channel descriptions.
-appliesTo: [framework, platform, cloud]
+appliesTo: [framework, platform]
 ---
 
 An agent package describes authored behavior and assets. The same definition

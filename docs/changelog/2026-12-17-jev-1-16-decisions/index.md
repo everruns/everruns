@@ -4,7 +4,7 @@ description: "Pin Jev 1.16, TypeSafe's first long-term support decision model, t
 date: 2026-12-17
 kind: improvement
 significance: minor
-products: [platform, cloud, framework]
+products: [platform, framework]
 surfaces: [ui, api, code]
 links:
   docs: [/integrations/typesafe/]

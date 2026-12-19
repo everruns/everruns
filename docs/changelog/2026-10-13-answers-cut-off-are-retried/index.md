@@ -4,7 +4,7 @@ description: "When a model stream breaks after some answer text, the runtime ret
 date: 2026-10-13
 kind: improvement
 significance: minor
-products: [platform, cloud, framework]
+products: [platform, framework]
 release: "0.49.0"
 surfaces: [api]
 links:

@@ -4,7 +4,7 @@ description: "Pick Chat first under Layout to keep Main chat on the left of ever
 date: 2026-11-11
 kind: improvement
 significance: major
-products: [platform, cloud]
+products: [platform]
 release: "0.52.0"
 surfaces: [ui]
 links:

@@ -3,7 +3,7 @@ title: Output Truncation
 description: Chooses what a turn does when a model response hits the output token limit in the middle of a tool call, retry with a notice, fail, or carry on.
 sidebar:
   order: 96
-appliesTo: [framework, platform, cloud]
+appliesTo: [framework, platform]
 ---
 
 | | |

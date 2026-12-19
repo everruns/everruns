@@ -1,14 +1,14 @@
 ---
 title: Call your agent from code
 description: Give an application its own key to one agent, call it from Python, TypeScript, Rust, or curl, act for your own users, and reach it safely from a browser.
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 An application that only needs to talk to one agent should not hold a personal access token, which reaches everything you can manage. Give it an **agent key** instead: it works on one agent's session routes and nothing else. This guide uses the Agent API channel; the [Agent API](/features/agent-api/) reference covers every route and setting.
 
 ## 1. Publish the agent with an Agent API channel
 
-In the agent's **Channels and triggers** tab, add an **Agent API** channel, then create a key in its **Agent keys** card. The secret (`evr_ak_…`) is shown once. The channel shows its **agent URL**, for example `https://app.everruns.com/api/v1/channels/appchan_…`.
+In the agent's **Channels and triggers** tab, add an **Agent API** channel, then create a key in its **Agent keys** card. The secret (`evr_ak_…`) is shown once. The channel shows its **agent URL**, for example `https://everruns.example.com/api/v1/channels/appchan_…`.
 
 Name each key after the application that holds it, so you know which one to revoke. Rotating gives a new secret and keeps the old one working for an overlap you choose, so you can deploy the new secret first.
 

@@ -5,7 +5,7 @@ date: 2026-10-16
 cloud: 2026-10-17
 kind: breaking
 significance: minor
-products: [platform, cloud]
+products: [platform]
 release: "0.49.0"
 surfaces: [api]
 links:

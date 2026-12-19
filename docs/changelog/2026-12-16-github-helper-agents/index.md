@@ -4,7 +4,7 @@ description: An agent started by another agent now acts through the starting age
 date: 2026-12-16
 kind: feature
 significance: minor
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui, api, cli]
 links:
   docs: [/capabilities/github/#authentication]

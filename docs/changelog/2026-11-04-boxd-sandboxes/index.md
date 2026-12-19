@@ -5,7 +5,7 @@ date: 2026-11-04
 release: "0.51.0"
 kind: feature
 significance: minor
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui, api, agent]
 links:
   docs: [/integrations/boxd/, /features/sandbox-templates/]

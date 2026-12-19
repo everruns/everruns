@@ -4,7 +4,7 @@ description: OpenAI drivers enforce JSON Schema structured output, and xhigh or 
 date: 2026-10-01
 kind: feature
 significance: notable
-products: [platform, cloud, framework]
+products: [platform, framework]
 surfaces: [api, code]
 release: "0.34.0"
 links:

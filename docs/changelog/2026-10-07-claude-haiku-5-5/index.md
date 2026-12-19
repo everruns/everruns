@@ -4,7 +4,7 @@ description: "The claude-haiku-5-5 model and its 1M-context twin are seeded as a
 date: 2026-10-07
 kind: feature
 significance: minor
-products: [platform, cloud, framework]
+products: [platform, framework]
 surfaces: [api, ui]
 release: "0.44.0"
 links:

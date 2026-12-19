@@ -5,7 +5,7 @@ date: 2026-10-27
 cloud: 2026-10-28
 kind: fix
 significance: notable
-products: [framework, platform, cloud]
+products: [framework, platform]
 release: "0.50.1"
 surfaces: [agent, code]
 links:

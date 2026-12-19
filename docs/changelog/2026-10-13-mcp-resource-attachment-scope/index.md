@@ -4,7 +4,7 @@ description: "Resource listing and reading retain the conversation's attached-se
 date: 2026-10-13
 kind: fix
 significance: notable
-products: [platform, framework, cloud]
+products: [platform, framework]
 release: "0.49.0"
 surfaces: [agent]
 links:

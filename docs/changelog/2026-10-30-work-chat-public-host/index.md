@@ -4,7 +4,7 @@ description: A published Work Chat link uses its own hostname. The address is as
 date: 2026-10-30
 kind: fix
 significance: minor
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui]
 links:
   docs: [/features/channels/#work-chat]

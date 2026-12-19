@@ -4,7 +4,7 @@ description: An Explicit Agent's report after a thread finishes or a wake-up now
 date: 2026-12-08
 kind: fix
 significance: minor
-products: [platform, cloud]
+products: [platform]
 surfaces: [agent]
 links:
   docs: [/capabilities/slack/#how-the-agent-replies, /features/explicit-communication/#the-two-tools]

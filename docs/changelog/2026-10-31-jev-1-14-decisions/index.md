@@ -4,7 +4,7 @@ description: "Select Jev 1.14 through TypeSafe or OpenRouter for calibrated text
 date: 2026-10-31
 kind: improvement
 significance: minor
-products: [platform, cloud, framework]
+products: [platform, framework]
 release: "0.50.1"
 surfaces: [ui, api, code]
 links:

@@ -4,7 +4,7 @@ description: Everruns now records a Sandbox as paused when Daytona or another pr
 date: 2026-12-03
 kind: fix
 significance: notable
-products: [platform, cloud]
+products: [platform]
 release: "0.54.0"
 surfaces: [ui, api]
 cloud: 2026-12-04

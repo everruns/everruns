@@ -3,7 +3,7 @@ title: everruns notifications
 description: "Your in-app notifications. CLI reference for everruns notifications: usage, flags and examples."
 sidebar:
   label: notifications
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 <!-- Generated from the everruns CLI by `UPDATE_CLI_REFERENCE=1 cargo test -p everruns-cli the_cli_reference`. Edit command descriptions and examples in the code, not here. -->

@@ -4,7 +4,7 @@ description: New Slack channels are coordinated. One agent hears the channel, st
 date: 2026-12-19
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [agent, ui, api]
 links:
   docs: [/capabilities/slack/#one-agent-with-threads, /how-to/publish-to-slack/]

@@ -3,7 +3,7 @@ title: everruns observers
 description: "Online scoring of live traces. CLI reference for everruns observers: usage, flags and examples."
 sidebar:
   label: observers
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 <!-- Generated from the everruns CLI by `UPDATE_CLI_REFERENCE=1 cargo test -p everruns-cli the_cli_reference`. Edit command descriptions and examples in the code, not here. -->

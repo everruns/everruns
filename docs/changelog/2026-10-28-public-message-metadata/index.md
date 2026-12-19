@@ -4,7 +4,7 @@ description: Conversation APIs keep internal replay and execution metadata in st
 date: 2026-10-28
 kind: breaking
 significance: notable
-products: [platform, cloud, framework]
+products: [platform, framework]
 release: "0.50.1"
 surfaces: [api, code]
 links:

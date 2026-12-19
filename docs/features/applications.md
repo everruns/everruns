@@ -1,7 +1,7 @@
 ---
 title: Applications
 description: Publish a named workspace with multiple Work Chats, Rooms and shared Memory for one audience.
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 An **Application** is a workspace you publish for an audience. It brings together

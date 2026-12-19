@@ -1,7 +1,7 @@
 ---
 title: Stream events
 description: Consume a session's SSE event stream from the Python SDK or any HTTP client, with reconnection via since_id, heartbeats, and event filtering.
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 Every session publishes its events as a Server-Sent Events (SSE) stream. Use

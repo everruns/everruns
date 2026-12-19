@@ -4,7 +4,7 @@ description: Large answered tool results are hidden but readable instead of summ
 date: 2026-11-25
 kind: fix
 significance: minor
-products: [platform, cloud]
+products: [platform]
 release: "0.54.0"
 surfaces: [ui, api]
 links:

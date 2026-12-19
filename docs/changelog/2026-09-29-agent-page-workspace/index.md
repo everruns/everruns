@@ -4,7 +4,7 @@ description: The agent page shows the system prompt as the page with settings in
 date: 2026-09-29
 kind: improvement
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui]
 release: "0.33.0"
 links:

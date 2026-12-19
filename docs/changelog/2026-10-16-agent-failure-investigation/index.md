@@ -4,7 +4,7 @@ description: "Agent failure counts open sessions filtered by failure time, prese
 date: 2026-10-16
 kind: improvement
 significance: minor
-products: [platform, cloud]
+products: [platform]
 release: "0.49.0"
 surfaces: [ui, api, cli]
 links:

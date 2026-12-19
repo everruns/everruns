@@ -4,7 +4,7 @@ description: Every everruns CLI command, grouped by what it manages, with flags 
 sidebar:
   label: Overview
   order: 0
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 <!-- Generated from the everruns CLI by `UPDATE_CLI_REFERENCE=1 cargo test -p everruns-cli the_cli_reference`. Edit command descriptions and examples in the code, not here. -->

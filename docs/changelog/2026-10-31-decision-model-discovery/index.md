@@ -4,7 +4,7 @@ description: "Model sync now lists every decision model OpenRouter and TypeSafe 
 date: 2026-10-31
 kind: improvement
 significance: notable
-products: [platform, cloud]
+products: [platform]
 release: "0.50.1"
 surfaces: [ui, api]
 links:

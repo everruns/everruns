@@ -3,7 +3,7 @@ title: User MCP Servers
 description: Give an agent the MCP servers of the person chatting with it, signed in as that person, and optionally let it add and connect them in chat.
 sidebar:
   order: 97
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 # The feature page shares this title; keep the <title> distinct for search results.
 head:
   - tag: title
