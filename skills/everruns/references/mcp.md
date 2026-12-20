@@ -12,10 +12,8 @@ identity and transport rules below still apply.
 
 Reuse an existing host connection when it targets the requested deployment.
 Otherwise connect to `/mcp` on the user's own Everruns origin, such as
-`http://localhost:9300/mcp` for `everruns docker up`. Use
-`https://app.everruns.com/mcp`, the demo instance, only when the user asks for
-the demo; it is a demo, not a hosted service. Never fall back to the demo when
-the user's own server is unreachable. Preserve the deployment the user selected.
+`http://localhost:9300/mcp` for `everruns docker up`. Never fall back to
+another deployment when the user's own server is unreachable. Preserve the deployment the user selected.
 
 Use the host's OAuth connection flow. Discover the authorization server from
 `/.well-known/oauth-protected-resource/mcp` on that deployment, then read its
@@ -23,8 +21,7 @@ authorization-server metadata for current endpoints. Where supported, register
 through the advertised `registration_endpoint`, request the `mcp` scope, and
 use authorization code with PKCE `S256`. A human approves access in a browser.
 Refresh expired access tokens through the host; keep credentials out of chat.
-Each deployment serves its own authentication guidance at `/auth.md`
-([the demo instance's](https://everruns.com/auth.md)); the target deployment's
+Each deployment serves its own authentication guidance at `/auth.md`; the target deployment's
 discovery and guidance take precedence. A local install started with
 `--auth none` needs no credentials.
 

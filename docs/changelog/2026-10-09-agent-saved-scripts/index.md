@@ -4,7 +4,7 @@ description: "Agents keep named shell scripts that run in Bashkit with their too
 date: 2026-10-09
 kind: feature
 significance: notable
-products: [platform, cloud, cli]
+products: [platform, cli]
 surfaces: [api, cli, agent]
 release: "0.46.0"
 links:

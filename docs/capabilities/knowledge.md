@@ -1,7 +1,7 @@
 ---
 title: Knowledge
 description: Attach versioned file collections to agents, browse originals and extracted text, and optionally index them for keyword or hybrid retrieval.
-appliesTo: [framework, platform, cloud]
+appliesTo: [framework, platform]
 ---
 
 ## Framework

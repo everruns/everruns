@@ -4,7 +4,7 @@ description: "A session retries after a short provider rate limit, explains Open
 date: 2026-10-12
 kind: improvement
 significance: notable
-products: [platform, cloud, framework]
+products: [platform, framework]
 surfaces: [ui, api]
 release: "0.48.0"
 links:

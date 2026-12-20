@@ -4,7 +4,7 @@ description: An agent allowed to merge pull requests now gets Actions write on i
 date: 2026-11-28
 kind: improvement
 significance: minor
-products: [platform, cloud]
+products: [platform]
 release: "0.54.0"
 surfaces: [agent]
 links:

@@ -5,7 +5,7 @@ date: 2026-11-03
 release: "0.51.0"
 kind: feature
 significance: notable
-products: [platform, cloud, cli]
+products: [platform, cli]
 surfaces: [api, cli, agent]
 links:
   docs: [/features/agent-triggers/]

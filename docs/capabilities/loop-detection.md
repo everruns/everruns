@@ -1,7 +1,7 @@
 ---
 title: Tool Loop Detection
 description: Detects an agent repeating the same tool calls, results, failed edits, or file reads, and injects a warning that tells it to change approach.
-appliesTo: [framework, platform, cloud]
+appliesTo: [framework, platform]
 ---
 
 | | |

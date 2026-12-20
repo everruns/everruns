@@ -1,7 +1,7 @@
 ---
 title: Harnesses
 description: A harness defines reusable behavior, defaults, and capabilities that agents and sessions extend.
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 A **harness** is reusable runtime configuration: base instructions, a default model, starter files,

@@ -1,7 +1,7 @@
 ---
 title: Generative UI in chat
 description: Render interactive forms, charts, tables, media and cards with the same component catalog in console chat and Work Chat.
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 Enable the **A2UI** capability on an Agent to let it answer with interactive UI.

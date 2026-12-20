@@ -4,7 +4,7 @@ description: Organizations can opt into Chat threads, a panel beside the permane
 date: 2026-10-03
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui]
 release: "0.39.0"
 links:

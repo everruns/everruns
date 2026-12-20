@@ -1,7 +1,7 @@
 ---
 title: Threads
 description: Hand off followed work to threads. The agent starts a thread, sends it follow-ups, hears when it finishes or asks, and closes it when the work is accepted.
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 | | |

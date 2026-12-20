@@ -4,7 +4,7 @@ description: "When a model fills optional tool parameters with null or the strin
 date: 2026-10-12
 kind: fix
 significance: minor
-products: [platform, cloud, framework]
+products: [platform, framework]
 surfaces: [agent]
 links:
   docs: [/capabilities/tool-call-repair/]

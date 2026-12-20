@@ -1,7 +1,7 @@
 ---
 title: Data Knowledge (removed)
 description: Removed capability. Curated data knowledge now lives in a Knowledge Base or organization Memory.
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 > **This capability has been removed.** Agents that still list

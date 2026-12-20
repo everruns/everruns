@@ -172,7 +172,7 @@
   order: 2;
 }
 
-/* Primary entry point to the hosted app (app.everruns.com). Scoped under
+/* Primary header call to action. Scoped under
    .er-chrome so it outranks the chrome-wide `.er-chrome a` link color; a bare
    class loses to it and renders navy text on the dark button. */
 .er-chrome .er-h-nav-cta {

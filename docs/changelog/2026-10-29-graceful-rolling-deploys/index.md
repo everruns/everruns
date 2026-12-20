@@ -4,7 +4,7 @@ description: Servers drain connections and workers hand running turns to another
 date: 2026-10-29
 kind: improvement
 significance: notable
-products: [platform, cloud]
+products: [platform]
 release: "0.50.1"
 surfaces: [operations, api]
 links:

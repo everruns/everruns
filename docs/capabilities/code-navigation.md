@@ -1,7 +1,7 @@
 ---
 title: Code Navigation
 description: Language servers, structural search and edit, and repository maps for agents that work on code in a sandbox.
-appliesTo: [framework, platform, cloud]
+appliesTo: [framework, platform]
 ---
 
 Code navigation gives an agent the tools a developer's editor has: jump to a

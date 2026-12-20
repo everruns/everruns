@@ -4,7 +4,7 @@ description: The New chat picker lists active harnesses, including Generic, Base
 date: 2026-08-21
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui]
 release: "0.21.0"
 visual: "New chat picker at /chats/new showing the Harnesses and Agents groups; crop to the picker"

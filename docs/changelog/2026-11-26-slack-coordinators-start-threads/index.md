@@ -4,7 +4,7 @@ description: A coordinator answering in Slack, or running a trigger aimed at Sla
 date: 2026-11-26
 kind: fix
 significance: notable
-products: [platform, cloud]
+products: [platform]
 release: "0.54.0"
 surfaces: [agent]
 links:

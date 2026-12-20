@@ -3,7 +3,7 @@ title: Change History and Manager Context
 description: Record why a change was made, read who changed an entity, and keep notes managers want respected before anyone changes it.
 sidebar:
   label: Change history
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 Every change to an agent, harness, workspace, provider, knowledge base or other managed entity is recorded in that entity's history. An entry says what changed, who made the change, and through which surface. If an agent made it, the entry also names the session. It can also say why. Each entity can carry **manager context**: notes for the people and agents who change it, such as "owned by support" or "do not switch the model without an eval run".

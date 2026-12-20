@@ -4,7 +4,7 @@ description: Each session now declares its execution environment, readable throu
 date: 2026-09-14
 kind: feature
 significance: minor
-products: [platform, cloud, framework]
+products: [platform, framework]
 surfaces: [ui, api, code]
 release: "0.27.0"
 links:

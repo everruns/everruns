@@ -3,7 +3,7 @@ title: everruns models
 description: "LLM models available to agents, and organization defaults. CLI reference for everruns models: usage, flags and examples."
 sidebar:
   label: models
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 <!-- Generated from the everruns CLI by `UPDATE_CLI_REFERENCE=1 cargo test -p everruns-cli the_cli_reference`. Edit command descriptions and examples in the code, not here. -->

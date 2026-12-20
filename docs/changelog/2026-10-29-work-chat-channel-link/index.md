@@ -4,7 +4,7 @@ description: A published Work Chat channel page shows its address once, above th
 date: 2026-10-29
 kind: improvement
 significance: minor
-products: [platform, cloud]
+products: [platform]
 release: "0.50.1"
 surfaces: [ui]
 links:

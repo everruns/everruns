@@ -4,7 +4,7 @@ description: "Monitoring's Timeline shows open sessions, agents, errors and spen
 date: 2026-11-16
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 release: "0.53.0"
 surfaces: [ui, api, operations]
 links:

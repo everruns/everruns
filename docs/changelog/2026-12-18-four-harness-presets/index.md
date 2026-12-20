@@ -4,7 +4,7 @@ description: Base, Conversation, Worker and Coding replace the stored built-in h
 date: 2026-12-18
 kind: improvement
 significance: minor
-products: [platform, cloud, framework]
+products: [platform, framework]
 surfaces: [ui, api]
 links:
   docs: [/features/harnesses/, /built-ins/harnesses/coding/]

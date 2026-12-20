@@ -121,7 +121,7 @@ fn schema_extensions_mut(schema: &mut Schema) -> Option<&mut Option<Extensions>>
 #[openapi(
     modifiers(&SdkMetadata, &DocumentationMetadata),
     servers(
-        (url = "https://app.everruns.com/api", description = "Production API"),
+        (url = "http://localhost:9300/api", description = "Local Platform (everruns docker up)"),
     ),
     paths(
         api::actors::create_actor,

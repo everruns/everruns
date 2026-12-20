@@ -4,7 +4,7 @@ description: The agent's MCP sheet now shows whether each sign-in really works, 
 date: 2026-11-22
 kind: fix
 significance: minor
-products: [platform, cloud]
+products: [platform]
 release: "0.54.0"
 surfaces: [ui, api, cli]
 links:

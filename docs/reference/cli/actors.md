@@ -3,7 +3,7 @@ title: everruns actors
 description: "People who use agents (end users), each with their own connections and profile. CLI reference for everruns actors: usage, flags and examples."
 sidebar:
   label: actors
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 <!-- Generated from the everruns CLI by `UPDATE_CLI_REFERENCE=1 cargo test -p everruns-cli the_cli_reference`. Edit command descriptions and examples in the code, not here. -->

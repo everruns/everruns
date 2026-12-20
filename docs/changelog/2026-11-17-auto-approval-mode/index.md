@@ -4,7 +4,7 @@ description: Tool Approval has a new auto mode. A reviewer model allows routine 
 date: 2026-11-17
 kind: feature
 significance: notable
-products: [platform, cloud, framework, cli]
+products: [platform, framework, cli]
 release: "0.54.0"
 surfaces: [ui, api, cli, code]
 links:

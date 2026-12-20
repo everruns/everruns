@@ -4,7 +4,7 @@ description: "Agents send search to a cheap model, hard planning to a research m
 date: 2026-11-20
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 release: "0.54.0"
 surfaces: [ui, api, cli]
 links:

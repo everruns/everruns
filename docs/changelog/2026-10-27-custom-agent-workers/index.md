@@ -26,4 +26,4 @@ reads and writes to the worker's assigned sessions; revoked deployments retain
 their routing binding so built-in workers cannot silently take over.
 
 This is experimental and operator-managed. Custom code owns its execution policy
-and side-effect recovery. Customer image hosting in Everruns Cloud is not enabled.
+and side-effect recovery.

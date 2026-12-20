@@ -4,7 +4,7 @@ description: Every Slack agent gets a slack-cards skill for reports and decision
 date: 2026-12-18
 kind: improvement
 significance: minor
-products: [platform, cloud]
+products: [platform]
 surfaces: [agent]
 links:
   docs: [/capabilities/slack/#cards, /capabilities/slack/#how-the-agent-replies]

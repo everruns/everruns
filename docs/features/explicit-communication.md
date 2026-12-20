@@ -3,7 +3,7 @@ title: Explicit Communication
 description: Let an agent keep its assistant text as private working notes and talk only by sending messages, so it can choose what to say, when, and whether to answer at all.
 sidebar:
   label: Explicit Communication
-appliesTo: [framework, platform, cloud]
+appliesTo: [framework, platform]
 ---
 
 Every Agent has a **Communication** setting that decides what counts as the

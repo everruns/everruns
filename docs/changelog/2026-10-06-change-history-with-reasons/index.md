@@ -4,7 +4,7 @@ description: "Every configuration change records who made it, through which surf
 date: 2026-10-06
 kind: feature
 significance: major
-products: [platform, cloud, cli]
+products: [platform, cli]
 surfaces: [ui, api, cli]
 release: "0.42.0"
 links:

@@ -3,7 +3,7 @@ title: everruns history
 description: "Recorded changes to entities: list, compare, restore. CLI reference for everruns history: usage, flags and examples."
 sidebar:
   label: history
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 <!-- Generated from the everruns CLI by `UPDATE_CLI_REFERENCE=1 cargo test -p everruns-cli the_cli_reference`. Edit command descriptions and examples in the code, not here. -->

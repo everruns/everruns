@@ -139,6 +139,6 @@ scripts run as guest argv exec, never a shell line.
 
 ## Left out
 
-Where the hosted demo runs sandboxes and how it meters demo credit are SaaS
-decisions, made through the platform gate and deployment settings. No BYOK cluster connections: a user's own
+Whether a hosted deployment runs sandboxes and how it meters credit are
+operator decisions, made through the platform gate and deployment settings. No BYOK cluster connections: a user's own
 cluster is not a supported credential.

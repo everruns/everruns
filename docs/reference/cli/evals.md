@@ -3,7 +3,7 @@ title: everruns evals
 description: "Evaluation cases, runs, results and scores. CLI reference for everruns evals: usage, flags and examples."
 sidebar:
   label: evals
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 <!-- Generated from the everruns CLI by `UPDATE_CLI_REFERENCE=1 cargo test -p everruns-cli the_cli_reference`. Edit command descriptions and examples in the code, not here. -->

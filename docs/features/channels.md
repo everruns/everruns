@@ -1,7 +1,7 @@
 ---
 title: Channels
 description: Expose an Agent to Slack, Discord, AG-UI clients, A2A agents, FCP callers, and Public Chat visitors through Agent-owned channels, each with its own lifecycle and auth.
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 A **channel** is an Agent-owned way for an external caller to reach that Agent and get a reply. Each channel belongs to exactly one Agent and has its own transport configuration, authentication, session routing, and publish state. One Agent can have several channels, and publishing or unpublishing one does not change the others.
@@ -231,8 +231,7 @@ coordination capability does not qualify.
 ```
 
 Choose who can sign in. **Open access** admits anyone who can register and sign
-in with the deployment's identity provider. On the Everruns demo instance that is an
-[Everruns ID](https://id.everruns.com). **Single user + invites** admits one
+in with the deployment's identity provider. **Single user + invites** admits one
 email address plus the people you list. **Organization users** admits current
 members of this organization. Someone who is not included is turned away at
 sign-in. A publisher-chosen provider, such as an external OpenID Connect

@@ -1,7 +1,7 @@
 ---
 title: SQL Database
 description: "Session-scoped SQLite databases: create tables, run queries, and persist relational data per session."
-appliesTo: [framework, platform, cloud]
+appliesTo: [framework, platform]
 ---
 
 ## Framework

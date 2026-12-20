@@ -3,7 +3,7 @@ title: everruns budgets
 description: "Usage policies: limits on what sessions, agents, people and the organization use. CLI reference for everruns budgets: usage, flags and examples."
 sidebar:
   label: budgets
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 <!-- Generated from the everruns CLI by `UPDATE_CLI_REFERENCE=1 cargo test -p everruns-cli the_cli_reference`. Edit command descriptions and examples in the code, not here. -->

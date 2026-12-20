@@ -4,7 +4,7 @@ description: When an MCP server needs a sign-in or the agent asks for a secret, 
 date: 2026-12-03
 kind: improvement
 significance: notable
-products: [platform, cloud]
+products: [platform]
 release: "0.54.0"
 surfaces: [ui, api]
 links:

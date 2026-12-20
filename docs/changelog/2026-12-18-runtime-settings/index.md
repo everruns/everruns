@@ -4,7 +4,7 @@ description: Compaction, tool search, repair and the other loop behaviour leave 
 date: 2026-12-18
 kind: improvement
 significance: minor
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui, api]
 links:
   docs: [/features/capabilities/#system-capabilities]

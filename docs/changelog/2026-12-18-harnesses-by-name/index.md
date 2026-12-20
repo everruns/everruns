@@ -4,7 +4,7 @@ description: Agents, sessions, previews and evals take a harness name; custom ha
 date: 2026-12-18
 kind: improvement
 significance: minor
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui, api, cli]
 links:
   docs: [/features/harnesses/, /how-to/customize-a-harness/]

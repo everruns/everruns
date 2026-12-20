@@ -3,7 +3,7 @@ title: Tool Search
 description: Deferred tool loading for agents with many tools, using the provider's hosted tool search on OpenAI and Claude models and a client-side search everywhere else.
 sidebar:
   order: 89
-appliesTo: [framework, platform, cloud]
+appliesTo: [framework, platform]
 ---
 
 Agents with many tools spend a large part of every prompt on tool parameter

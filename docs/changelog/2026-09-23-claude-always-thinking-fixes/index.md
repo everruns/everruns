@@ -4,7 +4,7 @@ description: The Anthropic driver rejects prefill early, maps an explicit none e
 date: 2026-09-23
 kind: fix
 significance: notable
-products: [platform, cloud, framework]
+products: [platform, framework]
 surfaces: [api, code]
 release: "0.31.0"
 links:

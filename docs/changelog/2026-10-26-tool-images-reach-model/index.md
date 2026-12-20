@@ -4,7 +4,7 @@ description: Images from tool results, such as computer-use screenshots, reach t
 date: 2026-10-26
 kind: fix
 significance: minor
-products: [platform, cloud]
+products: [platform]
 release: "0.49.0"
 surfaces: [api]
 links:

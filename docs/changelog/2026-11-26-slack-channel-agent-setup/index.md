@@ -4,7 +4,7 @@ description: Add to Slack now publishes the channel, Health flags a bot missing 
 date: 2026-11-26
 kind: improvement
 significance: minor
-products: [platform, cloud, cli]
+products: [platform, cli]
 release: "0.54.0"
 surfaces: [ui, api, cli]
 links:

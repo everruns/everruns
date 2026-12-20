@@ -4,7 +4,7 @@ description: Agent instructions now load AGENTS.md from the workspace root down 
 date: 2026-09-10
 kind: improvement
 significance: notable
-products: [platform, cloud, framework]
+products: [platform, framework]
 surfaces: [agent]
 release: "0.25.0"
 links:

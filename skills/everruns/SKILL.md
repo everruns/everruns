@@ -24,10 +24,6 @@ ways:
   People and other programs reach it through the UI, the `everruns` CLI, MCP,
   the REST API, and SDKs.
 
-A demo instance at <https://app.everruns.com> runs the same code so people can
-look around in a browser. It is a demo, not a hosted service: use it only when
-the person asks for it, and never as a fallback for their own install.
-
 ## Read the guide for the task
 
 This file is the map. Each task has a guide under `references/`; read the ones
@@ -56,7 +52,7 @@ the task needs before acting, and nothing else.
 If the person only says they want to start with Everruns, ask whether they are
 adding agents to a Rust application (Framework) or want a running Platform
 (install). If they want to build an agent but have no deployment, offer the
-install first; offer the demo only as a way to look around.
+install first.
 
 ## Rules for every task
 

@@ -4,7 +4,7 @@ description: An explicit agent that answers a person only in its private notes i
 date: 2026-12-05
 kind: fix
 significance: notable
-products: [platform, cloud, framework]
+products: [platform, framework]
 release: "0.54.0"
 surfaces: [ui, agent]
 links:

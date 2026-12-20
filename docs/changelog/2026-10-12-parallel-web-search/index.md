@@ -4,7 +4,7 @@ description: "Connect a Parallel API key as a search account, and the web_search
 date: 2026-10-12
 kind: feature
 significance: minor
-products: [framework, platform, cloud]
+products: [framework, platform]
 surfaces: [ui, api, code]
 release: "0.48.0"
 links:

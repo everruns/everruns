@@ -52,7 +52,7 @@ fn index_page(groups: &[&Command], top_level: &[&Command]) -> String {
          title: CLI command reference\n\
          description: Every everruns CLI command, grouped by what it manages, with flags and a worked example.\n\
          sidebar:\n  label: Overview\n  order: 0\n\
-         appliesTo: [platform, cloud]\n\
+         appliesTo: [platform]\n\
          ---\n\n",
     );
     page.push_str(GENERATED);
@@ -98,7 +98,7 @@ fn group_page(group: &Command) -> String {
     collect_leaves(group, name, &mut leaves);
 
     let mut page = format!(
-        "---\ntitle: everruns {name}\ndescription: {description}\nsidebar:\n  label: {name}\nappliesTo: [platform, cloud]\n---\n\n",
+        "---\ntitle: everruns {name}\ndescription: {description}\nsidebar:\n  label: {name}\nappliesTo: [platform]\n---\n\n",
         description = yaml_line(&format!(
             "{} CLI reference for everruns {name}: usage, flags and examples.",
             sentence(&summary)

@@ -4,7 +4,7 @@ description: Shell mv and embedded Python os.rename now preserve nested files an
 date: 2026-10-29
 kind: fix
 significance: notable
-products: [platform, framework, cloud]
+products: [platform, framework]
 release: "0.50.1"
 cloud: 2026-10-30
 surfaces: [agent, code]

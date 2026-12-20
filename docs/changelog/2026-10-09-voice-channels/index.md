@@ -4,7 +4,7 @@ description: "A voice channel lets people talk to an agent over WebRTC while it 
 date: 2026-10-09
 kind: feature
 significance: major
-products: [platform, cloud, framework]
+products: [platform, framework]
 surfaces: [ui, api, code]
 release: "0.47.0"
 links:

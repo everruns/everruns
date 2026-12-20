@@ -4,7 +4,7 @@ description: MCP descriptive metadata uses visible Unicode markers while tool na
 date: 2026-11-09
 kind: improvement
 significance: minor
-products: [framework, platform, cloud]
+products: [framework, platform]
 release: "0.52.0"
 surfaces: [agent]
 links:

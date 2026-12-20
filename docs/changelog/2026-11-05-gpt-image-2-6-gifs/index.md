@@ -5,7 +5,7 @@ date: 2026-11-05
 release: "0.51.0"
 kind: feature
 significance: notable
-products: [platform, cloud, framework]
+products: [platform, framework]
 surfaces: [ui, api, code]
 links:
   docs: [/capabilities/image-generation/, /framework/serve/, /framework/capability-integrations/]

@@ -4,7 +4,7 @@ description: A session whose worker stalls before its turn starts, or after it e
 date: 2026-10-18
 kind: fix
 significance: notable
-products: [platform, cloud]
+products: [platform]
 release: "0.49.0"
 surfaces: [operations]
 links:

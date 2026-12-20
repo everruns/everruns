@@ -4,7 +4,7 @@ description: "Mistral's open-weight Flash and Nano previews have built-in profil
 date: 2026-12-18
 kind: improvement
 significance: minor
-products: [platform, cloud, framework]
+products: [platform, framework]
 surfaces: [ui, api, code]
 links:
   docs: [/providers/mistral/]

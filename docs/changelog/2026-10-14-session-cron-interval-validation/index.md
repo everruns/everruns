@@ -4,7 +4,7 @@ description: Session schedules now reject invalid cron and insufficient future o
 date: 2026-10-14
 kind: fix
 significance: minor
-products: [platform, cloud, framework]
+products: [platform, framework]
 release: "0.49.0"
 surfaces: [api, code]
 links:

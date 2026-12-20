@@ -4,7 +4,7 @@ description: Embedded agents can turn on the completion check for every session 
 date: 2026-11-10
 kind: improvement
 significance: minor
-products: [framework, platform, cloud]
+products: [framework, platform]
 release: "0.52.0"
 surfaces: [code]
 links:

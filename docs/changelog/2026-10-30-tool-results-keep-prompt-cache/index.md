@@ -4,7 +4,7 @@ description: "Workers gave each loaded tool result its load time, so every model
 date: 2026-10-30
 kind: fix
 significance: notable
-products: [platform, cloud]
+products: [platform]
 release: "0.50.1"
 surfaces: [agent]
 links:

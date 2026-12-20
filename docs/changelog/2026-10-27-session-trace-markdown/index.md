@@ -4,7 +4,7 @@ description: Session trace model messages and answers now render Markdown by def
 date: 2026-10-27
 kind: improvement
 significance: minor
-products: [platform, cloud]
+products: [platform]
 release: "0.50.1"
 surfaces: [ui]
 links:

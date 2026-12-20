@@ -5,7 +5,7 @@ date: 2026-11-01
 release: "0.51.0"
 kind: feature
 significance: major
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui, api, cli]
 links:
   docs: [/features/evals/]

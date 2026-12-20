@@ -3,7 +3,7 @@ title: everruns agents
 description: "Agent definitions and their configuration. CLI reference for everruns agents: usage, flags and examples."
 sidebar:
   label: agents
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 <!-- Generated from the everruns CLI by `UPDATE_CLI_REFERENCE=1 cargo test -p everruns-cli the_cli_reference`. Edit command descriptions and examples in the code, not here. -->

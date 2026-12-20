@@ -4,7 +4,7 @@ description: Every Everruns deployment now serves an MCP Server Card and an auth
 date: 2026-09-11
 kind: feature
 significance: minor
-products: [platform, cloud]
+products: [platform]
 surfaces: [agent, api]
 release: "0.26.0"
 links:

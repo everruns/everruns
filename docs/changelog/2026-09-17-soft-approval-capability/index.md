@@ -4,7 +4,7 @@ description: The new soft_approval capability, on by default for Generic and Pla
 date: 2026-09-17
 kind: feature
 significance: notable
-products: [platform, cloud, framework]
+products: [platform, framework]
 surfaces: [agent]
 release: "0.29.0"
 links:

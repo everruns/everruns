@@ -4,7 +4,7 @@ description: "People add personal MCP servers in Settings, and agents with the U
 date: 2026-10-10
 kind: feature
 significance: major
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui, api, agent]
 release: "0.48.0"
 links:

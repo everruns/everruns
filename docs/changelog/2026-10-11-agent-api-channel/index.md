@@ -4,7 +4,7 @@ description: "An Agent API channel gives an application a key that reaches one a
 date: 2026-10-11
 kind: feature
 significance: major
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui, api, code]
 release: "0.48.0"
 links:

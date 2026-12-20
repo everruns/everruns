@@ -5,7 +5,7 @@ date: 2026-11-05
 release: "0.51.0"
 kind: improvement
 significance: minor
-products: [framework, platform, cloud]
+products: [framework, platform]
 surfaces: [agent]
 links:
   docs: [/advanced/compaction/]

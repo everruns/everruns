@@ -4,7 +4,7 @@ description: "On an E2B desktop, a mouse move or held button no longer snaps bac
 date: 2026-10-13
 kind: fix
 significance: minor
-products: [platform, cloud]
+products: [platform]
 release: "0.49.0"
 surfaces: [agent]
 links:

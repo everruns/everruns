@@ -10,8 +10,7 @@ replacement for live flags, IDs, or output fields.
 check `everruns status` and `everruns whoami`. `everruns docker up` and
 `everruns k8s up` sign the CLI in to the person's own install (profiles
 `local` and `k8s`); `--api-url` selects another deployment. Without a profile
-the CLI targets the demo instance at `https://app.everruns.com/api`, which is a
-demo, not a hosted service. Inspect
+the CLI targets `http://localhost:9300/api`. Inspect
 `everruns orgs --help` to select the requested organization when necessary.
 Use `-o json` for pipelines; normal CLI output defaults to text. Never request
 or embed a credential in chat, agent instructions, files, or examples.

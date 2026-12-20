@@ -1,7 +1,7 @@
 ---
 title: Repositories
 description: Work on several GitHub repositories in one sandbox, with one work branch per session and no GitHub credential kept in the sandbox.
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 | | |

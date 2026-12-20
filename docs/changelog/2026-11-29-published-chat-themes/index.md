@@ -4,7 +4,7 @@ description: Authors configure Everruns or ChatGPT layouts for published workspa
 date: 2026-11-29
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 release: "0.54.0"
 surfaces: [ui]
 links:

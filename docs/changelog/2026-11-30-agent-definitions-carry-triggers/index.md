@@ -4,7 +4,7 @@ description: Agent definitions carry named triggers and a requires section, and 
 date: 2026-11-30
 kind: feature
 significance: minor
-products: [platform, cloud]
+products: [platform]
 release: "0.54.0"
 surfaces: [api, cli]
 links:

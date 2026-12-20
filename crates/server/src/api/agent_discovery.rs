@@ -319,7 +319,7 @@ fn render_llms_txt(state: &AppState) -> String {
          `everruns agent-skill install` from the CLI.\n\
          - [Everruns plugin]({PLUGIN_URL}): official plugin for Claude Code, Codex, \
          Cursor, and Gemini CLI with the same skill. Its MCP connection defaults to \
-         the demo instance; register this server's MCP endpoint ({root}/mcp) under \
+         a local Platform (http://localhost:9300/mcp); register this server's MCP endpoint ({root}/mcp) under \
          the name `everruns` to use it here. \
          Claude Code: \
          `/plugin marketplace add everruns/plugins`, then \

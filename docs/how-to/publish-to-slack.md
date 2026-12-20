@@ -1,7 +1,7 @@
 ---
 title: Publish an Agent to Slack
 description: Add a Slack channel to an Agent, publish it, connect a Slack workspace, and verify the first message.
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 This guide deploys an Agent as a Slack bot through an Agent-owned channel. For Slack scopes, manual setup, and troubleshooting, see [Slack Integration](/capabilities/slack/).

@@ -79,9 +79,9 @@ register your server's endpoint, for example with Claude Code:
 claude mcp add --transport http everruns http://localhost:9300/mcp
 ```
 
-The plugin's built-in MCP connection points at the
-[demo instance](/getting-started/cloud/), because a plugin cannot know your
-address; register your own endpoint as above to use your install. In the
+The plugin's built-in MCP connection points at a local Platform
+(`http://localhost:9300/mcp`), because a plugin cannot know your address;
+register your own endpoint as above for any other install. In the
 Everruns UI, the user menu's **Connect your coding agent** gives a setup prompt
 with your deployment's address already in it. **Settings → My AI clients** shows
 OAuth approvals and lets you narrow or revoke them.

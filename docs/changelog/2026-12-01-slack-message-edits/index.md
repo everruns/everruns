@@ -4,7 +4,7 @@ description: Editing a Slack message sends the correction to the same conversati
 date: 2026-12-01
 kind: feature
 significance: minor
-products: [platform, cloud]
+products: [platform]
 release: "0.54.0"
 surfaces: [agent]
 links:

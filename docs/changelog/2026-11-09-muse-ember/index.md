@@ -4,7 +4,7 @@ description: Muse Ember runs sub-agents, tool calls and routing at $0.10/$0.50 p
 date: 2026-11-09
 kind: feature
 significance: minor
-products: [platform, cloud, framework]
+products: [platform, framework]
 release: "0.52.0"
 surfaces: [ui, api, code]
 links:

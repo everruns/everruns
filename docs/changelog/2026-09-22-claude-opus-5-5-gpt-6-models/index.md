@@ -4,7 +4,7 @@ description: Claude Opus 5.5 becomes the recommended Opus model, and GPT-6 Luna 
 date: 2026-09-22
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui, api]
 release: "0.30.0"
 links:

@@ -4,7 +4,7 @@ description: When an MCP tool asks a person to finish a step in the browser, the
 date: 2026-09-03
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui, agent]
 release: "0.24.0"
 links:

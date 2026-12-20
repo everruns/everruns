@@ -1,7 +1,7 @@
 ---
 title: Agent folders and agent.toml
 description: Complete reference for portable agent directories, TOML fields, defaults, asset mappings and validation.
-appliesTo: [framework, platform, cloud]
+appliesTo: [framework, platform]
 ---
 
 Use an `agent.toml` directory as the primary portable agent format. It holds

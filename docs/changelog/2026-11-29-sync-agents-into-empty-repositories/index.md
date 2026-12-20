@@ -4,7 +4,7 @@ description: Two-way sync now accepts an empty repository or a new folder and co
 date: 2026-11-29
 kind: improvement
 significance: minor
-products: [platform, cloud]
+products: [platform]
 release: "0.54.0"
 surfaces: [api, cli]
 links:

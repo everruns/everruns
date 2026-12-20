@@ -4,7 +4,7 @@ description: Agent folders, ZIP exports and GitHub sync keep bundled team agents
 date: 2026-11-30
 kind: breaking
 significance: minor
-products: [platform, cloud, framework]
+products: [platform, framework]
 release: "0.54.0"
 surfaces: [api, cli]
 links:

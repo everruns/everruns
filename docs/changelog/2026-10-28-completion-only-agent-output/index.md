@@ -4,7 +4,7 @@ description: Explicit agents and subagents retain completed notes while avoiding
 date: 2026-10-28
 kind: improvement
 significance: minor
-products: [platform, cloud, framework]
+products: [platform, framework]
 release: "0.50.1"
 surfaces: [api, code, operations]
 links:

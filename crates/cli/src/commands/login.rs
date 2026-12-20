@@ -13,7 +13,7 @@ use tokio::sync::oneshot;
 
 use crate::auth::{CredentialStore, Profile};
 
-const DEFAULT_API_URL: &str = "https://app.everruns.com/api";
+const DEFAULT_API_URL: &str = "http://localhost:9300/api";
 
 /// POST /v1/platform/auth/cli/start request
 #[derive(Serialize)]

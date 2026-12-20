@@ -1,7 +1,7 @@
 ---
 title: Customize an agent's runtime
 description: Pick one of the four harness presets, then tune what it gives an agent with Advanced · Runtime, agent capabilities and plugins.
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 Harnesses are four presets in code: [Base](/built-ins/harnesses/base/),

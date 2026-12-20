@@ -4,7 +4,7 @@ description: "A tools call to an MCP server now prints the server's JSON reply i
 date: 2026-11-15
 kind: fix
 significance: minor
-products: [platform, cloud, framework]
+products: [platform, framework]
 release: "0.53.0"
 surfaces: [agent, code]
 links:

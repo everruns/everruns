@@ -3,7 +3,7 @@ title: everruns plugins
 description: "Plugins installed in this organization. CLI reference for everruns plugins: usage, flags and examples."
 sidebar:
   label: plugins
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 <!-- Generated from the everruns CLI by `UPDATE_CLI_REFERENCE=1 cargo test -p everruns-cli the_cli_reference`. Edit command descriptions and examples in the code, not here. -->

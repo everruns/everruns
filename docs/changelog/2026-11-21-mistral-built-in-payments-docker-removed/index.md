@@ -4,7 +4,7 @@ description: "Mistral AI is in the provider picker for every organization. Never
 date: 2026-11-21
 kind: breaking
 significance: minor
-products: [platform, cloud]
+products: [platform]
 release: "0.54.0"
 surfaces: [ui, api, cli]
 links:

@@ -1,7 +1,7 @@
 ---
 title: Memory
 description: Give an agent durable memory across sessions, with typed entries for decisions, rules, facts, preferences and blocked items, kept as Markdown files under /memory.
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 | | |

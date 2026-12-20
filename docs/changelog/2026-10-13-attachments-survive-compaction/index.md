@@ -4,7 +4,7 @@ description: "Files sent to an agent are kept in the session's /attachments fold
 date: 2026-10-13
 kind: improvement
 significance: notable
-products: [platform, cloud]
+products: [platform]
 release: "0.49.0"
 surfaces: [ui, api, agent]
 links:

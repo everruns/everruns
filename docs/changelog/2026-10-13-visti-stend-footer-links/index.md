@@ -4,7 +4,7 @@ description: "The Everruns landing site and documentation now link to Visti and 
 date: 2026-10-13
 kind: improvement
 significance: minor
-products: [platform, cloud]
+products: [platform]
 release: "0.49.0"
 surfaces: [ui]
 links:
