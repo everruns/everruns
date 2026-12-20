@@ -14,7 +14,8 @@ links:
 `everruns login` and every command without a saved profile now go to
 `http://localhost:9300/api`, the address `everruns docker up` serves, instead of
 app.everruns.com. Profiles made by `everruns docker up` and `everruns k8s up`
-are unchanged. For any other deployment, sign in once with its address:
+are unchanged. For any other deployment, [sign in once with its
+address](/features/cli/#configure):
 
 ```bash
 everruns login --api-url https://everruns.example.com/api

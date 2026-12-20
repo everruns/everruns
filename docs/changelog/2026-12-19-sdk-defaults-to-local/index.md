@@ -11,7 +11,7 @@ links:
   prs: [everruns/sdk#140]
 ---
 
-The Python, TypeScript and Rust SDKs used to default to app.everruns.com. They
+The Python, TypeScript and Rust [SDKs](/features/sdk/) used to default to app.everruns.com. They
 now default to `http://localhost:9300/api`, the address `everruns docker up`
 serves, so a script written against a local install needs only a token. Point
 a client at any other deployment the same way as before:
