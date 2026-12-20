@@ -286,14 +286,33 @@ pub(crate) async fn read_events_page(
     after: i32,
     to: i32,
 ) -> Result<crate::event_pages::EventPage, ApiError> {
+    read_events_page_of(gateway, session, after, to, &[]).await
+}
+
+/// [`read_events_page`] holding only events of `types` (all when empty).
+/// A shard that predates the filter sends every event: callers still
+/// pick their types out of the page.
+async fn read_events_page_of(
+    gateway: &Arc<Gateway>,
+    session: SessionId,
+    after: i32,
+    to: i32,
+    types: &[&str],
+) -> Result<crate::event_pages::EventPage, ApiError> {
+    let filter = if types.is_empty() {
+        String::new()
+    } else {
+        format!("&types={}", types.join(","))
+    };
     let gw = gateway.clone();
     gateway
         .with_shard(session, |shard| {
             let gw = gw.clone();
+            let filter = filter.clone();
             async move {
                 gw.call::<Lookup<crate::event_pages::EventPage>>(
                     shard,
-                    &format!("/shard/sessions/{session}/events/page?after={after}&to={to}"),
+                    &format!("/shard/sessions/{session}/events/page?after={after}&to={to}{filter}"),
                     None,
                 )
                 .await
@@ -309,11 +328,24 @@ pub(crate) async fn each_event_page(
     session: SessionId,
     after: i32,
     to: i32,
+    visit: impl FnMut(Vec<Event>) -> bool,
+) -> Result<(), ApiError> {
+    each_event_page_of(gateway, session, after, to, &[], visit).await
+}
+
+/// [`each_event_page`] over events of `types` only (all when empty); a
+/// page may still hold others ([`read_events_page_of`]).
+pub(crate) async fn each_event_page_of(
+    gateway: &Arc<Gateway>,
+    session: SessionId,
+    after: i32,
+    to: i32,
+    types: &[&str],
     mut visit: impl FnMut(Vec<Event>) -> bool,
 ) -> Result<(), ApiError> {
     let mut cursor = after;
     loop {
-        let page = read_events_page(gateway, session, cursor, to).await?;
+        let page = read_events_page_of(gateway, session, cursor, to, types).await?;
         let last = page.events.last().and_then(|e| e.sequence);
         if !visit(page.events) || !page.more {
             return Ok(());
@@ -324,6 +356,9 @@ pub(crate) async fn each_event_page(
         }
     }
 }
+
+/// The event types that carry a message ([`message_of`]).
+pub(crate) const MESSAGE_TYPES: &[&str] = &["input.message", "output.message.completed"];
 
 /// A message as the control plane lists it, from the event that carries
 /// it (`input.message` is the user's, `output.message.completed` the
@@ -360,7 +395,7 @@ async fn messages(
     let session = parse(&session)?;
     // A page at a time: only the messages are kept, not every payload.
     let mut data: Vec<Value> = Vec::new();
-    each_event_page(&gateway, session, 0, i32::MAX, |page| {
+    each_event_page_of(&gateway, session, 0, i32::MAX, MESSAGE_TYPES, |page| {
         data.extend(page.iter().filter_map(message_of));
         true
     })
