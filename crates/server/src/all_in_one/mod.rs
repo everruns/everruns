@@ -255,8 +255,7 @@ fn prepare_linked(args: AllInOneArgs) -> Result<Prepared> {
         secrets.get_or_create("AUTH_JWT_SECRET", secrets::token)?,
     );
     // The data plane link, as Compose wires it between its services.
-    let dp_token = secrets.get_or_create("EVERRUNS_DP_TOKEN", secrets::token)?;
-    let dp_key = secrets.get_or_create("EVERRUNS_DP_KEY", secrets::dp_key)?;
+    let (dp_token, dp_key) = dp_link(&mut secrets, configured)?;
     env.set("EVERRUNS_DEFAULT_DATA_PLANE", DATA_PLANE);
     env.set("EVERRUNS_DEFAULT_DATA_PLANE_URL", format!("http://{node}"));
     env.set("EVERRUNS_DP_TOKEN", &dp_token);
@@ -474,6 +473,34 @@ async fn wait_healthy(base: &str) -> Result<()> {
         }
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
+}
+
+/// The data plane link's bearer token and wrapping key.
+///
+/// Decision: a deployment that brings its own link (the hosted service moved
+/// onto one machine keeps its data plane's token and key) is used as is, so
+/// the node holds the same pair the control plane checks; only a fresh
+/// install gets generated ones, kept in `secrets.env`.
+fn dp_link(
+    secrets: &mut secrets::Secrets,
+    lookup: impl Fn(&str) -> Option<String>,
+) -> Result<(String, String)> {
+    let token = match lookup("EVERRUNS_DP_TOKEN") {
+        Some(token) => token,
+        None => secrets.get_or_create("EVERRUNS_DP_TOKEN", secrets::token)?,
+    };
+    let key = match lookup("EVERRUNS_DP_KEY") {
+        Some(key) => key,
+        None => secrets.get_or_create("EVERRUNS_DP_KEY", secrets::dp_key)?,
+    };
+    Ok((token, key))
+}
+
+/// A variable the caller set, when not blank.
+fn configured(name: &str) -> Option<String> {
+    std::env::var(name)
+        .ok()
+        .filter(|value| !value.trim().is_empty())
 }
 
 /// Variables to write, each only when the environment lacks it.
