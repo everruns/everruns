@@ -361,7 +361,8 @@ clients.
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `STORAGE_BLOB_BACKEND` | No | `db` | `db` keeps bytes inline in PostgreSQL (current behavior); `s3` offloads to object storage. |
+| `STORAGE_BLOB_BACKEND` | No | `db` | `db` keeps bytes inline in PostgreSQL (current behavior); `s3` offloads to object storage; `fs` keeps them in a local directory (one server). |
+| `STORAGE_FS_ROOT` | When `fs` |, | Directory for `fs`. Keys match the `s3` layout (with `STORAGE_S3_PREFIX`), so a copied bucket serves as is. |
 | `STORAGE_S3_BUCKET` | When `s3` |, | Target bucket name. |
 | `STORAGE_S3_REGION` | No |, | Bucket region / region label. |
 | `STORAGE_S3_ENDPOINT` | No |, | Custom endpoint for S3-compatible stores (SeaweedFS, R2). Unset for AWS S3. |
