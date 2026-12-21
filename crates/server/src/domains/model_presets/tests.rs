@@ -141,6 +141,31 @@ fn provider_preset_falls_back_and_flags_missing_picks() {
     }
 }
 
+/// Discovery adds a new release disabled, so an org connected before it keeps
+/// the previous models until someone enables the new ones.
+#[test]
+fn anthropic_preset_keeps_previous_models_until_new_ones_are_enabled() {
+    let p = picks("anthropic");
+    let mut models: Vec<_> = p
+        .recommended_models
+        .iter()
+        .map(|name| model("anthropic", name))
+        .collect();
+    for m in &mut models {
+        m.enabled = !m.model_id.ends_with("-5-6");
+    }
+    let (jobs, fallback) = builtin::provider(&p, &models);
+    let sonnet = id_of(&models, "claude-sonnet-5-5");
+    assert!(sonnet.is_some());
+    assert_eq!(jobs.default_model_id, sonnet);
+    assert_eq!(jobs.chat_model_id, sonnet);
+    assert_eq!(jobs.coding_model_id, id_of(&models, "claude-opus-5-5"));
+    assert_eq!(
+        fallback,
+        [ModelJob::Default, ModelJob::Chat, ModelJob::Coding]
+    );
+}
+
 #[test]
 fn provider_preset_ignores_unusable_and_other_providers_models() {
     let p = picks("anthropic");

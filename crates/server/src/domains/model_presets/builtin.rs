@@ -80,9 +80,19 @@ pub fn automatic(registry: &DriverRegistry, models: &[ModelWithProviderRow]) -> 
     jobs
 }
 
-/// One provider's preset: its curated pick per job, else the provider's next
-/// recommended usable model (weakest first for Small and Decision), flagged
-/// in the returned fallback list.
+/// The tier part of a model name, up to its version: `claude-sonnet-` for
+/// `claude-sonnet-5-6`.
+fn tier(name: &str) -> &str {
+    name.split(|c: char| c.is_ascii_digit())
+        .next()
+        .unwrap_or(name)
+}
+
+/// One provider's preset: its curated pick per job, else a recommended usable
+/// model, flagged in the returned fallback list. A fallback from the pick's own
+/// tier comes first, so Chat moves from one Sonnet to the previous Sonnet and not
+/// to a costlier model; then the provider's list order (weakest first for Small
+/// and Decision).
 pub fn provider(
     picks: &ProviderRecommendedModels,
     models: &[ModelWithProviderRow],
@@ -109,6 +119,8 @@ pub fn provider(
         if cheap_first {
             names.reverse();
         }
+        // Stable sort: list order holds within each group.
+        names.sort_by_key(|name| tier(name) != tier(pick(picks, job)));
         if let Some(id) = names.into_iter().find_map(|name| usable_named(name, job)) {
             jobs.set(job, Some(id));
             fallback.push(job);
