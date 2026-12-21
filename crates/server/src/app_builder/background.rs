@@ -393,6 +393,7 @@ pub(super) async fn start_maintenance(
         ),
         crate::background::session_trace_backfill::backfill_job(deps.background_db.clone()),
         crate::background::stranded_actor_sweep::sweep_job(deps.background_db.clone()),
+        crate::domains::data_plane::spend_holds::sweep_job(deps.background_db.clone()),
         crate::background::sandbox_time_meter::meter_job(Arc::new(
             crate::domains::budgets::BudgetService::new(deps.background_db.clone()),
         )),
