@@ -844,7 +844,7 @@ enum AnthropicSystemBlock {
 /// Thinking configuration for Claude.
 ///
 /// `Enabled` is the legacy budget-based form; `Adaptive` is required on
-/// Fable 5.x and Opus 5.5/5/4.8/4.7 (where `budget_tokens` returns 400) and is the
+/// Fable 5.x and Opus 5.6/5.5/5/4.8/4.7 (where `budget_tokens` returns 400) and is the
 /// recommended form on the 4.6 family. "No thinking" is always expressed by
 /// omitting the field — an explicit `{type: "disabled"}` is rejected by
 /// Fable 5.x.
@@ -856,7 +856,7 @@ enum AnthropicThinking {
         budget_tokens: u32,
     },
     Adaptive {
-        /// Fable 5.x and Opus 5.5/5/4.8/4.7 omit thinking text by default
+        /// Fable 5.x and Opus 5.6/5.5/5/4.8/4.7 omit thinking text by default
         /// (`display: "omitted"`); "summarized" restores it so assistant
         /// messages keep their thinking content like on budget-based models.
         display: &'static str,
@@ -908,11 +908,13 @@ const ADAPTIVE_THINKING_FAMILIES: &[&str] = &[
     "claude-mythos-5-2",
     "claude-fable-5-1",
     "claude-fable-5",
+    "claude-opus-5-6",
     "claude-opus-5-5",
     "claude-opus-5",
     "claude-opus-4-8",
     "claude-opus-4-7",
     "claude-opus-4-6",
+    "claude-sonnet-5-6",
     "claude-sonnet-5-5",
     "claude-sonnet-5",
     "claude-sonnet-4-6",
@@ -926,11 +928,13 @@ const MILLION_CONTEXT_FAMILIES: &[&str] = &[
     "claude-mythos-5-2",
     "claude-fable-5-1",
     "claude-fable-5",
+    "claude-opus-5-6",
     "claude-opus-5-5",
     "claude-opus-5",
     "claude-opus-4-8",
     "claude-opus-4-7",
     "claude-opus-4-6",
+    "claude-sonnet-5-6",
     "claude-sonnet-5-5",
     "claude-sonnet-5",
     "claude-sonnet-4-6",

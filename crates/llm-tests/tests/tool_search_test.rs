@@ -602,7 +602,7 @@ async fn test_anthropic_claude_tool_search_low_threshold() {
     );
 }
 
-/// Tests model-adaptive hosted resolution on Claude Haiku 4.5 and on Opus 5.5,
+/// Tests model-adaptive hosted resolution on Claude Haiku 4.5 and on Opus 5.6,
 /// the recommended Opus.
 ///
 /// On a native Claude model, `auto_tool_search` must resolve (at
@@ -612,7 +612,7 @@ async fn test_anthropic_claude_tool_search_low_threshold() {
 /// proves hosted resolution, independent of whether a tool was called on a turn.
 #[rstest]
 #[case::anthropic_haiku(ANTHROPIC_HAIKU)]
-#[case::anthropic_opus5_5(ANTHROPIC_OPUS55)]
+#[case::anthropic_opus5_6(ANTHROPIC_OPUS56)]
 #[tokio::test]
 async fn test_anthropic_auto_tool_search_resolves_to_hosted(#[case] config: ProviderModelConfig) {
     // Haiku sometimes answers "7 + 3" without the tool (nightly 2026-10-22), so a
@@ -674,11 +674,11 @@ async fn test_anthropic_auto_tool_search_resolves_to_hosted(#[case] config: Prov
 /// Reproduces the production surface where Opus 5 invented `bash_run` after
 /// Bash's schema was deferred. Bash is a hot-path exception now, so hosted
 /// search remains active for the rest of the tool set while the model always
-/// receives Bash's exact `bash` / `commands` contract. Also pinned on Opus 5.5,
+/// receives Bash's exact `bash` / `commands` contract. Also pinned on Opus 5.6,
 /// which replaced Opus 5 as the recommended Opus.
 #[rstest]
 #[case::anthropic_opus5(ANTHROPIC_OPUS5)]
-#[case::anthropic_opus5_5(ANTHROPIC_OPUS55)]
+#[case::anthropic_opus5_6(ANTHROPIC_OPUS56)]
 #[tokio::test]
 async fn test_anthropic_opus_hosted_search_calls_bash_contract(
     #[case] config: ProviderModelConfig,
@@ -810,8 +810,8 @@ fn long_cacheable_system_prompt() -> String {
 /// Fable 5.1 and Opus 4.8 also passed on 2026-10-12; they stay out of the
 /// matrix for cost and because Opus 4.8 has no matrix row.
 #[rstest]
-#[case::anthropic_opus5_5(ANTHROPIC_OPUS55)]
-#[case::anthropic_sonnet5_5(ANTHROPIC_SONNET55)]
+#[case::anthropic_opus5_6(ANTHROPIC_OPUS56)]
+#[case::anthropic_sonnet5_6(ANTHROPIC_SONNET56)]
 #[case::anthropic_opus5(ANTHROPIC_OPUS5)]
 #[case::anthropic_haiku5_5(ANTHROPIC_HAIKU55)]
 #[tokio::test]
@@ -1016,7 +1016,7 @@ impl everruns_core::capabilities::Capability for ReferenceNotesCapability {
 /// before the long reference notes, so without the note the call after the
 /// switch would read only the short part ahead of it.
 #[rstest]
-#[case::anthropic_sonnet5_5(ANTHROPIC_SONNET55)]
+#[case::anthropic_sonnet5_6(ANTHROPIC_SONNET56)]
 #[case::openai_gpt6_luna(OPENAI_GPT6_LUNA)]
 #[tokio::test]
 async fn test_prompt_text_added_mid_session_keeps_prompt_cache(
