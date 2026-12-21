@@ -168,6 +168,10 @@ pub const BEDROCK_RECOMMENDED: everruns_contracts::recommended_models::ProviderR
             "global.amazon.ergo-1.0",
             "claude-opus-5-6",
             "claude-sonnet-5-6",
+            // Fallbacks until an organization enables the 5.6 models: discovery adds
+            // new models disabled.
+            "claude-opus-5-5",
+            "claude-sonnet-5-5",
             "claude-fable-5-2",
             "claude-haiku-5-5",
         ],

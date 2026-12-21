@@ -29,8 +29,9 @@ defaults in one action. Presets are the agent-side half of choosing models for s
 - **Provider presets** (built in, read only, id `provider:<driver>`): one per connected driver
   that declares curated picks (`ProviderRecommendedModels` in
   `crates/contracts/src/recommended_models.rs`) and has a usable model. A job whose curated model
-  is not usable falls back to the provider's next recommended usable model (cheapest first for
-  Small and Decision) and is listed in `fallback_jobs` so the page can mark it.
+  is not usable falls back to a recommended model of the same tier (Sonnet to the previous
+  Sonnet), then to the provider's next recommended usable model (cheapest first for
+  Small and Decision), and is listed in `fallback_jobs` so the page can mark it.
 - **Custom presets**: created blank or by duplicating any preset (`from`). A job left empty uses
   the organization default for that job.
 

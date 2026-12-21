@@ -11,6 +11,10 @@ pub const ANTHROPIC_RECOMMENDED: everruns_contracts::recommended_models::Provide
         recommended_models: &[
             "claude-opus-5-6",
             "claude-sonnet-5-6",
+            // Fallbacks until an organization enables the 5.6 models: discovery adds
+            // new models disabled.
+            "claude-opus-5-5",
+            "claude-sonnet-5-5",
             "claude-fable-5-2",
             "claude-haiku-5-5",
         ],
