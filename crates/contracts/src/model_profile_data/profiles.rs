@@ -195,7 +195,7 @@ fn reasoning_effort_anthropic_extended_thinking() -> ReasoningEffortConfig {
 }
 
 /// Adaptive thinking config for recent Claude reasoning models
-/// (Fable 5.x, Opus 5.5/5/4.x, Sonnet 5.5/5/4.6, Haiku 5.5)
+/// (Fable 5.x, Opus 5.6/5.5/5/4.x, Sonnet 5.6/5.5/5/4.6, Haiku 5.5)
 /// Uses thinking.type="adaptive" with effort parameter instead of budget_tokens
 /// Default: high, supports: low, medium, high, max (mapped to xhigh)
 fn reasoning_effort_anthropic_adaptive_thinking() -> ReasoningEffortConfig {
@@ -528,6 +528,7 @@ static REGISTRY: &[ModelDescriptor] = &[
     md(&["claude-mythos-5-2"], ModelVendor::Anthropic, ANTHROPIC),
     md(&["claude-fable-5-1"], ModelVendor::Anthropic, ANTHROPIC),
     md(&["claude-fable-5"], ModelVendor::Anthropic, ANTHROPIC),
+    md(&["claude-opus-5-6"], ModelVendor::Anthropic, ANTHROPIC),
     md(&["claude-opus-5-5"], ModelVendor::Anthropic, ANTHROPIC),
     md(&["claude-opus-5"], ModelVendor::Anthropic, ANTHROPIC),
     md(&["claude-opus-4-8"], ModelVendor::Anthropic, ANTHROPIC),
@@ -545,11 +546,18 @@ static REGISTRY: &[ModelDescriptor] = &[
     ),
     md(&["claude-fable-5-1[1m]"], ModelVendor::Anthropic, ANTHROPIC),
     md(&["claude-fable-5[1m]"], ModelVendor::Anthropic, ANTHROPIC),
+    md(&["claude-opus-5-6[1m]"], ModelVendor::Anthropic, ANTHROPIC),
     md(&["claude-opus-5-5[1m]"], ModelVendor::Anthropic, ANTHROPIC),
     md(&["claude-opus-5[1m]"], ModelVendor::Anthropic, ANTHROPIC),
     md(&["claude-opus-4-8[1m]"], ModelVendor::Anthropic, ANTHROPIC),
     md(&["claude-opus-4-7[1m]"], ModelVendor::Anthropic, ANTHROPIC),
     md(&["claude-opus-4-6[1m]"], ModelVendor::Anthropic, ANTHROPIC),
+    md(&["claude-sonnet-5-6"], ModelVendor::Anthropic, ANTHROPIC),
+    md(
+        &["claude-sonnet-5-6[1m]"],
+        ModelVendor::Anthropic,
+        ANTHROPIC,
+    ),
     md(&["claude-sonnet-5-5"], ModelVendor::Anthropic, ANTHROPIC),
     md(
         &["claude-sonnet-5-5[1m]"],

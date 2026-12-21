@@ -14,8 +14,15 @@ const GEMINI_4_HYDROGEN: Uuid = Uuid::from_u128(0x01933b5a_0000_7000_8000_000000
 const GEMINI_4_CARBON: Uuid = Uuid::from_u128(0x01933b5a_0000_7000_8000_00000000060d);
 const GEMINI_4_NEON: Uuid = Uuid::from_u128(0x01933b5a_0000_7000_8000_00000000060e);
 
+const CLAUDE_OPUS_5_6: Uuid = Uuid::from_u128(0x01933b5a_0000_7000_8000_000000000314);
+const CLAUDE_SONNET_5_6: Uuid = Uuid::from_u128(0x01933b5a_0000_7000_8000_000000000315);
+const CLAUDE_OPUS_5_6_1M: Uuid = Uuid::from_u128(0x01933b5a_0000_7000_8000_0000000003ae);
+const CLAUDE_SONNET_5_6_1M: Uuid = Uuid::from_u128(0x01933b5a_0000_7000_8000_0000000003af);
+
 const BEDROCK_ERGO_GLOBAL: Uuid = Uuid::from_u128(0x01933b5a_0000_7000_8000_000000000707);
 const BEDROCK_ERGO_US: Uuid = Uuid::from_u128(0x01933b5a_0000_7000_8000_000000000708);
+const BEDROCK_CLAUDE_OPUS_5_6: Uuid = Uuid::from_u128(0x01933b5a_0000_7000_8000_000000000709);
+const BEDROCK_CLAUDE_SONNET_5_6: Uuid = Uuid::from_u128(0x01933b5a_0000_7000_8000_00000000070a);
 
 /// Seed LLM model definition
 pub(super) struct SeedModel {
@@ -284,10 +291,10 @@ pub(super) const SEED_MODELS: &[SeedModel] = &[
         enabled: false,
         is_favorite: false,
     },
-    // Anthropic current-gen (Fable 5.2, Fable 5.1, Opus 5.5, Opus 5, Sonnet 5.5, Sonnet 5, Opus 4.8)
+    // Anthropic current-gen (Fable 5.2, Fable 5.1, Opus 5.6, Opus 5.5, Opus 5, Sonnet 5.6, Sonnet 5.5, Sonnet 5, Opus 4.8)
     SeedModel {
         // Fable 5.2 is Anthropic's top tier above Opus (successor to Fable 5.1).
-        // Priced well above Opus 5.5, so Opus 5.5 stays the recommended default
+        // Priced well above Opus 5.6, so Opus 5.6 stays the recommended default
         // while Fable 5.2 is available for the hardest reasoning and long-horizon
         // agentic work. Mythos 5.2 (same model, verified orgs only) is not seeded.
         id: seed_ids::CLAUDE_FABLE_5_2,
@@ -328,7 +335,26 @@ pub(super) const SEED_MODELS: &[SeedModel] = &[
         is_favorite: true, // Favorite model
     },
     SeedModel {
-        // Opus 5.5 is the current Opus flagship — the recommended Anthropic model.
+        // Opus 5.6 is the current Opus flagship: the recommended Anthropic model.
+        id: CLAUDE_OPUS_5_6,
+        provider_id: seed_ids::ANTHROPIC_PROVIDER,
+        model_id: "claude-opus-5-6",
+        display_name: "Claude Opus 5.6",
+        enabled: true,     // Enabled by default
+        is_favorite: true, // Favorite model
+    },
+    SeedModel {
+        // 1M-context twin (driver sends the `context-1m` beta header).
+        id: CLAUDE_OPUS_5_6_1M,
+        provider_id: seed_ids::ANTHROPIC_PROVIDER,
+        model_id: "claude-opus-5-6[1m]",
+        display_name: "Claude Opus 5.6 (1M)",
+        enabled: true,     // Enabled by default
+        is_favorite: true, // Favorite model
+    },
+    SeedModel {
+        // Opus 5.5 is the previous Opus, kept enabled for existing agents and for
+        // organizations on zero data retention, which Opus 5.6 rejects.
         id: seed_ids::CLAUDE_OPUS_5_5,
         provider_id: seed_ids::ANTHROPIC_PROVIDER,
         model_id: "claude-opus-5-5",
@@ -375,7 +401,25 @@ pub(super) const SEED_MODELS: &[SeedModel] = &[
         is_favorite: true, // Favorite model
     },
     SeedModel {
-        // Sonnet 5.5 is the current Sonnet — the favorite everyday Anthropic model.
+        // Sonnet 5.6 is the current Sonnet: the favorite everyday Anthropic model.
+        id: CLAUDE_SONNET_5_6,
+        provider_id: seed_ids::ANTHROPIC_PROVIDER,
+        model_id: "claude-sonnet-5-6",
+        display_name: "Claude Sonnet 5.6",
+        enabled: true,     // Enabled by default
+        is_favorite: true, // Favorite model
+    },
+    SeedModel {
+        // 1M-context twin (driver sends the `context-1m` beta header).
+        id: CLAUDE_SONNET_5_6_1M,
+        provider_id: seed_ids::ANTHROPIC_PROVIDER,
+        model_id: "claude-sonnet-5-6[1m]",
+        display_name: "Claude Sonnet 5.6 (1M)",
+        enabled: true,     // Enabled by default
+        is_favorite: true, // Favorite model
+    },
+    SeedModel {
+        // Sonnet 5.5 is the previous Sonnet, kept enabled for existing agents.
         id: seed_ids::CLAUDE_SONNET_5_5,
         provider_id: seed_ids::ANTHROPIC_PROVIDER,
         model_id: "claude-sonnet-5-5",
@@ -618,6 +662,22 @@ pub(super) const SEED_MODELS: &[SeedModel] = &[
     // sound default for a seed. Accounts with data-residency requirements (or on
     // GovCloud, where global is unavailable) should add the matching geo id
     // instead.
+    SeedModel {
+        id: BEDROCK_CLAUDE_OPUS_5_6,
+        provider_id: seed_ids::BEDROCK_PROVIDER,
+        model_id: "global.anthropic.claude-opus-5-6",
+        display_name: "Claude Opus 5.6 (Bedrock)",
+        enabled: false,
+        is_favorite: false,
+    },
+    SeedModel {
+        id: BEDROCK_CLAUDE_SONNET_5_6,
+        provider_id: seed_ids::BEDROCK_PROVIDER,
+        model_id: "global.anthropic.claude-sonnet-5-6",
+        display_name: "Claude Sonnet 5.6 (Bedrock)",
+        enabled: false,
+        is_favorite: false,
+    },
     SeedModel {
         id: seed_ids::BEDROCK_CLAUDE_OPUS_5_5,
         provider_id: seed_ids::BEDROCK_PROVIDER,

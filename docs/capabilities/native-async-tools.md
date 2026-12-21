@@ -34,7 +34,7 @@ use serde_json::json;
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let agent = Agent::builder()
         .provider(Anthropic::from_env()?)
-        .model("claude-sonnet-5-5")
+        .model("claude-sonnet-5-6")
         .instructions("Fetch the requested sources and answer questions while they load.")
         .capability("web_fetch")
         .capability(CapabilityRef::with_config(
