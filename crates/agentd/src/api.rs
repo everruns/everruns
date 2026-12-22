@@ -104,6 +104,10 @@ pub fn router(node: Arc<Node>) -> Router {
             "/shard/sessions/{session}/events/page",
             get(crate::event_pages::page),
         )
+        .route(
+            "/shard/sessions/{session}/spend",
+            get(crate::spend_index::spend),
+        )
         .route("/shard/sessions/{session}/agent", get(agent))
         .route("/shard/sessions/{session}/image", get(image))
         .route("/shard/sessions/{session}/stream", get(stream))

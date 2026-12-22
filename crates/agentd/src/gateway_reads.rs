@@ -72,21 +72,39 @@ pub async fn read(
         // Spend inputs: model calls, failed turns, image results and the
         // children the session started; the control plane prices them.
         "spend" => {
-            let mut inputs = everruns_contracts::runtime::session_spend::SpendInputs::default();
-            let mut trace = TraceFold::default();
-            crate::gateway_v1::each_event_page(gateway, session, 0, i32::MAX, |page| {
-                let part = everruns_contracts::runtime::session_spend::spend_inputs(&page);
-                inputs.calls.extend(part.calls);
-                inputs.turns.extend(part.turns);
-                inputs.image_results.extend(part.image_results);
-                for event in &page {
-                    trace.push_child(event);
+            // The shard keeps each stored segment's part, so this reads the
+            // resident tail only (`spend_index.rs`). A shard without the
+            // route (mid-rollout) is walked, its other events skipped.
+            match crate::gateway_v1::read_spend(gateway, session).await {
+                Ok(inputs) => json(serde_json::to_value(inputs)),
+                Err(error) => {
+                    tracing::debug!(%session, ?error, "spend index unavailable, walking the log");
+                    let mut inputs =
+                        everruns_contracts::runtime::session_spend::SpendInputs::default();
+                    let mut trace = TraceFold::default();
+                    crate::gateway_v1::each_event_page_of(
+                        gateway,
+                        session,
+                        0,
+                        i32::MAX,
+                        &crate::spend_index::SPEND_TYPES,
+                        |page| {
+                            let part =
+                                everruns_contracts::runtime::session_spend::spend_inputs(&page);
+                            inputs.calls.extend(part.calls);
+                            inputs.turns.extend(part.turns);
+                            inputs.image_results.extend(part.image_results);
+                            for event in &page {
+                                trace.push_child(event);
+                            }
+                            true
+                        },
+                    )
+                    .await?;
+                    inputs.children = trace.children.into_iter().map(|(_, child)| child).collect();
+                    json(serde_json::to_value(inputs))
                 }
-                true
-            })
-            .await?;
-            inputs.children = trace.children.into_iter().map(|(_, child)| child).collect();
-            json(serde_json::to_value(inputs))
+            }
         }
         "events" | "canonical-inputs" => {
             // THREAT[TM-SLACK-005]: only this link-authenticated, org-owned
@@ -334,7 +352,7 @@ pub fn trace_rows(events: &[Event]) -> SessionTraceRows {
 /// `(tool call id, child session id)` of a finished call that started a
 /// subagent: its result names the child (`delegation_result.rs`). The
 /// control plane links a v1 call through its spawn handles instead.
-fn child_session(event: &Event) -> Option<(String, String)> {
+pub(crate) fn child_session(event: &Event) -> Option<(String, String)> {
     let data = serde_json::to_value(&event.data).ok()?;
     let call = data["tool_call"]["id"]
         .as_str()

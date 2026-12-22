@@ -121,6 +121,7 @@ mod shard_http;
 pub mod ship;
 pub mod sm;
 mod snapshot_file;
+pub mod spend_index;
 pub mod sqldb;
 pub mod state;
 pub mod state_memory;
