@@ -870,6 +870,7 @@ mod tests {
             "brave_search",
             "duckduckgo",
             "shell_code_mode",
+            "slack_model_view",
         ] {
             assert!(plain.has(id), "{id} runs on a node alone");
         }

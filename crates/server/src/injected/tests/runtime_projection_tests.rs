@@ -178,3 +178,40 @@ fn wiring_probe_uses_hosted_dependencies_and_context_services() {
         expected
     );
 }
+
+#[test]
+fn nodes_bind_bare_served_capabilities_to_this_server() {
+    let calls = hosted::Calls::default();
+    let configs: Arc<dyn super::super::knowledge_base::SessionCapabilityConfig> =
+        Arc::new(OneSession {
+            org: OrgId::new(),
+            session: SessionId::new(),
+        });
+    let knowledge = hosted::knowledge::service(BASE_URL, configs.clone(), calls.clone());
+    let plugins = hosted::plugins::service(BASE_URL, configs, calls);
+    let catalog = super::super::runtime_catalog::catalog(&[
+        knowledge.definition().clone(),
+        plugins.definition().clone(),
+    ])
+    .unwrap();
+    let projected = catalog
+        .project(&json!({"capabilities":["knowledge",{"ref":"plugins"},"current_time"]}))
+        .unwrap();
+    let refs: Vec<_> = projected["capabilities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry.get("ref").unwrap_or(entry).clone())
+        .collect();
+    assert_eq!(
+        refs,
+        [
+            json!("injected:knowledge"),
+            json!("injected:plugins"),
+            json!("current_time")
+        ]
+    );
+    assert!(hosted::slack::dependencies().contains(
+        &everruns_capabilities::capabilities::SLACK_MODEL_VIEW_CAPABILITY_ID.to_string()
+    ));
+}
