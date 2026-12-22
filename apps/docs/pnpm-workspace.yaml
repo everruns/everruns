@@ -9,6 +9,12 @@ overrides:
   '@hono/node-server': 2.1.8
   'glob@>=9.0.0 <=14.0.1': 14.0.2
   'minimatch@>=7.0.0 <11.0.1': 11.0.1
+  # parse5 8.1.1 is the first release outside GHSA-wp8c-jm64-5g84
+  # (CVE-2026-133245, uncaught RangeError on two low surrogates,
+  # 7.0.0..8.1.0). Reached only transitively through the hast-util-*
+  # HTML pipeline, which is why their parents are also refreshed to
+  # the releases that declare parse5 8.
+  'parse5@>=7.0.0 <8.1.1': 8.1.1
   # cross-spawn 7.1.2 is the first release outside GHSA-ghv9-86vm-4v8m
   # (Windows cmd.exe argument escaping, every 7.0.x) and GHSA-w3gc-668g-rf8f
   # (batch-file command detection bypass, 7.1.0); transitive via
