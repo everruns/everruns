@@ -63,6 +63,7 @@ impl AuthBackend for ScopedBackend {
             login_origin: None,
             password_auth_enabled: false,
             oauth_providers: vec![],
+            oidc_name: None,
             signup_enabled: false,
             signup_email_confirm: false,
             captcha: None,

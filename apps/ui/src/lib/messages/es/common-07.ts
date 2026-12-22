@@ -148,6 +148,7 @@ export const messages: Readonly<Record<string, string>> = {
   "Sign-in only": "Iniciar sesión únicamente",
   "Signed in": "Iniciado sesión",
   "Signed up with Google or GitHub?": "¿Te registraste en Google o GitHub?",
+  "Signed up without a password?": "¿Te registraste sin contraseña?",
   "Signing out...": "Cerrando sesión...",
   "Signups are closed": "Las inscripciones están cerradas",
   "Sinhala (Sri Lanka)": "Sinhala (Sri Lanka)",

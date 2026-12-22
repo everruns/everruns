@@ -16,7 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { AuthShell } from "@/components/auth/auth-shell";
-import { OAuthProviderIcon } from "@/components/auth/oauth-provider-icon";
+import { OAuthProviderIcon, oauthProviderName } from "@/components/auth/oauth-provider-icon";
 import { useAuthConfig, useLogin } from "@/hooks/use-auth";
 import { usePageTitle } from "@/hooks";
 import { ApiError } from "@/lib/api/client";
@@ -30,12 +30,6 @@ import {
   persistSignupEmail,
 } from "@/lib/auth-redirect";
 import { ArrowLeft, ArrowRight, Loader2 } from "lucide-react";
-
-// OAuth provider display names (logos come from OAuthProviderIcon)
-const oauthProviders: Record<string, { name: string }> = {
-  google: { name: "Google" },
-  github: { name: "GitHub" },
-};
 
 // New accounts require 8+ characters (server-enforced); used to decide
 // whether a failed login is worth retrying as a signup.
@@ -238,7 +232,9 @@ export default function LoginPage() {
                   {hasOAuthProviders && (
                     <>
                       {" "}
-                      {ui("Signed up with Google or GitHub?")}{" "}
+                      {config?.oidc_name
+                        ? ui("Signed up without a password?")
+                        : ui("Signed up with Google or GitHub?")}{" "}
                       <button
                         type="button"
                         onClick={handleBack}
@@ -304,7 +300,11 @@ export default function LoginPage() {
 
         {hasOAuthProviders && (
           <p className="mt-5 border-t pt-5 text-[12.5px] leading-relaxed text-muted-foreground">
-            {ui("Prefer Google or GitHub? Go back; it's one click and skips email verification.")}
+            {config?.oidc_name
+              ? ui("Prefer single sign-on? Go back; it's one click and skips email verification.")
+              : ui(
+                  "Prefer Google or GitHub? Go back; it's one click and skips email verification.",
+                )}
           </p>
         )}
       </AuthShell>
@@ -342,7 +342,6 @@ export default function LoginPage() {
         {hasOAuthProviders && (
           <div className="space-y-[10px]">
             {config?.oauth_providers.map((provider) => {
-              const providerInfo = oauthProviders[provider];
               return (
                 <Button
                   key={provider}
@@ -352,7 +351,7 @@ export default function LoginPage() {
                   disabled={oauthPending}
                 >
                   <OAuthProviderIcon provider={provider} />
-                  {ui("Continue with")} {providerInfo?.name ?? provider}
+                  {ui("Continue with")} {oauthProviderName(provider, config.oidc_name)}
                 </Button>
               );
             })}

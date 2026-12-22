@@ -85,6 +85,8 @@ export const messages: Readonly<Record<string, string>> = {
   "Portuguese (Portugal)": "Portugiesisch (Portugal)",
   "Prefer Google or GitHub? Go back; it's one click and skips email verification.":
     "Bevorzugen Sie Google oder GitHub? Geh zurück; Es ist ein Klick und überspringt die E-Mail-Bestätigung.",
+  "Prefer single sign-on? Go back; it's one click and skips email verification.":
+    "Bevorzugen Sie Single Sign-On? Gehen Sie zurück; ein Klick genügt, ohne E-Mail-Bestätigung.",
   "Preset unavailable": "Voreinstellung nicht verfügbar",
   "Pretty-printed JSON with Shiki syntax highlighting":
     "Hübsch gedrucktes JSON mit Shiki-Syntaxhervorhebung",
