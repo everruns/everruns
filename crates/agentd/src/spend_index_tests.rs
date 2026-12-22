@@ -1,5 +1,3 @@
-use std::sync::atomic::Ordering;
-
 use everruns_contracts::typed_id::{MessageId, SessionId, TurnId};
 use everruns_core::events::{Event, EventContext, LlmGenerationData, SessionActivatedData};
 use serde_json::json;
@@ -77,20 +75,20 @@ async fn a_long_sessions_spend_reads_no_stored_event_after_the_first() {
         inputs.calls.iter().map(|c| c.input_tokens).collect()
     };
 
-    let folded = FOLDED.load(Ordering::Relaxed);
+    let before = folded(session);
     let first = shared.spend_inputs(session).await.unwrap().unwrap();
     assert_eq!(tokens(&first), expected);
     assert_eq!(
-        FOLDED.load(Ordering::Relaxed) - folded,
+        folded(session) - before,
         STORED as u64,
         "the first read folds each stored event once"
     );
 
     // Warm: nothing stored is read again.
-    let folded = FOLDED.load(Ordering::Relaxed);
+    let before = folded(session);
     let again = shared.spend_inputs(session).await.unwrap().unwrap();
     assert_eq!(tokens(&again), expected);
-    assert_eq!(FOLDED.load(Ordering::Relaxed), folded);
+    assert_eq!(folded(session), before);
 
     // A restarted node (no parts in memory) reads the stored parts.
     PARTS
@@ -107,12 +105,12 @@ async fn a_long_sessions_spend_reads_no_stored_event_after_the_first() {
             ..Default::default()
         },
     );
-    let folded = FOLDED.load(Ordering::Relaxed);
+    let before = folded(session);
     let after_restart = restarted.spend_inputs(session).await.unwrap().unwrap();
     assert_eq!(tokens(&after_restart), expected);
     assert_eq!(
-        FOLDED.load(Ordering::Relaxed),
-        folded,
+        folded(session),
+        before,
         "a restarted node decodes no stored event"
     );
 
@@ -145,4 +143,50 @@ async fn overlapping_segments_count_each_event_once() {
     );
     let inputs = shared.spend_inputs(session).await.unwrap().unwrap();
     assert_eq!(inputs.calls.len(), 30);
+}
+
+/// A segment checkpointed as it is written is never decoded for spend,
+/// on this node or (from its stored part) on a restarted one.
+#[tokio::test]
+async fn a_segment_checkpointed_on_write_is_never_decoded_for_spend() {
+    let session = SessionId::new();
+    let events: Vec<Event> = (1..=50)
+        .map(|seq| {
+            if seq % 5 == 0 {
+                generation(session, seq, 7)
+            } else {
+                filler(session, seq)
+            }
+        })
+        .collect();
+    let store = Store::open("memory://").unwrap();
+    let seg = store.put_segment(session, &events[..40], 0).await.unwrap();
+    record(&store, session, seg, &events[..40]);
+    let state = || SessionState {
+        offloaded: 40,
+        segments: vec![seg],
+        events: events[40..].to_vec(),
+        ..Default::default()
+    };
+    let shared = Shared::new(store.clone(), 0);
+    shared.state.write().sessions.insert(session, state());
+    let before = folded(session);
+    let inputs = shared.spend_inputs(session).await.unwrap().unwrap();
+    assert_eq!(inputs.calls.len(), 10);
+    assert_eq!(folded(session), before);
+
+    // The stored checkpoint serves a node that never saw the write.
+    let key = part_key(session, &seg, seg.from, seg.to);
+    for _ in 0..100 {
+        if store.get_object(&key).await.is_ok() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    PARTS.lock().unwrap().remove(&key);
+    let restarted = Shared::new(store, 0);
+    restarted.state.write().sessions.insert(session, state());
+    let inputs = restarted.spend_inputs(session).await.unwrap().unwrap();
+    assert_eq!(inputs.calls.len(), 10);
+    assert_eq!(folded(session), before);
 }

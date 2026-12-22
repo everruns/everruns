@@ -6,16 +6,19 @@
 //! passed while the `spend` read walked the whole log from sequence 1 and
 //! put every payload back):
 //! - Stored segments never change, so each one's spend part is folded once
-//!   and kept: in memory, and as a small object next to the session's other
-//!   stored data (`sessions/{id}/spend/v1/...`), so a restart or another
-//!   node reads ~a hundred bytes per segment instead of decoding it again.
-//!   A compaction that merges segments names a new one, which is folded
-//!   once more. Only the resident tail, bounded by offloading, is folded on
-//!   each read.
+//!   and kept (a checkpoint): when the shard writes the segment, from the
+//!   events it already holds ([`record`]), or on first read for segments
+//!   written before checkpoints existed. Parts live in memory and as small
+//!   objects next to the session's other stored data
+//!   (`sessions/{id}/spend/v1/...`), so a restart or another node reads ~a
+//!   hundred bytes per segment instead of decoding it again. A compaction
+//!   writes its merged segment through the same path, so it is
+//!   checkpointed too. Only the resident tail, bounded by offloading, is
+//!   folded on each read.
 //! - Folding a segment runs in its own task, so a caller that gives up (the
 //!   control plane stops waiting at 10 s) still leaves the part stored for
-//!   the next read. The first read of a long session after this change may
-//!   therefore still come back empty once; the reads after it do not.
+//!   the next read. Only a session whose history predates checkpoints can
+//!   come back empty once, on its first read after this change.
 //! - No payload is put back: the inputs are token counts, costs, model names
 //!   and ids, none near the 256 KB offload threshold (`payload.rs`).
 //! - Not replicated state: the parts are derived from immutable segments,
@@ -49,8 +52,16 @@ struct Part {
 static PARTS: LazyLock<Mutex<HashMap<String, Arc<Part>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
-/// Events folded from stored segments since start (the guard test reads it).
-pub static FOLDED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// Stored events folded per session (the guard tests read it; per session
+/// so tests running side by side do not see each other's reads).
+#[cfg(test)]
+static FOLDED: LazyLock<Mutex<HashMap<SessionId, u64>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+#[cfg(test)]
+fn folded(session: SessionId) -> u64 {
+    FOLDED.lock().unwrap().get(&session).copied().unwrap_or(0)
+}
 
 /// Where a part lives: the segment's identity and the slice folded.
 fn part_key(session: SessionId, seg: &SegRef, from: i32, to: i32) -> String {
@@ -117,7 +128,10 @@ async fn part(
         return Ok(part);
     }
     let events = store.segment_events_in(session, seg, from, to).await?;
-    FOLDED.fetch_add(events.len() as u64, std::sync::atomic::Ordering::Relaxed);
+    #[cfg(test)]
+    {
+        *FOLDED.lock().unwrap().entry(session).or_default() += events.len() as u64;
+    }
     let part = Arc::new(Part {
         inputs: fold(&events),
     });
@@ -132,6 +146,28 @@ async fn part(
     }
     remember(key, part.clone());
     Ok(part)
+}
+
+/// Checkpoint a segment being written: fold its events (already in
+/// memory) into its part, keep it and store it in the background. A part
+/// stored for a pack whose write then fails is never read (its key names
+/// that pack), so it is harmless.
+pub(crate) fn record(store: &Store, session: SessionId, seg: SegRef, events: &[Event]) {
+    let key = part_key(session, &seg, seg.from, seg.to);
+    let part = Arc::new(Part {
+        inputs: fold(events),
+    });
+    remember(key.clone(), part.clone());
+    let store = store.clone();
+    tokio::spawn(async move {
+        let stored = match serde_json::to_vec(&*part) {
+            Ok(bytes) => store.put_object(&key, bytes).await,
+            Err(error) => Err(error.into()),
+        };
+        if let Err(error) = stored {
+            tracing::debug!(%session, %error, "spend checkpoint not stored");
+        }
+    });
 }
 
 impl Shared {
