@@ -339,16 +339,32 @@ async fn mounts_enforce_bindings_exclusions_and_contextual_grep() {
 }
 
 #[tokio::test]
-async fn data_knowledge_scaffold_coexists_with_collections_without_shadowing_authority() {
+async fn a_knowledge_scaffold_coexists_with_collections_without_shadowing_authority() {
     use crate::domains::session_files::virtual_mount_registry::VirtualMountRegistry;
     use crate::domains::session_files::{
         WorkspaceFileService,
         service::{GrepInput, UpdateFileInput},
     };
     use crate::storage::{CreateSessionFileRow, CreateSessionRow};
-    use everruns_capabilities::capabilities::DataKnowledgeCapability;
     use everruns_contracts::typed_id::PrincipalId;
-    use everruns_core::{Capability, SessionFileSystem, capability_types::VirtualFileTree};
+    use everruns_core::SessionFileSystem;
+    use everruns_core::capability_types::{MountDirectoryBuilder, MountPoint, VirtualFileTree};
+
+    // A read-only OKF scaffold mounted at /knowledge by another capability
+    // (the retired Data Knowledge capability shipped one).
+    let scaffold = || {
+        let tree = MountDirectoryBuilder::new()
+            .file(
+                "index.md",
+                "---\nokf_version: \"0.1\"\n---\n# Data Knowledge\n",
+            )
+            .dir(
+                "tables",
+                MountDirectoryBuilder::new().file("index.md", "# Table Documentation\n"),
+            )
+            .build();
+        vec![MountPoint::readonly("/knowledge", tree, "scaffold")]
+    };
 
     let s = fixture();
     let c = create(&s, IndexMode::Off).await;
@@ -357,16 +373,20 @@ async fn data_knowledge_scaffold_coexists_with_collections_without_shadowing_aut
     let guide = format!("{base}/guide.md");
     for bound in [false, true] {
         let collections = if bound { vec![c.public_id()] } else { vec![] };
-        let session = s.db.create_session(CreateSessionRow {
-            org_id: 1, owner_principal_id: PrincipalId::from_seed(1),
-            capabilities: json!([{"ref":"data_knowledge"}, {"ref":"knowledge","config":{"collections":collections}}]),
-            ..Default::default()
-        }).await.unwrap();
+        let session =
+            s.db.create_session(CreateSessionRow {
+                org_id: 1,
+                owner_principal_id: PrincipalId::from_seed(1),
+                capabilities: json!([{"ref":"knowledge","config":{"collections":collections}}]),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
         let sid = session.id.uuid();
         let registry = Arc::new(VirtualMountRegistry::new());
         let fs = WorkspaceFileService::new(s.db.clone()).with_virtual_registry(registry.clone());
         assert!(
-            fs.apply_capability_mounts(sid, &DataKnowledgeCapability.mounts())
+            fs.apply_capability_mounts(sid, &scaffold())
                 .await
                 .unwrap()
                 .errors

@@ -8,7 +8,7 @@ use crate::anthropic::driver::uses_adaptive_thinking;
 /// Reject a request that ends on an assistant turn for models that no longer
 /// accept assistant prefill.
 ///
-/// Every adaptive-thinking family (Fable 5.x, Opus 5.5/5/4.8/4.7/4.6, Sonnet 5
+/// Every adaptive-thinking family (Fable 5.x, Opus 5.6/5.5/5/4.8/4.7/4.6, Sonnet 5
 /// and 4.6) answers such a request with a 400. Failing here, before the
 /// network call and its retries, gives the caller a configuration error that
 /// says what to change. Assistant turns earlier in the conversation are

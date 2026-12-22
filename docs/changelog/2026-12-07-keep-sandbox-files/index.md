@@ -4,7 +4,7 @@ description: A sandbox no longer copies its files back after every command. Agen
 date: 2026-12-07
 kind: improvement
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [agent]
 links:
   docs: [/features/sandbox-templates/]

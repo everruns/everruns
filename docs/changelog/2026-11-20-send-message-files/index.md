@@ -4,7 +4,7 @@ description: An explicit agent attaches the chart, PDF or report it made to send
 date: 2026-11-20
 kind: feature
 significance: minor
-products: [platform, cloud]
+products: [platform]
 release: "0.54.0"
 surfaces: [agent, ui]
 links:

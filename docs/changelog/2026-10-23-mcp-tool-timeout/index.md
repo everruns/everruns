@@ -4,7 +4,7 @@ description: Each MCP server can set how long one tool call may run, from 1 seco
 date: 2026-10-23
 kind: feature
 significance: minor
-products: [platform, framework, cloud]
+products: [platform, framework]
 release: "0.49.0"
 surfaces: [agent, api, ui]
 links:

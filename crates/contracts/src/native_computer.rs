@@ -118,18 +118,20 @@ pub fn gemini_has_native_computer(model: &str) -> bool {
 }
 
 /// Models that take Anthropic's `computer_toolset_20260801`, from the computer
-/// use tool reference (2026-11). Claude Fable/Mythos 5.2, Opus 5.5, Sonnet 5.5,
+/// use tool reference (2026-12). Claude Fable/Mythos 5.2, Opus and Sonnet 5.6/5.5,
 /// and Haiku 5.5 accept only the toolset on the Claude API, so for them the function tool is
 /// the only other option.
-const ANTHROPIC_COMPUTER_TOOLSET_MODELS: [&str; 12] = [
+const ANTHROPIC_COMPUTER_TOOLSET_MODELS: [&str; 14] = [
     "claude-fable-5-2",
     "claude-mythos-5-2",
     "claude-fable-5-1",
     "claude-mythos-5-1",
     "claude-fable-5",
     "claude-mythos-5",
+    "claude-opus-5-6",
     "claude-opus-5-5",
     "claude-opus-5",
+    "claude-sonnet-5-6",
     "claude-sonnet-5-5",
     "claude-sonnet-5",
     "claude-haiku-5-5",
@@ -305,7 +307,9 @@ mod tests {
     #[test]
     fn anthropic_toolset_models_match_ids_snapshots_and_aliases() {
         for model in [
+            "claude-opus-5-6",
             "claude-opus-5-5",
+            "claude-sonnet-5-6",
             "claude-sonnet-5-5",
             "claude-haiku-5-5",
             "claude-haiku-5-5[1m]",

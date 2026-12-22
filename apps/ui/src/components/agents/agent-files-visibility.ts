@@ -21,7 +21,8 @@ interface CapabilityFeatures {
 export function agentFilesSectionVisible(input: {
   capabilities: ReadonlyArray<{ ref: string }>;
   files: ReadonlyArray<unknown> | null | undefined;
-  harnessId: string | null | undefined;
+  /** The agent's harness preset name. */
+  harness: string | null | undefined;
   /** Undefined while the harness list is still loading. */
   harnesses: readonly Harness[] | undefined;
   /** Undefined while the capability catalog is still loading. */
@@ -40,11 +41,11 @@ export function agentFilesSectionVisible(input: {
     return true;
   }
 
-  const harnessId = input.harnessId?.trim();
-  if (!harnessId) return false;
+  const harnessName = input.harness?.trim();
+  if (!harnessName) return false;
 
   const byId = new Map(input.harnesses.map((harness) => [harness.id, harness]));
-  const harness = byId.get(harnessId);
+  const harness = input.harnesses.find((item) => item.name === harnessName);
   // A harness we cannot see might still contribute a filesystem. Keep Files.
   if (!harness) return true;
 

@@ -1,7 +1,7 @@
 ---
 title: Agent folders and agent.toml
 description: Complete reference for portable agent directories, TOML fields, defaults, asset mappings and validation.
-appliesTo: [framework, platform, cloud]
+appliesTo: [framework, platform]
 ---
 
 Use an `agent.toml` directory as the primary portable agent format. It holds
@@ -127,7 +127,7 @@ table, rather than to the agent.
 Platform resolves its default model and harness when omitted. Framework code
 binds a model explicitly. Serve uses its simulator when a model is omitted.
 Framework file creation recognizes `base`, `conversation`, `worker` and
-`bashkit-worker` (the deprecated `worker-base` binds Bashkit Worker); custom harnesses require a host binding. Defaults that belong to the
+`coding` (the retired `bashkit-worker`, `sandbox-worker`, `worker-base` and `generic` bind Worker); custom harnesses require a host binding. Defaults that belong to the
 host are not frozen into portable exports.
 
 ## Localized display names

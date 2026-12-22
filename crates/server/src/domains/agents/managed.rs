@@ -104,26 +104,19 @@ async fn resolve_harness_id(
     default_when_omitted: bool,
 ) -> Result<Option<HarnessId>, CommandError> {
     if harness_id.is_some() && harness_name.is_some() {
-        return Err(CommandError::bad_request(
-            "harness_id and harness_name are mutually exclusive",
-        ));
+        return Err(CommandError::bad_request("Name the harness once"));
     }
 
     let row = if let Some(id) = harness_id {
         ctx.db.get_harness(ctx.org_id(), id).await?
     } else if let Some(name) = harness_name {
-        ctx.db.get_harness_by_name(ctx.org_id(), name).await?
+        let id = crate::domains::harnesses::queries::preset_id(&ctx.db, ctx.org_id(), name).await?;
+        ctx.db.get_harness(ctx.org_id(), id).await?
     } else if default_when_omitted {
-        let id = crate::domains::sessions::queries::resolve_session_harness_id(
-            &ctx.db,
-            ctx.org_id(),
-            None,
-            None,
-            ctx.fallback_harness_name
-                .as_deref()
-                .or(Some("conversation")),
-        )
-        .await?;
+        // Decision (2026-12-18): no organization default harness. An agent
+        // that names none runs on Base.
+        let id =
+            crate::domains::harnesses::queries::preset_id(&ctx.db, ctx.org_id(), "base").await?;
         ctx.db.get_harness(ctx.org_id(), id).await?
     } else {
         None

@@ -12,8 +12,6 @@ Set `EVERRUNS_URL` to the deployment's origin and use `$EVERRUNS_URL/api`:
   `http://localhost:9300`
 - On their server or cluster: the public URL they chose, such as
   `https://everruns.example.com`
-- The demo instance, only when the person asks for it: `https://app.everruns.com`.
-  It is a demo, not a hosted service.
 
 Check it first: `curl -fsS "$EVERRUNS_URL/health"`. The deployment's own
 `$EVERRUNS_URL/auth.md` says which credentials it needs; a local install with

@@ -4,7 +4,7 @@ description: "Capabilities gain a deprecated and retired lifecycle, and platform
 date: 2026-09-11
 kind: breaking
 significance: notable
-products: [platform, cloud, framework]
+products: [platform, framework]
 surfaces: [agent, api]
 release: "0.25.0"
 links:

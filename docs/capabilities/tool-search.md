@@ -3,7 +3,7 @@ title: Tool Search
 description: Deferred tool loading for agents with many tools, using the provider's hosted tool search on OpenAI and Claude models and a client-side search everywhere else.
 sidebar:
   order: 89
-appliesTo: [framework, platform, cloud]
+appliesTo: [framework, platform]
 ---
 
 Agents with many tools spend a large part of every prompt on tool parameter
@@ -140,9 +140,9 @@ Tool search requires model-level support. Per Anthropic, it is available on:
 
 | Model family | Supported |
 |---|---|
-| Opus 5.5 / 5 (`claude-opus-5-5`, `claude-opus-5`) | Yes |
+| Opus 5.6 / 5.5 / 5 (`claude-opus-5-6`, `claude-opus-5-5`, `claude-opus-5`) | Yes |
 | Opus 4.x (`claude-opus-4*`) | Yes |
-| Sonnet 5.5 / 5 (`claude-sonnet-5-5`, `claude-sonnet-5`) | Yes |
+| Sonnet 5.6 / 5.5 / 5 (`claude-sonnet-5-6`, `claude-sonnet-5-5`, `claude-sonnet-5`) | Yes |
 | Sonnet 4.6 (`claude-sonnet-4-6`) | Yes |
 | Haiku 5.5 / 4.5 (`claude-haiku-5-5`, `claude-haiku-4-5`) | Yes |
 | Fable 5.2 / 5.1 / 5 (`claude-fable-5-2`, `claude-fable-5-1`, `claude-fable-5`) | Yes |

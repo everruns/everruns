@@ -69,7 +69,7 @@ conversation history from the CP journal. Editor model/prompt/tool settings do
 not configure this external implementation.
 
 Set `EVERRUNS_URL` to the CP origin (for example,
-`https://app.everruns.com`), without `/api`. `EVERRUNS_TOKEN` is your ordinary
+`https://everruns.example.com`), without `/api`. `EVERRUNS_TOKEN` is your ordinary
 user PAT, used only by your terminal; never install it in the Worker.
 
 The ordinary session API also works:

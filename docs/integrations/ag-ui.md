@@ -1,7 +1,7 @@
 ---
 title: AG-UI support
 description: AG-UI 1.0 streaming, tools, interrupts and state support in Everruns, and how the event protocol relates to the chat component gallery.
-appliesTo: [framework, platform, cloud]
+appliesTo: [framework, platform]
 ---
 
 Everruns supports **AG-UI 1.0**, the event protocol used by CopilotKit and

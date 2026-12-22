@@ -1,7 +1,7 @@
 ---
 title: Image Generation
 description: Generate and edit images, animated GIFs and SVGs with GPT Image 2.6 or any image model your organization has, and keep them as artifacts or workspace files.
-appliesTo: [platform, cloud, framework]
+appliesTo: [platform, framework]
 ---
 
 | | |

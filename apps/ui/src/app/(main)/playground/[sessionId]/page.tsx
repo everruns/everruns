@@ -94,13 +94,6 @@ function Conversation({ id }: { id: string }) {
             >
               {counterpart}
             </Link>
-          ) : harness ? (
-            <Link
-              href={`/harnesses/${harness.id}`}
-              className="underline underline-offset-4 hover:text-primary"
-            >
-              {counterpart}
-            </Link>
           ) : undefined
         }
         contextLabel="Organisation shared"
@@ -153,12 +146,16 @@ function Conversation({ id }: { id: string }) {
         </PageMain>
         <PageRail>
           <RailSection label={agent ? ui("Agent") : ui("Harness")}>
-            <Link
-              href={agent ? `/agents/${agent.id}` : `/harnesses/${session.harness_id}`}
-              className="text-sm font-medium underline underline-offset-4 hover:text-primary"
-            >
-              {counterpart ?? ui("Harness chat")}
-            </Link>
+            {agent ? (
+              <Link
+                href={`/agents/${agent.id}`}
+                className="text-sm font-medium underline underline-offset-4 hover:text-primary"
+              >
+                {counterpart ?? ui("Harness chat")}
+              </Link>
+            ) : (
+              <span className="text-sm font-medium">{counterpart ?? ui("Harness chat")}</span>
+            )}
           </RailSection>
           <RailSection label={ui("Talk as")}>
             <Link

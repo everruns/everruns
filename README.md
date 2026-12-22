@@ -124,13 +124,9 @@ for Claude Code, Codex, Cursor and Gemini CLI, and with the CLI
 `Instructions: https://everruns.com/.well-known/agent-skills/everruns/SKILL.md`
 to the prompt.
 
-No server to spare? Look around the [demo instance](https://app.everruns.com)
-([quickstart](https://everruns.com/docs/getting-started/cloud/)). It runs the
-same open-source code and is a demo, not a hosted service.
-
 ### Platform capabilities
 
-The Platform, self-hosted or on the demo instance, adds durable execution, a data plane that
+The self-hosted Platform adds durable execution, a data plane that
 scales across shards, a web UI, and a remote API. It also publishes agents to Slack, web chat,
 A2A, webhooks, schedules, voice, HTTP, and MCP; manages organizations and
 permissions; and supports observation, budgeting, and evaluation.

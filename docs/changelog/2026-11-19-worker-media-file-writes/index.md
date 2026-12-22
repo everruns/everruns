@@ -4,7 +4,7 @@ description: Generated images and render exports can reach Session Files even wh
 date: 2026-11-19
 kind: fix
 significance: minor
-products: [platform, cloud]
+products: [platform]
 release: "0.54.0"
 surfaces: [agent]
 links:

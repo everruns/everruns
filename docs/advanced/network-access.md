@@ -103,10 +103,6 @@ The effective policy for the session is:
 
 Only `api.github.com` is reachable, and both `evil.com` and `malware.github.com` are explicitly denied.
 
-### Harness Inheritance
-
-If a harness inherits from a parent harness (via `parent_harness_id`), the network access list is merged through the inheritance chain before any agent or session layer is applied. The same intersection/union rules apply.
-
 ## Enforcement
 
 The merged network access list is checked in `web_fetch` before every HTTP request. If a URL doesn't match the effective policy, the tool returns an error:

@@ -4,7 +4,7 @@ description: Chats no longer depends on a feature flag, so every organization ge
 date: 2026-08-10
 kind: improvement
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui, api]
 release: "0.18.0"
 links:

@@ -22,7 +22,7 @@ import { Wrench, FileText, AlertCircle } from "lucide-react";
 interface AgentPreviewProps {
   systemPrompt: string;
   capabilities: AgentCapabilityConfig[];
-  harnessId?: string;
+  harness?: string;
   mcpServers?: PreviewAgentRequest["mcpServers"];
   // Accept missing `initial_files` from agents persisted before that field existed.
   initialFiles: InitialFile[] | null | undefined;
@@ -32,7 +32,7 @@ interface AgentPreviewProps {
 export function AgentPreview({
   systemPrompt,
   capabilities,
-  harnessId,
+  harness,
   mcpServers,
   initialFiles,
   tools = [],
@@ -47,7 +47,7 @@ export function AgentPreview({
     previewMutation.mutate(
       {
         system_prompt: systemPrompt,
-        harness_id: harnessId,
+        harness,
         capabilities,
         initial_files: initialFiles ?? [],
         tools,
@@ -64,7 +64,7 @@ export function AgentPreview({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
-    harnessId,
+    harness,
     systemPrompt,
     JSON.stringify(capabilities),
     JSON.stringify(initialFiles),

@@ -1,7 +1,7 @@
 ---
 title: Video Generation
 description: Render video clips with sound from a prompt, images and earlier clips with Muse Video 2, continue them shot by shot and keep them as session files.
-appliesTo: [platform, cloud, framework]
+appliesTo: [platform, framework]
 ---
 
 | | |

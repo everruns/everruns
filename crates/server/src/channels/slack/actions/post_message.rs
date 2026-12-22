@@ -140,6 +140,7 @@ impl DbSlackActionInvoker {
                 channel,
                 thread_ts: String::new(),
                 lent_to: None,
+                speaker: None,
             });
         }
         if let Some(reply_to) = reply_to {
@@ -156,6 +157,7 @@ impl DbSlackActionInvoker {
                 channel,
                 thread_ts,
                 lent_to: None,
+                speaker: None,
             });
         }
         // Decision (2026-12-15): an input the platform delivered had its
@@ -229,6 +231,7 @@ impl DbSlackActionInvoker {
             channel,
             thread_ts,
             lent_to: None,
+            speaker: None,
         })
     }
 

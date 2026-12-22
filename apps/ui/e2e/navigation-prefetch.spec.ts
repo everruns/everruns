@@ -196,7 +196,7 @@ for (const layout of ["chat_first", "classic"] as const)
           await expect(blocks).toHaveAttribute("aria-expanded", "false");
           await expect(observability).toHaveAttribute("aria-expanded", "false");
           await expect(page.getByRole("link", { name: "Sessions", exact: true })).toHaveCount(0);
-          await expect(page.getByRole("link", { name: "Harnesses", exact: true })).toHaveCount(0);
+          await expect(page.getByRole("link", { name: "Knowledge", exact: true })).toHaveCount(0);
           await testInfo.attach("sidebar-closed", {
             body: await page.screenshot({ scale: "device" }),
             contentType: "image/png",
@@ -209,7 +209,7 @@ for (const layout of ["chat_first", "classic"] as const)
           await blocks.focus();
           await page.keyboard.press("Space");
           await expect(blocks).toHaveAttribute("aria-expanded", "true");
-          await expect(page.getByRole("link", { name: "Harnesses", exact: true })).toBeVisible();
+          await expect(page.getByRole("link", { name: "Knowledge", exact: true })).toBeVisible();
           await testInfo.attach("sidebar-expanded", {
             body: await page.screenshot({ scale: "device" }),
             contentType: "image/png",

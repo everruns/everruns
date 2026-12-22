@@ -4,7 +4,7 @@ description: POST /v1/sessions/chat and POST /v1/sessions/chat/voice are gone; c
 date: 2026-08-25
 kind: breaking
 significance: minor
-products: [platform, cloud]
+products: [platform]
 surfaces: [api]
 release: "0.22.0"
 links:

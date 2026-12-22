@@ -64,9 +64,9 @@ settings the PR stays open and landing's drift check keeps reporting it.
   the person's prompt named it or their host loaded it; imperative text aimed
   at a reading agent elsewhere looks like prompt injection, and careful agents
   flag it. People and agents see the same content.
-- **The person's own install first.** The demo instance (`app.everruns.com`) is
-  a demo, not a hosted service: skills use it only when the person asks, and
-  never as a fallback for an unreachable install.
+- **The person's own install.** There is no public hosted Everruns (the demo
+  instance was retired on 2026-12-19): skills target the deployment the person
+  runs, and never fall back to another one when it is unreachable.
 - **Ask before changing anything outside the conversation**, keep secrets in
   the person's shell or in Everruns pages, and end with a check the person can
   see.

@@ -98,6 +98,35 @@ async fn a_session_releases_the_sandbox_its_agent_dropped() {
 }
 
 #[tokio::test]
+async fn a_session_the_feed_has_not_reported_still_releases_the_dropped_sandbox() {
+    // Prod 2026-12-18: the feed stalled after the agentd switch, so the
+    // plane check found no session summary and `follow-agents` skipped the
+    // sandbox. The pin is the control plane's own record.
+    let (cp, _, _) = control_plane().await;
+    let harness = harness(&cp.db, ORG).await;
+    let agent = agent(&cp, harness, false).await;
+    let mut row = crate::storage::test_database::test_session_row(ORG);
+    row.harness_id = Some(harness);
+    row.agent_id = Some(agent);
+    let session = cp.db.create_session(row).await.unwrap().id;
+    let template: crate::domains::sandbox_templates::record::SandboxTemplateSpec =
+        serde_json::from_value(json!({"target": {"kind": "managed", "provider": "daytona"}}))
+            .unwrap();
+    let spec = crate::domains::sandbox_templates::resolution::resolve_spec(&template).unwrap();
+    cp.db
+        .pin_primary_sandbox(session, "main", &spec)
+        .await
+        .unwrap();
+
+    assert!(!sessions::redefine(&cp, ORG, session).await.unwrap());
+
+    assert!(
+        cp.db.get_primary_sandbox(session).await.unwrap().is_none(),
+        "the box the agent dropped is released without the plane"
+    );
+}
+
+#[tokio::test]
 async fn a_session_that_chose_its_own_sandbox_keeps_it() {
     let (cp, _, _) = control_plane().await;
     let harness = harness(&cp.db, ORG).await;
@@ -111,6 +140,15 @@ async fn a_session_that_chose_its_own_sandbox_keeps_it() {
     sessions::redefine(&cp, ORG, session).await.unwrap();
 
     assert!(cp.db.get_primary_sandbox(session).await.unwrap().is_some());
+    // follow-agents says which sessions kept a box, and why.
+    let followed = follow::follow_org(&cp, ORG).await.unwrap();
+    assert!(
+        followed
+            .kept_sandbox
+            .contains(&(session, follow::SandboxFollow::OwnSetup)),
+        "{:?}",
+        followed.kept_sandbox
+    );
 }
 
 #[tokio::test]
@@ -205,4 +243,58 @@ fn an_older_session_is_judged_by_the_agent_revision_it_started_on() {
     // No box, or a revision that names no harness: follows.
     assert!(!follow::chose_own(&bare, Some(coding), None));
     assert!(!follow::chose_own(&json!({}), Some(worker), None));
+}
+
+#[tokio::test]
+async fn a_session_swaps_its_box_when_the_agent_runs_another_kind() {
+    // Prod 2026-12-19: Housekeeping moved to Worker, whose shell resolves to
+    // managed Bashkit, and its main session kept the Daytona box ("in line":
+    // both had a sandbox). A box of another kind than the agent's is
+    // replaced, and the Daytona instance is retired so the orphan scan
+    // reclaims it.
+    let (cp, _, _) = control_plane().await;
+    let harness = harness(&cp.db, ORG).await;
+    cp.db
+        .set_harness_capabilities(
+            harness.uuid(),
+            vec![("bashkit_shell".to_string(), 0, json!({}))],
+        )
+        .await
+        .unwrap();
+    let agent = agent(&cp, harness, false).await;
+    let session = session_with_box(&cp, harness, agent).await;
+    let daytona = cp.db.get_primary_sandbox(session).await.unwrap().unwrap();
+    sqlx::query(
+        "INSERT INTO sandbox_instances (sandbox_id, generation, external_id, status)
+         SELECT s.id, GREATEST(s.generation, 1), 'dtn-box', 'paused'
+         FROM sandboxes s WHERE s.id = $1",
+    )
+    .bind(daytona.id)
+    .execute(cp.db.pool())
+    .await
+    .unwrap();
+
+    sessions::redefine(&cp, ORG, session).await.unwrap();
+
+    let pin = cp.db.get_primary_sandbox(session).await.unwrap().unwrap();
+    assert_eq!(pin.spec.target.kind, SandboxTargetKind::Vfs, "{pin:?}");
+    let live: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM sandbox_instances WHERE sandbox_id = $1 AND retired_at IS NULL",
+    )
+    .bind(daytona.id)
+    .fetch_one(cp.db.pool())
+    .await
+    .unwrap();
+    assert_eq!(live, 0, "the Daytona instance is retired");
+    // Following again keeps the new box: same kind now.
+    assert_eq!(
+        follow::follow_sandbox(
+            &cp,
+            ORG,
+            &cp.db.get_session(ORG, session).await.unwrap().unwrap()
+        )
+        .await
+        .unwrap(),
+        follow::SandboxFollow::InLine { has_sandbox: true }
+    );
 }

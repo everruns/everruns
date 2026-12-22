@@ -4,7 +4,7 @@ description: Plugins in Agent Plugins 1.1 format can guard tool calls, add conte
 date: 2026-12-17
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [api]
 links:
   docs: [/capabilities/plugins/]

@@ -4,7 +4,7 @@ description: The openai_server_tools capability adds code interpreter, hosted sh
 date: 2026-09-30
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [api, agent]
 release: "0.33.0"
 links:

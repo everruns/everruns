@@ -4,7 +4,7 @@ description: "Agents search the web with one web_search tool. Admins connect sea
 date: 2026-10-12
 kind: feature
 significance: major
-products: [platform, cloud, framework]
+products: [platform, framework]
 surfaces: [ui, api, code]
 release: "0.48.0"
 links:

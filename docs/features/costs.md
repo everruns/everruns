@@ -3,7 +3,7 @@ title: Costs and Usage Policies
 description: See what agents cost your organization, set your own internal rates, and limit usage with policies that notify, ask before continuing, or stop.
 sidebar:
   label: Costs and Usage Policies
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 **Settings → Costs** answers two questions: what did our agents cost, and what

@@ -4,7 +4,7 @@ description: The Everruns web UI can now be shown in light, dark or system theme
 date: 2026-09-16
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui]
 release: "0.28.0"
 links:

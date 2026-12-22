@@ -3,7 +3,7 @@ title: everruns orgs
 description: "Organizations you belong to, and which one is active. CLI reference for everruns orgs: usage, flags and examples."
 sidebar:
   label: orgs
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 <!-- Generated from the everruns CLI by `UPDATE_CLI_REFERENCE=1 cargo test -p everruns-cli the_cli_reference`. Edit command descriptions and examples in the code, not here. -->
@@ -107,12 +107,9 @@ everruns orgs update [OPTIONS] --org <org>
 |---|---|
 | `--agentid-agents-per-owner <AGENTID_AGENTS_PER_OWNER>` | How many agents one AgentID owner may sign in to this organization's Public Chat channels. |
 | `--background-limits <BACKGROUND_LIMITS>` |  |
-| `--base-harness-id <BASE_HARNESS_ID>` | Base harness to use when a session is started without an explicit harness_id. |
 | `--chat-model-id <CHAT_MODEL_ID>` | Independent model for the built-in Everruns Chat. |
 | `--coding-model-id <CODING_MODEL_ID>` | Default model for coding work (coding-harness agents and `coding` helpers). Omit to preserve;... |
 | `--coding-model-request-defaults <CODING_MODEL_REQUEST_DEFAULTS>` |  |
-| `--default-harness-id <DEFAULT_HARNESS_ID>` | Default harness to preselect in the UI for new sessions. Mutually exclusive with `default_har... |
-| `--default-harness-name <DEFAULT_HARNESS_NAME>` | Alternative to `default_harness_id` — looked up by stable name within the org. Mutually exclu... |
 | `--default-model-id <DEFAULT_MODEL_ID>` | Default LLM model for this organization. |
 | `--default-model-request-defaults <DEFAULT_MODEL_REQUEST_DEFAULTS>` |  |
 | `--default-provider-per-service <DEFAULT_PROVIDER_PER_SERVICE>` | Org-level default provider per service (EVE-569). |
@@ -135,7 +132,7 @@ Output: one JSON object. Read fields with jq; nested settings stay nested, such 
 Example:
 
 ```bash
-# Rename the active organization while preserving its model and harness defaults
+# Rename the active organization while preserving its model defaults
 everruns orgs update --org org_01h9 --name 'Northstar Support' --reason 'Use the team name'
 ```
 

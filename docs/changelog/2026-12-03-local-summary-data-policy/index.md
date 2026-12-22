@@ -4,7 +4,7 @@ description: Same-model local summaries retain Gemini storage opt-outs, cache re
 date: 2026-12-03
 kind: fix
 significance: minor
-products: [framework, platform, cloud]
+products: [framework, platform]
 release: "0.54.0"
 surfaces: [code, operations]
 links:

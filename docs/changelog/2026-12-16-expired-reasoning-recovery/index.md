@@ -4,7 +4,7 @@ description: When a provider refuses replayed reasoning it can no longer decrypt
 date: 2026-12-16
 kind: fix
 significance: minor
-products: [platform, framework, cloud]
+products: [platform, framework]
 surfaces: [agent]
 links:
   docs: [/providers/openrouter/]

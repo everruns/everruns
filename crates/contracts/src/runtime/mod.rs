@@ -19,6 +19,7 @@ pub mod capability_mcp_server;
 pub mod capability_types;
 pub mod causal;
 pub mod channel;
+pub mod channel_conversation;
 pub mod channel_driver;
 pub mod command;
 pub mod command_host;
@@ -134,7 +135,7 @@ pub use self::capabilities::{
     SkillInstructions, SkillMeta, SkillSource, discover_skills_from_entries, is_skill_capability,
     parse_skill_capability_id, reconstruct_skill_md, skill_capability_id,
 };
-pub use self::capability_dto::{AgentCapability, CapabilityInfo};
+pub use self::capability_dto::{AgentCapability, CapabilityInfo, CapabilityTier};
 pub use self::capability_mcp_server::{
     CapabilityMcpServer, CapabilityMcpServers, capability_mcp_servers_to_scoped,
 };

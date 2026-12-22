@@ -671,6 +671,15 @@ impl Database {
         .await?)
     }
 
+    /// The orgs with a session held for its budgets now.
+    pub async fn dp_orgs_with_spend_holds(&self) -> Result<Vec<i64>> {
+        Ok(sqlx::query_scalar(
+            "SELECT DISTINCT org_id FROM dp_spend_holds WHERE released_at IS NULL",
+        )
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
     /// The sessions of `org_id` held for their budgets now.
     pub async fn dp_held_sessions(&self, org_id: i64) -> Result<Vec<String>> {
         Ok(sqlx::query_scalar(

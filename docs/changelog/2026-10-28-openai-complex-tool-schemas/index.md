@@ -4,7 +4,7 @@ description: Tools with deeply nested objects or large property counts now use O
 date: 2026-10-28
 kind: fix
 significance: minor
-products: [platform, framework, cloud]
+products: [platform, framework]
 release: "0.50.1"
 surfaces: [agent, code]
 ---

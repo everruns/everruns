@@ -96,7 +96,8 @@ impl Command for PlanAgentCosts {
             })?;
         let a = self.agent;
         let preview = PreviewAgent {
-            harness_id: a.harness_id,
+            harness_id: None,
+            harness: a.harness,
             initial_files: a.initial_files,
             system_prompt: Some(a.system_prompt),
             capabilities: a.capabilities,

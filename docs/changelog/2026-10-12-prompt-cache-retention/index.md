@@ -4,7 +4,7 @@ description: "Ask for one hour Anthropic cache entries with retention 1h, and us
 date: 2026-10-12
 kind: improvement
 significance: minor
-products: [platform, cloud, framework]
+products: [platform, framework]
 surfaces: [agent, code]
 release: "0.48.0"
 links:

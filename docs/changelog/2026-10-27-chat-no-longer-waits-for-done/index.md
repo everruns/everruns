@@ -4,7 +4,7 @@ description: A live session stream that missed an update now picks it up from th
 date: 2026-10-27
 kind: fix
 significance: minor
-products: [platform, cloud]
+products: [platform]
 release: "0.50.1"
 surfaces: [api, ui]
 links:

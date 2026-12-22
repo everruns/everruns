@@ -4,7 +4,7 @@ description: "A failed tool call the agent carries on from now shows as an amber
 date: 2026-10-12
 kind: improvement
 significance: minor
-products: [platform, cloud, framework]
+products: [platform, framework]
 surfaces: [ui, api]
 release: "0.48.0"
 links:

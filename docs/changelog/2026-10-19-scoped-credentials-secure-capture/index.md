@@ -4,7 +4,7 @@ description: Bind write-only credentials to a user, agent, session or organizati
 date: 2026-10-19
 kind: feature
 significance: major
-products: [platform, cloud, framework]
+products: [platform, framework]
 release: "0.49.0"
 surfaces: [ui, api, cli]
 links:

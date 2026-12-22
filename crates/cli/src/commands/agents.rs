@@ -20,7 +20,6 @@
 // See `knowledge/foundations/cli.md` (Initial Files Hidden Path Policy) and threat
 // `TM-FS-009` in `knowledge/security/threat-model.md`.
 
-use super::sessions::is_prefixed_id;
 use crate::output::{OutputFormat, print_field};
 use anyhow::{Context, Result};
 use clap::Subcommand;
@@ -115,8 +114,8 @@ pub enum AgentsCommand {
         #[arg(long)]
         model_preset: Option<String>,
 
-        /// Harness ID or name (e.g. harness_xxx or "generic").
-        /// Omit to default to the org's generic harness.
+        /// Harness preset: base, conversation, worker or coding.
+        /// Omit to run on Base.
         #[arg(long, short = 'H')]
         harness: Option<String>,
 
@@ -172,7 +171,7 @@ pub enum AgentsCommand {
         #[arg(long)]
         model_preset: Option<String>,
 
-        /// Harness ID or name (e.g. harness_xxx or "generic")
+        /// Harness preset: base, conversation, worker or coding
         #[arg(long, short = 'H')]
         harness: Option<String>,
 
@@ -1173,10 +1172,8 @@ fn agent_params(
     if let Some(preset) = model_preset {
         params["model_preset"] = preset.into();
     }
-    match harness {
-        Some(h) if is_prefixed_id(&h, "harness") => params["harness_id"] = h.into(),
-        Some(h) => params["harness_name"] = h.into(),
-        None => {}
+    if let Some(h) = harness {
+        params["harness"] = h.into();
     }
     let tags = super::expand_json_string_list(tags);
     if !tags.is_empty() {

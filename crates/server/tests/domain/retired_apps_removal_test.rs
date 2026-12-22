@@ -116,7 +116,7 @@ async fn old_routes_are_absent_and_canonical_channel_still_serves() {
             .await
             .assert_status(StatusCode::NOT_FOUND);
     }
-    let agent: serde_json::Value = server.post("/v1/platform/agents", json!({"name":"removal-channel", "system_prompt":"test", "harness_id":server.seed_generic_harness_id})).await.assert_status(StatusCode::CREATED).json();
+    let agent: serde_json::Value = server.post("/v1/platform/agents", json!({"name":"removal-channel", "system_prompt":"test", "harness_id":server.seed_worker_harness_id})).await.assert_status(StatusCode::CREATED).json();
     let fixture = server
         .seed_channel_bundle("channel", agent["id"].as_str().unwrap(), "fcp", json!({}))
         .await;

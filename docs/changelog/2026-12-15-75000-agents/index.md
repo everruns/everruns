@@ -23,8 +23,7 @@ with three shards of about 25,000 sessions each:
 | Compute and storage | $0.000036 per agent-hour |
 
 Midway through, the run killed a shard node and a quarter of the executors,
-and every session finished. Five gate runs in a row passed every check, and every organization on the
-managed demo now runs on agentd. The record and its checks are in the
+and every session finished. Five gate runs in a row passed every check. The record and its checks are in the
 repository ([how agentd is tested](/agentd/operations/#how-it-is-tested)):
 
 ```bash

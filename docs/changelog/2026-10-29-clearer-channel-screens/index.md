@@ -4,7 +4,7 @@ description: New channel groups types by who uses them, the Integrations tab lis
 date: 2026-10-29
 kind: improvement
 significance: minor
-products: [platform, cloud]
+products: [platform]
 release: "0.50.1"
 surfaces: [ui]
 links:

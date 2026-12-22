@@ -42,12 +42,12 @@ describe("Slack response policy", () => {
     });
   });
 
-  it("starts new channels per channel with relevant messages", () => {
+  it("starts new channels coordinated with relevant messages", () => {
     const fresh = getDefaultChannelFormState("slack");
-    expect(fresh.slackSessionStrategy).toBe("per_channel");
+    expect(fresh.slackSessionStrategy).toBe("coordinated");
     expect(fresh.slackResponsePolicy).toBe("relevant_messages");
     expect(buildSlackChannelConfig(fresh)).toMatchObject({
-      session_strategy: "per_channel",
+      session_strategy: "coordinated",
       response_policy: "relevant_messages",
     });
   });

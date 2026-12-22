@@ -1,7 +1,7 @@
 ---
 title: Repositories
 description: Work on several GitHub repositories in one sandbox, with one work branch per session and no GitHub credential kept in the sandbox.
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 | | |
@@ -16,8 +16,8 @@ work on. Each one is checked out in its own directory under `/workspace`, so a
 change that touches a service and the library it uses is one session, not two.
 One repository is just a set with one entry.
 
-It needs a full sandbox (a [Sandbox Worker](/built-ins/harnesses/sandbox-worker/)
-agent). The [Coding](/built-ins/) harness example includes it.
+It needs a full sandbox (an Agent sandbox policy naming a container or managed provider).
+The built-in [Coding](/built-ins/harnesses/coding/) harness includes it.
 
 ## Tools
 

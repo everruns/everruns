@@ -4,7 +4,7 @@ description: "Agent packages now carry portrait images for the root agent and bu
 date: 2026-11-25
 kind: fix
 significance: minor
-products: [platform, cloud, cli]
+products: [platform, cli]
 release: "0.54.0"
 surfaces: [ui, api, cli]
 links:

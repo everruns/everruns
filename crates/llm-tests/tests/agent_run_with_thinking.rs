@@ -31,14 +31,14 @@ use everruns_test_support::in_memory_loop::{InMemoryAgenticLoop, TurnResult};
 // ============================================================================
 
 #[rstest]
-// Current Anthropic models only: Fable 5.1, Opus 5.5 and Sonnet 5 surface
+// Current Anthropic models only: Fable 5.2, Opus 5.6 and Sonnet 5 surface
 // reasoning on the private `thinking` field, which is what this assertion
 // checks. The superseded `claude-opus-4-7` alias returned its reasoning as
 // public response text with an empty private field (observed 6/6 on main).
 #[case::anthropic_fable_5_2(ANTHROPIC_FABLE_5_2)]
-#[case::anthropic_opus5_5(ANTHROPIC_OPUS55)]
+#[case::anthropic_opus5_6(ANTHROPIC_OPUS56)]
 #[case::anthropic_sonnet5(ANTHROPIC_SONNET5)]
-#[case::anthropic_sonnet5_5(ANTHROPIC_SONNET55)]
+#[case::anthropic_sonnet5_6(ANTHROPIC_SONNET56)]
 #[case::anthropic_haiku5_5(ANTHROPIC_HAIKU55)]
 #[case::openai_gpt52(OPENAI_GPT52)]
 #[case::openai_gpt54(OPENAI_GPT54)]
@@ -228,9 +228,9 @@ async fn test_extended_thinking(#[case] config: ProviderModelConfig) {
 
 #[rstest]
 #[case::anthropic_fable_5_2(ANTHROPIC_FABLE_5_2)]
-#[case::anthropic_opus5_5(ANTHROPIC_OPUS55)]
+#[case::anthropic_opus5_6(ANTHROPIC_OPUS56)]
 #[case::anthropic_sonnet5(ANTHROPIC_SONNET5)]
-#[case::anthropic_sonnet5_5(ANTHROPIC_SONNET55)]
+#[case::anthropic_sonnet5_6(ANTHROPIC_SONNET56)]
 #[case::anthropic_haiku5_5(ANTHROPIC_HAIKU55)]
 #[case::openai_gpt52(OPENAI_GPT52)]
 #[case::openai_gpt54(OPENAI_GPT54)]

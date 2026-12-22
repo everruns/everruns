@@ -788,57 +788,34 @@ impl ResourceUrlable for crate::domains::agents::record::Agent {
     }
 }
 
-/// Hypermedia actions for a `Harness`.
-pub fn harness_allowed_actions(
-    id: &str,
-    status: &crate::domains::harnesses::record::HarnessStatus,
-    api_base: &str,
-) -> Vec<AllowedAction> {
-    use crate::domains::harnesses::record::HarnessStatus;
-    let mut actions = vec![
+/// Hypermedia actions for a `Harness`: presets are read-only, so only `self`.
+pub fn harness_allowed_actions(name: &str, api_base: &str) -> Vec<AllowedAction> {
+    vec![
         AllowedAction::new("self")
             .with_method("GET")
             .with_operation_id("get_harness")
-            .with_href(format!("{api_base}/v1/platform/harnesses/{id}"))
-            .with_hint("Fetch the latest representation of this harness."),
-        AllowedAction::new("update")
-            .with_method("PATCH")
-            .with_operation_id("update_harness")
-            .with_href(format!("{api_base}/v1/platform/harnesses/{id}"))
-            .with_schema_ref("#/components/schemas/UpdateHarnessRequest")
-            .with_hint("Edit harness metadata and configuration."),
-    ];
-    if matches!(status, HarnessStatus::Active) {
-        actions.push(
-            AllowedAction::new("copy")
-                .with_method("POST")
-                .with_operation_id("copy_harness")
-                .with_href(format!("{api_base}/v1/platform/harnesses/{id}/copy"))
-                .with_hint("Fork this harness into a new editable copy."),
-        );
-    }
-    actions.push(
-        AllowedAction::new("delete")
-            .with_method("DELETE")
-            .with_operation_id("delete_harness")
-            .with_href(format!("{api_base}/v1/platform/harnesses/{id}"))
-            .with_hint("Delete (or tombstone) this harness."),
-    );
-    actions
+            .with_href(format!("{api_base}/v1/platform/harnesses/{name}"))
+            .with_hint("Fetch this harness preset and its capabilities."),
+    ]
 }
 
 impl ResourceUrlable for crate::domains::harnesses::record::Harness {
     fn api_path() -> &'static str {
         "v1/platform/harnesses"
     }
+    // Presets have no page of their own; the capabilities page lists them.
     fn ui_path() -> &'static str {
-        "harnesses"
+        "capabilities"
     }
+    fn ui_url_path(&self) -> String {
+        Self::ui_path().to_string()
+    }
+    // Presets are addressed by name (`base`, `conversation`, `worker`, `coding`).
     fn resource_id(&self) -> String {
-        self.id.to_string()
+        self.name.clone()
     }
     fn allowed_actions(&self, api_base: &str) -> Vec<AllowedAction> {
-        harness_allowed_actions(&self.id.to_string(), &self.status, api_base)
+        harness_allowed_actions(&self.name, api_base)
     }
 }
 

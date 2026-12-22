@@ -1,7 +1,7 @@
 ---
 title: Bashkit Shell
 description: Run Bash commands in a sandboxed interpreter with process isolation, resource limits, streaming output, and workspace-only filesystem access.
-appliesTo: [framework, platform, cloud]
+appliesTo: [framework, platform]
 ---
 
 | | |

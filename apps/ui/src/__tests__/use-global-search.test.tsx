@@ -1,11 +1,5 @@
 import { act, renderHook } from "@testing-library/react";
-import {
-  AgentIcon,
-  SessionIcon,
-  HarnessDomainIcon,
-  KnowledgeIcon,
-  SkillsIcon,
-} from "@/components/icons/facet-icons";
+import { AgentIcon, SessionIcon, KnowledgeIcon, SkillsIcon } from "@/components/icons/facet-icons";
 import { useGlobalSearch } from "@/hooks/use-global-search";
 import { settingsNavigationSections } from "@/lib/settings-navigation";
 import { defaultNavigationSections } from "@/lib/navigation";
@@ -18,9 +12,6 @@ jest.mock("@/hooks/use-agents", () => ({
 const mockUseSessions = jest.fn(() => ({ data: { data: [] as Array<Record<string, unknown>> } }));
 jest.mock("@/hooks/use-sessions", () => ({
   useSessions: () => mockUseSessions(),
-}));
-jest.mock("@/hooks/use-harnesses", () => ({
-  useHarnesses: () => ({ data: [] }),
 }));
 const mockUseSkills = jest.fn((_options?: { enabled?: boolean }) => ({ data: [] }));
 jest.mock("@/hooks/use-skills", () => ({
@@ -358,7 +349,6 @@ describe("useGlobalSearch", () => {
   it.each([
     ["agent_unknown", "/agents/agent_unknown", AgentIcon],
     ["session_unknown", "/sessions/session_unknown", SessionIcon],
-    ["harness_unknown", "/harnesses/harness_unknown", HarnessDomainIcon],
     ["skill_unknown", "/skills/skill_unknown", SkillsIcon],
     ["kn_unknown", "/knowledge/kn_unknown", KnowledgeIcon],
   ])("uses the entity's own domain glyph for an ID lookup: %s", (query, href, icon) => {

@@ -44,6 +44,7 @@
 * [Slack One-Click Install](slack-one-click-install.md) - What a live PoC established about creating per-agent Slack apps programmatically.
 * [Per-agent GitHub Apps](github-apps.md) - One-click GitHub App per agent identity: one installation for GitHub tools, MCP and events.
 * [GitHub Connection Model](github-model.md) - Design (awaiting approval): three GitHub identities (agent App, shared Everruns app, person), per-use cut-down tokens, triggers for listening and a GitHub channel for talking.
+* [Channel conversations](channel-conversations.md) - One agent, with threads: the coordinated binding, its conversation records and per-message routing.
 * [Helper connections](helper-connections.md) - Whether a helper agent uses the GitHub App, MCP sign-ins and Slack thread of the agent that started it, or its own.
 * [GitHub review and security agent templates](github-agent-templates.md) - PR Reviewer and Security Scanner: guided agent examples, deterministic repeat suppression, settings the tools enforce.
 * [Modal Sandboxes](modal.md) - Modal VM and gVisor sandboxes as the first module of the everruns-integrations crate: gRPC transport, credentials, state and leases, testing.

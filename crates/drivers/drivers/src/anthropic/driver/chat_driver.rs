@@ -245,7 +245,7 @@ impl AnthropicChatDriver {
             }
         }
 
-        // Sampling parameters are removed on Fable 5.x and Opus 5.5/5/4.8/4.7 —
+        // Sampling parameters are removed on Fable 5.x and Opus 5.6/5.5/5/4.8/4.7 —
         // sending `temperature` returns 400 ("`temperature` is deprecated for
         // this model"). The model profile's `temperature` flag is the source
         // of truth; drop the parameter for models that reject it.
@@ -262,9 +262,9 @@ impl AnthropicChatDriver {
 
         // Build thinking config from reasoning effort.
         //
-        // Recent Claude models (Fable 5.x, Opus 5.5/5/4.8/4.7, and the 4.6 family)
+        // Recent Claude models (Fable 5.x, Opus 5.6/5.5/5/4.8/4.7, and the 4.6 family)
         // use adaptive thinking: `thinking: {type: "adaptive"}` plus
-        // `output_config.effort`. On Fable 5.x and Opus 5.5/5/4.8/4.7 the budget-based
+        // `output_config.effort`. On Fable 5.x and Opus 5.6/5.5/5/4.8/4.7 the budget-based
         // `thinking: {type: "enabled", budget_tokens}` form is removed and
         // returns 400, so these cases must stay separate.
         let (thinking, output_config) =

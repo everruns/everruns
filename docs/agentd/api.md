@@ -19,8 +19,10 @@ and its `sessions:write` scope lets it create and drive that namespace's session
 only. Hand one to a browser or an edge server so session traffic reaches `agentd`
 without your controller in the path.
 
-Names (namespaces, agent ids, secret names, label names) allow letters,
-digits, `-`, `_`, and `.`, up to 128 characters.
+Names (namespaces, agent ids, label names) allow letters, digits, `-`, `_`,
+and `.`, up to 128 characters. Secret and setting names can be a
+controller's own ids: any text up to 200 bytes without control characters,
+`/`, `\`, `@`, or leading or trailing spaces; percent-encode them in the path.
 
 ## Namespaces
 
@@ -163,8 +165,9 @@ resumes cleanly.
 
 Each record carries `type`, `shard` (cell id), `incarnation`, `index`, and
 `ordinal` (its position), `namespace`, `at_unix_ms`, the session's `labels`, and
-kind-specific fields. Cursors older than the 30-day retention window return
-`410 Gone`.
+kind-specific fields. Cursors older than the retention window return `410 Gone`:
+30 days by default, set with `AGENTD_STREAM_RETENTION_DAYS` (`0` keeps the
+archive for good, for a controller that replays its feed from it).
 
 Continue from the returned cursor even when a filtered page is empty: the server
 may have advanced past records that do not match your filters. Large event-pointer

@@ -4,7 +4,7 @@ description: "Agents keep decisions, rules, facts and blocked items as Markdown 
 date: "2026-11-26"
 kind: feature
 significance: major
-products: [platform, cloud]
+products: [platform]
 release: "0.54.0"
 surfaces: [ui, api, cli, agent]
 links:

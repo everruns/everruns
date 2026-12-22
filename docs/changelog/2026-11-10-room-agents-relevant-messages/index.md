@@ -4,7 +4,7 @@ description: Set a room agent to wake on relevant messages and it listens to the
 date: 2026-11-10
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 release: "0.52.0"
 surfaces: [ui, api, cli]
 links:

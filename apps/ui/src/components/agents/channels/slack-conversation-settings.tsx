@@ -14,6 +14,8 @@ import type { SessionStrategy, SlackResponsePolicy } from "@/lib/api/types";
 import { getSessionStrategyDisplayName } from "@/lib/channel-display";
 
 const SLACK_SESSION_DESCRIPTIONS: Record<SessionStrategy, string> = {
+  coordinated:
+    "One coordinator session per Slack channel. Work runs in threads that answer people where they asked, and later messages there go to the thread doing the work.",
   per_thread: "Each Slack thread has its own session and conversation history.",
   per_channel:
     "Channel conversations share one session and history across all threads in that channel.",
@@ -61,6 +63,9 @@ export function SlackConversationSettings({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
+              <SelectItem value="coordinated">
+                {getSessionStrategyDisplayName("coordinated")}
+              </SelectItem>
               <SelectItem value="per_thread">
                 {getSessionStrategyDisplayName("per_thread")}
               </SelectItem>

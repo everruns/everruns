@@ -205,7 +205,7 @@ async fn webhook_shared_session_does_not_reuse_user_seeded_tag_session() {
         .post(
             "/v1/platform/sessions",
             json!({
-                "harness_id": server.seed_generic_harness_id,
+                "harness_id": server.seed_worker_harness_id,
                 "title": "seeded attacker session",
                 "tags": [
                     format!("ingress:{ingress_id}"),

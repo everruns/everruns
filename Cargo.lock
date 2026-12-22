@@ -3888,6 +3888,7 @@ dependencies = [
  "everruns",
  "everruns-capabilities",
  "everruns-cli-contract",
+ "everruns-coding",
  "everruns-contracts",
  "everruns-core",
  "everruns-drivers",

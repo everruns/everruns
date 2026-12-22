@@ -359,7 +359,7 @@ Each step is one PR unless noted, and leaves everything working.
    refused. See [admission](../../crates/contracts/src/runtime/github_credential.rs)
    and [checkout](../../crates/integrations/src/github/checkout.rs).
    Pushing from the sandbox stays with step 6.
-   Without `SandboxWorkspace` but with session files (Bashkit Worker), the
+   Without `SandboxWorkspace` but with session files (Worker without a sandbox policy), the
    tool downloads the head tarball host-side and writes its text files into
    the session files ([checkout_files](../../crates/integrations/src/github/checkout_files.rs)),
    so a Bashkit reviewer can read the code around a change. The token never

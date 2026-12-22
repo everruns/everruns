@@ -1,7 +1,7 @@
 ---
 title: Sandbox Templates
 description: Configure reusable sandbox recipes, bind one to an Agent, and recover Session workspace state after compute loss.
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 A **Sandbox Template** is reusable, versioned configuration for filesystem and compute. A new
@@ -141,10 +141,11 @@ Use Sandbox Templates to select managed provider credentials. Raw `session_sandb
 capability configurations cannot supply credential bindings or API/toolbox endpoint overrides;
 the API rejects them on Agent, Harness, and Session writes.
 
-The built-in [Bashkit Worker](/built-ins/harnesses/bashkit-worker/) seals the primary Sandbox to
-Everruns' managed Bashkit template. Agents based on it cannot change the policy, and Session
-creation cannot override it. Use [Sandbox Worker](/built-ins/harnesses/sandbox-worker/) when an
-Agent must select Daytona, a container or another full sandbox; it requires one.
+The built-in [Worker](/built-ins/harnesses/worker/) runs on Everruns' managed Bashkit template when
+the Agent has no sandbox policy. An Agent sandbox policy that names Daytona, a container or another
+full sandbox replaces the Bashkit shell with that sandbox's own shell. The built-in
+[Coding](/built-ins/harnesses/coding/) harness requires a full sandbox: a session fails to start
+without one, and a Bashkit-only policy is rejected.
 
 ## Start a Playground Session
 

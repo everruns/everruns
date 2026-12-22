@@ -1,7 +1,7 @@
 ---
 title: Slack
 description: Deploy an Everruns agent as a Slack bot through an Agent-owned channel, and let it react, update messages, upload files, and look up users with the slack capability.
-appliesTo: [framework, platform, cloud]
+appliesTo: [framework, platform]
 ---
 
 ## Framework
@@ -166,7 +166,7 @@ Use the channel Request URL shown in Everruns, under `/v1/channels/{channel_id}/
 | `bot_token` | Before use | Bot User OAuth Token (`xoxb-...`) for sending responses. It can be empty while you create the channel. |
 | `channel_id` | No | Restrict the channel to one channel, such as `C0123456789`. |
 | `team_id` | No | Slack workspace ID. |
-| `session_strategy` | No | `per_channel` for new channels, `per_thread`, or `per_user`. A stored channel that never set it reads as `per_thread`. |
+| `session_strategy` | No | `coordinated` for new channels, `per_channel`, `per_thread`, or `per_user`. A stored channel that never set it reads as `per_thread`. |
 | `response_policy` | No | `relevant_messages` for new channels, `mentions_only`, or `all_messages`. A stored channel that never set it reads as `all_messages`. |
 | `agent_surface_enabled` | No | `false` by default. Also serve Slack's agent pane; see [Agent Surface](#agent-surface). |
 
@@ -292,11 +292,25 @@ Shipped 17, one blocked.
 
 | Strategy | Behavior | Tag Pattern |
 |----------|----------|-------------|
+| `coordinated` | One coordinator session serves the channel; work runs in threads. | `slack:channel:{channel}` (the coordinator) |
 | `per_thread` | Each Slack thread is a separate session. | `slack:thread:{thread_ts}` |
 | `per_channel` | One session serves the channel. | `slack:channel:{channel}` |
 | `per_user` | One session serves each Slack user. | `slack:user:{user}` |
 
-New channels start with `per_channel`, so the agent keeps one conversation per Slack channel. Use `per_thread` when every thread is a separate request, such as a support queue.
+New channels start with `coordinated`: one agent in the channel that hands real work to threads. Use `per_thread` when every thread is a separate request, such as a support queue.
+
+### One agent, with threads
+
+In a `coordinated` channel one coordinator session hears the whole Slack channel, the way `per_channel` does. When someone asks for real work, the coordinator starts a [thread](/capabilities/threads/) for it, and the thread answers the person in the Slack conversation where they asked. Later messages in that Slack thread go straight to the thread doing the work.
+
+- **Routing.** A Slack conversation with no work in it goes to the coordinator. Once work has spoken there, the organization's decision model picks which thread a new message continues, or the coordinator when it starts something new or nobody is sure. One Slack thread can carry several pieces of work, and one piece of work can answer in several Slack threads.
+- **Context.** A routed message carries the lines of its Slack conversation the receiving session did not see (up to 20), and names the other work in that conversation. Sessions share memory, not history.
+- **Awareness.** Each message a thread takes leaves a one-line note for the coordinator, shown with its next message. Notes never start a turn.
+- **Labels.** When more than one thread has spoken in a Slack conversation, each thread's post starts with `↳ <thread title>`.
+- **Direct messages.** Each DM has its own coordinator, so work started in a DM stays with that person.
+- **Schedules** run in the coordinator, as they do in a `per_channel` channel.
+
+Choosing `coordinated` turns on the agent's Threads and Agent memory capabilities when they are missing. An agent without them still works; every message then goes to the coordinator.
 
 ## How It Works
 

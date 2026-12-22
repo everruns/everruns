@@ -145,6 +145,9 @@ pub struct PullRequestFile {
     /// patches GitHub considers too large to inline.
     #[serde(default)]
     pub patch: Option<String>,
+    /// The old path of a renamed file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub previous_filename: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

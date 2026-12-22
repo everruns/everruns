@@ -456,10 +456,8 @@ async fn read_mode(
         {
             return Err((
                 StatusCode::GONE,
-                format!(
-                    "the stream keeps {} days; this cursor is older (start again without one)",
-                    RETENTION.as_secs() / 86_400
-                ),
+                "the stream no longer keeps this cursor's records (start again without one)"
+                    .to_owned(),
             ));
         }
         if let Some(head) = next_head(store, source, cursor).await? {
@@ -635,13 +633,37 @@ pub async fn trim_loop_task(gateway: Arc<Gateway>, store: Store) -> anyhow::Resu
     Ok(())
 }
 
-/// Trim every shard's archive once an hour.
+/// How long the archive is kept: `AGENTD_STREAM_RETENTION_DAYS`, default
+/// [`RETENTION`]; `0` keeps it for good.
+///
+/// Decision: the archive is also what a restored control plane replays its
+/// feed from, so an operator whose controller keeps its own history (the
+/// hosted fleet, 2026-12-18) keeps the archive instead of trimming it.
+pub fn retention() -> Option<Duration> {
+    match std::env::var("AGENTD_STREAM_RETENTION_DAYS") {
+        Err(_) => Some(RETENTION),
+        Ok(days) => match days.trim().parse::<u64>() {
+            Ok(0) => None,
+            Ok(days) => Some(Duration::from_secs(days.saturating_mul(86_400))),
+            Err(_) => {
+                tracing::warn!(%days, "AGENTD_STREAM_RETENTION_DAYS is not a number of days; keeping the default");
+                Some(RETENTION)
+            }
+        },
+    }
+}
+
+/// Trim every shard's archive once an hour (never with no [`retention`]).
 pub async fn trim_loop(gateway: Arc<Gateway>, store: Store) {
+    let Some(retention) = retention() else {
+        tracing::info!("the stream archive is kept for good (AGENTD_STREAM_RETENTION_DAYS=0)");
+        return;
+    };
     loop {
         if let Ok(topology) = gateway.topology() {
             for shard in topology.shards.keys() {
                 let source = format!("shard-{shard}");
-                if let Err(error) = trim(&store, &source, RETENTION).await {
+                if let Err(error) = trim(&store, &source, retention).await {
                     tracing::warn!(%source, %error, "stream archive not trimmed");
                 }
             }

@@ -1,7 +1,7 @@
 ---
 title: Agent Checks
 description: Advisory quality checks for agent configurations, structural problems, completeness gaps, and cost warnings surfaced while you build.
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 Agent checks review an agent configuration and surface advisory findings while you build: structural problems (duplicated instructions, conflicting style guidance), completeness gaps (tool references that do not exist), and cost warnings (oversized prompts).

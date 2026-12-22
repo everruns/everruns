@@ -4,7 +4,7 @@ description: "Configure an A2UI or HTML view on an Agent so scheduled runs can p
 date: 2026-11-20
 kind: feature
 significance: minor
-products: [platform, cloud]
+products: [platform]
 release: "0.54.0"
 surfaces: [ui, agent]
 links:

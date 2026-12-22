@@ -300,68 +300,8 @@ async fn test_switch_org_cookie_lists_built_in_harnesses_for_fresh_org() {
         "freshly created org should have base harness after switch"
     );
     assert!(
-        switched_names.contains(&"generic"),
-        "freshly created org should have generic harness after switch"
-    );
-}
-
-#[tokio::test]
-async fn test_switch_org_cookie_allows_creating_and_listing_harnesses() {
-    let server = TestServer::in_memory().await;
-
-    let created_org: Value = server
-        .post("/v1/platform/orgs", json!({"name": "Scoped Harness Org"}))
-        .await
-        .assert_status(StatusCode::CREATED)
-        .json();
-    let org_id = created_org["id"].as_str().expect("org id");
-
-    let switch_resp = server
-        .post(
-            "/v1/platform/users/me/switch-org",
-            json!({"org_id": org_id}),
-        )
-        .await
-        .assert_status(StatusCode::OK);
-    let org_cookie = extract_cookie(switch_resp.headers(), "everruns_org");
-
-    let created_harness: Value = server
-        .request_raw(
-            Method::POST,
-            "/v1/platform/harnesses",
-            vec![
-                ("content-type", "application/json"),
-                ("cookie", org_cookie.as_str()),
-            ],
-            serde_json::to_vec(&json!({
-                "name": "matrix-org-harness",
-                "display_name": "Matrix Org Harness",
-                "system_prompt": "Test org-scoped harness"
-            }))
-            .expect("serialize harness request"),
-        )
-        .await
-        .assert_status(StatusCode::CREATED)
-        .json();
-    assert_eq!(created_harness["name"], "matrix-org-harness");
-
-    let switched_after_create: Value = server
-        .request_raw(
-            Method::GET,
-            "/v1/platform/harnesses",
-            vec![("cookie", org_cookie.as_str())],
-            vec![],
-        )
-        .await
-        .assert_status(StatusCode::OK)
-        .json();
-    assert!(
-        switched_after_create["data"]
-            .as_array()
-            .expect("data array")
-            .iter()
-            .any(|item| item["name"] == "matrix-org-harness"),
-        "switched org should see the harness created under its cookie scope"
+        switched_names.contains(&"worker"),
+        "freshly created org should have worker harness after switch"
     );
 }
 

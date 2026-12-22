@@ -4,7 +4,7 @@ description: An organization's default model is now an explicit override that ad
 date: 2026-08-31
 kind: improvement
 significance: minor
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui, api]
 release: "0.24.0"
 links:

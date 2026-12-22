@@ -3,7 +3,7 @@ title: everruns tasks
 description: "Background tasks across every session in the organization. CLI reference for everruns tasks: usage, flags and examples."
 sidebar:
   label: tasks
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 <!-- Generated from the everruns CLI by `UPDATE_CLI_REFERENCE=1 cargo test -p everruns-cli the_cli_reference`. Edit command descriptions and examples in the code, not here. -->

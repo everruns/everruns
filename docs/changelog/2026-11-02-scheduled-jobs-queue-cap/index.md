@@ -5,7 +5,7 @@ date: 2026-11-02
 release: "0.51.0"
 kind: fix
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [operations]
 ---
 

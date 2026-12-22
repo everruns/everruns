@@ -56,6 +56,9 @@ start
 [ "$(stat -c %a "$DATA/secrets.env" 2>/dev/null || stat -f %Lp "$DATA/secrets.env")" = 600 ] || fail "secrets.env is not mode 0600"
 password="$(sed -n 's/^AUTH_ADMIN_PASSWORD=//p' "$DATA/secrets.env")"
 [ -n "$password" ] || fail "no admin password in secrets.env"
+# The sign-in is printed once the data plane is up, which can be a moment
+# after the API first answers /health.
+for _ in $(seq 1 30); do grep -q "Sign in as smoke@example.com" "$LOG" && break; sleep 1; done
 grep -q "Sign in as smoke@example.com" "$LOG" || fail "the first start did not print the sign-in"
 
 step "A turn runs on the built-in data plane"

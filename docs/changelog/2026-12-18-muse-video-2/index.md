@@ -4,7 +4,7 @@ description: A new Video Generation capability renders clips with sound on Muse 
 date: 2026-12-18
 kind: feature
 significance: major
-products: [platform, cloud, framework]
+products: [platform, framework]
 surfaces: [ui, api]
 links:
   docs: [/capabilities/video-generation/, /capabilities/image-generation/]

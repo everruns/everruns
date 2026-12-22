@@ -153,3 +153,47 @@ async fn a_sessions_own_budget_holds_it_on_its_shard_until_topped_up() {
     assert!(cp.db.dp_spend_hold(&session).await.unwrap().is_none());
     assert!(cp.db.dp_held_sessions(ORG).await.unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn the_sweep_releases_a_hold_once_a_daily_budget_starts_a_new_day() {
+    // Prod 2026-12-21: shards ask the agentd install for money, not this
+    // control plane, so nothing re-checked a held session and the Developer
+    // agent stayed held three days on a daily budget.
+    let (cp, seen, _) = control_plane().await;
+    let session = v2_session(&cp).await.to_string();
+    let budget = cp
+        .db
+        .create_budget(crate::storage::CreateBudgetRow {
+            org_id: ORG,
+            subject_type: "session".into(),
+            subject_id: session.clone(),
+            currency: "usd".into(),
+            limit: 5.0,
+            soft_limit: None,
+            period: Some(json!({"type": "calendar", "unit": "day"})),
+            metadata: None,
+        })
+        .await
+        .unwrap();
+    // Spent out two days ago, and held for it.
+    sqlx::query(
+        "UPDATE budgets SET balance = 0, status = 'exhausted',
+                period_started_at = NOW() - INTERVAL '2 days' WHERE id = $1",
+    )
+    .bind(budget.id)
+    .execute(cp.db.pool())
+    .await
+    .unwrap();
+    cp.db
+        .dp_set_spend_hold(ORG, &session, Some(&json!({ "status": "exhausted" })))
+        .await
+        .unwrap();
+
+    spend_holds::sweep(&cp).await;
+
+    assert!(
+        cp.db.dp_spend_hold(&session).await.unwrap().is_none(),
+        "a new day releases the hold"
+    );
+    assert_eq!(holds(&seen, &session), [Value::Null]);
+}

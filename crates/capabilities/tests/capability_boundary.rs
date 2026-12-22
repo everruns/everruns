@@ -73,7 +73,7 @@ fn hosted_catalog_keeps_dependency_tool_and_narration_invariants() {
     let registry = everruns_capabilities::capabilities::hosted_capability_registry_for_grade(
         everruns_core::DeploymentGrade::Prod,
     );
-    let generic_narration_allowlist = ["data_knowledge", "platform"];
+    let generic_narration_allowlist = ["platform"];
 
     for capability in registry.list() {
         for dependency in capability.dependencies() {
@@ -127,18 +127,21 @@ fn retired_capabilities_stay_registered_and_inert() {
     let registry = everruns_capabilities::capabilities::hosted_capability_registry_for_grade(
         everruns_core::DeploymentGrade::Prod,
     );
-    let capability = registry
-        .get("platform_management")
-        .expect("retired capability must stay registered");
-    assert_eq!(
-        capability.status(),
-        everruns_core::capabilities::CapabilityStatus::Retired
-    );
-    assert!(capability.tools().is_empty());
-    assert!(capability.tool_definitions().is_empty());
-    assert!(capability.system_prompt_addition().is_none());
-    assert!(capability.mounts().is_empty());
-    assert!(capability.dependencies().is_empty());
+    for id in ["platform_management", "data_knowledge"] {
+        let capability = registry
+            .get(id)
+            .expect("retired capability must stay registered");
+        assert_eq!(
+            capability.status(),
+            everruns_core::capabilities::CapabilityStatus::Retired,
+            "{id}"
+        );
+        assert!(capability.tools().is_empty(), "{id}");
+        assert!(capability.tool_definitions().is_empty(), "{id}");
+        assert!(capability.system_prompt_addition().is_none(), "{id}");
+        assert!(capability.mounts().is_empty(), "{id}");
+        assert!(capability.dependencies().is_empty(), "{id}");
+    }
 }
 
 #[tokio::test]

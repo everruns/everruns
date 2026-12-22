@@ -4,7 +4,7 @@ description: Register your own agent runtime with an HTTPS endpoint and keep Eve
 date: 2026-10-29
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 release: "0.50.1"
 surfaces: [ui, api, operations]
 links:

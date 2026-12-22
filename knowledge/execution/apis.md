@@ -161,7 +161,7 @@ Organization details include two org-scoped harness settings:
 - `default_harness_id` - the harness the UI should preselect for normal new-session flows
 - `base_harness_id` - the harness used when `POST /v1/platform/sessions` omits `harness_id`
 
-New organizations initialize these to the built-in `Generic` and `Base` harnesses respectively. Initialization fills missing values but does not overwrite user-selected values.
+New organizations initialize these to the built-in `Conversation` and `Base` harnesses respectively. Initialization fills missing values but does not overwrite user-selected values.
 
 ### Agents
 

@@ -4,7 +4,7 @@ description: Work Chat membership is open access, one person plus invites, or or
 date: 2026-10-30
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui, api]
 links:
   docs: [/features/channels/#work-chat]
@@ -13,7 +13,7 @@ links:
 Who can use a Work Chat is a membership setting on the channel page.
 
 **Open access** lets anyone register and sign in with the deployment's identity
-provider. On Everruns Cloud that is an Everruns ID. **Single user + invites**
+provider. **Single user + invites**
 admits one email address plus the people listed as invites. **Organization
 users** admits current members of the organization that owns the channel.
 Someone who is not included is turned away at sign-in.

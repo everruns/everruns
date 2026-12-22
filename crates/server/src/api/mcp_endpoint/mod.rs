@@ -1094,7 +1094,7 @@ async fn tool_agent_run(
 
     let mut session_params = json!({
         "agent_id": args.get("agent_id"),
-        "harness_id": args.get("harness_id"),
+        "harness": args.get("harness"),
         "title": args.get("title"),
         "model_id": args.get("model_id"),
     });
@@ -1450,12 +1450,7 @@ mod resources_read_policy_tests {
     #[tokio::test]
     async fn list_harnesses_blocked_when_resolver_denies() {
         let ctx = deny_all_ctx();
-        let result = crate::domains::harnesses::ListHarnesses {
-            search: None,
-            include_archived: false,
-        }
-        .run(&ctx)
-        .await;
+        let result = crate::domains::harnesses::ListHarnesses {}.run(&ctx).await;
 
         let err = result.expect_err("denying resolver must block list_harnesses");
         assert!(

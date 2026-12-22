@@ -4,7 +4,7 @@ description: Each agent can create and install its own GitHub App by clicks, rea
 date: 2026-09-30
 kind: feature
 significance: major
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui, api, cli]
 release: "0.33.0"
 links:

@@ -141,7 +141,7 @@ impl CacheFixture {
         let server_id = row.id.uuid();
         let provider = mcp_oauth_provider_id_for_uuid(server_id);
         let harness_id = db
-            .get_harness_by_name(DEFAULT_ORG_ID, "generic")
+            .get_harness_by_name(DEFAULT_ORG_ID, "worker")
             .await
             .unwrap()
             .unwrap()

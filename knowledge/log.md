@@ -1,5 +1,16 @@
 # Everruns Knowledge Update Log
 
+## 2026-12-21
+
+- [LLM drivers](foundations/llm-drivers.md) and [models](foundations/models.md): Claude Opus 5.6
+  and Sonnet 5.6 join the always-thinking, append-only Claude families. The Claude API rejects
+  `speed` on Opus 5.6, so its profile offers no fast mode; threshold compaction stays off until
+  it is live-verified.
+
+## 2026-12-19
+
+- [Documentation](ui/documentation.md) and [public skills](project/public-skills.md): the public demo instance is gone from the docs, README and skill. Everruns runs three ways (Framework, agentd, self-hosted Platform); the CLI and the OpenAPI server default to a local Platform at `http://localhost:9300/api`.
+
 ## 2026-12-18
 
 - [Session sandbox](runtime-resources/session-sandbox.md#following-the-agent): sessions follow

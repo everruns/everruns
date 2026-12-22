@@ -3,7 +3,7 @@ title: Personal Agent Protocol (Poppy)
 description: Let people's own agents talk to your Everruns agent over the Personal Agent Protocol, and let an Everruns agent act as a person's agent at other companies.
 sidebar:
   label: Poppy
-appliesTo: [framework, platform, cloud]
+appliesTo: [framework, platform]
 ---
 
 The [Personal Agent Protocol](https://personalagentprotocol.org) ("Poppy") is

@@ -1,5 +1,6 @@
 // PostgreSQL repository: Harnesses (base configuration for sessions), Harness Capabilities
 
+mod fold;
 pub(super) mod rows;
 use rows::*;
 
@@ -12,77 +13,76 @@ use std::collections::HashMap;
 use uuid::Uuid;
 
 impl Database {
-    /// Preserve existing inherited agents before retiring Generic as the org default.
-    pub async fn migrate_generic_default(
-        &self,
-        org_id: i64,
-        conversation_id: HarnessId,
-    ) -> Result<bool> {
-        let mut tx = self.pool.begin().await?;
-        let generic_id: Option<Uuid> = sqlx::query_scalar(
-            "SELECT h.id FROM organization_settings s JOIN harnesses h ON h.id = s.default_harness_id AND h.org_id = s.org_id WHERE s.org_id = $1 AND h.name = 'generic' AND h.is_built_in AND 'default' = ANY(h.tags) FOR UPDATE OF s"
-        ).bind(org_id).fetch_optional(&mut *tx).await?;
-        let Some(generic_id) = generic_id else {
-            return Ok(false);
-        };
-        sqlx::query("UPDATE agents SET harness_id = $2, harness_source = 'explicit', updated_at = NOW() WHERE org_id = $1 AND harness_source = 'organization_default'")
-            .bind(org_id).bind(generic_id).execute(&mut *tx).await?;
-        sqlx::query("UPDATE organization_settings SET default_harness_id = $2, updated_at = NOW() WHERE org_id = $1")
-            .bind(org_id).bind(conversation_id.uuid()).execute(&mut *tx).await?;
-        sqlx::query("UPDATE harnesses SET tags = array_remove(tags, 'default'), updated_at = NOW() WHERE org_id = $1 AND id = $2")
-            .bind(org_id).bind(generic_id).execute(&mut *tx).await?;
-        tx.commit().await?;
-        Ok(true)
-    }
-
-    /// Move everything bound to the pre-tree `worker` onto the worker that
-    /// matches its compute, before `worker` loses its shell.
+    /// Move everything bound to a retired built-in harness onto its
+    /// replacement, writing `carried` (the capabilities the replacement lacks
+    /// or configures differently) into each moved agent and custom child.
     ///
-    /// The old Worker always had a shell: managed Bashkit by default, or the
-    /// Agent's sandbox. A full (non-Bashkit) sandbox policy moves to Sandbox
-    /// Worker; everything else moves to Bashkit Worker, dropping a Bashkit-only
-    /// policy that the sealed harness would reject. One transaction; rerunning
-    /// it finds nothing left on `worker`. Agent triggers, custom child
-    /// harnesses, sessions and the org default follow the same rule.
-    pub async fn split_legacy_worker(
+    /// An agent's own entry for a capability wins over a carried one. Agents
+    /// that followed the organization default are pinned first when that
+    /// default is the retired harness, and the default moves to
+    /// `default_replacement`. The retired row is archived, never deleted. One
+    /// transaction; rerunning it finds nothing left to move.
+    pub async fn retire_built_in_harness(
         &self,
         org_id: i64,
-        worker: HarnessId,
-        bashkit_worker: HarnessId,
-        sandbox_worker: HarnessId,
+        retired: HarnessId,
+        replacement: HarnessId,
+        default_replacement: HarnessId,
+        carried: &[(String, serde_json::Value)],
     ) -> Result<()> {
-        let (o, w, b, x) = (
-            org_id,
-            worker.uuid(),
-            bashkit_worker.uuid(),
-            sandbox_worker.uuid(),
-        );
+        let (o, r, w) = (org_id, retired.uuid(), replacement.uuid());
+        let d = default_replacement.uuid();
+        let ids: Vec<String> = carried.iter().map(|(id, _)| id.clone()).collect();
+        let configs: Vec<serde_json::Value> =
+            carried.iter().map(|(_, config)| config.clone()).collect();
         let mut tx = self.pool.begin().await?;
-        // Agents whose policy names any template that is not Bashkit.
-        let full: Vec<Uuid> = sqlx::query_scalar(
-            "SELECT a.id FROM agents a WHERE a.org_id = $1 AND jsonb_typeof(a.environments) = 'object' AND EXISTS (\
-             SELECT 1 FROM jsonb_each(CASE WHEN jsonb_typeof(COALESCE(a.environments->'templates', a.environments->'profiles')) = 'object' \
-             THEN COALESCE(a.environments->'templates', a.environments->'profiles') ELSE '{}'::jsonb END) t \
-             WHERE t.value->'target'->>'kind' IS DISTINCT FROM 'vfs')",
+        sqlx::query("UPDATE agents SET harness_id = $2, harness_source = 'explicit', updated_at = NOW() \
+             WHERE org_id = $1 AND harness_source = 'organization_default' \
+             AND EXISTS (SELECT 1 FROM organization_settings s WHERE s.org_id = $1 AND s.default_harness_id = $2)")
+            .bind(o).bind(r).execute(&mut *tx).await?;
+        let agents: Vec<Uuid> =
+            sqlx::query_scalar("SELECT id FROM agents WHERE org_id = $1 AND harness_id = $2")
+                .bind(o)
+                .bind(r)
+                .fetch_all(&mut *tx)
+                .await?;
+        let children: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM harnesses WHERE org_id = $1 AND parent_harness_id = $2 AND NOT is_built_in",
         )
-        .bind(o)
-        .fetch_all(&mut *tx)
-        .await?;
-        sqlx::query("UPDATE organization_settings SET default_harness_id = $3, updated_at = NOW() WHERE org_id = $1 AND default_harness_id = $2")
-            .bind(o).bind(w).bind(b).execute(&mut *tx).await?;
-        sqlx::query("UPDATE harnesses h SET parent_harness_id = CASE WHEN EXISTS (SELECT 1 FROM agents a WHERE a.org_id = h.org_id AND a.harness_id = h.id AND a.id = ANY($5)) THEN $4 ELSE $3 END, updated_at = NOW() \
-             WHERE h.org_id = $1 AND h.parent_harness_id = $2 AND NOT h.is_built_in")
-            .bind(o).bind(w).bind(b).bind(x).bind(&full).execute(&mut *tx).await?;
-        sqlx::query("UPDATE agent_triggers SET execution_harness_id = CASE WHEN agent_id = ANY($5) THEN $4 ELSE $3 END, updated_at = NOW() \
-             WHERE org_id = $1 AND execution_harness_id = $2")
-            .bind(o).bind(w).bind(b).bind(x).bind(&full).execute(&mut *tx).await?;
-        sqlx::query("UPDATE sessions s SET harness_id = CASE WHEN EXISTS (SELECT 1 FROM sandboxes sb WHERE sb.session_id = s.id AND sb.provider <> 'bashkit') THEN $4 ELSE $3 END \
-             WHERE s.org_id = $1 AND s.harness_id = $2")
-            .bind(o).bind(w).bind(b).bind(x).execute(&mut *tx).await?;
-        sqlx::query("UPDATE agents SET harness_id = CASE WHEN id = ANY($5) THEN $4 ELSE $3 END, \
-             environments = CASE WHEN id = ANY($5) THEN environments ELSE NULL END, updated_at = NOW() \
-             WHERE org_id = $1 AND harness_id = $2")
-            .bind(o).bind(w).bind(b).bind(x).bind(&full).execute(&mut *tx).await?;
+        .bind(o).bind(r).fetch_all(&mut *tx).await?;
+        if !carried.is_empty() {
+            sqlx::query("INSERT INTO agent_capabilities (agent_id, capability_id, \"position\", config) \
+                 SELECT a.id, d.capability_id, COALESCE((SELECT MAX(c.\"position\") FROM agent_capabilities c WHERE c.agent_id = a.id), -1) + d.ord::int, d.config \
+                 FROM unnest($1::uuid[]) AS a(id) CROSS JOIN unnest($2::text[], $3::jsonb[]) WITH ORDINALITY AS d(capability_id, config, ord) \
+                 ON CONFLICT (agent_id, capability_id) DO NOTHING")
+                .bind(&agents).bind(&ids).bind(&configs).execute(&mut *tx).await?;
+            sqlx::query("INSERT INTO harness_capabilities (harness_id, capability_id, \"position\", config) \
+                 SELECT h.id, d.capability_id, COALESCE((SELECT MAX(c.\"position\") FROM harness_capabilities c WHERE c.harness_id = h.id), -1) + d.ord::int, d.config \
+                 FROM unnest($1::uuid[]) AS h(id) CROSS JOIN unnest($2::text[], $3::jsonb[]) WITH ORDINALITY AS d(capability_id, config, ord) \
+                 ON CONFLICT (harness_id, capability_id) DO NOTHING")
+                .bind(&children).bind(&ids).bind(&configs).execute(&mut *tx).await?;
+        }
+        sqlx::query("UPDATE agents SET harness_id = $3, updated_at = NOW() WHERE org_id = $1 AND harness_id = $2")
+            .bind(o).bind(r).bind(w).execute(&mut *tx).await?;
+        sqlx::query("UPDATE harnesses SET parent_harness_id = $3, updated_at = NOW() WHERE org_id = $1 AND parent_harness_id = $2 AND NOT is_built_in")
+            .bind(o).bind(r).bind(w).execute(&mut *tx).await?;
+        sqlx::query("UPDATE agent_triggers SET execution_harness_id = $3, updated_at = NOW() WHERE org_id = $1 AND execution_harness_id = $2")
+            .bind(o).bind(r).bind(w).execute(&mut *tx).await?;
+        sqlx::query("UPDATE sessions SET harness_id = $3 WHERE org_id = $1 AND harness_id = $2")
+            .bind(o)
+            .bind(r)
+            .bind(w)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("UPDATE organization_settings SET \
+             default_harness_id = CASE WHEN default_harness_id = $2 THEN $3 ELSE default_harness_id END, \
+             base_harness_id = CASE WHEN base_harness_id = $2 THEN $4 ELSE base_harness_id END, \
+             updated_at = NOW() WHERE org_id = $1 AND (default_harness_id = $2 OR base_harness_id = $2)")
+            .bind(o).bind(r).bind(d).bind(w).execute(&mut *tx).await?;
+        sqlx::query("UPDATE harnesses SET status = 'archived', archived_at = COALESCE(archived_at, NOW()), \
+             tags = array_append(array_remove(tags, 'deprecated'), 'deprecated'), updated_at = NOW() \
+             WHERE org_id = $1 AND id = $2")
+            .bind(o).bind(r).execute(&mut *tx).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -434,28 +434,6 @@ impl Database {
             .await?;
         tx.commit().await?;
         Ok(true)
-    }
-
-    /// Release built-in flag on the harness with `name` in `org_id`, if it
-    /// exists and is currently flagged as built-in. Used during reconciliation
-    /// when a previously default-installed harness is moved to the example
-    /// catalogue: existing rows are kept (so sessions and agents that
-    /// reference them keep working) but become editable, org-owned harnesses.
-    /// Returns true when a row was actually flipped.
-    pub async fn release_built_in_harness(&self, org_id: i64, name: &str) -> Result<bool> {
-        let result = sqlx::query(
-            r#"
-            UPDATE harnesses
-            SET is_built_in = false, updated_at = NOW()
-            WHERE org_id = $1 AND name = $2 AND is_built_in = true
-            "#,
-        )
-        .bind(org_id)
-        .bind(name)
-        .execute(&self.pool)
-        .await?;
-
-        Ok(result.rows_affected() > 0)
     }
 
     pub async fn list_child_harnesses(

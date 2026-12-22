@@ -4,7 +4,7 @@ description: "GitHub moves out of Triggers into its own section on the agent's I
 date: 2026-10-12
 kind: improvement
 significance: minor
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui, api]
 release: "0.48.0"
 links:

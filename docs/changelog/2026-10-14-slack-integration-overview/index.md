@@ -4,7 +4,7 @@ description: The Slack integration page now brings together a real product walkt
 date: 2026-10-14
 kind: improvement
 significance: minor
-products: [platform, cloud]
+products: [platform]
 release: "0.49.0"
 surfaces: [ui]
 links:

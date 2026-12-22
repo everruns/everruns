@@ -1,7 +1,7 @@
 ---
 title: Claude Message Threads
 description: Send only new messages on compatible Claude turns, with full local history and automatic replay when temporary thread state expires.
-appliesTo: [framework, platform, cloud]
+appliesTo: [framework, platform]
 ---
 
 | | |

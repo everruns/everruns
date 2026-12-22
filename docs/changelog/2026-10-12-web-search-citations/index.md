@@ -4,7 +4,7 @@ description: "The Web Citations capability links each sentence an agent backs wi
 date: 2026-10-12
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui, api]
 release: "0.48.0"
 links:

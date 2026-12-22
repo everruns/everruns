@@ -14,7 +14,7 @@
 // always fine.
 
 use everruns_capabilities::capabilities::SessionSandboxCapability;
-use everruns_capabilities::capabilities::{DataKnowledgeCapability, SubagentCapability};
+use everruns_capabilities::capabilities::SubagentCapability;
 use everruns_contracts::typed_id::SessionId;
 use everruns_core::builtins::{AgentMemoryCapability, InfinityContextCapability, SkillsCapability};
 use everruns_core::capabilities::{Capability, SystemPromptContext};
@@ -86,5 +86,4 @@ async fn mounted_data_prompts_within_budget() {
     // index.md navigation) to the system-prompt contribution, taking it to 342
     // bytes. The content is intentional first-turn guidance, so ratchet the cap up
     // per this file's policy rather than trimming it.
-    assert_contribution_under(&DataKnowledgeCapability, 350).await;
 }

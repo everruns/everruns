@@ -3,7 +3,7 @@ title: everruns credential-bindings
 description: "Declare, list and revoke write-only credential bindings. CLI reference for everruns credential-bindings: usage, flags and examples."
 sidebar:
   label: credential-bindings
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 <!-- Generated from the everruns CLI by `UPDATE_CLI_REFERENCE=1 cargo test -p everruns-cli the_cli_reference`. Edit command descriptions and examples in the code, not here. -->

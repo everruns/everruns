@@ -24,10 +24,6 @@ ways:
   People and other programs reach it through the UI, the `everruns` CLI, MCP,
   the REST API, and SDKs.
 
-A demo instance at <https://app.everruns.com> runs the same code so people can
-look around in a browser. It is a demo, not a hosted service: use it only when
-the person asks for it, and never as a fallback for their own install.
-
 ## Read the guide for the task
 
 This file is the map. Each task has a guide under `references/`; read the ones
@@ -56,7 +52,7 @@ the task needs before acting, and nothing else.
 If the person only says they want to start with Everruns, ask whether they are
 adding agents to a Rust application (Framework) or want a running Platform
 (install). If they want to build an agent but have no deployment, offer the
-install first; offer the demo only as a way to look around.
+install first.
 
 ## Rules for every task
 
@@ -78,12 +74,11 @@ install first; offer the demo only as a way to look around.
   entity's history: read the manager context first (`everruns context get
   <id>`), then pass `--reason` and `--context-revision`.
 - **Look at the examples before building from scratch.** Ready-made agents
-  and harnesses ship as examples that an organization adopts, so they are not
-  in `agents list` or `harnesses list` until someone does. Coding, the
-  Yolop-based coding harness, is one of them. List them with `everruns agents
-  examples list` and `everruns harnesses examples list` (MCP operations
-  `list_agent_examples` and `list_harness_examples`), adopt the closest with
-  `examples adopt <name>`, and adapt it.
+  ship as examples that an organization adopts, so they are not in `agents
+  list` until someone does. List them with `everruns agents examples list`
+  (MCP operation `list_agent_examples`), adopt the closest with `examples adopt
+  <name>`, and adapt it. Harnesses are four built-in presets picked by name
+  with `harness` (`base`, `conversation`, `worker`, `coding`).
 - **End with a check the person can see**: a health check, a session result, a
   link. Saved configuration is not proof that an agent works.
 
@@ -94,11 +89,12 @@ install first; offer the demo only as a way to look around.
 - **Example**: a ready-made agent or harness shipped with the deployment.
   Adopting one creates an ordinary, editable agent or harness in the
   organization; until then it only appears in the examples list.
-- **Harness**: a reusable execution setup. Conversation supports dialogue;
-  Worker adds tools and files; Bashkit Worker adds a virtual shell; Sandbox
-  Worker supplies a full sandbox. Reuse an appropriate built-in harness, or
-  adopt a harness example (Coding for software work, Data Analyst for data)
-  when one fits: `everruns harnesses examples list`.
+- **Harness**: a reusable execution setup. Four are built in: Base (system
+  essentials), Conversation (dialogue), Worker (files, shell, web, memory;
+  runs a managed Bashkit workspace unless the agent's sandbox policy names a
+  full sandbox) and Coding (Worker plus repositories, GitHub and code
+  navigation; requires a full sandbox). Pick one by name; there is nothing to
+  adopt.
 - **Capability**: tools, context, files, or behavior added to an agent or
   harness. Availability does not prove that an agent has it attached or that
   the person has connected the required account.

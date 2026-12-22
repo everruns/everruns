@@ -1520,18 +1520,7 @@
         "service:UtilityLlmService"
       ],
       "outcome": "runs",
-      "tools": [
-        "delete_file",
-        "edit_file",
-        "glob",
-        "grep",
-        "grep_files",
-        "list_directory",
-        "read_file",
-        "read_many_files",
-        "stat_file",
-        "write_file"
-      ]
+      "tools": []
     },
     "daytona": {
       "installed": [

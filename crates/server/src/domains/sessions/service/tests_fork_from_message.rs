@@ -1,7 +1,6 @@
 //! Tests: branching a session from a message (`up_to_message_id`).
 
 use super::*;
-use crate::domains::common::Command;
 use crate::domains::harnesses::types::CreateHarnessRequest;
 use crate::kernel_imports::Caller;
 use crate::storage::StorageBackend;

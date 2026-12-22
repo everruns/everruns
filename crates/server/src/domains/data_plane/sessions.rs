@@ -205,12 +205,21 @@ async fn delivered(cp: &ControlPlane, org_id: i64) -> anyhow::Result<()> {
 /// command; a turn under way finishes on what it started with). Its own
 /// settings are read back from its record, as a move reads them. Whether
 /// its next turn runs something new; a session not on a data plane, or
-/// gone, is left alone.
+/// gone, is left alone, except that its sandbox still follows its agent.
 pub async fn redefine(cp: &ControlPlane, org_id: i64, session: SessionId) -> anyhow::Result<bool> {
-    let Some(plane) = super::session_plane::SessionPlane::with(cp, org_id, session).await? else {
+    let Some(row) = cp.db.get_session(org_id, session).await? else {
         return Ok(false);
     };
-    let Some(row) = cp.db.get_session(org_id, session).await? else {
+    // Its sandbox follows the agent's too, unless the session chose its own.
+    // Decision (2026-12-18): before the plane check. The pin is the control
+    // plane's record, and the plane check reads the feed's session summary:
+    // with the feed stalled after the agentd switch, `follow-agents` moved
+    // Housekeeping's sessions onto the worker harness but skipped their
+    // sandbox, so the main session kept its Daytona box.
+    if let Err(error) = super::follow::follow_sandbox(cp, org_id, &row).await {
+        tracing::warn!(org_id, %session, %error, "session did not follow its agent's sandbox");
+    }
+    let Some(plane) = super::session_plane::SessionPlane::with(cp, org_id, session).await? else {
         return Ok(false);
     };
     let harness_id = match row.harness_id {
@@ -228,10 +237,6 @@ pub async fn redefine(cp: &ControlPlane, org_id: i64, session: SessionId) -> any
         layer,
     )
     .await?;
-    // Its sandbox follows the agent's too, unless the session chose its own.
-    if let Err(error) = super::follow::follow_sandbox(cp, org_id, &row).await {
-        tracing::warn!(org_id, %session, %error, "session did not follow its agent's sandbox");
-    }
     let sandbox = super::sandboxes::pinned(cp, org_id, session).await?;
     delivered(cp, org_id).await?;
     let mut body = serde_json::json!({ "agent_id": key });

@@ -3,7 +3,7 @@ title: CLI
 description: Manage agents, sessions, and conversations from the command line.
 sidebar:
   label: CLI
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 The `everruns` CLI is a command-line client for the Everruns API. It speaks the same commands agents use through MCP and their shell, so every platform command is available with the same spelling, and it is designed to compose well with shell pipelines.
@@ -43,7 +43,7 @@ everruns --version
 
 ## Configure
 
-The CLI defaults to the [Everruns demo instance](https://app.everruns.com) at `https://app.everruns.com/api`. Sign in once:
+The CLI defaults to a local Platform at `http://localhost:9300/api`, where `everruns docker up` serves it. For another deployment, pass `--api-url` or set `EVERRUNS_API_URL`. Sign in once:
 
 ```bash
 everruns login          # opens the browser for OAuth
@@ -118,7 +118,7 @@ everruns sessions create --agent agent_... --title "Debug session" --reason "Rep
 # With session-level overrides
 everruns sessions create \
   --agent agent_... \
-  --harness bashkit-worker \
+  --harness worker \
   --capability 'web_fetch={"timeout":10}' \
   --hint setup_connection=true \
   --network-allow api.example.com \

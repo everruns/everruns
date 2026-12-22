@@ -3,7 +3,7 @@ title: OpenRouter Server Tools
 description: Enable OpenRouter's server tools (web search, web fetch, datetime, image generation and more), which OpenRouter runs before it returns the final answer.
 sidebar:
   order: 95
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 | | |

@@ -1,7 +1,7 @@
 ---
 title: AGENTS.md
 description: Project instructions resolved hierarchically from workspace files such as AGENTS.md and injected as the leading user message on every turn.
-appliesTo: [framework, platform, cloud]
+appliesTo: [framework, platform]
 ---
 
 | | |

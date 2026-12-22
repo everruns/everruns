@@ -10,6 +10,12 @@ overrides:
   'glob@>=9.0.0 <=14.0.1': 14.0.2
   'minimatch@>=7.0.0 <11.0.1': 11.0.1
   dompurify: 3.5.0
+  # parse5 8.1.1 is the first release outside GHSA-wp8c-jm64-5g84
+  # (CVE-2026-133245, an uncaught RangeError on two consecutive low
+  # surrogates, 7.0.0..8.1.0). It reaches this lockfile only as a
+  # transitive dependency of the hast-util-* HTML pipeline, whose
+  # parents are refreshed to the releases that declare parse5 8.
+  'parse5@>=7.0.0 <8.1.1': 8.1.1
   zod: 4.6.7
   katex: 0.18.2
   '@openuidev/react-headless>@ag-ui/core': 0.0.59

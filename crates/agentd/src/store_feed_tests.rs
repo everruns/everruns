@@ -12,6 +12,9 @@ struct Unordered {
     largest_range: AtomicU64,
     reads: AtomicU64,
     listings: AtomicU64,
+    listed_rows: Arc<AtomicU64>,
+    /// List in key order, as S3 does, counting only rows actually pulled.
+    ordered: bool,
 }
 impl std::fmt::Display for Unordered {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -63,9 +66,42 @@ impl ObjectStore for Unordered {
     fn list(&self, prefix: Option<&Path>) -> BoxStream<'static, object_store::Result<ObjectMeta>> {
         self.listings.fetch_add(1, Ordering::Relaxed);
         let stream = self.inner.list(prefix);
+        let counted = self.listed_rows.clone();
+        if self.ordered {
+            return stream
+                .inspect(move |_| {
+                    counted.fetch_add(1, Ordering::Relaxed);
+                })
+                .boxed();
+        }
         // Test-only reversal proves callers cannot truncate an unordered list.
         futures::stream::once(async move {
             let mut rows = stream.try_collect::<Vec<_>>().await?;
+            counted.fetch_add(rows.len() as u64, Ordering::Relaxed);
+            rows.reverse();
+            Ok::<_, object_store::Error>(futures::stream::iter(rows.into_iter().map(Ok)))
+        })
+        .try_flatten()
+        .boxed()
+    }
+    fn list_with_offset(
+        &self,
+        prefix: Option<&Path>,
+        offset: &Path,
+    ) -> BoxStream<'static, object_store::Result<ObjectMeta>> {
+        // Like a real object store: only names after `offset` are listed.
+        let stream = self.inner.list_with_offset(prefix, offset);
+        let counted = self.listed_rows.clone();
+        if self.ordered {
+            return stream
+                .inspect(move |_| {
+                    counted.fetch_add(1, Ordering::Relaxed);
+                })
+                .boxed();
+        }
+        futures::stream::once(async move {
+            let mut rows = stream.try_collect::<Vec<_>>().await?;
+            counted.fetch_add(rows.len() as u64, Ordering::Relaxed);
             rows.reverse();
             Ok::<_, object_store::Error>(futures::stream::iter(rows.into_iter().map(Ok)))
         })
@@ -85,17 +121,23 @@ impl ObjectStore for Unordered {
     }
 }
 fn store() -> (Store, Arc<Unordered>) {
+    store_listing(false)
+}
+fn store_listing(ordered: bool) -> (Store, Arc<Unordered>) {
     let inner = Arc::new(Unordered {
         inner: Arc::new(object_store::memory::InMemory::new()),
         largest_range: AtomicU64::new(0),
         reads: AtomicU64::new(0),
         listings: AtomicU64::new(0),
+        listed_rows: Arc::new(AtomicU64::new(0)),
+        ordered,
     });
     (
         Store {
             inner: inner.clone(),
             prefix: Path::from(""),
             cache: None,
+            sorted_listing: ordered,
         },
         inner,
     )
@@ -219,6 +261,96 @@ async fn conflicting_overlap_bad_bounds_and_oversize_single_rows_are_explicit_er
             .to_string()
             .contains("byte limit")
     );
+}
+#[tokio::test]
+async fn a_caught_up_reader_lists_only_the_archive_tail() {
+    // Production, 2026-12-18: a shard's archive held hundreds of thousands
+    // of objects, and every stream poll listed all of them (and every older
+    // incarnation's), so the control plane's reader never got a page.
+    let (store, inner) = store();
+    store.put_feed("shard", 1, &[row(1, 0, 0)]).await.unwrap();
+    for batch in 0..2_000u64 {
+        let first = 1_000 + batch * 10;
+        store
+            .put_feed("shard", 2, &[row(first, 0, 0), row(first + 5, 0, 0)])
+            .await
+            .unwrap();
+    }
+    let last = 1_000 + 1_999 * 10 + 5;
+    inner.listed_rows.store(0, Ordering::Relaxed);
+    let listings = inner.listings.load(Ordering::Relaxed);
+    // Caught up: nothing after the last record, and no next incarnation.
+    assert!(
+        store
+            .feed_page("shard", 2, Some((last, 0)), 1)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        store.next_feed_incarnation("shard", Some(2)).await.unwrap(),
+        None
+    );
+    let listed = inner.listed_rows.load(Ordering::Relaxed);
+    assert!(listed < 50, "a caught-up poll listed {listed} archives");
+    // Mid-archive, inside a batch: the rest of that batch, then the next.
+    let page = store
+        .feed_page("shard", 2, Some((15_000, 0)), 3)
+        .await
+        .unwrap();
+    assert_eq!(page[0].position(), (15_005, 0));
+    let page = store
+        .feed_page("shard", 2, Some((15_005, 0)), 3)
+        .await
+        .unwrap();
+    assert_eq!(page[0].position(), (15_010, 0));
+    assert_eq!(
+        inner.listings.load(Ordering::Relaxed),
+        listings,
+        "no full listing"
+    );
+    // A position far behind still reads from where it is.
+    let page = store
+        .feed_page("shard", 2, Some((1_000, 0)), 1)
+        .await
+        .unwrap();
+    assert_eq!(page[0].position(), (1_005, 0));
+}
+#[tokio::test]
+async fn a_reader_far_behind_lists_one_page_ahead_on_a_sorted_store() {
+    // Production, 2026-12-18 (second half): the control plane's reader fell
+    // seven hours behind, and every poll listed every archive after its
+    // cursor, then read a page's archives one by one: 112 s per page.
+    let (sorted, sorted_inner) = store_listing(true);
+    let (unordered, _) = store();
+    for batch in 0..3_000u64 {
+        // One small archive per delivery, some overlapping their neighbour.
+        let first = 1_000 + batch * 3;
+        let rows = [row(first, 0, 0), row(first + 1, 0, 0), row(first + 3, 0, 0)];
+        for store in [&sorted, &unordered] {
+            store.put_feed("shard", 2, &rows).await.unwrap();
+        }
+    }
+    for after in [None, Some((1_000, 0)), Some((4_000, 0)), Some((9_995, 0))] {
+        sorted_inner.listed_rows.store(0, Ordering::Relaxed);
+        let page = sorted
+            .feed_page("shard", 2, after, PAGE_RECORDS)
+            .await
+            .unwrap();
+        let listed = sorted_inner.listed_rows.load(Ordering::Relaxed);
+        assert!(
+            listed <= FEED_WINDOW + PAGE_RECORDS as u64 + 2,
+            "a poll from {after:?} listed {listed} archives"
+        );
+        // The early stop never changes a page: same rows as a full listing.
+        let full = unordered
+            .feed_page("shard", 2, after, PAGE_RECORDS)
+            .await
+            .unwrap();
+        let positions = |rows: &[FeedItem]| rows.iter().map(FeedItem::position).collect::<Vec<_>>();
+        assert_eq!(positions(&page), positions(&full), "from {after:?}");
+        assert!(!page.is_empty());
+    }
 }
 #[tokio::test]
 async fn incarnations_are_found_without_relying_on_listing_order() {

@@ -1,7 +1,7 @@
 ---
 title: GitHub
 description: Read and review GitHub pull requests with inline comments, keep one comment per pull request up to date, and file deduplicated issues.
-appliesTo: [framework, platform, cloud]
+appliesTo: [framework, platform]
 ---
 
 | | |
@@ -77,9 +77,9 @@ build, test and diff it:
 
 It returns `path`, `head_sha`, `base_ref` and `base_sha`; `depth` (default 100)
 sets how much history is fetched. This git checkout needs the Managed Sandbox
-(`session_sandbox`) capability on a Sandbox Worker.
+(`session_sandbox`) capability, for example on a Coding agent.
 
-Without a managed sandbox, as on the Bashkit Worker harness, the tool copies
+Without a managed sandbox, as on a Worker with no sandbox policy, the tool copies
 the head's text files into the session files at the same path instead, where
 `bash` (`grep`, `rg`, `find`, `cat`) and the file tools read them. That copy is
 a snapshot, not a repository: there is no git history, so get the change itself

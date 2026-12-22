@@ -310,6 +310,8 @@ pub fn resolve_snapshot_capabilities(
         communication: Some(snapshot.communication),
         mcp_servers: Default::default(),
     };
+    let mut effective_overlay = effective_overlay;
+    crate::capabilities::without_turned_off_builtins(&mut effective_overlay.capabilities);
     let resolved_capability_configs =
         resolve_capability_configs(&effective_overlay.capabilities, capability_registry)
             .unwrap_or_else(|error| {
@@ -340,6 +342,7 @@ pub fn resolve_runtime_capabilities(
             .chain([AgentConfigOverlay::from(session)]),
     );
     imply_mcp_connect_tool(&mut effective_overlay, capability_registry);
+    crate::capabilities::without_turned_off_builtins(&mut effective_overlay.capabilities);
     let resolved_capability_configs =
         resolve_capability_configs(&effective_overlay.capabilities, capability_registry)
             .unwrap_or_else(|error| {

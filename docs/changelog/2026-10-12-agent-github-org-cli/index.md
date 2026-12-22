@@ -4,7 +4,7 @@ description: "Connect GitHub suggests the organizations your team already uses f
 date: 2026-10-12
 kind: improvement
 significance: minor
-products: [platform, cloud, cli]
+products: [platform, cli]
 surfaces: [ui, api, cli]
 release: "0.48.0"
 links:

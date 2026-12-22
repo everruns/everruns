@@ -3,7 +3,7 @@ title: everruns model-presets
 description: "Named sets of models, one per job, that agents can use instead of the organization defaults. CLI reference for everruns model-presets: usage, flags and examples."
 sidebar:
   label: model-presets
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 <!-- Generated from the everruns CLI by `UPDATE_CLI_REFERENCE=1 cargo test -p everruns-cli the_cli_reference`. Edit command descriptions and examples in the code, not here. -->

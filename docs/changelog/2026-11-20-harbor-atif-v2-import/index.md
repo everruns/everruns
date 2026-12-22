@@ -4,7 +4,7 @@ description: Trajectories in Harbor's draft ATIF v2.0 format, including bundles 
 date: 2026-11-20
 kind: improvement
 significance: minor
-products: [platform, cloud, cli]
+products: [platform, cli]
 release: "0.54.0"
 surfaces: [api, cli]
 links:

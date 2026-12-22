@@ -4,7 +4,7 @@ description: Turns on Claude Opus 5.5, Fable 5.2 and Mythos 5.2 can ask for Anth
 date: 2026-11-21
 kind: feature
 significance: minor
-products: [platform, cloud, framework]
+products: [platform, framework]
 release: "0.54.0"
 surfaces: [api]
 links:

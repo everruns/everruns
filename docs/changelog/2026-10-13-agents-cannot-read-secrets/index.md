@@ -4,7 +4,7 @@ description: "Session secrets are now write-only to agents: secret_store stores,
 date: 2026-10-13
 kind: breaking
 significance: notable
-products: [platform, cloud]
+products: [platform]
 release: "0.49.0"
 surfaces: [api]
 links:

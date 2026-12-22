@@ -4,7 +4,7 @@ description: Approving an MCP client now completes even when its callback forwar
 date: 2026-10-18
 kind: fix
 significance: notable
-products: [platform, cloud]
+products: [platform]
 release: "0.49.0"
 surfaces: [ui, api]
 links:

@@ -381,10 +381,11 @@
         "required": false
       },
       {
-        "field": "harness_id",
-        "long": "harness-id",
+        "field": "harness",
+        "long": "harness",
         "kind": "string",
-        "required": false
+        "required": false,
+        "help": "Harness preset beneath the agent (`base`, `conversation`, `worker` or `coding`)."
       },
       {
         "field": "initial_files",
@@ -1333,19 +1334,12 @@
         "help": "Human-readable display name shown in UI. Falls back to `name` when absent."
       },
       {
-        "field": "harness_name",
+        "field": "harness",
         "long": "harness",
         "short": "H",
         "kind": "string",
         "required": false,
-        "help": "Addressable harness name."
-      },
-      {
-        "field": "harness_id",
-        "long": "harness-id",
-        "kind": "string",
-        "required": false,
-        "help": "Harness ID used as this agent's base execution environment."
+        "help": "Harness preset the agent runs on: `base`, `conversation`, `worker` or `coding`."
       },
       {
         "field": "id",
@@ -1486,7 +1480,7 @@
     ],
     "examples": [
       {
-        "intent": "Create an agent on the organization's default harness",
+        "intent": "Create an agent on the Conversation harness",
         "command": "everruns agents create --name triage --system-prompt 'Triage incoming issues' --harness conversation --reason 'Set up issue triage for support'"
       }
     ],
@@ -2503,10 +2497,11 @@
         "required": false
       },
       {
-        "field": "harness_id",
-        "long": "harness-id",
+        "field": "harness",
+        "long": "harness",
         "kind": "string",
-        "required": false
+        "required": false,
+        "help": "Harness preset to layer beneath this draft (`base`, `conversation`, `worker` or `coding`)."
       },
       {
         "field": "initial_files",
@@ -3390,7 +3385,8 @@
           "per_channel",
           "per_user",
           "shared_session",
-          "session_per_invocation"
+          "session_per_invocation",
+          "coordinated"
         ]
       },
       {
@@ -3952,19 +3948,12 @@
         "help": "Human-readable display name shown in UI."
       },
       {
-        "field": "harness_name",
+        "field": "harness",
         "long": "harness",
         "short": "H",
         "kind": "string",
         "required": false,
-        "help": "Addressable harness name."
-      },
-      {
-        "field": "harness_id",
-        "long": "harness-id",
-        "kind": "string",
-        "required": false,
-        "help": "Harness ID used as this agent's base execution environment."
+        "help": "Harness preset to move the agent to (`base`, `conversation`, `worker` or `coding`)."
       },
       {
         "field": "identity_id",
@@ -4177,19 +4166,12 @@
         "help": "Human-readable display name shown in UI. Falls back to `name` when absent."
       },
       {
-        "field": "harness_name",
+        "field": "harness",
         "long": "harness",
         "short": "H",
         "kind": "string",
         "required": false,
-        "help": "Addressable harness name."
-      },
-      {
-        "field": "harness_id",
-        "long": "harness-id",
-        "kind": "string",
-        "required": false,
-        "help": "Harness ID used as this agent's base execution environment."
+        "help": "Harness preset the agent runs on: `base`, `conversation`, `worker` or `coding`."
       },
       {
         "field": "identity_id",
@@ -8366,301 +8348,12 @@
     "output": "one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field."
   },
   {
-    "wire_name": "check_harness_name",
-    "path": [
-      "harnesses",
-      "check-name"
-    ],
-    "verb": "check",
-    "description": "Check whether a harness name is available.",
-    "method": "GET",
-    "http_path": "/v1/platform/harnesses/check-name",
-    "args": [
-      {
-        "field": "exclude_id",
-        "long": "exclude-id",
-        "kind": "string",
-        "required": false,
-        "help": "Harness id to ignore, so a harness can keep its own name."
-      },
-      {
-        "field": "name",
-        "long": "name",
-        "kind": "string",
-        "required": true,
-        "help": "Human-readable name."
-      }
-    ],
-    "examples": [
-      {
-        "intent": "Check a name is free before creating a harness",
-        "command": "everruns harnesses check-name check --name support-bot"
-      }
-    ],
-    "output": "one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field."
-  },
-  {
-    "wire_name": "copy_harness",
-    "path": [
-      "harnesses"
-    ],
-    "verb": "copy",
-    "description": "Copy a harness. Generates a unique name.",
-    "method": "POST",
-    "http_path": "/v1/platform/harnesses/{id}/copy",
-    "args": [
-      {
-        "field": "id",
-        "long": "id",
-        "position": 1,
-        "kind": "string",
-        "required": true,
-        "help": "Prefixed public identifier."
-      }
-    ],
-    "examples": [
-      {
-        "intent": "Start a new harness from an existing one",
-        "command": "everruns harnesses copy harness_01h9 --reason 'Fork for the EU deployment'"
-      }
-    ],
-    "output": "one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field."
-  },
-  {
-    "wire_name": "create_harness",
-    "path": [
-      "harnesses"
-    ],
-    "verb": "create",
-    "description": "Create a new harness with a name, system prompt, and optional capabilities.",
-    "method": "POST",
-    "http_path": "/v1/platform/harnesses",
-    "args": [
-      {
-        "field": "capabilities",
-        "long": "capabilities",
-        "kind": "json",
-        "required": false,
-        "help": "Capabilities to enable with per-harness configuration."
-      },
-      {
-        "field": "default_model_id",
-        "long": "default-model-id",
-        "kind": "string",
-        "required": false,
-        "help": "Default LLM model ID for this harness."
-      },
-      {
-        "field": "description",
-        "long": "description",
-        "kind": "string",
-        "required": false,
-        "help": "Description of what the harness does."
-      },
-      {
-        "field": "display_name",
-        "long": "display-name",
-        "kind": "string",
-        "required": false,
-        "help": "Human-readable display name shown in UI."
-      },
-      {
-        "field": "embedder_metadata",
-        "long": "embedder-metadata",
-        "kind": "json",
-        "required": false,
-        "help": "Arbitrary key-value metadata injected into LLM requests for observability."
-      },
-      {
-        "field": "initial_files",
-        "long": "initial-files",
-        "kind": "json",
-        "required": false,
-        "help": "Starter files copied into each new session for this harness."
-      },
-      {
-        "field": "intro_markdown",
-        "long": "intro-markdown",
-        "kind": "string",
-        "required": false,
-        "help": "Deprecated: configure conversation presentation on the Agent instead."
-      },
-      {
-        "field": "localizations",
-        "long": "localizations",
-        "kind": "json",
-        "required": false,
-        "help": "Locale-keyed display overlays."
-      },
-      {
-        "field": "mcpServers",
-        "long": "mcpServers",
-        "kind": "json",
-        "required": false
-      },
-      {
-        "field": "name",
-        "long": "name",
-        "kind": "string",
-        "required": true,
-        "help": "Name, unique per org."
-      },
-      {
-        "field": "network_access",
-        "long": "network-access",
-        "kind": "json",
-        "required": false
-      },
-      {
-        "field": "parent_harness_id",
-        "long": "parent-harness-id",
-        "kind": "string",
-        "required": false,
-        "help": "Optional parent harness to inherit from."
-      },
-      {
-        "field": "short_description",
-        "long": "short-description",
-        "kind": "string",
-        "required": false,
-        "help": "Deprecated: configure conversation presentation on the Agent instead."
-      },
-      {
-        "field": "starters",
-        "long": "starters",
-        "kind": "json",
-        "required": false,
-        "help": "Deprecated: configure conversation presentation on the Agent instead."
-      },
-      {
-        "field": "system_prompt",
-        "long": "system-prompt",
-        "kind": "string",
-        "required": false,
-        "help": "Base system prompt defining the harness's behavior."
-      },
-      {
-        "field": "tags",
-        "long": "tags",
-        "kind": "string_list",
-        "required": false,
-        "help": "Tags for organizing harnesses."
-      }
-    ],
-    "examples": [
-      {
-        "intent": "Create a harness with a prompt and a capability",
-        "command": "everruns harnesses create --name support-bot --system-prompt 'You answer support questions' --capabilities '[{\"ref\":\"web_fetch\"}]' --reason 'Base harness for support agents'"
-      }
-    ],
-    "output": "one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field."
-  },
-  {
-    "wire_name": "delete_harness",
-    "path": [
-      "harnesses"
-    ],
-    "verb": "delete",
-    "description": "Archive a harness (soft delete). Can be restored.",
-    "method": "DELETE",
-    "http_path": "/v1/platform/harnesses/{id}",
-    "args": [
-      {
-        "field": "id",
-        "long": "id",
-        "position": 1,
-        "kind": "string",
-        "required": true,
-        "help": "Prefixed public identifier."
-      }
-    ],
-    "examples": [
-      {
-        "intent": "Archive a harness you no longer use; it can be restored",
-        "command": "everruns harnesses delete harness_01h9 --reason 'Replaced by support-bot'"
-      }
-    ]
-  },
-  {
-    "wire_name": "destroy_harness",
-    "path": [
-      "harnesses"
-    ],
-    "verb": "destroy",
-    "description": "Permanently delete an archived harness.",
-    "method": "POST",
-    "http_path": "/v1/platform/harnesses/{id}/delete",
-    "args": [
-      {
-        "field": "id",
-        "long": "id",
-        "position": 1,
-        "kind": "string",
-        "required": true,
-        "help": "Prefixed public identifier."
-      }
-    ],
-    "examples": [
-      {
-        "intent": "Permanently remove an already-archived harness",
-        "command": "everruns harnesses destroy harness_01h9 --reason 'Retired after the archive window'"
-      }
-    ]
-  },
-  {
-    "wire_name": "adopt_harness_example",
-    "path": [
-      "harnesses",
-      "examples"
-    ],
-    "verb": "adopt",
-    "description": "Create an org harness from a harness example by name (see list_harness_examples), e.g. coding for the Yolop-based coding harness. The harness is named after the example, with a short suffix when that name is taken, and inherits from the example's parent harness. Agents then select it by that name.",
-    "method": "POST",
-    "http_path": "/v1/platform/harnesses/import",
-    "args": [
-      {
-        "field": "name",
-        "long": "name",
-        "position": 1,
-        "kind": "string",
-        "required": true,
-        "help": "Example name from list_harness_examples, such as `coding`."
-      }
-    ],
-    "examples": [
-      {
-        "intent": "Add the Coding harness to the org so agents can use it",
-        "command": "everruns harnesses examples adopt coding --reason 'Coding agents need the Coding harness'"
-      }
-    ],
-    "output": "one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field."
-  },
-  {
-    "wire_name": "list_harness_examples",
-    "path": [
-      "harnesses",
-      "examples"
-    ],
-    "verb": "list",
-    "description": "List adoptable harness examples (ready-made harnesses such as coding, the Yolop-based coding harness, and data-analyst): name, description, parent harness, capabilities. They are not in list_harnesses until adopted; adopt one by name with adopt_harness_example before building a harness from scratch.",
-    "method": "GET",
-    "http_path": "/v1/platform/harness-examples",
-    "args": [],
-    "examples": [
-      {
-        "intent": "Find a ready-made harness (such as coding) before writing one by hand",
-        "command": "everruns harnesses examples list"
-      }
-    ],
-    "output": "a JSON array. Read the items with jq '.[]'."
-  },
-  {
     "wire_name": "get_harness",
     "path": [
       "harnesses"
     ],
     "verb": "get",
-    "description": "Get a single harness by ID or name.",
+    "description": "Show one harness preset (base, conversation, worker or coding) with its capabilities.",
     "method": "GET",
     "http_path": "/v1/platform/harnesses/{id}",
     "args": [
@@ -8670,13 +8363,13 @@
         "position": 1,
         "kind": "string",
         "required": true,
-        "help": "Prefixed public identifier."
+        "help": "Preset name: `base`, `conversation`, `worker` or `coding`."
       }
     ],
     "examples": [
       {
-        "intent": "Show a harness by id or name",
-        "command": "everruns harnesses get harness_01h9"
+        "intent": "Show what the Worker harness gives an agent",
+        "command": "everruns harnesses get worker"
       }
     ],
     "output": "one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field."
@@ -8687,219 +8380,17 @@
       "harnesses"
     ],
     "verb": "list",
-    "description": "List all active harnesses in the org. Use search for name search, include_archived=true to include archived. Ready-made harnesses such as coding are examples and appear here only after adoption: see list_harness_examples.",
+    "description": "List the harness presets an agent or session can run on: base, conversation, worker and coding.",
     "method": "GET",
     "http_path": "/v1/platform/harnesses",
-    "args": [
-      {
-        "field": "include_archived",
-        "long": "include-archived",
-        "kind": "boolean",
-        "required": false,
-        "help": "Include archived harnesses."
-      },
-      {
-        "field": "search",
-        "long": "search",
-        "kind": "string",
-        "required": false,
-        "help": "Only harnesses whose name matches this text."
-      }
-    ],
+    "args": [],
     "examples": [
       {
-        "intent": "Find harnesses by name when you do not know the id",
-        "command": "everruns harnesses list --search support"
+        "intent": "See which harness presets an agent can run on",
+        "command": "everruns harnesses list"
       }
     ],
     "output": "a JSON array. Read the items with jq '.[]'."
-  },
-  {
-    "wire_name": "preview_harness",
-    "path": [
-      "harnesses"
-    ],
-    "verb": "preview",
-    "description": "Preview the final harness shape with capabilities applied.",
-    "method": "POST",
-    "http_path": "/v1/platform/harnesses/preview",
-    "args": [
-      {
-        "field": "capabilities",
-        "long": "capabilities",
-        "kind": "json",
-        "required": false,
-        "help": "Capabilities to apply, each `{\"ref\": ..., \"config\": ...}`."
-      },
-      {
-        "field": "mcp_servers",
-        "long": "mcp-servers",
-        "kind": "json",
-        "required": false
-      },
-      {
-        "field": "parent_harness_id",
-        "long": "parent-harness-id",
-        "kind": "string",
-        "required": false
-      },
-      {
-        "field": "system_prompt",
-        "long": "system-prompt",
-        "kind": "string",
-        "required": false,
-        "help": "Base system prompt to preview."
-      }
-    ],
-    "examples": [
-      {
-        "intent": "See the final prompt and tools a harness would produce before saving it",
-        "command": "everruns harnesses preview --system-prompt 'You answer support questions' --capabilities '[{\"ref\":\"web_fetch\"}]'"
-      }
-    ],
-    "output": "one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field."
-  },
-  {
-    "wire_name": "update_harness",
-    "path": [
-      "harnesses"
-    ],
-    "verb": "update",
-    "description": "Update a harness. Only provided fields are changed.",
-    "method": "PATCH",
-    "http_path": "/v1/platform/harnesses/{id}",
-    "args": [
-      {
-        "field": "id",
-        "long": "id",
-        "position": 1,
-        "kind": "string",
-        "required": true,
-        "help": "Prefixed public identifier."
-      },
-      {
-        "field": "capabilities",
-        "long": "capabilities",
-        "kind": "json",
-        "required": false,
-        "help": "Replace the capability list entirely; omit to leave unchanged."
-      },
-      {
-        "field": "default_model_id",
-        "long": "default-model-id",
-        "kind": "string",
-        "required": false,
-        "help": "New default model selected when sessions inherit from this harness; omit to leave unchanged."
-      },
-      {
-        "field": "description",
-        "long": "description",
-        "kind": "string",
-        "required": false,
-        "help": "Human-readable description."
-      },
-      {
-        "field": "display_name",
-        "long": "display-name",
-        "kind": "string",
-        "required": false,
-        "help": "Human-readable display name."
-      },
-      {
-        "field": "embedder_metadata",
-        "long": "embedder-metadata",
-        "kind": "json",
-        "required": false,
-        "help": "Replace the embedder metadata map entirely; omit to leave unchanged."
-      },
-      {
-        "field": "initial_files",
-        "long": "initial-files",
-        "kind": "json",
-        "required": false,
-        "help": "Replace the initial-files list entirely; omit to leave unchanged."
-      },
-      {
-        "field": "intro_markdown",
-        "long": "intro-markdown",
-        "kind": "string",
-        "required": false,
-        "help": "Deprecated: configure conversation presentation on the Agent instead."
-      },
-      {
-        "field": "localizations",
-        "long": "localizations",
-        "kind": "json",
-        "required": false
-      },
-      {
-        "field": "mcpServers",
-        "long": "mcpServers",
-        "kind": "json",
-        "required": false
-      },
-      {
-        "field": "name",
-        "long": "name",
-        "kind": "string",
-        "required": false,
-        "help": "Name, unique per org."
-      },
-      {
-        "field": "network_access",
-        "long": "network-access",
-        "kind": "json",
-        "required": false
-      },
-      {
-        "field": "parent_harness_id",
-        "long": "parent-harness-id",
-        "kind": "string",
-        "required": false,
-        "help": "New parent harness for inheritance."
-      },
-      {
-        "field": "short_description",
-        "long": "short-description",
-        "kind": "string",
-        "required": false,
-        "help": "Deprecated: configure conversation presentation on the Agent instead."
-      },
-      {
-        "field": "starters",
-        "long": "starters",
-        "kind": "json",
-        "required": false,
-        "help": "Deprecated: configure conversation presentation on the Agent instead."
-      },
-      {
-        "field": "status",
-        "long": "status",
-        "kind": "string",
-        "required": false
-      },
-      {
-        "field": "system_prompt",
-        "long": "system-prompt",
-        "kind": "string",
-        "required": false,
-        "help": "New system prompt the harness contributes to sessions; omit to leave unchanged."
-      },
-      {
-        "field": "tags",
-        "long": "tags",
-        "kind": "string_list",
-        "required": false,
-        "help": "Replace the tag list entirely; omit to leave unchanged."
-      }
-    ],
-    "examples": [
-      {
-        "intent": "Change a harness's system prompt",
-        "command": "everruns harnesses update harness_01h9 --system-prompt 'You answer support questions concisely' --reason 'Tighten replies'"
-      }
-    ],
-    "output": "one JSON object. Read fields with jq; nested settings stay nested, such as '.config.target', and a list sits in one named field."
   },
   {
     "wire_name": "list_finding_actions",
@@ -12474,13 +11965,6 @@
         "required": false
       },
       {
-        "field": "base_harness_id",
-        "long": "base-harness-id",
-        "kind": "string",
-        "required": false,
-        "help": "Base harness to use when a session is started without an explicit harness_id."
-      },
-      {
         "field": "chat_model_id",
         "long": "chat-model-id",
         "kind": "string",
@@ -12499,20 +11983,6 @@
         "long": "coding-model-request-defaults",
         "kind": "json",
         "required": false
-      },
-      {
-        "field": "default_harness_id",
-        "long": "default-harness-id",
-        "kind": "string",
-        "required": false,
-        "help": "Default harness to preselect in the UI for new sessions. Mutually exclusive with `default_har..."
-      },
-      {
-        "field": "default_harness_name",
-        "long": "default-harness-name",
-        "kind": "string",
-        "required": false,
-        "help": "Alternative to `default_harness_id` — looked up by stable name within the org. Mutually exclu..."
       },
       {
         "field": "default_model_id",
@@ -12620,7 +12090,7 @@
     ],
     "examples": [
       {
-        "intent": "Rename the active organization while preserving its model and harness defaults",
+        "intent": "Rename the active organization while preserving its model defaults",
         "command": "everruns orgs update --org org_01h9 --name 'Northstar Support' --reason 'Use the team name'"
       }
     ],
@@ -16758,19 +16228,12 @@
         "help": "Optional objective for the session."
       },
       {
-        "field": "harness_name",
+        "field": "harness",
         "long": "harness",
         "short": "H",
         "kind": "string",
         "required": false,
-        "help": "Harness name (e.g."
-      },
-      {
-        "field": "harness_id",
-        "long": "harness-id",
-        "kind": "string",
-        "required": false,
-        "help": "ID of the harness for this session (format: harness_{32-hex}). If omitted, the harness is der..."
+        "help": "Harness preset for this session: `base`, `conversation`, `worker` or `coding`."
       },
       {
         "field": "hints",

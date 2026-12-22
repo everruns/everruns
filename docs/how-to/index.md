@@ -5,7 +5,7 @@ sidebar:
   order: 0
 ---
 
-These guides target the Everruns Platform (the Everruns demo instance or self-hosted). Framework guides live under [/framework/](/framework/).
+These guides target the self-hosted Everruns Platform. Framework guides live under [/framework/](/framework/).
 
 Each how-to here solves one concrete problem. They assume you already understand the basics (read the [Tutorials](/tutorials/run-an-agent/) first) and they don't try to teach concepts (see [Explanation](/explanation/) for that).
 
@@ -15,7 +15,7 @@ Each how-to here solves one concrete problem. They assume you already understand
 - [Give an agent web access](/how-to/give-an-agent-web-access/), `web_fetch`, network policies, allowlists.
 - [Define agents as files](/how-to/define-agents-as-files/), version-controllable agent definitions in Markdown, TOML, or YAML.
 - [Use AGENTS.md for project instructions](/how-to/use-agents-md/), inject project-level context into the system prompt.
-- [Customize a harness](/how-to/customize-a-harness/), create your own harness as a starting point for many agents.
+- [Customize an agent's runtime](/how-to/customize-a-harness/), pick a harness preset and tune it per agent.
 - [Share knowledge with OKF](/how-to/share-knowledge-with-okf/), import/export Knowledge Bases as Open Knowledge Format bundles, managed like code.
 - [Migrate between LLM providers](/how-to/migrate-providers/), swap OpenAI ↔ Anthropic ↔ Gemini without rewriting agents.
 

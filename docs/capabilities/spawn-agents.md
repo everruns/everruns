@@ -1,7 +1,7 @@
 ---
 title: Spawn agents
 description: One-off calls to other agents with spawn_agent. A brief goes in, a result comes back, and the spawned agent is done.
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 | | |

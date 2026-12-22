@@ -4,7 +4,7 @@ description: Recursive copies using source/. preserve nested companion files, hi
 date: 2026-10-29
 kind: fix
 significance: notable
-products: [bashkit, cloud]
+products: [bashkit]
 cloud: 2026-10-30
 surfaces: [code, agent]
 links:

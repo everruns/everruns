@@ -4,7 +4,7 @@ description: "Org admins link Everruns GitHub App installations in Settings, and
 date: 2026-10-12
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui, api]
 links:
   docs: [/how-to/summarize-github-pull-requests/]

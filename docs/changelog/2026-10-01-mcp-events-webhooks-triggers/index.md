@@ -4,7 +4,7 @@ description: With the experimental MCP Events flag, MCP clients subscribe to sig
 date: 2026-10-01
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [agent, api]
 release: "0.34.0"
 links:

@@ -10,8 +10,7 @@ replacement for live flags, IDs, or output fields.
 check `everruns status` and `everruns whoami`. `everruns docker up` and
 `everruns k8s up` sign the CLI in to the person's own install (profiles
 `local` and `k8s`); `--api-url` selects another deployment. Without a profile
-the CLI targets the demo instance at `https://app.everruns.com/api`, which is a
-demo, not a hosted service. Inspect
+the CLI targets `http://localhost:9300/api`. Inspect
 `everruns orgs --help` to select the requested organization when necessary.
 Use `-o json` for pipelines; normal CLI output defaults to text. Never request
 or embed a credential in chat, agent instructions, files, or examples.
@@ -104,12 +103,11 @@ write failure, inspect current state before repeating it.
   on update to retain the choice, or use `default` to restore the driver default.
   Verify the saved provider after the authorized change. Keep credentials in
   the existing secure setup flow. Older deployments may not expose this field.
-- **Start from an example:** ready-made agents and harnesses are adoptable
-  examples, not in `agents list` or `harnesses list` until adopted. Review
-  `everruns agents examples list` and `everruns harnesses examples list`
-  before building from scratch, and adopt with `everruns harnesses examples
-  adopt coding --reason '...'` (Coding is the Yolop-based coding harness) or
-  `everruns agents examples adopt <name> --reason '...'`.
+- **Start from an example:** ready-made agents are adoptable examples, not in
+  `agents list` until adopted. Review `everruns agents examples list` before
+  building from scratch, and adopt with `everruns agents examples adopt <name>
+  --reason '...'`. Harnesses are built-in presets picked with `--harness`
+  (`base`, `conversation`, `worker`, `coding`); an agent without one runs on Base.
 - **Create or change an agent:** activate [agent-authoring.md](agent-authoring.md). Use the
   current host's command surface for its examples. In Platform Chat, its MCP
   transport instructions apply only to external clients: keep using the bound

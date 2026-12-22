@@ -144,8 +144,6 @@ export const messages: Readonly<Record<string, string>> = {
   "Loading the Slack app manifest…": "Завантаження маніфесту програми Slack…",
   "Loading trigger...": "Тригер завантаження...",
   "Loading triggers…": "Тригери завантаження…",
-  "Locked by the selected Harness. Agent and Session overrides are disabled.":
-    "Заблоковано вибраною Обв’язкою. Перевизначення агента та сеансу вимкнено.",
   "Logo URL": "URL-адреса логотипу",
   "Lower this if the provider says it can only afford fewer tokens.":
     "Знизьте значення, якщо постачальник каже, що може дозволити собі лише меншу кількість токенів.",

@@ -4,7 +4,7 @@ description: New Daytona sandboxes see the session's files through a FUSE mount,
 date: 2026-12-08
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [agent]
 links:
   docs: [/explanation/architecture/#session-files-in-sandboxes, /agentd/production/#sandbox-file-mounts]

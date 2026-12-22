@@ -3,7 +3,7 @@ title: everruns plugin-marketplaces
 description: "Sources of installable plugins. CLI reference for everruns plugin-marketplaces: usage, flags and examples."
 sidebar:
   label: plugin-marketplaces
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 <!-- Generated from the everruns CLI by `UPDATE_CLI_REFERENCE=1 cargo test -p everruns-cli the_cli_reference`. Edit command descriptions and examples in the code, not here. -->

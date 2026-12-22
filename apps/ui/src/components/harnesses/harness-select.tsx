@@ -3,11 +3,10 @@
 import { localizedEntityDescription } from "@/lib/entity-localization";
 import { useLocale as useDisplayLocale, useUiTranslations } from "@/providers/locale-provider";
 
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo } from "react";
 import { Combobox } from "@/components/ui/combobox";
 import { useHarnesses } from "@/hooks";
 import type { Harness } from "@/lib/api/types";
-import { isHarnessDeprecated } from "@/lib/harness-deprecation";
 import { getDisplayName } from "@/lib/entity-lifecycle";
 
 // The decision guide lives in the public docs so the picker and the docs never
@@ -17,10 +16,10 @@ export const HARNESS_GUIDE_URL = "https://everruns.com/docs/features/harnesses/#
 interface HarnessSelectProps {
   /** Optional ID for the select trigger */
   id?: string;
-  /** Selected harness ID */
+  /** Selected harness preset name (`base`, `conversation`, `worker`, `coding`) */
   value: string;
-  /** Callback when selection changes */
-  onValueChange: (harnessId: string) => void;
+  /** Callback when selection changes, with the preset name */
+  onValueChange: (harnessName: string) => void;
   /** Placeholder text when nothing selected */
   placeholder?: string;
   /** Additional className for trigger */
@@ -31,14 +30,12 @@ interface HarnessSelectProps {
   includeNoneOption?: boolean;
   /** Label for the empty option */
   noneLabel?: string;
-  /** Harness IDs to omit from the dropdown */
-  excludeIds?: string[];
 }
 
 /**
- * Harness select dropdown that displays harness names but uses IDs as values.
- * Each option, and the closed control, includes the harness purpose so the
- * choice is understandable without opening the harness itself.
+ * Harness preset select. Harnesses are code presets addressed by name, so the
+ * value is the preset name. Each option, and the closed control, includes the
+ * preset's purpose so the choice is understandable without opening it.
  */
 export function HarnessSelect({
   id,
@@ -49,30 +46,18 @@ export function HarnessSelect({
   disabled,
   includeNoneOption = false,
   noneLabel = "None",
-  excludeIds = [],
 }: HarnessSelectProps) {
   const { displayLocale } = useDisplayLocale();
   const ui = useUiTranslations();
-  const [showDeprecated, setShowDeprecated] = useState(false);
   const noneValue = "__none__";
   const purposeId = `${useId()}-purpose`;
   const { data: harnesses = [], isLoading, error } = useHarnesses();
-  const filteredHarnesses = useMemo(
-    () =>
-      harnesses.filter(
-        (harness) =>
-          !excludeIds.includes(harness.id) &&
-          (showDeprecated || harness.id === value || !isHarnessDeprecated(harness)),
-      ),
-    [excludeIds, harnesses, showDeprecated, value],
-  );
-
   const harnessMap = useMemo(() => {
-    return new Map<string, Harness>(filteredHarnesses.map((h) => [h.id, h]));
-  }, [filteredHarnesses]);
+    return new Map<string, Harness>(harnesses.map((h) => [h.name, h]));
+  }, [harnesses]);
 
-  // Resolve ID → name. When harnesses haven't loaded yet (org switch race),
-  // show "Loading…" instead of the raw ID (EVE-142).
+  // Resolve name → display name. When harnesses haven't loaded yet (org
+  // switch race), show "Loading…" instead of the raw name (EVE-142).
   // When no value is set and includeNoneOption is true, show the noneLabel.
   const selected = value ? harnessMap.get(value) : undefined;
   const displayValue = value
@@ -99,24 +84,12 @@ export function HarnessSelect({
         className={className}
         options={[
           ...(includeNoneOption ? [{ value: noneValue, label: ui(noneLabel) }] : []),
-          ...filteredHarnesses.map((harness) => ({
-            value: harness.id,
+          ...harnesses.map((harness) => ({
+            value: harness.name,
             label: getDisplayName(harness, displayLocale),
             description: localizedEntityDescription(harness, displayLocale).trim(),
           })),
         ]}
-        footer={
-          harnesses.some(isHarnessDeprecated) ? (
-            <button
-              type="button"
-              className="w-full px-2 py-1.5 text-left text-sm text-muted-foreground"
-              onClick={() => setShowDeprecated((shown) => !shown)}
-              aria-pressed={showDeprecated}
-            >
-              {showDeprecated ? ui("Hide deprecated") : ui("Show deprecated")}
-            </button>
-          ) : undefined
-        }
       />
       {purpose ? (
         <p id={purposeId} className="line-clamp-3 text-xs leading-snug text-muted-foreground">

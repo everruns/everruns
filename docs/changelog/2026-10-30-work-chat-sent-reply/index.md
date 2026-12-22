@@ -4,7 +4,7 @@ description: A message the Agent sends is the reply, not a work-log preview. A s
 date: 2026-10-30
 kind: fix
 significance: minor
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui, agent]
 links:
   docs: [/features/channels/#work-chat, /features/explicit-communication/]

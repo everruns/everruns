@@ -269,7 +269,7 @@ export type * from "./channel-types";
  * The bindings a messaging transport can offer — it keys off an inbound message.
  * Mirrors `ChannelType::allowed_bindings()` for Slack.
  */
-export type SessionStrategy = Extract<SessionBinding, "per_thread" | "per_channel" | "per_user">;
+export type SessionStrategy = Exclude<SessionBinding, "shared_session" | "session_per_invocation">;
 
 /**
  * The bindings a trigger or request/reply endpoint can offer — nothing is
@@ -1835,10 +1835,8 @@ export interface CreateSessionRequest {
    *  (the default); every other source is
    *  server-owned. */
   source?: SessionSource;
-  /** Harness ID for this session. If omitted, the harness is derived from the agent (when one is supplied), else the org default harness. */
-  harness_id?: string;
-  /** Harness name, resolved within the org. Mutually exclusive with `harness_id`. */
-  harness_name?: string;
+  /** Harness preset (`base`, `conversation`, `worker`, `coding`). Omit to use the agent's harness, or Base without an agent. */
+  harness?: string;
   /** Agent ID to work in this session (optional). Mutually exclusive with `agent_name`. */
   agent_id?: string;
   /** Agent name to work in this session (optional). Mutually exclusive with `agent_id`. */

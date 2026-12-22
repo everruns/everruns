@@ -4,7 +4,7 @@ description: "Trace API responses expose command exit codes, and the runtime pre
 date: 2026-11-21
 kind: fix
 significance: minor
-products: [platform, cloud]
+products: [platform]
 release: "0.54.0"
 surfaces: [api, agent]
 links:

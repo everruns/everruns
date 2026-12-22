@@ -4,7 +4,7 @@ description: Follow thousands of sessions through model iterations and tools, ma
 date: 2026-10-14
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 release: "0.49.0"
 surfaces: [ui, api, operations]
 links:

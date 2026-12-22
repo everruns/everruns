@@ -45,7 +45,7 @@ async fn fixture(role: OrgRole) -> Ctx {
 fn request() -> CreateSessionRequest {
     CreateSessionRequest {
         source: Some(SessionSource::Playground),
-        harness_name: Some("generic".into()),
+        harness_name: Some("worker".into()),
         ..Default::default()
     }
 }

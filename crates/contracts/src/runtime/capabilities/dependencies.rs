@@ -205,6 +205,23 @@ pub fn find_exclusive_conflict<S: AsRef<str>>(
         })
 }
 
+/// Drop built-in refs a layer switched off (`{"enabled": false}`), except the
+/// locked system capabilities. Plugin refs keep their marker: collection
+/// drops turned-off plugins itself.
+///
+/// Hosts call this on the merged overlay so code that reads a capability's
+/// config straight from the list (compaction policy, for one) sees the same
+/// set the resolver does.
+pub fn without_turned_off_builtins(configs: &mut Vec<AgentCapabilityConfig>) {
+    configs.retain(|config| {
+        let id = config.capability_id();
+        carries_declarative_definition(id)
+            || crate::is_plugin_capability(id)
+            || !crate::capability::is_turned_off(config.config_value())
+            || crate::capability::is_locked_capability(id)
+    });
+}
+
 /// Resolve dependency-expanded capability configs, preserving explicit config on selected IDs.
 ///
 /// Dependencies are inserted with empty configs. If the same capability is provided more than
@@ -217,6 +234,35 @@ pub fn resolve_capability_configs(
     // `run_conversation`) fold into the current ones before anything else.
     let canonical =
         crate::capability::delegation::canonicalize_delegation_capabilities(selected_configs);
+    // A built-in ref an agent or session switched off (`{"enabled": false}`)
+    // leaves the selection. Locked system capabilities ignore the marker. If
+    // something else depends on a switched-off capability it still comes back
+    // through dependency resolution, with its default config, because the
+    // dependent cannot run without it.
+    let turned_off: std::collections::HashSet<String> = canonical
+        .iter()
+        .filter(|config| {
+            !carries_declarative_definition(config.capability_id())
+                && !crate::is_plugin_capability(config.capability_id())
+                && crate::capability::is_turned_off(config.config_value())
+        })
+        .map(|config| {
+            let id = config.capability_id();
+            registry.canonical_id(id).unwrap_or(id).to_string()
+        })
+        .filter(|id| !crate::capability::is_locked_capability(id))
+        .collect();
+    let canonical: Vec<AgentCapabilityConfig> = if turned_off.is_empty() {
+        canonical
+    } else {
+        canonical
+            .into_iter()
+            .filter(|config| {
+                let id = config.capability_id();
+                !turned_off.contains(registry.canonical_id(id).unwrap_or(id))
+            })
+            .collect()
+    };
     let selected_configs = canonical.as_slice();
     let mut selected_ids: Vec<String> = Vec::new();
     // Configs a definition (a plugin) installs with: used only when the agent
@@ -242,6 +288,10 @@ pub fn resolve_capability_configs(
                     .canonical_id(&installed.capability_ref)
                     .unwrap_or(&installed.capability_ref)
                     .to_string();
+                // The agent's own turn-off beats a plugin's install.
+                if turned_off.contains(&id) {
+                    continue;
+                }
                 installed_configs
                     .entry(id)
                     .or_insert_with(|| installed.config.clone());
@@ -256,6 +306,12 @@ pub fn resolve_capability_configs(
     // still attaches to the (canonical) resolved capability ID.
     let explicit_configs: std::collections::HashMap<String, serde_json::Value> = selected_configs
         .iter()
+        // A turn-off marker left on a built-in (a locked one) is not a config.
+        // Plugins keep theirs: collection drops turned-off plugins later.
+        .filter(|config| {
+            crate::is_plugin_capability(config.capability_id())
+                || !crate::capability::is_turned_off(config.config_value())
+        })
         .map(|config| {
             let id = config.capability_id();
             let id = registry.canonical_id(id).unwrap_or(id);

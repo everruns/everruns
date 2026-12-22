@@ -4,7 +4,7 @@ description: Claude Sonnet 5.5 becomes the favorite Sonnet model, GPT-6.1 Sol ad
 date: 2026-09-30
 kind: feature
 significance: notable
-products: [platform, cloud, framework]
+products: [platform, framework]
 surfaces: [ui, api]
 release: "0.33.0"
 links:

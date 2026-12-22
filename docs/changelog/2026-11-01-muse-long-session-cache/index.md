@@ -5,7 +5,7 @@ date: 2026-11-01
 release: "0.51.0"
 kind: fix
 significance: notable
-products: [platform, cloud, framework]
+products: [platform, framework]
 surfaces: [agent]
 links:
   docs: [/capabilities/prompt-caching/]

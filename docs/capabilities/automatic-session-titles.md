@@ -1,7 +1,7 @@
 ---
 title: Automatic session titles
 description: Automatically name conversations and update titles when the primary topic changes, independently of the agent's tools.
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 | | |

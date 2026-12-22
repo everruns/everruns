@@ -569,7 +569,7 @@ pub async fn collect_capability_tools_with_configs(
 /// (`{"enabled": false}`): a session-level ref that replaces the agent's when
 /// the layers merge, so the plugin is left out of that conversation.
 pub fn is_plugin_turned_off(config: &serde_json::Value) -> bool {
-    config.get("enabled") == Some(&serde_json::Value::Bool(false))
+    crate::capability::is_turned_off(config)
 }
 
 /// Drop plugins turned off for this conversation, and plugin definitions that need more than the whole capability list

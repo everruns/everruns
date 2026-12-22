@@ -1,7 +1,7 @@
 ---
 title: Coordinator
 description: Make an agent behave as a coordinator. It hands work to threads, follows them, and reports back, instead of doing the work itself.
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 | | |

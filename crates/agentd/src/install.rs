@@ -333,16 +333,16 @@ pub fn valid_name(name: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
 }
 
-/// Names of secrets and settings: printable ASCII without spaces, `/`
-/// (a path segment) or `@` (which separates a scoped secret's name from
-/// its scope), so a controller can use its own ids (`web-search-key:{id}`,
-/// `MCP_{agent}_{server}_{header}`); percent-encode them in the path.
+/// Names of secrets and settings: text without control characters, `/`,
+/// `\\` or `@` (a scoped secret's separator), so a controller can use its
+/// own ids (`llm:{provider name}`, spaces included), percent-encoded.
 pub fn valid_key(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 200
+        && name.trim() == name
         && name
-            .bytes()
-            .all(|b| b.is_ascii_graphic() && !matches!(b, b'/' | b'@' | b'\\'))
+            .chars()
+            .all(|c| !c.is_control() && !matches!(c, '/' | '@' | '\\'))
 }
 
 fn internal(error: impl std::fmt::Display) -> ApiError {

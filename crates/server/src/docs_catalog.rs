@@ -56,6 +56,7 @@ fn describe(capability: &dyn Capability) -> Value {
         "dependencies": info.dependencies,
         "features": info.features,
         "docs_slug": info.docs_slug,
+        "tier": info.tier,
     })
 }
 

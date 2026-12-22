@@ -1,18 +1,18 @@
 ---
 type: Test Case
-title: "TC001: AGENTS.md Applied via Generic Harness"
-description: "Verify that AGENTS.md instructions are automatically applied when using the Generic harness (which includes `agent_instructions` capability by default)."
+title: "TC001: AGENTS.md Applied via Worker Harness"
+description: "Verify that AGENTS.md instructions are automatically applied when using the Worker harness (which includes `agent_instructions` capability by default)."
 tags:
   - everruns
   - test-case
   - api
   - agent-instructions
 ---
-# TC001: AGENTS.md Applied via Generic Harness
+# TC001: AGENTS.md Applied via Worker Harness
 
 ## Description
 
-Verify that AGENTS.md instructions are automatically applied when using the Generic harness (which includes `agent_instructions` capability by default). The agent should follow instructions written to AGENTS.md on subsequent turns.
+Verify that AGENTS.md instructions are automatically applied when using the Worker harness (which includes `agent_instructions` capability by default). The agent should follow instructions written to AGENTS.md on subsequent turns.
 
 ## Preconditions
 
@@ -23,13 +23,13 @@ Verify that AGENTS.md instructions are automatically applied when using the Gene
 
 | Field | Value |
 |-------|-------|
-| Harness | Generic (`harness_01933b5a000070008000000000000602`) |
+| Harness | Worker (`worker`) |
 | AGENTS.md Content | `# Instructions\n\nAlways end your response with "-- Agent X"` |
 | User Message | `What is 2+2?` |
 
 ## Steps
 
-1. Create session with Generic harness:
+1. Create session with Worker harness:
    ```bash
    curl -s -X POST "http://localhost:9000/v1/platform/sessions" \
      -H "Content-Type: application/json" \

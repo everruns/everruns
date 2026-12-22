@@ -23,6 +23,31 @@ impl PostgresWorkflowEventStore {
         LIMIT 1
     )
 "#;
+
+    /// How many of the schedule's last `$2` dispatched tasks a worker is
+    /// still running.
+    ///
+    /// Decision (2026-12-20): an activity schedule's `max_concurrent` counts
+    /// the tasks it enqueued that are claimed, not `running` execution rows.
+    /// Atomic dispatch records every activity occurrence as completed or
+    /// skipped, so a `running` row on an activity schedule is a leftover of
+    /// the pre-dispatch path that will never finish. Three such rows from
+    /// 2026-10-29 skipped `agent-source-sync` every tick for seven weeks, and
+    /// five other cluster jobs the same way. Same index walk as
+    /// [`Self::LAST_DISPATCHED_TASK_PENDING`]: only the last `$2` dispatches
+    /// can hold a claim the limit cares about.
+    #[doc(hidden)]
+    pub const DISPATCHED_TASKS_IN_FLIGHT: &'static str = r#"
+    SELECT COUNT(*)
+    FROM durable_task_queue t
+    WHERE t.status = 'claimed' AND t.id IN (
+        SELECT e.task_id
+        FROM durable_schedule_executions e
+        WHERE e.schedule_id = $1 AND e.task_id IS NOT NULL
+        ORDER BY e.created_at DESC
+        LIMIT $2
+    )
+"#;
 }
 
 #[async_trait]
@@ -327,23 +352,22 @@ impl Schedules for PostgresWorkflowEventStore {
         {
             return Ok(None);
         }
-        let running: i64 = sqlx::query_scalar(
-            r#"SELECT COUNT(*) FROM durable_schedule_executions
-               WHERE schedule_id = $1 AND status = 'running'"#,
-        )
-        .bind(schedule_id)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db_error)?;
+        let max_concurrent = row.get::<Option<i32>, _>("max_concurrent");
+        let running: i64 = match max_concurrent {
+            Some(max) => sqlx::query_scalar(Self::DISPATCHED_TASKS_IN_FLIGHT)
+                .bind(schedule_id)
+                .bind(i64::from(max.max(0)))
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db_error)?,
+            None => 0,
+        };
         let pending: Option<bool> = sqlx::query_scalar(Self::LAST_DISPATCHED_TASK_PENDING)
             .bind(schedule_id)
             .fetch_optional(&mut *tx)
             .await
             .map_err(db_error)?;
-        let reason = if row
-            .get::<Option<i32>, _>("max_concurrent")
-            .is_some_and(|max| running >= i64::from(max))
-        {
+        let reason = if max_concurrent.is_some_and(|max| running >= i64::from(max)) {
             Some("max_concurrent limit reached")
         } else if pending.unwrap_or(false) {
             Some("previous task still pending")

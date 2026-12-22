@@ -140,6 +140,8 @@ conformance!(
     a_due_schedule_fires_once_across_schedulers,
     replayed_activity_occurrence_is_a_noop_after_claim,
     pending_task_skips_until_it_is_claimed,
+    leftover_running_execution_does_not_block,
+    claimed_task_holds_the_concurrency_slot,
     concurrent_reaps_settle_a_dead_task_once,
     registration_keeps_what_the_worker_reports,
     self_checks_replace_the_previous_report,

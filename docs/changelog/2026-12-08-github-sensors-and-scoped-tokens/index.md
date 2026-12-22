@@ -4,7 +4,7 @@ description: GitHub triggers can run a saved script that wakes the agent only wh
 date: 2026-12-08
 kind: feature
 significance: minor
-products: [platform, cloud]
+products: [platform]
 surfaces: [agent]
 links:
   docs: [/features/agent-triggers/#run-a-saved-script]

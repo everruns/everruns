@@ -4,7 +4,7 @@ description: "PACT delegated turns now discover account tools with the user's se
 date: 2026-10-14
 kind: fix
 significance: notable
-products: [platform, cloud]
+products: [platform]
 release: "0.49.0"
 surfaces: [agent, api]
 links:

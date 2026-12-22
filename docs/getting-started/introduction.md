@@ -1,23 +1,23 @@
 ---
 title: Start here
-description: Choose how you run Everruns (Framework, agentd, self-hosted Platform, or Everruns Demo) and go to the right first page.
+description: Choose how you run Everruns (Framework, agentd, or self-hosted Platform) and go to the right first page.
 sidebar:
   label: Start here
 ---
 
 Everruns is a durable agentic harness engine built on Rust. You can run it in
-four ways. They share the same agent model (agents, sessions, capabilities,
+three ways. They share the same agent model (agents, sessions, capabilities,
 events) and differ in how much infrastructure you operate.
 
-![One agent, four places to run it: the Framework embeds the everruns crate in your Rust process; agentd runs standalone as a durable session backend over HTTP and SSE; the self-hosted Platform adds the control plane, PostgreSQL, channels, and UI on top of agentd; and Everruns Demo is the same Platform hosted at app.everruns.com.](../images/concepts/run-modes.svg)
+![One agent, three places to run it: the Framework embeds the everruns crate in your Rust process; agentd runs standalone as a durable session backend over HTTP and SSE; the self-hosted Platform adds the control plane, PostgreSQL, channels, and UI on top of agentd.](../images/concepts/run-modes.svg)
 
-| | Framework | `agentd` | Self-hosted Platform | Everruns Demo |
-|---|---|---|---|---|
-| **For** | Rust developers embedding agents inside their own binary | Teams building their own app/auth/UI who want a durable agent backend | Teams that want multi-tenant orgs, channels, and an operator UI on their own infrastructure | Anyone who wants to try the Platform without operating it |
-| **You operate** | Your application process. No server, database, or daemon | One `agentd` binary (or 3-node Raft shards + executors + S3 for HA) | Control plane (API server, PostgreSQL, UI) + `agentd` data plane | Nothing. Everruns runs the Platform at [app.everruns.com](https://app.everruns.com) |
-| **You talk to it through** | The `everruns` Rust crate, in process | HTTP API, SSE stream, and `agentd` CLI | The REST API, SDKs, CLI, UI, and MCP | The REST API, SDKs, CLI, UI, and MCP |
-| **Cost** | Free and open source (MIT). You pay your model provider | Free and open source (MIT). You pay for your infrastructure and model providers | Free and open source (MIT). You pay for your infrastructure and model providers | Available promotional credit for built-in models, or your own provider keys. No credit purchases or top-ups |
-| **First page** | [Framework quickstart](/framework/quickstart/) | [agentd overview](/agentd/) & [quickstart](/agentd/quickstart/) | [On your machine](/getting-started/run-locally/), [Docker Compose](/getting-started/docker-compose/), or [Kubernetes](/getting-started/kubernetes/) | [Everruns Demo quickstart](/getting-started/cloud/) |
+| | Framework | `agentd` | Self-hosted Platform |
+|---|---|---|---|
+| **For** | Rust developers embedding agents inside their own binary | Teams building their own app/auth/UI who want a durable agent backend | Teams that want multi-tenant orgs, channels, and an operator UI on their own infrastructure |
+| **You operate** | Your application process. No server, database, or daemon | One `agentd` binary (or 3-node Raft shards + executors + S3 for HA) | Control plane (API server, PostgreSQL, UI) + `agentd` data plane |
+| **You talk to it through** | The `everruns` Rust crate, in process | HTTP API, SSE stream, and `agentd` CLI | The REST API, SDKs, CLI, UI, and MCP |
+| **Cost** | Free and open source (MIT). You pay your model provider | Free and open source (MIT). You pay for your infrastructure and model providers | Free and open source (MIT). You pay for your infrastructure and model providers |
+| **First page** | [Framework quickstart](/framework/quickstart/) | [agentd overview](/agentd/) & [quickstart](/agentd/quickstart/) | [On your machine](/getting-started/run-locally/), [Docker Compose](/getting-started/docker-compose/), or [Kubernetes](/getting-started/kubernetes/) |
 
 Pages across the Platform docs carry an **Applies to** row under the title that
 names which targets a feature covers.
@@ -87,21 +87,6 @@ Pick the page for where it runs:
 
 Operators continue with [Environment variables](/sre/environment-variables/).
 
-## Everruns Demo
-
-Use the Platform at [app.everruns.com](https://app.everruns.com) without running
-it. Explore the hosted demo with available promotional credit for built-in models,
-or connect your own provider keys. Credit purchases and top-ups are unavailable.
-
-```bash
-everruns login
-SESSION=$(everruns sessions create -q)
-everruns chat --session "$SESSION" "Say hello."
-```
-
-Next: [Everruns Demo quickstart](/getting-started/cloud/), which covers sign-up,
-tokens, the SDK, CLI and AI-tool setup, and how credit works.
-
 ## After the first page
 
 - [Concepts](/getting-started/concepts/): agents, sessions, harnesses,
@@ -109,6 +94,6 @@ tokens, the SDK, CLI and AI-tool setup, and how credit works.
 - [Use in AI Tools](/getting-started/use-in-ai-tools/): give Claude Code,
   Codex, Cursor or Gemini CLI the Everruns skill.
 - [Build your first agent](/tutorials/building-agents-using-sdk/): a guided SDK
-  lesson for the self-hosted Platform or Everruns Demo.
+  lesson for the self-hosted Platform.
 - [Capabilities](/capabilities/): the tools an agent can use, each marked with
   where it is available.

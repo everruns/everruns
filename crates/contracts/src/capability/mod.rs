@@ -65,8 +65,9 @@ pub use id::{
     parse_plugin_capability_id, plugin_capability_id, validate_capability_id,
 };
 pub use presets::{
-    BuiltInHarnessPreset, GENERIC_HARNESS_NAME, generic_capabilities,
-    legacy_worker_base_capabilities,
+    BuiltInHarnessPreset, LOCKED_SYSTEM_CAPABILITIES, MODEL_SYSTEM_CAPABILITIES,
+    RETIRED_HARNESS_NAMES, SYSTEM_CAPABILITIES, is_locked_capability, is_system_capability,
+    is_turned_off,
 };
 pub use reference::{CapabilityRef, validate_capability_config};
 pub use registry::{ActivationSet, CapabilityIdIndex};

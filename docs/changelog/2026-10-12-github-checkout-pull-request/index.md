@@ -4,7 +4,7 @@ description: "The new github_checkout_pull_request tool fetches a pull request i
 date: 2026-10-12
 kind: feature
 significance: minor
-products: [platform, cloud]
+products: [platform]
 surfaces: [agent]
 release: "0.48.0"
 links:

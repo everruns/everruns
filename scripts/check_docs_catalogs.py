@@ -7,8 +7,7 @@ This check compares each against its source of truth without compiling Rust:
 
 - Capabilities: ``docs/api/capability-catalog.json``, the registry snapshot that
   ``crates/server/src/docs_catalog.rs`` writes and keeps fresh.
-- Generic and Platform Chat Agent: the capability lists in ``crates/contracts/src/capability/presets.rs``
-  (generic) and ``crates/server/src/platform_chat_agent/mod.rs``.
+- Platform Chat Agent: the capability list in ``crates/server/src/platform_chat_agent/mod.rs``.
 - Events: the event-type constants in ``crates/contracts/src/runtime/events/mod.rs``.
 - Environment variables: string literals the Rust sources read.
 
@@ -29,8 +28,6 @@ CAPABILITY_PAGES = "docs/capabilities"
 EVENT_REFERENCE = "docs/event-reference.md"
 EVENT_SOURCE = "crates/contracts/src/runtime/events/mod.rs"
 ENV_PAGE = "docs/sre/environment-variables.md"
-GENERIC_PAGE = "docs/built-ins/harnesses/generic.md"
-GENERIC_SOURCE = "crates/contracts/src/capability/presets.rs"
 PLATFORM_CHAT_PAGE = "docs/built-ins/harnesses/platform-chat.md"
 PLATFORM_CHAT_SOURCE = "crates/server/src/platform_chat_agent/mod.rs"
 
@@ -295,19 +292,6 @@ def check_dependencies_table(
 
 # --- harnesses --------------------------------------------------------------
 
-CAPABILITY_CALL = re.compile(
-    r'(?:CapabilityRef|BuiltInCapabilityDefinition)::(?:new|with_config)\(\s*"([a-z0-9_]+)"'
-)
-
-
-def harness_source_ids(text: str, start: str, end: str) -> list[str]:
-    begin = text.find(start)
-    if begin < 0:
-        return []
-    finish = text.find(end, begin)
-    return CAPABILITY_CALL.findall(text[begin : finish if finish >= 0 else len(text)])
-
-
 def agent_source_ids(text: str) -> list[str]:
     begin = text.find("let capabilities = vec![")
     if begin < 0:
@@ -442,15 +426,6 @@ def main() -> int:
 
     catalog = load_catalog(root)
     resolver = check_capability_index(root, catalog, sources, report)
-    check_harness(
-        root,
-        GENERIC_PAGE,
-        GENERIC_SOURCE,
-        harness_source_ids(read(root, GENERIC_SOURCE), "pub fn generic_capabilities()", "\n}\n"),
-        catalog,
-        resolver,
-        report,
-    )
     check_harness(
         root,
         PLATFORM_CHAT_PAGE,

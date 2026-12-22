@@ -1,8 +1,8 @@
-//! Canonical levels: shared capability data, hosted presentation and live parents.
+//! Built-in presets: shared capability data, hosted presentation and live parents.
 //!
-//! Base → Conversation | Worker → Bashkit Worker | Sandbox Worker. The tree,
-//! use cases and diagram are in `docs/features/harnesses.md`; the capability
-//! data is in `everruns_contracts::capability::presets`.
+//! Base → Conversation | Worker → Coding. The tree and use cases are in
+//! `docs/features/harnesses.md`; the capability data is in
+//! `everruns_contracts::capability::presets`.
 use crate::domains::harnesses::record::{
     BuiltInHarnessDefinition, BuiltInHarnessRole, HarnessExecution,
 };
@@ -13,36 +13,36 @@ pub fn definition(preset: BuiltInHarnessPreset) -> BuiltInHarnessDefinition {
         BuiltInHarnessPreset::Base => (
             "Base",
             "square-dashed",
-            "System essentials: compaction, error disclosure, tool-call repair, loop detection and approval guidance. Best for custom harnesses that pick their own tools.",
+            "The system set only: compaction, tool search, tool-call repair, loop detection, budgets and approval guidance. Best for agents that pick every tool themselves.",
         ),
         BuiltInHarnessPreset::Conversation => (
             "Conversation",
             "message-circle",
-            "Chat with structured questions and message timestamps. No workspace and no shell. Best for assistants, support bots and Q&A.",
+            "Chat with structured questions and memory. No workspace and no shell. Best for assistants, support bots and Q&A.",
         ),
         BuiltInHarnessPreset::Worker => (
             "Worker",
             "box",
-            "Files, AGENTS.md, skills and tasks, with no shell. Best for agents that act through tools and MCP servers, such as triage and research.",
+            "Files, memory, AGENTS.md, skills, tasks, the web and the Bashkit shell. An attached sandbox replaces the shell. Best for automation, triage and research.",
         ),
-        BuiltInHarnessPreset::BashkitWorker => (
-            "Bashkit Worker",
+        BuiltInHarnessPreset::Coding => (
+            "Coding",
             "terminal",
-            "Worker plus the Bashkit virtual shell. No sandbox provider needed, but no native packages, processes or ports. Best for light automation and scripting.",
+            "Worker plus repositories, GitHub, language servers, structural search and a repository map, on a full sandbox. Needs an Agent sandbox policy naming a container or provider.",
         ),
     };
-    let mut definition = BuiltInHarnessDefinition::new(
-        preset.name(),
-        display_name,
-        description,
-        // No level carries a generic persona line. Prepended to an agent's own
-        // prompt it contradicted it; when no layer supplies a prompt,
-        // `TurnAgentBuilder::from_overlay` falls back to one.
-        "",
-    )
-    .with_icon(icon)
-    .with_tags([preset.name(), "built-in"])
-    .with_capabilities(preset.local_capabilities());
+    let system_prompt = match preset {
+        BuiltInHarnessPreset::Coding => super::coding_prompt::CODING_SYSTEM_PROMPT,
+        // No other preset carries a generic persona line. Prepended to an
+        // agent's own prompt it contradicted it; when no layer supplies a
+        // prompt, `TurnAgentBuilder::from_overlay` falls back to one.
+        _ => "",
+    };
+    let mut definition =
+        BuiltInHarnessDefinition::new(preset.name(), display_name, description, system_prompt)
+            .with_icon(icon)
+            .with_tags([preset.name(), "built-in"])
+            .with_capabilities(preset.local_capabilities());
     if let Some(parent) = preset.parent() {
         definition = definition.with_parent_name(parent.name());
     }
@@ -50,8 +50,10 @@ pub fn definition(preset: BuiltInHarnessPreset) -> BuiltInHarnessDefinition {
         BuiltInHarnessPreset::Base => definition.with_roles([BuiltInHarnessRole::Base]),
         BuiltInHarnessPreset::Conversation => definition.with_roles([BuiltInHarnessRole::Default]),
         BuiltInHarnessPreset::Worker => definition,
-        BuiltInHarnessPreset::BashkitWorker => definition
-            .with_tags([preset.name(), "built-in", "environment-fixed"])
-            .with_execution(HarnessExecution::FixedBashkit),
+        // Session creation rejects Coding without a full sandbox instead of
+        // silently falling back to Bashkit.
+        BuiltInHarnessPreset::Coding => definition
+            .with_tags([preset.name(), "built-in", "environment-required"])
+            .with_execution(HarnessExecution::FullSandbox),
     }
 }

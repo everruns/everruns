@@ -5,7 +5,7 @@ date: 2026-11-03
 release: "0.51.0"
 kind: feature
 significance: major
-products: [platform, cloud, framework]
+products: [platform, framework]
 surfaces: [ui, api, code]
 links:
   docs: [/capabilities/spawn-agents/, /framework/serve/]

@@ -70,8 +70,8 @@ reintroduce an estimate withdrawn by [cost accounting](../security/budgeting.md#
 The figure is the session's own and its subagents'. The read takes only the asking
 session (`owned_session`), so an agent cannot ask for another session, and never
 returns org totals, budgets or usage policies, credits, balance or markup, the org's
-price list, or provider accounts and keys. On the managed demo it is the upstream model
-cost, not credits. There is no org switch to hide it: the same numbers are on the
+price list, or provider accounts and keys. Where a deployment meters prepaid credit, it is
+the upstream model cost, not credits. There is no org switch to hide it: the same numbers are on the
 session's Cost tab for anyone who can view the session.
 
 ## Hosts

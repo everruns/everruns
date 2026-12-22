@@ -55,15 +55,8 @@ export const queryKeys = {
   // Harness queries
   harnesses: {
     all: ["harnesses"] as const,
-    list: (includeArchived = false) => ["harnesses", { includeArchived }] as const,
-    detail: (harnessId: string) => ["harness", harnessId] as const,
-    stats: (org?: string, harnessId?: string) => ["harness", org, harnessId, "stats"] as const,
-  },
-
-  // Harness example queries
-  harnessExamples: {
-    all: ["harness-examples"] as const,
-    list: () => ["harness-examples"] as const,
+    list: () => ["harnesses"] as const,
+    detail: (name: string) => ["harness", name] as const,
   },
 
   // Session queries (sessions are org-level, with optional agent filter)

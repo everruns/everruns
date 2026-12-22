@@ -4,7 +4,7 @@ description: "The capability that lets agents call their tools from Bashkit scri
 date: 2026-11-15
 kind: improvement
 significance: minor
-products: [platform, cloud, framework]
+products: [platform, framework]
 release: "0.53.0"
 surfaces: [agent, ui, code]
 links:

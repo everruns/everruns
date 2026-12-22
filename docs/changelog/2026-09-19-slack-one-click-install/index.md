@@ -4,7 +4,7 @@ description: "Connecting an agent to Slack no longer needs credentials copied fr
 date: 2026-09-19
 kind: feature
 significance: notable
-products: [cloud, platform]
+products: [platform]
 surfaces: [ui, operations]
 release: "0.30.0"
 links:
@@ -19,8 +19,7 @@ Slack**: Everruns creates the app from the manifest it generates, Slack shows on
 consent screen, and the signing secret, bot token and workspace ID arrive on
 their own.
 
-One-click install needs a Slack app configuration token on the deployment, which
-Everruns Cloud has. Without one, the button is hidden and the manual fields stay
+One-click install needs a Slack app configuration token on the deployment. Without one, the button is hidden and the manual fields stay
 available under **Configure manually**.
 
 See [Publish to Slack](/how-to/publish-to-slack/) and [Slack](/capabilities/slack/). [#3724](https://github.com/everruns/everruns/pull/3724)

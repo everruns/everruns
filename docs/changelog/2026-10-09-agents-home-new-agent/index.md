@@ -4,7 +4,7 @@ description: "The Agents page now shows run activity, channels and setup problem
 date: 2026-10-09
 kind: feature
 significance: major
-products: [platform, cloud, cli]
+products: [platform, cli]
 surfaces: [ui, cli]
 release: "0.47.0"
 links:

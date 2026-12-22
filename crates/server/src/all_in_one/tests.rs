@@ -51,6 +51,25 @@ fn secrets_are_made_once_and_kept_private() {
 }
 
 #[test]
+fn a_configured_data_plane_link_is_used_as_is() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut secrets = secrets::Secrets::load_or_create(&dir.path().join("secrets.env")).unwrap();
+    let (token, key) = dp_link(&mut secrets, |name| match name {
+        "EVERRUNS_DP_TOKEN" => Some("prod-token".to_owned()),
+        "EVERRUNS_DP_KEY" => Some("prod-key".to_owned()),
+        _ => None,
+    })
+    .unwrap();
+    assert_eq!((token.as_str(), key.as_str()), ("prod-token", "prod-key"));
+    assert!(!secrets.contains("EVERRUNS_DP_TOKEN"));
+
+    // A fresh install generates the pair once and keeps it.
+    let (token, key) = dp_link(&mut secrets, |_| None).unwrap();
+    let again = dp_link(&mut secrets, |_| None).unwrap();
+    assert_eq!((token, key), again);
+}
+
+#[test]
 fn a_second_process_on_one_data_directory_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     let _held = lock(dir.path()).unwrap();

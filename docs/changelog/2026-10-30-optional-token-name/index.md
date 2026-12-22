@@ -4,7 +4,7 @@ description: The create dialog lists the name last and marks it optional. It is 
 date: 2026-10-30
 kind: improvement
 significance: minor
-products: [platform, cloud]
+products: [platform]
 release: "0.50.1"
 surfaces: [ui]
 links:

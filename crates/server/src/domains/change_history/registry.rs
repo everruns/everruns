@@ -566,13 +566,6 @@ pub fn declared(name: &str) -> Change {
         "trigger_schedule" => Change::Exempt("a manual fire, not a change"),
 
         // Agent definition building blocks.
-        "create_harness" | "copy_harness" | "adopt_harness_example" => on(K::Harness, Created, ID),
-        "update_harness" => on(K::Harness, Updated, ID),
-        "delete_harness" | "destroy_harness" => on(K::Harness, Deleted, Param("id")),
-        "preview_harness" => {
-            Change::Exempt("advisory: computes a result without changing anything")
-        }
-
         "create_skill" => on(K::Skill, Created, ID),
         "update_skill" => on(K::Skill, Updated, ID),
         "delete_skill" | "destroy_skill" => on(K::Skill, Deleted, Param("id")),
