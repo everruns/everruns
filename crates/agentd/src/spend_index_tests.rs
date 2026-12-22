@@ -146,7 +146,8 @@ async fn overlapping_segments_count_each_event_once() {
 }
 
 /// A segment checkpointed as it is written is never decoded for spend,
-/// on this node or (from its stored part) on a restarted one.
+/// on this node or (from the part its first read saved) on a restarted
+/// one; writing it saves nothing to the store by itself.
 #[tokio::test]
 async fn a_segment_checkpointed_on_write_is_never_decoded_for_spend() {
     let session = SessionId::new();
@@ -161,7 +162,12 @@ async fn a_segment_checkpointed_on_write_is_never_decoded_for_spend() {
         .collect();
     let store = Store::open("memory://").unwrap();
     let seg = store.put_segment(session, &events[..40], 0).await.unwrap();
-    record(&store, session, seg, &events[..40]);
+    record(session, seg, &events[..40]);
+    let key = part_key(session, &seg, seg.from, seg.to);
+    assert!(
+        store.get_object(&key).await.is_err(),
+        "nothing saved on write"
+    );
     let state = || SessionState {
         offloaded: 40,
         segments: vec![seg],
@@ -175,14 +181,9 @@ async fn a_segment_checkpointed_on_write_is_never_decoded_for_spend() {
     assert_eq!(inputs.calls.len(), 10);
     assert_eq!(folded(session), before);
 
-    // The stored checkpoint serves a node that never saw the write.
-    let key = part_key(session, &seg, seg.from, seg.to);
-    for _ in 0..100 {
-        if store.get_object(&key).await.is_ok() {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-    }
+    // The read saved the checkpoint, so it serves a node that never saw
+    // the write.
+    assert!(store.get_object(&key).await.is_ok());
     PARTS.lock().unwrap().remove(&key);
     let restarted = Shared::new(store, 0);
     restarted.state.write().sessions.insert(session, state());

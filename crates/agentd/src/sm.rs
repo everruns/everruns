@@ -478,7 +478,7 @@ impl Shared {
                 Ok(seg) => {
                     // Checkpoint the segment's spend while its events are
                     // in hand, so no reader decodes it for that later.
-                    crate::spend_index::record(&self.store, session, seg, &events);
+                    crate::spend_index::record(session, seg, &events);
                     let compact = !replaced.is_empty();
                     pending.push(Flushed {
                         session,

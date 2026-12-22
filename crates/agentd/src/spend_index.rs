@@ -7,9 +7,9 @@
 //! put every payload back):
 //! - Stored segments never change, so each one's spend part is folded once
 //!   and kept (a checkpoint): when the shard writes the segment, from the
-//!   events it already holds ([`record`]), or on first read for segments
-//!   written before checkpoints existed. Parts live in memory and as small
-//!   objects next to the session's other stored data
+//!   events it already holds ([`record`]), or on first read otherwise. A
+//!   part is kept in memory and, once a read uses it, as a small object
+//!   next to the session's other stored data
 //!   (`sessions/{id}/spend/v1/...`), so a restart or another node reads ~a
 //!   hundred bytes per segment instead of decoding it again. A compaction
 //!   writes its merged segment through the same path, so it is
@@ -44,9 +44,24 @@ pub const SPEND_TYPES: [&str; 3] = ["llm.generation", "turn.failed", "tool.compl
 const MEMORY_PARTS: usize = 20_000;
 
 /// One stored segment's (or one slice of it) spend inputs.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 struct Part {
     inputs: SpendInputs,
+    /// Saved in the store already (a part checkpointed on write is not,
+    /// until a read uses it).
+    #[serde(skip)]
+    stored: std::sync::atomic::AtomicBool,
+}
+
+impl Clone for Part {
+    fn clone(&self) -> Self {
+        Self {
+            inputs: self.inputs.clone(),
+            stored: std::sync::atomic::AtomicBool::new(
+                self.stored.load(std::sync::atomic::Ordering::Relaxed),
+            ),
+        }
+    }
 }
 
 static PARTS: LazyLock<Mutex<HashMap<String, Arc<Part>>>> =
@@ -112,17 +127,20 @@ async fn part(
     to: i32,
 ) -> anyhow::Result<Arc<Part>> {
     let key = part_key(session, &seg, from, to);
-    if let Some(part) = PARTS
+    let held = PARTS
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .get(&key)
-        .cloned()
-    {
+        .cloned();
+    if let Some(part) = held {
+        save(&store, session, &key, &part).await;
         return Ok(part);
     }
     if let Ok(bytes) = store.get_object(&key).await
         && let Ok(part) = serde_json::from_slice::<Part>(&bytes)
     {
+        part.stored
+            .store(true, std::sync::atomic::Ordering::Relaxed);
         let part = Arc::new(part);
         remember(key, part.clone());
         return Ok(part);
@@ -134,40 +152,44 @@ async fn part(
     }
     let part = Arc::new(Part {
         inputs: fold(&events),
+        ..Default::default()
     });
-    // Best effort: a part that is not stored is folded again next time.
-    match serde_json::to_vec(&*part) {
-        Ok(bytes) => {
-            if let Err(error) = store.put_object(&key, bytes).await {
-                tracing::debug!(%session, %error, "spend part not stored");
-            }
-        }
-        Err(error) => tracing::debug!(%session, %error, "spend part not encoded"),
-    }
+    save(&store, session, &key, &part).await;
     remember(key, part.clone());
     Ok(part)
 }
 
 /// Checkpoint a segment being written: fold its events (already in
-/// memory) into its part, keep it and store it in the background. A part
-/// stored for a pack whose write then fails is never read (its key names
-/// that pack), so it is harmless.
-pub(crate) fn record(store: &Store, session: SessionId, seg: SegRef, events: &[Event]) {
+/// memory) into its part and keep it in memory. It is saved to the store
+/// the first time a read uses it, not here: a store pass writes one pack
+/// object for every session it flushes, and a part object per session
+/// would multiply its writes.
+pub(crate) fn record(session: SessionId, seg: SegRef, events: &[Event]) {
     let key = part_key(session, &seg, seg.from, seg.to);
-    let part = Arc::new(Part {
-        inputs: fold(events),
-    });
-    remember(key.clone(), part.clone());
-    let store = store.clone();
-    tokio::spawn(async move {
-        let stored = match serde_json::to_vec(&*part) {
-            Ok(bytes) => store.put_object(&key, bytes).await,
-            Err(error) => Err(error.into()),
-        };
-        if let Err(error) = stored {
-            tracing::debug!(%session, %error, "spend checkpoint not stored");
-        }
-    });
+    remember(
+        key,
+        Arc::new(Part {
+            inputs: fold(events),
+            ..Default::default()
+        }),
+    );
+}
+
+/// Save `part` under `key` unless it is saved; best effort, a part that is
+/// not saved is folded again after a restart.
+async fn save(store: &Store, session: SessionId, key: &str, part: &Part) {
+    use std::sync::atomic::Ordering;
+    if part.stored.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    let saved = match serde_json::to_vec(part) {
+        Ok(bytes) => store.put_object(key, bytes).await,
+        Err(error) => Err(error.into()),
+    };
+    if let Err(error) = saved {
+        part.stored.store(false, Ordering::Relaxed);
+        tracing::debug!(%session, %error, "spend part not stored");
+    }
 }
 
 impl Shared {
