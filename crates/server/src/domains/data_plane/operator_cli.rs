@@ -40,6 +40,7 @@ USAGE:
     everruns-server dataplane settle-moved <org_public_id>...
     everruns-server dataplane follow-agents <org_public_id>...
     everruns-server dataplane move-inline-prompts [--dry-run] [--batch N] [--pause-ms N] [--after <event_id>]
+    everruns-server dataplane repack-prompt-parts [--dry-run | --delete-originals] [--pause-ms N] [--after <session_id>]
     everruns-server dataplane revoke-org-signing-key <kid>
 
 `enable` switches an org to a data plane: its new sessions run there. After a
@@ -97,6 +98,14 @@ batches (default 200) to spare the database, and prints the last event id
 it reached: run it again with `--after` that id to continue, or without to
 start over (moved events are skipped). `--dry-run` counts and changes
 nothing.
+
+`repack-prompt-parts` joins the parts of stored prompts that have an object
+each in object storage (written before a call's parts shared one) into
+objects of up to 8 MB, one session after another, and points their rows
+there once the new object reads back. `--dry-run` counts and changes
+nothing. The old objects stay; `--delete-originals` also deletes those whose
+part reads back from its new object, whether this run moved it or an earlier
+one. It prints the last session it reached for `--after`.
 
 `warehouse on` exports every event of the org's sessions as hourly gzipped
 NDJSON files under `warehouse/<org>/date=.../hour=.../` in the control
@@ -529,6 +538,58 @@ pub async fn run(args: Vec<String>) -> Result<()> {
                 total.bytes_before >> 20,
                 total.bytes_after >> 20,
                 cursor.map_or(String::new(), |c| format!(", last event {c}")),
+            );
+        }
+        "repack-prompt-parts" => {
+            let value = |name: &str| args.iter().position(|a| a == name).map(|i| args.get(i + 1));
+            let dry_run = args.iter().any(|a| a == "--dry-run");
+            let delete = args.iter().any(|a| a == "--delete-originals");
+            anyhow::ensure!(
+                !(dry_run && delete),
+                "--dry-run and --delete-originals exclude each other"
+            );
+            let pause = std::time::Duration::from_millis(match value("--pause-ms") {
+                None => 0,
+                Some(ms) => ms
+                    .context("--pause-ms needs a value")?
+                    .parse()
+                    .context("--pause-ms must be a number")?,
+            });
+            let mut cursor = match value("--after") {
+                None => None,
+                Some(id) => Some(
+                    id.context("--after needs a session id")?
+                        .parse::<everruns_contracts::typed_id::SessionId>()
+                        .context("--after must be a session id")?
+                        .uuid(),
+                ),
+            };
+            let mut total = crate::storage::PromptRepack::default();
+            let mut sessions = 0u64;
+            loop {
+                let done = db.repack_llm_request_parts(cursor, dry_run, delete).await?;
+                let Some(next) = done.cursor else { break };
+                cursor = Some(next);
+                sessions += 1;
+                total.parts += done.parts;
+                total.bytes += done.bytes;
+                total.written += done.written;
+                total.kept += done.kept;
+                total.deleted += done.deleted;
+                if sessions.is_multiple_of(100) {
+                    let at = everruns_contracts::typed_id::SessionId::from_uuid(next);
+                    println!("... {sessions} sessions, {} parts, at {at}", total.parts);
+                }
+                tokio::time::sleep(pause).await;
+            }
+            println!(
+                "{}{sessions} sessions: {} parts ({} MiB) into {} objects, {} left alone, {} old objects deleted",
+                if dry_run { "dry run: " } else { "" },
+                total.parts,
+                total.bytes >> 20,
+                total.written,
+                total.kept,
+                total.deleted,
             );
         }
         other => {

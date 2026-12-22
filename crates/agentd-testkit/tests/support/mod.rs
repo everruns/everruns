@@ -155,8 +155,13 @@ impl Fleet {
 
     /// [`start`](Self::start), the shards reporting to `control_plane`.
     pub async fn start_with(control_plane: Option<String>) -> Self {
-        Self::start_with_cp(control_plane.map(everruns_agentd::node_control::ControlPlane::new))
-            .await
+        Self::start_with_cp(control_plane.map(|url| {
+            let mut cp = everruns_agentd::node_control::ControlPlane::new(url);
+            // Tests read the archive too: a second instead of a minute.
+            cp.feed_archive = Duration::from_secs(1);
+            cp
+        }))
+        .await
     }
 
     /// [`start`](Self::start), the shards linked to `control_plane` as given.

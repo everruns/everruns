@@ -996,6 +996,10 @@ pub struct FeedAck {
     pub incarnation: u64,
     /// `(index, ordinal)` of the last record stored.
     pub stored_through: (u64, u32),
+    /// The control plane's readers follow the shard's archive, so the shard
+    /// archives this batch now instead of with later ones.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub archive_now: bool,
 }
 
 /// `POST /dp/v1/feed/health`: one bounded population part, or explicit finalize.

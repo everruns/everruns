@@ -419,7 +419,9 @@ impl TraceSource<'_> {
             (Some(db), _) => {
                 everruns_core::events::parse_parts(db.llm_request_parts(session, &digests).await?)
             }
-            (None, Self::DataPlane(trace)) => trace.plane.request_parts(&digests).await?,
+            (None, Self::DataPlane(trace)) => {
+                trace.plane.request_parts(&request.locators()).await?
+            }
             (None, Self::Indexed(db)) => {
                 everruns_core::events::parse_parts(db.llm_request_parts(session, &digests).await?)
             }

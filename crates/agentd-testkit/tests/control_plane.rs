@@ -241,6 +241,69 @@ async fn committed(fleet: &Fleet, session: &str, turns: usize) -> Vec<Value> {
     }
 }
 
+/// Whether shard 0 archived any of its feed.
+async fn archived(fleet: &Fleet) -> bool {
+    let page = fleet.store().feed_page("shard-0", 1, None, 1).await;
+    !page.unwrap().is_empty()
+}
+
+/// Records reach the control plane at once and their archive later, in one
+/// object. Nothing is lost in between: a replay covers what only waits for
+/// its archive, and a new leader sends it again.
+#[tokio::test(flavor = "multi_thread")]
+async fn delivered_records_wait_for_their_archive_and_none_is_lost() {
+    let cp = FakeCp::start().await.unwrap();
+    cp.set_balance(ORG, 10_000_000);
+    let mut link = everruns_agentd::node_control::ControlPlane::new(cp.url.clone());
+    link.feed_archive = Duration::from_secs(3600);
+    let mut fleet = Fleet::start_with_cp(Some(link)).await;
+    fleet.executor(1);
+    // Config updates are the feed here: an agent's turn also sends event
+    // pointers, which are archived at once with all before them.
+    let mut version = 0;
+    let mut push = async |fleet: &Fleet, count: u64| {
+        for _ in 0..count {
+            let next = update(1, version + 1, version, vec![agent("helper", version + 1)]);
+            cp.push_config(&fleet.base(), ORG, &next).await.unwrap();
+            version += 1;
+            fleet
+                .until("the update is on record", || async {
+                    cp.config_applied().contains(&(ORG.to_string(), version))
+                })
+                .await;
+        }
+    };
+    push(&fleet, 5).await;
+    fleet
+        .until("the feed is delivered", || feed_drained(&fleet))
+        .await;
+    assert!(!archived(&fleet).await, "nothing is archived yet");
+
+    // A new leader has nothing held: it sends the records again.
+    let leader = fleet.leader(0).await;
+    let duplicates = cp.duplicates();
+    fleet.kill_node(0, leader);
+    fleet
+        .until("the next leader sends them again", || async {
+            cp.duplicates() >= duplicates + 5
+        })
+        .await;
+    push(&fleet, 2).await;
+
+    let (status, reply) = cp
+        .call(
+            &fleet.base(),
+            reqwest::Method::POST,
+            "/dp/v1/feed/replay",
+            &json!({ "command_id": "r", "source": "shard-0", "incarnation": 1, "from_index": 0 }),
+        )
+        .await
+        .unwrap();
+    assert!(status.is_success(), "{reply}");
+    assert!(reply["resent"].as_u64().unwrap() >= 7, "{reply}");
+    assert!(archived(&fleet).await);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn agents_come_from_config_and_turns_bill_the_org() {
     let (fleet, cp) = setup(10_000_000).await;

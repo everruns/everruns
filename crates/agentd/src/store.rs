@@ -434,33 +434,27 @@ impl Store {
         Ok(stored)
     }
 
-    /// Store one part of `session`'s model-call prompts under its digest
-    /// (`prompt_parts.rs`). Idempotent: the key names the content.
-    pub async fn put_prompt_part(
-        &self,
-        session: SessionId,
-        digest: &str,
-        bytes: Vec<u8>,
-    ) -> anyhow::Result<()> {
-        self.put(self.prompt_part_key(session, digest)?, bytes)
-            .await
-    }
-
-    /// One stored part of `session`'s model-call prompts, through the cache.
+    /// One part of `session`'s model-call prompts stored as an object of its
+    /// own, as they were before prompt packs (`prompt_packs.rs`), through
+    /// the cache.
     pub async fn get_prompt_part(
         &self,
         session: SessionId,
-        digest: &str,
+        digest: &crate::prompt_packs::Digest,
     ) -> anyhow::Result<bytes::Bytes> {
-        self.get_immutable(self.prompt_part_key(session, digest)?)
+        self.get_immutable(self.prompt_part_key(session, digest))
             .await
     }
 
-    fn prompt_part_key(&self, session: SessionId, digest: &str) -> anyhow::Result<Path> {
-        if digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit()) {
-            anyhow::bail!("not a prompt part digest: {digest}");
-        }
-        Ok(self.key(&format!("sessions/{session}/prompt/{digest}")))
+    pub(crate) fn prompt_part_key(
+        &self,
+        session: SessionId,
+        digest: &crate::prompt_packs::Digest,
+    ) -> Path {
+        self.key(&format!(
+            "sessions/{session}/prompt/{}",
+            hex::encode(digest)
+        ))
     }
 
     /// Write `bytes` at `name` under the store's prefix (exports).
@@ -594,7 +588,7 @@ impl Store {
 
     /// [`get_immutable`](Self::get_immutable) for the byte range
     /// `(offset, length)` of an immutable object (a pack's entry).
-    async fn get_immutable_range(
+    pub(crate) async fn get_immutable_range(
         &self,
         key: Path,
         (offset, len): (u32, u32),
@@ -1015,10 +1009,11 @@ fn cover(mut stored: Vec<SegRef>, chain: &[SegRef], from: i32, to: i32) -> Vec<S
 
 /// What an object write was for, by where it goes: the request counts
 /// `agentd_store_puts_total` reports, for knowing what a run costs.
-pub const PUT_KINDS: [&str; 9] = [
+pub const PUT_KINDS: [&str; 10] = [
     "log",
     "snapshot",
     "segment",
+    "prompt",
     "feed",
     "blob",
     "retired",
@@ -1044,7 +1039,11 @@ fn put_kind(key: &Path) -> usize {
                 Some("incarnations") => "incarnation",
                 _ => continue,
             },
-            "sessions" | "packs" => "segment",
+            "sessions" => match parts.get(i + 2).map(String::as_str) {
+                Some("prompt" | "prompt-packs" | "prompt-sorted") => "prompt",
+                _ => "segment",
+            },
+            "packs" => "segment",
             "feed" => "feed",
             "blobs" => "blob",
             "fs" => "file_list",
@@ -1314,6 +1313,8 @@ mod tests {
         assert_eq!(kind("shards/3/snapshots/i2-n9-t1-x.snap"), "snapshot");
         assert_eq!(kind("runs/r1/shards/0/incarnations/2"), "incarnation");
         assert_eq!(kind("live/sessions/s1/1-9.messages.json"), "segment");
+        assert_eq!(kind("live/sessions/s1/prompt-packs/00ff.pack"), "prompt");
+        assert_eq!(kind("live/sessions/s1/prompt-sorted/a-b.pack"), "prompt");
         assert_eq!(kind("live/packs/3/i0/1-17.pack"), "segment");
         assert_eq!(kind("shards/3/packrefs/i0-n9-t1-x.json"), "snapshot");
         assert_eq!(kind("feed/0/1/a.json"), "feed");

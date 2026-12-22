@@ -13,6 +13,8 @@
 //!   restored control plane can ask for them again (`POST
 //!   /dp/v1/feed/replay`). An archive that fails keeps the records in
 //!   state; they are sent again and the control plane deduplicates them.
+//!   Batches are archived together, about one object a minute
+//!   (`feed_hold.rs`).
 //! - Both directions of the link carry the data plane's token (`Authorization:
 //!   Bearer`, `AGENTD_DP_TOKEN`) when one is set; mTLS replaces it with the
 //!   EKS deployment (step 10).
@@ -65,6 +67,9 @@ pub struct ControlPlane {
     /// control plane delivers its feed to itself (`url`) while its turns
     /// still call the controller (`AGENTD_CONTROL_PLANE`).
     pub controller: Option<String>,
+    /// How long delivered feed records may wait to be archived together
+    /// (`feed_hold.rs`); zero archives each batch as it is delivered.
+    pub feed_archive: Duration,
 }
 
 /// The data plane's key, kept out of `Debug` output.
@@ -94,6 +99,7 @@ impl ControlPlane {
                 .filter(|u| !u.is_empty()),
             dp_key: crate::executor::data_plane_key().ok().flatten().map(DpKey),
             controller: None,
+            feed_archive: crate::feed_hold::window(),
         }
     }
 
@@ -362,7 +368,7 @@ pub fn same_secret(a: &[u8], b: &[u8]) -> bool {
 }
 
 /// Feed records per batch.
-const FEED_BATCH: usize = 256;
+pub(crate) const FEED_BATCH: usize = 256;
 /// How often a refused tenant asks again.
 const ASK_AGAIN: Duration = Duration::from_secs(2);
 
@@ -383,6 +389,9 @@ pub struct ControlLink {
     reported: Mutex<BTreeMap<(String, String), i64>>,
     /// A feed delivery is in flight.
     delivering: std::sync::atomic::AtomicBool,
+    /// Delivered records waiting for their archive, and how many.
+    pub(crate) feed_hold: tokio::sync::Mutex<crate::feed_hold::Held>,
+    pub(crate) feed_held: std::sync::atomic::AtomicUsize,
     pub(crate) health_retry: Mutex<(u32, Option<Instant>)>,
     pub(crate) health_archive: Mutex<Option<PendingHealthArchive>>,
 }
@@ -412,6 +421,9 @@ impl Node {
         loop {
             tick.tick().await;
             if !self.is_leader() {
+                self.control
+                    .feed_held
+                    .store(0, std::sync::atomic::Ordering::Release);
                 continue;
             }
             // The minute that just ended. A new leader reports it again
@@ -520,6 +532,34 @@ impl Node {
     }
 
     async fn deliver_feed(&self, cp: &ControlPlane) -> anyhow::Result<()> {
+        let mut held = self.control.feed_hold.lock().await;
+        {
+            let state = self.shared.state.read();
+            held.check(state.incarnation.max(1), state.feed.acked);
+        }
+        let result = self.deliver_batch(cp, &mut held).await;
+        self.control
+            .feed_held
+            .store(held.len(), std::sync::atomic::Ordering::Release);
+        result
+    }
+
+    async fn deliver_batch(
+        &self,
+        cp: &ControlPlane,
+        held: &mut crate::feed_hold::Held,
+    ) -> anyhow::Result<()> {
+        let feed_cap = crate::pressure::feed_cap(self.cfg.memory_budget);
+        // A shard is retired once its feed is acknowledged.
+        let draining = self.shared.state.read().draining.contains(&self.cfg.shard);
+        let window = if draining {
+            Duration::ZERO
+        } else {
+            cp.feed_archive
+        };
+        if held.due(window, feed_cap) {
+            self.archive_held(held).await?;
+        }
         let mut batch = FeedBatch {
             data_plane: cp.data_plane.clone(),
             source: self.source(),
@@ -528,11 +568,15 @@ impl Node {
         };
         let shared = self.shared.clone();
         let base = feed_json_size(&batch, crate::dp::FEED_INGEST_MAX_BYTES)?;
+        let sent = held.through();
         batch.records = match tokio::task::spawn_blocking(move || {
             let state = shared.state.read();
             let through = state.feed.custody.as_ref().map(|seal| seal.through);
+            let start = state.feed.records.partition_point(|record| {
+                sent.is_some_and(|sent| (record.index, record.ordinal) <= sent)
+            });
             feed_prefix(
-                state.feed.records.iter().take_while(|record| {
+                state.feed.records.range(start..).take_while(|record| {
                     through.is_none_or(|through| (record.index, record.ordinal) <= through)
                 }),
                 base,
@@ -542,12 +586,18 @@ impl Node {
         {
             Ok(records) => records,
             Err(error) => {
+                // It delivers and acknowledges the front of the feed.
+                self.archive_held(held).await?;
                 if self.deliver_live_health(cp).await? {
                     return Ok(());
                 }
                 return Err(error);
             }
         };
+        let urgent = crate::feed_hold::urgent(&batch.records);
+        if urgent {
+            self.archive_held(held).await?;
+        }
         batch.records = self
             .custody_prefix(batch.records, batch.incarnation)
             .await?;
@@ -583,6 +633,16 @@ impl Node {
         // compatibility effects hold the prefix. Retain it without adding
         // a no-progress acknowledgement to Raft on every delivery tick.
         if accepted == 0 {
+            return Ok(());
+        }
+        if !urgent && !ack.archive_now && !window.is_zero() {
+            batch.records.truncate(accepted);
+            let bytes = feed_json_size(&batch, usize::MAX)?;
+            let acked = self.shared.state.read().feed.acked;
+            held.push(batch.incarnation, acked, batch.records, bytes);
+            if held.due(window, feed_cap) {
+                self.archive_held(held).await?;
+            }
             return Ok(());
         }
         let delivered = &batch.records[..accepted];
@@ -1039,6 +1099,7 @@ mod feed_batch_tests {
             source: batch.source.clone(),
             incarnation: 1,
             stored_through: (4, 0),
+            archive_now: false,
         };
         assert_eq!(acknowledged_prefix(&batch, &ack).unwrap(), ((2, 0), 2));
         let wrong = FeedAck {

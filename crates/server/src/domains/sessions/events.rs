@@ -133,7 +133,7 @@ impl SessionEvents {
                     .llm_request_parts(session.uuid(), &digests)
                     .await?,
             ),
-            Self::DataPlane(plane) => plane.request_parts(&digests).await?,
+            Self::DataPlane(plane) => plane.request_parts(&request.locators()).await?,
         })
     }
 

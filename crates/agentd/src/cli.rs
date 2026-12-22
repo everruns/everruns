@@ -246,6 +246,20 @@ enum Mode {
         #[arg(long, env = "AGENTD_STORE")]
         store: String,
     },
+    /// Join small objects written before batching into larger ones: prompt
+    /// parts and feed archives (`repack.rs`). Safe beside a running shard
+    /// and safe to run again. Prints JSON.
+    Repack {
+        #[arg(long, env = "AGENTD_STORE")]
+        store: String,
+        /// Only list what a run would read and write.
+        #[arg(long)]
+        dry_run: bool,
+        /// Delete each small object once the one that replaces it was read
+        /// back and holds the same bytes. Without this they all stay.
+        #[arg(long, conflicts_with = "dry_run")]
+        delete_originals: bool,
+    },
     /// Run a stateless gateway.
     Gateway {
         #[arg(long, env = "AGENTD_TOPOLOGY")]
@@ -791,6 +805,22 @@ where
             if !failed.is_empty() {
                 anyhow::bail!("store checks failed: {}", failed.join(", "));
             }
+            Ok(())
+        }
+        Mode::Repack {
+            store,
+            dry_run,
+            delete_originals,
+        } => {
+            let store = crate::store::Store::open(&store)?;
+            let options = crate::repack::Options {
+                dry_run,
+                delete_originals,
+            };
+            let prompts = crate::repack::prompts(&store, options).await?;
+            let feed = crate::repack::feed(&store, options).await?;
+            let report = serde_json::json!({ "prompts": prompts, "feed": feed });
+            println!("{}", serde_json::to_string_pretty(&report)?);
             Ok(())
         }
         Mode::Gateway {

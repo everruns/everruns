@@ -24977,6 +24977,13 @@ export interface components {
     /** @description One stored part of a prompt. */
     LlmRequestPart: {
       /**
+       * @description Where the data plane stored the part, `<pack>.<offset>`: the object
+       *     that holds a call's new parts and the byte the part starts at.
+       *     Absent for a part stored on its own or by the control plane.
+       * @example 4be1c0a9d2f35e78.18204
+       */
+      at?: string | null;
+      /**
        * Format: int64
        * @description Size of the part's JSON in bytes.
        */

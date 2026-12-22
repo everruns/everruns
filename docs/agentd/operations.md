@@ -121,6 +121,19 @@ What `agentd` does **not** promise:
   `store-check` exercises the exact object-store semantics restores rely on
   under a temporary prefix it removes afterward, prints JSON, and exits
   non-zero on any failure.
+- **Join small objects left by older versions.** Versions before 0.56 stored
+  each part of a model call's prompt, and each feed batch, as its own object.
+  New ones are stored together. To join the old ones, look first and then run:
+
+  ```bash
+  agentd repack --store s3://bucket/prefix --dry-run
+  agentd repack --store s3://bucket/prefix
+  ```
+
+  It runs beside a live shard and can be stopped and run again. A run makes
+  about one `GET` per small object, which S3 charges for. The small objects
+  stay until you run it with `--delete-originals`, which deletes each one only
+  after its bytes were read back from the object that replaces it.
 
 ## Watch it
 
