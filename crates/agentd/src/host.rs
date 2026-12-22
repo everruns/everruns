@@ -584,6 +584,12 @@ pub(crate) fn portable_registry() -> Arc<everruns_core::capabilities::Capability
     REGISTRY
         .get_or_init(|| {
             let mut registry = everruns_capabilities::capabilities::portable_capability_registry();
+            // Everything that runs on a node alone; capabilities that read
+            // control-plane data are left to the control plane.
+            everruns_capabilities::capabilities::register_node_capabilities(
+                &mut registry,
+                everruns_core::DeploymentGrade::from_env(),
+            );
             register_preset_natives(&mut registry);
             Arc::new(registry)
         })
@@ -610,6 +616,46 @@ fn register_preset_natives(registry: &mut everruns_core::capabilities::Capabilit
         .chain(everruns_coding::CAPABILITY_PLUGINS)
         .collect();
     registry.register_plugins(plugins, |plugin| plugin.feature_flag.is_none());
+    register_node_integrations(registry, everruns_core::DeploymentGrade::from_env());
+}
+
+/// The integrations that run on a node with the session's own keys:
+/// sandbox providers, browsers, search providers, video and the Bashkit
+/// code mode. Each stays behind its feature flag, decided for `grade` as the
+/// hosted catalog decides it.
+fn register_node_integrations(
+    registry: &mut everruns_core::capabilities::CapabilityRegistry,
+    grade: everruns_core::DeploymentGrade,
+) {
+    use everruns_integrations as i;
+    let flags: Vec<_> = [
+        i::boxd::FEATURE_FLAGS,
+        i::daytona::FEATURE_FLAGS,
+        i::e2b::FEATURE_FLAGS,
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    let plugins = [
+        i::bashkit::shell_code_mode::CAPABILITY_PLUGINS,
+        i::boxd::CAPABILITY_PLUGINS,
+        i::browserless::CAPABILITY_PLUGINS,
+        i::cursor::CAPABILITY_PLUGINS,
+        i::daytona::CAPABILITY_PLUGINS,
+        i::duckduckgo::CAPABILITY_PLUGINS,
+        i::e2b::CAPABILITY_PLUGINS,
+        i::modal::CAPABILITY_PLUGINS,
+        i::parallel::CAPABILITY_PLUGINS,
+        i::video_generation::CAPABILITY_PLUGINS,
+    ];
+    // Brave's catalog plugin also brings the control plane's key connector;
+    // the capability alone reads the session's key.
+    registry.register(i::brave_search::BraveSearchCapability);
+    registry.register_plugins(plugins.into_iter().flatten(), |plugin| {
+        plugin.feature_flag.is_none_or(|flag| {
+            everruns_core::feature_flag_available(flag, flags.iter().copied(), grade)
+        })
+    });
 }
 
 /// Register on `services` the hosted capabilities `named` reaches (with the
@@ -771,6 +817,71 @@ mod tests {
         };
         if let Err(error) = host.agent_with(&definition, Some(&orgs)) {
             panic!("no agent built: {error}");
+        }
+    }
+
+    /// Every capability plain agentd registers builds into an agent on a
+    /// node with no control plane: no controller, no injected services, only
+    /// the node's own providers and MCP.
+    #[test]
+    fn every_registered_capability_builds_without_a_control_plane() {
+        let host = StandardHost::new();
+        let orgs = OrgServices {
+            providers: Arc::new(crate::providers::OrgProviders::default()).host_providers(&host),
+            mcp: Arc::new(crate::mcp::OrgMcp::from_env()),
+            controller: None,
+            services: BTreeMap::new(),
+        };
+        let mut failed = Vec::new();
+        for capability in host.capability_registry().list() {
+            let id = capability.id();
+            let definition = serde_json::json!({
+                "schema_version": 1,
+                "name": "node-only",
+                "instructions": "Help.",
+                "capabilities": [{ "ref": id }],
+            });
+            // A capability that needs its own settings (dreaming's
+            // destinations, a desktop's provider) refuses an empty config;
+            // that is the agent author's to give, not a missing service.
+            if let Err(error) = host.agent_with(&definition, Some(&orgs))
+                && !error.to_string().contains("missing field")
+            {
+                failed.push(format!("{id}: {error}"));
+            }
+        }
+        assert!(failed.is_empty(), "{failed:#?}");
+    }
+
+    /// The capabilities only the hosted composition serves read
+    /// control-plane data; anything else belongs in plain agentd.
+    #[test]
+    fn plain_agentd_leaves_only_control_plane_capabilities_out() {
+        let plain = portable_registry();
+        for id in [
+            "session_schedule",
+            "session_sql_database",
+            "tool_approval",
+            "threads",
+            "coordinator",
+            "session_sandbox",
+            "daytona",
+            "browserless",
+            "brave_search",
+            "duckduckgo",
+            "shell_code_mode",
+        ] {
+            assert!(plain.has(id), "{id} runs on a node alone");
+        }
+        for id in [
+            "slack",
+            "knowledge",
+            "platform",
+            "user_mcp",
+            "plugins",
+            "model_scout",
+        ] {
+            assert!(!plain.has(id), "{id} reads control-plane data");
         }
     }
 

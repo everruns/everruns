@@ -179,8 +179,6 @@ pub fn register_environment_capabilities(
     registry.register(everruns_integrations::web_search::WebSearchCapability::default());
     registry.register(everruns_integrations::openrouter::OpenRouterServerToolsCapability);
     registry.register(everruns_core::builtins::OpenAiServerToolsCapability);
-    registry.register(everruns_integrations::openrouter::ModelScoutCapability);
-    registry.register(everruns_integrations::openrouter::OpenRouterWorkspaceCapability);
 
     #[cfg(not(feature = "lua"))]
     let _ = grade;
@@ -221,8 +219,26 @@ pub fn register_agent_delegation_capabilities(
 }
 
 /// Register every hosted product capability while preserving stable IDs,
-/// configuration schemas, feature gates, and task-executor registrations.
+/// configuration schemas, feature gates, and task-executor registrations:
+/// [`register_node_capabilities`] plus [`register_control_plane_capabilities`].
 pub fn register_hosted_capabilities(
+    registry: &mut everruns_core::capabilities::CapabilityRegistry,
+    grade: everruns_core::DeploymentGrade,
+) {
+    register_node_capabilities(registry, grade);
+    register_control_plane_capabilities(registry);
+}
+
+/// Register the capabilities that run on a data plane node alone: each needs
+/// only the session's own services (store, key/value and secrets, SQL
+/// database, sandbox provider), the node's egress, or a key the session
+/// holds. Plain agentd registers these too.
+///
+/// Decision (2026-12-21, agentd placement cleanup): the split between this
+/// set and [`register_control_plane_capabilities`] decides what the generic
+/// agentd binary can serve. A capability that reads control-plane data
+/// belongs in the other set, where the control plane injects it.
+pub fn register_node_capabilities(
     registry: &mut everruns_core::capabilities::CapabilityRegistry,
     grade: everruns_core::DeploymentGrade,
 ) {
@@ -249,13 +265,6 @@ pub fn register_hosted_capabilities(
     // capability to an agent is the opt-in. Platform Chat (main and side
     // chats) always has Threads and Coordinator.
     register_agent_delegation_capabilities(registry);
-    // First channel adapter to implement `Capability::tools()` (EVE-1024). It
-    // is inert outside a Slack-originated session: the invoker seam resolves
-    // the session's Slack endpoint and fails closed when there is none, so
-    // registering it unconditionally costs an agent nothing until a Slack
-    // endpoint creates its session.
-    registry.register(SlackCapability);
-    registry.register(SlackModelViewCapability);
     // The hard approval gate (EVE-1140). Opt-in per agent like every guardrail;
     // decisions live in session storage, so a parked turn resumes on whichever
     // worker picks it up after a person answers.
@@ -272,6 +281,36 @@ pub fn register_hosted_capabilities(
         )),
     );
     registry.register(UserHooksCapability);
+    // Inert unless the org flag lets it through to the worker snapshot.
+    register_environment_capabilities(registry, grade);
+    #[cfg(feature = "container-sandbox")]
+    {
+        let decisions = everruns_core::ExecutionFeatureDecisions::from_env(grade);
+        registry.register_plugins(
+            crate::container_sandbox::CAPABILITY_PLUGINS.iter(),
+            |plugin| {
+                plugin
+                    .feature_flag
+                    .is_none_or(|flag| decisions.is_enabled(flag))
+            },
+        );
+    }
+}
+
+/// Register the capabilities that read control-plane data (org settings,
+/// Knowledge, Slack installs, approved plugins, the chatting person's MCP
+/// servers, published views, the model catalog). They stay in the hosted
+/// composition; plain agentd leaves them to the control plane.
+pub fn register_control_plane_capabilities(
+    registry: &mut everruns_core::capabilities::CapabilityRegistry,
+) {
+    // First channel adapter to implement `Capability::tools()` (EVE-1024). It
+    // is inert outside a Slack-originated session: the invoker seam resolves
+    // the session's Slack endpoint and fails closed when there is none, so
+    // registering it unconditionally costs an agent nothing until a Slack
+    // endpoint creates its session.
+    registry.register(SlackCapability);
+    registry.register(SlackModelViewCapability);
     // Inert outside the hosted control plane, which resolves the chatting
     // person's servers per turn.
     registry.register(UserMcpCapability);
@@ -286,21 +325,14 @@ pub fn register_hosted_capabilities(
     registry.register(CitationRetrievalCapability);
     registry.register(CitationWebCapability);
     registry.register(CitationVerificationCapability);
-    // Inert unless the org flag lets it through to the worker snapshot.
-    register_environment_capabilities(registry, grade);
-    register_platform_capabilities(registry);
-    #[cfg(feature = "container-sandbox")]
+    #[cfg(feature = "environment-capabilities")]
     {
-        let decisions = everruns_core::ExecutionFeatureDecisions::from_env(grade);
-        registry.register_plugins(
-            crate::container_sandbox::CAPABILITY_PLUGINS.iter(),
-            |plugin| {
-                plugin
-                    .feature_flag
-                    .is_none_or(|flag| decisions.is_enabled(flag))
-            },
-        );
+        // The model catalog and the org's OpenRouter workspace live on the
+        // control plane.
+        registry.register(everruns_integrations::openrouter::ModelScoutCapability);
+        registry.register(everruns_integrations::openrouter::OpenRouterWorkspaceCapability);
     }
+    register_platform_capabilities(registry);
 }
 
 /// The portable built-in capabilities every hosted registry starts from.
