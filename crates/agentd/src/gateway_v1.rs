@@ -321,6 +321,28 @@ async fn read_events_page_of(
         .await
 }
 
+/// `session`'s spend inputs from its shard's spend index
+/// (`spend_index.rs`).
+pub(crate) async fn read_spend(
+    gateway: &Arc<Gateway>,
+    session: SessionId,
+) -> Result<everruns_contracts::runtime::session_spend::SpendInputs, ApiError> {
+    let gw = gateway.clone();
+    gateway
+        .with_shard(session, |shard| {
+            let gw = gw.clone();
+            async move {
+                gw.call::<Lookup<everruns_contracts::runtime::session_spend::SpendInputs>>(
+                    shard,
+                    &format!("/shard/sessions/{session}/spend"),
+                    None,
+                )
+                .await
+            }
+        })
+        .await
+}
+
 /// Visit `session`'s committed events in `after+1..=to` a page at a time,
 /// holding one page; `visit` returns false to stop early.
 pub(crate) async fn each_event_page(
