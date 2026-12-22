@@ -4,7 +4,7 @@ description: Organizations can trust Okta, Entra ID or another identity provider
 date: 2026-12-18
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [api, ui]
 links:
   docs: [/features/mcp/]
