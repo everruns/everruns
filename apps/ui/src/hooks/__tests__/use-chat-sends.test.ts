@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import type { Event } from "@/lib/api/types";
 import type { ChatSendInput, CreatedMessage } from "@/lib/api/messages";
 import { useChatSends } from "../use-chat-sends";
+import { ApiError } from "@/lib/api/client";
 import {
   CLIENT_MESSAGE_ID_METADATA_KEY,
   NOT_DELIVERED_MS,
@@ -197,7 +198,10 @@ it("reports a failed send and retries it under the same id", async () => {
   await act(async () => {
     await result.current.submit({ text: "hi" }).catch(() => undefined);
   });
-  expect(result.current.pending[0]).toMatchObject({ phase: "failed", error: "offline" });
+  expect(result.current.pending[0]).toMatchObject({
+    phase: "failed",
+    failureKind: "unconfirmed",
+  });
   expect(result.current.busy).toBe(false);
 
   const clientId = result.current.pending[0].clientId;
@@ -270,7 +274,7 @@ it("holds a stop after the ack until the turn starts, then cancels it", async ()
   expect(cancel).toHaveBeenCalledTimes(1);
 });
 
-it("reports a send with no ack in time as not delivered", async () => {
+it("reports an attachment send without an ack as unconfirmed", async () => {
   jest.useFakeTimers();
   try {
     const send = jest.fn(
@@ -282,16 +286,61 @@ it("reports a send with no ack in time as not delivered", async () => {
     const { result } = setup(send);
     let sending: Promise<CreatedMessage> = Promise.resolve(message("unused"));
     act(() => {
-      sending = result.current.submit({ text: "hi" });
+      sending = result.current.submit({
+        text: "hi",
+        images: [{ imageId: "img_1", filename: "image.png" }],
+      });
     });
+    act(() => jest.advanceTimersByTime(3_000));
+    expect(result.current.pending[0].phase).toBe("sending");
+    expect(send.mock.calls[0][1].aborted).toBe(false);
     await act(async () => {
-      jest.advanceTimersByTime(NOT_DELIVERED_MS);
+      jest.advanceTimersByTime(NOT_DELIVERED_MS - 3_000);
       await sending.catch(() => undefined);
     });
-    expect(result.current.pending[0].phase).toBe("failed");
+    expect(result.current.pending[0]).toMatchObject({
+      phase: "failed",
+      failureKind: "unconfirmed",
+    });
   } finally {
     jest.useRealTimers();
   }
+});
+
+it("treats an in-progress idempotency conflict as unconfirmed", async () => {
+  const send = jest.fn(async () => {
+    throw new ApiError(
+      409,
+      "Conflict",
+      "A request with this Idempotency-Key is still running; retry later",
+      "idempotency_key_in_progress",
+    );
+  });
+  const { result } = setup(send);
+  await act(async () => {
+    await result.current.submit({ text: "hi" }).catch(() => undefined);
+  });
+  expect(result.current.pending[0]).toMatchObject({
+    phase: "failed",
+    failureKind: "unconfirmed",
+    error: "A request with this Idempotency-Key is still running; retry later",
+  });
+});
+
+it("keeps an actionable server rejection and request ID on the failed send", async () => {
+  const send = jest.fn(async () => {
+    throw new ApiError(400, "Bad Request", "Attached image not found", "image_missing", "req_123");
+  });
+  const { result } = setup(send);
+  await act(async () => {
+    await result.current.submit({ text: "hi" }).catch(() => undefined);
+  });
+  expect(result.current.pending[0]).toMatchObject({
+    phase: "failed",
+    failureKind: "rejected",
+    error: "Attached image not found",
+    requestId: "req_123",
+  });
 });
 
 it.each(["client echo before ack", "stored id after ack"])(

@@ -1,5 +1,12 @@
 # Everruns Knowledge Update Log
 
+## 2026-12-23
+
+- [Chat experience](ui/chat-experience.md): uncertain delivery is labeled separately from an
+  explicit rejection, and safe API errors carry their request ID into the retry row.
+- [Control plane and data plane protocol](execution/data-plane-v2/cp-dp-protocol.md): command-based
+  messages with uploaded images or files route through the control plane for attachment staging.
+
 ## 2026-12-21
 
 - [LLM drivers](foundations/llm-drivers.md) and [models](foundations/models.md): Claude Opus 5.6
