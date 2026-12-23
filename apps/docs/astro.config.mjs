@@ -62,8 +62,10 @@ export default defineConfig({
   // Astro adds the base to redirect sources but not to their destinations.
   redirects: Object.fromEntries(Object.entries({
     [`${LEGACY_GALLERY_ROOT}/`]: `${GALLERY_ROOT}/`,
-    // The experimental Docker Container capability was removed; Container sandbox replaces it.
-    "/capabilities/docker/": "/capabilities/container-sandbox/",
+    // Retired Docker execution paths now point to the supported sandbox options.
+    "/capabilities/docker/": "/features/sandbox-templates/",
+    "/capabilities/container-sandbox/": "/features/sandbox-templates/",
+    "/integrations/container-sandbox/": "/features/sandbox-templates/",
     // subagents and agent_handoff folded into spawn_agents (2026-11-25).
     "/capabilities/sub-agents/": "/capabilities/spawn-agents/",
     "/capabilities/agent-handoff/": "/capabilities/spawn-agents/",
@@ -106,7 +108,6 @@ export default defineConfig({
     "/capabilities/claude-tool-search/": "/capabilities/tool-search/",
     "/integrations/daytona/": "/capabilities/daytona/",
     "/integrations/e2b/": "/capabilities/e2b/",
-    "/integrations/container-sandbox/": "/capabilities/container-sandbox/",
     "/integrations/browserless/": "/capabilities/browserless/",
     "/framework/supported-providers/": "/framework/models-and-providers/",
     "/framework/custom-providers/": "/framework/models-and-providers/",
@@ -622,7 +623,6 @@ export default defineConfig({
                         { label: "Sandbox Fleet", slug: "capabilities/sandbox-fleet" },
                         { label: "Daytona", slug: "capabilities/daytona" },
                         { label: "E2B", slug: "capabilities/e2b" },
-                        { label: "Container Sandbox", slug: "capabilities/container-sandbox" },
                       ],
                     },
                     {

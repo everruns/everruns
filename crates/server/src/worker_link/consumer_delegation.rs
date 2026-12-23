@@ -426,7 +426,7 @@ async fn automated_scope(
 /// own conversation, and the invocation is either a Slack member's (an active
 /// end user, attributed to them downstream) or carries no person and is
 /// answered by that agent. A management user's invocation keeps the
-/// management path. Members of other public channels (public chat, A2A, API,
+/// management path. Members of other public channels (A2A, API,
 /// Poppy) get nothing here: they are outside parties, not workspace members.
 async fn channel_conversation_scope(
     db: &Arc<StorageBackend>,

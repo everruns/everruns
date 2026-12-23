@@ -21,7 +21,6 @@ pub mod agent_packages;
 pub mod agent_scripts;
 pub mod agent_stats;
 pub mod agent_triggers;
-pub mod agentid_login;
 pub mod agents;
 pub mod applications;
 pub mod audit_logs;

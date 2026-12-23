@@ -21,7 +21,7 @@ wasm = ["dep:js-sys", "dep:wasm-bindgen", "dep:wasm-bindgen-futures"]
 workerd-tests = ["native"]
 
 [dependencies]
-everruns = { path = "../everruns", default-features = false }
+everruns = { path = "../../crates/everruns", default-features = false }
 async-trait = { version = "0.1" }
 anyhow = { version = "1.0" }
 axum = { version = "0.8", features = ["macros"], optional = true }
@@ -36,7 +36,7 @@ tracing = { version = "0.1" }
 uuid = { version = "1.11", features = ["v4", "v5", "v7", "serde"] }
 
 [dev-dependencies]
-everruns = { path = "../everruns", default-features = false, features = ["openai", "builtins", "hosting-conformance"] }
+everruns = { path = "../../crates/everruns", default-features = false, features = ["openai", "builtins", "hosting-conformance"] }
 tower = { version = "0.5", features = ["util"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]

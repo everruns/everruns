@@ -13,7 +13,7 @@ const budget = Number(process.env.MAX_WORKER_GZIP_BYTES ?? 3_000_000);
 if (!Number.isSafeInteger(budget) || budget <= 0) throw new Error("invalid size budget");
 try {
   const run = spawnSync(process.execPath, [
-    resolve(root, "crates/durable-object/worker/node_modules/wrangler/bin/wrangler.js"),
+    resolve(root, "examples/durable-object/worker/node_modules/wrangler/bin/wrangler.js"),
     "deploy", "--config", resolve(root, "examples/durable-object-agent/wrangler.jsonc"),
     "--dry-run", "--outdir", out,
   ], { cwd: root, encoding: "utf8", env: { ...process.env, WRANGLER_SEND_METRICS: "false" } });

@@ -3,7 +3,6 @@ import {
   AppWindow,
   CalendarClock,
   Code,
-  Globe,
   Handshake,
   MessageSquareText,
   MessagesSquare,
@@ -25,7 +24,6 @@ const icons = {
   a2a: Network,
   api: Code,
   work_chat: MessagesSquare,
-  public_chat: Globe,
   voice: Mic,
   poppy: Handshake,
 };

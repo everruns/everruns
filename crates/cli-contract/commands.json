@@ -578,7 +578,6 @@
           "webhook",
           "a2a",
           "fcp",
-          "public_chat",
           "voice",
           "api",
           "poppy",
@@ -11951,13 +11950,6 @@
     "method": "PATCH",
     "http_path": "/v1/platform/orgs/{org}",
     "args": [
-      {
-        "field": "agentid_agents_per_owner",
-        "long": "agentid-agents-per-owner",
-        "kind": "integer",
-        "required": false,
-        "help": "How many agents one AgentID owner may sign in to this organization's Public Chat channels."
-      },
       {
         "field": "background_limits",
         "long": "background-limits",

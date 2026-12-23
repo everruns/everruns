@@ -30,7 +30,6 @@ async function mockAppApi(page: Page) {
         knowledge: true,
         voice: false,
         observers: false,
-        public_chat: false,
       };
     } else if (pathname.endsWith("/switch-org")) {
       json = { success: true, org_id: DEFAULT_ORG_ID };

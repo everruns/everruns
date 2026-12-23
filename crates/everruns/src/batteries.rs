@@ -129,7 +129,6 @@ pub fn runtime_egress_service() -> Arc<dyn EgressService> {
         feature = "duckduckgo",
         feature = "web-search",
         feature = "images",
-        feature = "lua",
         feature = "mcp"
     ))]
     {
@@ -142,7 +141,6 @@ pub fn runtime_egress_service() -> Arc<dyn EgressService> {
         feature = "duckduckgo",
         feature = "web-search",
         feature = "images",
-        feature = "lua",
         feature = "mcp"
     )))]
     {
@@ -176,11 +174,6 @@ fn register_selected_integrations(_registry: &mut CapabilityRegistry) {
     _registry.register(crate::videos::VideoGeneration::with_credentials(
         std::sync::Arc::new(crate::images::EnvImageCredentials),
     ));
-    #[cfg(feature = "lua")]
-    if everruns_core::InternalFeatureFlags::from_env().lua {
-        _registry.register(everruns_integrations::lua::LuaCapability);
-        _registry.register(everruns_integrations::lua::LuaCodeModeCapability);
-    }
 }
 
 /// Apply facade-selected services to an explicit embedded backend bundle.

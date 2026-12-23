@@ -15,7 +15,6 @@ export function parseNewAgentTab(value: string | null | undefined): NewAgentTab 
 
 export const DRAFT_CHANNEL_LABELS: Record<DraftChannelKind, { label: string; hint: string }> = {
   slack: { label: "Slack", hint: "Mentions and DMs in a workspace" },
-  public_chat: { label: "Public chat", hint: "A hosted chat page with a link" },
   webhook: { label: "Webhook", hint: "Another system posts events" },
   ag_ui: { label: "AG-UI", hint: "Embed the agent in your app" },
 };

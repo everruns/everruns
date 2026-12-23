@@ -31,8 +31,6 @@ pub mod github;
 pub mod image_generation;
 #[cfg(feature = "kubernetes-sandbox")]
 pub mod kubernetes_sandbox;
-#[cfg(feature = "lua")]
-pub mod lua;
 #[cfg(feature = "modal")]
 pub mod modal;
 #[cfg(feature = "openai-decisions")]

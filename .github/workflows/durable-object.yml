@@ -10,7 +10,7 @@ on:
       - 'crates/serve/**'
       - 'crates/server/src/worker_runtime/**'
       - 'examples/durable-object-agent/**'
-      - 'crates/durable-object/**'
+      - 'examples/durable-object/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - '.github/workflows/durable-object.yml'
@@ -24,7 +24,7 @@ on:
       - 'crates/serve/**'
       - 'crates/server/src/worker_runtime/**'
       - 'examples/durable-object-agent/**'
-      - 'crates/durable-object/**'
+      - 'examples/durable-object/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - '.github/workflows/durable-object.yml'
@@ -63,12 +63,12 @@ jobs:
           shared-key: durable-object
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Install pinned Worker toolchain
-        working-directory: crates/durable-object/worker
+        working-directory: examples/durable-object/worker
         run: |
           npm ci
           cargo install wasm-bindgen-cli --version 0.2.129 --locked
       - name: Test authority transactions and races
-        working-directory: crates/durable-object/worker
+        working-directory: examples/durable-object/worker
         run: npm test
       - name: Test Framework authority conformance on memory and SQLite
         run: |
@@ -77,11 +77,11 @@ jobs:
       - name: Test native Engine host adapters
         run: |
           python3 scripts/lib/check-session-hosting-boundary.py
-          cargo test --locked --manifest-path crates/durable-object/Cargo.toml
+          cargo test --locked --manifest-path examples/durable-object/Cargo.toml
       - name: Test ordinary serve registration and catalog reconstruction
         run: cargo test --locked -p everruns-serve --lib execution_host_tests
       - name: Test native executor crash recovery on workerd
-        working-directory: crates/durable-object/worker
+        working-directory: examples/durable-object/worker
         run: npm run test:recovery
       - name: Preserve native recovery failure evidence
         if: failure()
@@ -111,7 +111,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Install pinned Worker tools
         run: |
-          npm ci --prefix crates/durable-object/worker
+          npm ci --prefix examples/durable-object/worker
           cargo install wasm-bindgen-cli --version 0.2.129 --locked
       - name: Check the portable public Framework facade
         run: cargo check --locked -p everruns --no-default-features --features macros,capabilities,builtins --target wasm32-unknown-unknown
@@ -120,10 +120,10 @@ jobs:
       - name: Enforce the complete Engine Worker upload budget
         run: node examples/durable-object-agent/check-size.mjs
       - name: Test isolate loss and autonomous alarm recovery on workerd
-        working-directory: crates/durable-object/worker
+        working-directory: examples/durable-object/worker
         run: npm run test:isolate
       - name: Test natural hibernation and passive observation on workerd
-        working-directory: crates/durable-object/worker
+        working-directory: examples/durable-object/worker
         run: npm run test:hibernation
       - name: Preserve isolate recovery failure evidence
         if: failure()
@@ -158,7 +158,7 @@ jobs:
           save-if: false
       - name: Install pinned Worker tools
         run: |
-          npm ci --prefix crates/durable-object/worker
+          npm ci --prefix examples/durable-object/worker
           cargo install wasm-bindgen-cli --version 0.2.129 --locked
       - name: Install Doppler CLI
         uses: ./.github/actions/install-doppler
@@ -169,7 +169,7 @@ jobs:
           DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
         run: |
           doppler run -- bash -c 'CLOUDFLARE_API_TOKEN="$CLOUDFLARE_API_TOKEN" CLOUDFLARE_ACCOUNT_ID="$CLOUDFLARE_ACCOUNT_ID" \
-            bash crates/durable-object/worker/test/qualify-cloudflare.sh'
+            bash examples/durable-object/worker/test/qualify-cloudflare.sh'
       - name: Preserve Cloudflare recovery evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

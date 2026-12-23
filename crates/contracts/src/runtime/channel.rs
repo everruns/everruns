@@ -986,9 +986,9 @@ pub fn resolve_session_binding(
 /// Moving the wire vocabulary is a separate, migration-bearing change.
 ///
 /// `Requester` keys on the **transport's own external actor id** — the Slack
-/// user id, the Public Chat visitor id — never on an Everruns principal. Those
-/// actors are unrelated to Everruns accounts (a Public Chat visitor is anonymous
-/// or Google-signed-in), so there is one consistent answer rather than a split
+/// user id, for example — never on an Everruns principal. Those
+/// actors are unrelated to Everruns accounts. The caller may be anonymous
+/// or signed in, so there is one consistent answer rather than a split
 /// variant: whatever the transport calls the requester, scoped by the
 /// `{platform}:` tag prefix that already namespaces it.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]

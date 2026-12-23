@@ -348,12 +348,12 @@ rate_limit_per_minute = 30
 | Channel key | Type | Default and rules |
 | --- | --- | --- |
 | Table name | Stable name | Lookup/upsert name at the destination; no channel ID. |
-| `type` | String | Required known transport: `ag_ui`, `public_chat`, `slack`, `fcp`, `a2a`, `api`, `schedule`, `webhook`. |
+| `type` | String | Required known transport: `ag_ui`, `slack`, `fcp`, `a2a`, `api`, `schedule`, `webhook`. |
 | `enabled` | Boolean | `false`; true requests an enabled draft, not automatic publication. |
 | `config` | Table | `{}`; transport-specific declarative settings without credentials or resource IDs. |
 
-Platform imports create `ag_ui`, `public_chat`, `fcp` and `slack` channels.
-Public Chat also requires its feature flag. Other known types require their
+Platform imports create `ag_ui`, `fcp` and `slack` channels.
+Other known types require their
 host/dedicated APIs; Platform validation rejects unsupported bindings. Schedules
 remain trigger resources. Framework and serve bind transports separately.
 See [Channels](/features/channels/) for transport-specific settings.

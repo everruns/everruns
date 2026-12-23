@@ -167,7 +167,7 @@ pub fn register_platform_capabilities(
 #[cfg(feature = "environment-capabilities")]
 pub fn register_environment_capabilities(
     registry: &mut everruns_core::capabilities::CapabilityRegistry,
-    grade: everruns_core::DeploymentGrade,
+    _grade: everruns_core::DeploymentGrade,
 ) {
     registry.register(everruns_integrations::filesystem::FileSystemCapability);
     registry.register(everruns_integrations::bashkit::BashkitShellCapability);
@@ -179,14 +179,6 @@ pub fn register_environment_capabilities(
     registry.register(everruns_integrations::web_search::WebSearchCapability::default());
     registry.register(everruns_integrations::openrouter::OpenRouterServerToolsCapability);
     registry.register(everruns_core::builtins::OpenAiServerToolsCapability);
-
-    #[cfg(not(feature = "lua"))]
-    let _ = grade;
-    #[cfg(feature = "lua")]
-    if everruns_core::InternalFeatureFlags::for_deployment(grade).lua {
-        registry.register(everruns_integrations::lua::LuaCapability);
-        registry.register(everruns_integrations::lua::LuaCodeModeCapability);
-    }
 }
 
 #[cfg(not(feature = "environment-capabilities"))]
@@ -283,18 +275,6 @@ pub fn register_node_capabilities(
     registry.register(UserHooksCapability);
     // Inert unless the org flag lets it through to the worker snapshot.
     register_environment_capabilities(registry, grade);
-    #[cfg(feature = "container-sandbox")]
-    {
-        let decisions = everruns_core::ExecutionFeatureDecisions::from_env(grade);
-        registry.register_plugins(
-            crate::container_sandbox::CAPABILITY_PLUGINS.iter(),
-            |plugin| {
-                plugin
-                    .feature_flag
-                    .is_none_or(|flag| decisions.is_enabled(flag))
-            },
-        );
-    }
 }
 
 /// Register the capabilities that read control-plane data (org settings,
@@ -374,37 +354,6 @@ pub use knowledge::{KNOWLEDGE_PROMPT, KnowledgeCapability};
 mod tests {
     use super::*;
 
-    #[cfg(all(feature = "environment-capabilities", feature = "lua"))]
-    #[test]
-    fn lua_registration_uses_the_requested_deployment_grade() {
-        const CHILD: &str = "EVERRUNS_LUA_REGISTRATION_GRADE_TEST";
-        if std::env::var_os(CHILD).is_some() {
-            for (deployment, expected) in [
-                (everruns_core::DeploymentGrade::Dev, true),
-                (everruns_core::DeploymentGrade::Prod, false),
-            ] {
-                let registry = hosted_capability_registry_for_grade(deployment);
-                assert_eq!(registry.has("lua"), expected);
-                assert_eq!(registry.has("lua_code_mode"), expected);
-            }
-            return;
-        }
-        assert!(
-            std::process::Command::new(std::env::current_exe().unwrap())
-                .args([
-                    "--exact",
-                    "capabilities::tests::lua_registration_uses_the_requested_deployment_grade",
-                    "--nocapture"
-                ])
-                .env(CHILD, "1")
-                .env("FEATURE_LUA", "dev")
-                .env("DEPLOYMENT_GRADE", "prod")
-                .status()
-                .unwrap()
-                .success()
-        );
-    }
-
     #[cfg(feature = "portable-builtins")]
     #[test]
     fn hosted_registry_has_the_hard_tool_approval_gate() {
@@ -417,6 +366,22 @@ mod tests {
                 .before_tool_hooks(&serde_json::Value::Null)
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn retired_execution_capabilities_are_absent_at_every_grade() {
+        use everruns_core::DeploymentGrade;
+        for grade in [
+            DeploymentGrade::Dev,
+            DeploymentGrade::Poc,
+            DeploymentGrade::Preview,
+            DeploymentGrade::Prod,
+        ] {
+            let registry = hosted_capability_registry_for_grade(grade);
+            for id in ["lua", "lua_code_mode", "container_sandbox"] {
+                assert!(!registry.has(id), "{id}");
+            }
+        }
     }
 
     // The `a2a` and `ag-ui` Cargo features are the only things that put outbound

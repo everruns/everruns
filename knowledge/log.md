@@ -1,5 +1,9 @@
 # Everruns Knowledge Update Log
 
+## 2026-12-23
+
+- Retired Public Chat from [channels](integrations/ag-ui.md), removed Lua and the self-hosted Docker sandbox from [capabilities](execution/capabilities.md), and moved the Durable Object reference to `examples/durable-object`.
+
 ## 2026-12-21
 
 - [LLM drivers](foundations/llm-drivers.md) and [models](foundations/models.md): Claude Opus 5.6
@@ -2646,7 +2650,7 @@
 * **Lua code-mode calls pass the target tool's policy.** `tools.<name>(...)`
   runs the act phase's pre-tool chain and the target's schema as the nested
   tool before running it, and the post-tool hooks on its result, and refuses
-  without the turn's policy. See [Lua Execution](execution/lua-execution.md) and
+  without the turn's policy. See Lua Execution (retired) and
   [Threat Model](security/threat-model.md) TM-LUA-009.
 
 * **Proposed: change reasons and manager context.** Every mutating command
@@ -2822,7 +2826,7 @@
   `sprites_sprite:`) are reserved from user-facing `secret_store`, and
   container-sandbox tools re-inspect Docker `managed-by`/`session` labels
   before every op that uses a stored ID (EVE-1151). See
-  [Container Sandbox](runtime-resources/container-sandbox.md) and
+  Container Sandbox (retired) and
   TM-SANDBOX-004.
 
 * **Time-annotation echo cleanup.** `message_metadata` also strips echoed

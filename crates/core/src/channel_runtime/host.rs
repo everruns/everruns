@@ -865,7 +865,7 @@ impl ChannelHost {
     /// channels use: each stored as an attachment or replaced by a note. The
     /// caller adds them to the message it sends.
     /// `policy` replaces the host's for this message when the surface needs a
-    /// stricter one (Public Chat's anonymous visitors).
+    /// stricter one for anonymous visitors.
     pub async fn attachment_parts<'a>(
         &self,
         channel: impl Into<ChannelRef<'a>>,

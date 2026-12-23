@@ -125,7 +125,6 @@ const sampleAgent: Agent = {
   },
   channels: [
     { id: "aep_slack", channel_type: "slack", enabled: true, status: "live" },
-    { id: "aep_chat", channel_type: "public_chat", enabled: true, status: "live" },
     { id: "aep_hook", channel_type: "webhook", enabled: true, status: "draft" },
     { id: "aep_a2a", channel_type: "a2a", enabled: false, status: "disabled" },
     { id: "aep_api", channel_type: "api", enabled: true, status: "live" },

@@ -68,8 +68,6 @@ export function getChannelTypeDisplayName(channelType: ChannelType): string {
       return "Work Chat";
     case "api":
       return "Agent API";
-    case "public_chat":
-      return "Public Chat";
     case "voice":
       return "Voice";
     case "poppy":

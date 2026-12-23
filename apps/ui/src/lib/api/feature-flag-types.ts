@@ -1,6 +1,4 @@
 export interface FeatureFlags {
-  container_sandbox?: boolean;
-  lua?: boolean;
   /** Behavioral evals. Organization adoption opt-in. */
   evals: boolean;
   /** Native typed extractions. Organization adoption opt-in. */
@@ -10,8 +8,6 @@ export interface FeatureFlags {
   voice: boolean;
   /** Observers: online scoring of production sessions. Organization adoption opt-in. */
   observers: boolean;
-  /** Public Chat (isolated public-facing chat web app + `public_chat` channel). Experimental. */
-  public_chat: boolean;
   /** Runs the org's sessions on the Everruns Engine. Platform rollout switch. */
   engine_hosting?: boolean;
   /**

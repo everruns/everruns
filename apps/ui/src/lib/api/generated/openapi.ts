@@ -12024,7 +12024,7 @@ export interface components {
     AgentDraft: {
       /** @description Capability ids to attach. */
       capabilities?: string[];
-      /** @description Channel kinds to create as drafts: `public_chat`, `ag_ui`, `webhook`, `slack`. */
+      /** @description Channel kinds to create as drafts: `ag_ui`, `webhook`, `slack`. */
       channels?: string[];
       description?: string;
       display_name?: string;
@@ -14192,7 +14192,7 @@ export interface components {
       config?: unknown;
       /** @description Request an enabled draft; false by default. Publication remains a host operation. */
       enabled?: boolean;
-      /** @description Ingress transport type, such as ag_ui, public_chat, fcp or slack. */
+      /** @description Ingress transport type, such as ag_ui, fcp or slack. */
       type: string;
     };
     /** @description Traffic one channel brought in over the last week. */
@@ -14357,7 +14357,6 @@ export interface components {
       | "webhook"
       | "a2a"
       | "fcp"
-      | "public_chat"
       | "voice"
       | "api"
       | "poppy"
@@ -23602,13 +23601,6 @@ export interface components {
       /** @description Array of items returned by the list operation. */
       data: {
         /**
-         * Format: int32
-         * @description How many agents one AgentID owner may sign in; null means the platform
-         *     default.
-         * @example 5
-         */
-        agentid_agents_per_owner?: number | null;
-        /**
          * @description Limits on unattended background work (Settings → Limits): schedule
          *     lifetime and run cap for agent-created schedules, the default and
          *     largest schedule budget, and the daily unattended spend cap. Code
@@ -27992,13 +27984,6 @@ export interface components {
     /** @description Response for organization operations */
     OrganizationResponse: {
       /**
-       * Format: int32
-       * @description How many agents one AgentID owner may sign in; null means the platform
-       *     default.
-       * @example 5
-       */
-      agentid_agents_per_owner?: number | null;
-      /**
        * @description Limits on unattended background work (Settings → Limits): schedule
        *     lifetime and run cap for agent-created schedules, the default and
        *     largest schedule budget, and the daily unattended spend cap. Code
@@ -32079,7 +32064,7 @@ export interface components {
        */
       state: string;
       /**
-       * @description Target kind from the pinned specification: `managed`, `container`, `machine`, `vfs` or `host`.
+       * @description Target kind from the pinned specification: `managed`, `machine`, `vfs` or `host`.
        * @example managed
        */
       target_kind?: string | null;
@@ -32337,7 +32322,7 @@ export interface components {
        */
       connection_id?: string | null;
       /**
-       * @description Shape of the target: `host`, `machine`, `vfs`, `container`, `managed`.
+       * @description Shape of the target: `host`, `machine`, `vfs`, `managed`.
        * @example managed
        */
       kind: string;
@@ -32404,7 +32389,7 @@ export interface components {
      * @description Provider-neutral target class.
      * @enum {string}
      */
-    SandboxTargetKind: "host" | "machine" | "vfs" | "container" | "managed";
+    SandboxTargetKind: "host" | "machine" | "vfs" | "managed";
     /** @description Where commands execute. */
     SandboxTargetSpec: {
       /**
@@ -33906,9 +33891,9 @@ export interface components {
      *     Moving the wire vocabulary is a separate, migration-bearing change.
      *
      *     `Requester` keys on the **transport's own external actor id** — the Slack
-     *     user id, the Public Chat visitor id — never on an Everruns principal. Those
-     *     actors are unrelated to Everruns accounts (a Public Chat visitor is anonymous
-     *     or Google-signed-in), so there is one consistent answer rather than a split
+     *     user id, for example — never on an Everruns principal. Those
+     *     actors are unrelated to Everruns accounts. The caller may be anonymous
+     *     or signed in, so there is one consistent answer rather than a split
      *     variant: whatever the transport calls the requester, scoped by the
      *     `{platform}:` tag prefix that already namespaces it.
      * @example per_thread
@@ -38644,13 +38629,6 @@ export interface components {
     };
     /** @description Request to update an organization */
     UpdateOrganizationRequest: {
-      /**
-       * Format: int32
-       * @description How many agents one AgentID owner may sign in to this organization's
-       *     Public Chat channels. Pass null to use the platform default (5).
-       * @example 5
-       */
-      agentid_agents_per_owner?: number | null;
       background_limits?: components["schemas"]["BackgroundLimits"] | null;
       /**
        * @description Independent model for the built-in Everruns Chat. Omit to preserve; null inherits

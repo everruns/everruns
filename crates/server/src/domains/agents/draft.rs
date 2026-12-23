@@ -36,7 +36,7 @@ use crate::kernel_imports::{
 };
 
 /// Ways in the builder may propose. Each becomes a draft channel on create.
-pub const DRAFT_CHANNEL_KINDS: &[&str] = &["public_chat", "ag_ui", "webhook", "slack"];
+pub const DRAFT_CHANNEL_KINDS: &[&str] = &["ag_ui", "webhook", "slack"];
 
 const MAX_TURNS: usize = 40;
 const MAX_TURN_BYTES: usize = 8 * 1024;
@@ -99,7 +99,7 @@ pub struct AgentDraft {
     /// Capability ids to attach.
     #[serde(default)]
     pub capabilities: Vec<String>,
-    /// Channel kinds to create as drafts: `public_chat`, `ag_ui`, `webhook`, `slack`.
+    /// Channel kinds to create as drafts: `ag_ui`, `webhook`, `slack`.
     #[serde(default)]
     pub channels: Vec<String>,
     /// GitHub events that start the agent.
@@ -308,7 +308,7 @@ Draft fields:
 - schedule: null, or {{"cron": five-field cron in the given timezone, "timezone": IANA zone, "message": what the agent is told on each run}} when the agent should wake itself. Never more often than every 5 minutes.
 - capabilities: ids chosen only from this list:
 {capabilities}
-- channels: ways people reach the agent, chosen only from: public_chat (hosted chat page), ag_ui (embed in an app), webhook (another system posts events), slack.
+- channels: ways people reach the agent, chosen only from: ag_ui (embed in an app), webhook (another system posts events), slack.
 - github_trigger: null, or {{"events": [...], "repositories": ["owner/name"], "changes_only": true or false, "branches": ["main"], "workflows": ["CI"], "message": what the agent is told for each event}} when GitHub activity should start the agent. Events only from: {github_events}. For CI (a build or workflow passing or failing) use workflow_run.completed; set changes_only to true when the person only cares when the result changes (broken or fixed), so a run that stays red or green does nothing. For CI events, list branches (e.g. main) and workflow names when the person names them; leave them empty to accept every branch or workflow. The message may use {{{{github.repository}}}}, {{{{github.url}}}}, {{{{github.ci.outcome}}}} and {{{{github.ci.branch}}}}. Prefer this over a schedule that polls.
 - mcp_servers: names of servers to connect, chosen only from this catalog:
 {mcp_servers}

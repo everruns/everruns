@@ -36,7 +36,7 @@ export interface DraftMcpServer {
 }
 
 /** Channel kinds the builder may propose; each becomes a draft channel. */
-export type DraftChannelKind = "public_chat" | "ag_ui" | "webhook" | "slack";
+export type DraftChannelKind = "ag_ui" | "webhook" | "slack";
 
 export interface AgentDraft {
   display_name: string;

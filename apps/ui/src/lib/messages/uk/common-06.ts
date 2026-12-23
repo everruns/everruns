@@ -123,7 +123,6 @@ export const messages: Readonly<Record<string, string>> = {
     "Вхід постачальника та облікові дані, які агенти використовують від вашого імені",
   "Provider-reported cost": "Вартість, яку повідомляє постачальник",
   Providers: "Постачальники",
-  "Public chat": "Публічний чат",
   "Public Git repository": "Публічне сховище Git",
   "Public repositories sync without a GitHub connection.":
     "Загальнодоступні репозиторії синхронізуються без підключення до GitHub.",

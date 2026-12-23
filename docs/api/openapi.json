@@ -42903,7 +42903,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Channel kinds to create as drafts: `public_chat`, `ag_ui`, `webhook`, `slack`."
+            "description": "Channel kinds to create as drafts: `ag_ui`, `webhook`, `slack`."
           },
           "description": {
             "type": "string"
@@ -46850,7 +46850,7 @@
           },
           "type": {
             "type": "string",
-            "description": "Ingress transport type, such as ag_ui, public_chat, fcp or slack."
+            "description": "Ingress transport type, such as ag_ui, fcp or slack."
           }
         },
         "additionalProperties": false
@@ -47198,7 +47198,6 @@
           "webhook",
           "a2a",
           "fcp",
-          "public_chat",
           "voice",
           "api",
           "poppy",
@@ -63782,15 +63781,6 @@
                 "updated_at"
               ],
               "properties": {
-                "agentid_agents_per_owner": {
-                  "type": [
-                    "integer",
-                    "null"
-                  ],
-                  "format": "int32",
-                  "description": "How many agents one AgentID owner may sign in; null means the platform\ndefault.",
-                  "example": 5
-                },
                 "background_limits": {
                   "$ref": "#/components/schemas/BackgroundLimits",
                   "description": "Limits on unattended background work (Settings → Limits): schedule\nlifetime and run cap for agent-created schedules, the default and\nlargest schedule budget, and the daily unattended spend cap. Code\ndefaults when the organization never set any."
@@ -71807,15 +71797,6 @@
           "updated_at"
         ],
         "properties": {
-          "agentid_agents_per_owner": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int32",
-            "description": "How many agents one AgentID owner may sign in; null means the platform\ndefault.",
-            "example": 5
-          },
           "background_limits": {
             "$ref": "#/components/schemas/BackgroundLimits",
             "description": "Limits on unattended background work (Settings → Limits): schedule\nlifetime and run cap for agent-created schedules, the default and\nlargest schedule budget, and the daily unattended spend cap. Code\ndefaults when the organization never set any."
@@ -79160,7 +79141,7 @@
               "string",
               "null"
             ],
-            "description": "Target kind from the pinned specification: `managed`, `container`, `machine`, `vfs` or `host`.",
+            "description": "Target kind from the pinned specification: `managed`, `machine`, `vfs` or `host`.",
             "example": "managed"
           },
           "template": {
@@ -79716,7 +79697,7 @@
           },
           "kind": {
             "type": "string",
-            "description": "Shape of the target: `host`, `machine`, `vfs`, `container`, `managed`.",
+            "description": "Shape of the target: `host`, `machine`, `vfs`, `managed`.",
             "example": "managed"
           },
           "provider": {
@@ -79862,7 +79843,6 @@
           "host",
           "machine",
           "vfs",
-          "container",
           "managed"
         ]
       },
@@ -82641,7 +82621,7 @@
       },
       "SessionBinding": {
         "type": "string",
-        "description": "What identity keys a session, for every exposure and every transport.\n\nOne enum replaces the former `SessionStrategy` (messaging channels) and\n`InvocationSessionMode` (triggers and request/reply endpoints), which asked\nthe same question with disjoint vocabularies and forced every new surface to\npick a side (EVE-1005).\n\n**The serialized values are deliberately the legacy ones.** Every variant\nrenames in Rust but serializes exactly as it did before, with the new name\naccepted as a read alias. Persisted `channel_config` JSONB therefore needs no\nmigration, and the API and UI keep exchanging the values they already do.\nMoving the wire vocabulary is a separate, migration-bearing change.\n\n`Requester` keys on the **transport's own external actor id** — the Slack\nuser id, the Public Chat visitor id — never on an Everruns principal. Those\nactors are unrelated to Everruns accounts (a Public Chat visitor is anonymous\nor Google-signed-in), so there is one consistent answer rather than a split\nvariant: whatever the transport calls the requester, scoped by the\n`{platform}:` tag prefix that already namespaces it.",
+        "description": "What identity keys a session, for every exposure and every transport.\n\nOne enum replaces the former `SessionStrategy` (messaging channels) and\n`InvocationSessionMode` (triggers and request/reply endpoints), which asked\nthe same question with disjoint vocabularies and forced every new surface to\npick a side (EVE-1005).\n\n**The serialized values are deliberately the legacy ones.** Every variant\nrenames in Rust but serializes exactly as it did before, with the new name\naccepted as a read alias. Persisted `channel_config` JSONB therefore needs no\nmigration, and the API and UI keep exchanging the values they already do.\nMoving the wire vocabulary is a separate, migration-bearing change.\n\n`Requester` keys on the **transport's own external actor id** — the Slack\nuser id, for example — never on an Everruns principal. Those\nactors are unrelated to Everruns accounts. The caller may be anonymous\nor signed in, so there is one consistent answer rather than a split\nvariant: whatever the transport calls the requester, scoped by the\n`{platform}:` tag prefix that already namespaces it.",
         "enum": [
           "per_thread",
           "per_channel",
@@ -91408,16 +91388,6 @@
         "type": "object",
         "description": "Request to update an organization",
         "properties": {
-          "agentid_agents_per_owner": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int32",
-            "description": "How many agents one AgentID owner may sign in to this organization's\nPublic Chat channels. Pass null to use the platform default (5).",
-            "example": 5,
-            "minimum": 0
-          },
           "background_limits": {
             "oneOf": [
               {

@@ -55,8 +55,8 @@ impl Default for AttachmentPolicy {
 }
 
 impl AttachmentPolicy {
-    /// For channels anyone on the internet can reach without signing in
-    /// (Public Chat): 3 files of up to 10 MiB, inline only. An anonymous
+    /// For channels anyone on the internet can reach without signing in.
+    /// Accept 3 files of up to 10 MiB, inline only. An anonymous
     /// visitor cannot make the host fetch URLs on its behalf.
     pub fn anonymous() -> Self {
         Self {

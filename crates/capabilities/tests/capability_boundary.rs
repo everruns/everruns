@@ -182,7 +182,3 @@ async fn spawn_agents_offers_one_spawn_agent_tool_for_self_and_named_agents() {
 
 #[path = "capability_boundary/slack_narration.rs"]
 mod slack_narration;
-
-#[cfg(feature = "container-sandbox")]
-#[path = "capability_boundary/container_narration.rs"]
-mod container_narration;

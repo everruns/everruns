@@ -2554,8 +2554,7 @@ turns and win a name clash with the person's server, so the call and the
 per-use token join the calls any turn may make (`TURN_CALLS`).
 
 **Parity, Phase B: the capabilities left (step 10, 2026-11-19).** A
-capability a deployment turns on by flag (Docker, the container sandbox,
-paid Parallel) registers on a shard from the same catalog and grade as on a
+capability a deployment turns on by flag (such as paid Parallel) registers on a shard from the same catalog and grade as on a
 v1 worker, so it builds and runs once the operator turns it on for both
 planes; the capability matrix records it so turned on. A session's
 resources (fleet sandboxes, activated skills) and the leases of what its

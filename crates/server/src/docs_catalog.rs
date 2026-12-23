@@ -65,9 +65,7 @@ fn describe(capability: &dyn Capability) -> Value {
 /// `grades` lists the deployment grades that register the capability with no
 /// `FEATURE_*` overrides. Plugins behind a flag carry it in `feature_flag`;
 /// one whose flag registers it nowhere by default lists every grade, since the
-/// flag's override can enable it at any of them. Hosted
-/// capabilities gated by an internal flag in code (`session_sandbox`, `lua`)
-/// are not plugins and stay out of the snapshot.
+/// flag's override can enable it at any of them.
 fn catalog() -> Value {
     let mut entries: BTreeMap<String, Value> = BTreeMap::new();
     for (grade, grade_name) in [
@@ -85,9 +83,8 @@ fn catalog() -> Value {
                 .push(json!(grade_name));
         }
     }
-    let flagged = capability_plugins()
-        .chain(everruns_capabilities::container_sandbox::CAPABILITY_PLUGINS.iter())
-        .filter_map(|plugin| plugin.feature_flag.map(|flag| (plugin, flag)));
+    let flagged =
+        capability_plugins().filter_map(|plugin| plugin.feature_flag.map(|flag| (plugin, flag)));
     for (plugin, flag) in flagged {
         let capability = (plugin.factory)();
         let entry = entries

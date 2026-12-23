@@ -50,8 +50,8 @@ if [ ! -d "$WORKFLOW_DIR" ]; then
 fi
 
 # Every workflow counts, not just ci.yml: several integrations are covered only
-# by their own dedicated workflow (brave-search, duckduckgo, parallel, the
-# container sandbox sweep). Reading ci.yml alone would report those as
+# by their own dedicated workflow (brave-search, duckduckgo, parallel).
+# Reading ci.yml alone would report those as
 # uncovered and train people to ignore this check.
 # Join shell continuations before matching packages and targets. Ignore comments:
 # mentioning an omitted command in an explanation does not execute it.

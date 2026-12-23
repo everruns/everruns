@@ -107,7 +107,7 @@ A tool moves behind `tools` when calling it only does something and returns
 data: MCP tools, integration tools, search and fetch, platform and data tools.
 These stay direct tool calls:
 
-- the `bash` and `lua` tools themselves;
+- the `bash` tool itself;
 - tools that pause or shape the turn: `ask_user`, approvals, `spawn_agent`,
   session tasks, `write_todos`, and client-side tools;
 - tools whose result the model must see as an image, such as screenshots,

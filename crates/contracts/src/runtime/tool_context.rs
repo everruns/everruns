@@ -316,7 +316,7 @@ pub struct ToolContext {
     pub idempotency_key: Option<String>,
 
     /// Optional allowlist of operations authorized for this turn, including
-    /// schemas hidden by native search or a CLI/Lua routing projection.
+    /// schemas hidden by native search or a CLI routing projection.
     /// Registry-introspecting adapters must filter both discovery and calls
     /// through this scope because the execution registry can be a superset.
     pub visible_tool_names: Option<Arc<HashSet<String>>>,
@@ -342,7 +342,7 @@ pub struct ToolContext {
     pub cancellation: Option<tokio_util::sync::CancellationToken>,
 
     /// The act phase's pre- and post-tool chains, for a tool that runs another
-    /// tool on the model's behalf (`spawn_background`, Lua code mode). Set by
+    /// tool on the model's behalf (`spawn_background`, shell code mode). Set by
     /// ActAtom on every call it dispatches; a dispatching tool refuses to run
     /// without it so a nested call can never skip the target tool's policy
     /// (EVE-1186, EVE-1210).

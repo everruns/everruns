@@ -33,7 +33,7 @@ it("names channels and their states accessibly and links to integrations", () =>
         channels: [
           channel("slack", "slack"),
           channel("hook", "webhook", "draft"),
-          channel("chat", "public_chat", "disabled", false),
+          channel("chat", "fcp", "disabled", false),
         ],
       }}
     />,
@@ -46,7 +46,7 @@ it("names channels and their states accessibly and links to integrations", () =>
     screen.getByRole("link", { name: "Webhook: Draft, not accepting traffic" }),
   ).toBeInTheDocument();
   expect(
-    screen.getByRole("link", { name: "Public chat: Draft, not accepting traffic" }),
+    screen.getByRole("link", { name: "FCP: Draft, not accepting traffic" }),
   ).toBeInTheDocument();
 });
 
@@ -86,7 +86,7 @@ it("provides accurate overflow counts for each container width", () => {
         ...agent,
         channels: [
           channel("slack", "slack"),
-          channel("chat", "public_chat"),
+          channel("chat", "fcp"),
           channel("hook", "webhook"),
           channel("a2a", "a2a"),
           channel("api", "api"),

@@ -1318,21 +1318,7 @@ mod tests {
     }
 
     #[test]
-    fn test_coding_container_capability_unregistered_when_flag_disabled() {
-        let _lock = lock_env();
-        let _env_guard = EnvVarGuard::capture(&["FEATURE_CONTAINER_SANDBOX"]);
-        unsafe { std::env::remove_var("FEATURE_CONTAINER_SANDBOX") };
-
-        let registry =
-            crate::platform::oss_capability_registry_for_grade(everruns_core::DeploymentGrade::Dev);
-
-        // Container execution remains feature-gated even though provider
-        // selection no longer creates a provider-specific coding harness.
-        assert!(
-            !registry.has("container_sandbox"),
-            "container_sandbox capability should not be registered when feature flag is off"
-        );
-
+    fn provider_specific_coding_harnesses_are_retired() {
         // Provider-specific coding harnesses remain released legacy rows only.
         let built_in_harnesses = built_in_harnesses();
         assert!(

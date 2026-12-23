@@ -39,13 +39,12 @@ import type {
   ChannelType,
   FcpChannelConfig,
   InvocationSessionMode,
-  PublicChatChannelConfig,
   ScheduleChannelConfig,
   VoiceChannelConfig,
   WebhookChannelConfig,
 } from "@/lib/api/types";
 import { agentIdChannelAuth, agentIdClientId, isAgentIdChannelAuth } from "@/lib/agentid";
-import { AgentIdSignInFields, PublicChatSignInFields } from "./sign-in-fields";
+import { AgentIdSignInFields } from "./sign-in-fields";
 import {
   buildVoiceChannelConfig,
   isVoiceFormValid,
@@ -96,13 +95,10 @@ export const CHANNEL_FORM_KINDS: ChannelType[] = [
   "work_chat",
   "webhook",
   "ag_ui",
-  "public_chat",
   "voice",
   "fcp",
   "slack",
 ];
-
-const DEFAULT_PUBLIC_CHAT_EXPIRATION_HOURS = 6;
 
 const DEFAULT_FCP_EXPIRATION_HOURS = 6;
 const DEFAULT_FCP_RESPONSE_TIMEOUT_SECONDS = 120;
@@ -158,24 +154,6 @@ export function getDefaultChannelFormState(
     fcpExpirationHours: DEFAULT_FCP_EXPIRATION_HOURS,
     fcpRateLimitPerMinute: "",
     fcpResponseTimeoutSeconds: String(DEFAULT_FCP_RESPONSE_TIMEOUT_SECONDS),
-    publicChatAnonymous: true,
-    publicChatToken: "",
-    publicChatExpirationHours: DEFAULT_PUBLIC_CHAT_EXPIRATION_HOURS,
-    publicChatRateLimitPerMinute: "",
-    publicChatToolVisibility: "generic",
-    publicChatGenericToolText: DEFAULT_AG_UI_GENERIC_TOOL_TEXT,
-    publicChatDisplayName: "",
-    publicChatLogoUrl: "",
-    publicChatPrimaryColor: "",
-    publicChatWelcomeMessage: "",
-    publicChatCaptchaEnabled: false,
-    publicChatTurnstileSiteKey: "",
-    publicChatTurnstileSecretKey: "",
-    publicChatGoogleEnabled: false,
-    publicChatGoogleClientId: "",
-    publicChatGoogleAllowedDomains: "",
-    publicChatAgentIdEnabled: false,
-    publicChatAgentIdClientId: "",
     voice: voiceFormStateFromConfig(),
     api: apiFormStateFromConfig(),
     chatAppearance: { theme: "current", color_mode: "system" },
@@ -265,43 +243,6 @@ export function getDefaultChannelFormState(
         typeof config.response_timeout_seconds === "number"
           ? String(config.response_timeout_seconds)
           : String(DEFAULT_FCP_RESPONSE_TIMEOUT_SECONDS),
-    };
-  }
-  if (channel.channel_type === "public_chat") {
-    const config = channel.channel_config as PublicChatChannelConfig;
-    const auth = channel.auth ?? config.auth;
-    return {
-      ...base,
-      kind: "public_chat",
-      publicChatAnonymous: config.anonymous ?? true,
-      publicChatToken: secretValue(config.token, config.token_configured),
-      publicChatExpirationHours:
-        typeof config.session_expiration_seconds === "number"
-          ? config.session_expiration_seconds / 3600
-          : base.publicChatExpirationHours,
-      publicChatRateLimitPerMinute:
-        typeof config.rate_limit_per_minute === "number"
-          ? String(config.rate_limit_per_minute)
-          : "",
-      publicChatToolVisibility: config.tool_visibility || "generic",
-      publicChatGenericToolText: config.generic_tool_text || DEFAULT_AG_UI_GENERIC_TOOL_TEXT,
-      publicChatDisplayName: config.branding?.display_name ?? "",
-      publicChatLogoUrl: config.branding?.logo_url ?? "",
-      publicChatPrimaryColor: config.branding?.primary_color ?? "",
-      publicChatWelcomeMessage: config.branding?.welcome_message ?? "",
-      publicChatCaptchaEnabled: config.captcha?.enabled ?? false,
-      publicChatTurnstileSiteKey: config.captcha?.site_key ?? "",
-      // Secret key is write-only and never returned; always start blank.
-      publicChatTurnstileSecretKey: "",
-      publicChatGoogleEnabled: auth?.provider?.type === "google_oidc",
-      publicChatGoogleClientId:
-        auth?.provider?.type === "google_oidc" ? auth.provider.client_id : "",
-      publicChatGoogleAllowedDomains:
-        auth?.provider?.type === "google_oidc"
-          ? (auth.provider.allowed_domains ?? []).join(", ")
-          : "",
-      publicChatAgentIdEnabled: isAgentIdChannelAuth(auth),
-      publicChatAgentIdClientId: agentIdClientId(auth),
     };
   }
   if (channel.channel_type === "work_chat") {
@@ -418,62 +359,6 @@ export function buildChannelConfig(state: ChannelFormState) {
             : DEFAULT_FCP_RESPONSE_TIMEOUT_SECONDS,
       };
     }
-    case "public_chat": {
-      const rateLimit = Number.parseInt(state.publicChatRateLimitPerMinute, 10);
-      const branding = {
-        ...(state.publicChatDisplayName.trim()
-          ? { display_name: state.publicChatDisplayName.trim() }
-          : {}),
-        ...(state.publicChatLogoUrl.trim() ? { logo_url: state.publicChatLogoUrl.trim() } : {}),
-        ...(state.publicChatPrimaryColor.trim()
-          ? { primary_color: state.publicChatPrimaryColor.trim() }
-          : {}),
-        ...(state.publicChatWelcomeMessage.trim()
-          ? { welcome_message: state.publicChatWelcomeMessage.trim() }
-          : {}),
-      };
-      const captcha = state.publicChatTurnstileSiteKey.trim()
-        ? {
-            provider: "turnstile" as const,
-            enabled: state.publicChatCaptchaEnabled,
-            site_key: state.publicChatTurnstileSiteKey.trim(),
-            ...(state.publicChatTurnstileSecretKey.trim()
-              ? { secret_key: state.publicChatTurnstileSecretKey.trim() }
-              : {}),
-          }
-        : undefined;
-      const allowedDomains = state.publicChatGoogleAllowedDomains
-        .split(",")
-        .map((d) => d.trim())
-        .filter(Boolean);
-      const auth =
-        state.publicChatGoogleEnabled && state.publicChatGoogleClientId.trim()
-          ? {
-              mode: "google_oidc" as const,
-              provider: {
-                type: "google_oidc" as const,
-                client_id: state.publicChatGoogleClientId.trim(),
-                ...(allowedDomains.length > 0 ? { allowed_domains: allowedDomains } : {}),
-              },
-            }
-          : state.publicChatAgentIdEnabled && state.publicChatAgentIdClientId.trim()
-            ? agentIdChannelAuth(state.publicChatAgentIdClientId)
-            : undefined;
-      return {
-        anonymous: state.publicChatAnonymous,
-        ...(state.publicChatToken.trim() ? { token: state.publicChatToken.trim() } : {}),
-        session_expiration_seconds: Math.max(0, Math.round(state.publicChatExpirationHours * 3600)),
-        ...(Number.isFinite(rateLimit) && rateLimit > 0
-          ? { rate_limit_per_minute: rateLimit }
-          : {}),
-        tool_visibility: state.publicChatToolVisibility,
-        generic_tool_text:
-          state.publicChatGenericToolText.trim() || DEFAULT_AG_UI_GENERIC_TOOL_TEXT,
-        ...(Object.keys(branding).length > 0 ? { branding } : {}),
-        ...(captcha ? { captcha } : {}),
-        ...(auth ? { auth } : {}),
-      };
-    }
     case "voice":
       return buildVoiceChannelConfig(state.voice);
     case "work_chat": {
@@ -527,37 +412,6 @@ export function isChannelFormValid(state: ChannelFormState): boolean {
     // one — the form is still valid either way.
     const timeout = Number.parseInt(state.fcpResponseTimeoutSeconds, 10);
     if (!Number.isFinite(timeout) || timeout <= 0 || timeout > 600) return false;
-    return true;
-  }
-  if (state.kind === "public_chat") {
-    // The backend caps generic_tool_text regardless of tool visibility.
-    if (state.publicChatGenericToolText.trim().length > 120) {
-      return false;
-    }
-    // Captcha needs a site key when enabled or when a secret is being set.
-    if (
-      (state.publicChatCaptchaEnabled || state.publicChatTurnstileSecretKey.trim()) &&
-      !state.publicChatTurnstileSiteKey.trim()
-    ) {
-      return false;
-    }
-    // Google sign-in needs a client ID when enabled.
-    if (state.publicChatGoogleEnabled && !state.publicChatGoogleClientId.trim()) {
-      return false;
-    }
-    if (state.publicChatAgentIdEnabled && !state.publicChatAgentIdClientId.trim()) {
-      return false;
-    }
-    // Turning anonymous access off requires a sign-in provider; otherwise the
-    // server forbids every request and the chat is unreachable. (A shared token
-    // only gates the anonymous path, so it cannot substitute here.)
-    if (
-      !state.publicChatAnonymous &&
-      !state.publicChatGoogleEnabled &&
-      !state.publicChatAgentIdEnabled
-    ) {
-      return false;
-    }
     return true;
   }
   if (state.kind === "voice") return isVoiceFormValid(state.voice);
@@ -940,280 +794,6 @@ export function ChannelForm({
                   {ui(
                     "How long the channel waits for the agent before returning 504. Must be 1-600s.",
                   )}
-                </p>
-              </div>
-            </FoldedSettings>
-          </FormSection>
-        </>
-      )}
-      {state.kind === "public_chat" && (
-        <>
-          <FormSection title="Who can chat" hint="Changing this does not change the link.">
-            <div role="radiogroup" aria-label={ui("Who can chat")} className="border">
-              <label
-                className={cn(
-                  "grid cursor-pointer grid-cols-[1rem_minmax(0,1fr)] gap-3 p-3.5",
-                  state.publicChatAnonymous && "bg-accent/10",
-                )}
-              >
-                <input
-                  type="radio"
-                  name="public_chat_access"
-                  className="mt-1 size-4 accent-primary"
-                  checked={state.publicChatAnonymous}
-                  onChange={() => update("publicChatAnonymous", true)}
-                />
-                <span>
-                  <span className="block text-sm font-medium">{ui("Anyone with the link")}</span>
-                  <span className="block text-sm text-muted-foreground">
-                    {ui("No sign-in. Good for a demo or a public help page.")}
-                  </span>
-                </span>
-              </label>
-              {state.publicChatAnonymous && (
-                <div className="px-3.5 pb-3.5 pl-10">
-                  <div className="space-y-2">
-                    <Label htmlFor="public_chat_token">{ui("Shared token (optional)")}</Label>
-                    <div className="flex gap-2">
-                      <Input
-                        id="public_chat_token"
-                        value={state.publicChatToken}
-                        onChange={(event) => update("publicChatToken", event.target.value)}
-                        className="font-mono"
-                        placeholder={
-                          mode === "edit"
-                            ? ui("Leave blank to keep existing token")
-                            : ui("Optional bearer token")
-                        }
-                      />
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="icon"
-                        onClick={() => update("publicChatToken", generateChannelToken())}
-                        aria-label={ui("Regenerate Public Chat token")}
-                      >
-                        <RefreshCw className="size-4" />
-                      </Button>
-                    </div>
-                  </div>
-                </div>
-              )}
-              <label
-                className={cn(
-                  "grid cursor-pointer grid-cols-[1rem_minmax(0,1fr)] gap-3 border-t border-border/60 p-3.5",
-                  !state.publicChatAnonymous && "bg-accent/10",
-                )}
-              >
-                <input
-                  type="radio"
-                  name="public_chat_access"
-                  className="mt-1 size-4 accent-primary"
-                  checked={!state.publicChatAnonymous}
-                  onChange={() => update("publicChatAnonymous", false)}
-                />
-                <span>
-                  <span className="block text-sm font-medium">{ui("Only people who sign in")}</span>
-                  <span className="block text-sm text-muted-foreground">
-                    {ui(
-                      "Visitors sign in first, with Google or AgentID. Turn on at least one below.",
-                    )}
-                  </span>
-                </span>
-              </label>
-              {!state.publicChatAnonymous && (
-                <div className="space-y-4 px-3.5 pb-3.5 pl-10">
-                  <PublicChatSignInFields
-                    googleEnabled={state.publicChatGoogleEnabled}
-                    googleClientId={state.publicChatGoogleClientId}
-                    googleAllowedDomains={state.publicChatGoogleAllowedDomains}
-                    agentIdEnabled={state.publicChatAgentIdEnabled}
-                    agentIdClientId={state.publicChatAgentIdClientId}
-                    update={update}
-                  />
-                </div>
-              )}
-            </div>
-            <div className="space-y-3">
-              <div className="flex items-center justify-between gap-4">
-                <div>
-                  <Label htmlFor="public_chat_captcha">
-                    {ui("Check for bots before the first message")}
-                  </Label>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    {ui(
-                      "Visitors who are not signed in pass a Cloudflare Turnstile check first. Signed-in visitors skip it.",
-                    )}
-                  </p>
-                </div>
-                <Switch
-                  id="public_chat_captcha"
-                  checked={state.publicChatCaptchaEnabled}
-                  onCheckedChange={(checked) => update("publicChatCaptchaEnabled", checked)}
-                />
-              </div>
-              {(state.publicChatCaptchaEnabled || state.publicChatTurnstileSiteKey) && (
-                <>
-                  <FieldGrid>
-                    <div className="space-y-2">
-                      <Label htmlFor="public_chat_turnstile_site_key">
-                        {ui("Turnstile site key")}
-                      </Label>
-                      <Input
-                        id="public_chat_turnstile_site_key"
-                        value={state.publicChatTurnstileSiteKey}
-                        onChange={(event) =>
-                          update("publicChatTurnstileSiteKey", event.target.value)
-                        }
-                        className="font-mono"
-                        placeholder={ui("0x4AAAAAAA...")}
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="public_chat_turnstile_secret_key">
-                        {ui("Turnstile secret key")}
-                      </Label>
-                      <Input
-                        id="public_chat_turnstile_secret_key"
-                        type="password"
-                        value={state.publicChatTurnstileSecretKey}
-                        onChange={(event) =>
-                          update("publicChatTurnstileSecretKey", event.target.value)
-                        }
-                        className="font-mono"
-                        placeholder={
-                          mode === "edit"
-                            ? ui("Leave blank to keep existing secret")
-                            : ui("0x4AAAAAAA...")
-                        }
-                      />
-                    </div>
-                  </FieldGrid>
-                  <p className="text-xs text-muted-foreground">
-                    {ui("The secret key is write-only and never shown after saving.")}
-                  </p>
-                </>
-              )}
-            </div>
-          </FormSection>
-          <FormSection
-            title="Look and feel"
-            hint="All optional. Empty fields use the agent's name."
-          >
-            <>
-              <FieldGrid>
-                <div className="space-y-2">
-                  <Label htmlFor="public_chat_display_name">{ui("Display name")}</Label>
-                  <Input
-                    id="public_chat_display_name"
-                    value={state.publicChatDisplayName}
-                    onChange={(event) => update("publicChatDisplayName", event.target.value)}
-                    maxLength={120}
-                    placeholder={ui("Falls back to the agent name")}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="public_chat_primary_color">{ui("Main color")}</Label>
-                  <Input
-                    id="public_chat_primary_color"
-                    value={state.publicChatPrimaryColor}
-                    onChange={(event) => update("publicChatPrimaryColor", event.target.value)}
-                    placeholder="#0A1636"
-                  />
-                </div>
-              </FieldGrid>
-              <div className="space-y-2">
-                <Label htmlFor="public_chat_logo_url">{ui("Logo URL")}</Label>
-                <Input
-                  id="public_chat_logo_url"
-                  value={state.publicChatLogoUrl}
-                  onChange={(event) => update("publicChatLogoUrl", event.target.value)}
-                  placeholder="https://example.com/logo.png"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="public_chat_welcome">{ui("Welcome message")}</Label>
-                <Textarea
-                  id="public_chat_welcome"
-                  value={state.publicChatWelcomeMessage}
-                  onChange={(event) => update("publicChatWelcomeMessage", event.target.value)}
-                  placeholder={ui("Shown before the visitor's first message.")}
-                  rows={2}
-                />
-              </div>
-            </>
-          </FormSection>
-          <FormSection title="Limits" hint="Defaults suit most pages.">
-            <FoldedSettings
-              summary={limitsSummary(
-                state.publicChatRateLimitPerMinute,
-                state.publicChatExpirationHours,
-                ui,
-              )}
-            >
-              <FieldGrid>
-                <div className="space-y-2">
-                  <Label htmlFor="public_chat_tool_visibility">{ui("Tool visibility")}</Label>
-                  <Select
-                    value={state.publicChatToolVisibility}
-                    onValueChange={(value) =>
-                      update("publicChatToolVisibility", value as AgUiToolVisibility)
-                    }
-                  >
-                    <SelectTrigger id="public_chat_tool_visibility">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="none">
-                        {getAgUiToolVisibilityDisplayName("none")}
-                      </SelectItem>
-                      <SelectItem value="generic">
-                        {getAgUiToolVisibilityDisplayName("generic")}
-                      </SelectItem>
-                      <SelectItem value="narrated">
-                        {getAgUiToolVisibilityDisplayName("narrated")}
-                      </SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="public_chat_rate_limit">{ui("Rate limit / minute")}</Label>
-                  <Input
-                    id="public_chat_rate_limit"
-                    value={state.publicChatRateLimitPerMinute}
-                    onChange={(event) => update("publicChatRateLimitPerMinute", event.target.value)}
-                    inputMode="numeric"
-                    placeholder={ui("No per-channel cap")}
-                  />
-                </div>
-              </FieldGrid>
-              {state.publicChatToolVisibility === "generic" && (
-                <div className="space-y-2">
-                  <Label htmlFor="public_chat_generic_tool_text">
-                    {ui("Generic activity text")}
-                  </Label>
-                  <Input
-                    id="public_chat_generic_tool_text"
-                    value={state.publicChatGenericToolText}
-                    onChange={(event) => update("publicChatGenericToolText", event.target.value)}
-                    maxLength={120}
-                  />
-                </div>
-              )}
-              <div className="space-y-2">
-                <Label htmlFor="public_chat_expiration">{ui("Session expiration (hours)")}</Label>
-                <Input
-                  id="public_chat_expiration"
-                  value={String(state.publicChatExpirationHours)}
-                  onChange={(event) => {
-                    const parsed = Number.parseFloat(event.target.value);
-                    update("publicChatExpirationHours", Number.isFinite(parsed) ? parsed : 0);
-                  }}
-                  inputMode="numeric"
-                  placeholder="6"
-                />
-                <p className="text-xs text-muted-foreground">
-                  {ui("0 = never expire a visitor session.")}
                 </p>
               </div>
             </FoldedSettings>

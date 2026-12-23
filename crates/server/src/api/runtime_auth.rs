@@ -54,12 +54,7 @@ async fn exchange(
     ) {
         api_channel_principal(&state, &context, &channel, &headers).await?
     } else {
-        let public_chat_auth = channel.public_chat_config().and_then(|c| c.auth);
-        let auth = channel
-            .auth
-            .as_deref()
-            .or(public_chat_auth.as_ref())
-            .ok_or(StatusCode::UNAUTHORIZED)?;
+        let auth = channel.auth.as_deref().ok_or(StatusCode::UNAUTHORIZED)?;
         let principal = state
             .verifier
             .verify_principal(

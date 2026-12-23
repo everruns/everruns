@@ -22,10 +22,7 @@
 //!   config, and reaches the control plane at call time only through the
 //!   injected servers a session's create names, which a session made here
 //!   has none of.
-//! - A capability a deployment turns on by flag (`FEATURE_<NAME>`: Docker,
-//!   the container sandbox, paid Parallel) is turned on here, as an
-//!   operator would for both planes; one with required settings gets the
-//!   smallest valid config ([`config_for`]).
+//! - Capabilities with required settings get the smallest valid config ([`config_for`]).
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
@@ -54,20 +51,6 @@ fn catalog() -> Vec<String> {
         .iter()
         .map(|c| c["id"].as_str().unwrap().to_owned())
         .collect()
-}
-
-/// Turn on every capability a deployment can enable by flag, as an
-/// operator would for both planes (`FEATURE_<NAME>`), so the matrix records
-/// what a shard does with each, not what this deployment's grade hides.
-fn deployment_flags() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        // SAFETY: set once, before this binary starts any fleet thread or
-        // builds the hosted catalog.
-        unsafe {
-            std::env::set_var("FEATURE_CONTAINER_SANDBOX", "internal");
-        }
-    });
 }
 
 /// The smallest valid config of a capability that has required settings.
@@ -133,7 +116,6 @@ async fn one_turn(fleet: &Fleet, definition: &Value) -> Option<String> {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_shard_runs_the_capabilities_its_matrix_records() {
-    deployment_flags();
     let host = everruns_agentd_testkit::host();
     let mut fleet = Fleet::start().await;
     fleet.executor(1);

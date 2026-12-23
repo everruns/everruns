@@ -42,7 +42,7 @@ layer, never upward.
 | | yolop | terminal coding agent, own repository | own repo |
 | Entry crates | `everruns` | the Framework facade; its features pick drivers, integrations, and capabilities, and it owns the default "batteries" wiring | yes |
 | Building blocks | `everruns-core` | engine, host runtime, builtins, MCP, A2A, AG-UI | yes |
-| | `everruns-capabilities` | hosted capabilities (subagents, session tasks, background runs, knowledge, container sandbox) | yes |
+| | `everruns-capabilities` | hosted capabilities (subagents, session tasks, background runs, knowledge) | yes |
 | | `everruns-drivers` (+ `everruns-llmsim`) | model drivers, one feature per vendor | yes |
 | `crates/integrations/` | `everruns-integrations` | maintained integrations, selected by feature | yes |
 | `crates/integrations-experimental/` | `everruns-integrations-experimental` | AgentID, selected by feature | yes |

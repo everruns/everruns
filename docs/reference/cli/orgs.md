@@ -105,7 +105,6 @@ everruns orgs update [OPTIONS] --org <org>
 
 | Flag | Description |
 |---|---|
-| `--agentid-agents-per-owner <AGENTID_AGENTS_PER_OWNER>` | How many agents one AgentID owner may sign in to this organization's Public Chat channels. |
 | `--background-limits <BACKGROUND_LIMITS>` |  |
 | `--chat-model-id <CHAT_MODEL_ID>` | Independent model for the built-in Everruns Chat. |
 | `--coding-model-id <CODING_MODEL_ID>` | Default model for coding work (coding-harness agents and `coding` helpers). Omit to preserve;... |

@@ -47,8 +47,7 @@ export const messages: Readonly<Record<string, string>> = {
   "See channels": "查看渠道",
   "Show all {count}": "显示全部 {count} 项",
   "Show fewer": "收起",
-  "Slack, a public chat page, the Agent API or a schedule.":
-    "Slack、公开聊天页面、Agent API 或定时任务。",
+  "Slack, the Agent API or a schedule.": "Slack、Agent API 或定时任务。",
   "System checked {when}": "系统检查于 {when}",
   "System problems": "系统问题",
   "System warnings": "系统警告",

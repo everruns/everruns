@@ -67,7 +67,7 @@ has Spawn agents (one-off calls) or Threads (followed work), never both.
 
 ### Sandboxes
 
-Cloud and container sandbox environments for isolated code execution.
+Managed sandbox environments for isolated code execution.
 
 | Capability | ID | Tools |
 |---|---|---|
@@ -78,7 +78,6 @@ Cloud and container sandbox environments for isolated code execution.
 | [E2B](/capabilities/e2b/) | `e2b` | 6 |
 | [Modal](/integrations/modal/) | `modal` | 8 |
 | [boxd](/integrations/boxd/) | `boxd` | 6 |
-| [Container Sandbox](/capabilities/container-sandbox/) | `container_sandbox` | 8 (needs `FEATURE_CONTAINER_SANDBOX=prod`) |
 
 ### Code navigation
 
@@ -329,7 +328,6 @@ Some capabilities depend on others. Dependencies are resolved automatically at r
 | [Computer Use](/capabilities/computer-use/) | [Storage](/capabilities/session-storage/) |
 | [Knowledge](/capabilities/knowledge/) | [File System](/capabilities/file-system/) |
 | [Dreaming](/features/dreaming/) | [File System](/capabilities/file-system/) |
-| [Container Sandbox](/capabilities/container-sandbox/) | [Storage](/capabilities/session-storage/) |
 | [Spawn agents](/capabilities/spawn-agents/) | Session Tasks |
 | [Coordinator](/capabilities/coordinator/) | [Threads](/capabilities/threads/) |
 | [A2A Agent Delegation](/capabilities/a2a-agent-delegation/) | Session Tasks |
