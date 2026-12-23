@@ -243,13 +243,16 @@ pub enum RateAction {
 #[cfg_attr(feature = "openapi", derive(ToSchema))]
 pub struct RateRule {
     /// Length of the sliding window, in minutes (1 to 1440).
+    #[cfg_attr(feature = "openapi", schema(example = 60))]
     pub window_minutes: u32,
     /// Threshold in the policy's currency. Exactly one of `at_amount` and
     /// `at_percent` is set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(example = 1.5))]
     pub at_amount: Option<f64>,
     /// Threshold as a percent of the policy's limit (above 0, at most 100).
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(example = 25.0))]
     pub at_percent: Option<f64>,
     /// What happens when the threshold is reached. Default `steer`.
     #[serde(default)]

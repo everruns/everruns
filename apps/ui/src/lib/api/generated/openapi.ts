@@ -30016,16 +30016,19 @@ export interface components {
        * Format: double
        * @description Threshold in the policy's currency. Exactly one of `at_amount` and
        *     `at_percent` is set.
+       * @example 1.5
        */
       at_amount?: number | null;
       /**
        * Format: double
        * @description Threshold as a percent of the policy's limit (above 0, at most 100).
+       * @example 25
        */
       at_percent?: number | null;
       /**
        * Format: int32
        * @description Length of the sliding window, in minutes (1 to 1440).
+       * @example 60
        */
       window_minutes: number;
     };
