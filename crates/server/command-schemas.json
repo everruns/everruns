@@ -5461,6 +5461,7 @@
             },
             "at_amount": {
               "description": "Threshold in the policy's currency. Exactly one of `at_amount` and\n`at_percent` is set.",
+              "example": 1.5,
               "format": "double",
               "type": [
                 "number",
@@ -5469,6 +5470,7 @@
             },
             "at_percent": {
               "description": "Threshold as a percent of the policy's limit (above 0, at most 100).",
+              "example": 25.0,
               "format": "double",
               "type": [
                 "number",
@@ -5477,6 +5479,7 @@
             },
             "window_minutes": {
               "description": "Length of the sliding window, in minutes (1 to 1440).",
+              "example": 60,
               "format": "int32",
               "minimum": 0,
               "type": "integer"
@@ -35270,6 +35273,7 @@
             },
             "at_amount": {
               "description": "Threshold in the policy's currency. Exactly one of `at_amount` and\n`at_percent` is set.",
+              "example": 1.5,
               "format": "double",
               "type": [
                 "number",
@@ -35278,6 +35282,7 @@
             },
             "at_percent": {
               "description": "Threshold as a percent of the policy's limit (above 0, at most 100).",
+              "example": 25.0,
               "format": "double",
               "type": [
                 "number",
@@ -35286,6 +35291,7 @@
             },
             "window_minutes": {
               "description": "Length of the sliding window, in minutes (1 to 1440).",
+              "example": 60,
               "format": "int32",
               "minimum": 0,
               "type": "integer"
