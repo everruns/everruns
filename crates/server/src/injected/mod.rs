@@ -565,6 +565,28 @@ pub async fn attach_for_data_plane(
     attach_for_runtime(package, &served(), supported)
 }
 
+/// Bring a stored agent package up to what this control plane serves now,
+/// as it is delivered to a data plane with runtime services.
+///
+/// Decision: at delivery, not only at publish. A publish first delivers what
+/// its org still owes, so one stored package from before runtime services,
+/// which the data plane refuses as a downgrade, kept every agent of the org
+/// from publishing again. Before the served set is known (startup) the package
+/// is left as stored.
+pub fn refresh_for_delivery(package: &mut Value) -> anyhow::Result<()> {
+    refresh_against(package, &served())
+}
+
+fn refresh_against(
+    package: &mut Value,
+    served: &[InjectedCapabilityDefinition],
+) -> anyhow::Result<()> {
+    if served.is_empty() {
+        return Ok(());
+    }
+    attach_for_runtime(package, served, true)
+}
+
 fn attach_for_runtime(
     package: &mut Value,
     served: &[InjectedCapabilityDefinition],

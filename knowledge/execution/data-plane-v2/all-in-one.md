@@ -54,6 +54,12 @@ and every other call to the API. All other paths go to the console.
 
 ## Decisions
 
+- **The app's own services are not tenant traffic.** The API and the data plane
+  share one process, so a deployment's outbound policy and tenant proxy also see
+  the data plane's calls to the API's injected services (memory files, saved
+  scripts, connected-account tokens). Those calls are exempt, but only for the
+  configured controller origin and the injected-services path; every other MCP
+  server URL stays under the policy.
 - **Single instance.** A lock on `<data>/everruns.lock` refuses a second process
   on the same data directory. To scale out, use Compose or Helm. A background
   job claim is still exclusive in Postgres, so two processes on one external

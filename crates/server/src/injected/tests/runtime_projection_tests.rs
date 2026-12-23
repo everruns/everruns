@@ -68,6 +68,33 @@ fn upgraded_plane_receives_current_controller_bindings_for_old_saved_platform_re
     }
 }
 
+/// A package stored before runtime services blocked its org's config: the
+/// data plane refuses it as a downgrade, on every delivery.
+#[test]
+fn delivery_brings_a_stored_package_up_to_the_served_runtime_services() {
+    let scripts = super::super::saved_scripts::service(BASE_URL, hosted::Calls::default());
+    let defs = vec![scripts.definition().clone()];
+    let stored = json!({"capabilities":["current_time"]});
+
+    let mut package = stored.clone();
+    super::super::refresh_against(&mut package, &defs).unwrap();
+    let entries = package["capabilities"].as_array().unwrap();
+    assert_eq!(entries[0], "current_time");
+    assert!(
+        entries
+            .iter()
+            .any(|entry| entry["config"]["runtime_services"].is_object()),
+        "{package}"
+    );
+    let once = package.clone();
+    super::super::refresh_against(&mut package, &defs).unwrap();
+    assert_eq!(package, once, "an unchanged package stays the same");
+
+    // Nothing served yet (startup): keep the stored bindings.
+    super::super::refresh_against(&mut package, &[]).unwrap();
+    assert_eq!(package, once);
+}
+
 #[test]
 fn durable_projection_preserves_platform_surface_through_operator_recomposition() {
     let service = super::super::platform_chat::service(

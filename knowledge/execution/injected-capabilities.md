@@ -337,6 +337,9 @@ rows and floor downgrades, while data-plane preflight rejects full replacements
 that drop an existing runtime profile or typed policy before any state mutation.
 Legitimate monetary deltas and optional capability removal preserve that profile.
 Restore reprojects historical definitions through the current operator catalog.
+Config delivery does the same for stored agent packages: a publish first delivers
+what its org still owes, so one package stored before protocol 5 would otherwise
+be refused on every pass and keep the whole org's agents from publishing.
 
 Existing session definitions refresh durably from canonical CP records in four
 waves of at most four jobs per pass. Each immediately running job has a 30-second

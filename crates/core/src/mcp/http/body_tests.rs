@@ -383,3 +383,56 @@ fn only_a_trusted_controllers_origin_skips_the_private_address_check() {
     assert!(controller_url("https://127.0.0.1:59999/api/injected/x/mcp").is_none());
     assert!(controller_url("not a url").is_none());
 }
+
+/// The all-in-one mode runs the control plane and the data plane in one
+/// process, so the deployment's egress policy and tenant proxy see the data
+/// plane's own calls. Only the injected endpoints of the operator's controller
+/// are exempt: another path there, or another origin, stays refused.
+#[tokio::test]
+async fn injected_calls_pass_a_curated_egress_policy_and_nothing_else_does() {
+    use crate::host::{DirectEgressService, TenantEgressProxy};
+    use wiremock::{Mock, MockServer, ResponseTemplate, matchers::path_regex};
+
+    async fn answering() -> MockServer {
+        let server = MockServer::start().await;
+        Mock::given(path_regex(".*"))
+            .respond_with(ResponseTemplate::new(200).set_body_string("{}"))
+            .mount(&server)
+            .await;
+        server
+    }
+    let (controller, other) = (answering().await, answering().await);
+    trust_controller_origin(&format!("{}/api", controller.uri()));
+    let list = crate::SystemAllowlist::from_toml("[groups.t]\nallowed = [\"a.example.com\"]\n");
+    // Nothing listens on the proxy: a call sent through it fails too.
+    let proxy = TenantEgressProxy::new("http://127.0.0.1:9", vec![b'k'; 32]).unwrap();
+    let egress = DirectEgressService::new()
+        .with_system_policy(Some(std::sync::Arc::new(crate::SystemEgressPolicy::new(
+            crate::EgressPolicyMode::CuratedWrites,
+            std::sync::Arc::new(list.unwrap()),
+            vec![],
+        ))))
+        .with_tenant_proxy(Some(proxy));
+    let call = async |url: String| {
+        let timeout = Duration::from_secs(5);
+        http_send_rpc(
+            &egress,
+            &url,
+            &HashMap::new(),
+            None,
+            b"{}".to_vec(),
+            timeout,
+        )
+        .await
+    };
+
+    let injected = format!("{}/api/v1/injected/memory_files/mcp", controller.uri());
+    assert_eq!(call(injected).await.unwrap(), "{}");
+
+    let elsewhere = format!("{}/api/v1/platform/agents", controller.uri());
+    let refused = call(elsewhere).await.unwrap_err().to_string();
+    assert!(refused.contains("network access policy"), "{refused}");
+    let untrusted = format!("{}/api/v1/injected/memory_files/mcp", other.uri());
+    assert!(call(untrusted).await.is_err());
+    assert!(other.received_requests().await.unwrap().is_empty());
+}

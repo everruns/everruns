@@ -115,9 +115,16 @@ pub async fn apply(
         let body = json!({ "value": value_of(data_key, public, &secret)? });
         put_secret(plane, public, &secret.secret_id, &body).await?;
     }
+    let refresh = rest
+        .iter()
+        .any(|change| matches!(change, ConfigChange::Agent(_)))
+        && plane.supports_injected_runtime().await?;
     for change in rest {
         match change {
-            ConfigChange::Agent(agent) => {
+            ConfigChange::Agent(mut agent) => {
+                if refresh {
+                    crate::injected::refresh_for_delivery(&mut agent.package)?;
+                }
                 let body = json!({ "definition": agent.package, "catalog": agent.card });
                 plane
                     .namespace(
