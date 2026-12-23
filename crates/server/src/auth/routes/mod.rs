@@ -29,6 +29,7 @@ use super::{
     jwt::hash_token,
     middleware::{AuthError, AuthMethod, AuthState, AuthUser, ORG_COOKIE_NAME},
     oauth::{GitHubOAuthService, GoogleOAuthService, OAuthProvider},
+    oidc::{OidcFlow, OidcService},
 };
 use crate::security::constant_time_eq;
 /// Enable AuthUser extractor when BuiltinAuthBackend is the route state.
@@ -121,7 +122,8 @@ fn oauth_identity_rejection_reason(
             }
             None
         }
-        super::oauth::OAuthProvider::GitHub => {
+        // OIDC: an absent `email_verified` claim counts as unverified.
+        super::oauth::OAuthProvider::GitHub | super::oauth::OAuthProvider::Oidc => {
             if !user_info.email_verified {
                 return Some("email_unverified");
             }
@@ -286,6 +288,8 @@ impl OkResponse {
 
 /// Cookie name for OAuth CSRF state (TM-AUTH-007)
 const OAUTH_STATE_COOKIE: &str = "oauth_state";
+/// Cookie holding the OIDC nonce and PKCE verifier between redirect and callback.
+const OIDC_FLOW_COOKIE: &str = "oidc_flow";
 
 /// OAuth callback query parameters. `code`/`state` are optional so a provider error callback (e.g.
 /// `?error=access_denied` when the user cancels the consent screen) is handled by the branded
@@ -308,6 +312,10 @@ pub struct AuthConfigResponse {
     pub login_origin: Option<String>,
     pub password_auth_enabled: bool,
     pub oauth_providers: Vec<String>,
+    /// Name for the `oidc` provider's sign-in button. Absent when no OpenID
+    /// Connect provider is configured.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub oidc_name: Option<String>,
     pub signup_enabled: bool,
     /// True when email/password signup ends at a "check your email"
     /// confirmation instead of an instant session (AUTH_SIGNUP_EMAIL_CONFIRM).
@@ -327,7 +335,7 @@ pub struct CaptchaConfigResponse {
     pub site_key: String,
 }
 
-fn oauth_providers(config: &super::config::AuthConfig) -> Vec<String> {
+pub(super) fn oauth_providers(config: &super::config::AuthConfig) -> Vec<String> {
     if !config.oauth_enabled() {
         return Vec::new();
     }
@@ -339,7 +347,15 @@ fn oauth_providers(config: &super::config::AuthConfig) -> Vec<String> {
     if config.github.is_some() {
         providers.push("github".to_string());
     }
+    if config.oidc.is_some() {
+        providers.push(super::oidc::OIDC_ROUTE_ID.to_string());
+    }
     providers
+}
+
+pub(super) fn oidc_name(config: &super::config::AuthConfig) -> Option<String> {
+    let oidc = config.oidc.as_ref().filter(|_| config.oauth_enabled())?;
+    Some(oidc.display_name.clone())
 }
 
 fn ensure_oauth_enabled(config: &super::config::AuthConfig) -> Result<(), AuthError> {
@@ -460,6 +476,7 @@ pub async fn get_auth_config(State(state): State<BuiltinAuthBackend>) -> Json<Au
         login_origin: state.config.login_origin.clone(),
         password_auth_enabled: state.config.password_auth_enabled(),
         oauth_providers: oauth_providers(&state.config),
+        oidc_name: oidc_name(&state.config),
         signup_enabled: state.config.signup_enabled(),
         signup_email_confirm: state.config.signup_email_confirm,
         captcha: state

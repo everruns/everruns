@@ -1239,3 +1239,197 @@ async fn register_rejects_password_without_digit() {
     .expect_err("digit-less password must be rejected");
     assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
 }
+
+// --- OpenID Connect sign-in ---
+
+struct OidcFixture {
+    state: BuiltinAuthBackend,
+    db: Arc<StorageBackend>,
+    provider: wiremock::MockServer,
+    signer: crate::api::channel_auth::test_keys::Signer,
+}
+
+impl OidcFixture {
+    async fn start(disable_signup: bool) -> Self {
+        use wiremock::{Mock, ResponseTemplate, matchers::path};
+        let provider = wiremock::MockServer::start().await;
+        let signer = crate::api::channel_auth::test_keys::signer();
+        let uri = provider.uri();
+        for (route, body) in [
+            (
+                "/.well-known/openid-configuration",
+                serde_json::json!({
+                    "issuer": uri,
+                    "authorization_endpoint": format!("{uri}/authorize"),
+                    "token_endpoint": format!("{uri}/token"),
+                    "jwks_uri": format!("{uri}/jwks"),
+                }),
+            ),
+            ("/jwks", serde_json::to_value(&signer.jwks).unwrap()),
+        ] {
+            Mock::given(path(route))
+                .respond_with(ResponseTemplate::new(200).set_body_json(body))
+                .mount(&provider)
+                .await;
+        }
+        let mut state = full_mode_backend();
+        state.config.disable_signup = disable_signup;
+        state.config.oidc = Some(crate::auth::oidc::OidcConfig {
+            base: crate::auth::config::OAuthProviderConfig {
+                client_id: "client-1".into(),
+                client_secret: "secret".into(),
+                redirect_uri: "https://example.com/cb".into(),
+            },
+            issuer: uri,
+            display_name: "Acme".into(),
+            provider_id: "acme-id".into(),
+        });
+        Self {
+            db: state.db.clone(),
+            state,
+            provider,
+            signer,
+        }
+    }
+
+    /// Run the redirect and the callback as a browser would, and return the
+    /// final cookies and location.
+    async fn sign_in(&self, subject: &str, email: &str) -> (CookieJar, String) {
+        use wiremock::{Mock, ResponseTemplate, matchers::path};
+        let (jar, redirect) = oauth_redirect(
+            State(self.state.clone()),
+            Path("oidc".to_string()),
+            CookieJar::new(),
+        )
+        .await
+        .expect("redirect");
+        let query: std::collections::HashMap<_, _> = url::Url::parse(&location(redirect))
+            .unwrap()
+            .query_pairs()
+            .into_owned()
+            .collect();
+        let id_token = crate::api::channel_auth::test_keys::token(
+            &self.signer,
+            serde_json::json!({
+                "iss": self.provider.uri(), "aud": "client-1", "sub": subject,
+                "exp": chrono::Utc::now().timestamp() + 300, "nonce": query["nonce"],
+                "email": email, "email_verified": true, "name": "Ann",
+            }),
+        );
+        let _token = Mock::given(path("/token"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(serde_json::json!({"id_token": id_token})),
+            )
+            .mount_as_scoped(&self.provider)
+            .await;
+        let (jar, redirect) = self.callback(&query["state"], jar).await;
+        (jar, redirect)
+    }
+
+    async fn callback(&self, state: &str, jar: CookieJar) -> (CookieJar, String) {
+        let (jar, redirect) = oauth_callback(
+            State(self.state.clone()),
+            None,
+            HeaderMap::new(),
+            Path("oidc".to_string()),
+            Query(OAuthCallbackQuery {
+                code: Some("code".to_string()),
+                state: Some(state.to_string()),
+                error: None,
+            }),
+            jar,
+        )
+        .await;
+        (jar, location(redirect))
+    }
+}
+
+fn location(redirect: Redirect) -> String {
+    use axum::response::IntoResponse;
+    redirect.into_response().headers()[axum::http::header::LOCATION]
+        .to_str()
+        .unwrap()
+        .to_string()
+}
+
+#[tokio::test]
+async fn oidc_sign_in_creates_an_account_and_finds_it_again() {
+    let fixture = OidcFixture::start(false).await;
+    let (jar, target) = fixture.sign_in("sub-1", "ann@example.com").await;
+    assert!(!target.contains("error"), "{target}");
+    assert!(jar.get("access_token").is_some());
+    assert!(jar.get(OAUTH_STATE_COOKIE).is_none());
+    assert!(jar.get(OIDC_FLOW_COOKIE).is_none());
+
+    let user = fixture
+        .db
+        .get_user_by_oauth("acme-id", "sub-1")
+        .await
+        .unwrap()
+        .expect("linked under the configured provider id");
+
+    // Same subject, new address at the provider: still the same account.
+    let (_, target) = fixture.sign_in("sub-1", "ann@new.example.com").await;
+    assert!(!target.contains("error"), "{target}");
+    let again = fixture
+        .db
+        .get_user_by_oauth("acme-id", "sub-1")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(again.id, user.id);
+    // Another subject claiming the same address does not take the account over.
+    let (jar, target) = fixture.sign_in("sub-2", "ann@example.com").await;
+    assert!(target.ends_with("/login?error=oauth_account_exists"));
+    assert!(jar.get("access_token").is_none());
+}
+
+#[tokio::test]
+async fn oidc_with_signup_disabled_admits_existing_accounts_only() {
+    let fixture = OidcFixture::start(true).await;
+    let (jar, target) = fixture.sign_in("sub-1", "ann@example.com").await;
+    assert!(target.ends_with("/login?error=oauth_not_permitted"));
+    assert!(jar.get("access_token").is_none());
+
+    fixture
+        .db
+        .create_user(CreateUserRow {
+            email: "bob@example.com".to_string(),
+            name: "Bob".to_string(),
+            avatar_url: None,
+            roles: vec!["user".to_string()],
+            password_hash: None,
+            email_verified: true,
+            auth_provider: Some("acme-id".to_string()),
+            auth_provider_id: Some("sub-bob".to_string()),
+            external_id: Some("sub-bob".to_string()),
+        })
+        .await
+        .unwrap();
+    let (jar, target) = fixture.sign_in("sub-bob", "bob@example.com").await;
+    assert!(!target.contains("error"), "{target}");
+    assert!(jar.get("access_token").is_some());
+}
+
+#[tokio::test]
+async fn oidc_callback_without_its_flow_cookie_is_refused() {
+    let fixture = OidcFixture::start(false).await;
+    let jar = CookieJar::new().add(Cookie::new(OAUTH_STATE_COOKIE, "st"));
+    let (jar, target) = fixture.callback("st", jar).await;
+    assert!(target.ends_with("/login?error=oauth_failed"));
+    assert!(jar.get("access_token").is_none());
+}
+
+#[tokio::test]
+async fn unreachable_oidc_provider_returns_to_the_login_page() {
+    let mut fixture = OidcFixture::start(false).await;
+    fixture.state.config.oidc.as_mut().unwrap().issuer = "http://127.0.0.1:1".to_string();
+    let (_, redirect) = oauth_redirect(
+        State(fixture.state.clone()),
+        Path("oidc".to_string()),
+        CookieJar::new(),
+    )
+    .await
+    .expect("redirect");
+    assert!(location(redirect).ends_with("/login?error=oauth_failed"));
+}

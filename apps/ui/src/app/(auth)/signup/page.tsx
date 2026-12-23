@@ -16,7 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { AuthShell } from "@/components/auth/auth-shell";
-import { OAuthProviderIcon } from "@/components/auth/oauth-provider-icon";
+import { OAuthProviderIcon, oauthProviderName } from "@/components/auth/oauth-provider-icon";
 import { TurnstileWidget } from "@/components/auth/turnstile-widget";
 import { useAuthConfig, useRegister } from "@/hooks/use-auth";
 import { getOAuthUrl } from "@/lib/api/auth";
@@ -32,10 +32,6 @@ import { usePageTitle } from "@/hooks";
 import { Check, Loader2, Mail } from "lucide-react";
 
 const MIN_LENGTH = 12;
-
-function providerLabel(provider: string): string {
-  return provider.charAt(0).toUpperCase() + provider.slice(1);
-}
 
 export default function SignupPage() {
   const ui = useUiTranslations();
@@ -212,7 +208,7 @@ export default function SignupPage() {
                 disabled={oauthPending}
               >
                 <OAuthProviderIcon provider={provider} />
-                {ui("Continue with")} {providerLabel(provider)}
+                {ui("Continue with")} {oauthProviderName(provider, config?.oidc_name)}
               </Button>
             ))}
           </div>

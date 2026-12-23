@@ -144,6 +144,7 @@ export const messages: Readonly<Record<string, string>> = {
   "Sign-in only": "Лише вхід",
   "Signed in": "Ви ввійшли",
   "Signed up with Google or GitHub?": "Зареєструвалися в Google або GitHub?",
+  "Signed up without a password?": "Зареєструвалися без пароля?",
   "Signing out...": "Вихід...",
   "Signups are closed": "Реєстрацію закрито",
   "Sinhala (Sri Lanka)": "сингальська (Шрі-Ланка)",
