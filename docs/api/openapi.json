@@ -75299,7 +75299,7 @@
             ],
             "format": "double",
             "description": "Threshold as a percent of the policy's limit (above 0, at most 100).",
-            "example": 25.0
+            "example": 25
           },
           "window_minutes": {
             "type": "integer",
