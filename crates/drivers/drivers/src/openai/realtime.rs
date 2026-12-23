@@ -622,6 +622,10 @@ mod tests {
         assert_eq!(detection["create_response"], false);
         assert_eq!(detection["interrupt_response"], true);
         assert_eq!(payload["audio"]["input"]["transcription"]["language"], "en");
+        assert_eq!(
+            payload["audio"]["input"]["transcription"]["model"],
+            "gpt-transcribe"
+        );
         assert_eq!(payload["audio"]["output"]["voice"], "marin");
     }
 
@@ -629,11 +633,16 @@ mod tests {
     fn semantic_vad_maps_to_provider_type() {
         let config = RealtimeSessionConfig::from_channel(&VoiceChannelConfig {
             turn_detection: TurnDetection::SemanticVad,
+            transcription_model: Some("custom-transcription".into()),
             ..Default::default()
         });
         assert_eq!(
             session_payload(&config)["audio"]["input"]["turn_detection"]["type"],
             "semantic_vad"
+        );
+        assert_eq!(
+            session_payload(&config)["audio"]["input"]["transcription"]["model"],
+            "custom-transcription"
         );
     }
 
