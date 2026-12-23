@@ -112,6 +112,10 @@ pub fn router(node: Arc<Node>) -> Router {
             "/shard/sessions/{session}/cost",
             get(crate::spend_index::cost),
         )
+        .route(
+            "/shard/sessions/{session}/trace",
+            get(crate::trace_index::trace),
+        )
         .route("/shard/sessions/{session}/agent", get(agent))
         .route("/shard/sessions/{session}/image", get(image))
         .route("/shard/sessions/{session}/stream", get(stream))

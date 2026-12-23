@@ -364,6 +364,28 @@ pub(crate) async fn read_cost(
         .await
 }
 
+/// `session`'s trace rows from its shard's trace checkpoint
+/// (`trace_index.rs`).
+pub(crate) async fn read_trace(
+    gateway: &Arc<Gateway>,
+    session: SessionId,
+) -> Result<everruns_contracts::dataplane::SessionTraceRows, ApiError> {
+    let gw = gateway.clone();
+    gateway
+        .with_shard(session, |shard| {
+            let gw = gw.clone();
+            async move {
+                gw.call::<Lookup<everruns_contracts::dataplane::SessionTraceRows>>(
+                    shard,
+                    &format!("/shard/sessions/{session}/trace"),
+                    None,
+                )
+                .await
+            }
+        })
+        .await
+}
+
 /// Visit `session`'s committed events in `after+1..=to` a page at a time,
 /// holding one page; `visit` returns false to stop early.
 pub(crate) async fn each_event_page(
