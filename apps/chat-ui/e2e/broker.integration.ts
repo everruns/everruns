@@ -239,7 +239,9 @@ async function main() {
     await Promise.all([
       new Promise<void>((r) => provider.listen(9151, "127.0.0.1", r)),
       new Promise<void>((r) => api.listen(9152, "127.0.0.1", r)),
-      new Promise<void>((r) => edge.listen(443, r)),
+      // The runner can use port 443 on another interface. *.localhost
+      // resolves to IPv6 loopback first, where this fixture alone listens.
+      new Promise<void>((r) => edge.listen(443, "::1", r)),
     ]);
     next = spawn("node", [join(serverRoot, "server.js")], {
       stdio: "inherit",

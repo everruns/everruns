@@ -42,7 +42,7 @@ use everruns_test_support::in_memory_loop::{InMemoryAgenticLoop, TurnResult};
 #[case::anthropic_haiku5_5(ANTHROPIC_HAIKU55)]
 #[case::openai_gpt52(OPENAI_GPT52)]
 #[case::openai_gpt54(OPENAI_GPT54)]
-#[case::meta_muse_spark_contributor(META_MUSE_SPARK_CONTRIBUTOR)]
+#[case::meta_muse_spark(META_MUSE_SPARK)]
 #[tokio::test]
 async fn test_extended_thinking(#[case] config: ProviderModelConfig) {
     if config.model().is_none() {
@@ -239,7 +239,7 @@ async fn test_extended_thinking(#[case] config: ProviderModelConfig) {
 #[case::openai_gpt62_astra(OPENAI_GPT62_ASTRA)]
 #[case::openai_gpt62_sol(OPENAI_GPT62_SOL)]
 #[case::openai_gpt6_luna(OPENAI_GPT6_LUNA)]
-#[case::meta_muse_spark_contributor(META_MUSE_SPARK_CONTRIBUTOR)]
+#[case::meta_muse_spark(META_MUSE_SPARK)]
 // Gemini binds a thoughtSignature to the function-call part it belongs to;
 // that binding only happens on a reasoning turn that calls a tool.
 #[case::gemini_flash(GEMINI_FLASH)]

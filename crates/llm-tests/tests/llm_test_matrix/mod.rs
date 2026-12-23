@@ -384,11 +384,11 @@ pub const GEMINI_FLASH: ProviderModelConfig = ProviderModelConfig::new(
     everruns_drivers::gemini::descriptor,
 );
 
-// Use Meta's lower-cost Contributor tier for the live matrix. Its data-use
-// terms are acceptable for these synthetic test prompts.
-pub const META_MUSE_SPARK_CONTRIBUTOR: ProviderModelConfig = ProviderModelConfig::new(
+// Meta retired the direct Contributor tier; the standard Spark model remains
+// listed by the provider and exercises the same wire contract.
+pub const META_MUSE_SPARK: ProviderModelConfig = ProviderModelConfig::new(
     DriverId::Meta,
-    "muse-spark-1.3-contributor",
+    "muse-spark-1.3",
     everruns_drivers::meta::descriptor,
 )
 .reasoning_as_text();

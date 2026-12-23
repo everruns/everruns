@@ -275,6 +275,7 @@ Key design points:
 - Organization Small model: independent shared chat selection for lightweight consumers. Unset inherits the consumer's session model; unavailable selections never auto-elect another account. See [Session titles](../runtime-resources/session-titles.md).
 - Stale model detection: `last_seen_at < provider.last_synced_at` means model no longer returned by provider API. Stale models kept (not deleted) to preserve customizations.
 - First-run intelligence bootstrap: a provider gaining a credential discovers its models. When the org has no enabled chat model on a ready provider, bootstrap enables a shortlist of known tool-calling models and stars the top few. It elects a default when the org has no usable selection. Automatic defaults prefer agent-oriented families such as Sol, Muse Spark, Opus, Gemini Neon and Grok, with newer releases first within the preferred family. Astra remains available for explicit selection. Calibrated decision models on unreviewed providers are also made selectable. See [`ModelService::bootstrap_intelligence`](../../crates/server/src/domains/models/service/mod.rs) and [`provision_provider_models`](../../crates/server/src/domains/providers/commands.rs).
+- Driver role recommendations must track the direct provider's current catalog. A model still offered through an aggregator does not establish that the direct provider serves it; live compatibility checks cover those paths separately.
 
 ### Execution Model Specification
 

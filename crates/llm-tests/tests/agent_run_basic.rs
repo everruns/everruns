@@ -51,7 +51,7 @@ use everruns_test_support::in_memory_loop::{InMemoryAgenticLoop, TurnResult};
 #[case::vercel_glm_46(VERCEL_GLM_46)]
 #[case::cloudflare_llama_33_70b(CLOUDFLARE_LLAMA_33_70B)]
 #[case::bedrock_haiku(BEDROCK_HAIKU)]
-#[case::meta_muse_spark_contributor(META_MUSE_SPARK_CONTRIBUTOR)]
+#[case::meta_muse_spark(META_MUSE_SPARK)]
 #[tokio::test]
 async fn test_basic_completion(#[case] config: ProviderModelConfig) {
     if config.model().is_none() {
@@ -108,7 +108,7 @@ async fn test_basic_completion(#[case] config: ProviderModelConfig) {
 #[case::vercel_glm_46(VERCEL_GLM_46)]
 #[case::cloudflare_llama_33_70b(CLOUDFLARE_LLAMA_33_70B)]
 #[case::bedrock_haiku(BEDROCK_HAIKU)]
-#[case::meta_muse_spark_contributor(META_MUSE_SPARK_CONTRIBUTOR)]
+#[case::meta_muse_spark(META_MUSE_SPARK)]
 #[tokio::test]
 async fn test_tool_call(#[case] config: ProviderModelConfig) {
     if config.model().is_none() {
@@ -167,7 +167,7 @@ async fn test_tool_call(#[case] config: ProviderModelConfig) {
 #[case::openai_gpt54(OPENAI_GPT54)]
 #[case::openai_gpt62_sol(OPENAI_GPT62_SOL)]
 #[case::openai_gpt6_luna(OPENAI_GPT6_LUNA)]
-#[case::meta_muse_spark_contributor(META_MUSE_SPARK_CONTRIBUTOR)]
+#[case::meta_muse_spark(META_MUSE_SPARK)]
 // Gemini excluded: rejects additionalProperties in nested object schemas (separate issue)
 #[tokio::test]
 async fn test_file_system_tool_schemas_accepted(#[case] config: ProviderModelConfig) {

@@ -98,7 +98,7 @@ async fn native_async_astra_live_function_and_custom_calls() {
                     config.previous_response_id = latest;
                     async move {
                         provider.chat_completion_stream(vec![Message::text(MessageRole::User,
-                            "This is a synthetic demo. Call lookup with {} and raw_lookup with exactly Paris demo. Both return fixed demo data. While they run, name three packing essentials. After both results arrive, report both returned outputs. Do not call either tool more than once.")], &config).await
+                            "Call lookup with an empty object and raw_lookup with the text 'demo'. While those tools run, name three colors. When their results arrive, report both returned outputs. Call each tool once.")], &config).await
                     }
                 },
                 |event| if let LlmStreamEvent::TextDelta(delta) = event { text.push_str(&delta); },
