@@ -45,6 +45,7 @@ impl AuthBackend for Backend {
             password_auth_enabled: false,
             signup_enabled: false,
             oauth_providers: vec![],
+            oidc_name: None,
             signup_email_confirm: false,
             captcha: None,
         }

@@ -56,7 +56,9 @@ async fn embedded_host_loads_authenticated_catalog_and_product_adapters() {
     );
     let catalog = host.capability_catalog().unwrap();
     assert_eq!(serde_json::to_value(&catalog.hooks).unwrap(), body["hooks"]);
-    assert!(host.capability_registry().get("slack").is_some());
+    // Slack's actions are the server's; its model view stays on the node.
+    assert!(host.capability_registry().get("slack").is_none());
+    assert!(host.capability_registry().get("slack_model_view").is_some());
     assert!(host.lease_cleanup().is_some());
     assert!(host.decision_model_executor().is_some());
 }
@@ -85,7 +87,7 @@ async fn embedded_host_keeps_the_deployments_own_base_host() {
             .iter()
             .any(|tool| tool.to_string().contains("deployment_tool"))
     );
-    assert!(host.capability_registry().get("slack").is_some());
+    assert!(host.capability_registry().get("slack_model_view").is_some());
     assert!(host.lease_cleanup().is_some());
     assert!(host.decision_model_executor().is_some());
 }
@@ -123,5 +125,49 @@ async fn embedded_host_requires_a_token_before_contacting_the_controller() {
     assert!(
         error.to_string().contains("requires a link token"),
         "{error}"
+    );
+}
+
+/// A data plane node runs everything the hosted catalog has except the
+/// capabilities the server serves whole over MCP.
+#[test]
+fn data_plane_leaves_out_exactly_the_served_capabilities() {
+    let grade = everruns_core::DeploymentGrade::from_env();
+    let ids = |registry: everruns_core::capabilities::CapabilityRegistry| {
+        registry
+            .list()
+            .iter()
+            .map(|capability| capability.id().to_string())
+            .collect::<std::collections::BTreeSet<_>>()
+    };
+    let full =
+        ids(everruns_capabilities::integrations_catalog::oss_capability_registry_for_grade(grade));
+    let node = ids(
+        everruns_capabilities::integrations_catalog::data_plane_capability_registry_for_grade(
+            grade,
+        ),
+    );
+    let mut served = everruns_core::capabilities::CapabilityRegistry::new();
+    everruns_capabilities::capabilities::register_served_capabilities(&mut served);
+    let served = ids(served);
+    assert_eq!(
+        served,
+        [
+            "knowledge",
+            "platform",
+            "plugins",
+            "poppy_client",
+            "slack",
+            "user_mcp"
+        ]
+        .map(String::from)
+        .into(),
+    );
+    assert!(node.is_subset(&full));
+    assert_eq!(
+        full.difference(&node)
+            .cloned()
+            .collect::<std::collections::BTreeSet<_>>(),
+        served
     );
 }

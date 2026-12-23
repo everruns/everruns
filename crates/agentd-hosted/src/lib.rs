@@ -1,10 +1,11 @@
 //! Product composition is outside the generic storage/execution runtime.
 use std::sync::Arc;
-/// The Everruns deployment's native capability implementations. Platform chat,
+/// The Everruns deployment's native capability implementations. Platform,
+/// Knowledge, Slack actions, Plugins, Poppy, the person's MCP servers,
 /// scripts and dynamic MCP authorities are injected by the control plane.
 pub fn capability_registry() -> Arc<everruns_core::capabilities::CapabilityRegistry> {
     Arc::new(
-        everruns_capabilities::integrations_catalog::oss_capability_registry_for_grade(
+        everruns_capabilities::integrations_catalog::data_plane_capability_registry_for_grade(
             everruns_core::DeploymentGrade::from_env(),
         ),
     )

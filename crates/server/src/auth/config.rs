@@ -16,6 +16,7 @@
 // before the server starts. See `knowledge/security/authentication.md` (External Mode
 // and OAuth Providers).
 
+use super::oidc::OidcConfig;
 use everruns_core::config::env_opt_string_any;
 use std::time::Duration;
 
@@ -195,6 +196,8 @@ pub struct AuthConfig {
     pub google: Option<GoogleOAuthConfig>,
     /// GitHub OAuth configuration (login)
     pub github: Option<GitHubOAuthConfig>,
+    /// OpenID Connect provider (login)
+    pub oidc: Option<OidcConfig>,
     /// GitHub Connection OAuth configuration (repo access, separate OAuth App)
     pub github_connection: Option<GitHubConnectionConfig>,
     /// Whether to disable password authentication
@@ -247,6 +250,7 @@ impl Default for AuthConfig {
             admin: None,
             google: None,
             github: None,
+            oidc: None,
             github_connection: None,
             disable_password_auth: false,
             disable_signup: false,
@@ -406,6 +410,15 @@ impl AuthConfig {
             _ => None,
         };
 
+        // OpenID Connect sign-in. Full mode only: an external auth backend may
+        // use the same variable names for its own flow.
+        let oidc = if mode == AuthMode::Full {
+            OidcConfig::from_vars(&base_url, |key| std::env::var(key).ok())
+                .unwrap_or_else(|err| panic!("{err}"))
+        } else {
+            None
+        };
+
         // GitHub App for repo access (installation-based tokens)
         let github_connection = match (
             std::env::var("GITHUB_APP_ID"),
@@ -490,6 +503,7 @@ impl AuthConfig {
             admin,
             google,
             github,
+            oidc,
             github_connection,
             disable_password_auth,
             disable_signup,
@@ -565,7 +579,8 @@ impl AuthConfig {
 
     /// Check if OAuth is available
     pub fn oauth_enabled(&self) -> bool {
-        self.mode == AuthMode::Full && (self.google.is_some() || self.github.is_some())
+        self.mode == AuthMode::Full
+            && (self.google.is_some() || self.github.is_some() || self.oidc.is_some())
     }
 
     /// Check if user signup (registration) is enabled

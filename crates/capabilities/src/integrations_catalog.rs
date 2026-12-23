@@ -241,6 +241,18 @@ pub fn oss_capability_registry_for_grade(grade: DeploymentGrade) -> CapabilityRe
     registry
 }
 
+/// What a data plane node of the Everruns deployment runs: the same
+/// integrations and node capabilities as [`oss_capability_registry_for_grade`],
+/// without the control-plane capabilities the server serves whole over MCP
+/// (`capabilities::register_served_capabilities`).
+pub fn data_plane_capability_registry_for_grade(grade: DeploymentGrade) -> CapabilityRegistry {
+    let mut registry = crate::capabilities::portable_capability_registry();
+    register_capabilities(&mut registry, grade);
+    crate::capabilities::register_node_capabilities(&mut registry, grade);
+    crate::capabilities::register_control_plane_native_capabilities(&mut registry);
+    registry
+}
+
 /// [`oss_capability_registry_for_grade`] using the environment grade.
 pub fn oss_capability_registry() -> CapabilityRegistry {
     oss_capability_registry_for_grade(DeploymentGrade::from_env())

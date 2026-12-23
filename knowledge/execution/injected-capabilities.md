@@ -179,6 +179,13 @@ that also carries the edge (`agentd edge`), so no product role needs a build of
 its own; standalone `agentd` keeps its generic entry point. Product policy, credentials and personal
 MCP records remain in the control plane.
 
+A data plane node carries no copy of a capability the server serves whole
+(Knowledge, Plugins, Poppy, Slack's actions, Platform, the person's MCP
+servers: `register_served_capabilities`). The server rewrites agents it sends
+to the served copy, and its runtime catalog maps a bare id to the same target,
+so a definition a node meets unrewritten still binds there. Slack's served
+definition depends on `slack_model_view`, which stays native on the node.
+
 Provider resource cleanup and decision-model execution are explicit
 [host services](../../crates/agentd/src/host.rs). The runtime retains lease
 claiming and retry authority; a missing cleaner records a retryable failure
@@ -337,6 +344,9 @@ rows and floor downgrades, while data-plane preflight rejects full replacements
 that drop an existing runtime profile or typed policy before any state mutation.
 Legitimate monetary deltas and optional capability removal preserve that profile.
 Restore reprojects historical definitions through the current operator catalog.
+Config delivery does the same for stored agent packages: a publish first delivers
+what its org still owes, so one package stored before protocol 5 would otherwise
+be refused on every pass and keep the whole org's agents from publishing.
 
 Existing session definitions refresh durably from canonical CP records in four
 waves of at most four jobs per pass. Each immediately running job has a 30-second

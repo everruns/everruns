@@ -119,6 +119,9 @@ describe("McpCardIframe", () => {
   });
 
   it("rate-limits a flood of messages from the iframe", () => {
+    // The bucket refills by wall clock: a slow runner would let an 11th through.
+    const now = Date.now();
+    const clock = jest.spyOn(Date, "now").mockReturnValue(now);
     const onAction = jest.fn();
     const { container } = render(
       <McpCardIframe uri={URI} html={SAMPLE_HTML} onAction={onAction} />,
@@ -137,8 +140,9 @@ describe("McpCardIframe", () => {
       }
     });
 
+    clock.mockRestore();
+
     // Bucket starts at 10 tokens; 40 of 50 flood messages should be dropped.
-    expect(onAction.mock.calls.length).toBeLessThanOrEqual(10);
-    expect(onAction.mock.calls.length).toBeGreaterThan(0);
+    expect(onAction).toHaveBeenCalledTimes(10);
   });
 });

@@ -22,6 +22,10 @@
 //!   config, and reaches the control plane at call time only through the
 //!   injected servers a session's create names, which a session made here
 //!   has none of.
+//! - A capability the control plane serves whole (Knowledge, Plugins, Poppy,
+//!   Slack's actions, Platform, the person's MCP servers) is refused here:
+//!   nodes carry no copy, and the control plane rewrites agents to its
+//!   served one (`register_served_capabilities`).
 //! - Capabilities with required settings get the smallest valid config ([`config_for`]).
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]

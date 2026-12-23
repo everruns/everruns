@@ -3,6 +3,14 @@
 use super::*;
 use everruns_contracts::runtime::capability_catalog::{CapabilityCatalog, CapabilityMapping};
 use serde_json::{Value, json};
+/// Hosted capabilities the server serves under their own ids.
+pub(super) const SERVED_WHOLE: &[&str] = &[
+    everruns_capabilities::capabilities::SLACK_CAPABILITY_ID,
+    "knowledge",
+    everruns_capabilities::capabilities::PLUGINS_CAPABILITY_ID,
+    everruns_capabilities::capabilities::POPPY_CLIENT_CAPABILITY_ID,
+];
+
 pub(super) fn catalog(
     served: &[InjectedCapabilityDefinition],
 ) -> anyhow::Result<CapabilityCatalog> {
@@ -81,6 +89,17 @@ pub(super) fn catalog(
             when: Default::default(),
             target: definition.clone(),
         });
+        // A hosted capability served whole: a bare `{name}` a node meets
+        // (a definition from before this server rewrote it, a node-built
+        // child) binds to the served copy, since data planes no longer carry
+        // its native code (`register_served_capabilities`).
+        if SERVED_WHOLE.contains(&definition.name()) {
+            mappings.push(CapabilityMapping {
+                source: definition.name().to_string(),
+                when: Default::default(),
+                target: definition.clone(),
+            });
+        }
     }
     let always = served
         .iter()

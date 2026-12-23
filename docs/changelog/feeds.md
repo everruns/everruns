@@ -9,7 +9,6 @@ categories.
 | Feed | URL |
 | --- | --- |
 | All changes | [/changelog/rss.xml](https://everruns.com/docs/changelog/rss.xml) |
-| Cloud | [/changelog/cloud/rss.xml](https://everruns.com/docs/changelog/cloud/rss.xml) |
 | Platform | [/changelog/platform/rss.xml](https://everruns.com/docs/changelog/platform/rss.xml) |
 | Framework | [/changelog/framework/rss.xml](https://everruns.com/docs/changelog/framework/rss.xml) |
 | SDK | [/changelog/sdk/rss.xml](https://everruns.com/docs/changelog/sdk/rss.xml) |

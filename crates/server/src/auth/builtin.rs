@@ -531,20 +531,12 @@ impl AuthBackend for BuiltinAuthBackend {
     }
 
     fn auth_config_response(&self) -> AuthConfigResponse {
-        let mut oauth_providers = Vec::new();
-
-        if self.config.google.is_some() {
-            oauth_providers.push("google".to_string());
-        }
-        if self.config.github.is_some() {
-            oauth_providers.push("github".to_string());
-        }
-
         AuthConfigResponse {
             mode: self.config.mode.as_str().to_string(),
             login_origin: self.config.login_origin.clone(),
             password_auth_enabled: self.config.password_auth_enabled(),
-            oauth_providers,
+            oauth_providers: super::routes::oauth_providers(&self.config),
+            oidc_name: super::routes::oidc_name(&self.config),
             signup_enabled: self.config.signup_enabled(),
             signup_email_confirm: self.config.signup_email_confirm,
             captcha: None,

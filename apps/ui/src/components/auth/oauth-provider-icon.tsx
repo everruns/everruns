@@ -9,8 +9,24 @@
  *   reads as the real Google button logo in both light and dark themes).
  * - github: the GitHub Octocat mark — a single path in `currentColor` so it
  *   follows the button's text color.
+ * - oidc: a neutral key, since the provider can be anyone.
  */
 import type { SVGProps } from "react";
+import { KeyRound } from "lucide-react";
+
+/** Name shown after "Continue with". `oidcName` comes from the auth config. */
+export function oauthProviderName(provider: string, oidcName?: string): string {
+  switch (provider) {
+    case "google":
+      return "Google";
+    case "github":
+      return "GitHub";
+    case "oidc":
+      return oidcName ?? "SSO";
+    default:
+      return provider;
+  }
+}
 
 function GoogleIcon(props: SVGProps<SVGSVGElement>) {
   return (
@@ -61,6 +77,8 @@ export function OAuthProviderIcon({ provider }: { provider: string }) {
       return <GoogleIcon />;
     case "github":
       return <GitHubIcon />;
+    case "oidc":
+      return <KeyRound className="icon-sharp h-[18px] w-[18px]" aria-hidden="true" />;
     default:
       return null;
   }

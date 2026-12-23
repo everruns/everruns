@@ -12,10 +12,8 @@ use std::sync::Arc;
 
 use everruns_agentd::providers::OrgMaterial;
 use everruns_agentd_testkit::fake_cp::Answer;
-const PLATFORM_COMMAND_SURFACE: &str = "platform_command_surface";
 const MEMORY_FILE: &str = "memory_file";
 const USER_MCP_SERVERS: &str = "user_mcp_servers";
-const MCP_TOKEN: &str = "worker_get_mcp_connection_token";
 use everruns_contracts::session_sandbox::SessionSandboxCredential;
 use everruns_contracts::typed_id::{MessageId, SessionId};
 use everruns_core::connection_services::UserConnectionResolver;
@@ -234,56 +232,6 @@ async fn say_as(fleet: &support::Fleet, session: &str, id: MessageId, sender: &s
     panic!("no node took the message: {replies:?}");
 }
 
-/// The shell's `everruns` command (data plane v2 parity gap 7): an agent
-/// with a shell and the `platform` capability runs `everruns ...` in its
-/// shell, and the line goes to the control plane's catalog as the
-/// `execute` tool's would, acting as the person who sent the turn.
-#[tokio::test(flavor = "multi_thread")]
-async fn the_shells_everruns_command_runs_the_catalog_as_the_turns_person() {
-    let (fleet, cp) = org_fleet(&[]).await;
-    cp.set_lookup(PLATFORM_COMMAND_SURFACE, Answer::Value(json!("3 agents")));
-
-    let session = SessionId::new().to_string();
-    let mut definition = everruns_agentd_testkit::definition("files").unwrap();
-    definition["capabilities"] = json!([{ "ref": "bashkit_shell" }, { "ref": "platform" }]);
-    let (status, created) = cp
-        .call(
-            &fleet.base(),
-            reqwest::Method::POST,
-            &format!("/dp/v1/orgs/{ORG}/sessions"),
-            &json!({ "id": session, "agent_ref": "shell", "definition": definition, "servers": cp.servers() }),
-        )
-        .await
-        .unwrap();
-    assert_eq!(status, reqwest::StatusCode::CREATED, "{created}");
-
-    let person = uuid::Uuid::new_v4().to_string();
-    let theirs = MessageId::new();
-    say_as(&fleet, &session, theirs, &person, "sh everruns agents list").await;
-    fleet.turns(&session, 1).await;
-
-    let asked = cp.lookups();
-    let events = fleet.events(&session).await;
-    let (_, _, params) = asked
-        .iter()
-        .find(|(_, command, _)| command == PLATFORM_COMMAND_SURFACE)
-        .unwrap_or_else(|| panic!("the shell never asked the catalog: {asked:?}\n{events:#?}"));
-    assert_eq!(params["operation"], json!("execute"));
-    assert_eq!(
-        params["arguments"]["commands"],
-        json!("everruns agents list")
-    );
-    assert_eq!(params["input_message_id"], json!(theirs.uuid().to_string()));
-    assert_eq!(params["acting_user"], json!(person));
-
-    // The catalog's answer is the shell's output.
-    let completed = events
-        .iter()
-        .find(|e| e["type"] == "tool.completed")
-        .unwrap_or_else(|| panic!("no tool call completed: {events:?}"));
-    assert!(completed.to_string().contains("3 agents"), "{completed}");
-}
-
 /// A session's Memory (data plane v2 parity, Phase B): the control plane
 /// names the session's Memory mounts with the create, and the agent's file
 /// tools reach them in the control plane, one host call per operation. A
@@ -401,141 +349,6 @@ async fn memory_files_are_read_from_the_control_plane() {
         .filter(|(_, command, _)| command == MEMORY_FILE)
         .count();
     assert_eq!(before, after);
-}
-
-/// The person's own MCP servers (`user_mcp`, Console Chat on shards): a turn
-/// a person sent asks the control plane for their servers once, as that
-/// person, and the agent calls them with the person's key; a server that
-/// signs in as the person gets the person's token per use. A turn nobody
-/// sent never asks.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_persons_own_mcp_servers_join_their_turns() {
-    use everruns_agentd_testkit::stub_mcp;
-    let (fleet, cp) = org_fleet(&[]).await;
-    let authorizations = || stub_mcp::AUTHORIZATIONS.lock().unwrap().clone();
-    let create = |session: &str| {
-        let mut definition = everruns_agentd_testkit::definition("files").unwrap();
-        definition["capabilities"] = json!([{ "ref": "user_mcp" }]);
-        json!({ "id": session, "agent_ref": "chat", "definition": definition, "servers": cp.servers() })
-    };
-    let asked_for = |command: &str| {
-        cp.lookups()
-            .into_iter()
-            .filter(|(_, c, _)| c == command)
-            .map(|(_, _, params)| params)
-            .collect::<Vec<_>>()
-    };
-
-    // A server with the person's own key.
-    cp.set_lookup(
-        USER_MCP_SERVERS,
-        Answer::Value(json!({ "ok": {
-            "notes": { "url": stub_mcp::URL, "headers": { "Authorization": "Bearer person-key" } },
-        }})),
-    );
-    let session = SessionId::new().to_string();
-    let (status, created) = cp
-        .call(
-            &fleet.base(),
-            reqwest::Method::POST,
-            &format!("/dp/v1/orgs/{ORG}/sessions"),
-            &create(&session),
-        )
-        .await
-        .unwrap();
-    assert_eq!(status, reqwest::StatusCode::CREATED, "{created}");
-    let person = uuid::Uuid::new_v4().to_string();
-    let theirs = MessageId::new();
-    say_as(&fleet, &session, theirs, &person, "mcp green tea").await;
-    fleet.turns(&session, 1).await;
-
-    let events = fleet.events(&session).await;
-    let asked = asked_for(USER_MCP_SERVERS);
-    assert_eq!(
-        asked.len(),
-        1,
-        "asked once for the turn: {asked:?}\n{events:#?}"
-    );
-    assert_eq!(asked[0]["session_id"], json!(session));
-    assert_eq!(
-        asked[0]["input_message_id"],
-        json!(theirs.uuid().to_string())
-    );
-    assert_eq!(asked[0]["acting_user"], json!(person));
-    assert_eq!(
-        asked[0]["turn_mcp_context"]["capabilities"],
-        json!(["user_mcp"])
-    );
-    assert_eq!(asked[0]["turn_mcp_context"]["session_servers"], json!({}));
-    assert!(asked[0].get("session_servers").is_none());
-    let completed = events
-        .iter()
-        .find(|e| e["type"] == "tool.completed")
-        .unwrap_or_else(|| panic!("no tool call completed: {events:#?}"));
-    assert!(
-        completed.to_string().contains("stub found green tea"),
-        "{completed}"
-    );
-    assert!(
-        authorizations().contains(&"Bearer person-key".to_owned()),
-        "{:?}",
-        authorizations()
-    );
-
-    // A server that signs in as the person: its token per use, as them.
-    cp.set_lookup(
-        USER_MCP_SERVERS,
-        Answer::Value(json!({ "ok": {
-            "notes": {
-                "url": stub_mcp::URL,
-                "auth_mode": "oauth",
-                "oauth_provider_id": "mcp_oauth_notes",
-                "actsAs": "user",
-            },
-        }})),
-    );
-    cp.set_lookup(MCP_TOKEN, Answer::Value(json!("their-mcp-token")));
-    let second = MessageId::new();
-    say_as(&fleet, &session, second, &person, "mcp oolong").await;
-    fleet.turns(&session, 2).await;
-    assert_eq!(asked_for(USER_MCP_SERVERS).len(), 2);
-    let tokens = asked_for(MCP_TOKEN);
-    let events = fleet.events(&session).await;
-    let token = tokens
-        .last()
-        .unwrap_or_else(|| panic!("the token was never asked: {events:#?}"));
-    assert_eq!(token["provider"], json!("mcp_oauth_notes"));
-    assert_eq!(token["acts_as"], json!("user"));
-    assert_eq!(token["server_prefix"], json!("notes"));
-    assert_eq!(token["input_message_id"], json!(second.uuid().to_string()));
-    assert_eq!(token["acting_user"], json!(person));
-    assert!(
-        authorizations().contains(&"Bearer their-mcp-token".to_owned()),
-        "{:?}",
-        authorizations()
-    );
-
-    // A message nobody sent (a channel's, a schedule's): no person, no call.
-    let mut replies = Vec::new();
-    let mut taken = false;
-    for base in fleet.bases() {
-        let reply = fleet
-            .http
-            .post(format!("{base}/shard/sessions/{session}/messages"))
-            .json(&json!({ "text": "mcp jasmine", "id": MessageId::new() }))
-            .send()
-            .await
-            .unwrap();
-        let body: serde_json::Value = reply.json().await.unwrap_or_default();
-        if body["reply"] == "ok" {
-            taken = true;
-            break;
-        }
-        replies.push(body);
-    }
-    assert!(taken, "no node took the message: {replies:?}");
-    fleet.turns(&session, 3).await;
-    assert_eq!(asked_for(USER_MCP_SERVERS).len(), 2);
 }
 
 /// The session's own MCP records (a server added to this chat only, an

@@ -68,6 +68,33 @@ fn upgraded_plane_receives_current_controller_bindings_for_old_saved_platform_re
     }
 }
 
+/// A package stored before runtime services blocked its org's config: the
+/// data plane refuses it as a downgrade, on every delivery.
+#[test]
+fn delivery_brings_a_stored_package_up_to_the_served_runtime_services() {
+    let scripts = super::super::saved_scripts::service(BASE_URL, hosted::Calls::default());
+    let defs = vec![scripts.definition().clone()];
+    let stored = json!({"capabilities":["current_time"]});
+
+    let mut package = stored.clone();
+    super::super::refresh_against(&mut package, &defs).unwrap();
+    let entries = package["capabilities"].as_array().unwrap();
+    assert_eq!(entries[0], "current_time");
+    assert!(
+        entries
+            .iter()
+            .any(|entry| entry["config"]["runtime_services"].is_object()),
+        "{package}"
+    );
+    let once = package.clone();
+    super::super::refresh_against(&mut package, &defs).unwrap();
+    assert_eq!(package, once, "an unchanged package stays the same");
+
+    // Nothing served yet (startup): keep the stored bindings.
+    super::super::refresh_against(&mut package, &[]).unwrap();
+    assert_eq!(package, once);
+}
+
 #[test]
 fn durable_projection_preserves_platform_surface_through_operator_recomposition() {
     let service = super::super::platform_chat::service(
@@ -177,4 +204,41 @@ fn wiring_probe_uses_hosted_dependencies_and_context_services() {
         }),
         expected
     );
+}
+
+#[test]
+fn nodes_bind_bare_served_capabilities_to_this_server() {
+    let calls = hosted::Calls::default();
+    let configs: Arc<dyn super::super::knowledge_base::SessionCapabilityConfig> =
+        Arc::new(OneSession {
+            org: OrgId::new(),
+            session: SessionId::new(),
+        });
+    let knowledge = hosted::knowledge::service(BASE_URL, configs.clone(), calls.clone());
+    let plugins = hosted::plugins::service(BASE_URL, configs, calls);
+    let catalog = super::super::runtime_catalog::catalog(&[
+        knowledge.definition().clone(),
+        plugins.definition().clone(),
+    ])
+    .unwrap();
+    let projected = catalog
+        .project(&json!({"capabilities":["knowledge",{"ref":"plugins"},"current_time"]}))
+        .unwrap();
+    let refs: Vec<_> = projected["capabilities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry.get("ref").unwrap_or(entry).clone())
+        .collect();
+    assert_eq!(
+        refs,
+        [
+            json!("injected:knowledge"),
+            json!("injected:plugins"),
+            json!("current_time")
+        ]
+    );
+    assert!(hosted::slack::dependencies().contains(
+        &everruns_capabilities::capabilities::SLACK_MODEL_VIEW_CAPABILITY_ID.to_string()
+    ));
 }
