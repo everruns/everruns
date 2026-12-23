@@ -80,6 +80,8 @@ class CompositionPolicy(unittest.TestCase):
             ('docker/Dockerfile.prebuilt', 'ENTRYPOINT ["/app/everruns-server", "agentd"]', 'ENTRYPOINT ["/app/everruns-server"]'),
             ('docker/Dockerfile.prebuilt', 'COPY --chmod=0755 bin/${TARGETARCH}/agentd /app/agentd\nCOPY --chmod=0755 bin/${TARGETARCH}/everruns-server /app/everruns-server\n', 'COPY --chmod=0755 bin/${TARGETARCH}/agentd /app/agentd\n'),
             ('docker/Dockerfile.prebuilt', 'COPY --chmod=0755 bin/${TARGETARCH}/agentd /app/agentd', 'COPY --chmod=0755 bin/${TARGETARCH}/everruns-server /app/agentd'),
+            ('docker/Dockerfile.prebuilt', 'COPY --from=shard-dirs /out/fsdmount /app/fsdmount\n', ''),
+            ('docker/Dockerfile.prebuilt', 'COPY --from=shard-dirs /out/fsdmount /app/fsdmount\nCOPY --from=ui-files', 'COPY --from=ui-files'),
             ('infra/docker-compose/docker-compose.yaml', '    command: ["node",', '    entrypoint: ["/app/everruns-server"]\n    command: ["node",'),
             ('infra/docker-compose/docker-compose.yaml', '    command: ["edge",', '    command: ['),
             ('crates/cli/assets/docker-compose.yaml', '    command: ["edge",', '    command: ['),

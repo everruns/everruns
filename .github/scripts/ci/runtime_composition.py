@@ -195,6 +195,12 @@ def check_product_image(root):
         copy = 'COPY --chmod=0755 bin/${TARGETARCH}/' + binary + ' /app/' + binary
         if copy not in shard.splitlines():
             raise RuntimeError('product image must carry the generic agentd and the server')
+    # Both images run the file service, which hands sandboxes the mount client.
+    # Without it sandboxes silently fall back to copying the session's files.
+    all_in_one = dockerfile.split(' AS everruns\n', 1)[1].split('\nFROM ', 1)[0]
+    for name, stage in (('shard', shard), ('all-in-one', all_in_one)):
+        if 'COPY --from=shard-dirs /out/fsdmount /app/fsdmount' not in stage.splitlines():
+            raise RuntimeError(f'{name} image must carry fsdmount')
     path = root / 'infra/docker-compose/docker-compose.yaml'
     if path.read_bytes() != (root / 'crates/cli/assets/docker-compose.yaml').read_bytes():
         raise RuntimeError('CLI and documented Compose definitions must match')
