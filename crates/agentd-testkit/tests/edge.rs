@@ -273,6 +273,34 @@ async fn the_clis_commands_for_a_v2_session_reach_the_data_plane() {
         .await;
     assert_eq!(again["output"]["id"], first["output"]["id"]);
 
+    // Uploaded parts are org records. The control plane must copy them to
+    // the shard before admitting the command's message.
+    for (index, part) in [
+        json!({ "type": "image_file", "image_id": everruns_contracts::typed_id::ImageId::new().to_string() }),
+        json!({ "type": "file", "file_id": everruns_contracts::typed_id::FileId::new().to_string() }),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let key = format!("upload-{index}");
+        let (status, body) = s
+            .call(
+                Method::POST,
+                "/v1/platform/commands/create_message",
+                &[
+                    ("authorization", "Bearer user-org-a"),
+                    ("idempotency-key", &key),
+                ],
+                Some(json!({ "params": {
+                    "session_id": s.session,
+                    "message": { "role": "user", "content": [part] },
+                } })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert!(from_control_plane(&body), "{body}");
+    }
+
     let list = json!({ "params": { "session_id": s.session, "limit": 1, "order_desc": true } });
     let (status, listed) = s
         .call(

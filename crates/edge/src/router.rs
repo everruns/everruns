@@ -492,7 +492,15 @@ fn refers_to_uploads(body: &[u8]) -> bool {
     let Ok(value) = serde_json::from_slice::<Value>(body) else {
         return false;
     };
-    value["message"]["content"].as_array().is_some_and(|parts| {
+    message_refers_to_uploads(&value["message"])
+}
+
+fn command_refers_to_uploads(name: &str, envelope: &Value) -> bool {
+    name == "create_message" && message_refers_to_uploads(&envelope["params"]["message"])
+}
+
+fn message_refers_to_uploads(message: &Value) -> bool {
+    message["content"].as_array().is_some_and(|parts| {
         parts
             .iter()
             .any(|part| matches!(part["type"].as_str(), Some("image_file" | "file")))
@@ -524,6 +532,14 @@ impl Edge {
             return (StatusCode::PAYLOAD_TOO_LARGE, "command body too large").into_response();
         };
         let envelope: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+        // The shard cannot read uploads until the control plane stages them.
+        // The command transport nests the message under params, so the
+        // direct message route's upload check does not cover this path.
+        if command_refers_to_uploads(&name, &envelope) {
+            return self
+                .to_control_plane(Request::from_parts(parts, Body::from(bytes)))
+                .await;
+        }
         let key = parts
             .headers
             .get("idempotency-key")
@@ -729,6 +745,100 @@ mod tests {
         ]))));
         assert!(!refers_to_uploads(b"{\"text\": \"hi\"}"));
         assert!(!refers_to_uploads(b"not json"));
+    }
+
+    #[test]
+    fn command_messages_with_uploads_need_control_plane_staging() {
+        let envelope = |parts| {
+            serde_json::json!({
+                "params": {
+                    "session_id": SessionId::new().to_string(),
+                    "message": { "role": "user", "content": parts }
+                }
+            })
+        };
+        assert!(command_refers_to_uploads(
+            "create_message",
+            &envelope(serde_json::json!([{ "type": "image_file", "image_id": "img_1" }]))
+        ));
+        assert!(command_refers_to_uploads(
+            "create_message",
+            &envelope(serde_json::json!([{ "type": "file", "file_id": "file_1" }]))
+        ));
+        assert!(!command_refers_to_uploads(
+            "create_message",
+            &envelope(serde_json::json!([{ "type": "text", "text": "hi" }]))
+        ));
+        assert!(!command_refers_to_uploads(
+            "list_messages",
+            &envelope(serde_json::json!([{ "type": "image_file", "image_id": "img_1" }]))
+        ));
+    }
+
+    #[tokio::test]
+    async fn uploaded_command_reaches_control_plane_without_token_exchange() {
+        let exchanges = Arc::new(AtomicU8::new(0));
+        let seen = exchanges.clone();
+        let app = Router::new()
+            .route(
+                "/v1/platform/auth/token",
+                axum::routing::post(move || {
+                    let seen = seen.clone();
+                    async move {
+                        seen.fetch_add(1, Ordering::Relaxed);
+                        StatusCode::CONFLICT
+                    }
+                }),
+            )
+            .route(
+                "/v1/platform/commands/create_message",
+                axum::routing::post(|headers: HeaderMap, body: axum::body::Bytes| async move {
+                    assert_eq!(headers["idempotency-key"], "retry-1");
+                    let request: Value = serde_json::from_slice(&body).unwrap();
+                    assert_eq!(
+                        request["params"]["message"]["content"][0]["type"],
+                        "image_file"
+                    );
+                    StatusCode::ACCEPTED
+                }),
+            );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("topology.json");
+        std::fs::write(
+            &path,
+            serde_json::to_vec(&agentd::cluster::Topology {
+                directory_shard: 0,
+                shards: BTreeMap::from([(0, BTreeMap::from([(1, "127.0.0.1:9".into())]))]),
+            })
+            .unwrap(),
+        )
+        .unwrap();
+        let gateway = Gateway::new(agentd::cluster::TopologySource { path });
+        let edge = Edge::new(
+            gateway,
+            &format!("http://{address}"),
+            Arc::new(OrgTokens::new(None, None)),
+        );
+        let envelope = serde_json::json!({ "params": {
+            "session_id": SessionId::new().to_string(),
+            "message": { "role": "user", "content": [
+                { "type": "image_file", "image_id": "img_1" }
+            ] }
+        } });
+        let request = Request::builder()
+            .method(Method::POST)
+            .uri("/v1/platform/commands/create_message")
+            .header(header::CONTENT_TYPE, "application/json")
+            .header("idempotency-key", "retry-1")
+            .body(Body::from(envelope.to_string()))
+            .unwrap();
+        let response = edge.command("create_message".into(), request).await;
+        assert_eq!(response.status(), StatusCode::ACCEPTED);
+        assert_eq!(exchanges.load(Ordering::Relaxed), 0);
     }
 
     #[test]
