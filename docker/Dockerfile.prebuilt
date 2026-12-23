@@ -151,6 +151,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 WORKDIR /app
 
 COPY --chmod=0755 bin/${TARGETARCH}/everruns-server /app/everruns-server
+# The all-in-one runs the file service too, which hands this to sandboxes.
+COPY --from=shard-dirs /out/fsdmount /app/fsdmount
 COPY --from=ui-files /app /app/ui
 
 # PostgreSQL refuses to run as root; the image's `node` user owns /data.
