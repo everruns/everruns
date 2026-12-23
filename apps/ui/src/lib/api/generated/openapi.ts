@@ -25084,7 +25084,7 @@ export interface components {
       exists: boolean;
       /** @description Provider-side sandbox identifier. */
       external_id?: string | null;
-      /** @description Sandbox provider (`daytona`, `e2b`, `docker`, etc.). */
+      /** @description Sandbox provider (`daytona`, `e2b`, `modal`, etc.). */
       provider?: string | null;
       session_status?: components["schemas"]["SessionSandboxStatusValue"] | null;
       /** @description Absolute path of the sandbox workspace root. */
@@ -32035,7 +32035,7 @@ export interface components {
       /** @description Error from the latest init commands, if they failed. */
       last_init_error?: string | null;
       /**
-       * @description Provider id, such as `daytona`, `modal` or `docker`.
+       * @description Provider id, such as `daytona`, `modal` or `e2b`.
        * @example daytona
        */
       provider: string;

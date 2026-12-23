@@ -37,7 +37,7 @@ pub struct SandboxFleetItem {
     /// Lifecycle intent the control plane is moving the Sandbox toward: `ready`, `paused` or `deleted`.
     #[schema(example = "ready")]
     pub desired_state: String,
-    /// Provider id, such as `daytona`, `modal` or `docker`.
+    /// Provider id, such as `daytona`, `modal` or `e2b`.
     #[schema(example = "daytona")]
     pub provider: String,
     /// Target kind from the pinned specification: `managed`, `container`, `machine`, `vfs` or `host`.
