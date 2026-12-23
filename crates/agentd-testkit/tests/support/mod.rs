@@ -858,19 +858,21 @@ impl Fleet {
         self.holder(session).await["node"].as_u64().unwrap()
     }
 
-    /// Wait until an executor other than `previous` holds `session`; its id.
-    pub async fn holder_other_than(&self, session: &str, previous: u64) -> u64 {
+    /// Wait until an executor that is none of `previous` holds `session`; its
+    /// id. Pass every earlier holder, not only the last: a read can reach a
+    /// follower that still shows one from two claims ago (see `holder`).
+    pub async fn holder_other_than(&self, session: &str, previous: &[u64]) -> u64 {
         let deadline = Instant::now() + Duration::from_secs(60);
         loop {
             let view = self.get(&format!("/v1/sessions/{session}")).await;
             if let Some(node) = view["active"]["node"].as_u64()
-                && node != previous
+                && !previous.contains(&node)
             {
                 return node;
             }
             assert!(
                 Instant::now() < deadline,
-                "{session} stayed with {previous}: {view}"
+                "{session} stayed with {previous:?}: {view}"
             );
             tokio::time::sleep(Duration::from_millis(50)).await;
         }

@@ -165,7 +165,7 @@ async fn a_turn_whose_executors_keep_dying_finishes_alone_on_the_quarantine_exec
     // progress (two stored phase boundaries) rightly resets the count.
     let ordinary = [fleet.executor(2), fleet.executor(3)];
     fleet.kill_executor(1);
-    let second = fleet.holder_other_than(&session, first).await;
+    let second = fleet.holder_other_than(&session, &[first]).await;
     fleet.kill_executor(second - EXECUTOR_IDS);
     assert!(
         [EXECUTOR_IDS + 2, EXECUTOR_IDS + 3].contains(&second),
@@ -176,7 +176,7 @@ async fn a_turn_whose_executors_keep_dying_finishes_alone_on_the_quarantine_exec
     } else {
         &ordinary[0]
     };
-    let third = fleet.holder_other_than(&session, second).await;
+    let third = fleet.holder_other_than(&session, &[first, second]).await;
     assert_eq!(third, EXECUTOR_IDS + 9, "the last try runs alone");
     fleet.turns(&session, 1).await;
     let events = fleet.events(&session).await;
