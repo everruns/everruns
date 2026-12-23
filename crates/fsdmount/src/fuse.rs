@@ -6,7 +6,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use fuser::{
     Errno, FileAttr, FileHandle, FileType, FopenFlags, Generation, INodeNo, OpenFlags, ReplyAttr,
     ReplyCreate, ReplyData, ReplyDirectory, ReplyEmpty, ReplyEntry, ReplyOpen, ReplyStatfs,
-    ReplyWrite, Request,
+    ReplyWrite, Request, SecurityContext,
 };
 
 use crate::{Fs, Node, Remote};
@@ -121,6 +121,7 @@ impl<R: Remote> fuser::Filesystem for Mount<R> {
         _mode: u32,
         _umask: u32,
         _owner: fuser::Owner,
+        _security_contexts: &[SecurityContext<'_>],
         reply: ReplyEntry,
     ) {
         match name(name_).and_then(|n| self.fs.mkdir(parent.0, n).map_err(errno)) {
@@ -315,6 +316,7 @@ impl<R: Remote> fuser::Filesystem for Mount<R> {
         _flags: i32,
         _kill_suid_gid: bool,
         _owner: fuser::Owner,
+        _security_contexts: &[SecurityContext<'_>],
         reply: ReplyCreate,
     ) {
         match name(name_).and_then(|n| self.fs.create(parent.0, n).map_err(errno)) {
