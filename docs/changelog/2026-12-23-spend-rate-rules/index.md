@@ -26,7 +26,7 @@ rules](/how-to/enforce-a-budget/#watch-how-fast-it-spends).
     "rate_rules": [
       {
         "window_minutes": 60,
-        "at_amount": 1.0
+        "at_amount": 1.5
       }
     ]
   }
