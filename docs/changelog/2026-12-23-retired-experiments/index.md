@@ -21,7 +21,8 @@ client with an [AG-UI channel](/features/channels/) and configure authentication
 for that client. Existing links do not redirect.
 
 The [Durable Object reference](/framework/durable-objects/) now lives in
-`examples/durable-object`. Update local path dependencies and build scripts
+[`examples/durable-object`](https://github.com/everruns/everruns/tree/main/examples/durable-object).
+Update local path dependencies and build scripts
 that used `crates/durable-object`.
 
 From the repository root, check the reference with its new manifest path.
