@@ -5,7 +5,7 @@
 //! plainly. That night GitHub tools said "connect GitHub" and other tools said
 //! "an internal error occurred", so agents spent 199 failed calls working
 //! around a platform problem. Errors built here carry [`OUTAGE_MARKER`], which
-//! the engine's dependency breaker (`everruns_core::engine::dependency_outage`)
+//! the engine's dependency breaker (the core engine's `dependency_outage` module)
 //! counts. Only these errors count: an ordinary tool error (a slow site
 //! timing out in `web_fetch`, a URL blocked by policy) must never trip a
 //! breaker for the whole organization.
