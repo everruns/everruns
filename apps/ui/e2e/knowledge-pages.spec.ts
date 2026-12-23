@@ -15,6 +15,8 @@ test.describe("Knowledge pages", () => {
   });
 
   test("landing has collections and accounts tabs", async ({ page }) => {
+    // Allow next dev to compile the landing page before the 30s navigation check.
+    test.setTimeout(90_000);
     await page.goto("/knowledge");
     const tabs = page.getByRole("navigation", { name: "Knowledge sections" });
     await expect(tabs.getByRole("link", { name: "Collections" })).toHaveAttribute(
