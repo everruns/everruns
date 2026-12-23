@@ -624,14 +624,11 @@ mod tests {
 
     fn all_flags() -> crate::records::FeatureFlags {
         crate::records::FeatureFlags {
-            container_sandbox: true,
-            lua: true,
             evals: true,
             extractions: true,
             skills: true,
             voice: true,
             observers: true,
-            public_chat: true,
             engine_hosting: false,
             integrations: Default::default(),
         }
@@ -641,14 +638,11 @@ mod tests {
         discover(
             arguments,
             &crate::records::FeatureFlags {
-                container_sandbox: true,
-                lua: true,
                 evals: true,
                 extractions: true,
                 skills: true,
                 voice: true,
                 observers: true,
-                public_chat: true,
                 engine_hosting: false,
                 integrations: Default::default(),
             },

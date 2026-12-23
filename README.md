@@ -84,7 +84,7 @@ loop explicit and embeddable:
 - **Models and providers** — start offline, use OpenAI, or attach a custom
   provider without coupling application code to a closed provider enum.
 - **Typed tools and capabilities** — give agents function tools and opt into
-  filesystem, shell, web, Lua, and MCP boundaries deliberately.
+  filesystem, shell, web, and MCP boundaries deliberately.
 - **Events, cancellation, and lifecycle hooks** — observe a live turn, add
   application behavior at execution boundaries, and stop work cooperatively.
 - **Persistence and execution choices** — begin with engine-lifetime memory,

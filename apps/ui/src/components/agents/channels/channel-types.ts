@@ -38,12 +38,6 @@ export const CHANNEL_TYPE_INFO: ChannelTypeInfo[] = [
       "A dedicated chat site with its own sign-in: conversations, threads, files and approvals.",
   },
   {
-    kind: "public_chat",
-    audience: "people",
-    summary:
-      "A hosted chat page with your branding. Open to anyone with the link, or only to people who sign in.",
-  },
-  {
     kind: "slack",
     audience: "people",
     summary: "People mention or message the agent in your Slack workspace. It replies in Slack.",

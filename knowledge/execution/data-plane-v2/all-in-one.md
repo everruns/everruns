@@ -52,13 +52,33 @@ process, never to the console or the API.
   background job, including agent triggers, scheduled channels and the lease
   sweep (`background/worker_jobs.rs`). The gRPC port for workers is bound to
   loopback only.
-- **NATS and Valkey.** One process needs no fan-out between replicas.
+- **Bundled NATS and Valkey.** With `NATS_URL` unset, live event delivery stays
+  in memory and PostgreSQL handles task notifications. Use this configuration
+  with one server. An external Valkey can preserve rate limits and replay
+  protection across restarts.
 - **Separate processes for the data plane.** The node, executor and edge read
   the same hosted link settings their own deployments do (`AGENTD_*`). The mode
   writes those settings before the runtime starts, so there is no second way to
   link a data plane that would need its own tests.
 
 ## Decisions
+
+- **Share one-node startup with standalone agentd.** `single_node.rs` owns the
+  loopback listener, shard, pull executor, gateway seed and drain. Linked mode
+  keeps the platform controller and authenticated catalog. Standalone mode
+  keeps its own credentials and listener policy. Both reuse `internal.addr`
+  and keep the seed in memory under the live registry. Split fleets still
+  reload their topology file. The embedded `topology.json` is a recovery
+  record. `agentd restore --single-node-data` reconstructs the same layout.
+- **Check the executor independently of protocol upgrades.** On the private
+  shard API, `GET /shard/runtime-capabilities` requires the leader.
+  `executor_ready` reports an in-node executor or a fresh capable pull
+  executor in this term. `injected_runtime` also requires active protocol 5
+  or higher. Leave the normal protocol finalization delay in place.
+- **Bundle the mount client.** The all-in-one image serves the matching Linux
+  `fsdmount` binary for its own CPU architecture. In split Compose and Helm
+  installations the dedicated file service owns the store connection for
+  mounts. The edge has no default store credentials.
 
 - **The app's own services are not tenant traffic.** The API and the data plane
   share one process, so a deployment's outbound policy and tenant proxy also see

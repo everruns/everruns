@@ -469,7 +469,7 @@ selected by the host's Cargo features.
 `InProcessRuntimeBuilder::new()` starts from the core host’s neutral registry.
 [`everruns::batteries::runtime_builder()`](../../crates/everruns/src/batteries.rs)
 adds portable built-ins and the integrations selected by facade features, such
-as filesystem, Bashkit, web fetch, and Lua. Both presets intentionally exclude
+as filesystem, Bashkit and web fetch. Both presets intentionally exclude
 hosted Everruns product capabilities,
 demos/tests, and capabilities whose tools require optional host backends such as
 `platform_store`, `session_task_registry`, `schedule_store`, SQL databases,

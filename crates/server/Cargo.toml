@@ -33,10 +33,6 @@ required-features = ["openapi"]
 
 [features]
 monty = ["everruns-capabilities/monty", "everruns/monty"]
-# Experimental sandboxed Lua execution capability (knowledge/execution/lua-execution.md).
-# Off by default; `lua` compiles the mlua engine into core. Also runtime-gated
-# by FEATURE_LUA.
-lua = ["everruns-capabilities/lua", "everruns/lua"]
 # Tests that need an outside service: github.com, a TypeSafe key, a NATS
 # server. Never on in PR CI; the weekly `Integration Live Sweep` turns it on
 # and supplies each service, and a missing one fails the test.
@@ -141,7 +137,7 @@ everruns-contracts = { workspace = true, default-features = false, features = ["
 # sqlx Postgres encode/decode for TypedId lives on everruns-contracts (EVE-888).
 # The kernel never used sqlx, so the server asks the crate that owns the impls.
 # Backend identity entities (Organization, Principal) — moved out of core in EVE-837.
-everruns-capabilities = { path = "../capabilities", features = ["embedded-platform-docs", "environment-capabilities", "hosted-integration-catalog", "portable-builtins", "a2a", "ag-ui", "container-sandbox", "poppy-client"] }
+everruns-capabilities = { path = "../capabilities", features = ["embedded-platform-docs", "environment-capabilities", "hosted-integration-catalog", "portable-builtins", "a2a", "ag-ui", "poppy-client"] }
 # Observability exporters are enabled through everruns-host below; core retains
 # neutral event-listener contracts only.
 everruns-cli-contract.workspace = true

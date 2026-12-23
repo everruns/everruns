@@ -3,7 +3,7 @@ use crate::domains::agent_channels::record::exposure::PublicToolVisibility;
 use crate::domains::agent_channels::record::slack_channel::SlackChannelConfig;
 use crate::domains::agent_channels::record::{
     A2aChannelConfig, AgUiChannelConfig, ChannelAuthConfig, ChannelAuthMode,
-    ChannelAuthProviderConfig, ChannelType, FcpChannelConfig, PublicChatChannelConfig,
+    ChannelAuthProviderConfig, ChannelType, FcpChannelConfig,
 };
 use crate::domains::agent_channels::record::{ScheduleChannelConfig, WebhookChannelConfig};
 use crate::domains::common::{CommandError, classify_anyhow};
@@ -25,7 +25,7 @@ pub(crate) fn normalize_and_validate_channel_config(
     mut channel_config: Value,
 ) -> Result<Value, CommandError> {
     match channel_type {
-        ChannelType::AgUi | ChannelType::A2a | ChannelType::PublicChat => {
+        ChannelType::AgUi | ChannelType::A2a => {
             normalize_inline_channel_auth(&channel_type, &mut channel_config)?;
         }
         ChannelType::Email
@@ -351,90 +351,6 @@ pub(crate) fn normalize_and_validate_channel_config(
                 CommandError::bad_request(format!("Invalid voice channel config: {e}"))
             })?;
         }
-        ChannelType::PublicChat => {
-            let config: PublicChatChannelConfig = serde_json::from_value(channel_config.clone())
-                .map_err(|e| {
-                    CommandError::bad_request(format!("Invalid Public Chat channel config: {e}"))
-                })?;
-            // Mirror the AG-UI cap so a typo cannot silently disable the
-            // per-channel limit by overflowing reasonable expectations. `0`
-            // means "no per-channel cap".
-            if let Some(limit) = config.rate_limit_per_minute
-                && limit > 1_000_000
-            {
-                return Err(CommandError::bad_request(
-                    "Public Chat rate_limit_per_minute must be at most 1,000,000",
-                ));
-            }
-            if let Some(token) = config.token.as_deref()
-                && token.trim().is_empty()
-            {
-                return Err(CommandError::bad_request(
-                    "Public Chat token must be non-empty when configured",
-                ));
-            }
-            if config.generic_tool_text.chars().count() > 120 {
-                return Err(CommandError::bad_request(
-                    "Public Chat generic_tool_text must be at most 120 characters",
-                ));
-            }
-            if matches!(
-                config.tool_visibility,
-                PublicToolVisibility::Generic | PublicToolVisibility::Narrated
-            ) && config.generic_tool_text.trim().is_empty()
-            {
-                return Err(CommandError::bad_request(
-                    "Public Chat generic_tool_text cannot be empty when tool_visibility is generic or narrated",
-                ));
-            }
-            // An anonymous channel with no auth and no captcha is allowed (the
-            // simplest "anyone with the link" case), but a captcha config must
-            // be coherent: a non-empty site key, and a secret key on first
-            // configuration (PATCH may omit it to preserve the stored value).
-            if let Some(captcha) = config.captcha.as_ref() {
-                if captcha.site_key.trim().is_empty() {
-                    return Err(CommandError::bad_request(
-                        "Public Chat captcha requires a non-empty site_key",
-                    ));
-                }
-                if let Some(secret) = captcha.secret_key.as_deref()
-                    && secret.trim().is_empty()
-                {
-                    return Err(CommandError::bad_request(
-                        "Public Chat captcha secret_key must be non-empty when configured",
-                    ));
-                }
-                // An enabled captcha with no stored secret would fail closed at
-                // runtime (every anonymous request → 503). Require the secret
-                // when enabled. On PATCH the existing secret is merged in before
-                // this check, so editing other fields keeps working.
-                let has_secret = captcha
-                    .secret_key
-                    .as_deref()
-                    .is_some_and(|s| !s.trim().is_empty());
-                if captcha.enabled && !has_secret {
-                    return Err(CommandError::bad_request(
-                        "Public Chat captcha requires a secret_key when enabled",
-                    ));
-                }
-            }
-            // Branding sanity: cap the free-text fields so a single channel
-            // write cannot bloat the encrypted config column.
-            if let Some(name) = config.branding.display_name.as_deref()
-                && name.chars().count() > 120
-            {
-                return Err(CommandError::bad_request(
-                    "Public Chat branding display_name must be at most 120 characters",
-                ));
-            }
-            if let Some(welcome) = config.branding.welcome_message.as_deref()
-                && welcome.chars().count() > 2000
-            {
-                return Err(CommandError::bad_request(
-                    "Public Chat branding welcome_message must be at most 2000 characters",
-                ));
-            }
-        }
     }
 
     Ok(channel_config)
@@ -511,9 +427,9 @@ fn validate_channel_auth_config(
     match auth.mode {
         ChannelAuthMode::Anonymous => Ok(()),
         ChannelAuthMode::SharedSecret => {
-            if *channel_type != ChannelType::AgUi && *channel_type != ChannelType::PublicChat {
+            if *channel_type != ChannelType::AgUi {
                 return Err(CommandError::bad_request(
-                    "Shared token auth is only supported for AG-UI and Public Chat channels",
+                    "Shared token auth is only supported for AG-UI channels",
                 ));
             }
             if channel_config
@@ -752,34 +668,6 @@ pub(crate) fn merge_preserved_secret_fields(
                 .is_none_or(str::is_empty);
             if should_preserve && let Some(existing_value) = existing.get("token") {
                 out.insert("token".to_string(), existing_value.clone());
-            }
-        }
-        ChannelType::PublicChat => {
-            let should_preserve = out
-                .get("token")
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .is_none_or(str::is_empty);
-            if should_preserve && let Some(existing_value) = existing.get("token") {
-                out.insert("token".to_string(), existing_value.clone());
-            }
-            // Preserve the write-only Turnstile secret across a PATCH that
-            // edits other captcha fields (e.g. toggling `enabled` or rotating
-            // the site key) so the operator does not silently disable
-            // verification by omitting the secret.
-            if let (Some(out_captcha), Some(existing_captcha)) = (
-                out.get_mut("captcha").and_then(Value::as_object_mut),
-                existing.get("captcha").and_then(Value::as_object),
-            ) {
-                let should_preserve = out_captcha
-                    .get("secret_key")
-                    .and_then(Value::as_str)
-                    .map(str::trim)
-                    .is_none_or(str::is_empty);
-                if should_preserve && let Some(existing_secret) = existing_captcha.get("secret_key")
-                {
-                    out_captcha.insert("secret_key".to_string(), existing_secret.clone());
-                }
             }
         }
         ChannelType::WorkChat => {

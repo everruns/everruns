@@ -9,7 +9,7 @@ export CARGO_TARGET_DIR
 # Hash the immutable application definition and model, not framework/adapter code.
 # Retain previous definitions under their original keys when behavior changes.
 export AGENT_MODEL="${AGENT_MODEL:-gpt-6-luna}"
-BUILD_DIGEST="$( { cat "$PROJECT_ROOT/crates/durable-object/examples/shared/agent.rs"; printf '\0%s' "$AGENT_MODEL"; } | sha256sum | cut -c1-24)"
+BUILD_DIGEST="$( { cat "$PROJECT_ROOT/examples/durable-object/examples/shared/agent.rs"; printf '\0%s' "$AGENT_MODEL"; } | sha256sum | cut -c1-24)"
 export AGENT_BUILD_ID="counter-$BUILD_DIGEST"
 cargo build --manifest-path "$APP_ROOT/Cargo.toml" --locked --release --target wasm32-unknown-unknown
 # Debugging custom sections do not affect exports or the stable Agent identity.

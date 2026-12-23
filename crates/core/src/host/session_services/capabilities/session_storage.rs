@@ -78,6 +78,7 @@ const INTERNAL_KV_PREFIXES: &[&str] = &[
 const INTERNAL_SECRET_PREFIXES: &[&str] = &[
     "browserless_internal:",
     "mcp_oauth:",
+    // Protect credentials left by the retired Docker sandbox on upgraded installations.
     "container_sandbox:",
     "daytona_sandbox:",
     "e2b_sandbox:",

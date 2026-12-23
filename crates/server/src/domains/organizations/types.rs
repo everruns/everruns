@@ -65,10 +65,6 @@ pub struct OrganizationResponse {
     /// Who answers deployment-owned decision checks: `deployment` (default)
     /// or `organization` (the org's default decision model).
     pub system_decisions: crate::storage::SystemDecisions,
-    /// How many agents one AgentID owner may sign in; null means the platform
-    /// default.
-    #[schema(example = 5)]
-    pub agentid_agents_per_owner: Option<i32>,
     /// Web search defaults: the provider agents on "Organization default"
     /// use, the Automatic order, whether model provider search is allowed,
     /// the fallback, results per search and blocked domains. Built-in
@@ -195,11 +191,6 @@ pub struct UpdateOrganizationRequest {
     /// open and Slack stays silent, never falling back to the deployment.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub system_decisions: Option<crate::storage::SystemDecisions>,
-    /// How many agents one AgentID owner may sign in to this organization's
-    /// Public Chat channels. Pass null to use the platform default (5).
-    #[serde(default, deserialize_with = "double_option")]
-    #[schema(value_type = Option<i32>, example = 5, minimum = 0)]
-    pub agentid_agents_per_owner: Option<Option<i32>>,
     /// Web search defaults; replaces the stored defaults as a whole. Omitted
     /// fields take their built-in default. `provider` cannot be
     /// `org_default`, `account_id` and `automatic_order` entries must name

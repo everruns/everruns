@@ -23,7 +23,7 @@ pub struct ManageSessionSandboxResponse {
     pub exists: bool,
     /// Whether the action deleted the sandbox (`true` after a successful `delete`).
     pub deleted: bool,
-    /// Sandbox provider (`daytona`, `e2b`, `docker`, etc.).
+    /// Sandbox provider (`daytona`, `e2b`, `modal`, etc.).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub provider: Option<String>,
     /// Current sandbox lifecycle status after the action.

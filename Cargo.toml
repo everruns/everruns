@@ -72,9 +72,8 @@ members = [
 exclude = [
     "vendor/sqlx-sqlite",
     # Independently resolved, source-only hosting reference.
-    "crates/durable-object",
+    "examples/durable-object",
     "research/infinity_context",
-    "research/lua-vs-bash",
     "examples/weekend-concierge-host",
     # Shared Durable Object application (Cloudflare placement). Native-checkable,
     # built for wasm32 with worker-build.
@@ -277,7 +276,6 @@ everruns = { path = "crates/everruns", version = "0.55.0", default-features = fa
 everruns-macros = { path = "crates/macros", version = "0.55.0" }
 everruns-serve = { path = "crates/serve", version = "0.55.0" }
 everruns-serve-agentcore = { path = "crates/serve-agentcore", version = "0.55.0" }
-everruns-durable-object = { path = "crates/durable-object" }
 everruns-serve-build = { path = "crates/serve-build", version = "0.55.0" }
 everruns-serve-macros = { path = "crates/serve-macros", version = "0.55.0" }
 everruns-cli-contract = { path = "crates/cli-contract", version = "0.55.0" }

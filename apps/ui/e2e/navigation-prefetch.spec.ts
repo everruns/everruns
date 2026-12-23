@@ -51,7 +51,6 @@ async function mockAppApi(page: Page, layout: Layout) {
         evals: false,
         voice: false,
         observers: false,
-        public_chat: false,
       };
     } else if (pathname.endsWith("/switch-org")) {
       json = { success: true, org_id: DEFAULT_ORG_ID };
@@ -310,6 +309,8 @@ for (const layout of ["chat_first", "classic"] as const)
     // widget), which made an /agents e2e case non-deterministic.
 
     test("sidebar click navigation works without broad route prefetch", async ({ page }) => {
+      // Allow next dev to compile the landing page before the 30s navigation check.
+      test.setTimeout(90_000);
       await page.goto("/chats");
       await expect(page.getByRole("link", { name: "Agents", exact: true })).toBeVisible();
       if (layout === "classic") {

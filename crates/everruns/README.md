@@ -246,7 +246,6 @@ opt-in.
 | `bashkit` | Sandboxed shell execution |
 | `web-fetch` | HTTP content fetching |
 | `duckduckgo` | DuckDuckGo search |
-| `lua` | Lua execution |
 | `mcp` | Remote HTTP MCP servers |
 | `mcp-stdio` | Local-process MCP servers, plus HTTP MCP |
 | `local` | Durable local sessions, work, schedules, and Git workspace heads |

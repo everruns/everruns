@@ -8,7 +8,7 @@ products: [platform]
 release: "0.54.0"
 surfaces: [ui, api, cli]
 links:
-  docs: [/providers/mistral/, /capabilities/container-sandbox/]
+  docs: [/providers/mistral/, /features/sandbox-templates/]
 ---
 
 [Mistral AI](/providers/mistral/) now sits in **Settings > Providers** next to every
@@ -22,9 +22,8 @@ Two features that no deployment ever switched on are gone:
   `everruns payments` commands, **Settings > Payments** and the paid `parallel`
   capability are removed. The free `parallel_search` capability is unchanged.
   Any rows already stored stay in the database, encrypted.
-- **Docker Container** (`docker_container`). Use the
-  [Container sandbox](/capabilities/container-sandbox/) for self-hosted Docker
-  execution, or a hosted sandbox provider.
+- **Docker Container** (`docker_container`). Use a hosted sandbox provider
+  with [sandbox templates](/features/sandbox-templates/).
 
 `FEATURE_MACHINE_PAYMENTS` and `FEATURE_DOCKER_CAPABILITY` no longer affect
 anything; remove them from your environment when convenient:

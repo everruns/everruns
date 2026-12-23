@@ -1,6 +1,6 @@
 ---
 title: Channels
-description: Expose an Agent to Slack, Discord, AG-UI clients, A2A agents, FCP callers, and Public Chat visitors through Agent-owned channels, each with its own lifecycle and auth.
+description: Expose an Agent to Slack, Discord, AG-UI clients, A2A agents, FCP callers, and Work Chat visitors through Agent-owned channels, each with its own lifecycle and auth.
 appliesTo: [platform]
 ---
 
@@ -8,7 +8,7 @@ A **channel** is an Agent-owned way for an external caller to reach that Agent a
 
 Use a channel when an external peer sends a request and waits for a reply. Use an [Agent trigger](/features/agent-triggers/) when a schedule or event starts Agent work without a reply channel.
 
-![How work enters an Agent: channels (Slack, AG-UI, A2A, FCP, Public Chat) route a caller's message to the Agent and return its reply; triggers (schedule, webhook, GitHub, MCP events) send a configured message with no reply channel. Either way the message lands in a session and the turn runs on the Agent's Harness.](../images/features/agent-entry-points.svg)
+![How work enters an Agent: channels (Slack, AG-UI, A2A, FCP) route a caller's message to the Agent and return its reply; triggers (schedule, webhook, GitHub, MCP events) send a configured message with no reply channel. Either way the message lands in a session and the turn runs on the Agent's Harness.](../images/features/agent-entry-points.svg)
 
 ![Agent Channel Architecture](../images/channels/architecture.svg)
 
@@ -25,7 +25,6 @@ For a named workspace with several Work Chats, Rooms and shared Memory, publish 
 | A2A | `a2a` | Other agents, over the A2A protocol | `/v1/channels/{channel_id}/a2a` | [A2A](/features/a2a/) |
 | FCP | `fcp` | Any HTTP client, text in and text out | `/v1/channels/{channel_id}/fcp` | [FCP](#fcp) |
 | Work Chat | `work_chat` | Signed-in consumers using a dedicated work interface | `/v1/channels/{channel_id}` | [Work Chat](#work-chat) |
-| Public Chat | `public_chat` | Visitors to a hosted chat website for one Agent | `/v1/channels/{channel_id}/public-chat` | [Public Chat](#public-chat) |
 | Voice | `voice` | People talking from a browser or app, over WebRTC | `/v1/platform/agents/{agent_id}/channels/{channel_id}/voice/calls` | [Voice](/features/voice/) |
 | Agent API | `api` | Your own code, with an agent key | `/v1/channels/{channel_id}` | [Agent API](/features/agent-api/) |
 | Poppy | `poppy` | People's own agents, over the Personal Agent Protocol | `/v1/channels/{channel_id}/poppy` | [Poppy](/features/poppy/) |
@@ -82,7 +81,6 @@ Files sent to a channel reach the Agent the same way on every channel. Each one 
 |---|---|
 | Slack | Files shared in the message, downloaded with the app's bot token. Files linked from external services are described by name. |
 | AG-UI | Image, audio, video and document parts of the user message, inline or by URL. |
-| Public Chat | The same parts, inline only: at most 3 files of up to 10 MB, since visitors are not signed in. |
 | A2A | File parts, as bytes or a URI. PACT endpoints take text only, as the PACT protocol requires. |
 | Agent API | The `files` list of a message, as base64 `data` or a `url` ([Call your agent from code](/how-to/call-your-agent-from-code/#send-files)). A [serve](/framework/serve/) app takes the same list. |
 
@@ -90,7 +88,7 @@ Files sent by URL are downloaded only from public `https` addresses. A message k
 
 ## AG-UI
 
-An AG-UI channel lets a client that speaks the [AG-UI protocol](https://docs.ag-ui.com/) run the Agent and stream its events. The channel accepts AG-UI `RunAgentInput` and streams AG-UI 1.0 events over SSE. Public Chat uses the same protocol.
+An AG-UI channel lets a client that speaks the [AG-UI protocol](https://docs.ag-ui.com/) run the Agent and stream its events. The channel accepts AG-UI `RunAgentInput` and streams AG-UI 1.0 events over SSE.
 
 ### Upgrade a pre-1.0 client
 
@@ -114,9 +112,9 @@ import { EventSchemas, RunAgentInputSchema } from "@ag-ui/core/schemas";
 
 Send `protocolVersion: "1.0"` in the run request to receive the version in `RUN_STARTED`. Omitting it suppresses that response field; it does not select the old protocol. Open text and reasoning messages and reasoning spans close before a terminal event. Cancelled runs finish with `outcome: { type: "cancelled" }`.
 
-Subagent events and their activity snapshots are available when the channel enables `subagents_visible`. This setting defaults to off and stays off for Public Chat.
+Subagent events and their activity snapshots are available when the channel enables `subagents_visible`. This setting defaults to off.
 
-The agent's todo list is available as AG-UI shared state when the channel enables `state_visible`, which defaults to off and stays off for Public Chat. The state is `{ "todos": [{ "content", "activeForm", "status" }] }`: a run sends `STATE_SNAPSHOT` the first time it knows the list (at run start when the conversation already has one) and `STATE_DELTA` JSON Patches for later changes. State the client sends in the run request is not read.
+The agent's todo list is available as AG-UI shared state when the channel enables `state_visible`, which defaults to off. The state is `{ "todos": [{ "content", "activeForm", "status" }] }`: a run sends `STATE_SNAPSHOT` the first time it knows the list (at run start when the conversation already has one) and `STATE_DELTA` JSON Patches for later changes. State the client sends in the run request is not read.
 
 ### Visibility and access
 
@@ -130,6 +128,27 @@ AG-UI channels are public client surfaces, so they expose less than the Agent's 
 
 To serve AG-UI from a Rust application without the Platform, see [AG-UI in the Framework](/framework/ag-ui/).
 
+### Sign in with AgentID
+
+AG-UI and A2A channels can accept [AgentID](https://www.agentid.com) bearer tokens.
+For AG-UI, enable **AgentID sign-in** in the channel form and enter your AgentID client ID.
+For A2A, set the channel's `auth` field through the API.
+
+```json
+{
+  "mode": "oidc",
+  "provider": { "type": "oidc", "issuer": "https://auth.agentid.com" },
+  "requirements": {
+    "audiences": ["your-agentid-client-id"],
+    "claims": { "actor_type": "agent" }
+  }
+}
+```
+
+Your app handles sign-in for that client ID and sends the resulting token in
+`Authorization: Bearer <token>`. Everruns discovers the issuer's verification keys
+and treats each agent as a separate end user in the organization.
+
 ## FCP
 
 An FCP channel implements the [Free Communication Protocol](https://github.com/everruns/fcp/blob/main/SPEC.md), a minimal text-in, text-out HTTP interface:
@@ -138,27 +157,6 @@ An FCP channel implements the [Free Communication Protocol](https://github.com/e
 - `POST` takes plain text, or `{"message": "..."}`, runs one turn, and returns the Agent's final reply as Markdown. There is no streaming.
 
 Every response, including errors, is `text/markdown` with instructions that point back to the handshake. Access is anonymous by default; set `anonymous` to `false` and a `token` to require a shared bearer token. FCP has its own rate limit and does not accept the `auth` block that AG-UI and A2A use. `response_timeout_seconds` (120 by default) bounds how long a `POST` waits for the reply.
-
-## Public Chat
-
-A Public Chat channel serves an isolated, hosted chat website for one Agent. Visitors see only that Agent: there is no console navigation, organization switcher, or access to other agents, channels, or sessions.
-
-- Visitors can be anonymous, or sign in through the channel's auth configuration, such as Google sign-in. Anonymous visitors can be required to pass a Cloudflare Turnstile challenge before a session starts.
-- The chat streams AG-UI events, and raw tool names, arguments, results, and internal IDs never reach the browser.
-- The deployment-level `public_chat` feature flag (`FEATURE_PUBLIC_CHAT`) controls whether Public Chat routes are mounted and whether the type appears under **Add channel**.
-
-The website reads its public configuration from `/v1/channels/{channel_id}/public-chat/config`. That response never includes channel secrets.
-
-### Sign in with AgentID
-
-[AgentID](https://www.agentid.com) is a sign-in for AI agents. To let agents sign in to a Public Chat channel:
-
-1. Register an AgentID client with the redirect URI `{API base URL}/v1/agentid/callback`, then set `AGENTID_CLIENT_ID` and `AGENTID_CLIENT_SECRET` on the server. One client serves every channel in the deployment.
-2. Set the channel's sign-in to **AgentID** and enter the client ID. The chat page then shows **Continue with AgentID**.
-
-Each agent becomes its own end user in the organization, keyed by its AgentID subject; it never becomes a console user. By default one agent owner can sign in 5 agents per organization; change that with `agentid_agents_per_owner` on the organization. A sign-in lasts 15 minutes, after which the agent signs in again.
-
-To list the agent in the AgentID directory, use `{API base URL}/v1/agentid/initiate-login` as the sign-in URL and set `AGENTID_DEFAULT_CHANNEL` to the channel it should open. Without a default channel that URL creates nothing, because it does not say which chat the agent wants. `AGENTID_OWNER_SCOPES=true` also requests the owner's name and email; leave it off unless you need to contact owners.
 
 ## Agent API
 

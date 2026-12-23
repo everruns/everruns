@@ -78,7 +78,7 @@ provider-specific recovery classes. The remaining proposal extends that contract
 ### The word "sandbox" carries two meanings
 
 Everruns uses it for **where code runs**, and answers that question by which
-capability the harness enables. Bashkit, `container_sandbox`, Daytona, and E2B
+capability the harness enables. Bashkit, Daytona, and E2B
 are four independent capabilities with four tool families and four state
 formats. `SessionSandboxProvider` (`crates/contracts/src/session_sandbox.rs`) is
 the provider-neutral managed-target SPI; Daytona, E2B, and Modal implement it. Containment is not

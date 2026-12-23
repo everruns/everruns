@@ -9,8 +9,8 @@ if [[ -f /workspace/.tools/activate.sh ]]; then source /workspace/.tools/activat
 test -f examples/durable-object-agent/pkg/everruns_object_agent_bg.wasm
 WORKER_NAME="er-object-qual-$(openssl rand -hex 5)"
 RUN_DIR="$(mktemp -d /tmp/everruns-cloudflare-qualification.XXXXXX)"
-TEST_DIR="$PROJECT_ROOT/crates/durable-object/worker/test"
-WRANGLER="$PROJECT_ROOT/crates/durable-object/worker/node_modules/wrangler/bin/wrangler.js"
+TEST_DIR="$PROJECT_ROOT/examples/durable-object/worker/test"
+WRANGLER="$PROJECT_ROOT/examples/durable-object/worker/node_modules/wrangler/bin/wrangler.js"
 CLEAN_CONFIG="$TEST_DIR/$WORKER_NAME.generated.json"
 CLEAN_SCRIPT="$TEST_DIR/$WORKER_NAME.generated.js"
 CREATED=false

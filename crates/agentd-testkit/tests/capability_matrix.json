@@ -29,7 +29,6 @@
     "compaction": "runs",
     "completion_requirements": "runs",
     "computer_use": "runs",
-    "container_sandbox": "runs",
     "coordinator": "runs",
     "current_time": "runs",
     "cursor": "runs",

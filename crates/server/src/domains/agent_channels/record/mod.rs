@@ -85,12 +85,6 @@ pub enum ChannelType {
     /// Free Communication Protocol channel — text-first HTTP ingress with an
     /// optional handshake.
     Fcp,
-    /// Public Chat channel — an isolated, public-facing chat web app bound to a
-    /// single Channel's agent. Anonymous by default, with optional Google sign-in
-    /// and Cloudflare Turnstile bot mitigation. Reuses AG-UI streaming and the
-    /// shared channel auth verifier.
-    #[serde(rename = "public_chat")]
-    PublicChat,
     /// Voice channel: callers talk to the agent; a speech model listens and
     /// speaks while the agent writes every answer (`VoiceChannelConfig`).
     Voice,
@@ -115,7 +109,7 @@ impl ChannelType {
     /// EVE-1005 this distinction was carried by having two enums, which is why
     /// every new surface had to pick a side.
     ///
-    /// `AgUi`, `Fcp` and `PublicChat` carry no binding field
+    /// `AgUi` and `Fcp` carry no binding field
     /// today — their session handling is decided by the caller per request — so
     /// they offer none and reject every value.
     pub fn allowed_bindings(&self) -> &'static [SessionBinding] {
@@ -132,7 +126,6 @@ impl ChannelType {
             // Poppy: one session per conversation, chosen by the caller.
             ChannelType::AgUi
             | ChannelType::Fcp
-            | ChannelType::PublicChat
             | ChannelType::Voice
             | ChannelType::Poppy
             | ChannelType::WorkChat => &[],
@@ -156,7 +149,6 @@ impl std::fmt::Display for ChannelType {
             ChannelType::Webhook => write!(f, "webhook"),
             ChannelType::A2a => write!(f, "a2a"),
             ChannelType::Fcp => write!(f, "fcp"),
-            ChannelType::PublicChat => write!(f, "public_chat"),
             ChannelType::Voice => write!(f, "voice"),
             ChannelType::Api => write!(f, "api"),
             ChannelType::Poppy => write!(f, "poppy"),
@@ -176,7 +168,6 @@ impl ChannelType {
             "webhook" => Some(ChannelType::Webhook),
             "a2a" => Some(ChannelType::A2a),
             "fcp" => Some(ChannelType::Fcp),
-            "public_chat" => Some(ChannelType::PublicChat),
             "voice" => Some(ChannelType::Voice),
             "api" => Some(ChannelType::Api),
             "poppy" => Some(ChannelType::Poppy),
@@ -278,15 +269,6 @@ impl AgentChannel {
     /// channel or if the config is invalid.
     pub fn a2a_config(&self) -> Option<A2aChannelConfig> {
         if self.channel_type != ChannelType::A2a {
-            return None;
-        }
-        serde_json::from_value(self.channel_config.clone()).ok()
-    }
-
-    /// Parse channel_config as PublicChatChannelConfig. Returns None if not a
-    /// Public Chat channel or if the config is invalid.
-    pub fn public_chat_config(&self) -> Option<PublicChatChannelConfig> {
-        if self.channel_type != ChannelType::PublicChat {
             return None;
         }
         serde_json::from_value(self.channel_config.clone()).ok()
@@ -596,145 +578,6 @@ pub struct PactPersonalAgent {
     /// A disabled personal agent is refused with `401`.
     #[serde(default = "default_true")]
     pub enabled: bool,
-}
-
-/// Branding shown on a Public Chat surface. All fields optional; the public app
-/// falls back to the Channel's name and the default design-system theme when unset.
-/// Branding is non-secret and is returned as-is in API responses.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq, ToSchema)]
-pub struct PublicChatBranding {
-    /// Display name shown in the chat header. Falls back to the Channel name.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub display_name: Option<String>,
-    /// Absolute URL of a logo image shown in the chat header.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub logo_url: Option<String>,
-    /// Primary accent color as a CSS hex string (e.g. `#0A1636`). Applied by
-    /// overriding the design-system primary variable.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub primary_color: Option<String>,
-    /// Welcome message shown before the visitor sends their first message.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub welcome_message: Option<String>,
-}
-
-/// Bot-mitigation challenge provider for anonymous Public Chat access.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default, ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum CaptchaProvider {
-    /// Cloudflare Turnstile. The only provider supported in the first release.
-    #[default]
-    Turnstile,
-}
-
-/// CAPTCHA / bot-mitigation configuration for a Public Chat channel.
-///
-/// When present and enabled, anonymous visitors must pass a challenge before a
-/// session is created or any turn runs; signed-in visitors bypass it. The
-/// `secret_key` is write-only: it is stored to call the provider's verify
-/// endpoint server-side and is redacted in API responses (only
-/// `secret_key_configured: bool` is surfaced). The `site_key` is public and
-/// returned so the web app can render the widget.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-pub struct PublicChatCaptchaConfig {
-    /// Challenge provider. Defaults to Cloudflare Turnstile.
-    #[serde(default)]
-    pub provider: CaptchaProvider,
-    /// Whether the challenge is enforced. Defaults to true so adding a captcha
-    /// config turns it on; set to false to keep keys configured but inactive.
-    #[serde(default = "default_true")]
-    pub enabled: bool,
-    /// Public site key rendered by the client widget.
-    pub site_key: String,
-    /// Secret key used for server-side verification. Write-only; redacted on read.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub secret_key: Option<String>,
-}
-
-/// Typed Public Chat channel configuration.
-///
-/// Parsed from the `channel_config` JSON field on Channel. Public Chat reuses
-/// AG-UI's streaming semantics and the shared channel auth verifier, and
-/// adds branding and bot-mitigation tailored to a public, link-shareable chat
-/// website.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-pub struct PublicChatChannelConfig {
-    /// Whether anonymous access is allowed. Anonymous-by-default mirrors AG-UI.
-    /// When `false`, visitors must authenticate (e.g. via `auth` Google OIDC).
-    #[serde(default = "default_true")]
-    pub anonymous: bool,
-    /// Optional shared bearer token for simple gated access. When set, requests
-    /// must include the token in a supported header. Redacted on read.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub token: Option<String>,
-    /// How long (in seconds) a visitor session can be resumed before a fresh
-    /// one must be started. `0` disables expiration. Defaults to 6 hours.
-    #[serde(default = "default_session_expiration_seconds")]
-    pub session_expiration_seconds: u32,
-    /// Optional per-IP, per-channel rate limit in requests per minute. `None` or
-    /// `Some(0)` disables the per-channel cap (the global API limit still applies).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rate_limit_per_minute: Option<u32>,
-    /// Public tool activity visibility. Same rules as AG-UI: raw tool names,
-    /// args, results, and internal IDs are never exposed on public streams.
-    #[serde(default)]
-    pub tool_visibility: PublicToolVisibility,
-    /// Generic public text shown when `tool_visibility` is `generic`/`narrated`.
-    #[serde(
-        default = "default_ag_ui_generic_tool_text",
-        skip_serializing_if = "is_default_ag_ui_generic_tool_text"
-    )]
-    pub generic_tool_text: String,
-    /// Optional inline auth config for this public endpoint (e.g. Google OIDC).
-    /// When omitted, anonymous + optional `token` behavior applies.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub auth: Option<ChannelAuthConfig>,
-    /// Branding shown on the public chat surface.
-    #[serde(default, skip_serializing_if = "PublicChatBranding::is_empty")]
-    pub branding: PublicChatBranding,
-    /// Optional bot-mitigation / CAPTCHA configuration (Cloudflare Turnstile).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub captcha: Option<PublicChatCaptchaConfig>,
-}
-
-impl PublicChatBranding {
-    /// True when no branding fields are set, so the whole object can be omitted
-    /// from serialized output.
-    pub fn is_empty(&self) -> bool {
-        self.display_name.is_none()
-            && self.logo_url.is_none()
-            && self.primary_color.is_none()
-            && self.welcome_message.is_none()
-    }
-}
-
-impl PublicChatChannelConfig {
-    /// Project the streaming fields onto an `AgUiChannelConfig` for the shared AG-UI core.
-    /// Branding and captcha stay with the Public Chat handler; approvals and usage stay off.
-    pub fn ag_ui_stream_config(&self) -> AgUiChannelConfig {
-        AgUiChannelConfig {
-            anonymous: self.anonymous,
-            token: self.token.clone(),
-            session_expiration_seconds: self.session_expiration_seconds,
-            rate_limit_per_minute: self.rate_limit_per_minute,
-            tool_visibility: self.tool_visibility,
-            generic_tool_text: self.generic_tool_text.clone(),
-            reasoning_summary_visible: false,
-            tool_approval_interrupts: false,
-            usage_visible: false,
-            subagents_visible: false,
-            state_visible: false,
-            auth: self.auth.clone(),
-        }
-    }
-
-    /// Whether the Turnstile/CAPTCHA challenge should be enforced for an
-    /// anonymous visitor. Returns false when no captcha is configured or it is
-    /// explicitly disabled. Signed-in visitors (validated via `auth`) bypass the
-    /// challenge and are handled by the caller.
-    pub fn captcha_enforced(&self) -> bool {
-        self.captcha.as_ref().is_some_and(|c| c.enabled)
-    }
 }
 
 #[cfg(test)]

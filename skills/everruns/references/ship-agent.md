@@ -16,14 +16,13 @@ Creating and publishing are changes: use the CLI or MCP `execute`, pass
 |---|---|---|
 | Slack | `slack` | A Slack bot. The organization must have a Slack workspace connected |
 | AG-UI | `ag_ui` | Your own web or app UI speaking the AG-UI protocol |
-| Public Chat | `public_chat` | A hosted chat page for one agent |
 | A2A | `a2a` | Other agents calling this one over the A2A protocol |
 | FCP | `fcp` | Any HTTP client, text in and text out |
 
 ```bash
 everruns agents channels create --help
-everruns agents channels create --agent-id <agent_id> --channel-type public_chat \
-  --reason "User wants a public chat page for the support agent"
+everruns agents channels create --agent-id <agent_id> --channel-type ag_ui \
+  --reason "User wants an AG-UI endpoint for the support agent"
 everruns agents channels publish --help
 ```
 

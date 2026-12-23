@@ -571,7 +571,7 @@ extensions.insert(Arc::new(SessionMutatorExt(mutator)));
 | `everruns_openui::{PromptOptions, default_library, generate_prompt}` | `everruns_builtins::openui::{PromptOptions, default_library, generate_prompt}` |
 | `everruns_a2ui::{PromptOptions, default_catalog, generate_prompt}` | `everruns_builtins::a2ui::{PromptOptions, default_catalog, generate_prompt}` |
 | OpenRouter workspace, model scout, and provider-executed server tools | `everruns_integrations_openrouter::` |
-| Filesystem, shell, web fetch, Lua | `everruns_integrations_*` |
+| Filesystem, shell, web fetch | `everruns_integrations_*` |
 | MCP adapter | `everruns_mcp::` |
 | In-process HTTP egress transport | `everruns_host::DirectEgressService` |
 | Telemetry init, exporter event listeners, `CompositeEventListener` | `everruns_host::observability::` (feature `observability`) |

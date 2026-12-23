@@ -26,8 +26,7 @@
 //!   mirrors first (`memwatch::mirror_trim`): they are a cache.
 //! - Capability memory classes (memory design, "Capabilities"): only
 //!   capabilities with a hard memory cap run inside the executor process
-//!   (the virtual shell's `max_memory`, 10 MB, in `integrations::bashkit`;
-//!   Lua's `set_memory_limit`). Browsers, desktops and user code with real
+//!   (the virtual shell's `max_memory`, 10 MB, in `integrations::bashkit`). Browsers, desktops and user code with real
 //!   processes run in sandboxes outside it (`sandbox_*` capabilities), so no
 //!   one turn's tool can take the executor's memory. A large payload a turn
 //!   reads comes back from the blob store (`payload.rs`) and is counted in

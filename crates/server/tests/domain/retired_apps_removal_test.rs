@@ -97,6 +97,59 @@ async fn upgrade_preserves_channels_bindings_history_and_unambiguous_attribution
 }
 
 #[tokio::test]
+async fn public_chat_retirement_preserves_history_and_other_channels() {
+    let (pool, _database) =
+        everruns_server::storage::test_database::create_database_migrated_before(20261223001619)
+            .await
+            .unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::raw_sql(
+        "CREATE TEMP TABLE agent_channels (
+            channel_type text, enabled boolean, status text, updated_at timestamptz,
+            channel_config_encrypted bytea
+         );
+         INSERT INTO agent_channels VALUES
+            ('public_chat', true, 'live', NULL, '\\x010203'),
+            ('public_chat', false, 'draft', NULL, '\\x010203'),
+            ('ag_ui', true, 'live', NULL, NULL);",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::raw_sql(include_str!(
+        "../../migrations/20261223001619_retire_public_chat.sql"
+    ))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    let retired: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM agent_channels WHERE channel_type = 'public_chat'
+         AND NOT enabled AND status = 'disabled' AND channel_config_encrypted = '\\x010203'",
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(retired, 2);
+    let untouched: bool = sqlx::query_scalar(
+        "SELECT enabled AND status = 'live' AND updated_at IS NULL
+         FROM agent_channels WHERE channel_type = 'ag_ui'",
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert!(untouched);
+    let error =
+        sqlx::query("UPDATE agent_channels SET enabled = true WHERE channel_type = 'public_chat'")
+            .execute(&mut *tx)
+            .await
+            .unwrap_err();
+    assert_eq!(
+        error.as_database_error().unwrap().constraint(),
+        Some("agent_channels_public_chat_retired")
+    );
+}
+
+#[tokio::test]
 async fn old_routes_are_absent_and_canonical_channel_still_serves() {
     let server = crate::test_harness::TestServer::in_memory().await;
     for path in [
@@ -126,21 +179,8 @@ async fn old_routes_are_absent_and_canonical_channel_still_serves() {
         .get(&format!("/v1/channels/{id}/fcp"))
         .await
         .assert_status(StatusCode::OK);
-    let public_chat = server
-        .seed_channel_bundle(
-            "public chat",
-            agent["id"].as_str().unwrap(),
-            "public_chat",
-            json!({"anonymous": true}),
-        )
-        .await;
-    let public_id = public_chat["id"].as_str().unwrap();
-    server.set_bundle_live(public_id, true).await;
-    let bootstrap: serde_json::Value = server
-        .get(&format!("/v1/channels/{public_id}/public-chat/config"))
+    server
+        .get(&format!("/v1/channels/{id}/public-chat/config"))
         .await
-        .assert_status(StatusCode::OK)
-        .json();
-    assert_eq!(bootstrap["channel_id"], public_id);
-    assert!(bootstrap.get("app_id").is_none());
+        .assert_status(StatusCode::NOT_FOUND);
 }

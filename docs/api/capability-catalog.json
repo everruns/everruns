@@ -535,35 +535,6 @@
       ]
     },
     {
-      "category": "Execution",
-      "dependencies": [
-        "session_storage"
-      ],
-      "docs_slug": "container-sandbox",
-      "feature_flag": "container_sandbox",
-      "features": [
-        "leased_resources"
-      ],
-      "grades": [
-        "prod",
-        "dev"
-      ],
-      "id": "container_sandbox",
-      "name": "Container Sandbox",
-      "status": "available",
-      "tier": "agent",
-      "tools": [
-        "sandbox_create",
-        "sandbox_download",
-        "sandbox_exec",
-        "sandbox_list",
-        "sandbox_manage",
-        "sandbox_read_file",
-        "sandbox_upload",
-        "sandbox_write_file"
-      ]
-    },
-    {
       "category": "Orchestration",
       "dependencies": [
         "threads"

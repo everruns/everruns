@@ -30,8 +30,7 @@ choice, and `"api": "default"` resets it. See the
 [provider comparison](https://everruns.com/docs/framework/models-and-providers/).
 
 Use `mcp` for scoped remote MCP and `mcp-stdio` for opt-in local processes.
-Integration features such as `filesystem`, `bashkit`, `web-fetch`, `duckduckgo`,
-and `lua` select their concrete implementations. Host command execution through
+Integration features such as `filesystem`, `bashkit`, `web-fetch`, and `duckduckgo` select their concrete implementations. Host command execution through
 `host-shell` or `host-compute` requires a deliberate containment policy.
 
 The `local` feature supplies local persistence and workspace support. When

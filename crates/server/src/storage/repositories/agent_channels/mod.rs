@@ -27,7 +27,7 @@ impl Database {
             FROM agent_channels ae
             JOIN agents agent ON agent.id = ae.agent_id
             WHERE agent.org_id = $1 AND ae.agent_id = ANY($2)
-                AND ae.channel_type <> 'schedule'
+                AND ae.channel_type NOT IN ('schedule', 'public_chat')
             ORDER BY ae.created_at, ae.id
             "#,
         )
@@ -112,7 +112,7 @@ impl Database {
                 ON identity_principal.org_id = agent.org_id
                AND identity_principal.kind = 'actor'
                AND identity_principal.subject_id = agent.actor_id
-            WHERE ae.public_id = $1
+            WHERE ae.public_id = $1 AND ae.channel_type <> 'public_chat'
             "#,
         )
         .bind(public_id)
@@ -163,7 +163,7 @@ impl Database {
                 ON identity_principal.org_id = agent.org_id
                AND identity_principal.kind = 'actor'
                AND identity_principal.subject_id = agent.actor_id
-            WHERE agent.org_id = $1 AND ae.agent_id = $2
+            WHERE agent.org_id = $1 AND ae.agent_id = $2 AND ae.channel_type <> 'public_chat'
             ORDER BY ae.created_at, ae.id
             "#,
         )
@@ -203,7 +203,7 @@ impl Database {
                 ON identity_principal.org_id = agent.org_id
                AND identity_principal.kind = 'actor'
                AND identity_principal.subject_id = agent.actor_id
-            WHERE agent.org_id = $1 AND ae.agent_id = $2 AND ae.public_id = $3
+            WHERE agent.org_id = $1 AND ae.agent_id = $2 AND ae.public_id = $3 AND ae.channel_type <> 'public_chat'
             "#,
         )
         .bind(org_id)
@@ -412,7 +412,7 @@ impl Database {
             r#"
             SELECT {AgentChannelRow}
             FROM agent_channels
-            WHERE public_id = $1
+            WHERE public_id = $1 AND channel_type <> 'public_chat'
             "#
         ))
         .bind(public_id)

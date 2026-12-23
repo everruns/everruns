@@ -10,7 +10,7 @@ and third-party packages compose without adding a method or enum variant to
 
 Cargo features determine which environment-backed implementations a Framework
 binary contains. See [Capability integrations](/framework/capability-integrations/)
-for filesystem, Bashkit, web-fetch, Lua, and MCP boundaries; this page covers
+for filesystem, Bashkit, web-fetch, and MCP boundaries; this page covers
 agent-level configuration and authoring after an implementation is available.
 
 ## Configure capabilities

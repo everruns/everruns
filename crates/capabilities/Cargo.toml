@@ -43,7 +43,6 @@ environment-capabilities = [
     "everruns-core/builtins",
 ]
 monty = ["everruns-integrations/monty"]
-lua = ["everruns-integrations/lua"]
 # Hosted product composition is opt-in so library hosts do not compile every
 # integration. Server and worker share this registry and its feature gates.
 hosted-integration-catalog = [
@@ -90,14 +89,6 @@ poppy-client = [
     "dep:url",
     "dep:urlencoding",
 ]
-container-sandbox = [
-    "dep:reqwest",
-    "dep:hex",
-    "dep:tar",
-    "dep:urlencoding",
-    "dep:base64",
-]
-container-sandbox-live-tests = ["container-sandbox"]
 
 [dependencies]
 everruns-coding = { workspace = true, optional = true }
@@ -133,13 +124,11 @@ futures-util = { workspace = true, optional = true }
 # `ConnectorPlugin` entries the server discovers at startup.
 inventory.workspace = true
 
-# Optional HTTP transport for delegation and container-sandbox capabilities.
+# Optional HTTP transport for delegation capabilities.
 # Each capability retains its runtime egress and deployment-grade checks.
 reqwest = { workspace = true, features = ["json", "rustls"], optional = true }
 thiserror.workspace = true
 sha2.workspace = true
-hex = { workspace = true, optional = true }
-tar = { workspace = true, optional = true }
 urlencoding = { workspace = true, optional = true }
 base64 = { workspace = true, optional = true }
 
@@ -151,10 +140,6 @@ serde_urlencoded = { workspace = true, optional = true }
 
 # OpenAPI schema generation (optional, enabled by everruns-server).
 utoipa = { workspace = true, optional = true }
-
-[[test]]
-name = "container_sandbox_live_api_test"
-required-features = ["container-sandbox-live-tests"]
 
 [dev-dependencies]
 everruns-core = { workspace = true, default-features = false, features = ["builtins"] }

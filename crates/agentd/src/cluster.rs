@@ -35,14 +35,20 @@ impl Topology {
     }
 }
 
-/// A topology file that is re-read on demand.
+/// Split fleets reload operator edits. An embedded node owns its listener
+/// for the process lifetime and writes a file only for recovery tools.
+/// Both seeds still have the live registry overlaid by the gateway.
 #[derive(Debug, Clone)]
-pub struct TopologySource {
-    pub path: PathBuf,
+pub enum TopologySource {
+    File(PathBuf),
+    Fixed(Topology),
 }
 
 impl TopologySource {
     pub fn read(&self) -> anyhow::Result<Topology> {
-        Topology::load(&self.path)
+        match self {
+            Self::File(path) => Topology::load(path),
+            Self::Fixed(seed) => Ok(seed.clone()),
+        }
     }
 }

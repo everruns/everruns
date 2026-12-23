@@ -28,4 +28,6 @@ Self-hosted installs [turn it on](/agentd/production/#sandbox-file-mounts) by gi
 provider can reach (`publicUrl` in the Helm chart, `PUBLIC_APP_URL` in Docker
 Compose). Sandboxes created before that, and other providers, keep the
 copy-in behavior with [`keep_file`](/features/sandbox-templates/#keep-files-from-a-sandbox).
+The all-in-one `everruns` image also includes the mount client for its CPU
+architecture.
 See [Session files in sandboxes](/explanation/architecture/#session-files-in-sandboxes).

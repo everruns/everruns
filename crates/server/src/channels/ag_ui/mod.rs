@@ -86,7 +86,6 @@ pub struct AgUiState {
     pub sse_tracker: Arc<SseConnectionTracker>,
     pub rate_limiter: ChannelRateLimiter,
     pub auth_verifier: ChannelAuthVerifier,
-    pub public_chat_enabled: bool,
     pub runtime_auth: Option<crate::auth::AuthState>,
     /// The shared channel host: binds a thread to its session and runs its
     /// turns.
@@ -121,7 +120,6 @@ impl AgUiState {
             sse_tracker,
             rate_limiter,
             auth_verifier: ChannelAuthVerifier::new(),
-            public_chat_enabled: false,
             runtime_auth: None,
             encryption,
             db,
@@ -142,11 +140,6 @@ impl AgUiState {
 
     pub fn with_runtime_auth(mut self, auth: crate::auth::AuthState) -> Self {
         self.runtime_auth = Some(auth);
-        self
-    }
-
-    pub fn with_public_chat_enabled(mut self, enabled: bool) -> Self {
-        self.public_chat_enabled = enabled;
         self
     }
 }
@@ -355,7 +348,6 @@ async fn run_agent(
         ingress,
         channel,
         channel_config,
-        AgUiSurface::AgUi,
         // An identified caller's threads are theirs: the same thread id from
         // another caller, or from an anonymous one, is another conversation.
         // The key is stored in thread bindings, so it keeps the pre-rename
@@ -368,13 +360,6 @@ async fn run_agent(
     .await
 }
 
-/// Which public surface a run arrived through.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum AgUiSurface {
-    AgUi,
-    PublicChat,
-}
-
 /// The conversation key of thread `thread_id`, scoped by `owner` (who the
 /// thread belongs to, when the surface tells callers apart).
 fn thread_binding_key(thread_id: &str, owner: Option<&str>) -> String {
@@ -384,9 +369,7 @@ fn thread_binding_key(thread_id: &str, owner: Option<&str>) -> String {
     }
 }
 
-/// Shared AG-UI ingress + streaming core, reused by both the AG-UI channel and
-/// the Public Chat channel. A thread is a conversation of the channel host:
-/// bound per channel row (so a thread id reused across channels can
+/// A thread is bound per channel row (so a thread id reused across channels can
 /// never merge tenants or sessions, TM-TENANT-009) and per `owner`, the key
 /// part that tells one caller's thread from another's.
 #[allow(clippy::too_many_arguments)]
@@ -395,7 +378,6 @@ pub(crate) async fn run_channel_agent_stream(
     ingress: crate::api::channel_ingress::IngressContext,
     channel: crate::domains::agent_channels::ingress::IngressChannel,
     channel_config: AgUiChannelConfig,
-    surface: AgUiSurface,
     owner: Option<String>,
     runtime_user: Option<everruns_contracts::typed_id::ActorId>,
     request: Request,
@@ -544,15 +526,11 @@ pub(crate) async fn run_channel_agent_stream(
     let (events, input_message_id, resume_outcome) =
         if let Some((trigger_content, trigger_name, attachments)) = trigger {
             let mut content = vec![ContentPart::text(trigger_content)];
-            // Public Chat visitors are anonymous: fewer, smaller files, and no
-            // downloads made on their behalf.
-            let policy = (surface == AgUiSurface::PublicChat)
-                .then(everruns_core::channel_runtime::AttachmentPolicy::anonymous);
             content.extend(
                 state
                     .channels
                     .host
-                    .attachment_parts(&resolved, None, &attachments, policy)
+                    .attachment_parts(&resolved, None, &attachments, None)
                     .await
                     .map_err(channel_error)?,
             );
@@ -664,8 +642,8 @@ pub(crate) async fn run_channel_agent_stream(
     let mut policy = public_projection_policy(&channel_config);
     // THREAT[TM-API-026]: the session id is an internal handle; only an
     // identified caller on the AG-UI channel itself is told it, never an
-    // anonymous or Public Chat visitor.
-    if runtime_user.is_some() && surface == AgUiSurface::AgUi {
+    // anonymous visitor.
+    if runtime_user.is_some() {
         policy.session_id = Some(session.session.id.to_string());
     }
     let mut projector = Projector::new(thread_id.clone(), run_id.clone(), policy);
@@ -1306,4 +1284,3 @@ pub(crate) mod frontend_tools;
 pub(crate) mod interrupts;
 mod media;
 use runtime_identity::authorize_ag_ui_request;
-pub(crate) use runtime_identity::{resolve_ingress_identity, runtime_channel_account};

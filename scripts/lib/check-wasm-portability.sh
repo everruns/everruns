@@ -35,7 +35,7 @@ cargo check --locked --target "$TARGET" --no-default-features \
 
 echo "Shared actor execution host and Durable Object transport for $TARGET"
 cargo check --locked --target "$TARGET" --no-default-features \
-  --manifest-path crates/durable-object/Cargo.toml --features wasm
+  --manifest-path examples/durable-object/Cargo.toml --features wasm
 cargo check --locked --manifest-path examples/durable-object-agent/Cargo.toml --target "$TARGET"
 
 echo "3. public Framework Engine, Agent, Session, tools, hooks and Harness for $TARGET"

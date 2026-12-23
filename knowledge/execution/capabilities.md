@@ -203,7 +203,7 @@ Capability implementations are composed explicitly by the selected host:
 ┌─────────────────────────────────────────────────────────┐
 │ Focused integrations + host/platform composition         │
 │  ┌─────────────────────────────────────────────────┐   │
-│  │ policy + filesystem/bashkit/web/lua/MCP/HTTP    │   │
+│  │ policy + filesystem/bashkit/web/MCP/HTTP    │   │
 │  │ runtime/hosted registries + API DTO conversion  │   │
 │  └─────────────────────────────────────────────────┘   │
 └───────────────────────────┬─────────────────────────────┘
@@ -319,8 +319,7 @@ event contract.
 
 #### Deployment Availability (session creation)
 
-Some built-in capabilities are feature-gated (e.g. `container_sandbox` behind
-`FEATURE_CONTAINER_SANDBOX`). When a gate is off the capability is absent from
+Some built-in capabilities are feature-gated. When a gate is off the capability is absent from
 the registry and its tools never register. Session creation therefore rejects
 requests whose effective capability set (harness chain + agent + session) names
 a **built-in** capability that is not available in this deployment, rather than
@@ -1424,18 +1423,6 @@ command surface; entity CRUD belongs in the command catalog.
 ### Experimental Capabilities
 
 Experimental capabilities are available in development environments only (`DeploymentGrade::Dev`). They may change significantly or be removed.
-
-#### Lua execution (`lua`) and code-mode routing (`lua_code_mode`)
-
-- `lua`, sandboxed Lua 5.4 interpreter over the session workspace. High risk,
-  admin-gated, `FEATURE_LUA` + `lua` cargo feature. See
-  [lua-execution.md](lua-execution.md).
-- `lua_code_mode`, depends on `lua`; hides code-mode-eligible tools from the
-  model's direct tool list (via a `ToolDefinitionHook`) so the agent
-  orchestrates them inside a `lua` script through `tools.<name>(args)`. This is
-  the canonical example of using the tool-filtering extension point to reshape
-  the agent's action surface. See
-  [lua-execution.md](lua-execution.md#code-mode-routing-capability-lua_code_mode).
 
 ### Message Filters
 

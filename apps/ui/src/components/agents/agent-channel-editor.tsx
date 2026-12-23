@@ -47,8 +47,6 @@ import {
   channelFacts,
   channelStatus,
   lastUsedLabel,
-  publicChatAccess,
-  publicChatUrl,
 } from "@/components/agents/channels/channel-summary";
 import { ChannelDetailsPanel } from "@/components/agents/integrations/channel-details-panel";
 import { ChannelUsePanel } from "@/components/agents/channel-use-panel";
@@ -258,12 +256,7 @@ function AgentChannelForm({
   // Splitting them hid Add to Slack behind a Settings tab on a page opened to install it.
   const onePage = workChat || slack;
   const [hostedUrl, setHostedUrl] = useState<string | null>(null);
-  const chatLink =
-    channel.channel_type === "public_chat"
-      ? publicChatUrl(channelId)
-      : channel.channel_type === "work_chat"
-        ? hostedUrl
-        : null;
+  const chatLink = channel.channel_type === "work_chat" ? hostedUrl : null;
 
   // Saved settings, compared as the config the server would receive, so a
   // field returned to its saved value is not a change.
@@ -801,12 +794,5 @@ function channelDescription(
   ui: (message: string, values?: Record<string, unknown>) => string,
 ): string {
   const type = getChannelTypeDisplayName(channel.channel_type);
-  if (channel.channel_type === "public_chat") {
-    return ui("{value0} for {value1}. {value2}.", {
-      value0: type,
-      value1: agentName,
-      value2: ui(publicChatAccess(channel)),
-    });
-  }
   return ui("{value0} for {value1}.", { value0: type, value1: agentName });
 }

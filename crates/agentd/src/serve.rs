@@ -42,12 +42,11 @@ use std::time::Duration;
 
 use everruns_contracts::dataplane_seal as seal;
 
-use crate::cluster::TopologySource;
 use crate::host::Host;
 use crate::install::{Bind, INSTALL, Install, SecretBody};
 use crate::install_auth::Auth;
-use crate::node::{ExecutorMode, NodeConfig};
 use crate::node_control::{ControlPlane, DpKey};
+use crate::single_node::SingleNode;
 
 #[path = "serve_runtime.rs"]
 mod lifetime;
@@ -101,11 +100,7 @@ impl Served {
 
     /// Let running turns hand off before stopping the listeners and node.
     pub async fn shutdown(&mut self) {
-        self.executor.drain();
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
-        while self.executor.running() > 0 && tokio::time::Instant::now() < deadline {
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
+        crate::single_node::drain(&self.executor).await;
         self.stop();
         for task in &mut self.tasks {
             let _ = task.await;
@@ -162,24 +157,6 @@ fn write_private(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
         .open(path)?;
     file.write_all(bytes)?;
     Ok(())
-}
-
-/// Reuse the node's saved loopback address when available. If another
-/// process took its ephemeral port, choose and persist a new one.
-async fn internal_listener(data: &Path) -> anyhow::Result<tokio::net::TcpListener> {
-    let path = data.join("internal.addr");
-    if let Ok(addr) = std::fs::read_to_string(&path) {
-        match tokio::net::TcpListener::bind(addr.trim()).await {
-            Ok(listener) => return Ok(listener),
-            Err(error) if error.kind() == std::io::ErrorKind::AddrInUse => {
-                tracing::warn!(address = %addr.trim(), "saved internal listener port is occupied; selecting another");
-            }
-            Err(error) => return Err(error.into()),
-        }
-    }
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
-    std::fs::write(&path, listener.local_addr()?.to_string())?;
-    Ok(listener)
 }
 
 /// The public metrics route is behind the install's normal API auth. Only
@@ -253,81 +230,51 @@ async fn start_on_runtime(cfg: ServeConfig, host: Arc<dyn Host>) -> anyhow::Resu
     crate::secret_sources::allow_env(cfg.env_secrets);
     crate::secret_sources::allow_resolver(cfg.allow_secret_resolver);
 
-    let internal = internal_listener(&cfg.data).await?;
+    let internal = crate::single_node::node_listener(&cfg.data)?;
+    internal.set_nonblocking(true)?;
+    let internal = tokio::net::TcpListener::from_std(internal)?;
     let internal_addr = internal.local_addr()?;
     // Reserve the public port before starting background work. The listener
     // is not served until bootstrap finishes below.
     let public = tokio::net::TcpListener::bind(cfg.listen).await?;
     let addr = public.local_addr()?;
-    let topology_path = cfg.data.join("topology.json");
-    let topology = crate::cluster::Topology {
-        directory_shard: 0,
-        shards: [(0, [(1, internal_addr.to_string())].into())].into(),
-    };
-    std::fs::write(&topology_path, serde_json::to_vec_pretty(&topology)?)?;
-    let source = TopologySource {
-        path: topology_path,
-    };
-
     let link_token = crate::controller::serve_fleet_token(&cfg.data)?;
     let auth = cfg.auth.clone();
     let install = Install::new(INSTALL, dp_key, Some(store.clone()), auth.clone());
-    let gateway = crate::gateway::Gateway::new(source.clone());
+    let cp = ControlPlane {
+        url: format!("http://{internal_addr}"),
+        data_plane: "agentd".into(),
+        want_micros: 1_000_000,
+        per_call_micros: 10_000,
+        token: Some(link_token.clone()),
+        jwks_url: None,
+        dp_key: Some(DpKey(dp_key)),
+        controller: None,
+        feed_archive: crate::feed_hold::window(),
+    };
+    let SingleNode {
+        node: node_cfg,
+        executor: mut executor_cfg,
+        gateway,
+    } = SingleNode::new(
+        &cfg.data,
+        internal_addr,
+        &store,
+        cfg.slots,
+        cfg.memory_budget_mb,
+        cp,
+        cfg.services,
+    )?;
+    executor_cfg.turn_mcp = cfg.turn_mcp;
+    executor_cfg.credential_mcp = cfg.credential_mcp;
     gateway.set_capability_registry(host.capability_registry());
     gateway.set_capability_catalog(host.capability_catalog());
     gateway.set_link_token(Some(link_token.clone()));
     gateway.set_dp_key(Some(dp_key));
     gateway.set_install(install.clone());
-    let node_cfg = NodeConfig {
-        shard: 0,
-        node_id: 1,
-        members: topology.shards[&0].clone(),
-        data_dir: cfg.data.join("node"),
-        store: store.clone(),
-        memory_budget: cfg.memory_budget_mb << 20,
-        memory_limit: 0,
-        raft_port_offset: 0,
-        unload_idle: Some(Duration::from_secs(600)),
-        max_turns_per_node: cfg.slots,
-        pressure_turns: cfg.slots,
-        snapshot_every: 20_000,
-        keep_log: 256,
-        executors: ExecutorMode::Pull {
-            max_running: cfg.slots,
-        },
-        control_plane: Some(ControlPlane {
-            url: format!("http://{internal_addr}"),
-            data_plane: "agentd".into(),
-            want_micros: 1_000_000,
-            per_call_micros: 10_000,
-            token: Some(link_token.clone()),
-            jwks_url: None,
-            dp_key: Some(DpKey(dp_key)),
-            controller: None,
-            feed_archive: crate::feed_hold::window(),
-        }),
-        services: cfg.services.clone(),
-    };
     let node_host = host.clone();
-    let executor = crate::executor::Executor::start_with_gateway(
-        crate::executor::ExecutorConfig {
-            id: crate::remote::EXECUTOR_IDS,
-            topology: source.clone(),
-            store: store.clone().with_cache(64 << 20),
-            slots: cfg.slots,
-            mirror_sessions: 1024,
-            pull_wait: Duration::from_secs(1),
-            memory_limit: 0,
-            control_plane: None,
-            services: cfg.services.clone(),
-            turn_mcp: cfg.turn_mcp.clone(),
-            credential_mcp: cfg.credential_mcp.clone(),
-            link_token: Some(link_token.clone()),
-            quarantine: false,
-        },
-        host,
-        gateway.clone(),
-    )?;
+    let executor =
+        crate::executor::Executor::start_with_gateway(executor_cfg, host, gateway.clone())?;
     executor.set_dp_key(dp_key);
     executor.spawn();
     let mut tasks = Vec::new();

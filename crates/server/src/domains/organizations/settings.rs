@@ -93,7 +93,6 @@ impl Command for UpdateOrg {
             mut research_model_request_defaults,
             default_provider_per_service,
             system_decisions,
-            agentid_agents_per_owner,
             web_search_defaults,
             background_limits,
             monthly_session_limit,
@@ -139,14 +138,6 @@ impl Command for UpdateOrg {
                     "Cannot update default organization",
                 ));
             }
-        }
-        if agentid_agents_per_owner
-            .flatten()
-            .is_some_and(|cap| cap < 0)
-        {
-            return Err(CommandError::bad_request(
-                "agentid_agents_per_owner cannot be negative",
-            ));
         }
         for (selection, label) in [
             (default_model_id.as_ref(), "Default model"),
@@ -321,9 +312,6 @@ impl Command for UpdateOrg {
                     &serde_json::to_value(&policy).map_err(anyhow::Error::from)?,
                 )
                 .await?;
-        }
-        if let Some(cap) = agentid_agents_per_owner {
-            ctx.db.set_agentid_agents_per_owner(row.org_id, cap).await?;
         }
         if let Some(policy) = quality_monitoring {
             crate::domains::observers::system::configure(&ctx.db, row.org_id, &policy).await?;

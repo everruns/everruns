@@ -295,7 +295,6 @@ pub fn builtin_capability_docs_slug(id: &str) -> Option<&'static str> {
         "knowledge_index" => Some("knowledge-index"),
         "data_knowledge" => Some("data-knowledge"),
         "soft_approval" => Some("soft-approval"),
-        "container_sandbox" => Some("container-sandbox"),
         "a2a_agent_delegation" => Some("a2a-agent-delegation"),
         "loop_detection" => Some("loop-detection"),
         "prompt_caching" => Some("prompt-caching"),

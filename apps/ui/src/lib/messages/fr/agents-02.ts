@@ -4,7 +4,6 @@ export const messages: Readonly<Record<string, string>> = {
     "Plafond sur les jetons qu'une réponse modèle peut utiliser. Laissez ce champ vide pour la valeur par défaut du fournisseur.",
   "Example Agents": "Exemples d'agents",
   "example.com": "exemple.com",
-  "example.com, partner.com": "exemple.com, partenaire.com",
   "Executable implementations must be bound by the destination.":
     "Les implémentations exécutables doivent être liées par la destination.",
   Explicit: "Explicite",
@@ -19,7 +18,6 @@ export const messages: Readonly<Record<string, string>> = {
   "Failure time window": "Fenêtre de temps de défaillance",
   "Fall back to the next provider, then free search":
     "Revenir au fournisseur suivant, puis recherche gratuite",
-  "Falls back to the agent name": "Revient au nom de l'agent",
   "Fastest first reply": "Première réponse la plus rapide",
   "FCP-only limiter namespace; cannot share buckets with other channels.":
     "Espace de noms du limiteur FCP uniquement ; ne peut pas partager de compartiments avec d'autres chaînes.",
@@ -56,8 +54,6 @@ export const messages: Readonly<Record<string, string>> = {
     "GitHub affiche cet agent avec un logo par défaut jusqu'à ce qu'il soit téléchargé sur son application, et GitHub n'offre aucun moyen de le définir pour vous.",
   "GitHub triggers": "Déclencheurs GitHub",
   "Give it its own GitHub App": "Donnez-lui sa propre application GitHub",
-  "Google OAuth client ID": "ID client Google OAuth",
-  "Google sign-in": "Connexion Google",
   Greeting: "Salutation",
   "guided setup": "configuration guidée",
   "gVisor container": "Conteneur gVisor",
@@ -121,8 +117,6 @@ export const messages: Readonly<Record<string, string>> = {
   "Leave blank to keep existing token": "Laisser vide pour conserver le jeton existant",
   "Leave empty for the repository root. Folder packages include declared files and skills.":
     "Laissez vide pour la racine du référentiel. Les packages de dossiers incluent les fichiers et les compétences déclarés.",
-  "Let AI agents sign in with their AgentID. Every request must present a valid AgentID token for your client; signed-in agents skip the Turnstile challenge.":
-    "Laissez les agents IA se connecter avec leur AgentID. Chaque demande doit présenter un jeton AgentID valide pour votre client ; les agents connectés ignorent le défi Turnstile.",
   Lifecycle: "Cycle de vie",
   "Limit this integration to one Slack channel. Leave blank to accept any Slack channel in the workspace.":
     "Limitez cette intégration à un seul canal Slack. Laissez vide pour accepter n’importe quelle chaîne Slack dans l’espace de travail.",
@@ -145,7 +139,6 @@ export const messages: Readonly<Record<string, string>> = {
   "Loading the Slack app manifest…": "Chargement du manifeste de l'application Slack…",
   "Loading trigger...": "Déclencheur de chargement...",
   "Loading triggers…": "Chargement des déclencheurs…",
-  "Logo URL": "URL du logo",
   "Lower this if the provider says it can only afford fewer tokens.":
     "Réduisez ce montant si le fournisseur déclare qu'il ne peut se permettre que moins de jetons.",
   "Make {value0} default": "Définir {value0} par défaut",
@@ -269,7 +262,6 @@ export const messages: Readonly<Record<string, string>> = {
   "Open the agent": "Ouvrir l'agent",
   "Open trigger editor": "Ouvrir l'éditeur de déclencheurs",
   "Open Work Chat": "Ouvrir le chat professionnel",
-  "Optional bearer token": "Jeton au porteur en option",
   "Org default (": "Valeur par défaut de l'organisation (",
   "Org default ({value0})": "Valeur par défaut de l'organisation ({value0})",
   "Organization account": "Compte d'organisation",
@@ -344,7 +336,6 @@ export const messages: Readonly<Record<string, string>> = {
   "Refreshing checks": "Actualisation des chèques",
   "Regenerate AG-UI token": "Régénérer le jeton AG-UI",
   "Regenerate FCP token": "Régénérer le jeton FCP",
-  "Regenerate Public Chat token": "Régénérer le jeton de discussion publique",
   "Relative paths in the new session’s file tree. Skill support files are included.":
     "Chemins relatifs dans l'arborescence des fichiers de la nouvelle session. Les fichiers de support de compétences sont inclus.",
   "Remove attachment": "Supprimer la pièce jointe",

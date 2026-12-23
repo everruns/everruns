@@ -154,7 +154,5 @@ Files larger than 1 MiB and vendored or build directories (`.git`,
 
 ## See Also
 
-- [Daytona](/capabilities/daytona/), [E2B](/capabilities/e2b/) and
-  [Container Sandbox](/capabilities/container-sandbox/), the sandboxes these
-  tools work in
+- [Daytona](/capabilities/daytona/) and [E2B](/capabilities/e2b/) for sandbox execution
 - [GitHub](/capabilities/github/), for pull requests on the code

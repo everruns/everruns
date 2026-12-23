@@ -291,9 +291,6 @@ impl Command for CreateAgentChannel {
     type Output = AgentChannel;
 
     async fn execute(self, ctx: &Ctx) -> Result<Self::Output, CommandError> {
-        if self.req.channel_type == ChannelType::PublicChat && !ctx.feature_flags.public_chat {
-            return Err(CommandError::feature_not_enabled("public_chat"));
-        }
         if self.req.channel_type == ChannelType::Voice && !ctx.feature_flags.voice {
             return Err(CommandError::feature_not_enabled("voice"));
         }

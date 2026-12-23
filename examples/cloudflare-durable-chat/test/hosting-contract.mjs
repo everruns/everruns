@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
-test("the resolved application graph contains no celld or sibling-example dependency", async () => {
+test("the graph excludes celld and permits only the hosting adapter as a sibling", async () => {
   const metadata = JSON.parse(
     execFileSync(
       "cargo",
@@ -41,6 +41,10 @@ test("the resolved application graph contains no celld or sibling-example depend
   );
   for (const pkg of metadata.packages) {
     assert.doesNotMatch(pkg.name, /celld/i);
+    if (pkg.id === adapter.id) {
+      assert.equal(pkg.manifest_path, join(root, "../durable-object/Cargo.toml"));
+      continue;
+    }
     assert.doesNotMatch(
       pkg.manifest_path,
       /examples[/\\](?!cloudflare-durable-chat[/\\])/,
@@ -72,14 +76,18 @@ test("the app uses Framework hosting and only native Cloudflare objects", async 
   for (const file of ["src/engine.rs", "src/openai.rs", "src/worker.rs"])
     await assert.rejects(access(join(root, file)), { code: "ENOENT" });
   const worker = await readFile(join(root, "worker/index.js"), "utf8");
-  assert.match(worker, /crates\/durable-object\/worker/);
+  assert.match(worker, /from "\.\.\/\.\.\/durable-object\/worker\/src\/service\.js"/);
+  assert.doesNotMatch(worker, /\.\.\/\.\.\/(?!durable-object\/worker\/src\/)/);
   assert.doesNotMatch(worker, /celld|examples\//);
-  await access(join(root, "pkg/everruns_cloudflare_durable_chat_bg.wasm"));
   assert.match(
     worker,
     /installSessionCommands\(session_command, session_command_key\)/,
   );
   assert.doesNotMatch(worker, /worker\/src\/index\.js/);
+});
+
+test("the built Wasm matches the retained agent policy", async () => {
+  await access(join(root, "pkg/everruns_cloudflare_durable_chat_bg.wasm"));
   const retained = JSON.parse(
     await readFile(join(root, "retained-builds.json"), "utf8"),
   );

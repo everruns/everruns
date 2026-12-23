@@ -120,7 +120,6 @@ export const messages: Readonly<Record<string, string>> = {
   "Provider sign-ins and credentials agents use as you": "提供商登录和智能体使用的凭证",
   "Provider-reported cost": "提供商报告的成本",
   Providers: "提供商",
-  "Public chat": "公共聊天",
   "Public Git repository": "公共 Git 存储库",
   "Public repositories sync without a GitHub connection.": "公共存储库无需 GitHub 连接即可同步。",
   Published: "已发布",

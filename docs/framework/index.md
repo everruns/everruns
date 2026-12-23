@@ -65,7 +65,7 @@ storage or orchestration cross into [custom backends](/framework/custom-backends
 
 - [Capabilities](/framework/advanced-capabilities/), configure the optional standard policy bundle and open references, or package typed tools with stable metadata and lifecycle context.
 - [GitHub tools](/framework/github/), read PRs, explore repositories, and explicitly enable writes with application-owned credentials.
-- [Capability integrations](/framework/capability-integrations/), opt into filesystem, shell, web, Lua, and MCP implementation boundaries.
+- [Capability integrations](/framework/capability-integrations/), opt into filesystem, shell, web, and MCP implementation boundaries.
 - [Portable and hosted capabilities](/framework/capability-boundaries/), understand the Framework/Platform implementation boundary.
 - [Agent blueprints](/framework/agent-blueprints/), contribute a code-defined specialist agent from a capability.
 - [Host services](/framework/host-services/), compose a host's own capabilities, provider resolution, retry budgets, MCP credentials and observers into Engine sessions.
