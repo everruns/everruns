@@ -67,7 +67,7 @@ tree-sitter = "0.27"
 tree-sitter-bash = "0.25"
 tree-sitter-c = "0.24"
 # Same release as ast-grep-language's, so C# is linked once, not twice.
-tree-sitter-c-sharp = { version = "0.24", optional = true }
+tree-sitter-c-sharp = { version = "0.25", optional = true }
 tree-sitter-cpp = "0.23"
 tree-sitter-css = "0.25"
 tree-sitter-go = "0.25"
