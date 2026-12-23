@@ -181,7 +181,10 @@ async fn credential(
         .await
         .map_err(|error| {
             tracing::warn!(call = call.as_str(), %error, "credential lookup failed");
-            AgentLoopError::store("the credential service could not be reached for this lookup")
+            AgentLoopError::store(format!(
+                "the credential service could not be reached for this lookup {}",
+                everruns_contracts::dependency_outage::OUTAGE_MARKER
+            ))
         })?;
     let answer: Value = serde_json::from_str(&text)
         .map_err(|_| AgentLoopError::store("the credential answer did not parse"))?;

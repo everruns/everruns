@@ -1259,6 +1259,10 @@ mod cpu_execution;
 mod tests;
 
 #[cfg(test)]
+#[path = "act_dependency_outage_tests.rs"]
+mod dependency_outage_tests;
+
+#[cfg(test)]
 #[path = "act_approval_tests.rs"]
 mod approval_tests;
 

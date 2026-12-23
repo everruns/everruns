@@ -23,7 +23,7 @@ fn record<'a>(atom: &'a ReasonAtom, context: &ExecutionContext) -> Record<'a> {
 }
 
 /// A reason that ends the turn without calling the model or answering.
-fn quiet(max_iterations: usize) -> ReasonResult {
+pub(crate) fn quiet(max_iterations: usize) -> ReasonResult {
     ReasonResult {
         success: true,
         commentary: true,

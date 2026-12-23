@@ -400,6 +400,35 @@ pub(super) async fn execute_with_fallback(call: Call<'_>) -> CallOutcome {
             }
         }
     }
+    // A turn a dependency-outage wake check started reads the breaker first
+    // (`crate::engine::dependency_outage`): still out, it ends quietly.
+    if let (Some(store), Some(check)) = (
+        atom.schedule_store.as_deref(),
+        crate::engine::dependency_outage::outage_check(
+            &assembled.messages,
+            context.input_message_id,
+        ),
+    ) {
+        let org = org_id.to_string();
+        let decision = crate::engine::dependency_outage::decide_check(
+            store,
+            session_id,
+            &org,
+            &check,
+            chrono::Utc::now(),
+        )
+        .await;
+        if decision == crate::engine::dependency_outage::CheckDecision::KeepWaiting {
+            return CallOutcome {
+                disclosure,
+                error_context,
+                error_hooks,
+                result: Ok(super::phase::credit::quiet(
+                    assembled.turn_agent.max_iterations,
+                )),
+            };
+        }
+    }
     let mut balance_checked = true;
     if let Some(check) = credit_check {
         match super::phase::credit::before_call(atom, context, &assembled, check).await {
