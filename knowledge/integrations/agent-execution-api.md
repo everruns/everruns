@@ -49,7 +49,6 @@ The execution API is rooted at an **agent base URL**, and every route is relativ
 |---|---|
 | Everruns server | `https://app.everruns.com/api/v1/channels/{channel_id}` (the existing `/v1/e/{channel_id}` short alias stays only for compatibility and is not documented) |
 
-
 ## The model
 
 ### API channel
