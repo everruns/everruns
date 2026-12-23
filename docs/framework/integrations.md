@@ -54,7 +54,6 @@ everruns = { version = "0.52", features = ["openai", "web-search", "web-fetch"] 
 
 | Integration | Cargo feature | Docs |
 |---|---|---|
-| Serve over A2A | `everruns-serve` crate, `a2a` feature | [Serve your agents over A2A](/framework/a2a/#serve-your-agents-over-a2a) |
 | AG-UI frontends | `ag-ui`, `ag-ui-axum` | [Serve AG-UI](/framework/ag-ui/) |
 | Slack and webhook channels | `channels` | [`everruns::channels` API docs](https://docs.rs/everruns/latest/everruns/channels/) |
 | Voice through a speech-to-speech provider | `voice` | [Build a Voice Agent](/framework/voice/) |
@@ -69,8 +68,7 @@ everruns = { version = "0.52", features = ["openai", "web-search", "web-fetch"] 
 ## Platform only
 
 The integrations below run in a Platform deployment, where the server holds the
-connection and its credentials: cloud sandboxes (Daytona, E2B, Container
-Sandbox, Modal, boxd), Browserless, Cursor, GitHub, Cloudflare Web
+connection and its credentials: cloud sandboxes (Daytona, Kubernetes), Browserless, Cursor, GitHub, Cloudflare Web
 Search, the Parallel tool set, the hosted Slack app, AgentID and ARD. A Framework
 app reaches Parallel through [web search](/capabilities/web-search/#framework).
 To use any of the others, [move to the Platform](/framework/moving-to-platform/).

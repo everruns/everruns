@@ -16,7 +16,7 @@ Sandboxes across providers: state, history, usage.
 | [`sandboxes get`](#sandboxes-get) | Get one Sandbox with its provider resources, full state history and pinned lifecycle policy with its deadlines. |
 | [`sandboxes list`](#sandboxes-list) | List the organization's Sandboxes across providers: running, paused, lost and deleted, with filters. |
 | [`sandboxes events list`](#sandboxes-events-list) | List why a Sandbox changed state, or did not: each pause, resume and delete by the idle timer, idle sweep, retention sweep or a person, each decision to skip, and each failure, beside the state history. |
-| [`sandboxes provider get`](#sandboxes-provider-get) | Ask the Sandbox's provider (Daytona, E2B, Modal, boxd, Kubernetes) what it reports now: its state, errors, last activity and its own idle stop and delete settings. |
+| [`sandboxes provider get`](#sandboxes-provider-get) | Ask the Sandbox's provider (Daytona or Kubernetes) what it reports now: its state, errors, last activity and its own idle stop and delete settings. |
 | [`sandboxes stats get`](#sandboxes-stats-get) | Summarize the organization's Sandboxes: counts by state and provider, recent creations, running time, recoveries and how many need attention. |
 | [`sandboxes timeline get`](#sandboxes-timeline-get) | Show when each Sandbox was running, paused or lost over a time window, with how many ran at once. |
 
@@ -77,7 +77,7 @@ everruns sandboxes list [OPTIONS]
 | `--limit <LIMIT>` | Page size, 1 to 200. |
 | `--needs-attention` | Only Sandboxes with at least one attention reason. |
 | `--offset <OFFSET>` | Rows to skip. |
-| `--provider <PROVIDER>` | Comma-separated provider ids, such as `daytona,modal`. |
+| `--provider <PROVIDER>` | Comma-separated provider ids, such as `daytona,kubernetes`. |
 | `--sandbox-template-id <SANDBOX_TEMPLATE_ID>` | Only Sandboxes created from this Sandbox Template. |
 | `--search <SEARCH>` | Case-insensitive match on Session title, Agent, provider or provider resource id. |
 | `--state <STATE>` | Comma-separated states: `running`, `paused`, `recoverable`, `lost`, `starting`, `failed`, `no... |
@@ -117,7 +117,7 @@ everruns sandboxes events list sandbox_01h9 --from 2026-11-09T02:25:00Z
 
 ## sandboxes provider get
 
-Ask the Sandbox's provider (Daytona, E2B, Modal, boxd, Kubernetes) what it reports now: its state, errors, last activity and its own idle stop and delete settings. Read-only; organization admins only. Secrets in the provider's record are never returned.
+Ask the Sandbox's provider (Daytona or Kubernetes) what it reports now: its state, errors, last activity and its own idle stop and delete settings. Read-only; organization admins only. Secrets in the provider's record are never returned.
 
 ```bash
 everruns sandboxes provider get [OPTIONS] [ID]
@@ -149,7 +149,7 @@ everruns sandboxes stats get [OPTIONS]
 | `--agent-id <AGENT_ID>` | Only Sandboxes of Sessions that ran this Agent. |
 | `--include-in-process` | Include in-process targets (virtual filesystem, host), which have no provider resource. |
 | `--needs-attention` | Only Sandboxes with at least one attention reason. |
-| `--provider <PROVIDER>` | Comma-separated provider ids, such as `daytona,modal`. |
+| `--provider <PROVIDER>` | Comma-separated provider ids, such as `daytona,kubernetes`. |
 | `--sandbox-template-id <SANDBOX_TEMPLATE_ID>` | Only Sandboxes created from this Sandbox Template. |
 | `--search <SEARCH>` | Case-insensitive match on Session title, Agent, provider or provider resource id. |
 | `--state <STATE>` | Comma-separated states: `running`, `paused`, `recoverable`, `lost`, `starting`, `failed`, `no... |
@@ -178,7 +178,7 @@ everruns sandboxes timeline get [OPTIONS]
 | `--include-in-process` | Include in-process targets (virtual filesystem, host), which have no provider resource. |
 | `--limit <LIMIT>` | Lanes to return, 1 to 200. |
 | `--needs-attention` | Only Sandboxes with at least one attention reason. |
-| `--provider <PROVIDER>` | Comma-separated provider ids, such as `daytona,modal`. |
+| `--provider <PROVIDER>` | Comma-separated provider ids, such as `daytona,kubernetes`. |
 | `--sandbox-template-id <SANDBOX_TEMPLATE_ID>` | Only Sandboxes created from this Sandbox Template. |
 | `--search <SEARCH>` | Case-insensitive match on Session title, Agent, provider or provider resource id. |
 | `--state <STATE>` | Comma-separated states: `running`, `paused`, `recoverable`, `lost`, `starting`, `failed`, `no... |

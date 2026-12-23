@@ -1,13 +1,12 @@
 ---
 type: Specification
 title: "Channels"
-description: "One channel implementation for the Framework, serve and the server: a channel is a definition plus a platform driver, run by one channel host in core, with hosts plugging in only storage, secrets and HTTP."
+description: "One channel implementation for the Framework and the server: a channel is a definition plus a platform driver, run by one channel host in core, with hosts plugging in only storage, secrets and HTTP."
 tags:
   - everruns
   - integrations
   - channels
   - framework
-  - serve
   - server
 ---
 # Channels
@@ -18,7 +17,7 @@ A channel is a door through which people reach an agent: a Slack app, a
 webhook, an AG-UI page, an A2A endpoint, a voice line. Channels work the way
 agents do. An agent is a definition run by one engine against storage the host
 plugs in; a channel is a **definition** plus a **platform driver**, run by one
-**channel host** in `everruns-core`. The Framework, `everruns-serve` and the
+**channel host** in `everruns-core`. The Framework and the
 platform server differ only in where the definition comes from and which
 storage, secrets and HTTP stack they plug in.
 
@@ -73,7 +72,7 @@ steers the running one), and stream the session's events (live from now, or
 after a durable sequence for recovery). Send and events also name the
 channel, so a host that restarted can reopen a session it no longer holds
 with that channel's agent. The Framework implements it over
-`Engine`/`Session`, serve over its host, the server over its services. Same
+`Engine`/`Session`, the server over its services. Same
 shape as the voice loop's `VoiceSessionPort`.
 
 Engine admission may finish before turn assignment. A channel acknowledges that
@@ -129,14 +128,6 @@ credentials: the driver re-derives them.
 - **Framework** (`everruns` feature `channels`): `Channel` values added to
   `Channels::new(&engine)`; `handle(name, request)` from any HTTP stack, and
   `start(...)` for a proactive post. No HTTP listener of its own.
-- **serve**: `#[channel]` returns a driver or a `Channel`, with
-  `agent = "…"` to pick the agent that answers; serve mounts
-  `POST /v1/channels/{name}`, lists channels and their secrets in the
-  manifest, keeps channel state in its SQLite store, and recovers cut-off
-  replies at boot. A schedule posts with
-  `start_session(..).deliver_to(slack::channel("C…"))`, which goes through
-  the host's `send`. Channel and agent names share the `/v1/channels/{name}`
-  namespace, so a clash is a discovery error.
 - **server**: an `agent_channels` row maps onto the same definition, resolved
   per request (see [Server on the host](#server-on-the-host)). The server keeps
   management (UI, Slack app install, keys, rate limits, budgets, audit) and its
@@ -279,7 +270,6 @@ message services.
 - Core host: [`crates/core/src/channel_runtime/`](../../crates/core/src/channel_runtime/)
 - Webhook driver: [`crates/integrations/src/webhook_channel/`](../../crates/integrations/src/webhook_channel/)
 - Slack driver: [`crates/integrations/src/slack_channel/`](../../crates/integrations/src/slack_channel/)
-- serve: [`crates/serve/src/channels.rs`](../../crates/serve/src/channels.rs)
 - Framework: [`crates/everruns/src/channels.rs`](../../crates/everruns/src/channels.rs)
 - Earlier model and Slack rules: [Messaging Integrations](messaging-integrations.md), [Slack Bot Integration](slack-integration.md)
 
@@ -324,7 +314,7 @@ prepared occurrence receipt. Their transaction and retry contract belongs to
 A driver can require host-owned output checkpoints. The shared delivery loop then
 commits an intent before provider writes, saves its consumer state after settlement,
 and records every confirmed split reference before another part is sent. Memory,
-serve SQLite and server PostgreSQL fence checkpoint writes and completion by the
+Server PostgreSQL fences checkpoint writes and completion by the
 current unexpired holder. Known stores check ownership before dispatch, including
 legacy delivery. Renewal runs while provider I/O is awaiting a response;
 loss of ownership cancels delivery and prevents further writes.

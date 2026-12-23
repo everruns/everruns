@@ -3,8 +3,7 @@ export const messages: Readonly<Record<string, string>> = {
   Team: "团队",
   "web_fetch and Bashkit send {placement} only to this URL.":
     "web_fetch 和 Bashkit 仅向此 URL 发送 {placement}。",
-  "Daytona, E2B, and Modal commands run without this credential.":
-    "Daytona、E2B 和 Modal 命令运行时不会使用此凭据。",
+  "Daytona commands run without this credential.": "Daytona 命令运行时不会使用此凭据。",
 
   " · {value0}": " ·{value0}",
   " · Reset due {value0}": " · 由于 {value0} 复位",
@@ -121,8 +120,8 @@ export const messages: Readonly<Record<string, string>> = {
     "该组织的搜索帐户。每个智能体都可以用它进行搜索；密钥保持加密状态并且永远不会到达智能体。",
   "A section-per-output reference page built entirely from the production tool transcript components.":
     "完全由生产工具脚本组件构建的每个输出部分的参考页面。",
-  "A Session gets a Sandbox when its Agent or harness uses a Sandbox Template with a provider such as Daytona or Modal. Sandboxes appear here once a Session starts one. In-process sandboxes are not listed.":
-    "当会话的智能体或执行框架使用沙箱模板以及 Daytona 或 Modal 等提供程序时，会话就会获得沙箱。一旦会话开始，沙箱就会出现在此处。未列出进程内沙箱。",
+  "A Session gets a Sandbox when its Agent or harness uses a Sandbox Template with a provider such as Daytona. Sandboxes appear here once a Session starts one. In-process sandboxes are not listed.":
+    "当会话的智能体或执行框架使用沙箱模板以及 Daytona 等提供程序时，会话就会获得沙箱。一旦会话开始，沙箱就会出现在此处。未列出进程内沙箱。",
   "A task wake right after its run card adds no row. Further down it is one status line; the report stays in the task's thread.":
     "紧跟在运行卡片之后的任务唤醒不再新增一行。更靠后时显示为一行状态；报告留在任务自己的线程中。",
   "A virtual user has its own profile, runtime defaults, and connections. End users use agents; service accounts let agents act on external services.":

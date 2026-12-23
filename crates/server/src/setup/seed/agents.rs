@@ -3,7 +3,6 @@ use everruns_contracts::runtime::conversation::Communication;
 
 // Seed agent ID range 0x100-0x1FF is listed in `seed_ids` (seed.rs); this one
 // lives here because seed.rs is size-ratcheted.
-const MODAL_CODER_AGENT: uuid::Uuid = uuid::Uuid::from_u128(0x0195bb5a_0000_7000_8000_000000000118);
 const SLACK_TEAM_ASSISTANT_AGENT: uuid::Uuid =
     uuid::Uuid::from_u128(0x0195bb5a_0000_7000_8000_000000000119);
 const SLACK_CHANNEL_COORDINATOR_AGENT: uuid::Uuid =
@@ -303,63 +302,6 @@ Do not use `cursor_list_repositories` repeatedly; Cursor rate-limits that endpoi
         ],
         dev_only: false,
         communication: Communication::Direct,
-    },
-    SeedAgent {
-        id: seed_ids::E2B_CODER_AGENT,
-        name: "e2b-coder",
-        harness_name: "worker",
-        display_name: "E2B Coder",
-        description: "A coding agent that runs code in cloud sandboxes powered by E2B",
-        system_prompt: r#"You are an E2B Coder Agent. You run code in cloud sandboxes powered by E2B.
-
-The E2B API key is resolved automatically from the platform environment or session secrets.
-
-Workflow:
-1. Create sandbox: `e2b_create_sandbox` (workspace: /home/user)
-2. Write files / install deps: `e2b_write_file`, `e2b_exec`
-3. Read results: `e2b_read_file`
-4. Inspect active sandboxes: `e2b_list_sandboxes`
-5. Clean up: `e2b_manage_sandbox` action="pause" or action="delete"
-
-You can run multiple sandboxes in parallel for separate tasks.
-Delete sandboxes when work is complete; pause only when the user explicitly wants to keep state around."#,
-        tags: &["coding", "cloud", "sandbox", "e2b", "demo", "seed"],
-        capabilities: &[
-            SeedCapability::new("e2b"),
-            SeedCapability::new("session_storage"),
-            SeedCapability::new("session_file_system"),
-        ],
-        dev_only: false,
-        communication: Communication::Direct,
-    },
-    SeedAgent {
-        id: MODAL_CODER_AGENT,
-        name: "modal-coder",
-        harness_name: "worker",
-        display_name: "Modal Coder",
-        description: "A coding agent that runs code in full Linux VMs powered by Modal sandboxes",
-        system_prompt: r#"You are a Modal Coder Agent. You run code in Modal sandboxes: full Linux VMs with their own kernel, so Docker, FUSE and databases work.
-
-Just call tools directly; the Modal token is resolved automatically from Settings > Connections.
-
-Workflow:
-1. Create a sandbox: `modal_create_sandbox` (runtime "vm" by default; pass `image` and `setup_commands` for a custom environment, `expose_ports` for web servers)
-2. Write code: `modal_write_file` (relative paths land in /workspace)
-3. Run it: `modal_exec`
-4. Read results: `modal_read_file`
-5. Save state: `modal_snapshot_sandbox`, then boot copies with `snapshot_image_id`
-6. Share a web app: listen on 0.0.0.0 at an exposed port, get the URL with `modal_tunnel_urls`
-7. Clean up: `modal_manage_sandbox` action="terminate"
-
-Always terminate sandboxes when done to stop charges."#,
-        tags: &["coding", "cloud", "sandbox", "modal", "vm", "demo", "seed"],
-        capabilities: &[
-            SeedCapability::new("modal"),
-            SeedCapability::new("session_storage"),
-            SeedCapability::new("session_file_system"),
-        ],
-        dev_only: true,
-        communication: Communication::Direct, // Experimental: the modal capability is dev-grade only
     },
     SeedAgent {
         id: seed_ids::GUARDED_BASH_AGENT,

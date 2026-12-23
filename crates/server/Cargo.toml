@@ -54,7 +54,7 @@ openapi = ["utoipa/openapi", "everruns-core/openapi", "everruns-capabilities/ope
 [dependencies]
 channelkit.workspace = true
 channelkit-slack.workspace = true
-everruns-integrations = { workspace = true, features = ["event-webhooks", "typesafe", "bashkit", "web-fetch", "web-search", "github", "slack-channel", "discord-channel", "browserless", "daytona", "e2b", "openai-decisions"] }
+everruns-integrations = { workspace = true, features = ["event-webhooks", "typesafe", "bashkit", "web-fetch", "web-search", "github", "slack-channel", "discord-channel", "browserless", "daytona", "openai-decisions"] }
 
 tikv-jemallocator.workspace = true
 axum.workspace = true

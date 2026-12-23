@@ -74,7 +74,7 @@ Worker needs no sandbox provider. Without an Agent sandbox policy it runs the ma
 Virtual Workspace, which runs Bash-like commands over a durable virtual filesystem. That suits
 scripting, file work and light automation. It cannot install native packages, start processes or
 servers, open ports or attach a terminal. When an Agent sandbox policy names a container or a managed
-provider such as Daytona, E2B or Modal, that sandbox's shell replaces the Bashkit shell and the agent
+provider such as Daytona, that sandbox's shell replaces the Bashkit shell and the agent
 gets real processes and packages.
 
 When in doubt, start on the smallest harness that works and move the agent up when it needs more. Starting large means the agent carries tools it never uses.

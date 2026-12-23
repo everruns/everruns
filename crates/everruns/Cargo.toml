@@ -82,7 +82,6 @@ triggers = ["dep:rusqlite", "dep:thiserror", "dep:everruns-integrations", "everr
 native-services = ["dep:anyhow"]
 cursor = ["native-services", "dep:everruns-integrations", "everruns-integrations/cursor"]
 browserless = ["native-services", "dep:everruns-integrations", "everruns-integrations/browserless"]
-e2b = ["native-services", "dep:everruns-integrations", "everruns-integrations/e2b"]
 knowledge = ["filesystem", "native-services", "dep:anyhow", "capabilities", "dep:everruns-capabilities"]
 slack-actions = ["capabilities", "native-services", "dep:everruns-capabilities", "dep:everruns-integrations", "everruns-integrations/slack-channel"]
 sql-database = ["native-services", "dep:everruns-capabilities", "dep:rusqlite", "dep:chrono", "dep:thiserror"]
@@ -510,7 +509,7 @@ name = "slack_actions"
 required-features = ["openai", "slack-actions"]
 [[example]]
 name = "service_credentials"
-required-features = ["openai", "cursor", "browserless", "e2b"]
+required-features = ["openai", "cursor", "browserless"]
 [[example]]
 name = "service_evaluation"
 required-features = ["openai", "evaluation"]

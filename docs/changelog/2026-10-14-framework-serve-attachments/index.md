@@ -8,9 +8,11 @@ products: [framework]
 release: "0.49.0"
 surfaces: [code, api]
 links:
-  docs: [/framework/sessions/#send-files, /framework/serve/#wire-api]
+  docs: [/framework/sessions/#send-files, /framework/deployment/]
   prs: [everruns/everruns#4720]
 ---
+
+> The experimental Serve crates have since been retired. See the [current deployment guide](/framework/deployment/).
 
 Files sent to a Framework or serve agent now stay readable for the whole conversation.
 `Session::attach` writes a file read-only to `/attachments/<id>/<name>` in the session's own files
@@ -32,4 +34,4 @@ session.run(message).await?;
 
 A serve app's message endpoint takes the same `files` list as the Agent API, and embedded Slack
 files are kept the same way. See [Send files](/framework/sessions/#send-files) and the
-[serve wire API](/framework/serve/#wire-api).
+[serve wire API](https://github.com/everruns/everruns/blob/73ba620812d4585051951b1c1c78ba0c6aaf4e2f/docs/framework/serve.md#wire-api).

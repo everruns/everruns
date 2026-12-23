@@ -89,8 +89,8 @@ PY
 expect_drift "index misses a dev-only marker" '`computer_use` is registered only at dev grade'
 
 scratch
-sed -i '/^| \[E2B\](\/capabilities\/e2b\/) | \[Storage\]/d' "$WORK/repo/$INDEX"
-expect_drift "dependencies table drops a dependency" "\`e2b\` depends on ['session_storage']"
+sed -i '/^| \[Daytona\](\/capabilities\/daytona\/) | \[Storage\]/d' "$WORK/repo/$INDEX"
+expect_drift "dependencies table drops a dependency" "\`daytona\` depends on ['session_storage']"
 
 scratch
 sed -i '/^| Platform |/d' "$WORK/repo/docs/built-ins/harnesses/platform-chat.md"

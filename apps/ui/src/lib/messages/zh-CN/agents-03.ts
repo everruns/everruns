@@ -268,8 +268,6 @@ export const messages: Readonly<Record<string, string>> = {
     "使用 Slack 应用程序中的凭据连接此通道。您可以立即保存并稍后完成设置。",
   "Use it": "使用它",
   "Use my GitHub connection": "使用我的 GitHub 连接",
-  "Use my GitHub connection for api.github.com and git. Modal adds the token to requests, so the agent never sees it.":
-    "使用我的 GitHub 连接来访问 api.github.com 和 git。 Modal 将令牌添加到请求中，因此智能体永远不会看到它。",
   "Use session model": "使用会话模型",
   "Use the shared Everruns App": "使用共享的 Everruns 应用程序",
   "Use up to": "使用最多",

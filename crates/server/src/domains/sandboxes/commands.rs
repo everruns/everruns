@@ -46,7 +46,7 @@ macro_rules! fleet_filter_command {
             /// `starting`, `failed`, `not_started`, `deleted`, or `live` for
             /// running, paused and starting instances.
             pub state: Option<String>,
-            /// Comma-separated provider ids, such as `daytona,modal`.
+            /// Comma-separated provider ids, such as `daytona,kubernetes`.
             pub provider: Option<String>,
             /// Only Sandboxes of Sessions that ran this Agent.
             pub agent_id: Option<String>,

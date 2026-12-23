@@ -720,7 +720,6 @@ impl SandboxWorkspaceSync for ShardSandboxSync {
 pub const REPLACED: &[&str] = &[
     "session_sandbox",
     "daytona",
-    "e2b",
     "bashkit_shell",
     "session_file_system",
 ];

@@ -8,9 +8,11 @@ products: [framework]
 release: "0.50.1"
 surfaces: [code, operations]
 links:
-  docs: [/framework/serve/]
+  docs: [/framework/deployment/]
   prs: [everruns/everruns#5087]
 ---
+
+> The experimental Serve crates have since been retired. See the [current deployment guide](/framework/deployment/).
 
 Serve now uses the standard OpenAI environment settings. Replace the former
 Serve-specific settings in deployment configuration:
@@ -39,7 +41,7 @@ fn main() {
 
 The endpoint must support the Responses API. The explicit URL/key pair takes
 precedence over OpenRouter for OpenAI models. Other provider routes are
-unchanged. See [Serve](/framework/serve/) for routing and the shorter Bashkit
+unchanged. See [Serve](https://github.com/everruns/everruns/blob/73ba620812d4585051951b1c1c78ba0c6aaf4e2f/docs/framework/serve.md) for routing and the shorter Bashkit
 example instructions.
 
 The shared Chat Completions and Responses HTTP transport also honors standard

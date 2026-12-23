@@ -628,23 +628,13 @@ fn register_node_integrations(
     grade: everruns_core::DeploymentGrade,
 ) {
     use everruns_integrations as i;
-    let flags: Vec<_> = [
-        i::boxd::FEATURE_FLAGS,
-        i::daytona::FEATURE_FLAGS,
-        i::e2b::FEATURE_FLAGS,
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
+    let flags: Vec<_> = [i::daytona::FEATURE_FLAGS].into_iter().flatten().collect();
     let plugins = [
         i::bashkit::shell_code_mode::CAPABILITY_PLUGINS,
-        i::boxd::CAPABILITY_PLUGINS,
         i::browserless::CAPABILITY_PLUGINS,
         i::cursor::CAPABILITY_PLUGINS,
         i::daytona::CAPABILITY_PLUGINS,
         i::duckduckgo::CAPABILITY_PLUGINS,
-        i::e2b::CAPABILITY_PLUGINS,
-        i::modal::CAPABILITY_PLUGINS,
         i::parallel::CAPABILITY_PLUGINS,
         i::video_generation::CAPABILITY_PLUGINS,
     ];

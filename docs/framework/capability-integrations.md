@@ -128,4 +128,4 @@ tools with application-owned credentials, read-only by default. See
 [GitHub tools](/framework/github/) for token providers, write options, and the
 runnable PR review example.
 
-For application-bound Slack, Cursor, Browserless, E2B, SQL and knowledge services, see [Application services](/framework/service-integrations/). These typed bindings supply the native tools with their real credential/storage dependencies.
+For application-bound Slack, Cursor, Browserless, SQL and knowledge services, see [Application services](/framework/service-integrations/). These typed bindings supply the native tools with their real credential/storage dependencies.

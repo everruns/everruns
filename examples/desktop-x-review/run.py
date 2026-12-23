@@ -3,7 +3,7 @@
 Desktop X review: an Everruns agent opens a browser on a Sandbox desktop and
 reviews the recent posts of an X (Twitter) account.
 
-The agent gets one Daytona (or E2B) Sandbox with `desktop` turned on in its
+The agent gets one Daytona Sandbox with `desktop` turned on in its
 Sandbox Template, so its shell, its files and its screen are the same machine. It
 drives the screen through the `computer` tool and writes its review to a file
 in the Sandbox workspace. The model is real (`gpt-6.2-sol`); every step is the
@@ -15,7 +15,6 @@ Usage:
 
     # Another account, provider, server or model:
     python3 examples/desktop-x-review/run.py --handle rustlang
-    E2B_API_KEY=... python3 examples/desktop-x-review/run.py --provider e2b
     # On the deployment's own cluster (Helm `sandboxes.kubernetes`), no key:
     python3 examples/desktop-x-review/run.py --provider kubernetes
     EVERRUNS_API_URL=http://localhost:9300/api EVERRUNS_MODEL=gpt-6-luna \\
@@ -188,10 +187,10 @@ def main():
     parser.add_argument("--handle", default="everrunshq", help="X account to review")
     parser.add_argument(
         "--provider",
-        choices=["daytona", "e2b", "kubernetes"],
+        choices=["daytona", "kubernetes"],
         default="daytona",
-        help="Sandbox provider; Daytona and E2B keys come from DAYTONA_API_KEY or "
-        "E2B_API_KEY, an Isolated sandbox (kubernetes) needs none",
+        help="Sandbox provider; Daytona uses DAYTONA_API_KEY. "
+        "An Isolated sandbox (kubernetes) needs none",
     )
     args = parser.parse_args()
 

@@ -18,8 +18,7 @@ backend in
 [`crates/integrations/src/browserless/computer.rs`](../../crates/integrations/src/browserless/computer.rs),
 Sandbox desktop (capability `sandbox_desktop`, a Sandbox Template option) in
 [`crates/capabilities/src/capabilities/sandbox_desktop.rs`](../../crates/capabilities/src/capabilities/sandbox_desktop.rs),
-with desktop drivers in
-[`crates/integrations/src/e2b/computer.rs`](../../crates/integrations/src/e2b/computer.rs) and
+with the Daytona desktop driver in
 [`crates/integrations/src/daytona/computer.rs`](../../crates/integrations/src/daytona/computer.rs).
 Tracked as EVE-1119 (phase 1) and EVE-1133 (phase 2).
 
@@ -157,18 +156,12 @@ Chromium, filling and submitting a form end to end.
 
 ### Desktop drivers
 
-Both drivers run on the Session Sandbox itself (see Sandbox desktop below).
-They began as standalone, flagged capabilities (`computer_use_desktop`,
+The Daytona driver runs on the Session Sandbox itself. Earlier desktop drivers
+began as standalone, flagged capabilities (`computer_use_desktop`,
 `computer_use_daytona`) that each created a second, desktop-only sandbox; that
 split the agent's shell and screen across two machines and let the desktop
 escape the template's network rule, so both were removed in phase 3c.
 
-- **E2B.** E2B's `desktop` template carries Xvfb, xdotool and an xfce session.
-  The driver starts Xvfb at exactly the configured size, acts through
-  `xdotool` argv via envd's process API (typed text is one argument after
-  `--`, no shell), and reads frames back as PNG checked against the display
-  size. The two fixed shell scripts (display start, screenshot) take only
-  numbers and constant paths.
 - **Daytona.** Daytona's default image ships Xvfb, xfce and x11vnc, sized at
   create time by `VNC_RESOLUTION`. Each action is one JSON request to the
   toolbox Computer Use API (`/computeruse/mouse/*`, `/keyboard/*`,
@@ -180,13 +173,13 @@ escape the template's network rule, so both were removed in phase 3c.
 ### Sandbox desktop
 
 Capability `sandbox_desktop`, added by the server, never chosen directly. A
-Daytona or E2B Sandbox Template with `target.options.desktop` (`true` or the
+Daytona Sandbox Template with `target.options.desktop` (`true` or the
 `ComputerUseConfig` settings) makes the provider create the Session's primary
 Sandbox with a desktop, and template resolution adds `sandbox_desktop` next to
 `session_sandbox` with the same config
 ([`crates/capabilities/src/capabilities/sandbox_desktop.rs`](../../crates/capabilities/src/capabilities/sandbox_desktop.rs)).
 Its `computer` tool asks the provider's `SessionSandboxProvider::open_desktop`
-for a session on that Sandbox, through the Daytona or E2B session types above.
+for a session on that Sandbox, through the Daytona session type above.
 
 - **Why an option, not a flagged capability.** The standalone backends open a
   second, tool-owned Sandbox: other files, other lifetime, and only the
@@ -200,8 +193,7 @@ for a session on that Sandbox, through the Daytona or E2B session types above.
   Sandbox runs and sets `DISPLAY` in its environment, not on the first
   `computer` action: agents open a browser from the shell before their first
   screenshot, and a browser started with no X server exits.
-- **Provider images.** E2B defaults the Sandbox to its `desktop` template.
-  Daytona uses its default image, which ships the desktop, so a desktop
+- **Provider images.** Daytona uses its default image, which ships the desktop, so a desktop
   template rejects `size` and `snapshot`; the display size goes in through
   `VNC_RESOLUTION` at create.
 - **Recordings.** Daytona's toolbox records the screen itself
@@ -219,8 +211,7 @@ for a session on that Sandbox, through the Daytona or E2B session types above.
   context. The Sandbox's recording list is the only state: running means no
   end time, stored means deleted; a failed store leaves it for the next idle. On by default for desktops;
   `desktop.record: false` turns it off. A video shows what the screenshots
-  stored with tool results already show, to the same session readers. E2B has
-  no recording API, so its provider keeps the default of nothing to collect.
+  stored with tool results already show, to the same session readers.
 
 ## Phases
 
@@ -230,7 +221,7 @@ for a session on that Sandbox, through the Daytona or E2B session types above.
 | 2 | Native adapters (OpenAI `computer`, Anthropic `computer_toolset_20260801`), batched calls, soft approval only with no per-call hard gate, screenshot thumbnails in the session UI | Done (EVE-1133) |
 | 3 | Desktop backend on an E2B `desktop` sandbox (Xvfb, xdotool, PNG frames), capability `computer_use_desktop` | Done (EVE-1133), replaced by 3c |
 | 3b | Desktop backend on a Daytona sandbox through its Computer Use API, capability `computer_use_daytona` | Done, replaced by 3c |
-| 3c | Desktop as a Sandbox Template option on Daytona and E2B, capability `sandbox_desktop` | Done |
+| 3c | Desktop as a Sandbox Template option on Daytona (formerly also E2B), capability `sandbox_desktop` | Done |
 | 3d | Daytona desktop recordings saved to session files and played in the chat | Done |
 | 4 | Full Anthropic toolset: `zoom`, `cursor_position`, `left_mouse_down`/`up`, `hold_key`, modified drags, native batches stop at the first failure | Done |
 | 5 | Gemini native adapter (`computer_use` on the Interactions API, desktop and browser), checked live on `gemini-4-hydrogen` | Done |

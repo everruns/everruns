@@ -7,7 +7,6 @@ on:
       - 'crates/contracts/**'
       - 'crates/everruns/**'
       - 'scripts/lib/check-session-hosting-boundary.py'
-      - 'crates/serve/**'
       - 'crates/server/src/worker_runtime/**'
       - 'examples/durable-object-agent/**'
       - 'examples/durable-object/**'
@@ -21,7 +20,6 @@ on:
       - 'crates/contracts/**'
       - 'crates/everruns/**'
       - 'scripts/lib/check-session-hosting-boundary.py'
-      - 'crates/serve/**'
       - 'crates/server/src/worker_runtime/**'
       - 'examples/durable-object-agent/**'
       - 'examples/durable-object/**'
@@ -78,8 +76,6 @@ jobs:
         run: |
           python3 scripts/lib/check-session-hosting-boundary.py
           cargo test --locked --manifest-path examples/durable-object/Cargo.toml
-      - name: Test ordinary serve registration and catalog reconstruction
-        run: cargo test --locked -p everruns-serve --lib execution_host_tests
       - name: Test native executor crash recovery on workerd
         working-directory: examples/durable-object/worker
         run: npm run test:recovery

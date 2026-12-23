@@ -21,7 +21,7 @@ server-managed lifecycle:
 - resume on next sandbox tool use
 - replacement and workspace restore when the physical provider sandbox is lost
 - optional one-time init commands
-- provider pluggability (Daytona, E2B, and Modal)
+- provider pluggability (Daytona and Kubernetes)
 
 Sandbox Templates are available without a separate feature flag.
 PostgreSQL deployments must configure `SECRETS_ENCRYPTION_KEY` so lifecycle
@@ -154,16 +154,17 @@ Daytona's implementation lives in:
 
 `crates/integrations/src/daytona/session_sandbox_provider.rs`
 
-E2B (`crates/integrations/src/e2b/session_sandbox.rs`, provider `e2b`) uses E2B
-auto-pause/resume and `provider_snapshot` durability. Modal
-(`crates/integrations/src/modal/session_sandbox.rs`, provider `modal`) has no
-stop/start, so pause snapshots the filesystem into a
-Modal image and terminates the sandbox, and resume boots a new sandbox from that
-image: the external id changes on every resume. A sandbox Modal ended without a
-pause reports `Lost` unless an earlier pause left a snapshot. It keeps no
-Everruns recovery volume, so Sandbox Templates allow only `provider_snapshot`
-durability for it, and it is offered only at development grade while the
-integration is experimental. See [Modal Sandboxes](../integrations/modal.md).
+### Provider retirement
+
+Before upgrading an installation that offered Boxd, E2B or Modal, run
+[`scripts/sandbox-provider-usage.sql`](../../scripts/sandbox-provider-usage.sql)
+on a read replica with organization-wide visibility. Investigate each nonzero
+count, including inactive configurations. Inspect pinned revisions and existing
+sessions separately. Reconcile the actual provider inventory, export required
+files and terminate old machines and secrets with the old release or the
+provider console. The new release cannot resume, scan or clean up those
+machines. Select Daytona or Kubernetes explicitly for replacement templates.
+Keep historical pricing records and reserved secret prefixes intact.
 
 ### Daytona recovery
 
@@ -344,7 +345,7 @@ admins, the provider's own view, and returns ordered findings with a fix each.
 Findings are pure functions of those inputs so they test without a database.
 
 The provider's view comes from `SessionSandboxProvider::describe_by_id`
-(Daytona, E2B, Modal, boxd, Kubernetes), also exposed as
+(Daytona and Kubernetes), also exposed as
 `sandboxes provider get` (org admins). It is built from an allowlist: provider
 records carry the agent's environment, egress proxy URLs with credentials and
 access tokens, and none of them is copied. Error text is scrubbed again. Its
@@ -365,7 +366,7 @@ resource ID for the primary Sandbox and reads work through the shard gateway
 Records can still lose a provider sandbox (a create whose state save failed, a
 delete that never reached the provider). An hourly cluster-once job
 ([`sandbox_orphan_scan.rs`](../../crates/server/src/background/sandbox_orphan_scan.rs))
-asks Daytona, E2B and Modal directly, by provider-side label, for sandboxes
+asks Daytona directly, by provider-side label, for sandboxes
 Everruns created, and cleans up the ones no live `sandbox_instances` row tracks.
 
 - Managed creates carry `everruns.managed=true` on top of the common
@@ -377,8 +378,7 @@ Everruns created, and cleans up the ones no live `sandbox_instances` row tracks.
   `profile_snapshot.target.credential`; targets with a custom `api_base` are
   skipped. The job is off without an encryption key.
 - A candidate younger than 30 minutes, or still owned by an unreleased lease,
-  is left alone. The first sighting stops it (pause on E2B, terminate on
-  Modal) and is recorded in `sandbox_orphan_sightings`; a sighting 24 hours
+  is left alone. The first sighting stops it and is recorded in `sandbox_orphan_sightings`; a sighting 24 hours
   later deletes it. At most 20 provider actions per run.
 
 ## Non-goals

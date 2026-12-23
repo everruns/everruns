@@ -8898,7 +8898,7 @@ export interface paths {
     };
     /**
      * Ask the provider about a Sandbox now
-     * @description Ask the Sandbox's provider (Daytona, E2B, Modal, boxd, Kubernetes) what it reports now: its state, errors, last activity and its own idle stop and delete settings. Read-only; organization admins only. Secrets in the provider's record are never returned.
+     * @description Ask the Sandbox's provider (Daytona or Kubernetes) what it reports now: its state, errors, last activity and its own idle stop and delete settings. Read-only; organization admins only. Secrets in the provider's record are never returned.
      */
     get: operations["get_sandbox_provider_state"];
     put?: never;
@@ -15738,7 +15738,7 @@ export interface components {
       /** @description Sandbox template profile, when one was used. */
       profile_name?: string | null;
       /**
-       * @description Sandbox provider, e.g. `daytona` or `e2b`.
+       * @description Sandbox provider, e.g. `daytona` or `kubernetes`.
        * @example daytona
        */
       provider: string;
@@ -20212,8 +20212,8 @@ export interface components {
       /**
        * @description How the fork's sandbox starts. `fresh` (default) creates a new sandbox
        *     from the copied workspace files. `fork` copies the parent's running
-       *     sandbox, with installed packages, build output and (on E2B) running
-       *     processes, when its first command runs. Where the provider cannot
+       *     sandbox, with installed packages and build output, when
+       *     its first command runs. Where the provider cannot
        *     copy that sandbox, the fork starts fresh.
        */
       sandbox?: components["schemas"]["ForkSandbox"];
@@ -25084,7 +25084,7 @@ export interface components {
       exists: boolean;
       /** @description Provider-side sandbox identifier. */
       external_id?: string | null;
-      /** @description Sandbox provider (`daytona`, `e2b`, `modal`, etc.). */
+      /** @description Sandbox provider (`daytona` or `kubernetes`). */
       provider?: string | null;
       session_status?: components["schemas"]["SessionSandboxStatusValue"] | null;
       /** @description Absolute path of the sandbox workspace root. */
@@ -32038,7 +32038,7 @@ export interface components {
       /** @description Error from the latest init commands, if they failed. */
       last_init_error?: string | null;
       /**
-       * @description Provider id, such as `daytona`, `modal` or `e2b`.
+       * @description Provider id, such as `daytona` or `kubernetes`.
        * @example daytona
        */
       provider: string;
@@ -62611,7 +62611,7 @@ export interface operations {
          *     running, paused and starting instances.
          */
         state?: string;
-        /** @description Comma-separated provider ids, such as `daytona,modal`. */
+        /** @description Comma-separated provider ids, such as `daytona,kubernetes`. */
         provider?: string;
         /** @description Only Sandboxes of Sessions that ran this Agent. */
         agent_id?: string;
@@ -62654,7 +62654,7 @@ export interface operations {
          *     running, paused and starting instances.
          */
         state?: string;
-        /** @description Comma-separated provider ids, such as `daytona,modal`. */
+        /** @description Comma-separated provider ids, such as `daytona,kubernetes`. */
         provider?: string;
         /** @description Only Sandboxes of Sessions that ran this Agent. */
         agent_id?: string;
@@ -62693,7 +62693,7 @@ export interface operations {
          *     running, paused and starting instances.
          */
         state?: string;
-        /** @description Comma-separated provider ids, such as `daytona,modal`. */
+        /** @description Comma-separated provider ids, such as `daytona,kubernetes`. */
         provider?: string;
         /** @description Only Sandboxes of Sessions that ran this Agent. */
         agent_id?: string;

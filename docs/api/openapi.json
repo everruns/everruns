@@ -32541,7 +32541,7 @@
           {
             "name": "provider",
             "in": "query",
-            "description": "Comma-separated provider ids, such as `daytona,modal`.",
+            "description": "Comma-separated provider ids, such as `daytona,kubernetes`.",
             "required": false,
             "schema": {
               "type": "string"
@@ -32654,7 +32654,7 @@
           {
             "name": "provider",
             "in": "query",
-            "description": "Comma-separated provider ids, such as `daytona,modal`.",
+            "description": "Comma-separated provider ids, such as `daytona,kubernetes`.",
             "required": false,
             "schema": {
               "type": "string"
@@ -32747,7 +32747,7 @@
           {
             "name": "provider",
             "in": "query",
-            "description": "Comma-separated provider ids, such as `daytona,modal`.",
+            "description": "Comma-separated provider ids, such as `daytona,kubernetes`.",
             "required": false,
             "schema": {
               "type": "string"
@@ -33011,7 +33011,7 @@
           "sandboxes"
         ],
         "summary": "Ask the provider about a Sandbox now",
-        "description": "Ask the Sandbox's provider (Daytona, E2B, Modal, boxd, Kubernetes) what it reports now: its state, errors, last activity and its own idle stop and delete settings. Read-only; organization admins only. Secrets in the provider's record are never returned.",
+        "description": "Ask the Sandbox's provider (Daytona or Kubernetes) what it reports now: its state, errors, last activity and its own idle stop and delete settings. Read-only; organization admins only. Secrets in the provider's record are never returned.",
         "operationId": "get_sandbox_provider_state",
         "parameters": [
           {
@@ -49671,7 +49671,7 @@
           },
           "provider": {
             "type": "string",
-            "description": "Sandbox provider, e.g. `daytona` or `e2b`.",
+            "description": "Sandbox provider, e.g. `daytona` or `kubernetes`.",
             "example": "daytona"
           },
           "running_seconds": {
@@ -57721,7 +57721,7 @@
           },
           "sandbox": {
             "$ref": "#/components/schemas/ForkSandbox",
-            "description": "How the fork's sandbox starts. `fresh` (default) creates a new sandbox\nfrom the copied workspace files. `fork` copies the parent's running\nsandbox, with installed packages, build output and (on E2B) running\nprocesses, when its first command runs. Where the provider cannot\ncopy that sandbox, the fork starts fresh."
+            "description": "How the fork's sandbox starts. `fresh` (default) creates a new sandbox\nfrom the copied workspace files. `fork` copies the parent's running\nsandbox, with installed packages and build output, when\nits first command runs. Where the provider cannot\ncopy that sandbox, the fork starts fresh."
           },
           "system_prompt": {
             "type": [
@@ -66429,7 +66429,7 @@
               "string",
               "null"
             ],
-            "description": "Sandbox provider (`daytona`, `e2b`, `modal`, etc.)."
+            "description": "Sandbox provider (`daytona` or `kubernetes`)."
           },
           "session_status": {
             "oneOf": [
@@ -79101,7 +79101,7 @@
           },
           "provider": {
             "type": "string",
-            "description": "Provider id, such as `daytona`, `modal` or `e2b`.",
+            "description": "Provider id, such as `daytona` or `kubernetes`.",
             "example": "daytona"
           },
           "role": {

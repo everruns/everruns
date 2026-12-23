@@ -24,16 +24,10 @@ use std::path::{Path, PathBuf};
 
 /// Pages whose blocks are not compiled here, with the reason. Remove an entry
 /// once the page's blocks compile.
-const SKIPPED_PAGES: &[(&str, &str)] = &[
-    (
-        "a2a.md",
-        "blocks need the A2A serve crates; not yet doctest-shaped",
-    ),
-    (
-        "serve-agentcore.md",
-        "blocks need everruns-serve-agentcore; not yet doctest-shaped",
-    ),
-];
+const SKIPPED_PAGES: &[(&str, &str)] = &[(
+    "a2a.md",
+    "blocks need the A2A client; not yet doctest-shaped",
+)];
 
 const RUSTDOC_ATTRIBUTES: &[&str] = &["ignore", "no_run", "compile_fail", "should_panic"];
 

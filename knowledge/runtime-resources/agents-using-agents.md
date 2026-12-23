@@ -15,7 +15,7 @@ tags:
 Status: accepted (2026-11-02). All three parts are built (2026-11-03):
 members, created-here agents, package format and the Team tab; approvals
 and questions on the first session, the shared team folder, copy-of-files
-and the run conversation; whole-run costs and traces. Framework and serve
+and the run conversation; whole-run costs and traces. Framework
 apps get members too. The mechanism underneath is
 [Agent Handoff](agent-handoff.md).
 
@@ -263,18 +263,3 @@ Packages: bundled agents are built with the lead's providers and host
 services; linked names must be added with `.member()` or the build fails.
 Export writes every member as bundled, since the Framework keeps no catalog
 for a linked name. Invite mode is Platform-only (it reads stored agents).
-
-## serve
-
-`serve::AgentBuilder::member("name")` names another `#[agent]` of the app.
-serve builds that agent and adds it with the Framework's
-`AgentBuilder::member`, so hand-offs, member builds and restarts work as in
-the Framework (`crates/serve/src/host/agent.rs`). `#[agent(sub)]` and its
-`ask_<name>` tools are gone. Discovery checks members
-(`crates/serve/src/app.rs`, `check_members`); the manifest lists each agent's
-members. A hosting target that brings its own session hosting profile is
-refused for apps with members until it can activate member sessions.
-
-Not yet in serve: a member's approvals and questions wait on the member's own
-session rather than the run's first session, and there is no `/team` folder or
-run conversation.

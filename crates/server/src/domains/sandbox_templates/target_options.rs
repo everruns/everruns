@@ -22,17 +22,8 @@ pub(super) fn validate_target_options(profile: &SandboxTemplateSpec) -> Result<(
                 ));
             }
         }
-        SandboxTargetKind::Managed if profile.target.provider.as_deref() == Some("modal") => {
-            validate_modal_options(profile, options)?;
-        }
-        SandboxTargetKind::Managed if profile.target.provider.as_deref() == Some("boxd") => {
-            validate_boxd_options(profile, options)?;
-        }
         SandboxTargetKind::Managed if profile.target.provider.as_deref() == Some("kubernetes") => {
             validate_kubernetes_options(profile, options)?;
-        }
-        SandboxTargetKind::Managed if profile.target.provider.as_deref() == Some("e2b") => {
-            validate_e2b_options(profile, options)?;
         }
         SandboxTargetKind::Managed => {
             const ALLOWED: &[&str] = &[
@@ -109,54 +100,6 @@ pub(super) fn validate_target_options(profile: &SandboxTemplateSpec) -> Result<(
     Ok(())
 }
 
-fn validate_e2b_options(
-    profile: &SandboxTemplateSpec,
-    options: &Map<String, Value>,
-) -> Result<(), String> {
-    const ALLOWED: &[&str] = &[
-        "template",
-        "title",
-        "workspace_path",
-        "timeout_seconds",
-        "desktop",
-    ];
-    if profile.durability == Some(SandboxDurability::Checkpointed) {
-        return Err("e2b durability must be provider_snapshot".to_string());
-    }
-    if let Some(key) = options.keys().find(|key| !ALLOWED.contains(&key.as_str())) {
-        return Err(format!(
-            "e2b target.options.{key} is not caller-configurable"
-        ));
-    }
-    for key in ["template", "title"] {
-        if let Some(value) = options.get(key)
-            && value
-                .as_str()
-                .filter(|value| !value.trim().is_empty() && value.len() <= 256)
-                .is_none()
-        {
-            return Err(format!(
-                "e2b target.options.{key} must be a non-empty string no longer than 256 bytes"
-            ));
-        }
-    }
-    if let Some(path) = options.get("workspace_path")
-        && !path.as_str().is_some_and(is_normalized_absolute_path)
-    {
-        return Err(
-            "e2b target.options.workspace_path must be a normalized absolute non-root path"
-                .to_string(),
-        );
-    }
-    if let Some(timeout) = options.get("timeout_seconds")
-        && !matches!(timeout.as_u64(), Some(1..=86_400))
-    {
-        return Err("e2b target.options.timeout_seconds must be between 1 and 86400".to_string());
-    }
-    validate_desktop_option("e2b", options)?;
-    Ok(())
-}
-
 /// `target.options.desktop`: `true`, `false`, or the computer-use settings
 /// (display size, action limits, and `record: false` to skip the video) of
 /// the primary Sandbox's desktop. Returns
@@ -185,39 +128,6 @@ fn validate_desktop_option(provider: &str, options: &Map<String, Value>) -> Resu
             "{provider} target.options.desktop must be true, false, or an object of display settings"
         )),
     }
-}
-
-/// boxd options mirror what the provider reads; the provider's own parser
-/// checks the values so the two cannot drift.
-fn validate_boxd_options(
-    profile: &SandboxTemplateSpec,
-    options: &Map<String, Value>,
-) -> Result<(), String> {
-    const ALLOWED: &[&str] = &["region", "size", "snapshot", "workspace_path", "title"];
-    // boxd pauses by hibernating the VM; there is no Everruns recovery volume
-    // to checkpoint into.
-    if profile.durability == Some(SandboxDurability::Checkpointed) {
-        return Err("boxd durability must be provider_snapshot".to_string());
-    }
-    if let Some(key) = options.keys().find(|key| !ALLOWED.contains(&key.as_str())) {
-        return Err(format!(
-            "boxd target.options.{key} is not caller-configurable"
-        ));
-    }
-    for key in ["snapshot", "title"] {
-        if let Some(value) = options.get(key)
-            && value
-                .as_str()
-                .filter(|value| !value.trim().is_empty() && value.len() <= 256)
-                .is_none()
-        {
-            return Err(format!(
-                "boxd target.options.{key} must be a non-empty string no longer than 256 bytes"
-            ));
-        }
-    }
-    everruns_integrations::boxd::validate_options(&Value::Object(options.clone()))
-        .map_err(|error| format!("boxd target.options: {error}"))
 }
 
 /// Isolated sandbox (`kubernetes`) options mirror what the provider reads; the
@@ -255,70 +165,6 @@ fn validate_kubernetes_options(
     provider_options.remove("title");
     everruns_integrations::kubernetes_sandbox::validate_options(&Value::Object(provider_options))
         .map_err(|error| format!("isolated sandbox target.options: {error}"))
-}
-
-/// Modal options mirror what the provider reads; it validates them again.
-fn validate_modal_options(
-    profile: &SandboxTemplateSpec,
-    options: &Map<String, Value>,
-) -> Result<(), String> {
-    const ALLOWED: &[&str] = &[
-        "image",
-        "runtime",
-        "cpu",
-        "memory_mb",
-        "workspace_path",
-        "title",
-        "inject_connections",
-    ];
-    // Modal has no stop/start: pause is a provider filesystem snapshot, and
-    // there is no Everruns recovery volume to checkpoint into.
-    if profile.durability == Some(SandboxDurability::Checkpointed) {
-        return Err("modal durability must be provider_snapshot".to_string());
-    }
-    if let Some(key) = options.keys().find(|key| !ALLOWED.contains(&key.as_str())) {
-        return Err(format!(
-            "modal target.options.{key} is not caller-configurable"
-        ));
-    }
-    for key in ["image", "title"] {
-        if let Some(value) = options.get(key)
-            && value
-                .as_str()
-                .filter(|value| !value.trim().is_empty() && value.len() <= 256)
-                .is_none()
-        {
-            return Err(format!(
-                "modal target.options.{key} must be a non-empty string no longer than 256 bytes"
-            ));
-        }
-    }
-    if let Some(runtime) = options.get("runtime")
-        && !matches!(runtime.as_str(), Some("vm" | "gvisor"))
-    {
-        return Err("modal target.options.runtime must be vm or gvisor".to_string());
-    }
-    if let Some(cpu) = options.get("cpu")
-        && !cpu
-            .as_f64()
-            .is_some_and(|cpu| (0.125..=64.0).contains(&cpu))
-    {
-        return Err("modal target.options.cpu must be between 0.125 and 64".to_string());
-    }
-    if let Some(memory) = options.get("memory_mb")
-        && !matches!(memory.as_u64(), Some(128..=262_144))
-    {
-        return Err("modal target.options.memory_mb must be between 128 and 262144".to_string());
-    }
-    if let Some(path) = options.get("workspace_path")
-        && !path.as_str().is_some_and(is_normalized_absolute_path)
-    {
-        return Err(
-            "modal target.options.workspace_path must be a normalized absolute non-root path"
-                .to_string(),
-        );
-    }
-    Ok(())
 }
 
 fn is_normalized_absolute_path(path: &str) -> bool {

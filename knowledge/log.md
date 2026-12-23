@@ -11,6 +11,8 @@
   explicit rejection, and safe API errors carry their request ID into the retry row.
 - [Control plane and data plane protocol](execution/data-plane-v2/cp-dp-protocol.md): command-based
   messages with uploaded images or files route through the control plane for attachment staging.
+- Retired Boxd, E2B and Modal and documented [sandbox migration checks](runtime-resources/session-sandbox.md).
+- Retired the [experimental Serve framework](framework/serve.md) and its standalone examples.
 - Retired Public Chat from [channels](integrations/ag-ui.md), removed Lua and the self-hosted Docker sandbox from [capabilities](execution/capabilities.md), and moved the Durable Object reference to `examples/durable-object`.
 
 ## 2026-12-21

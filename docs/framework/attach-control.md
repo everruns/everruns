@@ -112,7 +112,7 @@ Access is local and has two independent gates:
 
 There is no way to grant another user access. A host that needs remote or
 multi-user access should serve sessions over an authenticated protocol such as
-[AG-UI](/framework/ag-ui/) or [serve](/framework/serve/) instead.
+[AG-UI](/framework/ag-ui/) instead.
 
 ## Token lifecycle
 
