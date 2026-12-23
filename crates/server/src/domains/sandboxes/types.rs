@@ -40,7 +40,7 @@ pub struct SandboxFleetItem {
     /// Provider id, such as `daytona`, `modal` or `e2b`.
     #[schema(example = "daytona")]
     pub provider: String,
-    /// Target kind from the pinned specification: `managed`, `container`, `machine`, `vfs` or `host`.
+    /// Target kind from the pinned specification: `managed`, `machine`, `vfs` or `host`.
     #[schema(example = "managed")]
     pub target_kind: Option<String>,
     /// `primary` (addressed implicitly by shell and file tools) or `resource`.
