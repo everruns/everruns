@@ -821,23 +821,18 @@ async fn test_reasoning_reaches_api_sanitized_and_classified() {
             let v = v.trim();
             !v.is_empty() && v != "0" && !v.eq_ignore_ascii_case("false")
         });
-    let has_provider_key = ["OPENAI_API_KEY", "ANTHROPIC_API_KEY"]
-        .iter()
-        .any(|k| std::env::var(k).ok().is_some_and(|v| !v.trim().is_empty()));
-    if !has_provider_key {
+    let api_key = std::env::var("ANTHROPIC_API_KEY")
+        .ok()
+        .filter(|key| !key.trim().is_empty());
+    let Some(api_key) = api_key else {
         assert!(
             !require_live,
-            "EVERRUNS_REQUIRE_LIVE_TESTS is set but neither OPENAI_API_KEY nor \
-             ANTHROPIC_API_KEY is present. This test verifies real provider \
-             reasoning end to end and cannot do that without a credential — fix \
-             the job's secrets rather than relaxing this check."
+            "EVERRUNS_REQUIRE_LIVE_TESTS is set but ANTHROPIC_API_KEY is absent. \
+             This test needs a provider that exposes a reasoning artifact."
         );
-        eprintln!(
-            "SKIP: no provider credential; set EVERRUNS_REQUIRE_LIVE_TESTS=1 to \
-             make this a failure"
-        );
+        eprintln!("SKIP: no Anthropic credential for live reasoning projection");
         return;
-    }
+    };
 
     // Names are unique per run: the API rejects a duplicate agent name with
     // 409, so fixed names pass once against a fresh database and fail on every
@@ -847,14 +842,47 @@ async fn test_reasoning_reaches_api_sanitized_and_classified() {
         .expect("clock after epoch")
         .as_nanos();
 
+    // The organisation default may be GPT-6, whose reasoning is often opaque
+    // and has no public reasoning part. Pin this projection test to a live
+    // thinking model so the assertion covers a provider that exposes one.
+    let provider_response = client
+        .post(format!("{}/v1/platform/providers", API_BASE_URL))
+        .json(&json!({
+            "name": format!("Reasoning Projection Provider {run_id}"),
+            "provider_type": "anthropic",
+            "api_key": api_key,
+            "enabled": false
+        }))
+        .send()
+        .await
+        .expect("Failed to create provider");
+    assert_eq!(provider_response.status(), 201);
+    let provider: Provider = provider_response
+        .json()
+        .await
+        .expect("Failed to parse provider");
+    let model_response = client
+        .post(format!(
+            "{}/v1/platform/providers/{}/models",
+            API_BASE_URL, provider.id
+        ))
+        .json(&json!({
+            "model_id": LIVE_ANTHROPIC_THINKING_MODEL,
+            "display_name": "Anthropic Thinking (Projection Test)",
+            "enabled": true
+        }))
+        .send()
+        .await
+        .expect("Failed to create model");
+    assert_eq!(model_response.status(), 201);
+    let model: Model = model_response.json().await.expect("Failed to parse model");
+
     let agent_response = client
         .post(format!("{}/v1/platform/agents", API_BASE_URL))
         .json(&json!({
             "name": format!("reasoning-projection-agent-{run_id}"),
             "system_prompt": "You are a helpful assistant.",
-            // No model override: the agent takes the org default, which is a
-            // real reasoning-capable provider. That is the path this test is
-            // here to verify.
+            "default_model_id": model.id,
         }))
         .send()
         .await
@@ -887,7 +915,7 @@ async fn test_reasoning_reaches_api_sanitized_and_classified() {
         .json(&json!({
             "message": {
                 "role": "user",
-                "content": [{"type": "text", "text": "Think about this, then answer."}]
+                "content": [{"type": "text", "text": "Think through 17 times 23, then answer with the product."}]
             },
             "controls": {"reasoning": {"effort": "high"}}
         }))
@@ -1090,4 +1118,19 @@ async fn test_reasoning_reaches_api_sanitized_and_classified() {
     )
     .await;
     cleanup_agent(&client, &agent.public_id).await;
+    cleanup_delete(
+        &client,
+        format!(
+            "{}/v1/platform/providers/{}/models/{}",
+            API_BASE_URL, provider.id, model.id
+        ),
+        "model",
+    )
+    .await;
+    cleanup_delete(
+        &client,
+        format!("{}/v1/platform/providers/{}", API_BASE_URL, provider.id),
+        "provider",
+    )
+    .await;
 }

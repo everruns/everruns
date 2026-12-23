@@ -398,7 +398,7 @@ async fn test_session_filesystem_workspace_prefix() {
 ///
 /// This test verifies:
 /// 1. An agent with both session_file_system and bashkit_shell capabilities can use them
-/// 2. Files created via write_file are accessible at /workspace via API
+/// 2. Files created through either tool are accessible at /workspace via API
 /// 3. The /workspace prefix transformation works correctly in agent workflows
 ///
 /// Requirements: API + Worker running, ANTHROPIC_API_KEY environment variable set.
@@ -541,7 +541,7 @@ async fn test_agent_filesystem_and_bash_workspace_integration() {
 
     // Step 5: Wait for agent to complete (up to 60 seconds)
     println!("\nStep 5: Waiting for agent to complete file creation (up to 60 seconds)...");
-    let mut write_file_called = false;
+    let mut file_tool_called = false;
     let mut has_final_response = false;
     let mut observed_messages = Vec::new();
 
@@ -592,7 +592,8 @@ async fn test_agent_filesystem_and_bash_workspace_integration() {
                 println!("  [{}s] Messages: {}", i, messages.len());
             }
 
-            // Look for write_file tool call and final text response
+            // Haiku may choose either authorized file tool despite the prompt.
+            // The workspace file below is the invariant this test verifies.
             for msg in messages {
                 let role = msg["role"].as_str().unwrap_or("");
                 if role == "agent"
@@ -601,20 +602,22 @@ async fn test_agent_filesystem_and_bash_workspace_integration() {
                     for part in content {
                         if part["type"] == "tool_call" {
                             let tool_name = part["name"].as_str().unwrap_or("");
-                            if tool_name == "write_file" && !write_file_called {
-                                write_file_called = true;
-                                println!("  Found write_file tool call after {}s", i);
+                            if (tool_name == "write_file" || tool_name == "bash")
+                                && !file_tool_called
+                            {
+                                file_tool_called = true;
+                                println!("  Found {tool_name} tool call after {}s", i);
                             }
                         }
                         // Check for final text response after tool call
-                        if part["type"] == "text" && write_file_called {
+                        if part["type"] == "text" && file_tool_called {
                             has_final_response = true;
                         }
                     }
                 }
             }
 
-            if write_file_called && has_final_response {
+            if file_tool_called && has_final_response {
                 tokio::time::sleep(Duration::from_secs(1)).await;
                 break;
             }
@@ -624,8 +627,8 @@ async fn test_agent_filesystem_and_bash_workspace_integration() {
     skip_on_provider_account_block!(session_provider_account_block(&client, &session.id).await);
 
     assert!(
-        write_file_called,
-        "Agent should have called write_file tool; messages: {observed_messages:?}"
+        file_tool_called,
+        "Agent should have used an authorized file tool; messages: {observed_messages:?}"
     );
     println!("Agent completed file creation");
 
@@ -654,7 +657,11 @@ async fn test_agent_filesystem_and_bash_workspace_integration() {
         "SUCCESS: File accessible at /workspace/test/hello.txt, content: {:?}",
         file.content
     );
-    assert!(file.content.is_some(), "File should have content");
+    assert_eq!(
+        file.content.as_deref().map(str::trim_end),
+        Some("Hello from agent!"),
+        "File should have the requested content"
+    );
 
     // Step 7: Verify /workspace root listing works
     println!("\nStep 7: Verifying /workspace root listing...");
