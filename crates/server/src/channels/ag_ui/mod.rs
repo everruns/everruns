@@ -1284,4 +1284,3 @@ pub(crate) mod frontend_tools;
 pub(crate) mod interrupts;
 mod media;
 use runtime_identity::authorize_ag_ui_request;
-pub(crate) use runtime_identity::{resolve_ingress_identity, runtime_channel_account};
