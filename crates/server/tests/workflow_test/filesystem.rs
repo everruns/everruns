@@ -484,7 +484,7 @@ async fn test_agent_filesystem_and_bash_workspace_integration() {
         .json(&json!({
             "name": "fs-bash-test-agent",
             "display_name": "FS Bash Test Agent",
-            "system_prompt": "You are a file system assistant. When asked to create a file, use the write_file tool to create it. Always confirm what you did.",
+            "system_prompt": "You are a file system assistant. Use the write_file tool to create files. Do not use bash to create a file when write_file is available. Always confirm what you did.",
             "capabilities": [
                 {"ref": "session_file_system", "config": {}},
                 {"ref": "bashkit_shell", "config": {}}
@@ -529,7 +529,7 @@ async fn test_agent_filesystem_and_bash_workspace_integration() {
         ))
         .json(&json!({
             "message": {
-                "content": [{"type": "text", "text": "Please create a file at /workspace/test/hello.txt with the content 'Hello from agent!'"}]
+                "content": [{"type": "text", "text": "Use write_file to create /workspace/test/hello.txt containing exactly 'Hello from agent!'."}]
             }
         }))
         .send()
@@ -543,6 +543,7 @@ async fn test_agent_filesystem_and_bash_workspace_integration() {
     println!("\nStep 5: Waiting for agent to complete file creation (up to 60 seconds)...");
     let mut write_file_called = false;
     let mut has_final_response = false;
+    let mut observed_messages = Vec::new();
 
     for i in 1..=60 {
         tokio::time::sleep(Duration::from_secs(1)).await;
@@ -561,6 +562,31 @@ async fn test_agent_filesystem_and_bash_workspace_integration() {
             let data: Value = resp.json().await.unwrap_or_default();
             let empty_vec = vec![];
             let messages = data["data"].as_array().unwrap_or(&empty_vec);
+            observed_messages = messages
+                .iter()
+                .map(|msg| {
+                    let parts = msg["content"]
+                        .as_array()
+                        .map(|parts| {
+                            parts
+                                .iter()
+                                .map(|part| {
+                                    part["name"]
+                                        .as_str()
+                                        .or_else(|| part["type"].as_str())
+                                        .unwrap_or("unknown")
+                                })
+                                .collect::<Vec<_>>()
+                        })
+                        .unwrap_or_default();
+                    format!(
+                        "{}: {:?}, error={:?}",
+                        msg["role"].as_str().unwrap_or("unknown"),
+                        parts,
+                        msg["metadata"]["error_code"]
+                    )
+                })
+                .collect();
 
             if i % 10 == 0 {
                 println!("  [{}s] Messages: {}", i, messages.len());
@@ -599,7 +625,7 @@ async fn test_agent_filesystem_and_bash_workspace_integration() {
 
     assert!(
         write_file_called,
-        "Agent should have called write_file tool"
+        "Agent should have called write_file tool; messages: {observed_messages:?}"
     );
     println!("Agent completed file creation");
 
