@@ -1153,38 +1153,6 @@ mod tests {
         org_init::default_harness_definitions()
     }
 
-    static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-    struct EnvVarGuard {
-        previous: Vec<(&'static str, Option<String>)>,
-    }
-
-    impl EnvVarGuard {
-        fn capture(keys: &[&'static str]) -> Self {
-            Self {
-                previous: keys
-                    .iter()
-                    .map(|&key| (key, std::env::var(key).ok()))
-                    .collect(),
-            }
-        }
-    }
-
-    impl Drop for EnvVarGuard {
-        fn drop(&mut self) {
-            for (key, value) in self.previous.drain(..) {
-                match value {
-                    Some(value) => unsafe { std::env::set_var(key, value) },
-                    None => unsafe { std::env::remove_var(key) },
-                }
-            }
-        }
-    }
-
-    fn lock_env() -> std::sync::MutexGuard<'static, ()> {
-        ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner())
-    }
-
     // --- DEFAULT_*_API_KEY materialization (single-tenant/dev) ---
 
     fn auth_config(mode: AuthMode, disable_signup: bool) -> AuthConfig {
