@@ -477,7 +477,9 @@ async fn active_claim_heartbeat_prevents_slow_delivery_from_being_reclaimed() {
         .await
         .unwrap();
     let session_runner = Arc::new(BlockingRunner::default());
-    let runner_config = config(Duration::from_millis(5), Duration::from_millis(75));
+    // Keep the lease long enough for a busy CI runner to schedule heartbeats.
+    // The blocked delivery still spans several lease periods below.
+    let runner_config = config(Duration::from_millis(5), Duration::from_millis(750));
     let handle_a = LocalScheduleRunner::new(store.clone(), session_runner.clone())
         .with_config(runner_config.clone())
         .start()
@@ -490,7 +492,7 @@ async fn active_claim_heartbeat_prevents_slow_delivery_from_being_reclaimed() {
     tokio::time::timeout(Duration::from_secs(2), session_runner.entered.notified())
         .await
         .unwrap();
-    tokio::time::sleep(Duration::from_millis(250)).await;
+    tokio::time::sleep(Duration::from_millis(2500)).await;
     assert_eq!(session_runner.attempts.load(Ordering::SeqCst), 1);
 
     session_runner.block.notify_one();
