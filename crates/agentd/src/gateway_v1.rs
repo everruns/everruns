@@ -343,6 +343,27 @@ pub(crate) async fn read_spend(
         .await
 }
 
+/// `session`'s cost inputs from its shard's checkpoints (`spend_index.rs`).
+pub(crate) async fn read_cost(
+    gateway: &Arc<Gateway>,
+    session: SessionId,
+) -> Result<everruns_contracts::runtime::session_cost::SessionCostInputs, ApiError> {
+    let gw = gateway.clone();
+    gateway
+        .with_shard(session, |shard| {
+            let gw = gw.clone();
+            async move {
+                gw.call::<Lookup<everruns_contracts::runtime::session_cost::SessionCostInputs>>(
+                    shard,
+                    &format!("/shard/sessions/{session}/cost"),
+                    None,
+                )
+                .await
+            }
+        })
+        .await
+}
+
 /// Visit `session`'s committed events in `after+1..=to` a page at a time,
 /// holding one page; `visit` returns false to stop early.
 pub(crate) async fn each_event_page(

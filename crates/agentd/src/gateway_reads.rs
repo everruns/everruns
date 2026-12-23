@@ -59,11 +59,28 @@ pub async fn read(
         // Whole-log folds read the log a byte-bounded page at a time and
         // keep only their narrow rows (2026-12-04: loading a long session's
         // whole log with its payloads can run a shard node out of memory).
-        "cost" => {
-            let mut fold = everruns_contracts::runtime::session_cost::CostFold::default();
-            fold_log(gateway, session, |event| fold.push(event)).await?;
-            json(serde_json::to_value(fold.finish()))
-        }
+        "cost" => match crate::gateway_v1::read_cost(gateway, session).await {
+            // Checkpoints on the shard (`spend_index.rs`); a shard without
+            // the route (mid-rollout) is walked, its other events skipped.
+            Ok(inputs) => json(serde_json::to_value(inputs)),
+            Err(error) => {
+                tracing::debug!(%session, ?error, "cost checkpoints unavailable, walking the log");
+                let mut fold = everruns_contracts::runtime::session_cost::CostFold::default();
+                crate::gateway_v1::each_event_page_of(
+                    gateway,
+                    session,
+                    0,
+                    i32::MAX,
+                    &crate::spend_index::COST_TYPES,
+                    |page| {
+                        page.iter().for_each(|event| fold.push(event));
+                        true
+                    },
+                )
+                .await?;
+                json(serde_json::to_value(fold.finish()))
+            }
+        },
         "trace" => {
             let mut fold = TraceFold::default();
             fold_log(gateway, session, |event| fold.push(event)).await?;

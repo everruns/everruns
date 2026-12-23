@@ -191,3 +191,77 @@ async fn a_segment_checkpointed_on_write_is_never_decoded_for_spend() {
     assert_eq!(inputs.calls.len(), 10);
     assert_eq!(folded(session), before);
 }
+
+/// The Cost tab's inputs come from the same checkpoints: equal to a fold
+/// of the whole log, a turn finding its input message's origin in an
+/// earlier segment, and no stored event decoded once warm.
+#[tokio::test]
+async fn cost_inputs_from_checkpoints_match_the_whole_log() {
+    use everruns_contracts::runtime::session_cost::cost_inputs;
+    use everruns_core::RuntimeMessage;
+    use everruns_core::events::{InputMessageData, TurnStartedData};
+
+    let session = SessionId::new();
+    let mut events = Vec::new();
+    let mut push = |mut e: Event| {
+        e.sequence = Some(events.len() as i32 + 1);
+        events.push(e);
+    };
+    for round in 0..6 {
+        let mut message = RuntimeMessage::user("hi");
+        everruns_contracts::message_origin::MessageOrigin::schedule(
+            format!("sched_{round}"),
+            "Check",
+        )
+        .write(&mut message.metadata);
+        let input = message.id;
+        push(Event::new(
+            session,
+            EventContext::default(),
+            InputMessageData::new(message),
+        ));
+        for _ in 0..7 {
+            push(filler(session, 0));
+        }
+        push(Event::new(
+            session,
+            EventContext::default(),
+            TurnStartedData {
+                turn_id: TurnId::new(),
+                input_message_id: input,
+                input_content: None,
+                agent_id: None,
+                agent_name: None,
+                agent_description: None,
+                origin: None,
+            },
+        ));
+        push(generation(session, 0, round + 1));
+    }
+    let store = Store::open("memory://").unwrap();
+    // Segments of 4 split each input message from its turn.
+    let mut segments = Vec::new();
+    for chunk in events[..48].chunks(4) {
+        segments.push(store.put_segment(session, chunk, 0).await.unwrap());
+    }
+    let shared = Shared::new(store, 0);
+    shared.state.write().sessions.insert(
+        session,
+        SessionState {
+            offloaded: 48,
+            segments,
+            events: events[48..].to_vec(),
+            ..Default::default()
+        },
+    );
+    let whole = serde_json::to_value(cost_inputs(&events)).unwrap();
+    let got = shared.cost_inputs(session).await.unwrap().unwrap();
+    assert_eq!(serde_json::to_value(&got).unwrap(), whole);
+    assert_eq!(got.origins.len(), 6);
+    assert!(got.origins.iter().all(|o| o.source_id.is_some()));
+
+    let before = folded(session);
+    let again = shared.cost_inputs(session).await.unwrap().unwrap();
+    assert_eq!(serde_json::to_value(&again).unwrap(), whole);
+    assert_eq!(folded(session), before);
+}

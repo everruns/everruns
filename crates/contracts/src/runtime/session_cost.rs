@@ -47,7 +47,7 @@ pub struct CostToolRow {
     pub duration_ms: i64,
 }
 
-#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct SessionCostInputs {
     pub generations: Vec<CostGenerationRow>,
     pub origins: Vec<CostTurnOriginRow>,
@@ -64,15 +64,22 @@ pub fn cost_inputs(events: &[crate::runtime::events::Event]) -> SessionCostInput
 /// [`cost_inputs`] an event at a time, so a reader can page through a long
 /// log and hold only the narrow rows (2026-12-04: whole-log reads of a long
 /// session's payloads can run a data plane node out of memory).
-#[derive(Default)]
+///
+/// Folds of consecutive parts of a log [`merge`](Self::merge) into the fold
+/// of the whole, and a fold serializes, so a host can keep one per stored
+/// part of a log instead of reading it again (agentd `spend_index.rs`).
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct CostFold {
+    #[serde(default)]
     inputs: SessionCostInputs,
+    #[serde(default)]
     origins: std::collections::HashMap<
         crate::typed_id::MessageId,
         Option<crate::message_origin::MessageOrigin>,
     >,
     /// Turns waiting for their input message's origin, resolved at the end
     /// against every input message, as the whole-log read did.
+    #[serde(default)]
     turns: Vec<(
         String,
         crate::typed_id::MessageId,
@@ -119,6 +126,19 @@ impl CostFold {
             }
             _ => {}
         }
+    }
+
+    /// Add the fold of the events that follow this fold's (`later`).
+    pub fn merge(&mut self, later: &CostFold) {
+        self.inputs
+            .generations
+            .extend(later.inputs.generations.iter().cloned());
+        self.inputs
+            .origins
+            .extend(later.inputs.origins.iter().cloned());
+        self.origins
+            .extend(later.origins.iter().map(|(k, v)| (*k, v.clone())));
+        self.turns.extend(later.turns.iter().cloned());
     }
 
     pub fn finish(mut self) -> SessionCostInputs {
@@ -191,6 +211,20 @@ mod tests {
                 ),
             ),
         ];
+        // Folds of parts merge into the fold of the whole, through JSON
+        // too: the turn finds its input message's origin in an earlier part.
+        let mut first = CostFold::default();
+        first.push(&events[0]);
+        let mut rest = CostFold::default();
+        events[1..].iter().for_each(|e| rest.push(e));
+        let rest: CostFold = serde_json::from_str(&serde_json::to_string(&rest).unwrap()).unwrap();
+        let mut first: CostFold =
+            serde_json::from_str(&serde_json::to_string(&first).unwrap()).unwrap();
+        first.merge(&rest);
+        let merged = first.finish();
+        assert_eq!(merged.generations.len(), 1);
+        assert_eq!(merged.origins[0].source_id.as_deref(), Some("sched_test"));
+
         let input = cost_inputs(&events);
         assert_eq!(input.generations.len(), 1);
         assert_eq!(input.generations[0].input_tokens, 10);
