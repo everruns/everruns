@@ -51974,7 +51974,8 @@
               "string",
               "null"
             ],
-            "description": "HTTPS URL of the provider's keys. Omit to use its OpenID configuration."
+            "description": "HTTPS URL of the provider's keys. Omit to use its OpenID configuration.",
+            "example": "https://acme.okta.com/oauth2/v1/keys"
           },
           "max_access": {
             "oneOf": [
@@ -51997,7 +51998,8 @@
               "string",
               "null"
             ],
-            "description": "The `tenant` claim the provider's assertions carry, for providers that issue for many tenants under one issuer."
+            "description": "The `tenant` claim the provider's assertions carry, for providers that issue for many tenants under one issuer.",
+            "example": "acme"
           }
         }
       },
@@ -71723,7 +71725,8 @@
               "string",
               "null"
             ],
-            "description": "The identity provider this connection came from (enterprise sign-in)."
+            "description": "The identity provider this connection came from (enterprise sign-in).",
+            "example": "Acme Okta"
           }
         }
       },
@@ -71910,7 +71913,8 @@
               "string",
               "null"
             ],
-            "description": "Name of the admin who added it, if known."
+            "description": "Name of the admin who added it, if known.",
+            "example": "Alice Admin"
           },
           "id": {
             "type": "string",
@@ -71927,12 +71931,14 @@
               "string",
               "null"
             ],
-            "description": "Where the provider's keys are; from its OpenID configuration when\nabsent."
+            "description": "Where the provider's keys are; from its OpenID configuration when\nabsent.",
+            "example": "https://acme.okta.com/oauth2/v1/keys"
           },
           "linked_people": {
             "type": "integer",
             "format": "int64",
-            "description": "Members matched to a provider identity so far."
+            "description": "Members matched to a provider identity so far.",
+            "example": 12
           },
           "max_access": {
             "$ref": "#/components/schemas/ConnectedClientAccess",
@@ -71948,7 +71954,8 @@
               "string",
               "null"
             ],
-            "description": "The `tenant` claim assertions must carry, if any."
+            "description": "The `tenant` claim assertions must carry, if any.",
+            "example": "acme"
           }
         }
       },

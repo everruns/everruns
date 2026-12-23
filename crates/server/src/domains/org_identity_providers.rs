@@ -32,19 +32,23 @@ pub struct OrgIdentityProvider {
     pub issuer: String,
     /// The `tenant` claim assertions must carry, if any.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = "acme")]
     pub tenant: Option<String>,
     /// Where the provider's keys are; from its OpenID configuration when
     /// absent.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = "https://acme.okta.com/oauth2/v1/keys")]
     pub jwks_uri: Option<String>,
     /// The most access a connection from this provider gets.
     pub max_access: ConnectedClientAccess,
     /// Members matched to a provider identity so far.
+    #[schema(example = 12)]
     pub linked_people: i64,
     /// When an admin added the provider.
     pub created_at: DateTime<Utc>,
     /// Name of the admin who added it, if known.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = "Alice Admin")]
     pub created_by_name: Option<String>,
 }
 
@@ -82,9 +86,11 @@ pub struct CreateOrgIdentityProviderRequest {
     pub issuer: String,
     /// The `tenant` claim the provider's assertions carry, for providers that issue for many tenants under one issuer.
     #[serde(default)]
+    #[schema(example = "acme")]
     pub tenant: Option<String>,
     /// HTTPS URL of the provider's keys. Omit to use its OpenID configuration.
     #[serde(default)]
+    #[schema(example = "https://acme.okta.com/oauth2/v1/keys")]
     pub jwks_uri: Option<String>,
     /// Defaults to `read_and_run`.
     #[serde(default)]

@@ -17030,7 +17030,10 @@ export interface components {
        * @example https://acme.okta.com
        */
       issuer: string;
-      /** @description HTTPS URL of the provider's keys. Omit to use its OpenID configuration. */
+      /**
+       * @description HTTPS URL of the provider's keys. Omit to use its OpenID configuration.
+       * @example https://acme.okta.com/oauth2/v1/keys
+       */
       jwks_uri?: string | null;
       max_access?: components["schemas"]["ConnectedClientAccess"] | null;
       /**
@@ -17038,7 +17041,10 @@ export interface components {
        * @example Acme Okta
        */
       name: string;
-      /** @description The `tenant` claim the provider's assertions carry, for providers that issue for many tenants under one issuer. */
+      /**
+       * @description The `tenant` claim the provider's assertions carry, for providers that issue for many tenants under one issuer.
+       * @example acme
+       */
       tenant?: string | null;
     };
     /** @description Request to create a new organization */
@@ -27937,7 +27943,10 @@ export interface components {
        * @description The member's user id.
        */
       user_id: string;
-      /** @description The identity provider this connection came from (enterprise sign-in). */
+      /**
+       * @description The identity provider this connection came from (enterprise sign-in).
+       * @example Acme Okta
+       */
       via_identity_provider?: string | null;
     };
     /**
@@ -28023,7 +28032,10 @@ export interface components {
        * @description When an admin added the provider.
        */
       created_at: string;
-      /** @description Name of the admin who added it, if known. */
+      /**
+       * @description Name of the admin who added it, if known.
+       * @example Alice Admin
+       */
       created_by_name?: string | null;
       /**
        * Format: uuid
@@ -28038,11 +28050,13 @@ export interface components {
       /**
        * @description Where the provider's keys are; from its OpenID configuration when
        *     absent.
+       * @example https://acme.okta.com/oauth2/v1/keys
        */
       jwks_uri?: string | null;
       /**
        * Format: int64
        * @description Members matched to a provider identity so far.
+       * @example 12
        */
       linked_people: number;
       /** @description The most access a connection from this provider gets. */
@@ -28052,7 +28066,10 @@ export interface components {
        * @example Acme Okta
        */
       name: string;
-      /** @description The `tenant` claim assertions must carry, if any. */
+      /**
+       * @description The `tenant` claim assertions must carry, if any.
+       * @example acme
+       */
       tenant?: string | null;
     };
     /** @description List response. */

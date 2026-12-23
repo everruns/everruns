@@ -101,6 +101,7 @@ pub struct OrgAiClientPerson {
     pub removed: bool,
     /// The identity provider this connection came from (enterprise sign-in).
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = "Acme Okta")]
     pub via_identity_provider: Option<String>,
 }
 
