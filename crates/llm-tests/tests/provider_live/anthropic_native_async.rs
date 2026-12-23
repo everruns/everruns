@@ -105,16 +105,16 @@ async fn native_claude_async_framework_live() {
                     tool_name,
                     success,
                 } if tool_name == "delayed_number" => {
-                    assert!(
+                    return (
+                        tool_call_id.clone(),
                         *success,
-                        "tool completion: status={:?}, error={:?}, answered={answered}, observed_text={text:?}",
-                        event.canonical_json()["data"]["status"],
-                        event.canonical_json()["data"]["error"]
+                        event.canonical_json()["data"]["status"].clone(),
+                        event.canonical_json()["data"]["error"].clone(),
+                        answered,
+                        progress,
+                        text,
+                        original,
                     );
-                    assert!(answered, "answer must precede fixture completion");
-                    assert_eq!(original.as_deref(), Some(tool_call_id.as_str()));
-                    assert!(progress, "the fixture reported progress");
-                    return tool_call_id.clone();
                 }
                 _ => {}
             }
@@ -132,17 +132,30 @@ async fn native_claude_async_framework_live() {
     let run = session.run("Read the fixture number and report its value.");
     tokio::pin!(run);
     tokio::pin!(steer);
-    let (turn, original) = tokio::time::timeout(std::time::Duration::from_secs(120), async {
+    let (turn, completion) = tokio::time::timeout(std::time::Duration::from_secs(120), async {
         tokio::select! {
             biased;
-            original = &mut steer => (run.await, original),
+            completion = &mut steer => (run.await, completion),
             turn = &mut run => panic!("turn ended before steering completed: {turn:?}"),
         }
     })
     .await
     .expect("bounded live acceptance");
-    let turn = turn.unwrap();
-    assert!(turn.success, "{turn:?}");
+    let (original, completed, status, error, answered, progress, text, started_id) = completion;
+    let turn = turn.unwrap_or_else(|failure| {
+        panic!("turn failed after tool completion: {failure:?}; tool status={status}, error={error}, answered={answered}, observed_text={text:?}")
+    });
+    assert!(
+        turn.success,
+        "{turn:?}; tool status={status}, error={error}, answered={answered}, observed_text={text:?}"
+    );
+    assert!(
+        completed,
+        "tool completion: status={status}, error={error}, answered={answered}, observed_text={text:?}"
+    );
+    assert!(answered, "answer must precede fixture completion");
+    assert_eq!(started_id.as_deref(), Some(original.as_str()));
+    assert!(progress, "the fixture reported progress");
     assert!(turn.response.contains("47391"), "{turn:?}");
     assert!(turn.iterations >= 2);
     assert!(turn.tool_calls >= 1);
