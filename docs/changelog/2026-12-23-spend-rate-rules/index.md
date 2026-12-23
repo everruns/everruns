@@ -23,7 +23,12 @@ rules](/how-to/enforce-a-budget/#watch-how-fast-it-spends).
 ```json
 {
   "policy": {
-    "rate_rules": [{ "window_minutes": 60, "at_amount": 1.0 }]
+    "rate_rules": [
+      {
+        "window_minutes": 60,
+        "at_amount": 1.0
+      }
+    ]
   }
 }
 ```
