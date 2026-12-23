@@ -46139,6 +46139,13 @@
               "null"
             ],
             "description": "Human-readable message (set when action != \"continue\")."
+          },
+          "steer": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A note for the agent's next model call from a `steer` rate rule."
           }
         }
       },
@@ -75256,6 +75263,50 @@
           }
         }
       },
+      "RateAction": {
+        "type": "string",
+        "description": "What a rate rule does when spend over its window crosses its threshold.",
+        "enum": [
+          "steer",
+          "ask",
+          "stop"
+        ]
+      },
+      "RateRule": {
+        "type": "object",
+        "description": "A spend-rate rule: spend over the last `window_minutes` compared with a\nthreshold, in the policy's currency or as a percent of its limit.\n\nDecision (2026-12-23): rate rules default to `steer`, which only tells\nthe agent. Automatic stops of \"stuck\" turns misfired before, and an\noutage on Dec 22 burned $2.87 in 38 minutes of retries: the agent was\nnever told how fast it spent. Ask and stop stay available for owners who\nwant them.",
+        "required": [
+          "window_minutes"
+        ],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/RateAction",
+            "description": "What happens when the threshold is reached. Default `steer`."
+          },
+          "at_amount": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Threshold in the policy's currency. Exactly one of `at_amount` and\n`at_percent` is set."
+          },
+          "at_percent": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Threshold as a percent of the policy's limit (above 0, at most 100)."
+          },
+          "window_minutes": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Length of the sliding window, in minutes (1 to 1440).",
+            "minimum": 0
+          }
+        }
+      },
       "ReactionActor": {
         "type": "object",
         "description": "Who put a reaction on a message.",
@@ -91967,6 +92018,13 @@
               "null"
             ],
             "description": "Display name of the policy."
+          },
+          "rate_rules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RateRule"
+            },
+            "description": "Spend-rate rules over short windows, on top of the steps."
           },
           "source": {
             "$ref": "#/components/schemas/PolicySource",
