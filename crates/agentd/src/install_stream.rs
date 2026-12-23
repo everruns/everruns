@@ -5,9 +5,10 @@
 //! - The stream is the feed. Every shard leader already sends its feed to a
 //!   control plane and, once stored, archives it in the object store
 //!   (`node_control.rs`). An install is that control plane for its own
-//!   shards: it stores nothing and answers every batch as stored, so the
-//!   archive is the stream, and a consumer reads it with its own cursor.
-//!   agentd tracks no consumer; two can read at once.
+//!   shards: it stores nothing and answers every batch as stored. The stream
+//!   is that archive and then what the leader has yet to archive
+//!   (`install_stream_tail.rs`), and a consumer reads it with its own
+//!   cursor. agentd tracks no consumer; two can read at once.
 //! - The same built-in control plane answers allowance requests from the
 //!   group's spend ledger (`group.rs`), so shards meter spend exactly as
 //!   they do on the hosted service.
@@ -47,12 +48,15 @@ type ApiError = (StatusCode, String);
 mod health;
 #[path = "install_stream_health_custody.rs"]
 mod health_custody;
+#[path = "install_stream_tail.rs"]
+pub(crate) mod tail;
 use crate::store::feed_replay::FeedItem;
 pub use health::PopulationReference;
+use tail::Tails;
 
 /// How long the stream keeps records.
 pub const RETENTION: Duration = Duration::from_secs(30 * 24 * 3600);
-/// How often a long poll looks at the archive again.
+/// How often a long poll looks again.
 const POLL: Duration = Duration::from_millis(500);
 /// The most a long poll waits.
 const MAX_WAIT: Duration = Duration::from_secs(30);
@@ -106,8 +110,8 @@ pub fn control_plane(gateway: Arc<Gateway>) -> Router {
         .with_state(gateway)
 }
 
-/// Every batch is stored as sent: the shard archives it next, and at once,
-/// which is what the stream reads.
+/// Every batch is stored as sent: the shard keeps it readable for the stream
+/// and archives it with others.
 async fn feed(Json(batch): Json<FeedBatch>) -> Json<FeedAck> {
     let through = batch
         .records
@@ -117,7 +121,6 @@ async fn feed(Json(batch): Json<FeedBatch>) -> Json<FeedAck> {
         source: batch.source,
         incarnation: batch.incarnation,
         stored_through: through,
-        archive_now: true,
     })
 }
 
@@ -372,12 +375,15 @@ struct Head {
     incarnation: u64,
     position: (u64, u32),
     time: i64,
+    /// Read from the shard's leader: the archive does not have it yet.
+    held: bool,
 }
 
 struct CachedRun {
     source: String,
     incarnation: u64,
     rows: std::collections::VecDeque<FeedItem>,
+    held: bool,
 }
 impl CachedRun {
     fn head(&self) -> Option<Head> {
@@ -386,12 +392,21 @@ impl CachedRun {
             incarnation: self.incarnation,
             position: record.position(),
             time: record.header().at_unix_ms,
+            held: self.held,
         })
     }
 }
 
-async fn next_head(store: &Store, source: &str, cursor: &Cursor) -> Result<Option<Head>, ApiError> {
+async fn next_head(
+    store: &Store,
+    source: &str,
+    cursor: &Cursor,
+    tails: &Tails,
+) -> Result<Option<Head>, ApiError> {
     let position = cursor.0.get(source).copied();
+    if tails.has_all_after(source, position) {
+        return Ok(tails.head(source, position));
+    }
     let mut incarnation = match position {
         Some((incarnation, _, _)) => Some(incarnation),
         None => store
@@ -414,6 +429,7 @@ async fn next_head(store: &Store, source: &str, cursor: &Cursor) -> Result<Optio
                 incarnation: inc,
                 position: record.position(),
                 time: record.header().at_unix_ms,
+                held: false,
             }));
         }
         incarnation = store
@@ -421,10 +437,10 @@ async fn next_head(store: &Store, source: &str, cursor: &Cursor) -> Result<Optio
             .await
             .map_err(unavailable)?;
     }
-    Ok(None)
+    Ok(tails.head(source, position))
 }
 
-/// A count/byte-bounded page. A short/empty filtered page can still advance its
+/// A page of the archive alone. A short/empty filtered page can still advance its
 /// cursor; consumers continue from that cursor instead of rescanning history.
 pub async fn read(
     store: &Store,
@@ -433,7 +449,42 @@ pub async fn read(
     filter: &Filter,
     limit: usize,
 ) -> Result<(Vec<StreamRecord>, Cursor), ApiError> {
-    read_mode(store, sources, cursor, filter, limit, false).await
+    read_mode(
+        store,
+        sources,
+        cursor,
+        filter,
+        limit,
+        false,
+        &Tails::default(),
+    )
+    .await
+}
+
+/// A count/byte-bounded page of the stream as it is now: the archive, then
+/// what each shard's leader has yet to archive.
+async fn read_live(
+    gateway: &Arc<Gateway>,
+    store: &Store,
+    sources: &[String],
+    cursor: &Cursor,
+    filter: &Filter,
+    limit: usize,
+    health_references: bool,
+) -> Result<(Vec<StreamRecord>, Cursor), ApiError> {
+    // Before the archive is read, so that a record archived in between is
+    // in one or the other.
+    let tails = tail::fetch(gateway, sources, cursor).await;
+    read_mode(
+        store,
+        sources,
+        cursor,
+        filter,
+        limit,
+        health_references,
+        &tails,
+    )
+    .await
 }
 
 async fn read_mode(
@@ -443,6 +494,7 @@ async fn read_mode(
     filter: &Filter,
     limit: usize,
     health_references: bool,
+    tails: &Tails,
 ) -> Result<(Vec<StreamRecord>, Cursor), ApiError> {
     let mut scanned = cursor.clone();
     if limit == 0 {
@@ -450,7 +502,9 @@ async fn read_mode(
     }
     let mut heads = BTreeMap::new();
     for source in sources {
-        if let Some((incarnation, index, _)) = cursor.0.get(source).copied()
+        let position = cursor.0.get(source).copied();
+        if let Some((incarnation, index, _)) = position
+            && !tails.has_all_after(source, position)
             && trimmed(store, source, incarnation)
                 .await
                 .is_some_and(|trimmed| index.saturating_add(1) < trimmed)
@@ -461,7 +515,7 @@ async fn read_mode(
                     .to_owned(),
             ));
         }
-        if let Some(head) = next_head(store, source, cursor).await? {
+        if let Some(head) = next_head(store, source, cursor, tails).await? {
             heads.insert(source.clone(), head);
         }
     }
@@ -494,10 +548,10 @@ async fn read_mode(
                     .head()
                     .is_none_or(|next| next.position != head.position)
         }) {
-            cached = Some(CachedRun {
-                source: source.clone(),
-                incarnation: head.incarnation,
-                rows: store
+            let rows = if head.held {
+                tails.after(&source, after)
+            } else {
+                store
                     .feed_page(
                         &source,
                         head.incarnation,
@@ -506,7 +560,12 @@ async fn read_mode(
                     )
                     .await
                     .map_err(unavailable)?
-                    .into(),
+            };
+            cached = Some(CachedRun {
+                source: source.clone(),
+                incarnation: head.incarnation,
+                rows: rows.into(),
+                held: head.held,
             });
         }
         let record = cached
@@ -557,7 +616,7 @@ async fn read_mode(
             .and_then(CachedRun::head);
         if let Some(head) = next {
             heads.insert(source, head);
-        } else if let Some(head) = next_head(store, &source, &scanned).await? {
+        } else if let Some(head) = next_head(store, &source, &scanned, tails).await? {
             heads.insert(source, head);
         }
     }
@@ -777,7 +836,8 @@ async fn stream_inner(
         .is_some_and(|a| a.contains("text/event-stream"));
     if sse {
         // First read here, so a bad cursor answers with its status.
-        let (mut first, next) = read_mode(
+        let (mut first, next) = read_live(
+            &gateway,
             &store,
             &sources()?,
             &cursor,
@@ -830,8 +890,16 @@ async fn stream_inner(
                             ),
                             Err(_) => continue,
                         };
-                        match read_mode(&store, &sources, &next, &filter, 500, health_references)
-                            .await
+                        match read_live(
+                            &gateway,
+                            &store,
+                            &sources,
+                            &next,
+                            &filter,
+                            500,
+                            health_references,
+                        )
+                        .await
                         {
                             Ok((mut page, after)) => {
                                 if expand_events {
@@ -863,7 +931,8 @@ async fn stream_inner(
     }
     let deadline = tokio::time::Instant::now() + wait;
     loop {
-        let (mut records, next) = read_mode(
+        let (mut records, next) = read_live(
+            &gateway,
             &store,
             &sources()?,
             &cursor,

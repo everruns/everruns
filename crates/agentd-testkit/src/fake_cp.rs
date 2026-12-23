@@ -760,7 +760,6 @@ async fn feed(
         source: batch.source,
         incarnation: batch.incarnation,
         stored_through: through,
-        archive_now: false,
     }))
 }
 

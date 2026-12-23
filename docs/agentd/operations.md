@@ -123,7 +123,11 @@ What `agentd` does **not** promise:
   non-zero on any failure.
 - **Join small objects left by older versions.** Versions before 0.56 stored
   each part of a model call's prompt, and each feed batch, as its own object.
-  New ones are stored together. To join the old ones, look first and then run:
+  New ones are stored together: one object per model call, and one a minute per
+  shard for the feed (`AGENTD_FEED_ARCHIVE_SECS`; `0` stores each batch at
+  once), plus one per batch that points to session events. A namespace's
+  `stream_events` says which events those are. To join the old ones, look
+  first and then run:
 
   ```bash
   agentd repack --store s3://bucket/prefix --dry-run

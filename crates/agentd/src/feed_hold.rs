@@ -17,10 +17,11 @@
 //!   acknowledged. Two in a hundred production batches have one.
 //! - A draining shard holds nothing either: it is retired once its feed is
 //!   acknowledged.
-//! - An install that is its own control plane asks for each batch to be
-//!   archived at once (`FeedAck::archive_now`): the archive is the stream its
-//!   readers follow (`install_stream.rs`).
+//! - What is held is still readable: an install's stream takes the records
+//!   its archive does not have yet from the leader ([`HeldFeed`],
+//!   `install_stream_tail.rs`), so its readers don't wait for the archive.
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::dp::{FEED_INGEST_MAX_RECORDS, FeedRecord, Record};
@@ -58,12 +59,23 @@ pub(crate) fn urgent(records: &[FeedRecord]) -> bool {
         .any(|r| matches!(r.record, Record::Events { .. }))
 }
 
+/// What the leader holds, as a stream reader sees it: `records` follow
+/// `archived` without a gap, and everything through `archived` is in the
+/// archive. An older copy is still true, only shorter.
+#[derive(Clone, Default)]
+pub(crate) struct HeldFeed {
+    /// 0 until this node first leads.
+    pub incarnation: u64,
+    pub archived: Position,
+    pub records: Arc<Vec<FeedRecord>>,
+}
+
 #[derive(Default)]
 pub(crate) struct Held {
     incarnation: u64,
     /// The feed's acknowledged position when the first record was held.
     acked: Position,
-    records: Vec<FeedRecord>,
+    records: Arc<Vec<FeedRecord>>,
     bytes: usize,
     since: Option<Instant>,
 }
@@ -100,7 +112,21 @@ impl Held {
             self.since = Some(Instant::now());
         }
         self.bytes += bytes;
-        self.records.extend(records);
+        Arc::make_mut(&mut self.records).extend(records);
+    }
+
+    /// This, for readers; `incarnation` and `acked` are the shard's now.
+    fn view(&self, incarnation: u64, acked: Position) -> HeldFeed {
+        let (incarnation, archived) = if self.records.is_empty() {
+            (incarnation, acked)
+        } else {
+            (self.incarnation, self.acked)
+        };
+        HeldFeed {
+            incarnation,
+            archived,
+            records: self.records.clone(),
+        }
     }
 
     /// Whether to archive now. `feed_cap` is what the feed may hold in
@@ -132,6 +158,31 @@ impl Node {
         self.propose(Command::FeedAcked { through }).await?;
         *held = Held::default();
         Ok(())
+    }
+
+    /// Hold a delivered batch, and show it to the stream's readers.
+    pub(crate) fn hold(
+        &self,
+        held: &mut Held,
+        incarnation: u64,
+        acked: Position,
+        records: Vec<FeedRecord>,
+        bytes: usize,
+    ) {
+        let mut readable = self.control.feed_readable.lock();
+        // Let go of the shared copy first, so that adding copies nothing.
+        readable.records = Arc::default();
+        held.push(incarnation, acked, records, bytes);
+        *readable = held.view(incarnation, acked);
+    }
+
+    /// Show the stream's readers what is held now.
+    pub(crate) fn show_held(&self, held: &Held) {
+        let (incarnation, acked) = {
+            let state = self.shared.state.read();
+            (state.incarnation.max(1), state.feed.acked)
+        };
+        *self.control.feed_readable.lock() = held.view(incarnation, acked);
     }
 
     /// Archive what this leader delivered and still holds of `incarnation`,
@@ -193,6 +244,22 @@ mod tests {
         many.push(1, (0, 0), records(0..HELD_RECORDS as u64), 1);
         assert!(many.due(HOUR, CAP));
         const { assert!(HELD_RECORDS + crate::node_control::FEED_BATCH < FEED_INGEST_MAX_RECORDS) }
+    }
+
+    #[test]
+    fn readers_see_what_is_held_after_what_is_archived() {
+        let mut held = Held::default();
+        let view = held.view(1, (7, 0));
+        assert_eq!((view.incarnation, view.archived), (1, (7, 0)));
+        assert!(view.records.is_empty());
+        held.push(1, (7, 0), records(8..10), 10);
+        // A later acknowledgement never hides records it doesn't cover.
+        let view = held.view(1, (9, 0));
+        assert_eq!(view.archived, (7, 0));
+        assert_eq!(view.records.len(), 2);
+        // A reader's copy stays as it was.
+        held.push(1, (7, 0), records(10..11), 10);
+        assert_eq!((view.records.len(), held.len()), (2, 3));
     }
 
     #[test]
