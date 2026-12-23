@@ -3085,7 +3085,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.run_ci == 'true' && needs.changes.outputs.docs == 'true'
     # Notebook Rust builds must leave time for the site and release-card checks.
-    timeout-minutes: 30
+    # Without a cache (a new Cargo.lock) the server build alone takes 25 minutes.
+    timeout-minutes: 45
 
     defaults:
       run:

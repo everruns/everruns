@@ -304,6 +304,7 @@ async fn start_on_runtime(cfg: ServeConfig, host: Arc<dyn Host>) -> anyhow::Resu
             jwks_url: None,
             dp_key: Some(DpKey(dp_key)),
             controller: None,
+            feed_archive: crate::feed_hold::window(),
         }),
         services: cfg.services.clone(),
     };

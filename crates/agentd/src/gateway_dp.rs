@@ -153,6 +153,10 @@ pub fn shard_router(node: Arc<Node>) -> Router {
         )
         .route("/shard/tenants", get(shard_tenants).post(shard_tenants))
         .route("/shard/orgs", get(shard_orgs))
+        .route(
+            "/shard/feed/archive",
+            post(crate::feed_replay_api::shard_feed_archive),
+        )
         .with_state(node.clone())
         .merge(admin_router(node))
 }
@@ -184,7 +188,7 @@ fn admin_router(node: Arc<Node>) -> Router {
             "/dp/v1/orgs/{org}/config/leftovers",
             get(leftovers).post(clear_leftovers),
         )
-        .route("/dp/v1/feed/replay", post(replay))
+        .route("/dp/v1/feed/replay", post(crate::feed_replay_api::replay))
         .layer(axum::middleware::from_fn_with_state(
             node.cfg
                 .control_plane
@@ -194,21 +198,6 @@ fn admin_router(node: Arc<Node>) -> Router {
             crate::node_control::require_link_token,
         ))
         .with_state(node)
-}
-
-/// `POST /dp/v1/feed/replay`: resend archived feed records.
-async fn replay(
-    State(node): State<Arc<Node>>,
-    Json(replay): Json<crate::dp::FeedReplay>,
-) -> Result<Json<serde_json::Value>, ApiError> {
-    let resent = node
-        .replay_feed(&replay.source, replay.incarnation, replay.from_index)
-        .await
-        .map_err(|e| (StatusCode::BAD_GATEWAY, e.to_string()))?;
-    Ok(Json(serde_json::json!({
-        "command_id": replay.command_id,
-        "resent": resent,
-    })))
 }
 
 async fn config(
@@ -595,7 +584,7 @@ impl Gateway {
     }
 }
 
-fn leader_only(node: &Node) -> Result<(), ApiError> {
+pub(crate) fn leader_only(node: &Node) -> Result<(), ApiError> {
     if node.is_leader() {
         Ok(())
     } else {

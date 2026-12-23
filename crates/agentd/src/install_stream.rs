@@ -106,8 +106,8 @@ pub fn control_plane(gateway: Arc<Gateway>) -> Router {
         .with_state(gateway)
 }
 
-/// Every batch is stored as sent: the shard archives it next, which is
-/// what the stream reads.
+/// Every batch is stored as sent: the shard archives it next, and at once,
+/// which is what the stream reads.
 async fn feed(Json(batch): Json<FeedBatch>) -> Json<FeedAck> {
     let through = batch
         .records
@@ -117,6 +117,7 @@ async fn feed(Json(batch): Json<FeedBatch>) -> Json<FeedAck> {
         source: batch.source,
         incarnation: batch.incarnation,
         stored_through: through,
+        archive_now: true,
     })
 }
 

@@ -43,6 +43,7 @@ impl Database {
                 source: part.source.clone(),
                 incarnation: part.incarnation,
                 stored_through: (stored.0 as u64, stored.1 as u32),
+                archive_now: false,
             },
             stored_part: part.part_index,
             next_part,

@@ -141,8 +141,8 @@ pub const CANONICAL_INPUTS: SessionCommand = read(
 pub const LOG: SessionCommand = read("log", "the committed log in public form (an export)");
 /// The session's trace rows.
 pub const TRACE: SessionCommand = read("trace", "the session's trace rows");
-/// Stored parts of the session's model-call prompts, by digest
-/// (`?digests=a,b`), as JSON by digest.
+/// Stored parts of the session's model-call prompts, by digest or locator
+/// (`?digests=a,b@pack.offset.bytes`), as JSON by digest.
 pub const PROMPT_PARTS: SessionCommand = read(
     "prompt-parts",
     "stored parts of the session's model-call prompts, by digest",

@@ -66206,6 +66206,14 @@
           "bytes"
         ],
         "properties": {
+          "at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where the data plane stored the part, `<pack>.<offset>`: the object\nthat holds a call's new parts and the byte the part starts at.\nAbsent for a part stored on its own or by the control plane.",
+            "example": "4be1c0a9d2f35e78.18204"
+          },
           "bytes": {
             "type": "integer",
             "format": "int64",

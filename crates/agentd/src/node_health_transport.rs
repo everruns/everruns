@@ -566,12 +566,14 @@ mod tests {
             source: "other".into(),
             incarnation: 1,
             stored_through: (100, 0),
+            archive_now: false,
         };
         assert!(check_ack("shard-0", 1, (7, 9), &ack, true).is_err());
         let ack = FeedAck {
             source: "shard-0".into(),
             incarnation: 1,
             stored_through: (7, 8),
+            archive_now: false,
         };
         assert!(check_ack("shard-0", 1, (7, 9), &ack, true).is_err());
     }

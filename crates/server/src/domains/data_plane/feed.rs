@@ -115,6 +115,7 @@ async fn enqueue(cp: &ControlPlane, batch: FeedBatch, cursor: String) -> anyhow:
         source: batch.source,
         incarnation: batch.incarnation,
         stored_through: through,
+        archive_now: false,
     })
 }
 

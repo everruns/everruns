@@ -232,7 +232,7 @@ pub(crate) async fn shard(State(node): State<Arc<Node>>) -> Result<Json<ShardRep
         sessions: state.sessions.len(),
         active_turns: state.sessions.values().filter(|s| s.turn_running()).count(),
         queued_inputs: state.sessions.values().map(|s| s.queued()).sum(),
-        feed_pending: state.feed.records.len(),
+        feed_pending: node.feed_undelivered(state.feed.records.len()),
         rss_mb: crate::api::rss_mb(),
         stream_limit,
         active_streams,
