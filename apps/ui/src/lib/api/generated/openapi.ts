@@ -31973,7 +31973,10 @@ export interface components {
     };
     /** @description One logical Sandbox in the organization. */
     SandboxFleetItem: {
-      /** @description Agent the Session ran. */
+      /**
+       * @description Agent the Session ran.
+       * @example agent_01933b5a000070008000000000000002
+       */
       agent_id?: string | null;
       /**
        * @description Agent display name.
@@ -32044,7 +32047,10 @@ export interface components {
        * @example primary
        */
       role: string;
-      /** @description Owning Session; absent once the Session is deleted. */
+      /**
+       * @description Owning Session; absent once the Session is deleted.
+       * @example session_01933b5a000070008000000000000001
+       */
       session_id?: string | null;
       /**
        * @description Session title, kept after the Session is deleted.

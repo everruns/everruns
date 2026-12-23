@@ -79008,7 +79008,8 @@
               "string",
               "null"
             ],
-            "description": "Agent the Session ran."
+            "description": "Agent the Session ran.",
+            "example": "agent_01933b5a000070008000000000000002"
           },
           "agent_name": {
             "type": [
@@ -79113,7 +79114,8 @@
               "string",
               "null"
             ],
-            "description": "Owning Session; absent once the Session is deleted."
+            "description": "Owning Session; absent once the Session is deleted.",
+            "example": "session_01933b5a000070008000000000000001"
           },
           "session_title": {
             "type": [

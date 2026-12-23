@@ -47,11 +47,13 @@ pub struct SandboxFleetItem {
     #[schema(example = "primary")]
     pub role: String,
     /// Owning Session; absent once the Session is deleted.
+    #[schema(example = "session_01933b5a000070008000000000000001")]
     pub session_id: Option<String>,
     /// Session title, kept after the Session is deleted.
     #[schema(example = "Fix flaky CI")]
     pub session_title: Option<String>,
     /// Agent the Session ran.
+    #[schema(example = "agent_01933b5a000070008000000000000002")]
     pub agent_id: Option<String>,
     /// Agent display name.
     #[schema(example = "Coder")]
