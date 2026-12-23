@@ -13,6 +13,10 @@ apply. Consumers are virtual users, separate from console members.
 
 ## Deploy
 
+The all-in-one image (`ghcr.io/everruns/everruns`) contains this app and runs it when
+`CHAT_DOMAIN` is set (`crates/server/src/all_in_one/chat.rs`). Everywhere else, deploy it
+as below.
+
 Run the server migrations first. Build this directory with `pnpm install
 --frozen-lockfile && pnpm build`, or build its Dockerfile from the repository
 root. Keep the sibling `apps/ui/generative-ui` package and the UI security

@@ -712,7 +712,7 @@ The UI makes all REST API requests (including SSE) to `/api/*` paths. The backen
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `AUTH_MODE` and `AUTH_*` | Depends on `DEPLOYMENT_GRADE` | Authentication mode and its settings (`AUTH_BASE_URL`, `AUTH_JWT_SECRET`, `AUTH_LOGIN_ORIGIN`, and others). See [Authentication](/sre/runbooks/authentication/). |
-| `RATE_LIMIT_API_REQUESTS_PER_MINUTE` | `1200` | API request rate limit per minute. Uses Valkey when `VALKEY_URL` is set, otherwise a per-instance in-memory limiter. |
+| `RATE_LIMIT_API_REQUESTS_PER_MINUTE` | `1200` | API request rate limit per minute. Uses Valkey when `VALKEY_URL` is set, otherwise a per-instance in-memory limiter. A data plane's own calls to the server are counted apart, at 20 times this limit. |
 | `TRUSTED_PROXY_HOPS` | `1` | Number of trusted reverse proxies in front of the server. The client IP is taken from `X-Forwarded-For` counting this many entries from the right. Raise it if a CDN or load balancer sits in front of your reverse proxy. |
 | `EVENT_RETENTION_DAYS` | `0` (disabled) | Archive session events older than this many days. A background task runs hourly. |
 | `DATABASE_POOL_MAX` | Derived | Maximum PostgreSQL connections in the request pool. See [Database pool sizing](#database-pool-sizing). |

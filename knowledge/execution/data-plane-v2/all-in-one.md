@@ -36,9 +36,15 @@ Code: `crates/server/src/all_in_one/`, `crates/agentd/src/linked.rs`,
   Next.js standalone files and `node` are present; without them the API still
   serves.
 
+- **Hosted chat pages and Applications** (`apps/chat-ui`), as a second Node.js
+  child process, when `CHAT_DOMAIN` is set and the app's files are present. The
+  image carries them; `everruns serve` does not download them.
+
 The public port routes the way the Compose Caddyfile does: API paths and
 `/v1/fsd` go to the edge, which sends a data plane session's calls to the shard
 and every other call to the API. All other paths go to the console.
+A hostname below `CHAT_DOMAIN` is decided first: all its paths go to the chat
+process, never to the console or the API.
 
 ## What it leaves out
 
@@ -89,6 +95,15 @@ and every other call to the API. All other paths go to the console.
   `StandardHost` that deployment's own agentd binary uses, so a product built
   on the server (the hosted SaaS) runs the same composition in one process as
   in its separate deployments. `all_in_one::run` is the OSS composition.
+- **The chat pages get their own access and nothing else.** They serve the
+  public, so their process starts with an empty environment plus its own
+  settings, and a database login limited to `hosted_chat_credentials`. The mode
+  makes that login in the bundled PostgreSQL. With `DATABASE_URL` the operator
+  makes it and sets `CHAT_DATABASE_URL`: the mode does not create roles in a
+  database it does not own.
+- **Chat settings never stop the server.** The chat pages need a wildcard
+  domain, HTTPS in front and an identity provider, so they are off by default,
+  and a partial configuration turns off only them, naming what is missing.
 - **Generated secrets are kept in one file.** `<data>/secrets.env` (mode 0600)
   holds the encryption key, the data plane link's token and key, the JWT
   secret, and the admin and database passwords. They are made once. A variable

@@ -529,7 +529,7 @@ jobs:
   # downloads to run the console natively.
   build-all-in-one-image:
     name: Build All-in-one Image
-    needs: [resolve-source, build-binaries, build-ui-image]
+    needs: [resolve-source, build-binaries, build-ui-image, build-chat-ui-image]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -586,6 +586,7 @@ jobs:
           push: true
           build-args: |
             UI_IMAGE=${{ env.IMAGE_BASE }}/everruns-ui:${{ needs.resolve-source.outputs.sha }}
+            CHAT_IMAGE=${{ env.IMAGE_BASE }}/everruns-chat-ui:${{ needs.resolve-source.outputs.sha }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
 

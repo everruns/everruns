@@ -423,6 +423,10 @@ fn http_client() -> &'static reqwest::Client {
     CLIENT.get_or_init(|| {
         reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
+            // No idle connections: sign-ins are rare, so a kept one is usually
+            // dead by the next. In tests it also outlives the runtime that
+            // made it, and a mock provider reusing the port then hits it.
+            .pool_max_idle_per_host(0)
             .timeout(Duration::from_secs(10))
             .build()
             .unwrap_or_default()
