@@ -154,15 +154,6 @@ pub use user_mcp::{
     user_mcp_use_enabled,
 };
 
-/// Register the hosted platform-management capabilities on a registry.
-pub fn register_platform_capabilities(
-    registry: &mut everruns_core::capabilities::CapabilityRegistry,
-) {
-    registry.register(PlatformCapability);
-    registry.register(PlatformManagementCapability);
-    registry.register(published_views::PublishedViews);
-}
-
 /// Register environment-backed capabilities compiled into the hosted product.
 #[cfg(feature = "environment-capabilities")]
 pub fn register_environment_capabilities(
@@ -247,6 +238,9 @@ pub fn register_node_capabilities(
     // sandbox provider — so they are composed here rather than shipped by the
     // kernel.
     registry.register(SessionCapability);
+    // Slack's model view renders the session's own Slack history for the
+    // model: node-local, unlike Slack's actions, which the server serves.
+    registry.register(SlackModelViewCapability);
     registry.register(automatic_session_titles::AutomaticSessionTitlesCapability);
     // No flag: adding the capability is the opt-in (react tool + setting).
     registry.register(reactions::ReactionsCapability);
@@ -299,29 +293,49 @@ pub fn register_node_capabilities(
 
 /// Register the capabilities that read control-plane data (org settings,
 /// Knowledge, Slack installs, approved plugins, the chatting person's MCP
-/// servers, published views, the model catalog). They stay in the hosted
-/// composition; plain agentd leaves them to the control plane.
+/// servers, published views, the model catalog). The control plane keeps
+/// them all for validation and its catalog; a data plane gets only
+/// [`register_control_plane_native_capabilities`], because the server serves
+/// the rest over MCP.
 pub fn register_control_plane_capabilities(
+    registry: &mut everruns_core::capabilities::CapabilityRegistry,
+) {
+    register_served_capabilities(registry);
+    register_control_plane_native_capabilities(registry);
+}
+
+/// The control-plane capabilities the server serves whole over MCP
+/// (`injected:{id}`, native tool names). The server rewrites every agent it
+/// sends a data plane to the served copy, and its runtime catalog does the
+/// same for anything a node builds itself, so a data plane never runs this
+/// code. Decision (2026-12-22): kept out of the data-plane registry so a
+/// node needs no Everruns product code for them.
+pub fn register_served_capabilities(
     registry: &mut everruns_core::capabilities::CapabilityRegistry,
 ) {
     // First channel adapter to implement `Capability::tools()` (EVE-1024). It
     // is inert outside a Slack-originated session: the invoker seam resolves
-    // the session's Slack endpoint and fails closed when there is none, so
-    // registering it unconditionally costs an agent nothing until a Slack
-    // endpoint creates its session.
+    // the session's Slack endpoint and fails closed when there is none.
     registry.register(SlackCapability);
-    registry.register(SlackModelViewCapability);
-    // Inert outside the hosted control plane, which resolves the chatting
-    // person's servers per turn.
+    // The control plane resolves the chatting person's servers per turn.
     registry.register(UserMcpCapability);
-    // Inert without the control plane's Poppy client, which holds the keys
-    // and runs the protocol (knowledge/integrations/poppy-personal-agent.md).
+    // The control plane's Poppy client holds the keys and runs the protocol
+    // (knowledge/integrations/poppy-personal-agent.md).
     registry.register(PoppyClientCapability);
-    // Inert without the control plane, which holds the organization's
-    // approved plugins (knowledge/integrations/plugins.md).
+    // The control plane holds the organization's approved plugins
+    // (knowledge/integrations/plugins.md).
     registry.register(PluginsCapability);
-    registry.register(DataKnowledgeCapability);
     registry.register(knowledge::KnowledgeCapability);
+    registry.register(PlatformCapability);
+}
+
+/// The control-plane capabilities a data plane still runs natively: their
+/// tools ask the control plane for data per call (platform commands,
+/// knowledge queries) until the server serves them whole.
+pub fn register_control_plane_native_capabilities(
+    registry: &mut everruns_core::capabilities::CapabilityRegistry,
+) {
+    registry.register(DataKnowledgeCapability);
     registry.register(CitationRetrievalCapability);
     registry.register(CitationWebCapability);
     registry.register(CitationVerificationCapability);
@@ -332,7 +346,8 @@ pub fn register_control_plane_capabilities(
         registry.register(everruns_integrations::openrouter::ModelScoutCapability);
         registry.register(everruns_integrations::openrouter::OpenRouterWorkspaceCapability);
     }
-    register_platform_capabilities(registry);
+    registry.register(PlatformManagementCapability);
+    registry.register(published_views::PublishedViews);
 }
 
 /// The portable built-in capabilities every hosted registry starts from.

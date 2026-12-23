@@ -93,3 +93,55 @@ item = "extension:McpLoginPrompterExt"
 side = "v1"
 reason = "The same controller service starts personal sign-in. The signed router test verifies a pending prompt reaches the caller and refuses an unattended start."
 approved = "2026-12-16 owner, data plane qualification review"
+
+# Proposed and owner-approved 2026-12-23 with the agentd placement cleanup (step 2): nodes no
+# longer carry these capabilities; the control plane serves each whole over
+# MCP and rewrites every agent it sends a data plane to the served copy.
+
+[[accepted]]
+point = "W1"
+capability = "knowledge"
+item = "outcome"
+side = "v1"
+reason = "Served whole by the control plane (register_served_capabilities): attach_for_data_plane rewrites `knowledge` to its injected copy and the runtime catalog maps a bare `knowledge` the same way, so agentd carries no native copy."
+approved = "2026-12-23 owner, project thread"
+
+[[accepted]]
+point = "W1"
+capability = "platform"
+item = "outcome"
+side = "v1"
+reason = "Served whole by the control plane (register_served_capabilities): attach_for_data_plane rewrites `platform` to its injected copy and the runtime catalog maps a bare `platform` the same way, so agentd carries no native copy."
+approved = "2026-12-23 owner, project thread"
+
+[[accepted]]
+point = "W1"
+capability = "plugins"
+item = "outcome"
+side = "v1"
+reason = "Served whole by the control plane (register_served_capabilities): attach_for_data_plane rewrites `plugins` to its injected copy and the runtime catalog maps a bare `plugins` the same way, so agentd carries no native copy."
+approved = "2026-12-23 owner, project thread"
+
+[[accepted]]
+point = "W1"
+capability = "poppy_client"
+item = "outcome"
+side = "v1"
+reason = "Served whole by the control plane (register_served_capabilities): attach_for_data_plane rewrites `poppy_client` to its injected copy and the runtime catalog maps a bare `poppy_client` the same way, so agentd carries no native copy."
+approved = "2026-12-23 owner, project thread"
+
+[[accepted]]
+point = "W1"
+capability = "slack"
+item = "outcome"
+side = "v1"
+reason = "Served whole by the control plane (register_served_capabilities): attach_for_data_plane rewrites `slack` to its injected copy and the runtime catalog maps a bare `slack` the same way, so agentd carries no native copy."
+approved = "2026-12-23 owner, project thread"
+
+[[accepted]]
+point = "W1"
+capability = "user_mcp"
+item = "outcome"
+side = "v1"
+reason = "Served whole by the control plane (register_served_capabilities): attach_for_data_plane rewrites `user_mcp` to its injected copy and the runtime catalog maps a bare `user_mcp` the same way, so agentd carries no native copy."
+approved = "2026-12-23 owner, project thread"
