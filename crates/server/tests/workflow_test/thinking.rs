@@ -915,7 +915,17 @@ async fn test_reasoning_reaches_api_sanitized_and_classified() {
         let data: Value = resp.json().await.unwrap_or_default();
         let empty = vec![];
         let messages = data["data"].as_array().unwrap_or(&empty);
-        if let Some(m) = messages.iter().find(|m| m["role"] == "agent") {
+        // The first agent message may only contain a tool call. Keep its
+        // failure metadata for diagnostics, but wait for the reasoning part.
+        if let Some(m) = messages.iter().rfind(|m| m["role"] == "agent") {
+            agent_message = Some(m.clone());
+        }
+        if let Some(m) = messages.iter().find(|m| {
+            m["role"] == "agent"
+                && m["content"]
+                    .as_array()
+                    .is_some_and(|parts| parts.iter().any(|part| part["type"] == "reasoning"))
+        }) {
             agent_message = Some(m.clone());
             break;
         }
