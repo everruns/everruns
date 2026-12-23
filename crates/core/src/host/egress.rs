@@ -251,6 +251,13 @@ impl DirectEgressService {
     /// Decide the policy for one request: the system policy, then the deny
     /// feeds for anything the curated allowlist did not admit.
     async fn decide_policy(&self, request: &EgressRequest) -> PolicyDecision {
+        // Decision: nothing leaves the deployment here. When the control plane
+        // and the data plane share a process (all-in-one), the policy meant
+        // for tenant traffic also saw the data plane's own calls and refused
+        // every injected capability (2026-12-22).
+        if request.own_service {
+            return PolicyDecision::NoPolicy;
+        }
         let decision = self.decide_system_policy(request).await;
         if matches!(
             decision,
@@ -491,7 +498,11 @@ impl DirectEgressService {
     }
 
     fn build_request(&self, request: EgressRequest) -> EgressResult<reqwest::RequestBuilder> {
-        let proxy = self.proxy.for_kind(&request.kind)?.cloned();
+        let proxy = if request.own_service {
+            None
+        } else {
+            self.proxy.for_kind(&request.kind)?.cloned()
+        };
         let EgressRequest {
             method,
             url,
