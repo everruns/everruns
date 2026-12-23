@@ -111,8 +111,7 @@ the `oidc` mode, not a mode of its own:
 ```
 
 The keys come from AgentID discovery; the preset never names a JWKS URL.
-Saving requires a non-empty audience. The Channels form offers it for AG-UI and
-Public Chat (beside Google); A2A uses the same JSON through the API.
+Saving requires a non-empty audience. The Channels form offers it for AG-UI; A2A uses the same JSON through the API.
 
 When the issuer is AgentID and the keys are discovered, the verifier also
 requires ES256 and `actor_type = "agent"` (checked after the signature), and
@@ -139,7 +138,6 @@ Each agent channel has a stable channel ID. Canonical ingress routes use
 - Webhook: `POST /webhook`.
 - API endpoint: `POST /sessions`, plus its session read, message, and cancel
   subroutes.
-- Public Chat: `GET /public-chat/config` and `POST /public-chat`.
 
 App-scoped aliases have been removed; callers use the channel address.
 

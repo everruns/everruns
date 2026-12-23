@@ -46,13 +46,10 @@ export const messages: Readonly<Record<string, string>> = {
   "{value0} trigger · {value1}": "{value0} Auslöser · {value1}",
   "{value0}, {value1} default harness": "{value0}, {value1} Standard-Ausführungsumgebung",
   "{value0}, {value1}, {value2}": "{value0}, {value1}, {value2}",
-  "0 = never expire a visitor session.": "0 = Eine Besuchersitzung läuft nie ab.",
   "0 = never expire the fcp_session cookie.": "0 = Das fcp_session-Cookie läuft nie ab.",
   "0 to": "0 bis",
-  "0x4AAAAAAA...": "0x4AAAAAAA...",
   "1 agent setting needs": "1 Agenteneinstellung erforderlich",
   "1. Channel type": "1. Kanaltyp",
-  "1234-abc.apps.googleusercontent.com": "1234-abc.apps.googleusercontent.com",
   "2. Configure": "2. Konfigurieren",
   "A missing sign-in fails the call with a link to settings. For channels that cannot show cards.":
     "Eine fehlende Anmeldung führt dazu, dass der Anruf mit einem Link zu den Einstellungen fehlschlägt. Für Kanäle, die keine Karten anzeigen können.",
@@ -124,7 +121,6 @@ export const messages: Readonly<Record<string, string>> = {
   "All repositories": "Alle Repositorys",
   "All sessions": "Alle Sitzungen",
   "Allowed domains": "Zulässige Domänen",
-  "Allowed domains (optional)": "Erlaubte Domänen (optional)",
   "Already attached": "Bereits angehängt",
   "already has connected.": "hat bereits eine Verbindung hergestellt.",
   "Also needs a": "Benötigt außerdem eine",
@@ -171,7 +167,6 @@ export const messages: Readonly<Record<string, string>> = {
     "Blockieren Sie jeden Tool-Aufruf, der Kundendatensätze löscht.",
   Blocked: "Blockiert",
   "Bootstrap commands": "Bootstrap-Befehle",
-  "Bot mitigation (Cloudflare Turnstile)": "Bot-Abwehr (Cloudflare Turnstile)",
   "Bot token": "Bot-Token",
   "Both its current and previous secrets stop working at once. A revoked key cannot be restored.":
     "Sowohl die aktuellen als auch die vorherigen Geheimnisse funktionieren auf einmal nicht mehr. Ein widerrufener Schlüssel kann nicht wiederhergestellt werden.",
@@ -193,8 +188,6 @@ export const messages: Readonly<Record<string, string>> = {
   "Case results (": "Fallergebnisse (",
   "Case sensitive": "Groß- und Kleinschreibung beachten",
   Categories: "Kategorien",
-  "Challenge anonymous visitors before they can chat. Signed-in visitors are exempt.":
-    "Fordern Sie anonyme Besucher heraus, bevor sie chatten können. Angemeldete Besucher sind davon ausgenommen.",
   "Change Agent source": "Agentenquelle ändern",
   "Change model": "Modell ändern",
   "Change source": "Quelle ändern",
@@ -224,8 +217,6 @@ export const messages: Readonly<Record<string, string>> = {
   "Clear search": "Suche löschen",
   CLI: "CLI",
   Collapse: "Reduzieren",
-  "Comma-separated. Leave blank to allow any Google account.":
-    "Komma-getrennt. Lassen Sie das Feld leer, um jedes Google-Konto zuzulassen.",
   "Comments and reviews appear under the agent's own name. You create the App in your personal GitHub account or in a GitHub organization, and it can only work on that account's repositories.":
     "Kommentare und Bewertungen erscheinen unter dem eigenen Namen des Agenten. Sie erstellen die App in Ihrem persönlichen GitHub-Konto oder in einer GitHub-Organisation und sie kann nur in den Repositorys dieses Kontos funktionieren.",
   Communication: "Kommunikation",

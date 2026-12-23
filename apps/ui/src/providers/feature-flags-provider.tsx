@@ -18,7 +18,6 @@ const DEFAULT_FLAGS: FeatureFlags = {
   skills: false,
   voice: false,
   observers: false,
-  public_chat: false,
 };
 
 export interface FeatureFlagsContextValue {

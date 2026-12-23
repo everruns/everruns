@@ -1,5 +1,5 @@
 // Application state only. Framework owns canonical session journals and recovery.
-import { stableJson } from "../../../crates/durable-object/worker/src/storage.js";
+import { stableJson } from "../../durable-object/worker/src/storage.js";
 
 export function emptyRoom() {
   return {

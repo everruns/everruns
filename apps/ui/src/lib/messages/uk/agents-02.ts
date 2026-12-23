@@ -4,7 +4,6 @@ export const messages: Readonly<Record<string, string>> = {
     "Максимальна кількість токенів в одній відповіді моделі. Залиште поле порожнім, щоб використовувати обмеження постачальника.",
   "Example Agents": "Приклади агентів",
   "example.com": "example.com",
-  "example.com, partner.com": "example.com, partner.com",
   "Executable implementations must be bound by the destination.":
     "Виконувані реалізації мають бути прив’язані до місця призначення.",
   Explicit: "Явне",
@@ -19,7 +18,6 @@ export const messages: Readonly<Record<string, string>> = {
   "Failure time window": "Вікно часу відмови",
   "Fall back to the next provider, then free search":
     "Поверніться до наступного постачальника, а потім звільніть пошук",
-  "Falls back to the agent name": "Повертається до імені агента",
   "Fastest first reply": "Найшвидша перша відповідь",
   "FCP-only limiter namespace; cannot share buckets with other channels.":
     "Простір імен обмеження FCP; не може ділитися сегментами з іншими каналами.",
@@ -55,8 +53,6 @@ export const messages: Readonly<Record<string, string>> = {
     "GitHub показує цього агента з логотипом за замовчуванням, доки його не буде завантажено в його програму, і GitHub не пропонує спосіб встановити його для вас.",
   "GitHub triggers": "Тригери GitHub",
   "Give it its own GitHub App": "Надайте йому власний додаток GitHub",
-  "Google OAuth client ID": "Ідентифікатор клієнта Google OAuth",
-  "Google sign-in": "Вхід у Google",
   Greeting: "Вітання",
   "guided setup": "покрокове налаштування",
   "gVisor container": "gVisor контейнер",
@@ -120,8 +116,6 @@ export const messages: Readonly<Record<string, string>> = {
   "Leave blank to keep existing token": "Залиште поле порожнім, щоб зберегти існуючий маркер",
   "Leave empty for the repository root. Folder packages include declared files and skills.":
     "Залиште порожнім для кореня сховища. Пакети папок містять оголошені файли та навички.",
-  "Let AI agents sign in with their AgentID. Every request must present a valid AgentID token for your client; signed-in agents skip the Turnstile challenge.":
-    "Дозвольте агентам AI входити за допомогою свого AgentID. Кожен запит має містити дійсний маркер AgentID для вашого клієнта; агенти, які ввійшли в обліковий запис, пропускають виклик Turnstile.",
   Lifecycle: "Життєвий цикл",
   "Limit this integration to one Slack channel. Leave blank to accept any Slack channel in the workspace.":
     "Обмежте цю інтеграцію одним каналом Slack. Залиште поле порожнім, щоб прийняти будь-який канал Slack у робочій області.",
@@ -144,7 +138,6 @@ export const messages: Readonly<Record<string, string>> = {
   "Loading the Slack app manifest…": "Завантаження маніфесту програми Slack…",
   "Loading trigger...": "Тригер завантаження...",
   "Loading triggers…": "Тригери завантаження…",
-  "Logo URL": "URL-адреса логотипу",
   "Lower this if the provider says it can only afford fewer tokens.":
     "Знизьте значення, якщо постачальник каже, що може дозволити собі лише меншу кількість токенів.",
   "Make {value0} default": "Зробити {value0} типовим",
@@ -269,7 +262,6 @@ export const messages: Readonly<Record<string, string>> = {
   "Open the agent": "Відкрийте агент",
   "Open trigger editor": "Відкрити редактор тригерів",
   "Open Work Chat": "Відкрити робочий чат",
-  "Optional bearer token": "Необов’язковий маркер носія",
   "Org default (": "Організація за замовчуванням (",
   "Org default ({value0})": "Організація за умовчанням ({value0})",
   "Organization account": "Рахунок організації",
@@ -343,7 +335,6 @@ export const messages: Readonly<Record<string, string>> = {
   "Refreshing checks": "Оновлення перевірок",
   "Regenerate AG-UI token": "Відновити маркер AG-UI",
   "Regenerate FCP token": "Відновити маркер FCP",
-  "Regenerate Public Chat token": "Відновити маркер публічного чату",
   "Relative paths in the new session’s file tree. Skill support files are included.":
     "Відносні шляхи в дереві файлів нового сеансу. Файли підтримки навичок включені.",
   "Remove attachment": "Видалити вкладення",

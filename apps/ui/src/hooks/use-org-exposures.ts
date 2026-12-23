@@ -6,13 +6,7 @@ import { useAgents } from "./use-agents";
 import { isTriggerChannel } from "./use-agent-channels";
 import { listAgentChannels } from "@/lib/api/agent-channels";
 import { queryKeys } from "@/lib/query-keys";
-import type {
-  Agent,
-  AgUiChannelConfig,
-  AgentChannel,
-  FcpChannelConfig,
-  PublicChatChannelConfig,
-} from "@/lib/api/types";
+import type { Agent, AgUiChannelConfig, AgentChannel, FcpChannelConfig } from "@/lib/api/types";
 
 /// Why an exposure is not accepting traffic, or that it is.
 ///
@@ -48,13 +42,6 @@ export function resolveExposureState(
 /// transport whose config we cannot read counts as *not* known-anonymous rather
 /// than silently clean, so a parse failure never hides a public surface.
 export function isAnonymousExposure(channel: AgentChannel): boolean {
-  if (channel.channel_type === "public_chat") {
-    const config = channel.channel_config as PublicChatChannelConfig;
-    const auth = channel.auth ?? config.auth;
-    const hasSignIn = !!auth && auth.mode !== "anonymous";
-    const tokenProtected = !!config.token_configured || !!config.token;
-    return !hasSignIn && !tokenProtected && config.anonymous !== false;
-  }
   if (channel.channel_type === "ag_ui") {
     const config = channel.channel_config as AgUiChannelConfig;
     const auth = channel.auth ?? config.auth;

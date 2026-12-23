@@ -4,7 +4,6 @@ use serde_json::{Map, Value};
 
 fn fields(kind: &str) -> &'static [&'static str] {
     match kind {
-        "public_chat" => &["branding", "rate_limit_per_minute"],
         "schedule" => &["cron_expression", "timezone", "message", "session_mode"],
         "webhook" => &["message", "session_mode"],
         "ag_ui" => &["generic_tool_text", "rate_limit_per_minute"],

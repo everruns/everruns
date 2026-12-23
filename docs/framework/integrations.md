@@ -31,7 +31,6 @@ everruns = { version = "0.52", features = ["openai", "web-search", "web-fetch"] 
 | Session filesystem | `filesystem` (default) | [File System](/capabilities/file-system/) |
 | Bashkit sandboxed shell | `bashkit` | [Bashkit Shell](/capabilities/bashkit-shell/) |
 | Shell on the host machine | `host-shell` | [Host Shell](/capabilities/host-shell/) |
-| Lua sandbox | `lua` | [Capability integrations](/framework/capability-integrations/#framework-features) |
 
 ## Models, media and judgment
 

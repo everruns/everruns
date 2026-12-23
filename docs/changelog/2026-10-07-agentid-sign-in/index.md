@@ -16,16 +16,12 @@ Channels can accept [AgentID](https://www.agentid.com), a sign-in for AI agents.
 A2A, AG-UI and Public Chat channels take AgentID bearer tokens, and each agent
 that signs in becomes its own end user in the organization.
 
-To let agents sign in to a Public Chat channel, register an AgentID client, set
-`AGENTID_CLIENT_ID` and `AGENTID_CLIENT_SECRET` on the server, and set the
-channel's sign-in to **AgentID**. The chat page then shows **Continue with
-AgentID**.
+**Update.** [Public Chat has been retired](/changelog/2026-12-23-retired-experiments/).
+For AG-UI and A2A, sign in through your application and send the AgentID token
+issued for the client ID configured on the channel.
 
-```bash
-# Server environment; the AgentID client's redirect URI is
-# {API base URL}/v1/agentid/callback
-AGENTID_CLIENT_ID=your-agentid-client-id
-AGENTID_CLIENT_SECRET=your-agentid-client-secret
+```http
+Authorization: Bearer <agentid-token>
 ```
 
 Going the other way, the experimental **AgentID sign-in** capability gives an

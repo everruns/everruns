@@ -46,7 +46,7 @@ pub(super) async fn authorize_ag_ui_request(
     };
     // THREAT[TM-AUTHZ-005]: `auth.mode = anonymous` is not a credential
     // policy, so it must take the anonymous branch below (the `anonymous`
-    // lock and shared token) rather than bypass it. Matches Public Chat.
+    // lock and shared token) rather than bypass it.
     let real_auth = channel.auth.as_deref().filter(|auth| {
         auth.mode != crate::domains::agent_channels::record::ChannelAuthMode::Anonymous
     });
@@ -131,7 +131,7 @@ pub(super) async fn authorize_ag_ui_request(
     })
 }
 
-pub(crate) async fn resolve_ingress_identity(
+async fn resolve_ingress_identity(
     state: &AgUiState,
     org: i64,
     provider: &str,
@@ -157,7 +157,7 @@ pub(crate) async fn resolve_ingress_identity(
     Ok(user.id)
 }
 
-pub(crate) async fn runtime_channel_account(
+async fn runtime_channel_account(
     state: &AgUiState,
     endpoint: &str,
     headers: &HeaderMap,

@@ -44,11 +44,11 @@ only after its awaited Framework completion hooks settle.
 
 ## Native and isolate placements
 
-The [native example](https://github.com/everruns/everruns/tree/main/crates/durable-object/examples)
+The [native example](https://github.com/everruns/everruns/tree/main/examples/durable-object/examples)
 registers an ordinary Agent on Engine and supplies that Engine to an authenticated
 `Executor`. Activation validates the authoritative binding and retained registry.
 The [Wasm application](https://github.com/everruns/everruns/tree/main/examples/durable-object-agent)
-uses the same [Agent definition](https://github.com/everruns/everruns/blob/main/crates/durable-object/examples/shared/agent.rs),
+uses the same [Agent definition](https://github.com/everruns/everruns/blob/main/examples/durable-object/examples/shared/agent.rs),
 which imports only `everruns`. Its Workers `/v1` adapter calls Engine for creation,
 admission and queries, and uses bounded canonical pages for SSE replay. JavaScript
 handles transport, storage and alarms; Rust owns agent and tool policy.
@@ -72,7 +72,7 @@ A journal does not preserve ephemeral container files, secrets, background tasks
 channels or schedules. Unsupported requirements must be refused before admission.
 The adapter's default secret backend refuses plaintext storage.
 
-See the [adapter setup and tests](https://github.com/everruns/everruns/tree/main/crates/durable-object)
+See the [adapter setup and tests](https://github.com/everruns/everruns/tree/main/examples/durable-object)
 for workerd and Cloudflare qualification. A test qualifies its
 specific revision, placement and failure domain; local emulator results do not
 establish production bucket or network-partition guarantees.

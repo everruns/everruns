@@ -20,7 +20,7 @@ in-process `Channels` coordinator alongside `ChannelHost`.
 
 Slack is the first migration and the parity bar. [Discord](discord.md) uses the
 same host for Gateway conversations; AgentMail powers [email inboxes](email.md).
-Providers qualify independently. A2A, AG-UI, Poppy, voice, public chat and the Agent Execution API retain their
+Providers qualify independently. A2A, AG-UI, Poppy, voice and the Agent Execution API retain their
 own protocol contracts.
 
 The bridge pins the published Rust `0.1.0-alpha.8` core and Slack packages, tagged
@@ -305,7 +305,7 @@ readiness assumption. Implement the selected provider after the Slack cutover ga
 | WhatsApp | Business/phone installation scope; signed batches; reply-window context across restarts; explicit approved templates and opted-in recipients for proactive posts; delivery/read statuses separate from acceptance; no edit/history fiction |
 | Microsoft Teams | Tenant/app/service-URL binding, fresh trusted signing keys, token refresh, native activity/reply identity and authorized Adaptive Card actions; package availability and real tenant qualification |
 | GitHub / Linear | Reuse their existing Everruns connection identities and triggers; distinguish invocation from conversational replies so one event does not start work twice; preserve namespaced comment/session identities and native activity limitations |
-| X / Web | Separate product scope and readiness review; Web is not a reason to replace existing AG-UI/public-chat security or state contracts; verify publication and provider-origin evidence independently |
+| X / Web | Separate product scope and readiness review; Web is not a reason to replace existing AG-UI security or state contracts; verify publication and provider-origin evidence independently |
 
 Every new provider needs management/API/schema/UI registration, encrypted credential
 resolution, installation-scoped bindings, actor policy, capability-specific hints,

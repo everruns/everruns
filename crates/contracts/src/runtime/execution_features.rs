@@ -3,87 +3,7 @@
 
 use crate::runtime::{DeploymentGrade, FeatureFlagDefinition, FeatureFlagGrade};
 
-// Registration defaults are shared with the hosted catalog: promoting a default
-// must change API availability and actual registry composition together.
-/// Default rollout grade for container sandboxes.
-pub const CONTAINER_SANDBOX_DEFAULT_GRADE: FeatureFlagGrade = FeatureFlagGrade::Off;
-/// Default rollout grade for Lua execution.
-pub const LUA_DEFAULT_GRADE: FeatureFlagGrade = FeatureFlagGrade::Off;
-
-/// Deployment availability for optional execution infrastructure.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
-pub struct InternalFeatureFlags {
-    /// Container sandbox execution is available for registration.
-    pub container_sandbox: bool,
-    /// Lua execution is available for registration.
-    pub lua: bool,
-}
-
-impl InternalFeatureFlags {
-    /// Resolve infrastructure availability for the environment deployment.
-    pub fn from_env() -> Self {
-        Self::for_deployment(DeploymentGrade::from_env())
-    }
-
-    /// Resolve infrastructure availability for the requested deployment.
-    pub fn for_deployment(deployment: DeploymentGrade) -> Self {
-        let enabled =
-            |name, default| FeatureFlagGrade::from_env(name, default).available(deployment);
-        Self {
-            container_sandbox: enabled(
-                "FEATURE_CONTAINER_SANDBOX",
-                CONTAINER_SANDBOX_DEFAULT_GRADE,
-            ),
-            lua: enabled("FEATURE_LUA", LUA_DEFAULT_GRADE),
-        }
-    }
-
-    /// Whether the named infrastructure gate permits registration.
-    pub fn is_enabled(&self, flag: &str) -> bool {
-        match flag {
-            "container_sandbox" => self.container_sandbox,
-            "lua" => self.lua,
-            _ => false,
-        }
-    }
-}
-
-/// Deployment registration decisions before hosted organisation policy is applied.
-#[derive(Debug, Clone)]
-pub struct ExecutionFeatureDecisions {
-    /// Optional infrastructure registration gates.
-    pub internal: InternalFeatureFlags,
-    deployment: DeploymentGrade,
-}
-
-impl ExecutionFeatureDecisions {
-    /// Resolve feature availability for the requested deployment.
-    pub fn from_env(deployment: DeploymentGrade) -> Self {
-        Self {
-            internal: InternalFeatureFlags::for_deployment(deployment),
-            deployment,
-        }
-    }
-
-    /// Whether a named gate permits capability registration.
-    pub fn is_enabled(&self, flag: &str) -> bool {
-        match flag {
-            "container_sandbox" | "lua" => self.internal.is_enabled(flag),
-            _ => FeatureFlagGrade::from_env(
-                &format!("FEATURE_{}", flag.to_ascii_uppercase()),
-                FeatureFlagGrade::Off,
-            )
-            .available(self.deployment),
-        }
-    }
-}
-
-/// Whether a plugin's `feature_flag` permits registration on `deployment`.
-///
-/// `definitions` are the flags the plugin's own crate (or catalog) declares,
-/// resolved with their default grade and `FEATURE_<NAME>` override. Any other
-/// name falls through to [`ExecutionFeatureDecisions`], which owns the platform
-/// execution flags and fails closed for unknown names.
+/// Resolve a declared plugin flag. Undeclared flags default to off unless explicitly enabled.
 pub fn feature_flag_available<'a>(
     flag: &str,
     definitions: impl IntoIterator<Item = &'a FeatureFlagDefinition>,
@@ -94,7 +14,11 @@ pub fn feature_flag_available<'a>(
         .find(|definition| definition.name == flag)
     {
         Some(definition) => definition.grade_from_env().available(deployment),
-        None => ExecutionFeatureDecisions::from_env(deployment).is_enabled(flag),
+        None => FeatureFlagGrade::from_env(
+            &format!("FEATURE_{}", flag.to_ascii_uppercase()),
+            FeatureFlagGrade::Off,
+        )
+        .available(deployment),
     }
 }
 
@@ -103,63 +27,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn grade_overrides_apply_to_capability_registration() {
-        const CHILD: &str = "EVERRUNS_FEATURE_GRADE_TEST_CHILD";
-        const KEYS: &[&str] = &[
-            "FEATURE_CONTAINER_SANDBOX",
-            "FEATURE_LUA",
-            "FEATURE_UNKNOWN",
-        ];
-        let cases = [
-            (None, [false; 4]),
-            (Some("dev"), [true, false, false, false]),
-            (Some("internal"), [true; 4]),
-            (Some("preview"), [false; 4]),
-            (Some("adoption"), [true; 4]),
-            (Some("prod"), [true; 4]),
-            (Some("off"), [false; 4]),
-            (Some("true"), [false; 4]),
-            (Some("invalid"), [false; 4]),
-        ];
-        if let Ok(index) = std::env::var(CHILD) {
-            let (value, expected) = cases[index.parse::<usize>().unwrap()];
-            for (deployment, available) in [
-                DeploymentGrade::Dev,
-                DeploymentGrade::Poc,
-                DeploymentGrade::Preview,
-                DeploymentGrade::Prod,
-            ]
-            .into_iter()
-            .zip(expected)
-            {
-                let decisions = ExecutionFeatureDecisions::from_env(deployment);
-                for name in ["container_sandbox", "lua", "unknown"] {
-                    let expected = available;
-                    assert_eq!(
-                        decisions.is_enabled(name),
-                        expected,
-                        "{name}, {deployment}, {value:?}"
-                    );
-                }
-            }
-            return;
-        }
-        for (index, (value, _)) in cases.iter().enumerate() {
-            let mut command = std::process::Command::new(std::env::current_exe().unwrap());
-            command
-                .args([
-                    "--exact",
-                    "execution_features::tests::grade_overrides_apply_to_capability_registration",
-                    "--nocapture",
-                ])
-                .env(CHILD, index.to_string());
-            for key in KEYS {
-                command.env_remove(key);
-                if let Some(value) = value {
-                    command.env(key, value);
-                }
-            }
-            assert!(command.status().unwrap().success(), "{value:?}");
-        }
+    fn registration_respects_grades_and_defaults_unknown_flags_to_off() {
+        let flag = FeatureFlagDefinition {
+            name: "registration_test",
+            label: "Test",
+            description: "Test",
+            grade: FeatureFlagGrade::Dev,
+        };
+        assert!(feature_flag_available(
+            flag.name,
+            [&flag],
+            DeploymentGrade::Dev
+        ));
+        assert!(!feature_flag_available(
+            flag.name,
+            [&flag],
+            DeploymentGrade::Prod
+        ));
+        assert!(!feature_flag_available(
+            "unknown",
+            [&flag],
+            DeploymentGrade::Dev
+        ));
     }
 }

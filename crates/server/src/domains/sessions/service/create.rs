@@ -362,8 +362,7 @@ impl SessionService {
         .await?;
 
         // EVE-709: reject sessions whose harness/agent/session require a built-in
-        // capability that is not available in this deployment (e.g. a feature-gated
-        // `container_sandbox` when `FEATURE_CONTAINER_SANDBOX` is off). Without this
+        // capability that is not available in this deployment. Without this
         // gate the missing capability's tools are silently dropped and the session
         // degrades into a different execution target (e.g. Bashkit), so the user
         // believes isolated work ran when it did not. Fail clearly instead.
@@ -872,7 +871,7 @@ pub(crate) async fn resolve_primary_sandbox(
     let harness_requires_execution = effective_harness.capabilities.iter().any(|capability| {
         matches!(
             capability.capability_id(),
-            "bashkit_shell" | "session_sandbox" | "container_sandbox"
+            "bashkit_shell" | "session_sandbox"
         )
     });
     // A harness with a shell but no chosen sandbox keeps the managed

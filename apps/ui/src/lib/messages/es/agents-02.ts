@@ -4,7 +4,6 @@ export const messages: Readonly<Record<string, string>> = {
     "Límite de tokens que puede utilizar una respuesta modelo. Deje esto vacío para el proveedor predeterminado.",
   "Example Agents": "Agentes de ejemplo",
   "example.com": "ejemplo.com",
-  "example.com, partner.com": "ejemplo.com, socio.com",
   "Executable implementations must be bound by the destination.":
     "Las implementaciones ejecutables deben estar vinculadas al destino.",
   Explicit: "Explícito",
@@ -19,7 +18,6 @@ export const messages: Readonly<Record<string, string>> = {
   "Failure time window": "Ventana de tiempo de falla",
   "Fall back to the next provider, then free search":
     "Vuelva al siguiente proveedor y luego realice una búsqueda gratuita",
-  "Falls back to the agent name": "Vuelve al nombre del agente",
   "Fastest first reply": "Primera respuesta más rápida",
   "FCP-only limiter namespace; cannot share buckets with other channels.":
     "Espacio de nombres limitador exclusivo de FCP; No se pueden compartir depósitos con otros canales.",
@@ -56,8 +54,6 @@ export const messages: Readonly<Record<string, string>> = {
     "GitHub muestra este agente con un logotipo predeterminado hasta que se carga uno en su aplicación, y GitHub no ofrece forma de configurarlo por usted.",
   "GitHub triggers": "Activadores de GitHub",
   "Give it its own GitHub App": "Dale su propia aplicación GitHub",
-  "Google OAuth client ID": "ID de cliente de Google OAuth",
-  "Google sign-in": "Iniciar sesión en Google",
   Greeting: "Saludo",
   "guided setup": "configuración guiada",
   "gVisor container": "gContenedor visera",
@@ -120,8 +116,6 @@ export const messages: Readonly<Record<string, string>> = {
   "Leave blank to keep existing token": "Déjelo en blanco para conservar el token existente",
   "Leave empty for the repository root. Folder packages include declared files and skills.":
     "Déjelo vacío para la raíz del repositorio. Los paquetes de carpetas incluyen archivos y habilidades declarados.",
-  "Let AI agents sign in with their AgentID. Every request must present a valid AgentID token for your client; signed-in agents skip the Turnstile challenge.":
-    "Permita que los agentes de IA inicien sesión con su ID de agente. Cada solicitud debe presentar un token AgentID válido para su cliente; Los agentes registrados se saltan el desafío Turnstile.",
   Lifecycle: "Ciclo de vida",
   "Limit this integration to one Slack channel. Leave blank to accept any Slack channel in the workspace.":
     "Limite esta integración a un canal de Slack. Déjelo en blanco para aceptar cualquier canal de Slack en el espacio de trabajo.",
@@ -144,7 +138,6 @@ export const messages: Readonly<Record<string, string>> = {
   "Loading the Slack app manifest…": "Cargando el manifiesto de la aplicación Slack...",
   "Loading trigger...": "Cargando disparador...",
   "Loading triggers…": "Cargando activadores...",
-  "Logo URL": "URL del logotipo",
   "Lower this if the provider says it can only afford fewer tokens.":
     "Reduzca esto si el proveedor dice que solo puede permitirse menos tokens.",
   "Make {value0} default": "Establecer {value0} como predeterminado",
@@ -269,7 +262,6 @@ export const messages: Readonly<Record<string, string>> = {
   "Open the agent": "Abrir el agente",
   "Open trigger editor": "Abrir editor de disparadores",
   "Open Work Chat": "Abrir Chat de Trabajo",
-  "Optional bearer token": "Token al portador opcional",
   "Org default (": "Predeterminado de la organización (",
   "Org default ({value0})": "Valor predeterminado de la organización ({value0})",
   "Organization account": "Cuenta de organización",
@@ -344,7 +336,6 @@ export const messages: Readonly<Record<string, string>> = {
   "Refreshing checks": "Comprobaciones actualizadas",
   "Regenerate AG-UI token": "Regenerar token AG-UI",
   "Regenerate FCP token": "Regenerar token FCP",
-  "Regenerate Public Chat token": "Regenerar token de chat público",
   "Relative paths in the new session’s file tree. Skill support files are included.":
     "Rutas relativas en el árbol de archivos de la nueva sesión. Se incluyen archivos de soporte de habilidades.",
   "Remove attachment": "Quitar archivo adjunto",

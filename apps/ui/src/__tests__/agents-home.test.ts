@@ -32,7 +32,7 @@ function agent(overrides: Partial<Agent> = {}): Agent {
 
 function exposure(overrides: Partial<OrgExposure> = {}): OrgExposure {
   return {
-    channel: { id: "appchan_a", channel_type: "public_chat" } as AgentChannel,
+    channel: { id: "appchan_a", channel_type: "ag_ui" } as AgentChannel,
     agent: agent(),
     state: "live",
     anonymous: false,

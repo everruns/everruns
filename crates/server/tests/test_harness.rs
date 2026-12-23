@@ -946,15 +946,6 @@ impl TestServer {
             sse_tracker.clone(),
             api::channel_rate_limit::ChannelRateLimiter::in_memory("agui"),
         );
-        let public_chat_state = everruns_server::channels::ag_ui::AgUiState::new(
-            db.clone(),
-            encryption.clone(),
-            runner.clone(),
-            event_delivery.clone(),
-            sse_tracker.clone(),
-            api::channel_rate_limit::ChannelRateLimiter::in_memory("public_chat"),
-        )
-        .with_public_chat_enabled(true);
         let fcp_state = everruns_server::channels::fcp::FcpState::new(
             db.clone(),
             encryption.clone(),
@@ -1070,9 +1061,6 @@ impl TestServer {
             .merge(api::sandbox_templates::routes(environments_state))
             .merge(api::user_connections::routes(user_connections_state))
             .merge(everruns_server::channels::ag_ui::routes(ag_ui_state))
-            .merge(everruns_server::channels::public_chat::routes(
-                public_chat_state,
-            ))
             .merge(everruns_server::channels::fcp::routes(fcp_state))
             .merge(everruns_server::channels::slack::events::routes(
                 slack_state,

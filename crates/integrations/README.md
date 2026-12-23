@@ -37,7 +37,6 @@ let _ = std::any::type_name::<FileSystemCapability>();
 | `github` | `github` | GitHub repository tools and the application-owned `GitHub` Framework adapter |
 | `image-generation` | `image_generation` | Image generation (GPT Image, Muse, Gemini; stills, GIF, SVG) |
 | `kubernetes-sandbox` | `kubernetes_sandbox` | Kubernetes pod sandboxes |
-| `lua` | `lua` | Lua code mode |
 | `modal` | `modal` | Modal sandboxes |
 | `monty` | `monty` | Monty sandboxed Python code mode |
 | `openai-decisions` | `openai_decisions` | OpenAI decision services |

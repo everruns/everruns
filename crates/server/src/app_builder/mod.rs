@@ -857,7 +857,6 @@ impl ServerAppBuilder {
             auth: auth_state.clone(),
             auth_verifier: self.channel_auth_verifier.clone(),
             frontend_url: auth_config.frontend_url.clone(),
-            public_chat_enabled: feature_flags.public_chat,
             mcp_event_triggers: mcp_event_triggers.clone(),
             egress: host_composition.egress_service(),
         })

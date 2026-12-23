@@ -49,8 +49,7 @@ export const messages: Readonly<Record<string, string>> = {
   "See channels": "Переглянути канали",
   "Show all {count}": "Показати всі {count}",
   "Show fewer": "Показати менше",
-  "Slack, a public chat page, the Agent API or a schedule.":
-    "Slack, публічна сторінка чату, Agent API або розклад.",
+  "Slack, the Agent API or a schedule.": "Slack, Agent API або розклад.",
   "System checked {when}": "Систему перевірено {when}",
   "System problems": "Проблеми системи",
   "System warnings": "Попередження системи",

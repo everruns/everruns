@@ -126,7 +126,6 @@ export const messages: Readonly<Record<string, string>> = {
     "Anbieter-Anmeldungen und Anmeldeinformationen, die Agenten als Sie verwenden",
   "Provider-reported cost": "Vom Anbieter gemeldete Kosten",
   Providers: "Anbieter",
-  "Public chat": "Öffentlicher Chat",
   "Public Git repository": "Öffentliches Git-Repository",
   "Public repositories sync without a GitHub connection.":
     "Öffentliche Repositorys werden ohne GitHub-Verbindung synchronisiert.",

@@ -4,7 +4,6 @@ export const messages: Readonly<Record<string, string>> = {
     "一种模型响应可以使用的令牌上限。对于提供商默认值，将此项留空。",
   "Example Agents": "智能体示例",
   "example.com": "example.com",
-  "example.com, partner.com": "example.com、partner.com",
   "Executable implementations must be bound by the destination.": "可执行实现必须受目标绑定。",
   Explicit: "明确",
   "Export Markdown": "导出降价",
@@ -17,7 +16,6 @@ export const messages: Readonly<Record<string, string>> = {
   "Failed, 24h": "失败，24 小时",
   "Failure time window": "故障时间窗口\n过去 7 天",
   "Fall back to the next provider, then free search": "回退到下一个提供商，然后免费搜索",
-  "Falls back to the agent name": "回退到智能体名称",
   "Fastest first reply": "最快第一个回复",
   "FCP-only limiter namespace; cannot share buckets with other channels.":
     "仅 FCP 限制器命名空间；不能与其他通道共享存储桶。",
@@ -53,8 +51,6 @@ export const messages: Readonly<Record<string, string>> = {
     "GitHub 会显示此智能体带有默认徽标，直到将其上传到其应用程序为止，并且 GitHub 无法为您设置它。",
   "GitHub triggers": "GitHub 触发器",
   "Give it its own GitHub App": "给它自己的 GitHub 应用程序",
-  "Google OAuth client ID": "Google OAuth 客户端 ID",
-  "Google sign-in": "Google 登录",
   Greeting: "问候语",
   "guided setup": "引导设置",
   "gVisor container": "gVisor 容器",
@@ -116,8 +112,6 @@ export const messages: Readonly<Record<string, string>> = {
   "Leave blank to keep existing token": "留空以保留现有令牌",
   "Leave empty for the repository root. Folder packages include declared files and skills.":
     "将存储库根保留为空。文件夹包包含声明的文件和技能。",
-  "Let AI agents sign in with their AgentID. Every request must present a valid AgentID token for your client; signed-in agents skip the Turnstile challenge.":
-    "让 AI 智能体使用他们的 AgentID 登录。每个请求都必须为您的客户端提供有效的 AgentID 令牌；已登录的客服人员会跳过 Turnstile 挑战。",
   Lifecycle: "生命周期",
   "Limit this integration to one Slack channel. Leave blank to accept any Slack channel in the workspace.":
     "将此集成限制为一个 Slack 通道。留空以接受工作区中的任何 Slack 通道。",
@@ -140,7 +134,6 @@ export const messages: Readonly<Record<string, string>> = {
   "Loading the Slack app manifest…": "正在加载 Slack 应用程序清单...",
   "Loading trigger...": "正在加载触发器...",
   "Loading triggers…": "正在加载触发器...",
-  "Logo URL": "徽标网址",
   "Lower this if the provider says it can only afford fewer tokens.":
     "如果提供商表示只能负担更少的代币，请降低此值。",
   "Make {value0} default": "默认为{value0}",
@@ -261,7 +254,6 @@ export const messages: Readonly<Record<string, string>> = {
   "Open the agent": "打开智能体",
   "Open trigger editor": "打开触发器编辑器",
   "Open Work Chat": "打开工作聊天",
-  "Optional bearer token": "可选的不记名令牌",
   "Org default (": "组织默认值 (",
   "Org default ({value0})": "组织默认 ({value0})",
   "Organization account": "组织账号",
@@ -335,7 +327,6 @@ export const messages: Readonly<Record<string, string>> = {
   "Refreshing checks": "刷新支票",
   "Regenerate AG-UI token": "重新生成AG-UI令牌",
   "Regenerate FCP token": "重新生成FCP代币",
-  "Regenerate Public Chat token": "重新生成公共聊天令牌",
   "Relative paths in the new session’s file tree. Skill support files are included.":
     "新会话文件树中的相对路径。包括技能支持文件。",
   "Remove attachment": "删除附件",

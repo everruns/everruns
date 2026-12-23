@@ -2,7 +2,7 @@
 //! input, and run it as an ordinary tool call.
 //!
 //! THREAT[TM-TOOL-061]: every call goes through the turn's
-//! `nested_tool_policy`, exactly as Lua code mode does: the pre-tool chain
+//! `nested_tool_policy`: the pre-tool chain
 //! decides on the call (approval, guardrails, user hooks), the schema check
 //! runs, and the post-tool chain sees the result before the script does.
 //! Without the policy nothing is dispatched. The child context drops the tool

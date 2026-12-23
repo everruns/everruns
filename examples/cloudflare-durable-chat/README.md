@@ -76,7 +76,7 @@ The application uses the shared `OpenRouterChatDriver` with `with_transport`.
 JSON or SSE parser. `worker/provider.js` supplies endpoint and credential policy.
 
 `ChatSession` uses the shared authority, activation and isolate bridge from
-`crates/durable-object`. Each conversation and search child has its own SQLite
+`examples/durable-object`. Each conversation and search child has its own SQLite
 journal, Framework binding, execution epoch and durable alarm.
 
 The DO adapter connects Framework to SQLite storage and Durable Object alarms.

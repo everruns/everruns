@@ -8,7 +8,7 @@ on:
       - "crates/core/**"
       - "crates/contracts/**"
       - "crates/drivers/**"
-      - "crates/durable-object/**"
+      - "examples/durable-object/**"
       # The root Cargo.toml and Cargo.lock are left out on purpose: adding a
       # workspace member or bumping an unrelated dependency should not rebuild
       # this Worker. The cost is that a dependency bump that breaks the wasm

@@ -102,7 +102,7 @@ Read what it remembered with `everruns memories stores` and
 
 ## Deploying to a channel
 
-A channel (Slack, a webhook, public chat, an API key) is how people reach the
+A channel (Slack, a webhook, an API key) is how people reach the
 agent; discover the channel commands and connect one only when asked. For
 Slack, start from the `slack-team-assistant` example. Keep the **Reactions**
 capability: it makes the agent react 👀 when it starts on a Slack message and

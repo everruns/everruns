@@ -1,7 +1,6 @@
 import {
   buildChannelConfig,
   getDefaultChannelFormState,
-  isChannelFormValid,
 } from "@/components/agents/channels/channel-form";
 import { AGENTID_ISSUER, agentIdChannelAuth, isAgentIdChannelAuth } from "@/lib/agentid";
 import type { AgentChannel } from "@/lib/api/types";
@@ -32,20 +31,6 @@ describe("AgentID channel preset", () => {
         },
       }),
     ).toBe(false);
-  });
-
-  it("public chat offers AgentID beside Google and needs a client id", () => {
-    const state = {
-      ...getDefaultChannelFormState("public_chat"),
-      publicChatAnonymous: false,
-      publicChatAgentIdEnabled: true,
-      publicChatAgentIdClientId: "",
-    };
-    expect(isChannelFormValid(state)).toBe(false);
-
-    const filled = { ...state, publicChatAgentIdClientId: "agentid-client" };
-    expect(isChannelFormValid(filled)).toBe(true);
-    expect(buildChannelConfig(filled)).toMatchObject({ auth: preset });
   });
 
   it("round-trips an AG-UI channel saved with the preset", () => {

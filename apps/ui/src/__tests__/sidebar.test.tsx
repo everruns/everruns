@@ -145,7 +145,6 @@ const mockFeatureFlags = {
   skills: true,
   voice: true,
   observers: true,
-  public_chat: true,
 };
 jest.mock("@/providers/feature-flags-provider", () => ({
   useFeatureFlags: () => mockFeatureFlags,
@@ -183,7 +182,6 @@ describe("Sidebar", () => {
       skills: true,
       voice: true,
       observers: true,
-      public_chat: true,
     });
     mockPush.mockClear();
     mockPrefetch.mockClear();

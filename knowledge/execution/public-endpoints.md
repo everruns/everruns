@@ -18,8 +18,6 @@ A **public endpoint** is an HTTP endpoint that accepts unauthenticated traffic a
 | AG-UI image upload | `POST /v1/channels/{channel_id}/ag-ui/images` | `crates/server/src/channels/ag_ui/mod.rs` | Public multipart image upload; optional endpoint token |
 | FCP handshake | `GET /v1/channels/{channel_id}/fcp` | `crates/server/src/channels/fcp.rs` | Public Markdown handshake (always-open per FCP SPEC) |
 | FCP message | `POST /v1/channels/{channel_id}/fcp` | `crates/server/src/channels/fcp.rs` | Public text-in / text-out; optional endpoint token; FCP-only rate limiter |
-| Public Chat config | `GET /v1/channels/{channel_id}/public-chat/config` | `crates/server/src/channels/public_chat.rs` | Public non-secret bootstrap (branding, sign-in method, Turnstile site key) |
-| Public Chat run | `POST /v1/channels/{channel_id}/public-chat` | `crates/server/src/channels/public_chat.rs` | Public AG-UI SSE stream; anonymous + optional Google sign-in; Turnstile for anonymous; own rate-limiter namespace |
 | Slack events | `POST /v1/channels/{channel_id}/slack/events` | `crates/server/src/channels/slack/events/` | Anonymous Slack webhook (signature-verified) |
 | Slack manifest | `GET /v1/channels/{channel_id}/slack/manifest` | `crates/server/src/channels/slack/events/` | Anonymous YAML manifest fetch |
 | Shared eval run | `GET /v1/public/eval-runs/{token}` | `crates/server/src/api/evals.rs` | Anonymous read-only view of one eval run, gated by an unguessable share token; sanitized DTO (no org/internal/session ids, no internal targets, no attribution env labels); uniform 404 for unknown/revoked/expired |

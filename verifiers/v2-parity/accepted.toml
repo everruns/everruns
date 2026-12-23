@@ -94,6 +94,14 @@ side = "v1"
 reason = "The same controller service starts personal sign-in. The signed router test verifies a pending prompt reaches the caller and refuses an unattended start."
 approved = "2026-12-16 owner, data plane qualification review"
 
+[[accepted]]
+point = "W1"
+capability = "container_sandbox"
+item = "missing row"
+side = "v1"
+reason = "The frozen worker baseline predates removal of the self-hosted Docker sandbox."
+approved = "2026-12-23 user request to remove Container sandbox"
+
 # Proposed and owner-approved 2026-12-23 with the agentd placement cleanup (step 2): nodes no
 # longer carry these capabilities; the control plane serves each whole over
 # MCP and rewrites every agent it sends a data plane to the served copy.

@@ -6,7 +6,6 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use everruns_core::deployment::DeploymentGrade;
-use everruns_core::execution_features::{CONTAINER_SANDBOX_DEFAULT_GRADE, LUA_DEFAULT_GRADE};
 pub use everruns_core::{FeatureFlagDefinition, FeatureFlagGrade};
 
 /// Feature flags exposed via `GET /v1/platform/feature-flags` and consumed by the frontend.
@@ -29,19 +28,11 @@ pub struct FeatureFlags {
     pub voice: bool,
     /// Observers (online scoring of production sessions). Organization adoption opt-in.
     pub observers: bool,
-    /// Public Chat (isolated, public-facing chat web app + `public_chat`
-    /// channel). Experimental. Gates the public endpoints, channel creation,
-    /// the builder UI, and the public web route.
-    pub public_chat: bool,
     /// Run the org's sessions on the Engine (data plane v2 step 4).
     /// Internal: the platform enrols an org; no org manages it. The worker
     /// lease reads the enrolment row itself (`ENGINE_HOSTING_FLAG`).
     #[serde(default)]
     pub engine_hosting: bool,
-    #[serde(default)]
-    pub container_sandbox: bool,
-    #[serde(default)]
-    pub lua: bool,
     /// Flags declared by integration crates (see
     /// [`everruns_capabilities::integrations_catalog::feature_flag_definitions`]), keyed by
     /// flag name. Serialized flat, next to the platform flags.
@@ -125,29 +116,11 @@ pub const API_FEATURE_FLAG_DEFINITIONS: &[FeatureFlagDefinition] = &[
         grade: FeatureFlagGrade::Adoption,
     },
     FeatureFlagDefinition {
-        name: "public_chat",
-        label: "Public Chat",
-        description: "Isolated, public-facing chat web app and the public_chat channel.",
-        grade: FeatureFlagGrade::Dev,
-    },
-    FeatureFlagDefinition {
         name: "engine_hosting",
         label: "Engine hosting",
         description: "Runs the organization's sessions on the Everruns Engine. Platform rollout \
              switch; existing sessions move over between turns.",
         grade: FeatureFlagGrade::Internal,
-    },
-    FeatureFlagDefinition {
-        name: "container_sandbox",
-        label: "Container sandbox",
-        description: "Run the coding harness in a self-hosted container sandbox.",
-        grade: CONTAINER_SANDBOX_DEFAULT_GRADE,
-    },
-    FeatureFlagDefinition {
-        name: "lua",
-        label: "Lua execution",
-        description: "Run sandboxed Lua tools and code mode.",
-        grade: LUA_DEFAULT_GRADE,
     },
 ];
 
@@ -224,14 +197,11 @@ impl FeatureFlags {
     /// is irrelevant to JSON consumers.
     pub fn to_map(&self) -> FeatureFlagMap {
         let mut map = BTreeMap::from([
-            ("container_sandbox".to_string(), self.container_sandbox),
-            ("lua".to_string(), self.lua),
             ("evals".to_string(), self.evals),
             ("extractions".to_string(), self.extractions),
             ("skills".to_string(), self.skills),
             ("voice".to_string(), self.voice),
             ("observers".to_string(), self.observers),
-            ("public_chat".to_string(), self.public_chat),
             ("engine_hosting".to_string(), self.engine_hosting),
         ]);
         map.extend(
@@ -245,14 +215,11 @@ impl FeatureFlags {
     /// Look up a flag by name (for dynamic/string-based access).
     pub fn is_enabled(&self, flag: &str) -> bool {
         match flag {
-            "container_sandbox" => self.container_sandbox,
-            "lua" => self.lua,
             "evals" => self.evals,
             "extractions" => self.extractions,
             "skills" => self.skills,
             "voice" => self.voice,
             "observers" => self.observers,
-            "public_chat" => self.public_chat,
             "engine_hosting" => self.engine_hosting,
             _ => self.integrations.get(flag).copied().unwrap_or(false),
         }
@@ -265,10 +232,7 @@ impl FeatureFlags {
             "skills" => self.skills = enabled,
             "voice" => self.voice = enabled,
             "observers" => self.observers = enabled,
-            "public_chat" => self.public_chat = enabled,
             "engine_hosting" => self.engine_hosting = enabled,
-            "container_sandbox" => self.container_sandbox = enabled,
-            "lua" => self.lua = enabled,
             _ => {
                 assert!(
                     everruns_capabilities::integrations_catalog::feature_flag_definitions()
@@ -288,8 +252,6 @@ impl FeatureFlags {
     /// Feature flag required by a capability, when one exists.
     pub fn required_for_capability(capability_id: &str) -> Option<&'static str> {
         match capability_id {
-            "container_sandbox" => Some("container_sandbox"),
-            "lua" | "lua_code_mode" => Some("lua"),
             "skills" => Some("skills"),
             _ if capability_id.starts_with("skill:") => Some("skills"),
             _ => {
@@ -308,14 +270,11 @@ impl FeatureFlags {
     #[cfg(test)]
     pub fn all_enabled() -> Self {
         Self {
-            container_sandbox: true,
-            lua: true,
             evals: true,
             extractions: true,
             skills: true,
             voice: true,
             observers: true,
-            public_chat: true,
             engine_hosting: true,
             integrations: everruns_capabilities::integrations_catalog::feature_flag_definitions()
                 .map(|definition| (definition.name.to_string(), true))
@@ -340,7 +299,14 @@ mod tests {
 
     #[test]
     fn retired_flags_are_ignored_even_with_explicit_org_opt_outs() {
-        let retired = ["dreaming", "monitoring", "knowledge"];
+        let retired = [
+            "dreaming",
+            "monitoring",
+            "knowledge",
+            "public_chat",
+            "container_sandbox",
+            "lua",
+        ];
         let overrides = HashMap::from(retired.map(|name| (name.to_string(), false)));
         let policy = policy(DeploymentGrade::Prod, FeatureFlagGrade::Off);
         let flags = policy.for_org(&overrides);
@@ -466,19 +432,8 @@ mod tests {
             assert!(!is_known_feature_flag(removed), "{removed}");
         }
         assert!(!FeatureFlagGrade::Internal.org_configurable(DeploymentGrade::Prod));
-        for name in ["skills", "public_chat"] {
-            assert_eq!(policy.grade(name), FeatureFlagGrade::Dev, "{name}");
-            assert!(!policy.deployment_flags().is_enabled(name), "{name}");
-        }
-        for name in ["container_sandbox", "lua"] {
-            assert_eq!(policy.grade(name), FeatureFlagGrade::Off, "{name}");
-            assert!(
-                !policy
-                    .for_org(&HashMap::from([(name.to_string(), true)]))
-                    .is_enabled(name),
-                "{name}"
-            );
-        }
+        assert_eq!(policy.grade("skills"), FeatureFlagGrade::Dev);
+        assert!(!policy.deployment_flags().is_enabled("skills"));
     }
 
     #[test]
@@ -530,13 +485,7 @@ mod tests {
     fn disabled_flags_remove_all_related_runtime_capabilities() {
         let disabled = FeatureFlags::default();
         let enabled = FeatureFlags::all_enabled();
-        for capability in [
-            "skills",
-            "skill:example",
-            "container_sandbox",
-            "lua",
-            "lua_code_mode",
-        ] {
+        for capability in ["skills", "skill:example"] {
             assert!(!disabled.is_capability_enabled(capability), "{capability}");
             assert!(enabled.is_capability_enabled(capability), "{capability}");
         }

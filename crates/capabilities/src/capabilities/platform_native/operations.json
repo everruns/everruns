@@ -2882,7 +2882,6 @@
             "host",
             "machine",
             "vfs",
-            "container",
             "managed"
           ],
           "type": "string"
@@ -3476,7 +3475,6 @@
             "webhook",
             "a2a",
             "fcp",
-            "public_chat",
             "voice",
             "api",
             "poppy",
@@ -3944,7 +3942,7 @@
           "type": "object"
         },
         "SessionBinding": {
-          "description": "What identity keys a session, for every exposure and every transport.\n\nOne enum replaces the former `SessionStrategy` (messaging channels) and\n`InvocationSessionMode` (triggers and request/reply endpoints), which asked\nthe same question with disjoint vocabularies and forced every new surface to\npick a side (EVE-1005).\n\n**The serialized values are deliberately the legacy ones.** Every variant\nrenames in Rust but serializes exactly as it did before, with the new name\naccepted as a read alias. Persisted `channel_config` JSONB therefore needs no\nmigration, and the API and UI keep exchanging the values they already do.\nMoving the wire vocabulary is a separate, migration-bearing change.\n\n`Requester` keys on the **transport's own external actor id** — the Slack\nuser id, the Public Chat visitor id — never on an Everruns principal. Those\nactors are unrelated to Everruns accounts (a Public Chat visitor is anonymous\nor Google-signed-in), so there is one consistent answer rather than a split\nvariant: whatever the transport calls the requester, scoped by the\n`{platform}:` tag prefix that already namespaces it.",
+          "description": "What identity keys a session, for every exposure and every transport.\n\nOne enum replaces the former `SessionStrategy` (messaging channels) and\n`InvocationSessionMode` (triggers and request/reply endpoints), which asked\nthe same question with disjoint vocabularies and forced every new surface to\npick a side (EVE-1005).\n\n**The serialized values are deliberately the legacy ones.** Every variant\nrenames in Rust but serializes exactly as it did before, with the new name\naccepted as a read alias. Persisted `channel_config` JSONB therefore needs no\nmigration, and the API and UI keep exchanging the values they already do.\nMoving the wire vocabulary is a separate, migration-bearing change.\n\n`Requester` keys on the **transport's own external actor id** — the Slack\nuser id, for example — never on an Everruns principal. Those\nactors are unrelated to Everruns accounts. The caller may be anonymous\nor signed in, so there is one consistent answer rather than a split\nvariant: whatever the transport calls the requester, scoped by the\n`{platform}:` tag prefix that already namespaces it.",
           "enum": [
             "per_thread",
             "per_channel",
@@ -9323,7 +9321,6 @@
             "host",
             "machine",
             "vfs",
-            "container",
             "managed"
           ],
           "type": "string"
@@ -10952,7 +10949,7 @@
               "type": "array"
             },
             "channels": {
-              "description": "Channel kinds to create as drafts: `public_chat`, `ag_ui`, `webhook`, `slack`.",
+              "description": "Channel kinds to create as drafts: `ag_ui`, `webhook`, `slack`.",
               "items": {
                 "type": "string"
               },
@@ -22551,7 +22548,6 @@
             "host",
             "machine",
             "vfs",
-            "container",
             "managed"
           ],
           "type": "string"
@@ -23329,7 +23325,7 @@
           "type": "object"
         },
         "SessionBinding": {
-          "description": "What identity keys a session, for every exposure and every transport.\n\nOne enum replaces the former `SessionStrategy` (messaging channels) and\n`InvocationSessionMode` (triggers and request/reply endpoints), which asked\nthe same question with disjoint vocabularies and forced every new surface to\npick a side (EVE-1005).\n\n**The serialized values are deliberately the legacy ones.** Every variant\nrenames in Rust but serializes exactly as it did before, with the new name\naccepted as a read alias. Persisted `channel_config` JSONB therefore needs no\nmigration, and the API and UI keep exchanging the values they already do.\nMoving the wire vocabulary is a separate, migration-bearing change.\n\n`Requester` keys on the **transport's own external actor id** — the Slack\nuser id, the Public Chat visitor id — never on an Everruns principal. Those\nactors are unrelated to Everruns accounts (a Public Chat visitor is anonymous\nor Google-signed-in), so there is one consistent answer rather than a split\nvariant: whatever the transport calls the requester, scoped by the\n`{platform}:` tag prefix that already namespaces it.",
+          "description": "What identity keys a session, for every exposure and every transport.\n\nOne enum replaces the former `SessionStrategy` (messaging channels) and\n`InvocationSessionMode` (triggers and request/reply endpoints), which asked\nthe same question with disjoint vocabularies and forced every new surface to\npick a side (EVE-1005).\n\n**The serialized values are deliberately the legacy ones.** Every variant\nrenames in Rust but serializes exactly as it did before, with the new name\naccepted as a read alias. Persisted `channel_config` JSONB therefore needs no\nmigration, and the API and UI keep exchanging the values they already do.\nMoving the wire vocabulary is a separate, migration-bearing change.\n\n`Requester` keys on the **transport's own external actor id** — the Slack\nuser id, for example — never on an Everruns principal. Those\nactors are unrelated to Everruns accounts. The caller may be anonymous\nor signed in, so there is one consistent answer rather than a split\nvariant: whatever the transport calls the requester, scoped by the\n`{platform}:` tag prefix that already namespaces it.",
           "enum": [
             "per_thread",
             "per_channel",
@@ -27030,16 +27026,6 @@
         "UpdateOrganizationRequest": {
           "description": "Request to update an organization",
           "properties": {
-            "agentid_agents_per_owner": {
-              "description": "How many agents one AgentID owner may sign in to this organization's\nPublic Chat channels. Pass null to use the platform default (5).",
-              "example": 5,
-              "format": "int32",
-              "minimum": 0,
-              "type": [
-                "integer",
-                "null"
-              ]
-            },
             "background_limits": {
               "oneOf": [
                 {
@@ -29303,7 +29289,6 @@
             "host",
             "machine",
             "vfs",
-            "container",
             "managed"
           ],
           "type": "string"

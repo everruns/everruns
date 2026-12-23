@@ -1,6 +1,6 @@
 ---
 title: Capability integrations
-description: Select filesystem, shell, web, Lua, and MCP implementation boundaries without pulling them into the Everruns kernel.
+description: Select filesystem, shell, web, and MCP implementation boundaries without pulling them into the Everruns kernel.
 ---
 
 The Framework separates capability contracts from environment-backed
@@ -19,7 +19,6 @@ execution or network surface.
 | `filesystem` | Yes | `everruns-integrations` (`filesystem` feature) | Host-provided, session-scoped filesystem only |
 | `bashkit` | No | `everruns-integrations` (`bashkit` feature) | Sandboxed shell; HTTP remains capability-config and egress-policy gated |
 | `web-fetch` | No | `everruns-integrations` (`web-fetch` feature) | FetchKit requests through the host egress contract |
-| `lua` | No | `everruns-integrations` (`lua` feature) | Vendored Lua 5.4 sandbox; also requires `FEATURE_LUA=prod` at runtime |
 | `mcp` | No | `everruns-core` (`mcp` feature) | Remote HTTP MCP through the host egress contract |
 | `mcp-stdio` | No | `everruns-core` (`mcp` feature) | Adds local-process MCP servers and implies `mcp` |
 | `host-shell` | No | `everruns-core` (`host` feature) | `bash` tool over real host processes, bounded by a kernel policy; implies `host-compute` |
@@ -31,7 +30,7 @@ execution or network surface.
 | `braintrust` | No | `everruns-core` (`host` feature) | Braintrust exporter; see [Observability](/observability/) |
 
 The default is offline: the filesystem capability can only use the
-session-filesystem implementation supplied by the host. Shell, web, Lua, MCP,
+session-filesystem implementation supplied by the host. Shell, web, MCP,
 and local-process transports require explicit features.
 
 ```toml
@@ -41,8 +40,7 @@ everruns = { version = "0.34", features = ["bashkit", "web-fetch"] }
 
 Enabling an implementation does not activate it on every agent. Add the
 matching capability reference to the agent, and retain the documented role,
-network-access, and runtime feature gates. In particular, Bashkit, web fetch,
-and Lua remain high-risk capabilities in the hosted product.
+network-access, and runtime feature gates. In particular, Bashkit and web fetch remain high-risk capabilities in the hosted product.
 
 ## Provider integrations
 

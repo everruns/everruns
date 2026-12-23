@@ -118,11 +118,11 @@ class WiringDiff(unittest.TestCase):
         self.assertFalse(S.passes(p, {"value": 1}, CFG.target(p)))
         self.assertTrue(S.passes(p, {"value": 0}, CFG.target(p)))
 
-    def test_the_recorded_manifests_cover_the_same_rows(self):
-        # v1.json is frozen at v1 retirement (2026-12-11): a capability added
-        # after it exists on agentd only. Every v1 row must still be on agentd.
+    def test_the_recorded_manifests_differ_only_by_known_additions_and_retirements(self):
+        # The frozen v1 manifest predates Docker sandbox retirement and video generation.
         v1, agentd = set(wiring.load("v1")), set(wiring.load("agentd"))
-        self.assertEqual(v1 - agentd, set())
+        self.assertEqual(v1 - agentd, {"container_sandbox"})
+        self.assertTrue(wiring.is_accepted(("container_sandbox", "missing row", "v1"), wiring.load_accepted()))
         self.assertLessEqual(agentd - v1, {"video_generation"})
 
 

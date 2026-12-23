@@ -3,7 +3,7 @@
 # canonical in-process host without exposing host construction or platform
 # records.
 # Default features stay offline — session filesystem and package disk I/O are included,
-# while provider, shell, web, Lua, MCP, SQLx, server, and worker integrations
+# while provider, shell, web, MCP, SQLx, server, and worker integrations
 # remain opt-in. Engine hosting adapters use the public `hosting::spi`;
 # separately composed low-level runtimes use `everruns-core/host`.
 
@@ -90,7 +90,7 @@ sql-database = ["native-services", "dep:everruns-capabilities", "dep:rusqlite", 
 hosting-conformance = ["builtins"]
 # Default features stay offline: the facade includes the contained session
 # filesystem and package disk loading, but activates no provider, shell, web,
-# Lua, MCP, SQLx, server, or worker integrations. Macro and typed capability
+# MCP, SQLx, server, or worker integrations. Macro and typed capability
 # authoring add only async adaptation and schema generation.
 default = ["macros", "capabilities", "builtins", "filesystem", "agent-package-fs"]
 # Re-export `#[everruns::tool]` (EVE-829) and the hidden `__macro_support`
@@ -126,7 +126,6 @@ duckduckgo = ["everruns-core/direct-egress", "dep:everruns-integrations", "everr
 # `BRAVE_SEARCH_API_KEY`). Configure it with `everruns::WebSearch`.
 web-search = ["everruns-core/direct-egress", "dep:everruns-integrations", "everruns-integrations/web-search"]
 monty = ["dep:everruns-integrations", "everruns-integrations/monty"]
-lua = ["everruns-core/direct-egress", "dep:everruns-integrations", "everruns-integrations/lua"]
 # The `image_generation` capability: stills, animated GIFs and SVGs from GPT
 # Image, Muse Image or Gemini, with provider keys from the environment
 # (`everruns::images`).
@@ -452,10 +451,6 @@ name = "real_disk_file_system_tools"
 path = "examples/advanced/real_disk_file_system_tools.rs"
 required-features = ["filesystem", "openai"]
 
-[[example]]
-name = "lua_code_mode_agent"
-path = "examples/advanced/lua_code_mode_agent.rs"
-required-features = ["lua", "openai"]
 
 [[example]]
 name = "in_process_runtime"

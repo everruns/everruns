@@ -681,12 +681,7 @@ async fn existing_shared_webhook_sessions_keep_their_conversation() {
 
 #[tokio::test]
 async fn thread_channels_resolve_as_streaming_channels() {
-    for (channel_type, kind) in [
-        ("ag_ui", "ag_ui"),
-        ("public_chat", "public_chat"),
-        ("fcp", "fcp"),
-        ("a2a", "a2a"),
-    ] {
+    for (channel_type, kind) in [("ag_ui", "ag_ui"), ("fcp", "fcp"), ("a2a", "a2a")] {
         let fixture = Fixture::with_config(
             channel_type,
             json!({ "api_key_hash": "hash", "api_key_prefix": "evra2a_", "message": "{{a2a.text}}" }),
@@ -797,18 +792,6 @@ async fn existing_threads_keep_their_conversation() {
     )
     .await;
 
-    let public_chat = Fixture::new("public_chat").await;
-    let visitor = "public_chat:visitor:anonymous:abc".to_string();
-    let visitor_thread = tagged_session(
-        &public_chat,
-        &[
-            format!("public_chat:app:{}", public_chat.scope.context.public_id),
-            "public_chat:thread:t2".into(),
-            visitor.clone(),
-        ],
-    )
-    .await;
-
     let fcp = Fixture::new("fcp").await;
     let fcp_session = tagged_session(
         &fcp,
@@ -819,7 +802,7 @@ async fn existing_threads_keep_their_conversation() {
     )
     .await;
 
-    for fixture in [&ag_ui, &public_chat, &fcp] {
+    for fixture in [&ag_ui, &fcp] {
         crate::storage::test_database::apply_historical_channel_bindings(
             fixture.db.database().pool(),
             include_str!("../../../migrations/legacy/212_thread_channel_bindings.sql"),
@@ -839,10 +822,6 @@ async fn existing_threads_keep_their_conversation() {
     assert_eq!(
         bound(&ag_ui, "thread:t1|virtual_user:vu_1".into()).await,
         Some(identified.to_string())
-    );
-    assert_eq!(
-        bound(&public_chat, format!("thread:t2|{visitor}")).await,
-        Some(visitor_thread.to_string())
     );
     // Cookies set before the host carry the bare session uuid.
     assert_eq!(

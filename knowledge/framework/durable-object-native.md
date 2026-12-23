@@ -39,7 +39,7 @@ its injected services. Protocol encoding, SSE parsing, retry classification and
 usage remain shared Rust code; the object bridge moves HTTP bytes.
 
 The [core driver](../../crates/core/src/host/session_actor/mod.rs) is shared by
-native platform workers and the [object executor](../../crates/durable-object/src/executor.rs).
+native platform workers and the [object executor](../../examples/durable-object/src/executor.rs).
 Fleet discovery remains a platform concern; an object claims a known session.
 The optional portable execution host composes the same implementation files;
 default core features remain empty. Fleet discovery extends the single-session
@@ -104,7 +104,7 @@ endpoint requires the authority credential and matching session identity, accept
 no commands and bounds connection count. Other clients that actively poll still
 wake the object.
 
-The [workerd hibernation proof](../../crates/durable-object/worker/test/hibernation.mjs)
+The [workerd hibernation proof](../../examples/durable-object/worker/test/hibernation.mjs)
 checks that an ordinary pending timer blocks eviction, then evicts a parked Engine
 with SSE connected and requires the alarm to reopen it and finish the original
 admission without client traffic. This is separate from forced-reset recovery.
@@ -125,23 +125,23 @@ Engine upgrades. Engine checks the persisted runtime format separately. See the
 for compatibility diagnostics and safe retry after restoring missing code.
 
 See [TM-DURABLE-012](../security/threat-model.md) for the security boundary and
-[source configuration](../../crates/durable-object/worker/wrangler.jsonc).
+[source configuration](../../examples/durable-object/worker/wrangler.jsonc).
 
 ## Evidence and remaining qualification
 
-The [authority tests](../../crates/durable-object/worker/test/authority.test.mjs)
+The [authority tests](../../examples/durable-object/worker/test/authority.test.mjs)
 exercise transactional admission/alarm rollback, deduplication, stale ownership,
 release races, cancellation, durable partial tool results and bounded snapshots.
-[Activation tests](../../crates/durable-object/worker/test/activation.test.mjs)
+[Activation tests](../../examples/durable-object/worker/test/activation.test.mjs)
 cover persistent retries, duplicate wakeups, build suspension and stale failures.
-The [workerd recovery test](../../crates/durable-object/tests/recovery.rs) kills a
+The [workerd recovery test](../../examples/durable-object/tests/recovery.rs) kills a
 separate native process after its tool effect, starts a replacement, sends no
 replacement input and requires alarm-driven completion with one external effect.
 It runs in the [recovery workflow](../../.github/workflows/durable-object.yml).
 
 The [Wasm application](../../examples/durable-object-agent/README.md) runs the
 ordinary Framework Agent/Engine, capability/tool APIs, shared actor driver and
-canonical turn loop inside the object. The [isolate qualification test](../../crates/durable-object/worker/test/qualify-isolate.mjs)
+canonical turn loop inside the object. The [isolate qualification test](../../examples/durable-object/worker/test/qualify-isolate.mjs)
 loses the isolate after a committed session KV effect, then permits no application
 requests during recovery. Its first subsequent event read must already contain a
 completed turn. It also checks immutable build binding, admission deduplication,

@@ -10,9 +10,7 @@ tags:
 
 ## Status
 
-Implemented on AG-UI 1.0 for the endpoint `POST /v1/channels/{channel_id}/ag-ui` and
-Public Chat (`POST /v1/channels/{channel_id}/public-chat`), which reuses the same
-stream, including interrupts and resume, frontend tools, token usage,
+Implemented on AG-UI 1.0 for the endpoint `POST /v1/channels/{channel_id}/ag-ui`, including interrupts and resume, frontend tools, token usage,
 subagents, run metadata, and a capabilities declaration at
 `GET /v1/channels/{channel_id}/ag-ui/capabilities`. The framework serves the same
 protocol from any session behind the facade's `ag-ui` feature (see
@@ -324,7 +322,7 @@ Subagent todos stay in the child session and are not projected.
 `ProjectionPolicy::state_visible` gates it: on for the framework and serve
 (trusted), and per endpoint on the server through `state_visible`, default off
 because the items are `write_todos` arguments, which public tool visibility
-never shows, and forced off for Public Chat. Two-way state is a later step:
+never shows. Two-way state is a later step:
 the client's `RunAgentInput.state` is still not read, and no tool writes
 client state.
 
@@ -334,7 +332,7 @@ client state.
 (the `ag-ui` key is the protocol's): `turnId` once the turn is known, `model`
 (the last model called) only when `usage_visible` is set, since usage already
 names it, and `sessionId` only for an identified caller on the AG-UI endpoint
-itself, never an anonymous or Public Chat visitor.
+itself, never an anonymous visitor.
 
 ## Capabilities
 
@@ -356,6 +354,5 @@ activity uses only the endpoint's configured text. The decided policy for the
 1.0 additions: anonymous endpoints may receive `ask_user` interrupts, while
 approval interrupts (`tool_approval_interrupts`), token usage
 (`usage_visible`) and subagents (`subagents_visible`) stay off unless the
-endpoint enables them, as does shared state (`state_visible`). Public Chat
-keeps all four off. See TM-TENANT-016,
+endpoint enables them, as does shared state (`state_visible`). See TM-TENANT-016,
 TM-TOOL-052 and TM-API-026.

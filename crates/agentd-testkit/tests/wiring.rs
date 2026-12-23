@@ -64,18 +64,6 @@ fn catalog() -> Vec<String> {
         .collect()
 }
 
-/// As the capability matrix: what an operator turns on for both planes.
-fn deployment_flags() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        // SAFETY: set once, before this binary starts any fleet thread or
-        // builds the hosted catalog.
-        unsafe {
-            std::env::set_var("FEATURE_CONTAINER_SANDBOX", "internal");
-        }
-    });
-}
-
 /// The smallest valid config of a capability with required settings (the
 /// capability matrix's, and the worker half's).
 fn config_for(id: &str) -> Option<Value> {
@@ -195,7 +183,6 @@ fn wiring_catalog(cp: &FakeCp) -> CapabilityCatalog {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_shard_turn_gets_the_wiring_its_manifest_records() {
-    deployment_flags();
     let host = everruns_agentd_testkit::host();
     let (fleet, cp) = org_fleet_with_catalog(&[], wiring_catalog).await;
 

@@ -1,5 +1,5 @@
 // Inbound channel surfaces (webhooks, A2A, API endpoint keys, AG-UI, FCP,
-// Public Chat, Poppy): their states, per-channel rate limiters and routes.
+// Poppy): their states, per-channel rate limiters and routes.
 // Also the deployment's Poppy personal-agent identity (client metadata and
 // JWKS), which companies fetch the same way agents fetch a channel.
 //
@@ -28,7 +28,6 @@ pub(super) struct ChannelDeps {
     pub auth: auth::AuthState,
     pub auth_verifier: Option<api::channel_auth::ChannelAuthVerifier>,
     pub frontend_url: String,
-    pub public_chat_enabled: bool,
     pub mcp_event_triggers: Arc<crate::domains::agent_triggers::McpEventTriggers>,
     /// Downloads of the files AG-UI and A2A messages link to.
     pub egress: Arc<dyn everruns_core::EgressService>,
@@ -40,7 +39,6 @@ pub(super) struct ChannelStates {
     pub api: api::channel_api::ChannelApiState,
     pub ag_ui: crate::channels::ag_ui::AgUiState,
     pub fcp: crate::channels::fcp::FcpState,
-    pub public_chat: crate::channels::ag_ui::AgUiState,
     pub poppy: crate::channels::poppy::PoppyState,
     /// Hosted capabilities served to data planes over MCP.
     pub injected: Arc<crate::injected::InjectedCapabilities>,
@@ -135,26 +133,12 @@ impl ChannelStates {
             deps.event_delivery.clone(),
             deps.rate_limiter("fcp"),
         );
-        // Public Chat's traffic is anonymous, which is why it gets a namespace
-        // separate from AG-UI even though it shares the AG-UI state.
-        let public_chat = crate::channels::ag_ui::AgUiState::new(
-            deps.db.clone(),
-            deps.encryption.clone(),
-            deps.runner.clone(),
-            deps.event_delivery.clone(),
-            deps.sse_tracker.clone(),
-            deps.rate_limiter("public_chat"),
-        )
-        .with_public_chat_enabled(deps.public_chat_enabled)
-        .with_egress(deps.egress.clone())
-        .with_runtime_auth(deps.auth.clone());
         Self {
             webhooks,
             a2a,
             api,
             ag_ui,
             fcp,
-            public_chat,
             poppy,
             injected,
         }
@@ -175,7 +159,6 @@ impl ChannelStates {
             .merge(crate::channels::a2a::routes(self.a2a))
             .merge(api::channel_api::routes(self.api))
             .merge(crate::channels::ag_ui::routes(self.ag_ui))
-            .merge(crate::channels::public_chat::routes(self.public_chat))
             .merge(crate::channels::fcp::routes(self.fcp))
             .merge(crate::channels::poppy::routes(self.poppy.clone()))
             .merge(crate::injected::routes(self.injected, "/v1"));

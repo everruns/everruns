@@ -12,14 +12,6 @@ const apiMetadata = z.strictObject({
   sessionBinding: z.enum(["per_user", "session_per_invocation"]),
 });
 const schemas = {
-  public_chat: z.strictObject({
-    ...common,
-    publicChatDisplayName: draftText,
-    publicChatWelcomeMessage: draftText,
-    publicChatGenericToolText: draftText,
-    publicChatPrimaryColor: draftText,
-    publicChatRateLimitPerMinute: draftText,
-  }),
   schedule: z.strictObject({
     ...common,
     scheduleCronExpression: draftText,

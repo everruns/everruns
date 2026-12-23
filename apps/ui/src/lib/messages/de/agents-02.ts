@@ -4,7 +4,6 @@ export const messages: Readonly<Record<string, string>> = {
     "Obergrenze für Token, die eine Modellantwort verwenden darf. Lassen Sie dieses Feld für die Standardeinstellung des Anbieters leer.",
   "Example Agents": "Beispielagenten",
   "example.com": "example.com",
-  "example.com, partner.com": "example.com, partner.com",
   "Executable implementations must be bound by the destination.":
     "Ausführbare Implementierungen müssen an das Ziel gebunden sein.",
   Explicit: "Explizit",
@@ -19,7 +18,6 @@ export const messages: Readonly<Record<string, string>> = {
   "Failure time window": "Ausfallzeitfenster",
   "Fall back to the next provider, then free search":
     "Zurück zum nächsten Anbieter, dann freie Suche",
-  "Falls back to the agent name": "Fällt auf den Agentennamen zurück",
   "Fastest first reply": "Schnellste erste Antwort",
   "FCP-only limiter namespace; cannot share buckets with other channels.":
     "FCP-only-Limiter-Namespace; Buckets können nicht mit anderen Kanälen geteilt werden.",
@@ -55,8 +53,6 @@ export const messages: Readonly<Record<string, string>> = {
     "GitHub zeigt diesen Agenten mit einem Standardlogo an, bis eines in seine App hochgeladen wird, und GitHub bietet keine Möglichkeit, es für Sie festzulegen.",
   "GitHub triggers": "GitHub-Trigger",
   "Give it its own GitHub App": "Geben Sie ihm eine eigene GitHub-App",
-  "Google OAuth client ID": "Google OAuth-Client-ID",
-  "Google sign-in": "Google-Anmeldung",
   Greeting: "Gruß",
   "guided setup": "geführte Einrichtung",
   "gVisor container": "gVisor-Container",
@@ -121,8 +117,6 @@ export const messages: Readonly<Record<string, string>> = {
     "Lassen Sie das Feld leer, um das vorhandene Token beizubehalten",
   "Leave empty for the repository root. Folder packages include declared files and skills.":
     "Für das Repository-Stammverzeichnis leer lassen. Ordnerpakete enthalten deklarierte Dateien und Fähigkeiten.",
-  "Let AI agents sign in with their AgentID. Every request must present a valid AgentID token for your client; signed-in agents skip the Turnstile challenge.":
-    "Lassen Sie KI-Agenten sich mit ihrer AgentID anmelden. Jede Anfrage muss ein gültiges AgentID-Token für Ihren Client enthalten. Angemeldete Agenten überspringen die Turnstile-Herausforderung.",
   Lifecycle: "Lebenszyklus",
   "Limit this integration to one Slack channel. Leave blank to accept any Slack channel in the workspace.":
     "Beschränken Sie diese Integration auf einen Slack-Kanal. Lassen Sie das Feld leer, um einen beliebigen Slack-Kanal im Arbeitsbereich zu akzeptieren.",
@@ -145,7 +139,6 @@ export const messages: Readonly<Record<string, string>> = {
   "Loading the Slack app manifest…": "Laden des Slack-App-Manifests…",
   "Loading trigger...": "Auslöser wird geladen...",
   "Loading triggers…": "Trigger werden geladen…",
-  "Logo URL": "Logo-URL",
   "Lower this if the provider says it can only afford fewer tokens.":
     "Senken Sie diesen Wert, wenn der Anbieter angibt, dass er sich nur weniger Token leisten kann.",
   "Make {value0} default": "Legen Sie {value0} als Standard fest",
@@ -270,7 +263,6 @@ export const messages: Readonly<Record<string, string>> = {
   "Open the agent": "Öffnen Sie den Agenten",
   "Open trigger editor": "Öffnen Sie den Trigger-Editor",
   "Open Work Chat": "Öffnen Sie den Arbeitschat",
-  "Optional bearer token": "Optionaler Inhabertoken",
   "Org default (": "Org-Standard (",
   "Org default ({value0})": "Org-Standard ({value0})",
   "Organization account": "Organisationskonto",
@@ -345,7 +337,6 @@ export const messages: Readonly<Record<string, string>> = {
   "Refreshing checks": "Aktualisierungsschecks",
   "Regenerate AG-UI token": "AG-UI-Token neu generieren",
   "Regenerate FCP token": "FCP-Token neu generieren",
-  "Regenerate Public Chat token": "Öffentliches Chat-Token neu generieren",
   "Relative paths in the new session’s file tree. Skill support files are included.":
     "Relative Pfade im Dateibaum der neuen Sitzung. Skill-Support-Dateien sind enthalten.",
   "Remove attachment": "Anhang entfernen",

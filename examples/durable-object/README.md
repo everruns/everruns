@@ -62,7 +62,7 @@ and an OpenAI API key. The Worker build compiles the shared command reducer to
 Wasm even when the agent Engine runs on a native executor. From the repository root:
 
 ```sh
-cd crates/durable-object/worker
+cd examples/durable-object/worker
 npm ci
 # Create an ignored .dev.vars with distinct random service secrets:
 umask 077
@@ -76,7 +76,7 @@ from the repository root, export the same tenant/secrets and run:
 ```sh
 export AUTHORITY_URL=http://127.0.0.1:8787
 export AGENT_BUILD_ID=assistant-v1
-cargo run --manifest-path crates/durable-object/Cargo.toml --example native
+cargo run --manifest-path examples/durable-object/Cargo.toml --example native
 ```
 
 The example expects `OPENAI_API_KEY`. Its executor listens on loopback port 8790.
@@ -101,7 +101,7 @@ From the repository root:
 
 ```sh
 python3 scripts/lib/check-session-hosting-boundary.py
-CARGO_TARGET_DIR="$PWD/target" cargo test --locked --manifest-path crates/durable-object/Cargo.toml
+CARGO_TARGET_DIR="$PWD/target" cargo test --locked --manifest-path examples/durable-object/Cargo.toml
 ```
 
 The independent resolution prevents product-workspace feature unification from
@@ -110,7 +110,7 @@ conformance scenarios as the built-in authorities, then qualifies actual process
 loss and independent wakeup delivery.
 
 ```sh
-cd crates/durable-object/worker
+cd examples/durable-object/worker
 npm test
 npm run test:recovery
 ```
