@@ -2,11 +2,14 @@
 # Run `everruns-server all-in-one` end to end with no Docker and no other
 # services: first start (bundled PostgreSQL, generated secrets), sign in, a
 # turn on the built-in data plane, a second process refused on the same data
-# directory, then a restart that keeps the data and runs another turn.
+# directory, then a restart that keeps the data and runs another turn. The
+# chat pages run too, as a stand-in app: what is checked is the process, its
+# hostname routing, its environment and its restricted database login.
 #
 # Usage: scripts/smoke-all-in-one.sh [path-to-everruns-server]
 #   KEEP_DATA=1 leaves the data directory for inspection.
 # Run as a non-root user: the bundled PostgreSQL refuses root.
+# Needs node and psql.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -39,8 +42,24 @@ cleanup() {
 }
 trap cleanup EXIT
 
+CHAT_DIR="$DATA/chat-app"
+mkdir -p "$CHAT_DIR/apps/chat-ui"
+cat >"$CHAT_DIR/apps/chat-ui/server.js" <<'JS'
+const fs = require("node:fs");
+fs.writeFileSync(`${__dirname}/env.json`, JSON.stringify(process.env), { mode: 0o600 });
+require("node:http")
+  .createServer((req, res) => res.end(`chat ${req.headers.host} ${req.url}`))
+  .listen(process.env.PORT, process.env.HOSTNAME);
+JS
+chat_env() { node -p "require('$CHAT_DIR/apps/chat-ui/env.json')['$1'] ?? ''"; }
+
 start() {
   AUTH_ADMIN_EMAIL=smoke@example.com \
+    EVERRUNS_CHAT_DIR="$CHAT_DIR" \
+    CHAT_DOMAIN=chat.example \
+    CHAT_OIDC_ISSUER=https://id.example \
+    CHAT_OIDC_CLIENT_ID=smoke \
+    CHAT_OIDC_CLIENT_SECRET=smoke-secret \
     "$BIN" all-in-one --data "$DATA" --listen "127.0.0.1:$PORT" >>"$LOG" 2>&1 &
   PID=$!
   for _ in $(seq 1 300); do
@@ -65,6 +84,30 @@ step "A turn runs on the built-in data plane"
 token="$(smoke_token "$BASE" smoke@example.com "$password")"
 session="$(smoke_turn "$BASE" "$token" all-in-one-smoke)"
 
+check_chat() {
+  local answer="" url
+  for _ in $(seq 1 60); do
+    answer="$(curl -sS -H 'Host: one.chat.example' "$BASE/health" || true)"
+    [ "$answer" = "chat one.chat.example /health" ] && break
+    sleep 1
+  done
+  [ "$answer" = "chat one.chat.example /health" ] || fail "a chat hostname did not reach the chat pages: $answer"
+  curl -fsS "$BASE/health" | grep -q '"status"' || fail "the main hostname no longer reaches the API"
+  [ "$(chat_env CHAT_API_URL)" = "$BASE/api" ] || fail "wrong CHAT_API_URL"
+  for name in DATABASE_URL SECRETS_ENCRYPTION_KEY AUTH_ADMIN_PASSWORD EVERRUNS_DP_KEY; do
+    [ -z "$(chat_env "$name")" ] || fail "the chat pages were given $name"
+  done
+  url="$(chat_env CHAT_DATABASE_URL)"
+  psql "$url" -Atqc 'SELECT count(*) FROM hosted_chat_credentials' >/dev/null \
+    || fail "the chat login cannot read its own table"
+  if psql "$url" -Atqc 'SELECT count(*) FROM organizations' >/dev/null 2>&1; then
+    fail "the chat login can read other tables"
+  fi
+}
+step "Chat pages answer on their own hostnames, with only their own access"
+check_chat
+chat_key="$(chat_env CHAT_SESSION_KEY)"
+
 step "A second process on the same data directory is refused"
 if "$BIN" all-in-one --data "$DATA" --listen "127.0.0.1:$((PORT + 1))" >"$DATA.second.log" 2>&1; then
   fail "a second all-in-one started on the same data directory"
@@ -79,6 +122,8 @@ api="$(smoke_management_api_url "$BASE")"
 curl -fsS "$api/sessions/$session" -H "Authorization: Bearer $token" >/dev/null \
   || fail "the session from before the restart is gone"
 smoke_turn "$BASE" "$token" all-in-one-smoke-2 >/dev/null
+check_chat
+[ "$(chat_env CHAT_SESSION_KEY)" = "$chat_key" ] || fail "a restart changed the chat session key"
 grep -c "Sign in as" "$LOG" | grep -qx 1 || fail "a restart printed the sign-in again"
 
 echo

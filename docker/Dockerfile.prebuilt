@@ -23,6 +23,8 @@
 
 # The console image the all-in-one target copies from (global: FROM reads it).
 ARG UI_IMAGE=ghcr.io/everruns/everruns-ui:latest
+# The chat pages image it copies from, likewise.
+ARG CHAT_IMAGE=ghcr.io/everruns/everruns-chat-ui:latest
 
 # ============================================================================
 # Server runtime (distroless)
@@ -140,6 +142,10 @@ CMD ["help"]
 # ============================================================================
 FROM ${UI_IMAGE} AS ui-files
 
+# Hosted chat pages and Applications (apps/chat-ui): served by this container
+# too, on their own hostnames, once CHAT_DOMAIN is set.
+FROM ${CHAT_IMAGE} AS chat-files
+
 FROM node:26-bookworm-slim AS everruns
 
 ARG TARGETARCH
@@ -154,6 +160,7 @@ COPY --chmod=0755 bin/${TARGETARCH}/everruns-server /app/everruns-server
 # The all-in-one runs the file service too, which hands this to sandboxes.
 COPY --from=shard-dirs /out/fsdmount /app/fsdmount
 COPY --from=ui-files /app /app/ui
+COPY --from=chat-files --chown=node:node /app /app/chat
 
 # PostgreSQL refuses to run as root; the image's `node` user owns /data.
 USER node

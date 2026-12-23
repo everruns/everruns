@@ -247,8 +247,9 @@ Existing budgets, approval policies and session ownership continue to apply. **S
 Changing a channel's configuration changes the same URL. The channel introduces
 no separate history or retention policy.
 
-Self-hosters deploy the optional standalone browser app separately from the
-console. Follow its [deployment instructions](https://github.com/everruns/everruns/tree/main/apps/chat-ui)
+Self-hosters run the optional browser app beside the console. The
+[all-in-one image](/getting-started/everruns-serve/#in-a-container) includes it and
+starts it once you set a chat domain. Elsewhere, deploy it separately: follow its [deployment instructions](https://github.com/everruns/everruns/tree/main/apps/chat-ui)
 for the content domain, TLS, OIDC broker and least-privilege credential storage.
 Publishing a channel alone does not provision hosting or DNS.
 

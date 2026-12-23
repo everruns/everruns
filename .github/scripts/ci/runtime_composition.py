@@ -201,6 +201,10 @@ def check_product_image(root):
     for name, stage in (('shard', shard), ('all-in-one', all_in_one)):
         if 'COPY --from=shard-dirs /out/fsdmount /app/fsdmount' not in stage.splitlines():
             raise RuntimeError(f'{name} image must carry fsdmount')
+    # The server looks for both Node.js apps beside its binary.
+    for app in ('ui', 'chat'):
+        if not any(line.startswith(f'COPY --from={app}-files ') and line.endswith(f' /app /app/{app}') for line in all_in_one.splitlines()):
+            raise RuntimeError(f'all-in-one image must carry {app} files')
     path = root / 'infra/docker-compose/docker-compose.yaml'
     if path.read_bytes() != (root / 'crates/cli/assets/docker-compose.yaml').read_bytes():
         raise RuntimeError('CLI and documented Compose definitions must match')

@@ -9,6 +9,9 @@ Applications assemble Work Chats, Rooms and shared Memory behind a stable public
 address and one sign-in. Configure the browser host once per installation, then
 publish individual Applications from **Build → Applications**.
 
+On a single server, the [all-in-one image](/getting-started/everruns-serve/#in-a-container)
+runs the browser host itself. This page covers Kubernetes.
+
 ## Configure the host
 
 Start with a running platform installation (`everruns k8s up`). Its migrations

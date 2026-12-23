@@ -31,6 +31,8 @@
 //!   `StandardHost` its own agentd binary uses, so this mode composes the same
 //!   product as that deployment's separate processes. [`run`] is the OSS
 //!   composition of the two.
+//! - Hosted chat pages and Applications run here too when `CHAT_DOMAIN` is set
+//!   (`chat`): one more Node.js process, reached by hostname on the same port.
 //! - The data plane half needs the `all-in-one` cargo feature, which links
 //!   agentd into the server. It is off for the server's own test builds (agentd
 //!   monomorphized into the server's lib and lib-test ran CI runners out of
@@ -38,6 +40,7 @@
 
 #![cfg_attr(not(feature = "all-in-one"), allow(dead_code, unused_imports))]
 
+mod chat;
 mod front;
 mod secrets;
 
@@ -74,6 +77,11 @@ pub struct AllInOneArgs {
     /// run with `node`. Default: `ui/` beside this binary, when present.
     #[arg(long, env = "EVERRUNS_UI_DIR")]
     pub ui_dir: Option<PathBuf>,
+    /// The chat pages' files (the `everruns-chat-ui` standalone build), run
+    /// with `node` when `CHAT_DOMAIN` is set. Default: `chat/` beside this
+    /// binary, when present.
+    #[arg(long, env = "EVERRUNS_CHAT_DIR")]
+    pub chat_dir: Option<PathBuf>,
     /// The data plane's object store, `s3://bucket/prefix`. Default: the
     /// data directory.
     #[arg(long, env = "AGENTD_STORE")]
@@ -97,6 +105,8 @@ pub struct Prepared {
     /// `Some` when the bundled PostgreSQL runs: its port and password.
     postgres: Option<(u16, String)>,
     ui_port: u16,
+    /// `Some` when hosted chat pages are configured.
+    chat: Option<chat::Chat>,
     public_url: String,
     /// The admin password, to print on the first start only.
     first_admin_password: Option<String>,
@@ -267,6 +277,7 @@ fn prepare_linked(args: AllInOneArgs) -> Result<Prepared> {
     env.set("AGENTD_JWKS_URL", format!("{api}/.well-known/jwks.json"));
     env.set("INJECTED_CAPABILITIES_BASE_URL", &api);
     env.set("AGENTD_FSD_SANDBOX_URL", &public_url);
+    let chat = chat_settings(&mut secrets, postgres.as_ref().map(|(port, _)| *port))?;
     secrets.save()?;
     env.apply();
 
@@ -278,6 +289,7 @@ fn prepare_linked(args: AllInOneArgs) -> Result<Prepared> {
         node_listener,
         postgres,
         ui_port,
+        chat,
         public_url,
         first_admin_password,
     })
@@ -300,6 +312,7 @@ where
         node_listener,
         postgres,
         ui_port,
+        chat,
         public_url,
         first_admin_password,
     } = prepared;
@@ -351,12 +364,13 @@ where
     .await?;
 
     let ui = match ui_dir(args.ui_dir.as_deref()) {
-        Some(dir) => front::Console::start(&dir, ui_port, &format!("{cp}{API_PREFIX}"))?,
+        Some(dir) => front::NodeApp::console(&dir, ui_port, &format!("{cp}{API_PREFIX}"))?,
         None => {
             tracing::info!("no console files found (--ui-dir); serving the API only");
             None
         }
     };
+    let chat = start_chat(chat, args.chat_dir.as_deref(), args.listen).await;
     // Product credential exchange and routing stay outside generic agentd.
     let edge = everruns_edge::Edge::with_prefix(
         linked.gateway.clone(),
@@ -368,6 +382,8 @@ where
         linked.router.clone().merge(edge.router()),
         &cp,
         ui.as_ref().map(|_| ui_port),
+        chat.as_ref()
+            .map(|(chat, _)| (chat.domain.clone(), chat.port)),
     );
     let front = tokio::spawn(async move { axum::serve(public, app.into_make_service()).await });
 
@@ -378,6 +394,9 @@ where
             std::env::var("AUTH_ADMIN_EMAIL").unwrap_or_else(|_| DEFAULT_ADMIN_EMAIL.into()),
             data.join("secrets.env").display()
         );
+    }
+    if let Some((chat, _)) = &chat {
+        println!("Chat pages: https://<name>.{}", chat.domain);
     }
     println!("Data: {}", data.display());
 
@@ -392,6 +411,7 @@ where
     };
     linked.shutdown().await;
     drop(ui);
+    drop(chat);
     if let Some(postgres) = postgres
         && let Err(error) = postgres.stop().await
     {
@@ -440,6 +460,80 @@ fn free_loopback() -> Result<SocketAddr> {
 fn public_url_for(listen: SocketAddr) -> String {
     if listen.ip().is_unspecified() {
         format!("http://localhost:{}", listen.port())
+    } else {
+        format!("http://{listen}")
+    }
+}
+
+/// The chat pages' settings, or `None` when they are off. A wrong or partial
+/// configuration turns them off with a warning; the server still starts.
+#[cfg(feature = "all-in-one")]
+fn chat_settings(
+    secrets: &mut secrets::Secrets,
+    bundled_postgres: Option<u16>,
+) -> Result<Option<chat::Chat>> {
+    if configured("CHAT_DOMAIN").is_none() {
+        return Ok(None);
+    }
+    let password = match bundled_postgres {
+        Some(_) => secrets.get_or_create("CHAT_POSTGRES_PASSWORD", secrets::token)?,
+        None => String::new(),
+    };
+    let database = match bundled_postgres {
+        Some(port) => chat::Database::Bundled {
+            port,
+            password: &password,
+        },
+        None => chat::Database::External,
+    };
+    let settings = chat::Chat::from_env(
+        configured,
+        database,
+        || secrets.get_or_create("CHAT_SESSION_KEY", secrets::hex_key),
+        free_loopback()?.port(),
+    );
+    Ok(settings.unwrap_or_else(|error| {
+        eprintln!("Chat pages are off: {error}");
+        None
+    }))
+}
+
+/// Start the chat pages when they are configured and their files are here.
+/// A failure turns them off, never the server.
+#[cfg(feature = "all-in-one")]
+async fn start_chat(
+    chat: Option<chat::Chat>,
+    given_dir: Option<&Path>,
+    listen: SocketAddr,
+) -> Option<(chat::Chat, front::NodeApp)> {
+    let chat = chat?;
+    let Some(dir) = chat::dir(given_dir) else {
+        tracing::info!("no chat page files found (--chat-dir); serving without them");
+        return None;
+    };
+    // Through this mode's own public port: the edge there sends a session's
+    // calls to the data plane.
+    let api = format!("{}{API_PREFIX}", loopback_url(listen));
+    let started = async {
+        if let Some(admin) = configured("DATABASE_URL") {
+            chat.provision(&admin).await?;
+        }
+        front::NodeApp::chat(&dir, chat.child_env(&api))
+    }
+    .await;
+    match started {
+        Ok(app) => app.map(|app| (chat, app)),
+        Err(error) => {
+            tracing::error!(error = format!("{error:#}"), "the chat pages did not start");
+            None
+        }
+    }
+}
+
+/// Where this machine reaches its own public port.
+fn loopback_url(listen: SocketAddr) -> String {
+    if listen.ip().is_unspecified() {
+        format!("http://127.0.0.1:{}", listen.port())
     } else {
         format!("http://{listen}")
     }
