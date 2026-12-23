@@ -19,7 +19,7 @@
 import { ChatMessage, MessageBody } from "@everruns/workspace-ui";
 
 import { AgentIcon } from "@/components/icons/facet-icons";
-import { Loader2, MessageSquare, RefreshCw, Sparkles, UserMinus, UserPlus } from "lucide-react";
+import { Loader2, MessageSquare, Sparkles, UserMinus, UserPlus } from "lucide-react";
 import { Fragment, memo, useCallback, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import type {
@@ -41,6 +41,7 @@ import type { SessionTask, TextAnnotation } from "@/lib/api/types";
 import { useAgents, useProviders } from "@/hooks";
 import { buildTraceConfigByDriver, resolveGenerationTraceUrl } from "@/lib/chat-trace";
 import { PlatformMessage } from "@/components/chat/platform-message";
+import { ChatSendFailureRow } from "@/components/chat/chat-send-failure-row";
 import { messageOrigin } from "@/lib/message-origin";
 import { MessageInfoIcon } from "@/components/chat/message-info-icon";
 import { MessageReplyActions } from "@/components/chat/message-reply-actions";
@@ -138,7 +139,6 @@ import {
   type PendingSend,
   type TurnRowState,
 } from "@/lib/chat-turn-state";
-import { Button } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
 import { formatDaySeparator, needsDaySeparator } from "@/lib/chat-day-separator";
 import {
@@ -1019,41 +1019,12 @@ export const ChatMessageList = memo(function ChatMessageList({
       nodes.push(renderTurnRow(`turn-row-${send.clientId}`, row));
     } else {
       nodes.push(
-        <div
+        <ChatSendFailureRow
           key={`turn-row-${send.clientId}`}
-          role="alert"
-          className="flex items-center justify-end gap-2 text-sm text-destructive"
-          data-testid="turn-not-delivered"
-        >
-          <span>
-            {send.retryExpired
-              ? ui("Retry window expired. Review this conversation before sending again.")
-              : t("turn_not_delivered")}
-          </span>
-          {onRetrySend && !send.retryExpired && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="h-7 px-2"
-              onClick={() => onRetrySend(send.clientId)}
-            >
-              <RefreshCw className="mr-1 h-3.5 w-3.5" />
-              {t("turn_retry_send")}
-            </Button>
-          )}
-          {onDiscardSend && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="h-7 px-2"
-              onClick={() => onDiscardSend(send.clientId)}
-            >
-              {ui("Discard")}
-            </Button>
-          )}
-        </div>,
+          send={send}
+          onRetrySend={onRetrySend}
+          onDiscardSend={onDiscardSend}
+        />,
       );
     }
     return nodes;

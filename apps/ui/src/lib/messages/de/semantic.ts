@@ -64,6 +64,10 @@ export const messages: Readonly<Record<string, string>> = {
   Thinking: "Denken",
   "Stopped after {duration}": "Gestoppt nach {duration}",
   "Not delivered": "Nicht geliefert",
+  "Delivery unconfirmed": "Zustellung nicht bestätigt",
+  "The server did not confirm this send. Retry uses the same message ID.":
+    "Der Server hat diese Nachricht nicht bestätigt. Beim erneuten Senden wird dieselbe Nachrichten-ID verwendet.",
+  "Request ID:": "Anfrage-ID:",
   Retry: "Wiederholen",
   Today: "Heute",
   Yesterday: "Gestern",

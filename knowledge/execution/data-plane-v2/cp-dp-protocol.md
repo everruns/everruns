@@ -86,7 +86,7 @@ The Everruns platform edge (crate `everruns-edge`) runs as
 `everruns-server agentd edge`; generic agentd does not contain its
 token-exchange or Platform command router.
 
-**Session traffic is not part of this protocol.** Messages, SSE and webhooks go from the edge router straight to the data plane. If the control plane is down, running sessions continue; edits and new orgs wait until it is back.
+**Session traffic is not part of this protocol.** Messages, SSE and webhooks normally go from the edge router straight to the data plane. Messages that refer to uploaded images or files go through the control plane first, including messages sent through the command transport: it owns those upload records and must copy them into the session before the data plane admits the message. If the control plane is down, running sessions continue; edits, new orgs, and messages with new uploads wait until it is back.
 
 **Placement is not part of this protocol either.** The control plane only says which data plane an org uses. Inside the data plane, any shard may host sessions of any org, and sessions move freely between shards (see "Placement" in [design.md](design.md)).
 
