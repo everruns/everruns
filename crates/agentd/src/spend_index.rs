@@ -207,6 +207,29 @@ async fn save(store: &Store, session: SessionId, key: &str, part: &Part) {
     }
 }
 
+/// The stored part of a session's log as `(segment, from, to)` slices, in
+/// order, walked as the event pages walk it: from the cursor, the stored
+/// segment ending soonest past it.
+pub(crate) fn stored_slices(s: &crate::state::SessionState) -> Vec<(SegRef, i32, i32)> {
+    let mut slices = Vec::new();
+    let mut cursor = 0;
+    while cursor < s.offloaded {
+        let Some(seg) = s
+            .segments
+            .iter()
+            .filter(|seg| seg.to > cursor)
+            .min_by_key(|seg| seg.to)
+            .copied()
+        else {
+            break;
+        };
+        let to = seg.to.min(s.offloaded);
+        slices.push((seg, cursor + 1, to));
+        cursor = to;
+    }
+    slices
+}
+
 impl Shared {
     /// The session's stored segments' checkpoints, in log order, and its
     /// resident events that a checkpoint reads. `None` when the session is
@@ -215,27 +238,10 @@ impl Shared {
         self: &Arc<Self>,
         session: SessionId,
     ) -> Option<anyhow::Result<(Vec<Arc<Part>>, Vec<Event>)>> {
-        // The slices to read, walked as the event pages walk them: from
-        // the cursor, the stored segment ending soonest past it.
         let (slices, resident) = {
             let state = self.state.read();
             let s = state.sessions.get(&session)?;
-            let mut slices = Vec::new();
-            let mut cursor = 0;
-            while cursor < s.offloaded {
-                let Some(seg) = s
-                    .segments
-                    .iter()
-                    .filter(|seg| seg.to > cursor)
-                    .min_by_key(|seg| seg.to)
-                    .copied()
-                else {
-                    break;
-                };
-                let to = seg.to.min(s.offloaded);
-                slices.push((seg, cursor + 1, to));
-                cursor = to;
-            }
+            let slices = stored_slices(s);
             let resident: Vec<Event> = s
                 .resident_after(s.offloaded)
                 .iter()

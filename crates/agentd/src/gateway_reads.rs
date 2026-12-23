@@ -24,7 +24,7 @@ use axum::http::StatusCode;
 use everruns_contracts::dataplane::{SessionEventPage, SessionEventRow, SessionTraceRows};
 use everruns_contracts::typed_id::SessionId;
 use everruns_core::events::Event;
-use everruns_core::session_trace::{TraceWorkingSet, trace_event};
+use everruns_core::session_trace::{TraceSnapshot, TraceWorkingSet, trace_event};
 use serde_json::Value;
 
 use crate::gateway::Gateway;
@@ -81,11 +81,18 @@ pub async fn read(
                 json(serde_json::to_value(fold.finish()))
             }
         },
-        "trace" => {
-            let mut fold = TraceFold::default();
-            fold_log(gateway, session, |event| fold.push(event)).await?;
-            json(serde_json::to_value(fold.finish()))
-        }
+        "trace" => match crate::gateway_v1::read_trace(gateway, session).await {
+            // The shard goes on from its latest trace checkpoint
+            // (`trace_index.rs`); a shard without the route (mid-rollout)
+            // is walked.
+            Ok(rows) => json(serde_json::to_value(rows)),
+            Err(error) => {
+                tracing::debug!(%session, ?error, "trace checkpoints unavailable, walking the log");
+                let mut fold = TraceFold::default();
+                fold_log(gateway, session, |event| fold.push(event)).await?;
+                json(serde_json::to_value(fold.finish()))
+            }
+        },
         // Spend inputs: model calls, failed turns, image results and the
         // children the session started; the control plane prices them.
         "spend" => {
@@ -320,6 +327,13 @@ async fn fold_log(
     .await
 }
 
+/// A [`TraceFold`] as it stands after part of a log (`trace_index.rs`).
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+pub(crate) struct TraceFoldSnapshot {
+    set: TraceSnapshot,
+    children: Vec<(String, String)>,
+}
+
 /// The trace rows of a session, an event at a time in sequence order.
 #[derive(Default)]
 pub struct TraceFold {
@@ -340,6 +354,21 @@ impl TraceFold {
             && let Some(child) = child_session(event)
         {
             self.children.push(child);
+        }
+    }
+
+    /// What the fold holds, to go on from later ([`resume`](Self::resume)).
+    pub(crate) fn snapshot(&self) -> TraceFoldSnapshot {
+        TraceFoldSnapshot {
+            set: self.set.snapshot(),
+            children: self.children.clone(),
+        }
+    }
+
+    pub(crate) fn resume(snapshot: TraceFoldSnapshot) -> Self {
+        Self {
+            set: TraceWorkingSet::resume(snapshot.set),
+            children: snapshot.children,
         }
     }
 

@@ -138,6 +138,7 @@ pub mod subagents;
 pub mod tasks;
 pub mod tenants;
 pub mod thread_turns;
+pub mod trace_index;
 pub mod turn_mcp;
 pub mod types;
 pub mod wal;
