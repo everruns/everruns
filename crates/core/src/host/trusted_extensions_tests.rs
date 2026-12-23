@@ -17,6 +17,7 @@ struct Spending(&'static str);
 impl BudgetChecker for Spending {
     async fn check_budgets(&self, _session_id: &str) -> Result<BudgetToolResponse> {
         Ok(BudgetToolResponse {
+            steer: None,
             status: self.0.into(),
             budgets: Vec::new(),
             hint: None,

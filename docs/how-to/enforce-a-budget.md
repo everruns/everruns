@@ -59,6 +59,37 @@ You can apply multiple budgets to a session at once. The **most restrictive** wi
 
 Both apply; whichever runs out first stops the session.
 
+## Watch how fast it spends
+
+A budget can also look at spend over a short window. Rate rules sit in the
+budget's `policy`, next to its steps:
+
+```bash
+curl -X PATCH http://localhost:9300/api/v1/platform/budgets/$BUDGET_ID \
+  -H "Content-Type: application/json" \
+  -d '{
+    "policy": {
+      "rate_rules": [
+        { "window_minutes": 60, "at_amount": 1.00 },
+        { "window_minutes": 15, "at_percent": 40, "action": "ask" }
+      ]
+    }
+  }'
+```
+
+Each rule compares the spend of the last `window_minutes` (1 to 1440) with
+`at_amount`, in the budget's currency, or `at_percent` of its limit. Set
+exactly one. A budget holds up to 4 rules.
+
+| `action` | What happens |
+|---|---|
+| `steer` (default) | The agent's next model call carries a short note on how fast it is spending and asks it to stop retrying work that keeps failing. Once per rule window and session; the turn keeps going. The note is recorded as `budget.warning`. |
+| `ask` | The turn pauses like a soft limit. Resuming the session approves it until the rule's window rolls over. |
+| `stop` | The turn stops until spend over the window falls back under the threshold. The budget itself stays active. |
+
+Steering never stops anything, so it is a safe first rule: an agent stuck
+retrying a service that is down hears about it before the budget runs out.
+
 ## Listen for budget events
 
 Budget thresholds emit events you can subscribe to:

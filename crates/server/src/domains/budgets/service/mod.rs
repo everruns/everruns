@@ -28,6 +28,7 @@ use crate::storage::{BudgetRow, CreateUsageJournalRow, CreateUsageLedgerRow};
 use super::costs::{CostBasis, RatedCost};
 
 mod postings;
+mod rates;
 use postings::PostingContext;
 pub use postings::{DATA_PLANE_USAGE_SOURCE, DataPlaneUsage, HostCharge, USAGE_POLICY_NOTICE_KIND};
 
@@ -887,8 +888,29 @@ impl BudgetService {
         // "Ask to continue" is answered per session: the session the person
         // sees (the delegation root) or the one asking.
         let asking_sessions = self.approval_sessions(org_id, session_id).await;
+        let spending_session = SessionId::parse(session_id).ok().map(|id| id.uuid());
+        let now = Utc::now();
+        let mut steer: Option<String> = None;
 
         for budget in &all_matching {
+            let active = !(budget.status == "exhausted"
+                || budget.balance <= 0.0
+                || budget.status == "paused");
+            if active && !budget.usage_policy().rate_rules.is_empty() {
+                let rates = self
+                    .evaluate_rate_rules(budget, spending_session, &asking_sessions, now)
+                    .await;
+                if steer.is_none() {
+                    steer = rates.steer;
+                }
+                if let Some((action_str, message)) = rates.stop {
+                    let priority = if action_str == "stop" { 3u8 } else { 2u8 };
+                    if priority > most_restrictive_priority {
+                        most_restrictive_priority = priority;
+                        most_restrictive = self.check_result(budget, action_str, message);
+                    }
+                }
+            }
             let (action_str, message, priority) =
                 if budget.status == "exhausted" || budget.balance <= 0.0 {
                     ("stop", self.format_exhausted_message(budget), 3u8)
@@ -911,20 +933,34 @@ impl BudgetService {
 
             if priority > most_restrictive_priority {
                 most_restrictive_priority = priority;
-                let user_error = self.user_facing_error_for_action(budget, action_str);
-                most_restrictive = BudgetCheckResult {
-                    action: action_str.into(),
-                    message: Some(message),
-                    budget_id: Some(BudgetId::from_uuid(budget.id)),
-                    balance: Some(budget.balance),
-                    currency: Some(budget.currency.clone()),
-                    error_code: user_error.as_ref().map(|error| error.code.clone()),
-                    error_fields: user_error.and_then(|error| error.error_fields()),
-                };
+                most_restrictive = self.check_result(budget, action_str, message);
             }
         }
 
+        // A steer note rides along with any verdict short of a stop.
+        if most_restrictive_priority < 2 {
+            most_restrictive.steer = steer;
+        }
         most_restrictive
+    }
+
+    fn check_result(
+        &self,
+        budget: &BudgetRow,
+        action_str: &str,
+        message: String,
+    ) -> BudgetCheckResult {
+        let user_error = self.user_facing_error_for_action(budget, action_str);
+        BudgetCheckResult {
+            action: action_str.into(),
+            message: Some(message),
+            budget_id: Some(BudgetId::from_uuid(budget.id)),
+            balance: Some(budget.balance),
+            currency: Some(budget.currency.clone()),
+            error_code: user_error.as_ref().map(|error| error.code.clone()),
+            error_fields: user_error.and_then(|error| error.error_fields()),
+            steer: None,
+        }
     }
 
     /// Sessions whose approval answers an ask step for `session_id`: itself
@@ -975,7 +1011,13 @@ impl BudgetService {
             .list_budgets_for_session_hierarchy(org_id, &session_public_id, None)
             .await;
         let mut approved = 0;
+        let now = Utc::now();
         for budget in budgets {
+            if budget.status == "active" && !budget.usage_policy().rate_rules.is_empty() {
+                approved += self
+                    .approve_rate_asks(&budget, session_id.uuid(), now)
+                    .await?;
+            }
             let asking = matches!(self.evaluate_rules(&budget), BudgetAction::Pause { .. })
                 || budget.status == "paused";
             if !asking {

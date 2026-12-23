@@ -122,9 +122,26 @@ impl Allowances {
     /// Reserve the next provider call of `session` for `tenant`. The reply
     /// is the Engine's budget reading (`BudgetToolResponse`).
     pub fn reserve(&mut self, tenant: Option<&str>, session: SessionId, now_ms: i64) -> Value {
-        if let Some(reading) = self.held.get(&session) {
-            return reading.clone();
+        // A rate rule's note (control plane, `spend_holds`) is not a hold:
+        // the call runs as usual and carries the note, once.
+        let steer = match self.held.get(&session) {
+            Some(reading) if is_note(reading) => self
+                .held
+                .remove(&session)
+                .and_then(|reading| reading.get("steer").cloned()),
+            Some(reading) => return reading.clone(),
+            None => None,
+        };
+        let mut reading = self.reserve_unheld(tenant, session, now_ms);
+        if let Some(note) = steer
+            && let Some(fields) = reading.as_object_mut()
+        {
+            fields.insert("steer".into(), note);
         }
+        reading
+    }
+
+    fn reserve_unheld(&mut self, tenant: Option<&str>, session: SessionId, now_ms: i64) -> Value {
         let Some(tenant) = tenant else {
             return json!({ "status": "no_budgets", "budgets": [] });
         };
@@ -161,7 +178,8 @@ impl Allowances {
     }
 
     /// Hold `session` with the control plane's budget `reading` (status
-    /// `exhausted` or `paused`), or release it (`None`). `false`: no change.
+    /// `exhausted` or `paused`, or a note: any other status with `steer`),
+    /// or release it (`None`). `false`: no change.
     pub fn hold(&mut self, session: SessionId, reading: Option<Value>) -> bool {
         match reading {
             Some(reading) => self.held.insert(session, reading.clone()) != Some(reading),
@@ -312,6 +330,12 @@ fn dollars(micros: i64) -> f64 {
     micros as f64 / 1_000_000.0
 }
 
+/// A held reading that only carries a rate rule's note for the next call.
+fn is_note(reading: &Value) -> bool {
+    !matches!(reading["status"].as_str(), Some("exhausted" | "paused"))
+        && reading.get("steer").is_some_and(|note| !note.is_null())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -422,6 +446,26 @@ mod tests {
         // The check_budget tool reads through the same check.
         assert_eq!(status(&a.reserve(T, s, 0)), "active");
         assert_eq!(a.tenants["t1"].reserved.len(), 1);
+    }
+
+    #[test]
+    fn a_rate_note_rides_on_one_call_and_never_holds_it() {
+        let mut a = Allowances::default();
+        a.grant("t1", "g1", grant(1000, 100, 1000));
+        let s = SessionId::new();
+        let note = json!({ "status": "active", "budgets": [], "steer": "Usage check: slow down" });
+        assert!(a.hold(s, Some(note)));
+        let first = a.reserve(T, s, 0);
+        assert_eq!(status(&first), "active", "a note is not a hold");
+        assert_eq!(first["steer"], "Usage check: slow down");
+        assert!(a.held.is_empty(), "the note is given once");
+        let second = a.reserve(T, s, 0);
+        assert!(second.get("steer").is_none());
+        // A real hold still stops the call.
+        let stop = json!({ "status": "exhausted", "budgets": [], "steer": "ignored" });
+        a.hold(s, Some(stop.clone()));
+        assert_eq!(a.reserve(T, s, 0), stop);
+        assert_eq!(a.reserve(T, s, 0), stop, "a hold stays until released");
     }
 
     #[test]

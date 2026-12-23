@@ -214,6 +214,84 @@ pub enum PolicySource {
     OwnKeys,
 }
 
+/// What a rate rule does when spend over its window crosses its threshold.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord, Default)]
+#[cfg_attr(feature = "openapi", derive(ToSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum RateAction {
+    /// Add a note to the agent's next model call saying how fast it is
+    /// spending, at most once per window and session. The turn keeps going.
+    #[default]
+    Steer,
+    /// Stop before the next model call until the person using the agent
+    /// approves going further in this window.
+    Ask,
+    /// Stop before the next model call until spend over the window falls
+    /// back under the threshold.
+    Stop,
+}
+
+/// A spend-rate rule: spend over the last `window_minutes` compared with a
+/// threshold, in the policy's currency or as a percent of its limit.
+///
+/// Decision (2026-12-23): rate rules default to `steer`, which only tells
+/// the agent. Automatic stops of "stuck" turns misfired before, and an
+/// outage on Dec 22 burned $2.87 in 38 minutes of retries: the agent was
+/// never told how fast it spent. Ask and stop stay available for owners who
+/// want them.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(feature = "openapi", derive(ToSchema))]
+pub struct RateRule {
+    /// Length of the sliding window, in minutes (1 to 1440).
+    pub window_minutes: u32,
+    /// Threshold in the policy's currency. Exactly one of `at_amount` and
+    /// `at_percent` is set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at_amount: Option<f64>,
+    /// Threshold as a percent of the policy's limit (above 0, at most 100).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at_percent: Option<f64>,
+    /// What happens when the threshold is reached. Default `steer`.
+    #[serde(default)]
+    pub action: RateAction,
+}
+
+impl RateRule {
+    /// The threshold in the policy's currency.
+    pub fn threshold(&self, limit: f64) -> f64 {
+        match (self.at_amount, self.at_percent) {
+            (Some(amount), _) => amount,
+            (None, Some(percent)) => limit * percent / 100.0,
+            (None, None) => f64::INFINITY,
+        }
+    }
+
+    /// Start of the window bucket that `now` falls in: a steer note is given
+    /// once per bucket, and an approval of an ask lasts for one.
+    pub fn bucket_start(
+        &self,
+        now: chrono::DateTime<chrono::Utc>,
+    ) -> chrono::DateTime<chrono::Utc> {
+        let width = i64::from(self.window_minutes.max(1)) * 60;
+        let secs = now.timestamp();
+        chrono::DateTime::from_timestamp(secs - secs.rem_euclid(width), 0).unwrap_or(now)
+    }
+
+    fn validate(&self) -> Result<(), String> {
+        if !(1..=1440).contains(&self.window_minutes) {
+            return Err("A rate rule's window_minutes must be 1 to 1440".into());
+        }
+        match (self.at_amount, self.at_percent) {
+            (Some(amount), None) if amount > 0.0 && amount.is_finite() => Ok(()),
+            (None, Some(percent)) if percent > 0.0 && percent <= 100.0 => Ok(()),
+            (Some(_), Some(_)) | (None, None) => {
+                Err("A rate rule sets exactly one of at_amount and at_percent".into())
+            }
+            _ => Err("A rate rule's threshold must be above 0 (at_percent at most 100)".into()),
+        }
+    }
+}
+
 /// Name, steps and filter of a usage policy, stored on `budgets.policy`.
 ///
 /// Decision: steps are data on the existing budget row rather than a new
@@ -232,6 +310,9 @@ pub struct UsagePolicy {
     /// Which usage the policy counts.
     #[serde(default, skip_serializing_if = "is_all_sources")]
     pub source: PolicySource,
+    /// Spend-rate rules over short windows, on top of the steps.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rate_rules: Vec<RateRule>,
 }
 
 fn is_all_sources(source: &PolicySource) -> bool {
@@ -285,7 +366,10 @@ impl UsagePolicy {
                 return Err("Each step's at_percent must be above 0 and at most 100".into());
             }
         }
-        Ok(())
+        if self.rate_rules.len() > 4 {
+            return Err("A usage policy has at most 4 rate rules".into());
+        }
+        self.rate_rules.iter().try_for_each(RateRule::validate)
     }
 
     /// The most restrictive step reached at `spent` of `limit`.
@@ -350,6 +434,9 @@ pub struct BudgetCheckResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(value_type = Option<Object>))]
     pub error_fields: Option<UserFacingErrorFields>,
+    /// A note for the agent's next model call from a `steer` rate rule.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub steer: Option<String>,
 }
 
 impl BudgetCheckResult {
@@ -362,6 +449,7 @@ impl BudgetCheckResult {
             currency: None,
             error_code: None,
             error_fields: None,
+            steer: None,
         }
     }
 
@@ -404,4 +492,77 @@ pub struct BudgetToolResponse {
     /// Human-readable hint for the agent
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hint: Option<String>,
+    /// A note for the agent's next model call: a rate rule saw it spending
+    /// fast. Given once per rule window and session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub steer: Option<String>,
+}
+
+#[cfg(test)]
+mod rate_rule_tests {
+    use super::*;
+
+    fn rule(at_amount: Option<f64>, at_percent: Option<f64>) -> RateRule {
+        RateRule {
+            window_minutes: 60,
+            at_amount,
+            at_percent,
+            action: RateAction::default(),
+        }
+    }
+
+    #[test]
+    fn rate_rules_default_to_steer_and_parse_from_policy_json() {
+        let policy: UsagePolicy = serde_json::from_value(serde_json::json!({
+            "rate_rules": [{ "window_minutes": 60, "at_amount": 1.0 }]
+        }))
+        .unwrap();
+        assert_eq!(policy.rate_rules[0].action, RateAction::Steer);
+        assert!(policy.validate().is_ok());
+        // Policies saved before rate rules still read, and write back the same.
+        let old: UsagePolicy = serde_json::from_value(serde_json::json!({ "name": "x" })).unwrap();
+        assert!(old.rate_rules.is_empty());
+        assert_eq!(
+            serde_json::to_value(&old).unwrap(),
+            serde_json::json!({ "name": "x" })
+        );
+    }
+
+    #[test]
+    fn a_rate_rule_needs_one_threshold_and_a_sane_window() {
+        let check = |rule: RateRule| {
+            UsagePolicy {
+                rate_rules: vec![rule],
+                ..Default::default()
+            }
+            .validate()
+        };
+        assert!(check(rule(Some(1.0), None)).is_ok());
+        assert!(check(rule(None, Some(20.0))).is_ok());
+        assert!(check(rule(None, None)).is_err());
+        assert!(check(rule(Some(1.0), Some(20.0))).is_err());
+        assert!(check(rule(Some(0.0), None)).is_err());
+        assert!(check(rule(None, Some(150.0))).is_err());
+        let mut long = rule(Some(1.0), None);
+        long.window_minutes = 1441;
+        assert!(check(long).is_err());
+        let five = UsagePolicy {
+            rate_rules: vec![rule(Some(1.0), None); 5],
+            ..Default::default()
+        };
+        assert!(five.validate().is_err());
+    }
+
+    #[test]
+    fn thresholds_and_buckets() {
+        assert_eq!(rule(Some(1.5), None).threshold(5.0), 1.5);
+        assert_eq!(rule(None, Some(20.0)).threshold(5.0), 1.0);
+        let at = chrono::DateTime::parse_from_rfc3339("2026-12-23T00:37:12Z")
+            .unwrap()
+            .with_timezone(&chrono::Utc);
+        assert_eq!(
+            rule(Some(1.0), None).bucket_start(at).to_rfc3339(),
+            "2026-12-23T00:00:00+00:00"
+        );
+    }
 }

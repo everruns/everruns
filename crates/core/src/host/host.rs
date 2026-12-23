@@ -979,11 +979,11 @@ pub(super) async fn run_reason<A: RuntimeHostAdapter>(
     }
 
     let phase = PhaseServices::resolve(adapter, org_id, input.context.session_id, input.agent_id);
-    if let Some(stopped) =
-        crate::host::budget_gate::before_reason(adapter, &phase.policies, &input).await?
-    {
-        return Ok(stopped);
-    }
+    let budget_steer =
+        match crate::host::budget_gate::before_reason(adapter, &phase.policies, &input).await? {
+            crate::host::budget_gate::BeforeReason::Stop(stopped) => return Ok(stopped),
+            crate::host::budget_gate::BeforeReason::Go { steer } => steer,
+        };
 
     // A `Block` aborts the turn via the `dependency_blocked` failure path. Hosts pass the
     // original input and later synthetic user messages, so every one crosses this boundary.
@@ -1240,6 +1240,16 @@ pub(super) async fn run_reason<A: RuntimeHostAdapter>(
     }
     for (message_id, event, context) in prompt_hook_context {
         append_hook_context(&mut assembled.messages, message_id, event, &context);
+    }
+    // A usage policy's rate rule saw this work spending fast: tell the model
+    // on this request only, on the newest message (stored history is
+    // untouched; the `budget.warning` event records the note).
+    if let Some(note) = budget_steer
+        && let Some(last) = assembled.messages.last_mut()
+    {
+        last.content.push(ContentPart::text(format!(
+            "<usage_check>\n{note}\n</usage_check>"
+        )));
     }
     // A model switch is otherwise visible only in `llm.generation`, which is
     // diagnostic and off the reading path. Mark it here, where every host —
