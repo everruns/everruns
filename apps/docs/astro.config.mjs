@@ -147,6 +147,23 @@ export default defineConfig({
     "/changelog/2026-10-12-cancel-targets-its-own-turn/": "/changelog/2026-10-12-sessions-run-as-actors/",
     "/changelog/2026-10-12-cancelled-turns-no-longer-strand/": "/changelog/2026-10-12-sessions-run-as-actors/",
     "/changelog/2026-10-12-turns-survive-control-plane-failures/": "/changelog/2026-10-12-sessions-run-as-actors/",
+    // Removed features: send old links to the page that explains the removal,
+    // or to the nearest section, rather than to the 404 page.
+    "/proposals/parallel-execution-1m/": "/explanation/architecture/",
+    "/proposals/subagent-architecture-analysis/": "/explanation/architecture/",
+    "/framework/scalable-engines/": "/framework/custom-backends/",
+    "/framework/serve-celld/": "/framework/serve/",
+    "/capabilities/deno/": "/changelog/2026-10-16-remove-deno-deploy/",
+    "/integrations/deno/": "/changelog/2026-10-16-remove-deno-deploy/",
+    "/integrations/sprites/": "/changelog/2026-11-12-built-in-integrations/",
+    "/capabilities/fake-aws/": "/capabilities/",
+    "/capabilities/fake-crm/": "/capabilities/",
+    "/capabilities/fake-warehouse/": "/capabilities/",
+    "/reference/cli/reports/": "/reference/cli/",
+    "/reference/cli/payments/": "/reference/cli/",
+    "/changelog/2026-10-02-serve-celld-durable-hosting/": "/framework/serve/",
+    "/changelog/2026-10-16-docs-muted-applicability/": "/changelog/",
+    "/changelog/2026-10-16-durable-object-native-execution/": "/changelog/",
     // The Cloud product tag and its cloud-only entries were removed with the
     // demo instance (2026-12-19); their URLs were shared and indexed.
     "/changelog/cloud/": "/changelog/",
