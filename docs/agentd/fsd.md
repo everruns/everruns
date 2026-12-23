@@ -85,8 +85,10 @@ remain.
 ## The fsdmount client
 
 `fsdmount` is a static Linux binary (musl) with no runtime dependencies. It
-ships in the `agentd` image under `/app/fsdmount` (`AGENTD_FSDMOUNT_DIR`), and
-fsd serves it from there, so the client always matches the service.
+ships in both the `agentd` and all-in-one `everruns` images under
+`/app/fsdmount` (`AGENTD_FSDMOUNT_DIR`). Each image includes the client for
+its own CPU architecture. In split Compose and Helm installs, the dedicated
+file service serves the client and handles mounts.
 
 ```bash
 sudo FSDMOUNT_TOKEN_FILE=/tmp/.everruns-fsd/token \

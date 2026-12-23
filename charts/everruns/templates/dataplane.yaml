@@ -317,7 +317,8 @@ spec:
           ports:
             - { name: http, containerPort: 7100 }
           env:
-            {{- include "everruns.shardEnv" . | nindent 12 }}
+            {{- include "everruns.shardLinkEnv" . | nindent 12 }}
+            {{- with .Values.dataPlane.extraEnv }}{{ toYaml . | nindent 12 }}{{ end }}
           readinessProbe:
             httpGet: { path: /health, port: http }
             periodSeconds: 5

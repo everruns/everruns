@@ -147,7 +147,7 @@ async fn gateway_refuses_unknown_manifest_promptly_and_retries_transient_manifes
         .unwrap(),
     )
     .unwrap();
-    let gateway = crate::gateway::Gateway::new(crate::cluster::TopologySource { path });
+    let gateway = crate::gateway::Gateway::new(crate::cluster::TopologySource::File(path));
     gateway.set_link_token(Some("custody-test-link".into()));
     let app = crate::gateway_dp::router(gateway);
     let request = |digest: &str| {

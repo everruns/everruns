@@ -693,7 +693,7 @@ mod tests {
             .unwrap(),
         )
         .unwrap();
-        let gateway = Gateway::new(agentd::cluster::TopologySource { path });
+        let gateway = Gateway::new(agentd::cluster::TopologySource::File(path));
         let edge = Edge::new(
             gateway,
             "http://127.0.0.1:9",
@@ -817,7 +817,7 @@ mod tests {
             .unwrap(),
         )
         .unwrap();
-        let gateway = Gateway::new(agentd::cluster::TopologySource { path });
+        let gateway = Gateway::new(agentd::cluster::TopologySource::File(path));
         let edge = Edge::new(
             gateway,
             &format!("http://{address}"),

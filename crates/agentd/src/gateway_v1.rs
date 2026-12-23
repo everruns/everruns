@@ -1401,7 +1401,7 @@ mod route_tests {
             shards: BTreeMap::from([(0, BTreeMap::from([(1, "127.0.0.1:1".to_owned())]))]),
         };
         std::fs::write(&path, serde_json::to_vec(&topology).unwrap()).unwrap();
-        let app = routes().with_state(Gateway::new(TopologySource { path }));
+        let app = routes().with_state(Gateway::new(TopologySource::File(path)));
 
         let mut wrong = Vec::new();
         for (method, path) in session_routes() {

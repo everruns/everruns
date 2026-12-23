@@ -23,18 +23,12 @@
 //! - No memory-pressure process restarts: the process also holds the API, so
 //!   a node level 4 restart would take it down too.
 
-use std::net::SocketAddr;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
 
-use crate::cluster::{Topology, TopologySource};
 use crate::host::Host;
-use crate::node::{ExecutorMode, NodeConfig};
 use crate::node_control::ControlPlane;
-
-/// The executor's id: the first one past the node ids, as Compose names it.
-const EXECUTOR_ID: u64 = 1 << 32;
+use crate::single_node::SingleNode;
 
 pub struct LinkedConfig {
     /// Node data, topology and (by default) the object store.
@@ -73,11 +67,7 @@ impl Linked {
 
     /// Let running turns hand off, then stop the node.
     pub async fn shutdown(&mut self) {
-        self.executor.drain();
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
-        while self.executor.running() > 0 && tokio::time::Instant::now() < deadline {
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
+        crate::single_node::drain(&self.executor).await;
         for task in &self.tasks {
             task.abort();
         }
@@ -93,25 +83,7 @@ impl Drop for Linked {
     }
 }
 
-/// The node's loopback listener: its saved address when free, else a new
-/// one, saved. Blocking, so a caller can learn the address before it starts
-/// its runtime (the control plane registers the node at that address).
-pub fn node_listener(data: &Path) -> anyhow::Result<std::net::TcpListener> {
-    std::fs::create_dir_all(data)?;
-    let path = data.join("internal.addr");
-    if let Ok(addr) = std::fs::read_to_string(&path) {
-        match std::net::TcpListener::bind(addr.trim()) {
-            Ok(listener) => return Ok(listener),
-            Err(error) if error.kind() == std::io::ErrorKind::AddrInUse => {
-                tracing::warn!(address = %addr.trim(), "saved node port is occupied; selecting another");
-            }
-            Err(error) => return Err(error.into()),
-        }
-    }
-    let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
-    std::fs::write(&path, listener.local_addr()?.to_string())?;
-    Ok(listener)
-}
+pub use crate::single_node::node_listener;
 
 /// Start the node, the executor and the edge.
 pub async fn start(cfg: LinkedConfig, host: Arc<dyn Host>) -> anyhow::Result<Linked> {
@@ -137,70 +109,32 @@ pub async fn start(cfg: LinkedConfig, host: Arc<dyn Host>) -> anyhow::Result<Lin
 
     cfg.node_listener.set_nonblocking(true)?;
     let node_listener = tokio::net::TcpListener::from_std(cfg.node_listener)?;
-    let node_addr: SocketAddr = node_listener.local_addr()?;
-    let topology_path = cfg.data.join("topology.json");
-    let topology = Topology {
-        directory_shard: 0,
-        shards: [(0, [(1, node_addr.to_string())].into())].into(),
-    };
-    std::fs::write(&topology_path, serde_json::to_vec_pretty(&topology)?)?;
-    let source = TopologySource {
-        path: topology_path,
-    };
-
-    let node_cfg = NodeConfig {
-        shard: 0,
-        node_id: 1,
-        members: topology.shards[&0].clone(),
-        data_dir: cfg.data.join("node"),
-        store: store.clone(),
-        memory_budget: cfg.memory_budget_mb << 20,
-        memory_limit: 0,
-        raft_port_offset: 0,
-        unload_idle: Some(Duration::from_secs(600)),
-        max_turns_per_node: cfg.slots,
-        pressure_turns: cfg.slots,
-        snapshot_every: 20_000,
-        keep_log: 256,
-        executors: ExecutorMode::Pull {
-            max_running: cfg.slots,
-        },
-        // The node is the install (`serve::install_on_node`): its feed goes to
-        // its own listener, its turns call the control plane.
-        control_plane: Some({
-            let mut cp = ControlPlane::new(format!("http://{node_addr}"));
-            cp.controller = Some(control_plane.clone());
-            cp
-        }),
-        services: Default::default(),
-    };
+    let node_addr = node_listener.local_addr()?;
+    // The node receives its own feed. Only injected services use the controller.
+    let mut cp = ControlPlane::new(format!("http://{node_addr}"));
+    cp.controller = Some(control_plane.clone());
+    let SingleNode {
+        node: node_cfg,
+        executor: executor_cfg,
+        gateway,
+    } = SingleNode::new(
+        &cfg.data,
+        node_addr,
+        &store,
+        cfg.slots,
+        cfg.memory_budget_mb,
+        cp,
+        Default::default(),
+    )?;
     let data_plane = std::env::var("AGENTD_DATA_PLANE").ok();
     let jwks = std::env::var("AGENTD_JWKS_URL")
         .ok()
         .filter(|url| !url.is_empty())
         .unwrap_or_else(|| format!("{control_plane}/.well-known/jwks.json"));
     let tokens = Arc::new(crate::org_token::OrgTokens::new(Some(jwks), data_plane));
-    let gateway = crate::gateway::Gateway::new(source.clone());
     gateway.require_org_tokens(tokens.clone());
-    let executor = crate::executor::Executor::start_with_gateway(
-        crate::executor::ExecutorConfig {
-            id: EXECUTOR_ID,
-            topology: source.clone(),
-            store: store.clone().with_cache(64 << 20),
-            slots: cfg.slots,
-            mirror_sessions: 1024,
-            pull_wait: Duration::from_secs(1),
-            memory_limit: 0,
-            control_plane: Some(control_plane.clone()),
-            services: Default::default(),
-            turn_mcp: None,
-            credential_mcp: None,
-            link_token: crate::node_control::link_token(),
-            quarantine: false,
-        },
-        host.clone(),
-        gateway.clone(),
-    )?;
+    let executor =
+        crate::executor::Executor::start_with_gateway(executor_cfg, host.clone(), gateway.clone())?;
     if let Some(key) = crate::executor::data_plane_key()? {
         executor.set_dp_key(key);
         gateway.set_dp_key(Some(key));

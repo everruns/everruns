@@ -205,7 +205,9 @@ def check_product_image(root):
     if path.read_bytes() != (root / 'crates/cli/assets/docker-compose.yaml').read_bytes():
         raise RuntimeError('CLI and documented Compose definitions must match')
     services = yaml.safe_load(path.read_text())['services']
-    for name, role in [('agentd', 'node'), ('executor', 'executor'), ('edge', 'edge')]:
+    if 'AGENTD_STORE' in services['edge']['environment'] or 'AGENTD_STORE' not in services['fsd']['environment']:
+        raise RuntimeError('only the dedicated file service should mount the store on behalf of sandboxes')
+    for name, role in [('agentd', 'node'), ('executor', 'executor'), ('edge', 'edge'), ('fsd', 'fsd')]:
         service = services[name]
         if 'entrypoint' in service or service['command'][0] != role:
             raise RuntimeError('Compose must preserve the published image role command contract')
