@@ -54,6 +54,7 @@ pub mod credential_schema;
 pub mod dataplane;
 #[cfg(feature = "dataplane-seal")]
 pub mod dataplane_seal;
+pub mod dependency_outage;
 #[cfg(feature = "http")]
 pub mod driver_helpers;
 mod driver_oauth;

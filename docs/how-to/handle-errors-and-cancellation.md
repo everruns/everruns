@@ -118,6 +118,21 @@ async def send_with_retry(client, session_id, content, attempts=2, timeout=120):
 
 `True` means completed, `False` means stopped without successful completion, and `None` means the outcome is unknown. A timeout stops waiting, not the server-side turn or scheduled recovery. Inspect the session before taking further action. Do not retry indefinitely.
 
+## When a service is unreachable
+
+A tool that cannot reach a service it needs, such as GitHub, fails with an
+error that ends in `(platform outage)`. That is a problem on the Everruns side,
+not a missing connection, so there is nothing to reconnect.
+
+After three such failures within two minutes in one organization, calls to that
+service are answered at once without running, with an error that ends in
+`(platform outage, parked)` and says since when the service has been
+unreachable. One call is let through now and then to see whether it is back.
+
+A session that got such an answer checks again at 5, 15, 35 and 75 minutes and
+then hourly for 12 hours, without calling the model, and continues once the
+service is back. A slow website or a blocked URL never counts as an outage.
+
 ## Common error codes
 
 | `error_code` | Cause | Action |
