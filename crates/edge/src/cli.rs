@@ -54,9 +54,7 @@ async fn serve(options: Options) -> anyhow::Result<()> {
         )
     });
     let tokens = Arc::new(OrgTokens::new(Some(jwks), options.data_plane));
-    let gateway = Gateway::new(TopologySource {
-        path: options.topology,
-    });
+    let gateway = Gateway::new(TopologySource::File(options.topology));
     let edge = crate::Edge::with_prefix(
         gateway.clone(),
         &options.control_plane,

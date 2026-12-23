@@ -345,9 +345,9 @@ mod tests {
         let descriptor = records[0].population.clone().unwrap();
         let url = descriptor.population_url.clone();
         assert!(!url.contains("token") && !url.contains("secret"));
-        let gateway = Gateway::new(crate::cluster::TopologySource {
-            path: std::path::PathBuf::from("/unused-population-test-topology"),
-        });
+        let gateway = Gateway::new(crate::cluster::TopologySource::File(
+            std::path::PathBuf::from("/unused-population-test-topology"),
+        ));
         let auth = crate::install_auth::Auth::default()
             .with_keys("test:0123456789abcdef0123456789")
             .unwrap();
@@ -476,7 +476,7 @@ mod sse_tests {
         let directory = tempfile::tempdir().unwrap();
         let topology = directory.path().join("topology.json");
         std::fs::write(&topology, br#"{"shards":{"0":{}}}"#).unwrap();
-        let gateway = Gateway::new(crate::cluster::TopologySource { path: topology });
+        let gateway = Gateway::new(crate::cluster::TopologySource::File(topology));
         gateway.set_install(crate::install::Install::new(
             crate::install::INSTALL,
             everruns_contracts::dataplane_seal::random_key(),

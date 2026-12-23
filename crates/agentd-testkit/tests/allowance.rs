@@ -53,8 +53,14 @@ impl Shard {
         };
         let host = Arc::new(everruns_agentd_testkit::host());
         let served = tokio::spawn(async move {
-            everruns_agentd::cli::serve_node_on(cfg, host, TopologySource { path }, listener, false)
-                .await
+            everruns_agentd::cli::serve_node_on(
+                cfg,
+                host,
+                TopologySource::File(path),
+                listener,
+                false,
+            )
+            .await
         });
         let shard = Self {
             base: format!("http://{addr}"),

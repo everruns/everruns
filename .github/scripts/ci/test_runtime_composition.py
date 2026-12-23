@@ -76,6 +76,7 @@ class CompositionPolicy(unittest.TestCase):
     def test_product_image_and_published_compose_roles_cannot_drift(self):
         policy.check_product_image(ROOT)
         mutations = [
+            ('docker/Dockerfile.prebuilt', 'COPY --from=shard-dirs /out/fsdmount /app/fsdmount', ''),
             ('docker/Dockerfile.prebuilt', 'ENTRYPOINT ["/app/everruns-server", "agentd"]', 'ENTRYPOINT ["/app/agentd"]'),
             ('docker/Dockerfile.prebuilt', 'ENTRYPOINT ["/app/everruns-server", "agentd"]', 'ENTRYPOINT ["/app/everruns-server"]'),
             ('docker/Dockerfile.prebuilt', 'COPY --chmod=0755 bin/${TARGETARCH}/agentd /app/agentd\nCOPY --chmod=0755 bin/${TARGETARCH}/everruns-server /app/everruns-server\n', 'COPY --chmod=0755 bin/${TARGETARCH}/agentd /app/agentd\n'),

@@ -180,10 +180,18 @@ enum Mode {
     /// back to a moment before a bad release. Stop its nodes first; the
     /// voters are the shard's members in the topology file.
     Restore {
-        #[arg(long, env = "AGENTD_TOPOLOGY")]
-        topology: PathBuf,
-        #[arg(long)]
-        shard: ShardId,
+        /// Recover a stopped single-node install. Pass the agentd data directory
+        /// (the agentd subdirectory of --data for an all-in-one server).
+        #[arg(long, conflicts_with_all = ["topology", "shard", "nodes", "incarnation"])]
+        single_node_data: Option<PathBuf>,
+        #[arg(
+            long,
+            env = "AGENTD_TOPOLOGY",
+            required_unless_present = "single_node_data"
+        )]
+        topology: Option<PathBuf>,
+        #[arg(long, required_unless_present = "single_node_data")]
+        shard: Option<ShardId>,
         #[arg(long, env = "AGENTD_STORE")]
         store: String,
         /// `<node>=<empty data directory>` for each node on this machine.
@@ -615,7 +623,7 @@ where
                 Some(node) => node,
                 None => hostname_ordinal()? + 1,
             };
-            let source = TopologySource { path: topology };
+            let source = TopologySource::File(topology);
             let seeded = source.read()?.shards.get(&shard).cloned();
             let members = match (&seeded, join) {
                 (Some(members), false) => members.clone(),
@@ -705,7 +713,7 @@ where
             };
             let cfg = crate::executor::ExecutorConfig {
                 id,
-                topology: TopologySource { path: topology },
+                topology: TopologySource::File(topology),
                 store: crate::store::Store::open(&store)?.with_cache(cache_mb << 20),
                 slots,
                 mirror_sessions,
@@ -727,7 +735,7 @@ where
             store,
             listen,
         } => {
-            let gateway = Gateway::new(TopologySource { path: topology });
+            let gateway = Gateway::new(TopologySource::File(topology));
             gateway.set_capability_registry(host.capability_registry());
             gateway.set_capability_catalog(host.capability_catalog());
             let store = crate::store::Store::open(&store)?.with_cache(64 << 20);
@@ -741,6 +749,7 @@ where
             Ok(())
         }
         Mode::Restore {
+            single_node_data,
             topology,
             shard,
             store,
@@ -751,11 +760,24 @@ where
             dry_run,
         } => {
             let store = crate::store::Store::open(&store)?;
+            let (source, shard, local) = match (single_node_data, topology, shard) {
+                (Some(data), None, None) => (
+                    crate::single_node::recovery_seed(&data, dry_run)?,
+                    0,
+                    BTreeMap::from([(1, data.join("node"))]),
+                ),
+                (None, Some(path), Some(shard)) => (
+                    TopologySource::File(path),
+                    shard,
+                    nodes.into_iter().collect(),
+                ),
+                _ => anyhow::bail!("give --single-node-data or both --topology and --shard"),
+            };
             let report = restore(
                 &store,
-                &TopologySource { path: topology },
+                &source,
                 shard,
-                &nodes.into_iter().collect(),
+                &local,
                 RestorePoint {
                     at,
                     survivor,
@@ -774,7 +796,7 @@ where
             at,
         } => {
             let store = crate::store::Store::open(&store)?;
-            let gateway = Gateway::new(TopologySource { path: topology });
+            let gateway = Gateway::new(TopologySource::File(topology));
             gateway.set_capability_registry(host.capability_registry());
             gateway.set_capability_catalog(host.capability_catalog());
             gateway.refresh_registry().await;
@@ -843,7 +865,7 @@ where
             if install {
                 require_install_link(crate::node_control::link_token().as_deref())?;
             }
-            let gateway = Gateway::new(TopologySource { path: topology });
+            let gateway = Gateway::new(TopologySource::File(topology));
             gateway.set_capability_registry(host.capability_registry());
             gateway.set_capability_catalog(host.capability_catalog());
             let mut app = crate::gateway::router(gateway.clone());
@@ -1383,6 +1405,20 @@ mod tests {
         ] {
             assert!(parse_services(&[spec.to_owned()]).is_err(), "{spec}");
         }
+    }
+
+    #[test]
+    fn restore_requires_one_layout() {
+        let base = ["agentd", "restore", "--store", "memory://"];
+        let one = ["--single-node-data", "/data/agentd"];
+        let split = ["--topology", "cluster.json", "--shard", "0"];
+        assert!(Cli::try_parse_from(base).is_err());
+        assert!(Cli::try_parse_from(base.into_iter().chain(one)).is_ok());
+        assert!(Cli::try_parse_from(base.into_iter().chain(split)).is_ok());
+        assert!(Cli::try_parse_from(base.into_iter().chain(one).chain(split)).is_err());
+        assert!(
+            Cli::try_parse_from(base.into_iter().chain(one).chain(["--node", "1=/tmp"])).is_err()
+        );
     }
 
     #[test]

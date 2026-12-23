@@ -2,6 +2,9 @@
 
 ## 2026-12-23
 
+- [All-in-one mode](execution/data-plane-v2/all-in-one.md) shares single-node
+  startup and recovery with standalone agentd. The image carries `fsdmount`,
+  and the split edge leaves the store connection to the file service.
 - [Chat experience](ui/chat-experience.md): uncertain delivery is labeled separately from an
   explicit rejection, and safe API errors carry their request ID into the retry row.
 - [Control plane and data plane protocol](execution/data-plane-v2/cp-dp-protocol.md): command-based

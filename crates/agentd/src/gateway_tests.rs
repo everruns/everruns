@@ -107,7 +107,7 @@ async fn gateway(state: Arc<Mutex<ShardState>>) -> (Arc<Gateway>, tempfile::Temp
         .unwrap(),
     )
     .unwrap();
-    (Gateway::new(TopologySource { path }), dir)
+    (Gateway::new(TopologySource::File(path)), dir)
 }
 
 #[tokio::test]
@@ -246,7 +246,7 @@ async fn tenant_and_placement_reads_do_not_propose() {
         .unwrap(),
     )
     .unwrap();
-    let gateway = Gateway::new(TopologySource { path });
+    let gateway = Gateway::new(TopologySource::File(path));
     gateway.cache.insert(session, 0);
     assert_eq!(
         gateway.session_tenant(session).await.unwrap().as_deref(),
@@ -286,7 +286,7 @@ async fn a_wait_on_a_silent_shard_answers_not_yet_by_its_deadline() {
         .unwrap(),
     )
     .unwrap();
-    let gw = Gateway::new(TopologySource { path });
+    let gw = Gateway::new(TopologySource::File(path));
     let session = SessionId::new();
     let started = Instant::now();
     let answer = wait(

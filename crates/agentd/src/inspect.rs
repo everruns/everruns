@@ -814,7 +814,7 @@ mod route_tests {
             .unwrap(),
         )
         .unwrap();
-        let gateway = Gateway::new(crate::cluster::TopologySource { path: topology });
+        let gateway = Gateway::new(crate::cluster::TopologySource::File(topology));
         let secret = "12345678901234567890123456789012";
         let auth = crate::install_auth::Auth::default()
             .with_keys(&format!("ops:{secret}"))

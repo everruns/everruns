@@ -57,7 +57,17 @@ one="$(helm template check "$CHART" --set postgresql.enabled=true --set auth.adm
 grep -q 'type: Recreate' <<<"$one" || fail "a single server must be replaced with Recreate"
 if grep -q 'kind: NetworkPolicy' <<<"$one"; then fail "network policies render when off"; fi
 # Data plane v1 is retired: no worker Deployment and no worker gRPC port.
-if grep -qE 'component: worker$|9001' <<<"$out"; then fail "a v1 worker or its gRPC port still renders"; fi
+if grep -qE 'component: worker$|(^|[^[:alnum:]])9001([^[:alnum:]]|$)' <<<"$out"; then fail "a v1 worker or its gRPC port still renders"; fi
+
+echo "==> only fsd serves mounts in a split deployment"
+for manifest in "$one" "$out"; do
+  edge="$(sed -n '/^        - name: edge$/,/^      volumes:/p' <<<"$manifest")"
+  grep -q 'AGENTD_DP_TOKEN' <<<"$edge" || fail "edge needs the shard link token"
+  if grep -Eq 'AGENTD_STORE|AWS_SECRET_ACCESS_KEY|UTILITY_.*_API_KEY' <<<"$edge"; then
+    fail "edge must not open the file store or receive utility credentials"
+  fi
+  [ "$(grep -c 'name: AGENTD_STORE,' <<<"$manifest")" -eq 3 ] || fail "only node, executor and fsd need the store"
+done
 
 echo "==> data plane v2 always runs"
 grep -q 'name: check-everruns-agentd$' <<<"$one" || fail "v2 is the default but no shard renders"

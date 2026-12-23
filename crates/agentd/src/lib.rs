@@ -123,6 +123,7 @@ pub mod session_records;
 pub mod session_storage;
 mod shard_http;
 pub mod ship;
+mod single_node;
 pub mod sm;
 mod snapshot_file;
 pub mod spend_index;

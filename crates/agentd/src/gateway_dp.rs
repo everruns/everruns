@@ -1390,7 +1390,10 @@ mod session_definition_tests {
             )]),
         };
         std::fs::write(&path, serde_json::to_vec(&topology).unwrap()).unwrap();
-        (Gateway::new(crate::cluster::TopologySource { path }), dir)
+        (
+            Gateway::new(crate::cluster::TopologySource::File(path)),
+            dir,
+        )
     }
 
     fn check_body(definition: serde_json::Value) -> OrgSession {

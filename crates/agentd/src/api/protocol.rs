@@ -40,23 +40,30 @@ pub(super) async fn runtime_capabilities(
     }
     let protocol = node.shared.state.read().active_protocol_version();
     let term = node.raft.metrics().borrow().current_term;
-    let ready = runtime_ready(
+    let report = runtime_readiness(
         protocol,
         node.cfg.executors == crate::node::ExecutorMode::InNode,
         &node.dispatch,
         term,
     );
-    Ok(Json(serde_json::json!({"injected_runtime":ready})))
+    Ok(Json(report))
 }
 
-fn runtime_ready(
+fn runtime_readiness(
     protocol: u32,
     in_node: bool,
     dispatch: &crate::dispatch::Dispatch,
     term: u64,
-) -> bool {
-    protocol >= 5 && (in_node || dispatch.runtime_executor_ready(term))
+) -> serde_json::Value {
+    // A fresh shard can serve turns while the protocol upgrade timer runs.
+    // Only advertise injected runtime support after the voter fence advances.
+    let executor_ready = in_node || dispatch.runtime_executor_ready(term);
+    serde_json::json!({
+        "executor_ready": executor_ready,
+        "injected_runtime": protocol >= 5 && executor_ready,
+    })
 }
+
 pub(super) fn routes() -> axum::Router<Arc<Node>> {
     axum::Router::new()
         .route("/shard/protocol/finalize", axum::routing::post(finalize))
@@ -72,11 +79,16 @@ mod readiness_tests {
     #[test]
     fn protocol_four_or_an_unobserved_external_pool_cannot_publish_runtime_five() {
         let dispatch = crate::dispatch::Dispatch::default();
-        assert!(!runtime_ready(4, true, &dispatch, 1));
-        assert!(!runtime_ready(5, false, &dispatch, 1));
+        let report = |protocol, local, term| runtime_readiness(protocol, local, &dispatch, term);
+        assert_eq!(report(4, true, 1)["injected_runtime"], false);
+        assert_eq!(report(5, false, 1)["executor_ready"], false);
+        assert_eq!(report(5, false, 1)["injected_runtime"], false);
         dispatch.observe_runtime_executor(1, 10, true, 64, false);
-        assert!(runtime_ready(5, false, &dispatch, 1));
-        assert!(!runtime_ready(5, false, &dispatch, 2));
-        assert!(runtime_ready(5, true, &dispatch, 2));
+        assert_eq!(report(1, false, 1)["executor_ready"], true);
+        assert_eq!(report(1, false, 1)["injected_runtime"], false);
+        assert_eq!(report(5, false, 1)["injected_runtime"], true);
+        assert_eq!(report(5, false, 2)["executor_ready"], false);
+        assert_eq!(report(5, false, 2)["injected_runtime"], false);
+        assert_eq!(report(5, true, 2)["injected_runtime"], true);
     }
 }

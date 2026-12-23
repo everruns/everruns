@@ -174,6 +174,20 @@ before the rebuild are rejected.
 Stop the shard's nodes and executors first. Always inspect with `--dry-run`
 before writing.
 
+**All-in-one server**. Restore the store, database, session files and original
+keys first. With the server stopped and no existing `/data/agentd/node`, use
+the store URL from your installation. For a store at `/data/store`, run
+
+```bash
+everruns-server agentd restore --single-node-data /data/agentd --store file:///data/store --dry-run
+everruns-server agentd restore --single-node-data /data/agentd --store file:///data/store
+```
+
+For standalone `agentd serve`, pass its own data directory to
+`agentd restore --single-node-data`. If a stopped node survived, move its
+directory aside and pass that path with `--survivor` to both commands.
+The rebuild saves the local address that startup will reuse.
+
 **One-node shard after disk loss** (into a fresh empty `/data` volume):
 
 ```bash

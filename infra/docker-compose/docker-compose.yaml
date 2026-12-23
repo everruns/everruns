@@ -57,6 +57,15 @@
 # Note: Images are from ghcr.io/everruns - ensure you have access or build locally
 # The authenticated /mcp endpoint is mounted by default; no MCP feature variable is required.
 
+# Routing and authentication shared by all data plane roles.
+x-agentd-link: &agentd-link
+  AGENTD_TOPOLOGY: /etc/agentd/topology.json
+  AGENTD_DATA_PLANE: local
+  AGENTD_JWKS_URL: http://server:9000/api/.well-known/jwks.json
+  AGENTD_DP_TOKEN: ${EVERRUNS_DP_TOKEN:-}
+  AGENTD_DP_KEY: ${EVERRUNS_DP_KEY:-}
+  OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+
 services:
   # ==========================================================================
   # Database
@@ -178,19 +187,15 @@ services:
     image: ghcr.io/everruns/agentd:${EVERRUNS_TAG:-latest}
     command: ["node", "--shard", "0", "--node", "1", "--data", "/data", "--listen", "0.0.0.0:7000"]
     environment: &agentd-env
+      <<: *agentd-link
       # The node serves the namespace API the server drives it through, and
       # is its own control plane (it keeps the feed the server reads from
       # /v1/stream). An env var, not `--install`, so an older image (one
       # `EVERRUNS_TAG` behind this file) still starts; other agentd
       # commands sharing this block ignore it.
       AGENTD_INSTALL: "true"
-      AGENTD_TOPOLOGY: /etc/agentd/topology.json
       AGENTD_STORE: ${AGENTD_STORE:-file:///store}
-      AGENTD_DATA_PLANE: local
       AGENTD_CONTROL_PLANE: http://server:9000/api
-      AGENTD_JWKS_URL: http://server:9000/api/.well-known/jwks.json
-      AGENTD_DP_TOKEN: ${EVERRUNS_DP_TOKEN:-}
-      AGENTD_DP_KEY: ${EVERRUNS_DP_KEY:-}
       AGENTD_EXECUTOR_CAP: "256"
       AGENTD_MEMORY_BUDGET_MB: ${AGENTD_MEMORY_BUDGET_MB:-1024}
       AGENTD_UNLOAD_IDLE_SECS: "600"
@@ -199,7 +204,6 @@ services:
       UTILITY_OPENAI_API_KEY: ${UTILITY_OPENAI_API_KEY:-}
       UTILITY_LLM_MODEL: ${UTILITY_LLM_MODEL:-}
       AWS_REGION: ${AWS_REGION:-us-east-1}
-      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       # Where sandboxes mount session files at /workspace from: Caddy
       # routes /v1/fsd/* to the file service (fsd). Sandboxes run at the
       # provider, so this must be public; unset, they get one-way pushes.
@@ -231,7 +235,9 @@ services:
   edge:
     image: ghcr.io/everruns/agentd:${EVERRUNS_TAG:-latest}
     command: ["edge", "--listen", "0.0.0.0:7100", "--control-plane", "http://server:9000", "--api-prefix", "/api"]
-    environment: *agentd-env
+    # AGENTD_STORE opts the edge into running fsd. The dedicated service
+    # below owns the store and handles all sandbox mounts.
+    environment: *agentd-link
     configs:
       - source: agentd_topology
         target: /etc/agentd/topology.json

@@ -239,7 +239,7 @@ impl Fleet {
         }
         let path = dir.path().join("topology.json");
         std::fs::write(&path, serde_json::to_vec(&topology).unwrap()).unwrap();
-        let source = TopologySource { path };
+        let source = TopologySource::File(path);
         let mut fleet = Self {
             topology: source.clone(),
             nodes: BTreeMap::new(),
@@ -621,7 +621,11 @@ impl Fleet {
         }
         let mut topology = self.topology.read().unwrap();
         topology.shards.insert(shard, moved.clone());
-        std::fs::write(&self.topology.path, serde_json::to_vec(&topology).unwrap()).unwrap();
+        std::fs::write(
+            self.dir.path().join("topology.json"),
+            serde_json::to_vec(&topology).unwrap(),
+        )
+        .unwrap();
         moved
     }
 
