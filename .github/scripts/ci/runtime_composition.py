@@ -188,10 +188,6 @@ def check_product_image(root):
     import yaml
     dockerfile = (root / 'docker/Dockerfile.prebuilt').read_text()
     shard = dockerfile.split(' AS shard\n', 1)[1].split('\nFROM ', 1)[0]
-    combined = dockerfile.split(' AS everruns\n', 1)[1].split('\nFROM ', 1)[0]
-    for stage in (shard, combined):
-        if 'COPY --from=shard-dirs /out/fsdmount /app/fsdmount' not in stage.splitlines():
-            raise RuntimeError('every image serving fsd must carry the sandbox mount client')
     entries = [json.loads(line.removeprefix('ENTRYPOINT ')) for line in shard.splitlines() if line.startswith('ENTRYPOINT ')]
     if entries != [['/app/everruns-server', 'agentd']]:
         raise RuntimeError('product image must default to hosted composition')

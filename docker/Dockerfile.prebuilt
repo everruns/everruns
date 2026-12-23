@@ -152,8 +152,6 @@ WORKDIR /app
 
 COPY --chmod=0755 bin/${TARGETARCH}/everruns-server /app/everruns-server
 COPY --from=ui-files /app /app/ui
-# Linked agentd serves the same sandbox mounts as the split file service.
-COPY --from=shard-dirs /out/fsdmount /app/fsdmount
 
 # PostgreSQL refuses to run as root; the image's `node` user owns /data.
 USER node
