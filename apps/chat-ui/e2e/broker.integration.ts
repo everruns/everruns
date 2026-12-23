@@ -73,9 +73,21 @@ async function main() {
         nonce: u.searchParams.get("nonce")!,
         challenge: u.searchParams.get("code_challenge")!,
       });
-      response.writeHead(303, {
-        Location: `https://login.localhost/auth/callback?code=${code}&state=${u.searchParams.get("state")}`,
+      const callback = `https://login.localhost/auth/callback?code=${code}&state=${u.searchParams.get("state")}`;
+      // A password form, as real providers have. Chromium applies its
+      // form-action policy to every redirect that follows the submit, and a
+      // provider allows only the registered callback, never a chat's own host.
+      response.writeHead(200, {
+        "Content-Type": "text/html",
+        "Content-Security-Policy": "form-action 'self' https://login.localhost",
       });
+      response.end(
+        `<form method="post" action="/login?next=${encodeURIComponent(callback)}"></form><script>document.forms[0].submit()</script>`,
+      );
+      return;
+    }
+    if (u.pathname === "/login" && request.method === "POST") {
+      response.writeHead(303, { Location: u.searchParams.get("next")! });
       response.end();
       return;
     }
@@ -287,8 +299,9 @@ async function main() {
     page.on("response", (res) => {
       if (res.status() >= 400)
         console.error("Browser HTTP:", res.status(), new URL(res.url()).pathname);
-      const location = res.headers()["location"];
-      if (location?.includes("/auth/complete?")) handoff = location;
+    });
+    page.on("request", (req) => {
+      if (req.url().includes("/auth/complete?")) handoff = req.url();
     });
     await page.goto(`${origin}/auth/start?session=session_broker_test`, { timeout: 120000 });
     await page
