@@ -11,7 +11,8 @@ links:
 ---
 
 The `ghcr.io/everruns/everruns` image now includes the chat pages that people open
-outside the console. Before, sharing a chat or an Application from a
+outside the console. Before, sharing a chat or an
+[Application](/sre/runbooks/applications/) from a
 single-container install meant running a second image next to it.
 
 Give the container a domain and an identity provider:
