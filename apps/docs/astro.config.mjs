@@ -134,6 +134,50 @@ export default defineConfig({
     "/getting-started/agentd/": "/agentd/quickstart/",
     "/reference/agentd-api/": "/agentd/api/",
     "/sre/agentd/": "/agentd/operations/",
+    // Removed or renamed pages that still draw visits (404s in analytics).
+    "/api/overview/": "/api/",
+    "/features/event-reference/": "/event-reference/",
+    "/tutorials/run-an-agent-from-a-notebook/": "/tutorials/run-an-agent/",
+    "/features/apps/": "/features/applications/",
+    "/features/environments/": "/features/sandbox-templates/",
+    "/reference/cli/knowledge-bases/": "/reference/cli/knowledge/",
+    "/reference/cli/knowledge-indexes/": "/reference/cli/knowledge/",
+    "/reference/cli/virtual-users/": "/reference/cli/actors/",
+    "/changelog/2026-10-30-everruns-0-50-0/": "/changelog/2026-10-31-everruns-0-50-1/",
+    "/changelog/2026-10-12-cancel-targets-its-own-turn/": "/changelog/2026-10-12-sessions-run-as-actors/",
+    "/changelog/2026-10-12-cancelled-turns-no-longer-strand/": "/changelog/2026-10-12-sessions-run-as-actors/",
+    "/changelog/2026-10-12-turns-survive-control-plane-failures/": "/changelog/2026-10-12-sessions-run-as-actors/",
+    // Removed features: send old links to the page that explains the removal,
+    // or to the nearest section, rather than to the 404 page.
+    "/proposals/parallel-execution-1m/": "/explanation/architecture/",
+    "/proposals/subagent-architecture-analysis/": "/explanation/architecture/",
+    "/framework/scalable-engines/": "/framework/custom-backends/",
+    "/framework/serve-celld/": "/framework/serve/",
+    "/capabilities/deno/": "/changelog/2026-10-16-remove-deno-deploy/",
+    "/integrations/deno/": "/changelog/2026-10-16-remove-deno-deploy/",
+    "/integrations/sprites/": "/changelog/2026-11-12-built-in-integrations/",
+    "/capabilities/fake-aws/": "/capabilities/",
+    "/capabilities/fake-crm/": "/capabilities/",
+    "/capabilities/fake-warehouse/": "/capabilities/",
+    "/reference/cli/reports/": "/reference/cli/",
+    "/reference/cli/payments/": "/reference/cli/",
+    "/changelog/2026-10-02-serve-celld-durable-hosting/": "/framework/serve/",
+    "/changelog/2026-10-16-docs-muted-applicability/": "/changelog/",
+    "/changelog/2026-10-16-durable-object-native-execution/": "/changelog/",
+    // The Cloud product tag and its cloud-only entries were removed with the
+    // demo instance (2026-12-19); their URLs were shared and indexed.
+    "/changelog/cloud/": "/changelog/",
+    ...Object.fromEntries([
+      "2026-08-27-everruns-id-sign-up-page",
+      "2026-09-14-cloud-faster-page-navigation",
+      "2026-09-15-cloud-built-in-model-provider",
+      "2026-09-22-cloud-sign-in-failure-recovery",
+      "2026-10-09-cloud-agent-discovery-routes",
+      "2026-10-10-cloud-usage-tab-credit",
+      "2026-10-10-cloud-verify-email-resend-fix",
+      "2026-10-28-passkeys-and-account-hub",
+      "2026-11-02-email-updates-subscription",
+    ].map((slug) => [`/changelog/${slug}/`, "/changelog/"])),
   }).map(([from, to]) => [from, withBase(to)])),
   // Screenshots are mostly text. Astro's default WebP quality (80) smears
   // small type and colored UI text, so encode at 92 with smart chroma
@@ -803,7 +847,6 @@ export default defineConfig({
                 {
                   label: "By product",
                   items: [
-                    changelogProduct("Cloud", "cloud"),
                     changelogProduct("Platform", "platform"),
                     changelogProduct("Framework", "framework"),
                     changelogProduct("SDK", "sdk"),
