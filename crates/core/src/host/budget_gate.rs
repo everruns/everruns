@@ -174,7 +174,7 @@ pub(crate) enum BeforeReason {
     /// Run the call. `steer` is a rate rule's note for this call's context.
     Go { steer: Option<String> },
     /// The turn ends here with this result.
-    Stop(ReasonResult),
+    Stop(Box<ReasonResult>),
 }
 
 pub(crate) async fn before_reason<A: crate::host::RuntimeHostAdapter>(
@@ -241,13 +241,13 @@ pub(crate) async fn before_reason<A: crate::host::RuntimeHostAdapter>(
                         .with_user_facing_error(&stop.user_error),
                 ))
                 .await?;
-            Ok(BeforeReason::Stop(ReasonResult {
+            Ok(BeforeReason::Stop(Box::new(ReasonResult {
                 text: message.clone(),
                 max_iterations: crate::turn_agent::default_max_iterations(),
                 error: Some(message),
                 user_facing_error: Some(stop.user_error),
                 ..Default::default()
-            }))
+            })))
         }
     }
 }

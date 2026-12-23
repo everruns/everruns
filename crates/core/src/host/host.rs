@@ -981,7 +981,7 @@ pub(super) async fn run_reason<A: RuntimeHostAdapter>(
     let phase = PhaseServices::resolve(adapter, org_id, input.context.session_id, input.agent_id);
     let budget_steer =
         match crate::host::budget_gate::before_reason(adapter, &phase.policies, &input).await? {
-            crate::host::budget_gate::BeforeReason::Stop(stopped) => return Ok(stopped),
+            crate::host::budget_gate::BeforeReason::Stop(stopped) => return Ok(*stopped),
             crate::host::budget_gate::BeforeReason::Go { steer } => steer,
         };
 
