@@ -296,9 +296,17 @@ mod tests {
             cursor.0.is_empty(),
             "default refusal advanced the caller cursor"
         );
-        let (records, next) = read_mode(&store, &sources, &cursor, &Filter::default(), 500, true)
-            .await
-            .unwrap();
+        let (records, next) = read_mode(
+            &store,
+            &sources,
+            &cursor,
+            &Filter::default(),
+            500,
+            true,
+            &Tails::default(),
+        )
+        .await
+        .unwrap();
         assert_eq!(records.len(), 1);
         assert_eq!(next.0["shard-0"], (1, 100, 9));
         let value = serde_json::to_value(&records[0]).unwrap();
@@ -313,11 +321,19 @@ mod tests {
         let restored: StreamRecord = serde_json::from_value(value.clone()).unwrap();
         assert_eq!(serde_json::to_value(restored).unwrap(), value);
         assert!(
-            read_mode(&store, &sources, &next, &Filter::default(), 500, true)
-                .await
-                .unwrap()
-                .0
-                .is_empty()
+            read_mode(
+                &store,
+                &sources,
+                &next,
+                &Filter::default(),
+                500,
+                true,
+                &Tails::default()
+            )
+            .await
+            .unwrap()
+            .0
+            .is_empty()
         );
     }
 
@@ -339,6 +355,7 @@ mod tests {
             &Filter::default(),
             1,
             true,
+            &Tails::default(),
         )
         .await
         .unwrap();

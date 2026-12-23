@@ -392,6 +392,8 @@ pub struct ControlLink {
     /// Delivered records waiting for their archive, and how many.
     pub(crate) feed_hold: tokio::sync::Mutex<crate::feed_hold::Held>,
     pub(crate) feed_held: std::sync::atomic::AtomicUsize,
+    /// The held records, for the stream's readers.
+    pub(crate) feed_readable: Mutex<crate::feed_hold::HeldFeed>,
     pub(crate) health_retry: Mutex<(u32, Option<Instant>)>,
     pub(crate) health_archive: Mutex<Option<PendingHealthArchive>>,
 }
@@ -537,10 +539,12 @@ impl Node {
             let state = self.shared.state.read();
             held.check(state.incarnation.max(1), state.feed.acked);
         }
+        self.show_held(&held);
         let result = self.deliver_batch(cp, &mut held).await;
         self.control
             .feed_held
             .store(held.len(), std::sync::atomic::Ordering::Release);
+        self.show_held(&held);
         result
     }
 
@@ -635,11 +639,11 @@ impl Node {
         if accepted == 0 {
             return Ok(());
         }
-        if !urgent && !ack.archive_now && !window.is_zero() {
+        if !urgent && !window.is_zero() {
             batch.records.truncate(accepted);
             let bytes = feed_json_size(&batch, usize::MAX)?;
             let acked = self.shared.state.read().feed.acked;
-            held.push(batch.incarnation, acked, batch.records, bytes);
+            self.hold(held, batch.incarnation, acked, batch.records, bytes);
             if held.due(window, feed_cap) {
                 self.archive_held(held).await?;
             }
@@ -1099,7 +1103,6 @@ mod feed_batch_tests {
             source: batch.source.clone(),
             incarnation: 1,
             stored_through: (4, 0),
-            archive_now: false,
         };
         assert_eq!(acknowledged_prefix(&batch, &ack).unwrap(), ((2, 0), 2));
         let wrong = FeedAck {

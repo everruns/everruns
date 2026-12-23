@@ -65,6 +65,8 @@ async fn model_api() -> (String, Seen) {
 mod memory;
 #[path = "install/namespaces.rs"]
 mod namespaces;
+#[path = "install/stream_batches.rs"]
+mod stream_batches;
 use memory::{MEMORY_BUDGET_MB, memory_context};
 
 fn config(data: &std::path::Path, dev: bool, auth: Auth) -> ServeConfig {

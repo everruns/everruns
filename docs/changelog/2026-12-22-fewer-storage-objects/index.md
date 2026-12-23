@@ -10,17 +10,18 @@ links:
   docs: [/agentd/operations/]
 ---
 
-The data plane used to store each message of a model call's prompt, and each
-batch of its record feed, as an object of its own. On our own install those two
-kinds were 96% of 1.6 million objects, most of them under 6 KB, and an S3
-store charges for every one it writes.
+The data plane stored each message of a model call's prompt, and each batch of
+its record feed, as its own object. On our own install those were 96% of 1.6
+million objects, and S3 charges for every write.
 
-A model call now writes at most one object for its prompt, and feed batches are
-archived together once a minute. The control plane still receives them within
-a second.
+A model call now writes at most one object for its prompt, and the feed is
+archived once a minute. Readers don't wait for that: [`/v1/stream`](/agentd/api/)
+takes the newest records straight from the shard, and a reader that has caught
+up no longer lists the bucket. Batches that point to session events
+(`stream_events`) are still stored at once.
 
-Objects from earlier versions keep working as they are. To join them, count
-first and then run; the originals stay until you ask to delete them. Read more in
+Older objects keep working. To join them, count first and then run; the
+originals stay until you ask to delete them. Read more in
 [Operations](/agentd/operations/).
 
 ```bash

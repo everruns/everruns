@@ -157,6 +157,10 @@ pub fn shard_router(node: Arc<Node>) -> Router {
             "/shard/feed/archive",
             post(crate::feed_replay_api::shard_feed_archive),
         )
+        .route(
+            "/shard/feed/tail",
+            post(crate::install_stream::tail::shard_feed_tail),
+        )
         .with_state(node.clone())
         .merge(admin_router(node))
 }

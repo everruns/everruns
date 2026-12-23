@@ -97,7 +97,6 @@ pub(super) async fn accept(
             source: part.source,
             incarnation: part.incarnation,
             stored_through: if complete { position } else { before },
-            archive_now: false,
         },
         // No individual part is persisted by this stateless consumer.
         // Only the verified complete archive establishes durable custody.

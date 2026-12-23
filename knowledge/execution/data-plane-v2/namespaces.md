@@ -58,7 +58,8 @@ controller can have.
 - **Stream**: pulled, never pushed. `GET /v1/stream?shard=N` lets a controller
   with many instances give each shard one reader at a time (a lease per shard
   with a cursor compare-and-set on the controller's side), so the stream
-  scales with shards and instances come and go.
+  scales with shards and instances come and go. A page is the shard's archive
+  and then the records its leader has yet to archive.
 - LLM deltas are unchanged: executor to the stream node, gateway SSE, edge.
 
 ## The control plane as a controller
