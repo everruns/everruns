@@ -1,7 +1,6 @@
 //! Live compatibility tests against Meta Model API.
 //!
-//! These tests intentionally use the lower-cost Contributor tier, plus Muse
-//! Ember (Standard only, priced near Contributor), and need `MODEL_API_KEY`.
+//! These tests use models currently listed by Meta, and need `MODEL_API_KEY`.
 
 use everruns_contracts::driver_registry::{LlmCallConfig, Message, MessageRole};
 use everruns_contracts::model::ReasoningEffort;
@@ -10,7 +9,7 @@ use everruns_contracts::tool_types::{
 };
 use everruns_drivers::meta::provider;
 
-const LIVE_MODEL: &str = "muse-spark-1.3-contributor";
+const LIVE_MODEL: &str = "muse-spark-1.3";
 const EMBER_MODEL: &str = "muse-ember-1.1";
 
 fn api_key() -> String {
@@ -57,7 +56,7 @@ fn config_for(
 }
 
 #[tokio::test]
-async fn contributor_completes_text_response() {
+async fn spark_completes_text_response() {
     let provider = provider("meta", api_key());
     let messages = vec![Message::text(
         MessageRole::User,
@@ -78,7 +77,7 @@ async fn contributor_completes_text_response() {
 }
 
 #[tokio::test]
-async fn contributor_accepts_parallel_tool_calls() {
+async fn spark_accepts_parallel_tool_calls() {
     let provider = provider("meta", api_key());
     let messages = vec![
         Message::text(

@@ -30,3 +30,10 @@ everruns models list --favorites-only true
 
 See [Providers](/providers/), [Meta](/providers/meta/) and
 [Anthropic](/providers/anthropic/). [#3363](https://github.com/everruns/everruns/pull/3363), [#3351](https://github.com/everruns/everruns/pull/3351), [#3352](https://github.com/everruns/everruns/pull/3352)
+
+## Update 2026-12-23
+
+Meta's direct Model API no longer lists the Contributor tier. Everruns now
+recommends Standard Muse Spark 1.3 for direct Meta coding accounts; already
+configured models remain available for review. See the current [Meta provider
+guide](/providers/meta/) and sync the provider to see its live catalog.
