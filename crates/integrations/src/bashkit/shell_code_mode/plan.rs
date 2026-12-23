@@ -23,16 +23,16 @@ use super::TOOLS_COMMAND;
 use super::catalog::Catalog;
 use super::preflight::visible_call;
 
-/// The plan for `script`, as the JSON `tools plan` prints.
-pub(super) async fn plan(context: &ToolContext, catalog: &Catalog, script: &str) -> Value {
-    // Analysed against a shell that registers `tools`, by the same route the
-    // run shell does. Bashkit 0.24 counts a name that is no registered builtin
-    // as a script file it cannot see (THREAT[TM-ESC-032]), so a bare
-    // `bashkit::analysis::analyze` reads every script that calls `tools` as
-    // opaque and reports `complete: false`. Registering the command keeps the
-    // plan's answer about the calls this shell serves truthful.
-    let shell = super::install(bashkit::Bash::builder(), context).build();
-    let analysis = match shell.analyze(script) {
+/// The plan for a script, as the JSON `tools plan` prints. `analysis` is the
+/// calling shell's own reading (`BuiltinContext::analyze`), so functions,
+/// aliases and traps the running script defined count as code the plan cannot
+/// see.
+pub(super) async fn plan(
+    context: &ToolContext,
+    catalog: &Catalog,
+    analysis: bashkit::Result<ScriptAnalysis>,
+) -> Value {
+    let analysis = match analysis {
         Ok(analysis) => analysis,
         Err(failure) => {
             return json!({"error": format!("the script does not parse: {failure}")});

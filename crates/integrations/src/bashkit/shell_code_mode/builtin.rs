@@ -165,7 +165,8 @@ impl ToolsBuiltin {
                 ));
             }
             let catalog = self.catalog().clone();
-            let plan = super::plan::plan(&self.context, &catalog, &script).await;
+            let analysis = ctx.analyze(&script);
+            let plan = super::plan::plan(&self.context, &catalog, analysis).await;
             return Ok(text(format!("{plan:#}\n")));
         }
         if self.saved.is_some() && self.is_reserved(first, "scripts") {

@@ -335,10 +335,12 @@ unit is the script: the agent asks before running a script with critical
 steps. `tools plan` takes a script and prints the calls analysis can see, with
 each one's risk, without running anything, so the agent can describe the
 script accurately. As built (`shell_code_mode/plan.rs`), it reads the script
-with the same analysis and asks the pre-tool chain the same `preview` question
-as the early stop, so a call it marks `needs_approval` is the call that would
-hold the script; a call whose input is built at run time is judged on the tool
-alone, and `complete: false` flags dynamic commands or `eval`. Soft approval
+against the live shell it runs in, with the same analysis, and asks the
+pre-tool chain the same `preview` question as the early stop, so a call it
+marks `needs_approval` is the call that would hold the script; a call whose
+input is built at run time is judged on the tool alone, and `complete: false`
+flags dynamic commands, `eval`, or a command the running script redefined as a
+function or alias. Soft approval
 never skips a hard approval; the two layers stay separate.
 
 **Saved scripts and unattended runs.** A saved script (D8) follows the same
