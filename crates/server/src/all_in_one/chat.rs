@@ -6,7 +6,7 @@
 //!   identity provider, which nobody has by default. Half a configuration
 //!   turns only the chat pages off, with a warning that names what is missing,
 //!   never the rest of the server.
-//! - Its own process with only the variables it needs. It serves the public on
+//! - THREAT[TM-WEB-022]: its own process with only the variables it needs. It serves the public on
 //!   its own hostnames, so it must not inherit the encryption key, the admin
 //!   password or the server's database account.
 //! - Its own database login, limited to `hosted_chat_credentials`. The mode
