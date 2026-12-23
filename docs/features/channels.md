@@ -128,6 +128,27 @@ AG-UI channels are public client surfaces, so they expose less than the Agent's 
 
 To serve AG-UI from a Rust application without the Platform, see [AG-UI in the Framework](/framework/ag-ui/).
 
+### Sign in with AgentID
+
+AG-UI and A2A channels can accept [AgentID](https://www.agentid.com) bearer tokens.
+For AG-UI, enable **AgentID sign-in** in the channel form and enter your AgentID client ID.
+For A2A, set the channel's `auth` field through the API.
+
+```json
+{
+  "mode": "oidc",
+  "provider": { "type": "oidc", "issuer": "https://auth.agentid.com" },
+  "requirements": {
+    "audiences": ["your-agentid-client-id"],
+    "claims": { "actor_type": "agent" }
+  }
+}
+```
+
+Your app handles sign-in for that client ID and sends the resulting token in
+`Authorization: Bearer <token>`. Everruns discovers the issuer's verification keys
+and treats each agent as a separate end user in the organization.
+
 ## FCP
 
 An FCP channel implements the [Free Communication Protocol](https://github.com/everruns/fcp/blob/main/SPEC.md), a minimal text-in, text-out HTTP interface:
