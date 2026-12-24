@@ -1,7 +1,7 @@
 //! [`Fs`](crate::Fs) as a FUSE file system.
 
 use std::ffi::OsStr;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, UNIX_EPOCH};
 
 use fuser::{
     Errno, FileAttr, FileHandle, FileType, FopenFlags, Generation, INodeNo, OpenFlags, ReplyAttr,
@@ -80,29 +80,18 @@ impl<R: Remote> fuser::Filesystem for Mount<R> {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn setattr(
         &self,
         _req: &Request,
         ino: INodeNo,
-        _mode: Option<u32>,
-        _uid: Option<u32>,
-        _gid: Option<u32>,
-        size: Option<u64>,
-        _atime: Option<fuser::TimeOrNow>,
-        _mtime: Option<fuser::TimeOrNow>,
-        _ctime: Option<SystemTime>,
+        changes: fuser::SetAttr,
         fh: Option<FileHandle>,
-        _crtime: Option<SystemTime>,
-        _chgtime: Option<SystemTime>,
-        _bkuptime: Option<SystemTime>,
-        _flags: Option<fuser::BsdFileFlags>,
         _kill_suid_gid: bool,
         reply: ReplyAttr,
     ) {
         // Modes, owners and times are not kept: only a size change does
         // anything, and the rest answer with the node as it is.
-        if let Some(size) = size
+        if let Some(size) = changes.size
             && let Err(e) = self.fs.truncate(ino.0, fh.map(|f| f.0), size)
         {
             return reply.error(errno(e));
@@ -118,8 +107,8 @@ impl<R: Remote> fuser::Filesystem for Mount<R> {
         _req: &Request,
         parent: INodeNo,
         name_: &OsStr,
-        _mode: u32,
-        _umask: u32,
+        _mode: fuser::Mode,
+        _umask: fuser::Mode,
         _owner: fuser::Owner,
         _security_contexts: &[SecurityContext<'_>],
         reply: ReplyEntry,
@@ -311,9 +300,9 @@ impl<R: Remote> fuser::Filesystem for Mount<R> {
         _req: &Request,
         parent: INodeNo,
         name_: &OsStr,
-        _mode: u32,
-        _umask: u32,
-        _flags: i32,
+        _mode: fuser::Mode,
+        _umask: fuser::Mode,
+        _flags: OpenFlags,
         _kill_suid_gid: bool,
         _owner: fuser::Owner,
         _security_contexts: &[SecurityContext<'_>],
