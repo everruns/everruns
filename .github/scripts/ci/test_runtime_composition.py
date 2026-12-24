@@ -104,6 +104,7 @@ class CompositionPolicy(unittest.TestCase):
         mutations = [
             ('    timeout-minutes: 180\n', '    timeout-minutes: 120\n'),
             ('    timeout-minutes: 180\n', '    timeout-minutes: 240\n'),
+            ("|| 'ubuntu-latest' }}", "|| 'saas-8core-ubuntu-2404' }}"),
             ('python3 .github/scripts/ci/observe_build.py -- cargo build --locked --release -j 2',
              'cargo build --locked --release -j 2'),
             ('python3 .github/scripts/ci/observe_build.py -- cargo build --locked --release -j 1',
