@@ -6,12 +6,7 @@ fn product_composition_keeps_integrations_and_leaves_served_capabilities_to_the_
     let generic = everruns_agentd::StandardHost::new().capability_registry();
     assert!(!generic.has("platform"));
     let hosted = everruns_agentd_hosted::host().capability_registry();
-    for id in [
-        "browser_use",
-        "modal",
-        "platform_management",
-        "slack_model_view",
-    ] {
+    for id in ["browser_use", "platform_management", "slack_model_view"] {
         assert!(hosted.has(id), "{id}");
     }
     // Served whole by the control plane over MCP, its docs mount included

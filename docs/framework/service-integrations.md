@@ -17,7 +17,6 @@ Framework applications can bind their own credentials, persistence, and retrieva
 | 3 | Persistent, session-scoped SQL | `.sql_database(SqlDatabase)` | `sql-database`; [Data services](/framework/data-services/) |
 | 3 | Named read-only or writable directory memory | `.memory(MemoryDirectory)` | [Data services](/framework/data-services/) |
 | 3 | Application knowledge bases and citable retrieval indexes | `.knowledge(Knowledge)` | `knowledge`; [Data services](/framework/data-services/) |
-| 3 | E2B sandbox create/list/execute/files/pause/resume/delete | `.e2b(...)` | `e2b`; [Native services](/framework/native-services/) |
 | 4 | Shared event-to-turn/step projection | `trace::Trace::project` | [Evaluation and traces](/framework/evaluation-and-traces/) |
 | 4 | Shared scorers, bounded evaluation runs and online scoring | `evaluation::Evaluator`, `OnlineScoring` | `evaluation`; [Evaluation and traces](/framework/evaluation-and-traces/) |
 
@@ -40,7 +39,7 @@ Server and Framework execute the shared operations below. Each host supplies its
 | 1 | Slack actions and delivery surfaces | `everruns-integrations::slack_channel`: API operations, uploads, Markdown, streams and agent-pane surfaces | Hosted routing, durable delivery recovery and authorization; application conversation bindings, participation and consent policies |
 | 2 | Triggers | `everruns-core::triggers` and `triggers_github`: filters, changes-only comparisons, templates and GitHub normalization | Server persists hosted deliveries and routing; Framework's dispatcher owns its SQLite outbox and admission recovery |
 | 2 | Named members | Core's delegate and session execution paths | Applications register named agents; Server resolves agent records and permissions |
-| 2–3 | Cursor, Browserless, images and E2B | Existing native capabilities, vendor clients and tool operations | Credentials, network policy, sandbox ownership and cleanup |
+| 2–3 | Cursor, Browserless and images | Existing native capabilities, vendor clients and tool operations | Credentials, network policy, sandbox ownership and cleanup |
 | 3 | Session SQL | `everruns::database::runtime`: executor, authorizer, validation and limits; Server reexports these modules | Local directory storage versus hosted page/object storage, tenant checks and transactions |
 | 3 | Memory | Core file-store and mount interfaces and the existing memory tools | Local named directories versus hosted storage, sharing and access policy |
 | 3 | Knowledge | Existing Knowledge tools, retrieval contracts and citation types | Application lexical/custom retrievers versus managed ingestion, indexing and hosted retrieval; automatic retrieval persistence |

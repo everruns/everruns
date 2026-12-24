@@ -17,9 +17,6 @@ other over HTTP. Everruns supports it in both directions:
 Both speak A2A 1.0. The inbound channel also answers A2A 0.3 clients on the
 same URL.
 
-Framework apps can serve their agents over A2A too. See
-[A2A in the Framework](#a2a-in-the-framework).
-
 ## Expose an agent over A2A
 
 An A2A channel belongs to an agent. Create it through the API with a key you
@@ -374,21 +371,8 @@ followed. `allow_local_urls: true` lifts the address check only when
 
 In a [Framework](/framework/) app (full guide: [Framework A2A](/framework/a2a/)):
 
-- To **serve** agents over A2A, turn on the `a2a` feature of `everruns-serve`.
-  Every top-level agent then answers at `POST /v1/channels/{agent}/a2a`, the same
-  path shape as an Everruns channel. See [Serve](/framework/serve/#a2a).
 - To **delegate** to A2A agents, turn on the `a2a` feature of `everruns` and
   add `CapabilityRef::new("a2a_agent_delegation")` with the config above.
-
-The [A2A example](https://github.com/everruns/everruns/tree/main/examples/serve/a2a)
-example does both. A `researcher` agent is served over A2A, and a `writer`
-agent delegates research to it and drafts from its notes. It runs offline by
-default and on OpenAI when `OPENAI_API_KEY` is set:
-
-```bash
-cargo run -p serve-example-a2a --bin researcher   # serves on :3000
-cargo run -p serve-example-a2a --bin writer -- "tide pools"
-```
 
 ## See also
 

@@ -1,12 +1,11 @@
 ---
 type: Specification
 title: "Voice Agents"
-description: "Accepted design for building and serving voice agents on Everruns: voice is a channel next to text channels, one voice loop in core shared by the Framework, serve and the platform server, and speech drivers as provider services."
+description: "Accepted design for building and serving voice agents on Everruns: voice is a channel next to text channels, one voice loop in core shared by the Framework and the platform server, and speech drivers as provider services."
 tags:
   - everruns
   - framework
   - voice
-  - serve
   - server
   - drivers
 ---
@@ -16,14 +15,12 @@ tags:
 Status: Accepted (2026-10-09). Phase 1 is implemented: the contracts, the
 OpenAI realtime driver and the core voice loop, and the platform server's voice
 channel ([Voice Channels on the Platform Server](../operations/voice.md)).
-Phase 2 is implemented for browser WebRTC: the Framework's `everruns::voice`
-and serve's voice routes (public guide `docs/framework/voice.md`, example
-`examples/serve/voice`). Phase 3's cascaded mode is implemented in the
-Framework (`accept_audio`, in-process PCM) and serve (WebSocket audio); the
+Phase 2 is implemented for browser WebRTC: the Framework's `everruns::voice`. Cascaded audio is available in the
+Framework (`accept_audio`, in-process PCM); the
 platform server refuses cascaded channels until it has an audio transport.
 Native mode and client secrets are not built yet.
 Scope: `everruns-contracts`, `everruns-drivers`, `everruns-core`, the
-`everruns` facade, `everruns-serve`, and the platform server. Supersedes the
+`everruns` facade and the platform server. Supersedes the
 earlier session-only voice routes.
 
 ## Problem
@@ -38,7 +35,7 @@ Someone who wants a voice agent on Everruns today has no supported path.
   whole answer before speaking: it polls the event store every 250 ms and gives
   up after 60 s (`wait_for_voice_answer`). Barge-in is off
   (`interrupt_response: false`).
-- The Framework and `everruns-serve` have no voice at all. The only way to
+- The Framework have no voice at all. The only way to
   speak to a served agent is to run your own voice stack (LiveKit, Pipecat,
   Twilio) in front of `/v1/platform/sessions/{id}/messages` and `/sse`.
 - Speech is not a provider service. `ServiceKind::Realtime` exists and the
@@ -52,7 +49,7 @@ Someone who wants a voice agent on Everruns today has no supported path.
    with tools and capabilities. Voice is a channel the agent is exposed on,
    next to its text channels, so one agent can serve text and voice at once.
 2. The same agent is reachable by voice from a browser, a mobile or desktop
-   app, and a phone number, through the Framework, `everruns-serve`, and the
+   app, and a phone number, through the Framework and the
    platform server, with one implementation of the voice loop behind all three.
 3. Speech providers are ordinary provider services: speech-to-speech
    (realtime), speech-to-text and text-to-speech, resolved and configured like
@@ -154,7 +151,7 @@ What this gives:
 ### The voice loop
 
 The loop lives in `everruns-core` (`host::voice`, feature `voice`), so the
-facade, serve and the server share it. It owns:
+facade and the server share it. It owns:
 
 - **Input.** On end of turn (from the front's turn detection: server or
   semantic VAD, or a transcription model's end-of-turn events), it posts the
@@ -297,36 +294,6 @@ call.end().await?;
   frames as text, so a cascaded call runs offline in a unit test.
 - Not built yet: `say(text)` and native mode.
 
-## serve (`everruns-serve`, feature `voice`)
-
-Built like the AG-UI route, not as a `#[channel]`: every top-level agent gets
-a voice endpoint, and the optional `[voice]` section of `serve.toml` (a
-`VoiceChannelConfig`) sets how calls sound for the whole app. This keeps
-"voice is a channel" (one agent, text and voice at once) without a new macro
-shape; per-agent settings can come later. Source: `crates/serve/src/voice.rs`;
-wire contract in `crates/serve/docs/wire-api.md`.
-
-| Route | Purpose |
-|---|---|
-| `GET /v1/channels/{agent}/voice` | Test page with a call button, so `cargo run` gives a working talk-to-it page (replaces the planned `voice.js` asset) |
-| `POST /v1/channels/{agent}/voice/calls` | Browser WebRTC. Offer SDP in (plus an optional `session_id` to continue a conversation), answer SDP out. Media goes straight to the provider |
-| `POST /v1/channels/{agent}/voice/calls/{call_id}/end` | End a call |
-| `GET /v1/channels/{agent}/voice/ws` | Cascaded calls: a WebSocket with PCM both ways and JSON control lines. Closing it hangs up |
-
-- Speech is OpenAI with `OPENAI_API_KEY`; `dev` and `eval` fall back to the
-  simulator like models do, `start` refuses calls without a key.
-- Running calls are held in-process by provider call id; the manifest and
-  agent card list the routes.
-- Voice is a streaming channel of serve's channel host (`voice:{agent}`):
-  call sessions are created through the host, and a `conversation` key
-  binds repeat calls to one session in the channel store. The voice loop
-  still follows the whole session, not one `stream_turn`, because speech
-  spans turns (greeting, fillers, barge-in).
-- `[voice] mode` picks one transport per app; the other route answers 400
-  naming the right one.
-- Not built yet: client secrets for direct dialing and AgentCore/celld
-  hosting of voice.
-
 ## Platform server
 
 - A new `voice` value in `ChannelType` (`domains/agent_channels/record/mod.rs`) with a
@@ -388,14 +355,13 @@ wire contract in `crates/serve/docs/wire-api.md`.
    server's `voice.rs` on them (streamed speech, barge-in, no polling or cap),
    add the `voice` channel type with its UI and test button, then promote the
    flag to Adoption.
-2. **Framework and serve.** The facade `voice` feature and `VoiceChannel`,
-   serve voice routes over WebRTC with a test page, `examples/serve/voice`,
+2. **Framework.** The facade `voice` feature and `VoiceChannel`,
    and the public guide "Build a voice agent". Built; client secrets and
    WebSocket audio wait for a user who needs them.
 3. **Cascaded and native on OpenAI.** Speech-to-text and text-to-speech traits
    with the OpenAI transcription and speech drivers, and native mode with
    Everruns tools on the realtime session. Cascaded is built for the
-   Framework and serve; native and the server's cascaded transport are next.
+   Framework; native and the server's cascaded transport are next.
 
 Other vendors come when someone asks for one (see Drivers).
 
@@ -409,7 +375,6 @@ Not part of this design. The expected shape, for when it is picked up:
 - OpenAI SIP first: the `realtime.call.incoming` webhook (signature checked)
   accepts the call and attaches the same sideband, so no audio passes through
   Everruns. Twilio Media Streams second, through the WebSocket audio relay.
-- In serve, the phone transport's secrets go in the manifest.
 - Outbound calling behind its own flag, with a consent record.
 
 ## Decisions

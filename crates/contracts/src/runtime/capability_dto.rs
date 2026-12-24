@@ -270,7 +270,6 @@ pub fn builtin_capability_docs_slug(id: &str) -> Option<&'static str> {
         "citation_verification" => Some("citation-verification"),
         "claude_tool_search" => Some("tool-search"),
         "claude_message_threads" => Some("claude-message-threads"),
-        "e2b" => Some("e2b"),
         "guardrails" => Some("guardrails"),
         "roles" => Some("roles"),
         "host_shell" => Some("host-shell"),

@@ -25,8 +25,8 @@ organization account.
 ## Steps
 
 1. Open **Sandboxes → Provider Accounts**.
-2. Verify Daytona and E2B appear as provider-neutral account cards. Verify
-   Modal also appears when the deployment enables development-grade providers.
+2. Verify Daytona appears as an account card. Confirm that boxd, E2B and
+   Modal are absent even on development deployments.
 3. Add a Daytona account named `UI smoke Daytona`, enter its API key, and save.
 4. Verify the account appears without exposing its API key.
 5. Open **Sandboxes → Templates** and create or edit a Daytona template.

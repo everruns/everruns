@@ -75,9 +75,6 @@ Managed sandbox environments for isolated code execution.
 | [Sandbox Desktop](/capabilities/computer-use/#desktop-in-a-sandbox) | `sandbox_desktop` | 1 (added by a Sandbox Template with a desktop) |
 | [Sandbox Fleet](/capabilities/sandbox-fleet/) | `sandbox_fleet` | 8 |
 | [Daytona](/capabilities/daytona/) | `daytona` | 10 |
-| [E2B](/capabilities/e2b/) | `e2b` | 6 |
-| [Modal](/integrations/modal/) | `modal` | 8 |
-| [boxd](/integrations/boxd/) | `boxd` | 6 |
 
 ### Code navigation
 
@@ -319,9 +316,6 @@ Some capabilities depend on others. Dependencies are resolved automatically at r
 | Managed Environment | [Storage](/capabilities/session-storage/) |
 | [Sandbox Desktop](/capabilities/computer-use/#desktop-in-a-sandbox) | [Storage](/capabilities/session-storage/) |
 | [Sandbox Fleet](/capabilities/sandbox-fleet/) | [Storage](/capabilities/session-storage/) |
-| [E2B](/capabilities/e2b/) | [Storage](/capabilities/session-storage/) |
-| [Modal](/integrations/modal/) | [Storage](/capabilities/session-storage/) |
-| [boxd](/integrations/boxd/) | [Storage](/capabilities/session-storage/) |
 | [Daytona](/capabilities/daytona/) | [Storage](/capabilities/session-storage/) |
 | [Browserless](/capabilities/browserless/) | [Storage](/capabilities/session-storage/) |
 | [Browser Use](/capabilities/browser-use/) | [Storage](/capabilities/session-storage/) |

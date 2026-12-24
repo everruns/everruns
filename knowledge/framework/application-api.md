@@ -558,7 +558,7 @@ entrypoints.
 The [service adapters](../../crates/everruns/src/native.rs) bind real host backends
 and tool-context extensions; they never fabricate a ToolContext or import Server
 records. SQL, unified Knowledge collections and Slack share native capability schemas and operations.
-Cursor, Browserless and E2B use the existing native implementations with credentials
+Cursor and Browserless use the existing native implementations with credentials
 selected by application code per operation. Named memory mounts enforce read-only
 access at the filesystem boundary, independently of host file permissions.
 

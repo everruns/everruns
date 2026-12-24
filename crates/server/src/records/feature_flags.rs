@@ -527,10 +527,10 @@ mod tests {
             assert!(!map.0.contains_key(name), "{name}");
             assert!(!is_known_feature_flag(name), "{name}");
         }
-        for name in ["browserless", "modal"] {
+        for name in ["browserless", "daytona"] {
             assert!(flags.is_connector_enabled(name), "{name}");
         }
-        for name in ["browserless", "computer_use", "browser_use", "modal"] {
+        for name in ["browserless", "computer_use", "browser_use"] {
             assert!(flags.is_capability_enabled(name), "{name}");
         }
     }
@@ -539,7 +539,7 @@ mod tests {
     fn integration_flags_gate_their_capabilities_and_connectors() {
         let disabled = FeatureFlags::default();
         let enabled = FeatureFlags::all_enabled();
-        for capability in ["modal", "browserless", "computer_use", "browser_use"] {
+        for capability in ["browserless", "computer_use", "browser_use"] {
             assert!(disabled.is_capability_enabled(capability), "{capability}");
             assert!(enabled.is_capability_enabled(capability), "{capability}");
         }
@@ -561,16 +561,14 @@ mod tests {
         assert!(disabled.is_connector_enabled("ard"));
         assert!(disabled.is_connector_enabled("parallel"));
         assert!(disabled.is_connector_enabled("brave_search"));
-        for connector in ["browserless", "modal"] {
+        for connector in ["browserless", "daytona"] {
             assert!(disabled.is_connector_enabled(connector), "{connector}");
             assert!(enabled.is_connector_enabled(connector), "{connector}");
         }
-        // Daytona and E2B capabilities and their credential connectors are
+        // Daytona capabilities and their credential connectors are
         // generally available.
         assert!(disabled.is_capability_enabled("daytona"));
-        assert!(disabled.is_capability_enabled("e2b"));
         assert!(disabled.is_connector_enabled("daytona"));
         assert!(enabled.is_connector_enabled("daytona"));
-        assert!(disabled.is_connector_enabled("e2b"));
     }
 }

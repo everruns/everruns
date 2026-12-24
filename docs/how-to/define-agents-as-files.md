@@ -5,7 +5,7 @@ appliesTo: [framework, platform]
 ---
 
 An agent package describes authored behavior and assets. The same definition
-works in the UI, API, CLI, Platform Chat, MCP, Framework and serve. Use an `agent.toml` folder with instructions and selected assets. ZIP is the
+works in the UI, API, CLI, Platform Chat, MCP and Framework. Use an `agent.toml` folder with instructions and selected assets. ZIP is the
 transport format for complete folders.
 
 ## A folder with good defaults
@@ -474,21 +474,6 @@ bundled agents with the same provider as the lead. Add each agent listed in
 `package.create` resolves the standard `base`, `conversation`, `worker` and
 `coding` harnesses. For custom harnesses, use `Engine::create(agent).harness(...)`.
 
-## Serve a file or folder
-
-```rust
-serve::start(
-    serve::App::builder().agent_package("./triage").build()
-).await
-```
-
-Combine `.discover()` with `.agent_package(...)` to bind registered custom
-tools. Assets are loaded and frozen at app construction; restart to apply edits.
-Alternatively, `AppBuilder::package(AgentPackage::from_zip(include_bytes!(...))?)`
-embeds a package in the binary. The serve build manifest includes the declaration
-and asset contents so edits change its build ID. Channel descriptions do not
-register arbitrary network handlers; configure serve channel transports separately.
-
 ## Format reference and editor schema
 
 The [agent folder and TOML reference](/reference/agent-package/) covers every
@@ -513,7 +498,7 @@ for asset and skill validation, and add `--remote` to check destination bindings
 - [Shared package API](https://docs.rs/everruns-core/latest/everruns_core/agent_package/)
 - [REST API reference](/api/)
 - [CLI](/features/cli/)
-- [Framework agents](/framework/agents/) and [serve](/framework/serve/)
+- [Framework agents](/framework/agents/)
 - [MCP configuration](/features/mcp/)
 
 ## Keep simple Markdown agents

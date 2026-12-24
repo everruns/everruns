@@ -8,9 +8,11 @@ significance: major
 products: [platform, framework]
 surfaces: [ui, api, code]
 links:
-  docs: [/capabilities/spawn-agents/, /framework/serve/]
+  docs: [/capabilities/spawn-agents/, /framework/deployment/]
   prs: [everruns/everruns#5175, everruns/everruns#5188, everruns/everruns#5196, everruns/everruns#5202]
 ---
+
+> Serve was retired. See [deployment options](/framework/deployment/).
 
 An agent can now hand work to other agents. Add them on the agent's **Agents**
 tab: an existing agent of your organization, or a new one made for it. Each
@@ -24,7 +26,7 @@ A session's **Agents** tab lists every hand-off with status, time and cost.
 **Trace** and **Cost** switch to **Whole run**: one lane per agent, and the
 spend split by agent.
 
-In [serve](/framework/serve/), `.member("name")` hands work to another agent of
+In [serve](https://github.com/everruns/everruns/blob/73ba620812d4585051951b1c1c78ba0c6aaf4e2f/docs/framework/serve.md), `.member("name")` hands work to another agent of
 the app, replacing `#[agent(sub)]`:
 
 ```rust

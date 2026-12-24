@@ -68,9 +68,8 @@ by digests; MCP credential requirements stay unresolved until explicitly bound.
 
 ## Execution and success bar
 
-The [Framework adapter](../../crates/everruns/src/package.rs) and
-[serve adapter](../../crates/serve/src/agent.rs) reuse the existing runtime.
-Assets are frozen when loaded. A serve build digest includes package contents.
+The [Framework adapter](../../crates/everruns/src/package.rs) reuses the existing runtime.
+Assets are frozen when loaded.
 Channels describe ingress intent; hosts bind transports independently.
 
 Round trips preserve instructions, execution settings, binary initial files and
@@ -78,9 +77,8 @@ all skill assets across text, folder and ZIP representations. Acceptance include
 executing imported definitions, reading bundled assets through runtime tools,
 serving a real session, and comparing against the result after import. See the
 [codec tests](../../crates/core/tests/agent_package.rs),
-[Framework tests](../../crates/everruns/tests/facade/package.rs),
-[Platform tests](../../crates/server/tests/domain/agent_packages_test.rs), and
-[serve tests](../../crates/serve/src/wire_tests.rs).
+[Framework tests](../../crates/everruns/tests/facade/package.rs), and
+[Platform tests](../../crates/server/tests/domain/agent_packages_test.rs).
 
 ## Portrait portability
 

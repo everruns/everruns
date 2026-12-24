@@ -324,7 +324,6 @@ export const messages: Readonly<Record<string, string>> = {
   "Drag to position, scroll or use the slider to zoom.": "拖动定位、滚动或使用滑块缩放。",
   "Drop an agent package": "掉落智能体包",
   "Drop an image here, or choose one.": "将图像拖放到此处，或选择一个。",
-  "E2B template": "E2B 模板",
   "Each bar is 1 hour": "每小节1小时",
   "Each one is created as a draft channel. Nothing takes traffic until you publish it.":
     "每个通道都创建为草稿通道。在您发布之前，没有什么会占用流量。",

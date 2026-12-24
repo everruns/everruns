@@ -111,7 +111,6 @@ noted.
 | Probe: wake recovery | | Approval deadlines become authority wakeups; imported schedules fire from the supervisor as admissions | **passes** |
 | Probe: interrupted import | | Nothing committed, legacy stays frozen, explicit abandon only | **passes** |
 | Uncertain external effects not replayed | | Interrupted at-most-once call never runs again | **passes** |
-| Host surfaces on Engine | `LocalConfig`/custom-backend facade | serve on the native authority, [moving pre-authority sessions on first access](../../crates/serve/src/host/cutover.rs); [AG-UI hosted threads](../../crates/everruns/src/ag_ui/threads.rs); coordination through authority child sessions | **passes** |
 | Retire the facade actor only after all host surfaces pass | | | ready for the retirement decision |
 
 ## Retirement gate

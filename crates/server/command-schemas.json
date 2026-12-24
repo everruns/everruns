@@ -13630,7 +13630,7 @@
             },
             "sandbox": {
               "$ref": "#/$defs/ForkSandbox",
-              "description": "How the fork's sandbox starts. `fresh` (default) creates a new sandbox\nfrom the copied workspace files. `fork` copies the parent's running\nsandbox, with installed packages, build output and (on E2B) running\nprocesses, when its first command runs. Where the provider cannot\ncopy that sandbox, the fork starts fresh."
+              "description": "How the fork's sandbox starts. `fresh` (default) creates a new sandbox\nfrom the copied workspace files. `fork` copies the parent's running\nsandbox, with installed packages and build output, when\nits first command runs. Where the provider cannot\ncopy that sandbox, the fork starts fresh."
             },
             "system_prompt": {
               "description": "Override the session-level system prompt.",
@@ -16099,7 +16099,7 @@
           "type": "boolean"
         },
         "provider": {
-          "description": "Comma-separated provider ids, such as `daytona,modal`.",
+          "description": "Comma-separated provider ids, such as `daytona,kubernetes`.",
           "type": [
             "string",
             "null"
@@ -16244,7 +16244,7 @@
           "type": "boolean"
         },
         "provider": {
-          "description": "Comma-separated provider ids, such as `daytona,modal`.",
+          "description": "Comma-separated provider ids, such as `daytona,kubernetes`.",
           "type": [
             "string",
             "null"
@@ -26367,7 +26367,7 @@
           ]
         },
         "provider": {
-          "description": "Comma-separated provider ids, such as `daytona,modal`.",
+          "description": "Comma-separated provider ids, such as `daytona,kubernetes`.",
           "type": [
             "string",
             "null"

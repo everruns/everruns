@@ -1,12 +1,11 @@
 ---
 type: Proposal
 title: "Agent Execution API"
-description: "Expose one agent and its execution to code: API channel, agent keys, customer OAuth, session routes, a management vs execution split shared with serve, and the SDK as an agent client."
+description: "Expose one agent and its execution to code: API channel, agent keys, customer OAuth, session routes, a management vs execution split, and the SDK as an agent client."
 tags:
   - everruns
   - integrations
   - api
-  - serve
   - sdk
 ---
 # Agent Execution API
@@ -19,7 +18,7 @@ tags:
 2. They want to call that agent from their own code or a script.
 3. They need a way to expose exactly that agent, securely, without handing out their account.
 
-Requirements from the ask: a full session API plus a simpler task style API, token auth, custom OAuth, ideally several agents behind one credential, an agent-only SDK, and a clean split between the management API and the execution API that lines up with `serve`.
+Requirements from the ask: a full session API plus a simpler task style API, token auth, custom OAuth, ideally several agents behind one credential, an agent-only SDK, and a clean split between the management API and the execution API.
 
 ## What already exists (and why it is close, but not enough)
 
@@ -33,7 +32,6 @@ Requirements from the ask: a full session API plus a simpler task style API, tok
 | A2A and AG-UI channels | `api/channel_a2a*`, `api/ag_ui.rs` | Protocol doors with blocking send, tasks, streaming, agent card | Protocol-shaped; fine for agents and CopilotKit, awkward for "my Python script" |
 | `/v1` sessions API | `api/sessions.rs`, `api/events.rs` | Full session surface: messages, SSE with `since_id`/`after_sequence`, cancel, question-answers, tool-approvals, tool-results | Needs a PAT, which is the user's whole account in every org (`knowledge/security/authentication.md`, PAT scopes not enforced) |
 | MCP `agent_run` | `api/mcp_endpoint/mod.rs` | One-shot "create session + send" | Management credential, not an exposure |
-| serve | `crates/serve`, [`crates/serve/docs/wire-api.md`](../../crates/serve/docs/wire-api.md) | A declared subset of server `/v1` sessions with the same JSON; several agents per app; AG-UI and A2A already at `/v1/channels/{agent}/ag-ui` and `/a2a` | No auth at all; shapes are ad hoc `json!`, not shared types |
 | SDK | `everruns/sdk` (`everruns-sdk` on crates.io/PyPI, `@everruns/sdk`) | Org-wide management client plus a basic session loop | PAT only (`Authorization: <token>`, no Bearer), no OAuth/token refresh, no notion of "one agent" |
 
 So the building blocks are almost all here. The one honest gap is that the native API door was frozen after Apps were retired, and nothing replaced it. A previous option, letting a scoped key into `/v1/platform/sessions`, was dismissed for blast radius (`knowledge/project/dismissed-options.md`, "App API key: project through the global /v1/platform/sessions surface"). This design keeps that decision: execution credentials never reach the management routes; instead the execution routes get the full surface.
@@ -43,17 +41,13 @@ So the building blocks are almost all here. The one honest gap is that the nativ
 **Two APIs, one contract each.**
 
 - **Platform API**: everything under `/api/v1/platform/*` you use to build and operate agents (agents, harnesses, channels, keys, budgets, workspaces, `/v1/platform/commands`, MCP `execute`). Authenticated as an Everruns user (cookie, JWT, PAT). Served only by the Everruns server. Client: today's `everruns-sdk` and the CLI.
-- **Execution API**: everything a caller needs to *talk to one agent*: its card, sessions, messages, events, answers to questions and approvals. Authenticated as a caller of that agent (agent key, the customer's OAuth token, or a short-lived runtime token). Never reaches management. Served by the Everruns server **and** by `serve` (and therefore AgentCore and celld) with the same wire shapes. Client: a new agent client.
+- **Execution API**: everything a caller needs to *talk to one agent*: its card, sessions, messages, events, answers to questions and approvals. Authenticated as a caller of that agent (agent key, the customer's OAuth token, or a short-lived runtime token). Never reaches management. Client: a new agent client.
 
 The execution API is rooted at an **agent base URL**, and every route is relative to it:
 
 | Host | Agent base URL |
 |---|---|
 | Everruns server | `https://app.everruns.com/api/v1/channels/{channel_id}` (the existing `/v1/e/{channel_id}` short alias stays only for compatibility and is not documented) |
-| serve app | `http://localhost:3000/v1/channels/{agent_name}` |
-| serve on AgentCore | the AgentCore endpoint, forwarding to the same paths |
-
-This is not a new address scheme. serve already mounts AG-UI and A2A at `/v1/channels/{agent}/…` and the server already mounts every door at `/v1/channels/{channel_id}/…`; the agent id slot is a channel id on the server and the agent name in serve. A caller only ever holds one URL and one credential.
 
 ## The model
 
@@ -94,7 +88,7 @@ All paths are relative to the agent base URL. JSON shapes are the server's exist
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/` | Agent card: name, description, avatar, conversation starters, accepted input (text, images, files), streaming, accepted auth schemes, links to sibling AG-UI / A2A doors of the same agent if they are live. serve's existing `GET /v1/agent` becomes this per agent. |
+| GET | `/` | Agent card: name, description, avatar, conversation starters, accepted input (text, images, files), streaming, accepted auth schemes, links to sibling AG-UI / A2A doors of the same agent if they are live. |
 
 ### Session style (full conversation)
 
@@ -109,7 +103,7 @@ All paths are relative to the agent base URL. JSON shapes are the server's exist
 | GET | `/sessions/{id}/events` | Paged events, same filter. |
 | POST | `/sessions/{id}/cancel` | Cancel the running turn. |
 | POST | `/sessions/{id}/question-answers` | Answers `ask_user`. |
-| POST | `/sessions/{id}/tool-approvals` | Approve or deny a gated tool call. serve's `/approvals/{tool_call_id}` becomes an alias of this. |
+| POST | `/sessions/{id}/tool-approvals` | Approve or deny a gated tool call. |
 | POST | `/sessions/{id}/tool-results` | Results for client-side tools, only when `client_tools` is on. |
 | POST | `/sessions/{id}/files` | Upload inputs (images and files), bounded by the channel. |
 | DELETE | `/sessions/{id}` | Caller-side delete (archive). |
@@ -184,15 +178,6 @@ Decided 2026-10-08: tabled for now. A v1 agent key is granted to exactly one API
 
 If it comes back, the cheap shape is still available without a new entity: let a key list several API channels, plus `GET /api/v1/channels` returning the channels a key may call. Keys store their grants as a list from day one so that change is not a migration.
 
-## Alignment with serve
-
-- **One contract, two hosts.** The execution API becomes the contract `serve` implements per agent at `/v1/channels/{agent}/…` (card and sessions). serve's root `/v1/platform/sessions` (pick agent by `agent_name`) stays as its dev/whole-app surface; it is the serve equivalent of the management session routes.
-- **Shared wire types.** Move the execution API request/response types out of serve's ad hoc `json!` and the server's handler structs into `everruns-contracts` (module `execution_api`, no new crate). Server, serve and the Rust agent client all use them, so drift becomes a compile error.
-- **One conformance suite.** Like the durable backend conformance suite: a set of tests that drive "an agent base URL" and run against both a server API channel and a serve app. The existing `the_everruns_sdk_drives_a_serve_app` test is the seed.
-- **Auth in serve.** serve gets an auth hook on `ServerBuilder` that takes the same method list: static keys from config or env, and OIDC/JWKS. To avoid two verifiers, the token-verification half of `channel_auth.rs` (JWT/JWKS/introspection/requirements, no database) moves into `everruns-core` behind a feature; the server keeps the parts that read channel rows. No new crate.
-- **Hosting targets.** AgentCore `/invocations` stays its own contract for now (it is one streamed turn); it is the first consumer to fold in once the durable task API exists. celld already forwards `/v1`, so it gets the API for free.
-- **Route name drift to fix while doing this:** serve `POST /approvals/{tool_call_id}` vs server `tool-approvals`; serve-only `GET /v1/agent` vs the per-agent card.
-
 ## Agent-only SDK
 
 Today's SDK is a management client with a session loop attached: one `Everruns` client, org-scoped, PAT only. The agent client is the opposite: one agent, one URL, the caller's credential, nothing else.
@@ -237,7 +222,6 @@ What it has that the management client does not:
 - `for_end_user(id)` sends the `End-User` header.
 - `ask()`: create a session, send, wait for the turn, return the reply. Client-side only.
 - The SSE reconnect rules already specified in `sdk/specs/sse-streaming.md`.
-- Works unchanged against a serve app URL (`Agent(url="http://localhost:3000/v1/channels/support")`).
 
 Packaging (decided 2026-10-08): the `Agent` client goes into the existing `everruns-sdk` / `@everruns/sdk` packages and becomes what the SDK is for. The SDK's management clients (agents, harnesses, capabilities, workspaces, memories, budgets and the rest of `Everruns`) are deprecated: they stay for one release with deprecation warnings, then are removed. Management from code goes through the CLI and `/v1/platform/commands` (the command contract the CLI already uses), and the SDK specs (`specs/api-surface.md`, `specs/auth.md`) are rewritten around the execution API.
 
@@ -256,8 +240,7 @@ Each is a separate PR and useful on its own.
 1. **Contract.** Write the execution API spec into `knowledge/` and add shared types in `everruns-contracts`; serve implements per-agent routes and the card over them. Conformance suite running against serve. Done: `everruns_contracts::execution_api` and serve's `/v1/channels/{agent}` routes; the conformance suite is shared once the server serves the same routes in phase 2.
 2. **API channel + agent keys.** New channel type, `agent_api_keys` table, management routes, Integrations UI. Session routes with SSE, questions, approvals, `visibility`, `errors`. Conformance suite also against the server. Done: the `api` channel type (no feature flag; creating the channel is the opt-in), the `agent_keys` table and key routes (`…/channels/{channel_id}/keys`, create, rotate, revoke), the card, session, message, cancel and event routes with `visibility` and `errors`, SSE, question answers and tool approvals ([`api/agent_api.rs`](../../crates/server/src/api/agent_api/mod.rs)). Held-back tool calls are answered by the person using the agent: the Agent's approval settings decide which calls wait, and no channel setting changes who answers (the user's rule, 2026-10-31; older configs' `tool_approvals` is accepted and dropped on save); a credential question can only be declined over the API. The console offers the `api` type in New channel, edits its config, and manages keys on the channel page; a secret is shown once, in the dialog that created or rotated it ([`agent-keys-card.tsx`](../../apps/ui/src/components/agents/channels/agent-keys-card.tsx)).
 3. **Identity.** Method list in channel auth, OIDC/introspection on API channels, `End-User` assertion, `/runtime-auth` accepted on API channels, CORS. Per-caller budget cap. Done in part: the `end_user` key permission and `End-User` header, the channel's `auth_methods` list (`oidc`, `google_oidc`, `oauth2_introspection`; agent keys always work besides), runtime tokens from `/runtime-auth` accepted on the channel, and the agent card listing every accepted credential ([`api/agent_api_auth.rs`](../../crates/server/src/api/agent_api_auth.rs)). An end user's sessions are owned by the end user, as on AG-UI, and shared by every credential that names the same end user; a key acting as itself keeps its own. Then the channel's `cors_origins` joined into the one server CORS layer for that channel's paths only ([`api/agent_api_cors.rs`](../../crates/server/src/api/agent_api_cors.rs)), and `Idempotency-Key` on creating a session and sending a message, on the command API's key store, scoped to the caller ([`api/agent_api_idempotency.rs`](../../crates/server/src/api/agent_api_idempotency.rs)). Then the per-caller daily spending limit (`daily_spend_limit_usd`, summed from the generations of the caller's sessions on the channel, checked before new work so a running turn finishes) and the `org_members` opt-in (a member's full-access personal access token runs as their default runtime account, so their own connections apply; a read-only one is refused with `insufficient_scope`, since running an agent is a write; console session JWTs are refused as ambiguous with OIDC tokens). Phase 3 is done.
-4. **Agent client** in the SDK repo (Python, TypeScript, Rust), docs page "Call your agent from code", cookbook against a local server and a serve app. Mark the management clients deprecated in the same release; remove them in the next.
-5. **serve auth hook** with the verifier moved into core. Done: the token half of the channel verifier (OIDC/JWKS, introspection, claim requirements, shared secret, mTLS, SSRF-safe fetching) is `everruns_core::channel_auth` behind the `channel-auth` feature, re-exported as `everruns::channel_auth`; the server keeps HTTP Basic's password store as a check it installs on the verifier ([`api/channel_auth.rs`](../../crates/server/src/api/channel_auth.rs)). serve takes a method list from `ServerBuilder::auth`, `[auth]` in `serve.toml` and `SERVE_API_KEYS`, requires a bearer credential on every agent route once one is set, and lists the methods on the card ([`auth.rs`](../../crates/serve/src/auth.rs)). Still open: per-caller session isolation in serve.
+4. **Agent client** in the SDK repo (Python, TypeScript, Rust), docs page "Call your agent from code", cookbook against a local server. Mark the management clients deprecated in the same release; remove them in the next.
 6. **Migrate `api_endpoint`** rows to `api` (existing `evr_app_` keys keep working as imported keys) and drop the frozen handler. Done: the server converts every `api_endpoint` channel in place at startup, before it takes traffic ([`api_endpoint_conversion.rs`](../../crates/server/src/domains/agent_channels/api_endpoint_conversion.rs)): same id and base URL, the key imported as an agent key named "Imported key" with the same hash, the sessions it started retagged to that key, `visibility: messages`, the rate limit carried over. In Rust rather than SQL because the key hash is in encrypted columns; one transaction per channel under `FOR UPDATE SKIP LOCKED`, so replicas starting together are safe and a channel that cannot be decrypted is left for the next start. A shared session becomes the imported key's (`per_user`), `session_per_invocation` stays. Identity-provider endpoints keep their providers as `auth_methods` and import no key, since the key was never accepted there. Endpoints with no equivalent (anonymous, shared secret, Basic, mTLS) convert `disabled`, with a warning, until the owner adds a key and republishes. A request in the old wire shape (`{"message": "text"}`) answers `400 api_endpoint_retired` pointing to the Agent API instead of starting an empty session, and `/v1/apps/{app_id}/api/{channel_id}/…` is removed (404). The `api_endpoint` type is gone from the API and the console, and from the `channel_type` CHECK on `agent_channels` and `apps` ([`20261012191427_tighten_channel_type_drop_api_endpoint.sql`](../../crates/server/migrations/20261012191427_tighten_channel_type_drop_api_endpoint.sql)). That migration tightens a table only when it holds no `api_endpoint` row. Otherwise it keeps the old CHECK and raises a warning, because migrations run before the startup conversion: a deployment that skips the phase 6 release, or holds a channel it cannot decrypt, still needs the type writable for the conversion. Failing would block that upgrade, and a `NOT VALID` CHECK would break archive and App publish updates on the waiting rows. A later migration that removes the conversion must settle any leftovers.
 7. Later: durable task API (own design), several agents per key and a key directory route (deferred), separate OpenAPI document for the execution API (`/api-doc/execution.json`), optional custom domain per agent.
 

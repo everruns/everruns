@@ -7,9 +7,11 @@ significance: minor
 products: [framework, platform]
 surfaces: [code, operations]
 links:
-  docs: [/framework/serve-tutorial/]
+  docs: [/framework/deployment/]
   prs: [everruns/everruns#5693]
 ---
+
+> The experimental Serve crates have since been retired. See the [current deployment guide](/framework/deployment/).
 
 The published Everruns crates now build with Rust 1.100.0 or later. Rust 1.96
 through 1.99 stop compiling once you take the next release.
@@ -20,7 +22,7 @@ generator to progenitor 0.17. Progenitor 0.17 needs Rust 1.97, so the crates'
 current stable release.
 
 If your application embeds the Framework, as in the
-[serve tutorial](/framework/serve-tutorial/), update the toolchain and refresh
+[serve tutorial](https://github.com/everruns/everruns/blob/73ba620812d4585051951b1c1c78ba0c6aaf4e2f/docs/framework/serve-tutorial.md), update the toolchain and refresh
 the lockfile:
 
 ```sh

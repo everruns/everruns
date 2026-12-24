@@ -138,9 +138,8 @@ everruns/
 │   ├── durable/          # Generic durable execution engine
 │   └── drivers/          # Consolidated official LLM drivers and standalone simulator
 ├── integrations/
-│   ├── docker/           # Docker container (inventory plugin)
-│   ├── daytona/          # Daytona cloud sandbox (inventory plugin)
-│   └── e2b/              # E2B cloud sandbox (inventory plugin)
+│   ├── daytona/          # Daytona cloud sandbox
+│   └── kubernetes_sandbox/ # Kubernetes sandbox
 ├── docs/                 # Documentation content (symlinked to apps/docs)
 ├── knowledge/            # OKF design and product knowledge
 │   └── test-cases/       # Manual test cases

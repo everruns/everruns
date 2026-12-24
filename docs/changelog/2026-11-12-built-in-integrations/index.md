@@ -8,10 +8,10 @@ products: [platform]
 release: "0.53.0"
 surfaces: [ui, api]
 links:
-  docs: [/integrations/modal/, /capabilities/browser-use/]
+  docs: [/capabilities/browser-use/]
 ---
 
-[Modal](/integrations/modal/), Browserless [browser use](/capabilities/browser-use/) and
+[Modal](https://github.com/everruns/everruns/blob/73ba620812d4585051951b1c1c78ba0c6aaf4e2f/docs/integrations/modal.md), Browserless [browser use](/capabilities/browser-use/) and
 computer use are available without feature toggles. Add the capability to an agent and
 connect your own provider account. Credentials and tool authorization remain required.
 

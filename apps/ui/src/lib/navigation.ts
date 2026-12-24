@@ -220,8 +220,6 @@ export const defaultBlocksNavigation: NavigationItem[] = [
       "fleet",
       "compute",
       "daytona",
-      "modal",
-      "boxd",
       "isolated sandbox",
       "kubernetes",
       "containers",

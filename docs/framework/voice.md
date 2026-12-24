@@ -1,6 +1,6 @@
 ---
 title: Build a Voice Agent
-description: Let people talk to a Framework agent and hear its answers, in your own Rust host or as a serve app, with the same agent, tools and transcript as text.
+description: Let people talk to a Framework agent and hear its answers, in your own Rust host, with the same agent, tools and transcript as text.
 ---
 
 A voice agent is an ordinary agent with a **voice channel** in front of it. The
@@ -37,8 +37,7 @@ They differ in what listens and speaks, and in where the audio goes.
    `Interruption::Cancel` the running turn is cancelled too.
 
 This is the same voice loop the Everruns server runs for its
-[voice channels](/features/voice/), so a call behaves the same in your host,
-in serve, and on the platform.
+[voice channels](/features/voice/), so a call behaves the same in your host and on the platform.
 
 ## In your own host
 
@@ -164,98 +163,6 @@ Pair it with [`Model::simulated`](/framework/testing-and-simulation/) and a
 whole call runs in a unit test. For cascaded channels, `Speech::simulated()`
 treats audio as text: each input frame is one utterance, and each output frame
 is the UTF-8 text that was spoken.
-
-## As a serve app
-
-With the `voice` feature, every top-level agent of a
-[serve](/framework/serve/) app takes calls:
-
-```bash
-cargo add everruns-serve --features voice
-```
-
-```toml
-# serve.toml: how calls sound. Every field is optional.
-[voice]
-voice = "marin"
-greeting = "Hi, you are talking to an AI assistant. How can I help?"
-speaking_style = "Warm and unhurried."
-```
-
-Run `OPENAI_API_KEY=… cargo run -- dev` and open
-`http://127.0.0.1:3000/v1/channels/{agent}/voice` for a test page with a
-**Start call** button. Your own page uses two routes:
-
-| Method | Route | Use |
-|---|---|---|
-| `POST` | `/v1/channels/{agent}/voice/calls` | Place a call: `{ "sdp": "…", "session_id"?: "…", "conversation"?: "…" }`. Answers `session_id`, `call_id` and `answer_sdp`. |
-| `POST` | `/v1/channels/{agent}/voice/calls/{call_id}/end` | Hang up. Answers what the call did. |
-
-```js
-const pc = new RTCPeerConnection();
-const mic = await navigator.mediaDevices.getUserMedia({ audio: true });
-pc.addTrack(mic.getTracks()[0]);
-const audio = new Audio();
-audio.autoplay = true;
-pc.ontrack = (event) => (audio.srcObject = event.streams[0]);
-pc.createDataChannel("oai-events");
-
-const offer = await pc.createOffer();
-await pc.setLocalDescription(offer);
-const response = await fetch("/v1/channels/concierge/voice/calls", {
-  method: "POST",
-  headers: { "Content-Type": "application/json" },
-  body: JSON.stringify({ sdp: offer.sdp }),
-});
-const { session_id, call_id, answer_sdp } = await response.json();
-await pc.setRemoteDescription({ type: "answer", sdp: answer_sdp });
-```
-
-Each call lands in a session of the agent's voice channel:
-
-- With `conversation`, your key for the caller (a user id, a phone number),
-  every call with that key continues the same session.
-- With `session_id`, the call continues that session, such as a chat that
-  started typed.
-- With neither, the call starts a new session.
-
-Follow the transcript at `/v1/platform/sessions/{session_id}/sse` like any session.
-
-### Cascaded calls over a WebSocket
-
-Set `mode = "cascaded"` and the app takes calls over a WebSocket instead:
-
-```toml
-[voice]
-mode = "cascaded"
-speech_model = "gpt-realtime-2.1-mini"
-voice = "marin"
-```
-
-Connect to `ws://…/v1/channels/{agent}/voice/ws` (add `?conversation=…` or
-`?session_id=…` to continue a conversation). Binary messages carry 16-bit PCM, mono, 24 kHz, both
-ways. Text messages are JSON from serve:
-
-| `type` | When |
-|---|---|
-| `call` | First message: `session_id`, `call_id`, `sample_rate`. |
-| `clear` | The caller talked over the answer; drop audio not played yet. |
-| `transcript` | A finished line: `role` (`user` or `assistant`) and `text`. |
-| `interrupted` | Speech was cut off; `heard` is what was spoken. |
-| `ended` | The call finished, with its counts. |
-
-Closing the socket hangs up. The test page uses this transport when the app
-is cascaded. An app takes one transport: the other route answers `400` and
-names the right one.
-
-Without `OPENAI_API_KEY`, `dev` and `eval` place calls on the offline
-simulator (`model = "sim"` forces it, or `speech_model = "sim"` for a
-cascaded app), and `start` refuses calls. Calls are
-unauthenticated like every serve route, so put a public app behind your own
-auth.
-
-The [voice example](https://github.com/everruns/everruns/tree/main/examples/serve/voice)
-is a hotel front desk you can call.
 
 ## On the platform
 

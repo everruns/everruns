@@ -118,7 +118,6 @@ Set **Daily spending limit per caller** on the channel. When one key or one end 
 
 ## Related
 
-- [Tutorial: Serve an Agent and Call It from Code](/framework/serve-tutorial/): the same `AgentClient` against an agent you run yourself with serve.
 - [Agent API](/features/agent-api/): every route, credential, channel setting and status code.
 - [Channels](/features/channels/): every channel type and the shared lifecycle.
 - [Stream events](/how-to/stream-events/): the event stream and reconnection.

@@ -85,7 +85,6 @@ jobs:
       rust: ${{ steps.plan.outputs.force == 'true' || steps.core_filter.outputs.rust }}
       daytona: ${{ steps.plan.outputs.mode == 'nightly' || steps.plan.outputs.mode == 'full' || steps.live_filter.outputs.daytona }}
       cursor: ${{ steps.plan.outputs.force == 'true' || steps.live_filter.outputs.cursor }}
-      e2b: ${{ steps.plan.outputs.mode == 'nightly' || steps.plan.outputs.mode == 'full' || steps.live_filter.outputs.e2b }}
       sdk_compat: ${{ steps.plan.outputs.force == 'true' || steps.core_filter.outputs.sdk_compat }}
       shell: ${{ steps.plan.outputs.force == 'true' || steps.core_filter.outputs.shell }}
       knowledge: ${{ steps.plan.outputs.force == 'true' || steps.core_filter.outputs.knowledge }}
@@ -473,8 +472,6 @@ jobs:
               - 'crates/server/migrations/**'
               - 'crates/server/tests/blob_offload_integration_test.rs'
               - 'crates/server/tests/test_harness.rs'
-              - 'crates/serve/src/bucket.rs'
-              - 'crates/serve/src/bucket/**'
               - 'Cargo.toml'
               - 'Cargo.lock'
               - 'rust-toolchain.toml'
@@ -530,7 +527,7 @@ jobs:
           base: ${{ steps.plan.outputs.base }}
           predicate-quantifier: some-with-excludes
           filters: |
-            # Live API jobs (daytona/e2b) hit real external
+            # Live API jobs (daytona) hit real external
             # services and cost real API budget. Exclude doc-only changes so
             # SPEC.md tweaks don't trigger the full paid matrix on every push
             # to main. Changes to this workflow run both jobs so their
@@ -556,11 +553,6 @@ jobs:
               - 'crates/integrations/src/cursor/**'
               - 'crates/integrations/tests/cursor_*.rs'
               - '!crates/integrations/src/cursor/**/*.md'
-            e2b:
-              - 'crates/integrations/src/e2b/**'
-              - 'crates/integrations/tests/e2b_*.rs'
-              - '!crates/integrations/src/e2b/**/*.md'
-              - '.github/workflows/ci.yml'
 
   format:
     name: Format Check
@@ -653,10 +645,6 @@ jobs:
             -p everruns-integrations-experimental \
             -p everruns-coding \
             -p everruns-turbopuffer \
-            -p everruns-serve \
-            -p everruns-serve-build \
-            -p everruns-serve-macros \
-            -p everruns-serve-agentcore \
             -p everruns
 
   knowledge:
@@ -1101,11 +1089,6 @@ jobs:
             -p everruns-framework-support-agent -p everruns-bashkit-repo-agent \
             -p everruns-code-mode-mcp-agent \
             -p everruns-foreman-agent -p everruns-example-demo \
-            -p everruns-serve -p everruns-serve-macros -p everruns-serve-build \
-            -p everruns-serve-agentcore \
-            -p serve-example-hello -p serve-example-revenue-analyst \
-            -p serve-example-ag-ui -p serve-example-a2a -p serve-example-agentcore \
-            -p serve-example-agentcore-workspace \
             -p everruns-agentd -p everruns-agentd-hosted -p everruns-agentd-testkit -p everruns-edge --message-format=json \
             -- --test-threads=1 \
             | tee "$RUNNER_TEMP/agentd-custody-build.jsonl"
@@ -1137,7 +1120,7 @@ jobs:
           # while CI stayed green, because nothing executed it. Run the whole
           # suite, not --lib: the point is the integration tests.
           cargo test -p everruns-contracts --all-features
-          cargo test -p everruns-integrations --features bashkit,brave-search,brave-search-hosted,browserless,cursor,daytona,daytona-test-util,duckduckgo,e2b,filesystem,github,openai-decisions,image-generation,openrouter,parallel,typesafe,typesafe-hosted,web-fetch,modal,modal-test-util,boxd,boxd-test-util,kubernetes-sandbox,discord-channel -- --test-threads=1
+          cargo test -p everruns-integrations --features bashkit,brave-search,brave-search-hosted,browserless,cursor,daytona,daytona-test-util,duckduckgo,filesystem,github,openai-decisions,image-generation,openrouter,parallel,typesafe,typesafe-hosted,web-fetch,kubernetes-sandbox,discord-channel -- --test-threads=1
           # Experimental integrations stay on their own support track; unit and
           # deterministic coverage runs here.
           cargo test -p everruns-integrations-experimental --features agentid -- --test-threads=1
@@ -1204,15 +1187,8 @@ jobs:
             cargo test -p everruns-integrations --features daytona,daytona-test-util
             cargo test -p everruns-integrations --features browserless
             cargo test -p everruns-integrations --features cursor
-            cargo test -p everruns-integrations --features e2b
             cargo test -p everruns-integrations --features github
             cargo test -p everruns-integrations-experimental --features agentid
-            # The modal feature with its mock-gRPC tool tests; live tests run in
-            # modal-integration.yml.
-            cargo test -p everruns-integrations --features modal,modal-test-util
-            # boxd with its mock-gRPC provider and tool tests; live tests run in
-            # boxd-integration.yml.
-            cargo test -p everruns-integrations --features boxd,boxd-test-util
             # Isolated sandboxes against the in-process Kubernetes API, whose
             # pods run the real sandbox guest; the kind run is
             # kubernetes-sandbox-live.yml.
@@ -1486,37 +1462,6 @@ jobs:
           DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
         run: doppler run -- cargo test -p everruns-integrations --features daytona-live-tests --test daytona_live_api_test --test daytona_live_openapi_test -- --test-threads=1
 
-  # Live E2B API tests — only when crates/integrations/src/e2b/** changes
-  e2b-live-test:
-    name: E2B Live API Tests
-    runs-on: ubuntu-latest
-    needs: changes
-    if: (needs.changes.outputs.mode == 'nightly' || needs.changes.outputs.mode == 'full') && needs.changes.outputs.run_ci == 'true' && needs.changes.outputs.e2b == 'true' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
-    timeout-minutes: 10
-
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: ${{ needs.changes.outputs.revision }}
-
-      - name: Install Doppler CLI
-        uses: ./.github/actions/install-doppler
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@01ba1edad32c6f80dbcce879d3e0fa5a00b2a84e # 1.96.0
-
-      - name: Cache Rust
-        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-          shared-key: "live"
-
-      - name: Run E2B live integration tests
-        env:
-          DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
-        run: doppler run -- cargo test -p everruns-integrations --features e2b-live-tests --test e2b_live_api_test -- --test-threads=1
-
-
   # Integration tests requiring PostgreSQL
   # Tests API endpoints, repositories, and durable execution against real database
   integration-test:
@@ -1743,7 +1688,7 @@ jobs:
   # shard's 9.1m while the durable tests it is named for take 1.4m. Because the
   # shard feeds the required `Integration Tests (PostgreSQL)` check, a live
   # third-party dependency sat on the required path for every push to main. Its
-  # own job matches how the other live-API suites (Daytona, E2B)
+  # own job matches how the other live-API suites (Daytona)
   # are already structured, and a Slack outage no longer blocks the gate.
   #
   # Still gated to push events so PR-controlled cargo test (build.rs,
@@ -1938,9 +1883,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.mode != 'pr' && needs.changes.outputs.run_ci == 'true' && needs.changes.outputs.object_storage == 'true' && needs.changes.outputs.skip_slow_rust != 'true' && needs.changes.outputs.skip_postgres_integration != 'true'
     # A cache miss must still fit (knowledge/project/ci-build-time.md). Cold, the
-    # job spent 5 min building sqlx-cli, 19 min on the server offload test and
-    # 5.5 min on serve, and 30 min cancelled it with both suites passing (nightly
-    # 2026-11-11). Warm it takes about 15 min.
+    # job builds sqlx-cli and the server offload test.
     timeout-minutes: 45
     services:
       postgres:
@@ -2082,18 +2025,6 @@ jobs:
 
       - name: Run blob offload integration tests (S3 backend)
         run: cargo test -p everruns-server --test blob_offload_integration_test -- --test-threads=1
-
-      # serve's bucket store: lease takeover, restore and fencing need the
-      # bucket's conditional writes, which the in-memory store only imitates.
-      - name: Run serve bucket takeover test (S3 backend)
-        env:
-          SERVE_TEST_S3_URL: s3://everruns-test
-          AWS_ACCESS_KEY_ID: everruns
-          AWS_SECRET_ACCESS_KEY: everruns-secret
-          AWS_REGION: us-east-1
-          AWS_ENDPOINT: http://localhost:9000
-          AWS_ALLOW_HTTP: "true"
-        run: cargo test -p everruns-serve --lib "bucket::" -- --nocapture
 
   # Build release binaries and upload as artifacts for E2E jobs and openapi-check
   build-binaries:
@@ -3374,7 +3305,6 @@ jobs:
       - docker-build
       - ci-opt-out-policy
       - daytona-live-test
-      - e2b-live-test
     # Long enough for a gated-off run to outwait the code run it defers to
     # (EVE-1110). Every other path through this job answers in seconds.
     timeout-minutes: 45

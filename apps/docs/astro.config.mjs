@@ -107,7 +107,10 @@ export default defineConfig({
     "/capabilities/openai-tool-search/": "/capabilities/tool-search/",
     "/capabilities/claude-tool-search/": "/capabilities/tool-search/",
     "/integrations/daytona/": "/capabilities/daytona/",
-    "/integrations/e2b/": "/capabilities/e2b/",
+    "/integrations/e2b/": "/features/sandbox-templates/",
+    "/capabilities/e2b/": "/features/sandbox-templates/",
+    "/integrations/boxd/": "/features/sandbox-templates/",
+    "/integrations/modal/": "/features/sandbox-templates/",
     "/integrations/browserless/": "/capabilities/browserless/",
     "/framework/supported-providers/": "/framework/models-and-providers/",
     "/framework/custom-providers/": "/framework/models-and-providers/",
@@ -153,7 +156,10 @@ export default defineConfig({
     "/proposals/parallel-execution-1m/": "/explanation/architecture/",
     "/proposals/subagent-architecture-analysis/": "/explanation/architecture/",
     "/framework/scalable-engines/": "/framework/custom-backends/",
-    "/framework/serve-celld/": "/framework/serve/",
+    "/framework/serve/": "/framework/deployment/",
+    "/framework/serve-agentcore/": "/framework/deployment/",
+    "/framework/serve-tutorial/": "/framework/deployment/",
+    "/framework/serve-celld/": "/framework/deployment/",
     "/capabilities/deno/": "/changelog/2026-10-16-remove-deno-deploy/",
     "/integrations/deno/": "/changelog/2026-10-16-remove-deno-deploy/",
     "/integrations/sprites/": "/changelog/2026-11-12-built-in-integrations/",
@@ -162,7 +168,7 @@ export default defineConfig({
     "/capabilities/fake-warehouse/": "/capabilities/",
     "/reference/cli/reports/": "/reference/cli/",
     "/reference/cli/payments/": "/reference/cli/",
-    "/changelog/2026-10-02-serve-celld-durable-hosting/": "/framework/serve/",
+    "/changelog/2026-10-02-serve-celld-durable-hosting/": "/framework/deployment/",
     "/changelog/2026-10-16-docs-muted-applicability/": "/changelog/",
     "/changelog/2026-10-16-durable-object-native-execution/": "/changelog/",
     // The Cloud product tag and its cloud-only entries were removed with the
@@ -447,18 +453,14 @@ export default defineConfig({
                 },
                 {
                   // Ways to put a Framework agent behind a protocol or a host.
-                  // serve and AgentCore are experimental; their pages say so.
                   label: "Expose and deploy",
                   collapsed: true,
                   items: [
                     { label: "Deploy a Framework App", slug: "framework/deployment" },
                     { label: "Move to Platform or Cloud", slug: "framework/moving-to-platform" },
-                    { label: "Serve (experimental)", slug: "framework/serve" },
-                    { label: "Tutorial: Serve and Call an Agent", slug: "framework/serve-tutorial" },
                     { label: "Serve AG-UI", slug: "framework/ag-ui" },
                     { label: "A2A", slug: "framework/a2a" },
                     { label: "Build a Voice Agent", slug: "framework/voice" },
-                    { label: "Serve on AgentCore (experimental)", slug: "framework/serve-agentcore" },
                     { label: "Pluggable Session Hosting", slug: "framework/hosting" },
                     { label: "Durable Object Reference", slug: "framework/durable-objects" },
                   ],
@@ -666,7 +668,6 @@ export default defineConfig({
                       items: [
                         { label: "Sandbox Fleet", slug: "capabilities/sandbox-fleet" },
                         { label: "Daytona", slug: "capabilities/daytona" },
-                        { label: "E2B", slug: "capabilities/e2b" },
                       ],
                     },
                     {
@@ -772,7 +773,7 @@ export default defineConfig({
                   // Grouped to mirror the category taxonomy in
                   // docs/integrations/index.md. Keep the two in sync when adding
                   // or recategorizing an integration. Vendors with a capability
-                  // page (Daytona, E2B, Browserless) are listed under
+                  // page (Daytona, Browserless) are listed under
                   // Capabilities only; the overview links to them. Sidebar
                   // glyphs for each entry live in src/styles/custom.css, keyed
                   // by href.
@@ -821,12 +822,10 @@ export default defineConfig({
                     { label: "A2A Agent Delegation", slug: "capabilities/a2a-agent-delegation" },
                     { label: "AgentID Sign-In", slug: "integrations/agentid" },
                     { label: "ARD", slug: "integrations/ard" },
-                    { label: "boxd", slug: "integrations/boxd" },
                     { label: "Brave Search", slug: "integrations/brave-search" },
                     { label: "Browser Use", slug: "capabilities/browser-use" },
                     { label: "Computer Use", slug: "capabilities/computer-use" },
                     { label: "DuckDuckGo", slug: "integrations/duckduckgo" },
-                    { label: "Modal", slug: "integrations/modal" },
                     { label: "Parallel", slug: "integrations/parallel" },
                     { label: "TypeSafe", slug: "integrations/typesafe" },
                   ],

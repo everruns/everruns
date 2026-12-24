@@ -8,9 +8,11 @@ products: [framework]
 surfaces: [code, cli, operations]
 release: "0.48.0"
 links:
-  docs: [/framework/serve/#keep-the-data-in-a-bucket, /framework/serve/#authentication]
+  docs: [/framework/deployment/]
   prs: [everruns/everruns#4515, everruns/everruns#4518, everruns/everruns#4485, everruns/everruns#4648]
 ---
+
+> The experimental Serve crates have since been retired. See the [current deployment guide](/framework/deployment/).
 
 A serve daemon can now keep its data directory in an S3 bucket or any
 S3-compatible store with conditional writes:
@@ -29,5 +31,5 @@ security schemes. `eval --against` reaches a protected app with the credential
 in `SERVE_CREDENTIAL`. At boot, serve resumes sessions active in the last
 seven days and re-runs an unfinished tool call only when that is safe.
 
-See [Keep the data in a bucket](/framework/serve/#keep-the-data-in-a-bucket),
-[Authentication](/framework/serve/#authentication) and [#4515](https://github.com/everruns/everruns/pull/4515), [#4518](https://github.com/everruns/everruns/pull/4518), [#4485](https://github.com/everruns/everruns/pull/4485), [#4648](https://github.com/everruns/everruns/pull/4648).
+See [Keep the data in a bucket](https://github.com/everruns/everruns/blob/73ba620812d4585051951b1c1c78ba0c6aaf4e2f/docs/framework/serve.md#keep-the-data-in-a-bucket),
+[Authentication](https://github.com/everruns/everruns/blob/73ba620812d4585051951b1c1c78ba0c6aaf4e2f/docs/framework/serve.md#authentication) and [#4515](https://github.com/everruns/everruns/pull/4515), [#4518](https://github.com/everruns/everruns/pull/4518), [#4485](https://github.com/everruns/everruns/pull/4485), [#4648](https://github.com/everruns/everruns/pull/4648).

@@ -3,8 +3,6 @@
 
 #[cfg(feature = "bashkit")]
 pub mod bashkit;
-#[cfg(feature = "boxd")]
-pub mod boxd;
 #[cfg(feature = "brave-search")]
 pub mod brave_search;
 #[cfg(feature = "browserless")]
@@ -21,8 +19,6 @@ pub mod daytona;
 pub mod discord_channel;
 #[cfg(feature = "duckduckgo")]
 pub mod duckduckgo;
-#[cfg(feature = "e2b")]
-pub mod e2b;
 #[cfg(feature = "filesystem")]
 pub mod filesystem;
 #[cfg(feature = "github")]
@@ -31,8 +27,6 @@ pub mod github;
 pub mod image_generation;
 #[cfg(feature = "kubernetes-sandbox")]
 pub mod kubernetes_sandbox;
-#[cfg(feature = "modal")]
-pub mod modal;
 #[cfg(feature = "openai-decisions")]
 pub mod openai_decisions;
 #[cfg(feature = "openrouter")]
@@ -53,11 +47,8 @@ pub mod web_fetch;
 pub mod web_search;
 #[cfg(feature = "webhook-channel")]
 pub mod webhook_channel;
-#[cfg(any(feature = "e2b", feature = "kubernetes-sandbox"))]
+#[cfg(feature = "kubernetes-sandbox")]
 pub mod x11_desktop;
-
-#[cfg(any(feature = "modal", feature = "boxd"))]
-mod grpc_transport;
 
 #[cfg(all(test, any(feature = "bashkit", feature = "web-fetch")))]
 mod credential_test_support;
@@ -73,7 +64,7 @@ pub mod monty;
 mod code_mode_timeline;
 
 /// Validate a normalized absolute sandbox path (leading `/`, not root, no trailing `/` or dot segments).
-#[cfg(any(feature = "boxd", feature = "modal", feature = "kubernetes-sandbox"))]
+#[cfg(feature = "kubernetes-sandbox")]
 pub(crate) fn is_normalized_absolute_path(path: &str) -> bool {
     path.starts_with('/')
         && path != "/"

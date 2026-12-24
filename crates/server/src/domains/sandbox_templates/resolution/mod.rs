@@ -8,7 +8,6 @@ use crate::domains::sandbox_templates::record::{
 use everruns_capabilities::capabilities::SANDBOX_DESKTOP_CAPABILITY_ID;
 use everruns_contracts::capability::CapabilityRef;
 use everruns_contracts::session_sandbox::SessionSandboxCredentialSource;
-use everruns_core::DeploymentGrade;
 use serde_json::{Map, Value, json};
 
 use super::target_options::validate_target_options;
@@ -22,31 +21,21 @@ const MAX_BOOTSTRAP_COMMAND_BYTES: usize = 8 * 1024;
 /// desktop replaces them with `sandbox_desktop`.
 const COMPUTER_USE_CAPABILITY_IDS: &[&str] = &["computer_use", SANDBOX_DESKTOP_CAPABILITY_ID];
 
-const COMPUTE_CAPABILITY_IDS: &[&str] = &["session_sandbox", "daytona", "e2b", "bashkit_shell"];
+const COMPUTE_CAPABILITY_IDS: &[&str] = &["session_sandbox", "daytona", "bashkit_shell"];
 
 /// Providers a `managed` target may name. Each has its own `target.options`
 /// rules in `validate_target_options`.
-const MANAGED_PROVIDERS: &[&str] = &["boxd", "daytona", "e2b", "kubernetes", "modal"];
+const MANAGED_PROVIDERS: &[&str] = &["daytona", "kubernetes"];
 
 /// Managed providers that enforce `containment.network` themselves, from the
 /// `network` entry the server writes into their provider config.
 /// `kubernetes` enforces deny and IP allowlists with a NetworkPolicy and
 /// refuses domain allowlists (`kubernetes_egress`).
-const PROVIDER_ENFORCED_NETWORK: &[&str] = &["boxd", "daytona", "e2b", "kubernetes", "modal"];
+const PROVIDER_ENFORCED_NETWORK: &[&str] = &["daytona", "kubernetes"];
 
 /// Managed providers that run on the deployment's own infrastructure: their
 /// credential source is `platform`, never a user or organization account.
 pub(crate) const PLATFORM_PROVIDERS: &[&str] = &["kubernetes"];
-
-/// Managed providers offered only at development grade while their integration
-/// is experimental. The plugin is linked into every build, so registration
-/// alone does not decide availability.
-const EXPERIMENTAL_MANAGED_PROVIDERS: &[&str] = &["modal"];
-
-/// Whether this deployment grade offers `provider` as a managed target.
-pub(crate) fn managed_provider_offered(provider: &str, grade: DeploymentGrade) -> bool {
-    !EXPERIMENTAL_MANAGED_PROVIDERS.contains(&provider) || grade.experimental_features_enabled()
-}
 
 /// A Session-pinned specification plus its Agent binding name.
 #[derive(Debug, Clone, PartialEq)]
@@ -182,12 +171,6 @@ pub fn resolve_spec(authored: &SandboxTemplateSpec) -> Result<ResolvedSandboxSpe
         &containment,
         durability,
     )?;
-    if is_modal(authored) {
-        modal_egress(authored, &containment)?;
-    }
-    if is_managed(authored, "boxd") {
-        boxd_egress(&containment)?;
-    }
     if is_managed(authored, "kubernetes") {
         kubernetes_egress(&containment)?;
     }
@@ -363,46 +346,9 @@ fn kubernetes_egress(containment: &SandboxContainmentSpec) -> Result<(), String>
     }
 }
 
-fn is_modal(profile: &SandboxTemplateSpec) -> bool {
-    is_managed(profile, "modal")
-}
-
 fn is_managed(profile: &SandboxTemplateSpec, provider: &str) -> bool {
     profile.target.kind == SandboxTargetKind::Managed
         && profile.target.provider.as_deref() == Some(provider)
-}
-
-/// The allowlist boxd would hold for the template's network policy, checked
-/// with boxd's own rules (no IPv6, at most 256 entries) so a template cannot
-/// save what machine creation would refuse.
-fn boxd_egress(containment: &SandboxContainmentSpec) -> Result<(), String> {
-    let network = provider_network_config(&containment.network);
-    let rules =
-        everruns_contracts::runtime::sandbox_egress::sandbox_egress_rules(Some(&network), None)
-            .map_err(|error| format!("boxd egress: {error}"))?;
-    everruns_integrations::boxd::egress::entries(&rules)
-        .map(|_| ())
-        .map_err(|error| format!("boxd egress: {error}"))
-}
-
-/// The provider-config egress Modal enforces: the template's network policy
-/// plus any connections whose tokens Modal injects. Validated with the
-/// provider's own rules so a template cannot save what Modal would reject.
-fn modal_egress(
-    profile: &SandboxTemplateSpec,
-    containment: &SandboxContainmentSpec,
-) -> Result<(), String> {
-    let mut egress = Map::new();
-    egress.insert(
-        "network".to_string(),
-        provider_network_config(&containment.network),
-    );
-    if let Some(connections) = profile.target.options.get("inject_connections") {
-        egress.insert("inject_connections".to_string(), connections.clone());
-    }
-    everruns_integrations::modal::egress::EgressSpec::from_json(&Value::Object(egress))
-        .map(|_| ())
-        .map_err(|error| format!("modal egress: {error}"))
 }
 
 fn validate_containment(containment: &SandboxContainmentSpec) -> Result<(), String> {
@@ -650,8 +596,6 @@ fn validate_target_contract(
         }
         SandboxTargetKind::Managed => {
             require_isolated(containment, kind)?;
-            // Modal (`modal_egress`), boxd (`boxd_egress`), Daytona and E2B
-            // (their `network` modules) enforce deny and allowlists themselves.
             if !provider.is_some_and(|provider| PROVIDER_ENFORCED_NETWORK.contains(&provider))
                 && containment.network != SandboxNetworkPolicy::Allow
             {
@@ -717,26 +661,8 @@ fn default_durability(kind: SandboxTargetKind) -> SandboxDurability {
 }
 
 fn validate_target_available(profile: &ResolvedSandboxSpec) -> Result<(), String> {
-    validate_target_available_for_grade(profile, DeploymentGrade::from_env())
-}
-
-fn validate_target_available_for_grade(
-    profile: &ResolvedSandboxSpec,
-    grade: DeploymentGrade,
-) -> Result<(), String> {
     match profile.target.kind {
         SandboxTargetKind::Vfs => Ok(()),
-        SandboxTargetKind::Managed
-            if !managed_provider_offered(
-                profile.target.provider.as_deref().unwrap_or_default(),
-                grade,
-            ) =>
-        {
-            Err(format!(
-                "environment provider '{}' is experimental and offered only at development grade",
-                profile.target.provider.as_deref().unwrap_or("unknown")
-            ))
-        }
         SandboxTargetKind::Managed
             if everruns_capabilities::create_session_sandbox_provider(
                 profile.target.provider.as_deref().unwrap_or_default(),

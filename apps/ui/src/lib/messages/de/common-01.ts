@@ -3,8 +3,8 @@ export const messages: Readonly<Record<string, string>> = {
   Team: "Team",
   "web_fetch and Bashkit send {placement} only to this URL.":
     "web_fetch und Bashkit senden {placement} nur an diese URL.",
-  "Daytona, E2B, and Modal commands run without this credential.":
-    "Daytona-, E2B- und Modal-Befehle werden ohne diese Zugangsdaten ausgeführt.",
+  "Daytona commands run without this credential.":
+    "Daytona-Befehle werden ohne diese Zugangsdaten ausgeführt.",
 
   " · {value0}": " · {value0}",
   " · Reset due {value0}": " · Zurücksetzen fällig {value0}",
@@ -123,8 +123,8 @@ export const messages: Readonly<Record<string, string>> = {
     "Ein Suchkonto dieser Organisation. Jeder Agent kann damit suchen; Der Schlüssel bleibt verschlüsselt und erreicht niemals einen Agenten.",
   "A section-per-output reference page built entirely from the production tool transcript components.":
     "Eine Abschnitt-pro-Ausgabe-Referenzseite, die vollständig aus den Transkriptkomponenten des Produktionstools erstellt wurde.",
-  "A Session gets a Sandbox when its Agent or harness uses a Sandbox Template with a provider such as Daytona or Modal. Sandboxes appear here once a Session starts one. In-process sandboxes are not listed.":
-    "Eine Sitzung erhält eine Sandbox, wenn ihr Agent oder ihre Ausführungsumgebung eine Sandbox-Vorlage bei einem Anbieter wie Daytona oder Modal verwendet. Sandboxes werden hier angezeigt, sobald eine Sitzung gestartet wird. In-Process-Sandboxes werden nicht aufgeführt.",
+  "A Session gets a Sandbox when its Agent or harness uses a Sandbox Template with a provider such as Daytona. Sandboxes appear here once a Session starts one. In-process sandboxes are not listed.":
+    "Eine Sitzung erhält eine Sandbox, wenn ihr Agent oder ihre Ausführungsumgebung eine Sandbox-Vorlage bei einem Anbieter wie Daytona verwendet. Sandboxes werden hier angezeigt, sobald eine Sitzung gestartet wird. In-Process-Sandboxes werden nicht aufgeführt.",
   "A task wake right after its run card adds no row. Further down it is one status line; the report stays in the task's thread.":
     "Eine Aufgabenmeldung direkt nach ihrer Ausführungskarte fügt keine Zeile hinzu. Weiter unten ist sie eine Statuszeile; der Bericht bleibt im Thread der Aufgabe.",
   "A virtual user has its own profile, runtime defaults, and connections. End users use agents; service accounts let agents act on external services.":

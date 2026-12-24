@@ -30,11 +30,6 @@ members = [
     # Code navigation (LSP, ast-grep, repository maps), shared with Yolop.
     "crates/coding",
     "crates/docs-snippets",
-    # serve: experimental agent framework (Alpha, published as everruns-serve*). See crates/serve/README.md.
-    "crates/serve",
-    "crates/serve-macros",
-    "crates/serve-build",
-    "crates/serve-agentcore",
     # Data plane v2 shards (unpublished): the storage engine and its testkit.
     "crates/agentd",
     "crates/agentd-hosted",
@@ -59,14 +54,6 @@ members = [
     "examples/coordinator-agent",
     "examples/poppy-personal-agent",
     "examples/demo-support",
-    "examples/serve/a2a",
-    "examples/serve/ag-ui",
-    "examples/serve/agentcore",
-    "examples/serve/agentcore-workspace",
-    "examples/serve/bashkit-workspace",
-    "examples/serve/hello",
-    "examples/serve/revenue-analyst",
-    "examples/serve/voice",
 ]
 
 exclude = [
@@ -274,10 +261,6 @@ everruns-coding = { path = "crates/coding", version = "0.55.0", default-features
 everruns-integrations-experimental = { path = "crates/integrations-experimental", version = "0.55.0", default-features = false }
 everruns = { path = "crates/everruns", version = "0.55.0", default-features = false }
 everruns-macros = { path = "crates/macros", version = "0.55.0" }
-everruns-serve = { path = "crates/serve", version = "0.55.0" }
-everruns-serve-agentcore = { path = "crates/serve-agentcore", version = "0.55.0" }
-everruns-serve-build = { path = "crates/serve-build", version = "0.55.0" }
-everruns-serve-macros = { path = "crates/serve-macros", version = "0.55.0" }
 everruns-cli-contract = { path = "crates/cli-contract", version = "0.55.0" }
 
 # A2A protocol

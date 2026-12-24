@@ -284,8 +284,6 @@ export const messages: Readonly<Record<string, string>> = {
     "Utilisez les informations d'identification de votre application Slack pour connecter cette chaîne. Vous pouvez enregistrer maintenant et terminer la configuration plus tard.",
   "Use it": "Utilisez-le",
   "Use my GitHub connection": "Utiliser ma connexion GitHub",
-  "Use my GitHub connection for api.github.com and git. Modal adds the token to requests, so the agent never sees it.":
-    "Utilisez ma connexion GitHub pour api.github.com et git. Modal ajoute le jeton aux requêtes afin que l'agent ne le voie jamais.",
   "Use session model": "Utiliser le modèle de session",
   "Use the shared Everruns App": "Utilisez l'application Everruns partagée",
   "Use up to": "Utiliser jusqu'à",

@@ -116,7 +116,7 @@ function AddRateForm({ onDone }: { onDone: () => void }) {
         <Input
           id="rate-provider"
           value={provider}
-          placeholder={isSandbox ? "daytona, e2b, modal" : "openai, anthropic, openrouter"}
+          placeholder={isSandbox ? "daytona" : "openai, anthropic, openrouter"}
           onChange={(e) => setProvider(e.target.value)}
         />
         <p className="text-xs text-muted-foreground">

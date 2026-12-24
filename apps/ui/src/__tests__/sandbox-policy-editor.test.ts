@@ -23,9 +23,9 @@ const daytona: SandboxTargetDescriptor = {
   durability: "checkpointed",
 };
 
-const modal: SandboxTargetDescriptor = {
+const snapshot: SandboxTargetDescriptor = {
   ...daytona,
-  provider: "modal",
+  provider: "daytona",
   capabilities: { ...daytona.capabilities, portable_checkpoint: false },
   durability: "provider_snapshot",
 };
@@ -33,7 +33,7 @@ const modal: SandboxTargetDescriptor = {
 describe("SandboxPolicyEditor helpers", () => {
   it("creates an Isolated sandbox profile on the deployment's own credential", () => {
     const isolated: SandboxTargetDescriptor = {
-      ...modal,
+      ...snapshot,
       provider: "kubernetes",
       display_name: "Isolated sandbox",
       credential_sources: ["platform"],
@@ -52,14 +52,14 @@ describe("SandboxPolicyEditor helpers", () => {
     });
   });
 
-  it("creates a Modal profile that recovers through provider snapshots", () => {
-    expect(createSandboxTemplateSpec(modal)).toEqual({
-      target: { kind: "managed", provider: "modal", credential: { source: "session_user" } },
+  it("creates a Daytona profile that recovers through provider snapshots", () => {
+    expect(createSandboxTemplateSpec(snapshot)).toEqual({
+      target: { kind: "managed", provider: "daytona", credential: { source: "session_user" } },
       durability: "provider_snapshot",
       lifecycle: { idle_after_seconds: 180, idle_action: "checkpoint_and_stop" },
       bootstrap: { commands: [] },
     });
-    expect(nextSandboxBindingName(modal, {})).toBe("modal");
+    expect(nextSandboxBindingName(snapshot, {})).toBe("daytona");
   });
 
   it("creates a recoverable profile from the deployment descriptor", () => {

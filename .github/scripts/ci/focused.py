@@ -17,10 +17,10 @@ FEATURES = {
     'everruns-test-support': ['all'],
     'everruns-capabilities': ['hosted-integration-catalog', 'environment-capabilities', 'portable-builtins'],
     'everruns-integrations': ['bashkit', 'brave-search', 'brave-search-hosted', 'browserless',
-        'cursor', 'daytona', 'daytona-test-util', 'duckduckgo', 'e2b', 'filesystem',
+        'cursor', 'daytona', 'daytona-test-util', 'duckduckgo', 'filesystem',
         'github', 'openai-decisions', 'image-generation', 'openrouter', 'parallel',
-        'typesafe', 'typesafe-hosted', 'web-fetch', 'modal', 'modal-test-util', 'boxd',
-        'boxd-test-util', 'discord-channel', 'slack-channel', 'webhook-channel'],
+        'typesafe', 'typesafe-hosted', 'web-fetch',
+        'discord-channel', 'slack-channel', 'webhook-channel'],
     'everruns-integrations-experimental': ['agentid'],
     'everruns-coding': ['local'],
 }

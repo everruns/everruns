@@ -86,10 +86,6 @@ pub fn compose_runtime_capability_registry(mut registry: CapabilityRegistry) -> 
                 .register(everruns_integrations::browserless::browser_use::BrowserUseCapability);
         }
     }
-    #[cfg(feature = "e2b")]
-    if !registry.has("e2b") {
-        registry.register(everruns_integrations::e2b::E2BCapability);
-    }
     register_selected_integrations(&mut registry);
     registry
 }

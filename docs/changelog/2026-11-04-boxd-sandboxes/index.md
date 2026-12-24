@@ -8,7 +8,7 @@ significance: minor
 products: [platform]
 surfaces: [ui, api, agent]
 links:
-  docs: [/integrations/boxd/, /features/sandbox-templates/]
+  docs: [/features/sandbox-templates/]
 ---
 
 [boxd](https://boxd.sh/) machines are now a managed target in
@@ -34,4 +34,4 @@ wakes it. Template network rules become the machine's egress allowlist.
 ```
 
 Agents can also manage machines themselves with the `boxd` capability. See
-[boxd](/integrations/boxd/).
+[boxd](https://github.com/everruns/everruns/blob/73ba620812d4585051951b1c1c78ba0c6aaf4e2f/docs/integrations/boxd.md).

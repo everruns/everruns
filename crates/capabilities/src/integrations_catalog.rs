@@ -28,7 +28,7 @@
 //! // Built-in integrations register on production deployments.
 //! let registry = oss_capability_registry_for_grade(DeploymentGrade::Prod);
 //! assert!(registry.has("browser_use"));
-//! assert!(registry.has("modal"));
+//! assert!(registry.has("daytona"));
 //! ```
 
 // Registration used to happen through `inventory::submit!`, with `extern crate`
@@ -50,7 +50,7 @@ use std::sync::LazyLock;
 pub struct CatalogEntry {
     /// The contributing crate, for diagnostics and for embedders filtering the
     /// catalog. Feature modules of `everruns-integrations` name the module too
-    /// (`everruns-integrations::modal`), since one crate contributes several.
+    /// (`everruns-integrations::daytona`), since one crate contributes several.
     pub crate_name: &'static str,
     /// Capabilities the crate contributes.
     pub capabilities: &'static [IntegrationPlugin],
@@ -91,12 +91,6 @@ pub const CATALOG: &[CatalogEntry] = &[
         feature_flags: &[],
     },
     CatalogEntry {
-        crate_name: "everruns-integrations::boxd",
-        capabilities: everruns_integrations::boxd::CAPABILITY_PLUGINS,
-        connectors: everruns_integrations::boxd::CONNECTOR_PLUGINS,
-        feature_flags: everruns_integrations::boxd::FEATURE_FLAGS,
-    },
-    CatalogEntry {
         crate_name: "everruns-integrations::brave_search",
         capabilities: everruns_integrations::brave_search::CAPABILITY_PLUGINS,
         connectors: everruns_integrations::brave_search::CONNECTOR_PLUGINS,
@@ -127,21 +121,9 @@ pub const CATALOG: &[CatalogEntry] = &[
         feature_flags: &[],
     },
     CatalogEntry {
-        crate_name: "everruns-integrations::e2b",
-        capabilities: everruns_integrations::e2b::CAPABILITY_PLUGINS,
-        connectors: everruns_integrations::e2b::CONNECTOR_PLUGINS,
-        feature_flags: everruns_integrations::e2b::FEATURE_FLAGS,
-    },
-    CatalogEntry {
         crate_name: "everruns-integrations::github",
         capabilities: everruns_integrations::github::CAPABILITY_PLUGINS,
         connectors: &[],
-        feature_flags: &[],
-    },
-    CatalogEntry {
-        crate_name: "everruns-integrations::modal",
-        capabilities: everruns_integrations::modal::CAPABILITY_PLUGINS,
-        connectors: everruns_integrations::modal::CONNECTOR_PLUGINS,
         feature_flags: &[],
     },
     CatalogEntry {
@@ -417,9 +399,7 @@ mod tests {
         register_connectors(&mut dev, DeploymentGrade::Dev);
         let mut prod = ConnectorRegistry::new();
         register_connectors(&mut prod, DeploymentGrade::Prod);
-        assert!(prod.has("e2b"));
-        assert!(prod.has("daytona"));
-        for provider in ["browserless", "modal"] {
+        for provider in ["browserless", "daytona"] {
             assert!(prod.has(provider), "{provider}");
             assert!(dev.has(provider), "{provider}");
         }

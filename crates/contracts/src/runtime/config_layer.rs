@@ -180,7 +180,7 @@ pub fn merge_capabilities(
 fn is_execution_environment_capability(id: &str) -> bool {
     matches!(
         id,
-        "host_shell" | "bashkit_shell" | "virtual_bash" | "session_sandbox" | "daytona" | "e2b"
+        "host_shell" | "bashkit_shell" | "virtual_bash" | "session_sandbox" | "daytona"
     )
 }
 
