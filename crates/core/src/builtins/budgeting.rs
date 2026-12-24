@@ -210,6 +210,7 @@ mod tests {
             context.budget_checker = Some(Arc::new(Checker {
                 sessions: sessions.clone(),
                 response: status.map(|status| BudgetToolResponse {
+                    steer: None,
                     status: status.into(),
                     budgets: vec![
                         BudgetSummary {

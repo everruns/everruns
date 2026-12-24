@@ -274,6 +274,34 @@ An ask step is answered by the person using the agent, per session:
 
 Unattended work has no one to ask: a schedule or trigger turn stops at an ask step the same way, and its owner sees it in the session.
 
+## Rate rules
+
+`UsagePolicy.rate_rules` (stored in `budgets.policy`, no column of their
+own) compare spend over the last `window_minutes` with `at_amount` or
+`at_percent` of the limit. They are evaluated where the loop gate reads
+budgets (`check_budgets_for_session`, `service/rates.rs`) from the budget's
+ledger rows (`usage_ledger_sum_since`), not from the balance.
+
+- `steer` (default): the check returns a note in `BudgetCheckResult.steer` /
+  `BudgetToolResponse.steer` once per rule, session and window bucket
+  (`usage_rate_marks` kind `steer`, claimed on read). The engine appends it
+  to the newest message of that model request only (`<usage_check>`) and
+  records it as `budget.warning`. On a data plane the control plane pushes
+  it with the spend-hold command; the shard gives it to the session's next
+  reservation once and never holds the call (`allowance.rs`, `is_note`).
+  Steer readings are not recorded as holds.
+- `ask`: a `pause` verdict. `POST /sessions/{id}/resume` records a
+  `usage_rate_marks` kind `approved` for the rule's current bucket, so the
+  approval ends when the bucket rolls over.
+- `stop`: a `stop` verdict while the window's spend is over the threshold.
+  It never sets the budget `exhausted`.
+
+Decision (2026-12-23): `steer` is the default and nothing infers "no
+progress". Owner feedback: automatic stops of stuck turns misfired before.
+The Dec 22 egress outage spent $2.87 of a $5 daily budget in 38 minutes of
+retries; a one-hour steer rule tells the agent how fast it is spending
+without guessing whether its work is useful.
+
 ## Events
 
 | Event Type | When | Data (BudgetEventData) |

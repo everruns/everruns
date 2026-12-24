@@ -15,6 +15,7 @@ impl BudgetChecker for BudgetFixture {
     ) -> everruns_contracts::error::Result<everruns_contracts::runtime::budget::BudgetToolResponse>
     {
         Ok(everruns_contracts::runtime::budget::BudgetToolResponse {
+            steer: None,
             status: self.0.into(),
             budgets: vec![],
             hint: None,
