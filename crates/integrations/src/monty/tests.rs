@@ -246,6 +246,7 @@ impl everruns_contracts::runtime::tool_execution::BudgetChecker for ExhaustedBud
     ) -> everruns_contracts::error::Result<everruns_contracts::runtime::budget::BudgetToolResponse>
     {
         Ok(everruns_contracts::runtime::budget::BudgetToolResponse {
+            steer: None,
             status: "exhausted".into(),
             budgets: vec![],
             hint: None,

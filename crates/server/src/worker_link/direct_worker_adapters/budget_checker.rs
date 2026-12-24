@@ -20,6 +20,7 @@ impl BudgetChecker for DirectBudgetChecker {
 
         if all_budgets.is_empty() {
             return Ok(BudgetToolResponse {
+                steer: None,
                 status: "no_budgets".to_string(),
                 budgets: vec![],
                 hint: Some(
@@ -83,6 +84,7 @@ impl BudgetChecker for DirectBudgetChecker {
             status,
             budgets,
             hint,
+            steer: check.steer,
         })
     }
 }

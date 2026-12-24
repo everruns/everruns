@@ -5443,6 +5443,53 @@
           ],
           "type": "string"
         },
+        "RateAction": {
+          "description": "What a rate rule does when spend over its window crosses its threshold.",
+          "enum": [
+            "steer",
+            "ask",
+            "stop"
+          ],
+          "type": "string"
+        },
+        "RateRule": {
+          "description": "A spend-rate rule: spend over the last `window_minutes` compared with a\nthreshold, in the policy's currency or as a percent of its limit.\n\nDecision (2026-12-23): rate rules default to `steer`, which only tells\nthe agent. Automatic stops of \"stuck\" turns misfired before, and an\noutage on Dec 22 burned $2.87 in 38 minutes of retries: the agent was\nnever told how fast it spent. Ask and stop stay available for owners who\nwant them.",
+          "properties": {
+            "action": {
+              "$ref": "#/$defs/RateAction",
+              "description": "What happens when the threshold is reached. Default `steer`."
+            },
+            "at_amount": {
+              "description": "Threshold in the policy's currency. Exactly one of `at_amount` and\n`at_percent` is set.",
+              "example": 1.5,
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "at_percent": {
+              "description": "Threshold as a percent of the policy's limit (above 0, at most 100).",
+              "example": 25.0,
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "window_minutes": {
+              "description": "Length of the sliding window, in minutes (1 to 1440).",
+              "example": 60,
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "window_minutes"
+          ],
+          "type": "object"
+        },
         "UsagePolicy": {
           "description": "Name, steps and filter of a usage policy, stored on `budgets.policy`.\n\nDecision: steps are data on the existing budget row rather than a new\ntable, so the hierarchy lookup, period rollover and gate keep working\nunchanged. Empty steps mean the legacy shape (see [`UsagePolicy::effective_steps`]).",
           "properties": {
@@ -5452,6 +5499,13 @@
                 "string",
                 "null"
               ]
+            },
+            "rate_rules": {
+              "description": "Spend-rate rules over short windows, on top of the steps.",
+              "items": {
+                "$ref": "#/$defs/RateRule"
+              },
+              "type": "array"
             },
             "source": {
               "$ref": "#/$defs/PolicySource",
@@ -35201,6 +35255,53 @@
           ],
           "type": "string"
         },
+        "RateAction": {
+          "description": "What a rate rule does when spend over its window crosses its threshold.",
+          "enum": [
+            "steer",
+            "ask",
+            "stop"
+          ],
+          "type": "string"
+        },
+        "RateRule": {
+          "description": "A spend-rate rule: spend over the last `window_minutes` compared with a\nthreshold, in the policy's currency or as a percent of its limit.\n\nDecision (2026-12-23): rate rules default to `steer`, which only tells\nthe agent. Automatic stops of \"stuck\" turns misfired before, and an\noutage on Dec 22 burned $2.87 in 38 minutes of retries: the agent was\nnever told how fast it spent. Ask and stop stay available for owners who\nwant them.",
+          "properties": {
+            "action": {
+              "$ref": "#/$defs/RateAction",
+              "description": "What happens when the threshold is reached. Default `steer`."
+            },
+            "at_amount": {
+              "description": "Threshold in the policy's currency. Exactly one of `at_amount` and\n`at_percent` is set.",
+              "example": 1.5,
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "at_percent": {
+              "description": "Threshold as a percent of the policy's limit (above 0, at most 100).",
+              "example": 25.0,
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "window_minutes": {
+              "description": "Length of the sliding window, in minutes (1 to 1440).",
+              "example": 60,
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "window_minutes"
+          ],
+          "type": "object"
+        },
         "UsagePolicy": {
           "description": "Name, steps and filter of a usage policy, stored on `budgets.policy`.\n\nDecision: steps are data on the existing budget row rather than a new\ntable, so the hierarchy lookup, period rollover and gate keep working\nunchanged. Empty steps mean the legacy shape (see [`UsagePolicy::effective_steps`]).",
           "properties": {
@@ -35210,6 +35311,13 @@
                 "string",
                 "null"
               ]
+            },
+            "rate_rules": {
+              "description": "Spend-rate rules over short windows, on top of the steps.",
+              "items": {
+                "$ref": "#/$defs/RateRule"
+              },
+              "type": "array"
             },
             "source": {
               "$ref": "#/$defs/PolicySource",

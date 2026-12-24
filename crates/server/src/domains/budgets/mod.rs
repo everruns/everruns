@@ -14,6 +14,8 @@ mod cost_component_tests;
 mod cost_policy_tests;
 pub mod costs;
 pub mod queries;
+#[cfg(test)]
+mod rate_rules_tests;
 pub mod record;
 #[cfg(test)]
 mod refusal_traceability_tests;
