@@ -1,4 +1,5 @@
 name: Docker Publish
+run-name: ${{ github.event_name == 'pull_request' && 'PR images' || inputs.stock_only && 'Stock snapshot' || github.ref == 'refs/heads/main' && !inputs.tag && 'Main snapshot' || 'Release images' }} ${{ inputs.tag || github.sha }}
 
 # Trigger strategy (see knowledge/project/release-process.md#docker-image-tagging):
 # - Tag push (v*) / workflow_dispatch: publish multi-arch release images.
@@ -25,6 +26,11 @@ on:
         type: string
       amd64_only:
         description: 'Main snapshot only: build linux/amd64 alone (the nightly v2 workflow checks)'
+        required: false
+        default: false
+        type: boolean
+      stock_only:
+        description: 'Main snapshot only: immutable amd64 all-in-one stock image (stock-<sha> tag)'
         required: false
         default: false
         type: boolean
@@ -74,6 +80,9 @@ jobs:
       is_latest: ${{ steps.source.outputs.is_latest }}
       platforms: ${{ steps.source.outputs.platforms }}
       arches: ${{ steps.source.outputs.arches }}
+      stock_only: ${{ steps.source.outputs.stock_only }}
+      groups: ${{ steps.source.outputs.groups }}
+      reused_digest: ${{ steps.reuse.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Resolve immutable build source
@@ -85,9 +94,35 @@ jobs:
           REF_NAME: ${{ github.ref_name }}
           INPUT_TAG: ${{ inputs.tag }}
           INPUT_AMD64_ONLY: ${{ inputs.amd64_only }}
+          INPUT_STOCK_ONLY: ${{ inputs.stock_only }}
           COMMIT_SHA: ${{ github.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: python3 scripts/docker-release-source.py
+
+      # Separate tag namespace: PR validation can publish a SHA tag built from
+      # its merge checkout, so it is not a trusted exact-main reuse receipt.
+      - name: Reuse exact stock image if published
+        id: reuse
+        if: steps.source.outputs.stock_only == 'true'
+        env:
+          SHA: ${{ steps.source.outputs.sha }}
+        run: |
+          set -euo pipefail
+          image="$IMAGE_BASE/everruns:stock-$SHA"
+          if docker pull --platform linux/amd64 "$image" > "$RUNNER_TEMP/stock-pull.log" 2>&1; then
+            revision="$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$image")"
+            [ "$revision" = "$SHA" ] || { echo "::error::stock image revision mismatch"; exit 1; }
+            digest="$(docker image inspect --format '{{ index .RepoDigests 0 }}' "$image")"
+            digest="${digest##*@}"
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::stock image digest missing"; exit 1; }
+            echo "digest=$digest" >> "$GITHUB_OUTPUT"
+            echo "Reusing $IMAGE_BASE/everruns@$digest (commit $SHA)" >> "$GITHUB_STEP_SUMMARY"
+          elif grep -Eq 'manifest unknown|manifest.*not found' "$RUNNER_TEMP/stock-pull.log"; then
+            echo "No published stock image for $SHA"
+          else
+            cat "$RUNNER_TEMP/stock-pull.log"
+            exit 1
+          fi
 
   # Release binaries are compiled natively, one runner per architecture and
   # binary group, all in parallel. Compiling inside Docker meant a single
@@ -104,7 +139,7 @@ jobs:
     # public repository. A paid 8-core runner cut the amd64 server build from
     # about 50 minutes to 30, which was not worth paying for.
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
-    if: github.event_name != 'pull_request' || (((github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:skip-docker') && !contains(github.event.pull_request.labels.*.name, 'ci:skip-docker'))
+    if: needs.resolve-source.outputs.reused_digest == '' && (github.event_name != 'pull_request' || (((github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:skip-docker') && !contains(github.event.pull_request.labels.*.name, 'ci:skip-docker')))
     # everruns_server alone takes about 95 minutes when it has to finish at
     # -j 1 (below).
     timeout-minutes: 180
@@ -129,7 +164,7 @@ jobs:
         # (migrate, reencrypt-secrets, dataplane) and the data plane roles are
         # its subcommands. Each extra binary of the package paid a full
         # (ThinLTO) link of the server, 15-25 minutes apiece.
-        group: [server, guest, shard]
+        group: ${{ fromJSON(needs.resolve-source.outputs.groups) }}
 
     steps:
       - name: Install build tools
@@ -161,6 +196,7 @@ jobs:
         env:
           ARCH: ${{ matrix.arch }}
           GROUP: ${{ matrix.group }}
+          STOCK_ONLY: ${{ needs.resolve-source.outputs.stock_only }}
         run: |
           set -euo pipefail
           mkdir -p "out/$ARCH"
@@ -172,9 +208,11 @@ jobs:
               arm64) target=aarch64-unknown-linux-musl ;;
             esac
             rustup target add "$target"
-            cargo build --locked --release -p everruns-integrations --features sandbox-guest \
-              --bin everruns-sandbox-guest --target "$target"
-            cp "target/$target/release/everruns-sandbox-guest" "out/$ARCH/"
+            if [ "$STOCK_ONLY" != true ]; then
+              cargo build --locked --release -p everruns-integrations --features sandbox-guest \
+                --bin everruns-sandbox-guest --target "$target"
+              cp "target/$target/release/everruns-sandbox-guest" "out/$ARCH/"
+            fi
             # fsdmount, the session files mount fsd hands to sandboxes
             # (crates/fsdmount): static for the same reason. The shard image
             # carries it for `GET /v1/fsd/fsdmount/{arch}`.
@@ -229,7 +267,7 @@ jobs:
           fi
           mkdir -p "out/$ARCH"
           for bin in "${bins[@]}"; do cp "target/release/$bin" "out/$ARCH/"; done
-          if [ "$GROUP" = server ]; then
+          if [ "$GROUP" = server ] && [ "$STOCK_ONLY" != true ]; then
             # The tenant egress proxy is its own crate (crates/egress-proxy), so
             # it no longer links a second copy of everruns-server.
             cargo build --locked --release -p everruns-egress-proxy --bin everruns-egress-proxy
@@ -251,6 +289,7 @@ jobs:
   build-rust-images:
     name: Build Rust Images
     needs: [resolve-source, build-binaries]
+    if: needs.resolve-source.outputs.stock_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
@@ -416,7 +455,7 @@ jobs:
   sandbox-images:
     name: Sandbox images
     needs: resolve-source
-    if: github.event_name != 'pull_request' || (((github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:skip-docker') && !contains(github.event.pull_request.labels.*.name, 'ci:skip-docker'))
+    if: needs.resolve-source.outputs.stock_only != 'true' && needs.resolve-source.outputs.reused_digest == '' && (github.event_name != 'pull_request' || (((github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:skip-docker') && !contains(github.event.pull_request.labels.*.name, 'ci:skip-docker')))
     permissions:
       contents: read
       packages: write
@@ -462,7 +501,7 @@ jobs:
     needs: resolve-source
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    if: github.event_name != 'pull_request' || (((github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:skip-docker') && !contains(github.event.pull_request.labels.*.name, 'ci:skip-docker'))
+    if: needs.resolve-source.outputs.reused_digest == '' && (github.event_name != 'pull_request' || (((github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:skip-docker') && !contains(github.event.pull_request.labels.*.name, 'ci:skip-docker')))
     permissions:
       contents: read
       packages: write
@@ -497,8 +536,9 @@ jobs:
             type=ref,event=tag
             type=raw,value=${{ needs.resolve-source.outputs.tag }},enable=${{ needs.resolve-source.outputs.is_release == 'true' }}
             type=raw,value=latest,enable=${{ needs.resolve-source.outputs.is_latest == 'true' }}
-            type=raw,value=${{ needs.resolve-source.outputs.sha_short }}
-            type=raw,value=${{ needs.resolve-source.outputs.sha }}
+            type=raw,value=${{ needs.resolve-source.outputs.sha_short }},enable=${{ needs.resolve-source.outputs.stock_only != 'true' }}
+            type=raw,value=${{ needs.resolve-source.outputs.sha }},enable=${{ needs.resolve-source.outputs.stock_only != 'true' }}
+            type=raw,value=stock-${{ needs.resolve-source.outputs.sha }},enable=${{ needs.resolve-source.outputs.stock_only == 'true' }}
 
       - name: Build and push UI
         uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7
@@ -564,10 +604,12 @@ jobs:
             type=ref,event=tag
             type=raw,value=${{ needs.resolve-source.outputs.tag }},enable=${{ needs.resolve-source.outputs.is_release == 'true' }}
             type=raw,value=latest,enable=${{ needs.resolve-source.outputs.is_latest == 'true' }}
-            type=raw,value=${{ needs.resolve-source.outputs.sha_short }}
-            type=raw,value=${{ needs.resolve-source.outputs.sha }}
+            type=raw,value=${{ needs.resolve-source.outputs.sha_short }},enable=${{ needs.resolve-source.outputs.stock_only != 'true' }}
+            type=raw,value=${{ needs.resolve-source.outputs.sha }},enable=${{ needs.resolve-source.outputs.stock_only != 'true' }}
+            type=raw,value=stock-${{ needs.resolve-source.outputs.sha }},enable=${{ needs.resolve-source.outputs.stock_only == 'true' }}
 
       - name: Build and push all-in-one
+        id: stock-image
         uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7
         with:
           context: .
@@ -576,10 +618,17 @@ jobs:
           platforms: ${{ needs.resolve-source.outputs.platforms }}
           push: true
           build-args: |
-            UI_IMAGE=${{ env.IMAGE_BASE }}/everruns-ui:${{ needs.resolve-source.outputs.sha }}
-            CHAT_IMAGE=${{ env.IMAGE_BASE }}/everruns-chat-ui:${{ needs.resolve-source.outputs.sha }}
+            UI_IMAGE=${{ env.IMAGE_BASE }}/everruns-ui:${{ needs.resolve-source.outputs.stock_only == 'true' && format('stock-{0}', needs.resolve-source.outputs.sha) || needs.resolve-source.outputs.sha }}
+            CHAT_IMAGE=${{ env.IMAGE_BASE }}/everruns-chat-ui:${{ needs.resolve-source.outputs.stock_only == 'true' && format('stock-{0}', needs.resolve-source.outputs.sha) || needs.resolve-source.outputs.sha }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+
+      - name: Report stock digest
+        if: needs.resolve-source.outputs.stock_only == 'true'
+        env:
+          SHA: ${{ needs.resolve-source.outputs.sha }}
+          DIGEST: ${{ steps.stock-image.outputs.digest }}
+        run: echo "$IMAGE_BASE/everruns@$DIGEST (commit $SHA)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload the console to the release
         if: needs.resolve-source.outputs.is_release == 'true'
@@ -607,7 +656,7 @@ jobs:
     needs: resolve-source
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    if: github.event_name != 'pull_request' || (((github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:skip-docker') && !contains(github.event.pull_request.labels.*.name, 'ci:skip-docker'))
+    if: needs.resolve-source.outputs.reused_digest == '' && (github.event_name != 'pull_request' || (((github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:skip-docker') && !contains(github.event.pull_request.labels.*.name, 'ci:skip-docker')))
     permissions:
       contents: read
       packages: write
@@ -642,8 +691,9 @@ jobs:
             type=ref,event=tag
             type=raw,value=${{ needs.resolve-source.outputs.tag }},enable=${{ needs.resolve-source.outputs.is_release == 'true' }}
             type=raw,value=latest,enable=${{ needs.resolve-source.outputs.is_latest == 'true' }}
-            type=raw,value=${{ needs.resolve-source.outputs.sha_short }}
-            type=raw,value=${{ needs.resolve-source.outputs.sha }}
+            type=raw,value=${{ needs.resolve-source.outputs.sha_short }},enable=${{ needs.resolve-source.outputs.stock_only != 'true' }}
+            type=raw,value=${{ needs.resolve-source.outputs.sha }},enable=${{ needs.resolve-source.outputs.stock_only != 'true' }}
+            type=raw,value=stock-${{ needs.resolve-source.outputs.sha }},enable=${{ needs.resolve-source.outputs.stock_only == 'true' }}
 
       - name: Build and push Applications
         uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7

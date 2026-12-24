@@ -20,6 +20,9 @@ def resolve(env, run=command):
     source = sha
     tag = ""
     latest = False
+    stock = env.get("INPUT_STOCK_ONLY") == "true"
+    if stock and (event != "workflow_dispatch" or ref != "refs/heads/main" or env.get("INPUT_TAG")):
+        raise ValueError("stock snapshot requires a dispatch from main without a release tag")
     # amd64 only: PR validation, and a main snapshot that asks for it (the
     # nightly v2 workflow checks run on amd64 runners, at half the build).
     amd64 = event == "pull_request"
@@ -33,7 +36,7 @@ def resolve(env, run=command):
         # knowledge/project/release-process.md#trigger-rationale.
         if ref != "refs/heads/main":
             raise ValueError("a snapshot without a tag must be dispatched from main")
-        amd64 = env.get("INPUT_AMD64_ONLY") == "true"
+        amd64 = stock or env.get("INPUT_AMD64_ONLY") == "true"
     else:
         tag = env["INPUT_TAG"] if event == "workflow_dispatch" else env["REF_NAME"]
         if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?", tag):
@@ -67,6 +70,8 @@ def resolve(env, run=command):
         "tag": tag,
         "is_release": str(bool(tag)).lower(),
         "is_latest": str(latest).lower(),
+        "stock_only": str(stock).lower(),
+        "groups": json.dumps(["server", "guest"] if stock else ["server", "guest", "shard"]),
         "platforms": "linux/amd64" if amd64 else "linux/amd64,linux/arm64",
         # Architectures whose release binaries are compiled natively (one runner
         # per architecture) before the images package them.
