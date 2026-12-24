@@ -100,11 +100,10 @@ jobs:
   build-binaries:
     name: Build ${{ matrix.group }} binaries (${{ matrix.arch }})
     needs: resolve-source
-    # Experiment (owner OK 2026-12-17): the amd64 server build runs on the
-    # 8-core / 32 GB larger runner, where the library fits uncapped. Paid per
-    # minute; revert to ubuntu-latest if it does not clearly pay off.
-    # Fork pull requests never get the paid runner (the repository is public).
-    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || ((matrix.group == 'server' && !github.event.pull_request.head.repo.fork) && 'saas-8core-ubuntu-2404' || 'ubuntu-latest') }}
+    # Standard runners only (owner decision 2026-12-24): they are free for this
+    # public repository. A paid 8-core runner cut the amd64 server build from
+    # about 50 minutes to 30, which was not worth paying for.
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     if: github.event_name != 'pull_request' || (((github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:skip-docker') && !contains(github.event.pull_request.labels.*.name, 'ci:skip-docker'))
     # everruns_server alone takes about 95 minutes when it has to finish at
     # -j 1 (below).
@@ -220,17 +219,9 @@ jobs:
           # cores. The second command reuses the library: the same features
           # and profile give the same artifacts (`--lib` still emits the
           # bitcode the binary's LTO needs).
-          #
-          # On a runner with 30+ GiB (the larger runner above) the library
-          # fits with no cap; the capped counts stay the fallbacks.
-          mem_kb=$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)
-          lib_jobs=2
-          if [ "$mem_kb" -ge 30000000 ]; then lib_jobs=$(nproc); fi
-          echo "MemTotal ${mem_kb} kB: server library at -j ${lib_jobs}"
           if [ "$pkg" = everruns-server ]; then
             lib_args=(-p "$pkg" --lib --features all-in-one)
-            python3 .github/scripts/ci/observe_build.py -- cargo build --locked --release -j "$lib_jobs" "${lib_args[@]}" \
-              || python3 .github/scripts/ci/observe_build.py -- cargo build --locked --release -j 2 "${lib_args[@]}" \
+            python3 .github/scripts/ci/observe_build.py -- cargo build --locked --release -j 2 "${lib_args[@]}" \
               || python3 .github/scripts/ci/observe_build.py -- cargo build --locked --release -j 1 "${lib_args[@]}"
             python3 .github/scripts/ci/observe_build.py -- cargo build --locked --release "${args[@]}"
           else
