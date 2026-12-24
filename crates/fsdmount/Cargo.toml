@@ -17,7 +17,7 @@ workspace = true
 # HTTP client and JSON.
 [dependencies]
 bytes.workspace = true
-fuser = { version = "0.20", default-features = false }
+fuser = { version = "0.22", default-features = false }
 libc.workspace = true
 reqwest.workspace = true
 serde.workspace = true
