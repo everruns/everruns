@@ -651,6 +651,12 @@ fn register_node_integrations(
     // Brave's catalog plugin also brings the control plane's key connector;
     // the capability alone reads the session's key.
     registry.register(i::brave_search::BraveSearchCapability);
+    // Third-party services an agent reaches with its own connection: TypeSafe
+    // judgments (`jev`), ARD registries (`resource_discovery`) and AgentID
+    // sign-in through the agent's AgentMail inbox (`agentid`).
+    registry.register(i::typesafe::JevCapability);
+    registry.register(everruns_ard::ResourceDiscoveryCapability);
+    registry.register(everruns_integrations_experimental::agentid::AgentIdCapability);
     registry.register_plugins(plugins.into_iter().flatten(), |plugin| {
         plugin.feature_flag.is_none_or(|flag| {
             everruns_core::feature_flag_available(flag, flags.iter().copied(), grade)
@@ -871,6 +877,9 @@ mod tests {
             "duckduckgo",
             "shell_code_mode",
             "slack_model_view",
+            "jev",
+            "resource_discovery",
+            "agentid",
             "citation_retrieval",
             "citation_web",
             "citation_verification",
