@@ -444,6 +444,15 @@ pub fn install_on_node_with(
             crate::install::FLEET_CALLER.into(),
         )))
         .with_state(gateway.clone());
-    // The node listener already requires the fleet token on every route.
-    crate::install_stream::control_plane(gateway).merge(api)
+    // THREAT[TM-AUTH-043]: the shared listener only authenticates shard and
+    // peer routes. Authenticate the merged install and control-plane routes
+    // before granting the fleet caller identity. Do not allow the optional
+    // peer-token mode here; it exists only for rolling Raft upgrades.
+    let token = gateway.link_token();
+    crate::install_stream::control_plane(gateway)
+        .merge(api)
+        .layer(axum::middleware::from_fn_with_state(
+            token,
+            crate::node_control::require_link_token,
+        ))
 }
