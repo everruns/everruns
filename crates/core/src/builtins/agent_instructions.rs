@@ -196,6 +196,10 @@ async fn resolve_instruction_files(
 ) -> Vec<ResolvedInstructionFile> {
     let anchor = normalize_session_dir(&file_store.resolve_path("."));
     let mut resolved = Vec::new();
+    // Decision: a file is identified by its resolved path, not its spelling.
+    // `/AGENTS.md` and `/workspace/AGENTS.md` are one file in a mounted
+    // session, and probing both would inject it twice on every turn.
+    let mut probed = std::collections::HashSet::new();
     'levels: for dir in ancestor_dirs(&anchor) {
         for name in files {
             if resolved.len() >= MAX_AGENT_INSTRUCTIONS_FILES {
@@ -204,6 +208,9 @@ async fn resolve_instruction_files(
             let Some(path) = join_session_dir(&dir, name) else {
                 continue;
             };
+            if !probed.insert(file_store.resolve_path(&path)) {
+                continue;
+            }
             match file_store.read_file(session_id, &path).await {
                 Ok(Some(file)) => {
                     let content = file.content.unwrap_or_default();
@@ -923,6 +930,40 @@ mod tests {
             store.read_paths(),
             vec!["/AGENTS.md".to_string(), "/docs/AGENTS.md".to_string()],
             "levels probe root to working directory"
+        );
+    }
+
+    /// `/` and `/workspace` name one directory in a mounted session, so its
+    /// AGENTS.md is one file and must be injected (and paid for) once.
+    #[tokio::test]
+    async fn test_hierarchy_injects_file_once_through_workspace_alias() {
+        let primary = Arc::new(MockFileStore::with_files(&[
+            ("/AGENTS.md", "ROOT-MARKER"),
+            ("/CLAUDE.md", "CLAUDE-MARKER"),
+        ]));
+        let mounted: Arc<dyn SessionFileSystem> =
+            Arc::new(crate::mount_fs::MountFs::new(primary.clone()));
+        assert_eq!(mounted.resolve_path("."), "/workspace");
+        let ctx = SystemPromptContext {
+            file_store: Some(mounted),
+            ..SystemPromptContext::without_file_store(test_session_id())
+        };
+
+        let context = AgentInstructionsCapability
+            .conversation_context_contribution(
+                &ctx,
+                &serde_json::json!({ "files": ["AGENTS.md", "CLAUDE.md"] }),
+            )
+            .await
+            .expect("workspace files should resolve");
+        assert_eq!(context.matches("ROOT-MARKER").count(), 1);
+        assert_eq!(context.matches("CLAUDE-MARKER").count(), 1);
+        assert!(context.contains("source=\"AGENTS.md\""));
+        assert!(!context.contains("source=\"workspace/AGENTS.md\""));
+        assert_eq!(
+            primary.read_paths(),
+            vec!["/AGENTS.md".to_string(), "/CLAUDE.md".to_string()],
+            "each file is read once"
         );
     }
 
