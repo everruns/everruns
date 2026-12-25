@@ -12,8 +12,8 @@
 //!   the point is what agentd does with the rest of the declaration, and no
 //!   test may call a real provider.
 //! - A shape runs when agentd's session check takes it
-//!   (`/dp/v1/orgs/{org}/session-checks`, what the control plane asks
-//!   before a move), the create takes it, and one turn completes.
+//!   (`POST /v1/namespaces/{ns}/sessions?dry_run=true`, what the control
+//!   plane asks before a move), the create takes it, and one turn completes.
 //! - The file is checked like the wiring manifests: the test fails when it
 //!   is stale; `UPDATE_SHAPES=1 cargo test -p everruns-agentd-testkit
 //!   --test shapes` rewrites it, and the test always runs.
@@ -27,13 +27,13 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use everruns_agentd::Host;
-use everruns_agentd::dp::{ConfigAck, ConfigUpdate};
+use everruns_agentd::dp::ConfigUpdate;
 use everruns_agentd_testkit::fake_cp::FakeCp;
 use everruns_contracts::typed_id::SessionId;
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 use support::Fleet;
-use support::org::{ORG, org_fleet};
+use support::org::{DATA_KEY, ORG, org_fleet};
 
 fn shapes_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../verifiers/v2-parity/shapes")
@@ -50,17 +50,17 @@ fn reason(error: &str) -> String {
 /// The session check, the create and one turn of `agent`; why not, if not.
 async fn run(fleet: &Fleet, cp: &FakeCp, agent: &str) -> Result<(), String> {
     let id = SessionId::new();
-    let body = json!({ "id": id, "agent_ref": agent, "servers": cp.servers() });
+    let body = json!({ "id": id, "agent_id": agent, "servers": cp.servers() });
     let (status, checked) = cp
         .call(
             &fleet.base(),
             Method::POST,
-            &format!("/dp/v1/orgs/{ORG}/session-checks"),
+            &format!("/v1/namespaces/{ORG}/sessions?dry_run=true"),
             &body,
         )
         .await
         .unwrap();
-    if status != StatusCode::NO_CONTENT {
+    if !status.is_success() {
         return Err(format!(
             "session check refused ({status}): {}",
             checked["error"]
@@ -70,7 +70,7 @@ async fn run(fleet: &Fleet, cp: &FakeCp, agent: &str) -> Result<(), String> {
         .call(
             &fleet.base(),
             Method::POST,
-            &format!("/dp/v1/orgs/{ORG}/sessions"),
+            &format!("/v1/namespaces/{ORG}/sessions"),
             &body,
         )
         .await
@@ -132,20 +132,19 @@ async fn agentd_runs_every_compiled_production_shape() {
             }
         }
     }
-    let ack = cp
-        .push_config(
-            &fleet.base(),
-            ORG,
-            &ConfigUpdate {
-                epoch: 1,
-                version: 2,
-                base_version: 1,
-                changes,
-            },
-        )
-        .await
-        .unwrap();
-    assert_eq!(ack, ConfigAck::Ok { applied_version: 2 });
+    cp.push(
+        &fleet.base(),
+        ORG,
+        &DATA_KEY,
+        &ConfigUpdate {
+            epoch: 1,
+            version: 2,
+            base_version: 1,
+            changes,
+        },
+    )
+    .await
+    .unwrap();
     for shape in pushed {
         let outcome = match run(&fleet, &cp, &agent_id(&shape)).await {
             Ok(()) => "runs".to_owned(),

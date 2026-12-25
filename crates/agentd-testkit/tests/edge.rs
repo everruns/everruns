@@ -10,7 +10,7 @@ mod support;
 use std::sync::Arc;
 use std::time::Duration;
 
-use everruns_agentd::dp::{ConfigAck, ConfigUpdate};
+use everruns_agentd::dp::ConfigUpdate;
 use everruns_agentd::gateway::Gateway;
 use everruns_agentd::node_control::ControlPlane;
 use everruns_agentd::org_token::OrgTokens;
@@ -38,8 +38,14 @@ async fn setup() -> Setup {
     let mut link = ControlPlane::new(cp.url.clone());
     link.token = Some(LINK.into());
     link.jwks_url = Some(cp.jwks_url());
-    let mut fleet = Fleet::start_with_cp(Some(link)).await;
-    fleet.executor(1);
+    let dp_key = everruns_contracts::dataplane_seal::random_key();
+    link.dp_key = Some(everruns_agentd::node_control::DpKey(dp_key));
+    let mut fleet = Fleet::start_with_install(Some(link)).await;
+    fleet.executor(1).set_dp_key(dp_key);
+    let data_key = everruns_contracts::dataplane_seal::random_key();
+    cp.ensure_namespace(&fleet.base(), ORG, &data_key)
+        .await
+        .unwrap();
     let mut package = everruns_agentd_testkit::definition("echo").unwrap();
     package["name"] = json!("helper");
     let update = ConfigUpdate {
@@ -50,8 +56,9 @@ async fn setup() -> Setup {
             json!({ "kind": "Agent", "agent_id": "helper", "revision": 1, "package": package }),
         ],
     };
-    let ack = cp.push_config(&fleet.base(), ORG, &update).await.unwrap();
-    assert_eq!(ack, ConfigAck::Ok { applied_version: 1 });
+    cp.push(&fleet.base(), ORG, &data_key, &update)
+        .await
+        .unwrap();
 
     let tokens = Arc::new(OrgTokens::new(Some(cp.jwks_url()), Some("dp-local".into())));
     let gateway = Gateway::new(fleet.topology());
@@ -62,18 +69,17 @@ async fn setup() -> Setup {
     let app = edge.router();
     tokio::spawn(async move { axum::serve(listener, app).await });
 
-    let token = cp.org_token(ORG, "sessions:write").unwrap();
-    let created: Value = fleet
-        .http
-        .post(format!("{}/v1/sessions", fleet.base()))
-        .bearer_auth(token)
-        .json(&json!({ "org": ORG, "agent_ref": "helper" }))
-        .send()
-        .await
-        .unwrap()
-        .json()
+    // The control plane creates the org's session in its namespace.
+    let (status, created) = cp
+        .call(
+            &fleet.base(),
+            Method::POST,
+            &format!("/v1/namespaces/{ORG}/sessions"),
+            &json!({ "agent_id": "helper" }),
+        )
         .await
         .unwrap();
+    assert!(status.is_success(), "{created}");
     let session = created["id"].as_str().unwrap().to_owned();
     Setup {
         fleet,
@@ -443,13 +449,23 @@ async fn with_the_control_plane_down_a_session_keeps_working() {
 /// token serves the whole run.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_load_driver_signs_in_as_an_org_of_the_control_plane() {
-    let s = setup().await;
+    // A fleet without an install, whose nodes take org tokens (an
+    // install's nodes take only the fleet's token). The driver runs the
+    // host's own agent, so the org needs no namespace.
+    let cp = FakeCp::start().await.unwrap();
+    cp.set_link_token(LINK);
+    cp.set_balance(ORG, 10_000_000);
+    let mut link = ControlPlane::new(cp.url.clone());
+    link.token = Some(LINK.into());
+    link.jwks_url = Some(cp.jwks_url());
+    let mut fleet = Fleet::start_with_cp(Some(link)).await;
+    fleet.executor(1);
     let drive = |join: bool| {
         let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_agentd-drive"));
         command.args([
             "load",
             "--gateways",
-            &s.fleet.bases().join(","),
+            &fleet.bases().join(","),
             "--agent",
             "echo",
             "--sessions",
@@ -459,7 +475,7 @@ async fn the_load_driver_signs_in_as_an_org_of_the_control_plane() {
         ]);
         if join {
             command
-                .args(["--control-plane", &s.cp.url, "--org", ORG])
+                .args(["--control-plane", &cp.url, "--org", ORG])
                 .env("EVERRUNS_API_KEY", "user-org-a");
         }
         command.output()
@@ -471,7 +487,7 @@ async fn the_load_driver_signs_in_as_an_org_of_the_control_plane() {
     let report: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(report["errors"], 0, "{report}");
     assert_eq!(report["turns_completed"], 12, "{report}");
-    assert_eq!(s.cp.exchanges(), 1, "one token for the whole run");
+    assert_eq!(cp.exchanges(), 1, "one token for the whole run");
 
     // Without a token the joined fleet turns the driver away.
     let output = drive(false).await.unwrap();

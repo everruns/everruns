@@ -10,7 +10,7 @@ mod support;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
-use support::org::{ORG, org_fleet};
+use support::org::{DATA_KEY, ORG, org_fleet};
 use support::{Fleet, answers, types};
 
 /// The shard holding `session`.
@@ -328,10 +328,9 @@ async fn a_background_subagent_wakes_its_parent() {
 }
 
 /// A subagent of an org's session goes on the feed for the control plane
-/// to give it a session record, and runs under that id; a push config's
-/// signing secret is kept sealed with the org's data key, never shown.
+/// to give it a session record, and runs under that id.
 #[tokio::test(flavor = "multi_thread")]
-async fn an_org_subagent_is_recorded_and_its_push_secret_is_not_kept() {
+async fn an_org_subagent_is_recorded() {
     let (fleet, cp) = org_fleet(&[]).await;
     let team = everruns_agentd_testkit::definition("team").unwrap();
     let catalog = cp.runtime_catalog();
@@ -339,35 +338,31 @@ async fn an_org_subagent_is_recorded_and_its_push_secret_is_not_kept() {
     everruns_agentd_testkit::host_with_catalog(catalog)
         .agent(&projected)
         .expect("the hosted team definition must hydrate");
-    let ack = cp
-        .push_config(
-            &fleet.base(),
-            ORG,
-            &everruns_agentd::dp::ConfigUpdate {
-                epoch: 1,
-                version: 2,
-                base_version: 1,
-                changes: vec![serde_json::json!({
-                    "kind": "Agent",
-                    "agent_id": "team",
-                    "revision": 1,
-                    "package": team,
-                })],
-            },
-        )
-        .await
-        .unwrap();
-    assert_eq!(
-        ack,
-        everruns_agentd::dp::ConfigAck::Ok { applied_version: 2 }
-    );
+    cp.push(
+        &fleet.base(),
+        ORG,
+        &DATA_KEY,
+        &everruns_agentd::dp::ConfigUpdate {
+            epoch: 1,
+            version: 2,
+            base_version: 1,
+            changes: vec![serde_json::json!({
+                "kind": "Agent",
+                "agent_id": "team",
+                "revision": 1,
+                "package": team,
+            })],
+        },
+    )
+    .await
+    .unwrap();
     let parent = everruns_contracts::typed_id::SessionId::new().to_string();
     let (status, created) = cp
         .call(
             &fleet.base(),
             reqwest::Method::POST,
-            &format!("/dp/v1/orgs/{ORG}/sessions"),
-            &serde_json::json!({ "id": parent, "agent_ref": "team", "servers": cp.servers() }),
+            &format!("/v1/namespaces/{ORG}/sessions"),
+            &serde_json::json!({ "id": parent, "agent_id": "team", "servers": cp.servers() }),
         )
         .await
         .unwrap();
@@ -401,24 +396,20 @@ async fn an_org_subagent_is_recorded_and_its_push_secret_is_not_kept() {
 
     let tasks = fleet.get(&format!("/v1/sessions/{parent}/tasks")).await;
     let id = tasks[0]["id"].as_str().unwrap();
-    let configs = format!("/v1/sessions/{parent}/tasks/{id}/push-configs");
-    let added = fleet
-        .post(
-            &configs,
-            serde_json::json!({ "url": "https://hooks.example.com/tasks", "secret": "s3cret" }),
-        )
-        .await;
-    assert_eq!(added["has_secret"], true, "{added}");
-    assert!(added.get("secret").is_none(), "{added}");
-    let detail = fleet
-        .get(&format!("/v1/sessions/{parent}/tasks/{id}"))
-        .await;
-    let listed = fleet.get(&configs).await;
-    assert_eq!(listed[0]["has_secret"], true, "{listed}");
-    assert!(
-        !format!("{detail}{listed}").contains("s3cret"),
-        "the secret is never shown: {detail} {listed}"
+    // An install's fleet takes no task push configs: nothing of its own
+    // delivers the webhooks. Secret handling is `tasks_tests.rs`'s.
+    let configs = format!(
+        "{}/v1/sessions/{parent}/tasks/{id}/push-configs",
+        fleet.base()
     );
+    let refused = fleet
+        .http
+        .post(&configs)
+        .json(&serde_json::json!({ "url": "https://hooks.example.com/tasks", "secret": "s3cret" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(refused.status(), reqwest::StatusCode::NOT_IMPLEMENTED);
 }
 
 /// A trigger's saved-script run on a shard: the control plane admits the
@@ -439,35 +430,31 @@ async fn a_triggers_saved_script_runs_on_a_shard() {
             "body": "echo triaged-queue",
         }])),
     );
-    let ack = cp
-        .push_config(
-            &fleet.base(),
-            ORG,
-            &everruns_agentd::dp::ConfigUpdate {
-                epoch: 1,
-                version: 2,
-                base_version: 1,
-                changes: vec![serde_json::json!({
-                    "kind": "Agent",
-                    "agent_id": "scripts",
-                    "revision": 1,
-                    "package": everruns_agentd_testkit::definition("scripts").unwrap(),
-                })],
-            },
-        )
-        .await
-        .unwrap();
-    assert_eq!(
-        ack,
-        everruns_agentd::dp::ConfigAck::Ok { applied_version: 2 }
-    );
+    cp.push(
+        &fleet.base(),
+        ORG,
+        &DATA_KEY,
+        &everruns_agentd::dp::ConfigUpdate {
+            epoch: 1,
+            version: 2,
+            base_version: 1,
+            changes: vec![serde_json::json!({
+                "kind": "Agent",
+                "agent_id": "scripts",
+                "revision": 1,
+                "package": everruns_agentd_testkit::definition("scripts").unwrap(),
+            })],
+        },
+    )
+    .await
+    .unwrap();
     let session = everruns_contracts::typed_id::SessionId::new().to_string();
     let (status, created) = cp
         .call(
             &fleet.base(),
             reqwest::Method::POST,
-            &format!("/dp/v1/orgs/{ORG}/sessions"),
-            &serde_json::json!({ "id": session, "agent_ref": "scripts", "servers": cp.servers() }),
+            &format!("/v1/namespaces/{ORG}/sessions"),
+            &serde_json::json!({ "id": session, "agent_id": "scripts", "servers": cp.servers() }),
         )
         .await
         .unwrap();

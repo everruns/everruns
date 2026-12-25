@@ -102,16 +102,17 @@ Served by the data plane, called by the control plane:
 | Method and path | Body → reply | Notes |
 | --- | --- | --- |
 | `GET /dp/v1/capabilities` | → `LinkCapabilities` | Authenticated feature discovery. An older data plane answers 404; the control plane treats that as the baseline feature set. New secret source kinds are sent only after the data plane advertises them. |
-| `PUT /dp/v1/orgs/{org}/config/{epoch}/{version}` | `ConfigUpdate` → `ConfigAck` | One call per tenant change set, in order; idempotent by `(org, epoch, version)` |
-| `GET /dp/v1/orgs/{org}/config` | → `{ "epoch": u64, "applied_version": u64 }` | Resume the outbox after a restart, detect gaps |
-| `POST /dp/v1/orgs/{org}/sessions` | `{ id, agent_ref }` → the session | The control plane's `POST /v1/platform/sessions` for a v2 org: it writes the session's record, delivers the agent, then creates the running session under the record's id at the agent's current revision. Idempotent by `id`; an agent the org does not have answers 404 |
+| `PUT /v1/namespaces/{org}` | `{ key, stream_events, open, max_running_turns }` → the namespace | Enable the org (its data key), its taps, suspension (`open: false`); a property left out keeps its value |
+| `PUT`/`DELETE /v1/namespaces/{org}/agents/{id}`, `.../secrets/{name}`, `.../settings/{key}` | the item → its revision | The org's config, one item per call, from the control plane's outbox (`namespace_sync.rs`); agentd numbers each push itself |
+| `POST /v1/namespaces/{org}/sessions[?dry_run=true]` | `{ id, agent_id \| agent, servers, shard, ... }` → the session | The control plane's `POST /v1/platform/sessions` for an org on agentd; idempotent by `id`. `dry_run` runs every check a create does without placing it. `shard` pins placement (operators, tests) |
+| `POST`/`GET /v1/namespaces/{org}/sessions/{id}/commands/{name}`, `.../reads/{name}`, `.../history`, `.../sse` | per command | The declared session commands and reads (`contracts/src/session_commands.rs`) |
 | `POST /v1/namespaces/{org}/config/unknown` | `ConfigKnown` → `ConfigDiff` | After a control plane restore: the control plane sends the revisions it knows, and the data plane answers with the agent revisions, secrets and connections it holds beyond them. A POST because the known set can be larger than a query string. On the namespace API since 2026-12-25 |
 | `POST /dp/v1/feed/replay` | `FeedReplay` → `{ command_id, resent }` | Ask a shard to resend feed records from the shipped log (30 days) |
-| `PUT /dp/v1/orgs/{org}` | `OrgEnable` → `CommandAck` | Enable the org on this data plane: data key, placement policy |
-| `POST /dp/v1/orgs/{org}/state` | `{ command_id, state: "active" \| "suspended", reason }` → `CommandAck` | Suspension takes effect immediately |
-| `POST /dp/v1/orgs/{org}/exports` | `{ command_id, export_id }` → `CommandAck` | Writes `orgs/{org}/exports/{export_id}.tar.zst` |
-| `DELETE /dp/v1/orgs/{org}` | `{ command_id }` → `CommandAck` | Tombstone now; bytes removed by the explicit deletion job |
-| `GET /dp/v1/orgs/{org}/commands/{command_id}` | → `CommandStatus` | Progress of long commands |
+
+The private `/dp/v1/orgs/...` routes (per-version config push, org enable,
+state, export, delete and command status, and the org session routes) were
+removed on 2026-12-25: the namespace API above replaced each of them, and an
+export has no HTTP route (operators read the store).
 
 For config push and session creation, a non-success response includes the
 data plane's bounded error body in the control plane error so operators can

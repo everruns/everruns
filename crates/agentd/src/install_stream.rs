@@ -92,6 +92,12 @@ async fn consumer_capabilities(
 /// nodes' internal address with the link's token.
 pub fn control_plane(gateway: Arc<Gateway>) -> Router {
     Router::new()
+        // What this controller consumes, read by its nodes before they
+        // send (`node_control.rs`, `node_health_transport.rs`).
+        .route(
+            "/dp/v1/capabilities",
+            axum::routing::get(crate::gateway_dp::capabilities),
+        )
         .route("/dp/v1/feed", post(feed))
         .route(
             "/dp/v1/feed/health",

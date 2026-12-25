@@ -1,10 +1,9 @@
-//! The shards against a fake control plane over `/dp/v1` (data plane v2
-//! step 6, "the CP protocol exercised early"): agents arrive as config,
+//! The shards against a fake control plane (data plane v2 step 6, "the CP
+//! protocol exercised early"): agents arrive through the namespace API,
 //! turns are paid from allowances the control plane grants, and usage and
 //! session summaries flow back on the feed. Then the protocol's failure
-//! cases: lost acknowledgements, a control plane that is down, one rolled
-//! back to an older epoch, expired grants, and a feed delayed across a
-//! leader change.
+//! cases: lost acknowledgements, a control plane that is down, expired
+//! grants, and a feed delayed across a leader change.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
@@ -12,7 +11,7 @@ mod support;
 
 use std::time::{Duration, Instant};
 
-use everruns_agentd::dp::{ConfigAck, ConfigUpdate};
+use everruns_agentd::dp::ConfigUpdate;
 use everruns_agentd_testkit::fake_cp::FakeCp;
 use serde_json::{Value, json};
 use support::{Fleet, types};
@@ -79,7 +78,7 @@ async fn storage_imports_are_batched_retry_safe_and_bound_to_the_target_session(
             .call(
                 &fleet.base(),
                 Method::GET,
-                &format!("/dp/v1/orgs/{ORG}/sessions/{child}/storage"),
+                &format!("/v1/namespaces/{ORG}/sessions/{child}/reads/storage"),
                 &json!({}),
             )
             .await
@@ -98,7 +97,7 @@ async fn storage_imports_are_batched_retry_safe_and_bound_to_the_target_session(
             .call(
                 &fleet.base(),
                 Method::GET,
-                &format!("/dp/v1/orgs/{ORG}/sessions/{child}/secrets"),
+                &format!("/v1/namespaces/{ORG}/sessions/{child}/reads/secrets"),
                 &json!({}),
             )
             .await
@@ -172,28 +171,46 @@ fn update(epoch: u64, version: u64, base: u64, changes: Vec<Value>) -> ConfigUpd
     }
 }
 
+/// The org's data key, which its namespace seals secrets with.
+static DATA_KEY: std::sync::LazyLock<everruns_contracts::dataplane_seal::Key> =
+    std::sync::LazyLock::new(everruns_contracts::dataplane_seal::random_key);
+
+/// A fleet with an install, linked to `cp` (its feed archived every
+/// `archive`), and `ORG`'s namespace on it.
+async fn linked(cp: &FakeCp, archive: Duration) -> Fleet {
+    let mut link = everruns_agentd::node_control::ControlPlane::new(cp.url.clone());
+    link.feed_archive = archive;
+    let dp_key = everruns_contracts::dataplane_seal::random_key();
+    link.dp_key = Some(everruns_agentd::node_control::DpKey(dp_key));
+    let fleet = Fleet::start_with_install(Some(link)).await;
+    cp.ensure_namespace(&fleet.base(), ORG, &DATA_KEY)
+        .await
+        .unwrap();
+    fleet
+}
+
 async fn setup(balance: i64) -> (Fleet, FakeCp) {
     let cp = FakeCp::start().await.unwrap();
     cp.set_balance(ORG, balance);
-    let mut fleet = Fleet::start_with(Some(cp.url.clone())).await;
+    // Tests read the archive too: a second instead of a minute.
+    let mut fleet = linked(&cp, Duration::from_secs(1)).await;
     fleet.executor(1);
-    let ack = cp
-        .push_config(
-            &fleet.base(),
-            ORG,
-            &update(1, 1, 0, vec![agent("helper", 1)]),
-        )
-        .await
-        .unwrap();
-    assert_eq!(ack, ConfigAck::Ok { applied_version: 1 });
+    cp.push(
+        &fleet.base(),
+        ORG,
+        &DATA_KEY,
+        &update(1, 1, 0, vec![agent("helper", 1)]),
+    )
+    .await
+    .unwrap();
     (fleet, cp)
 }
 
 async fn create(fleet: &Fleet, shard: u32) -> String {
     let created = fleet
         .post(
-            "/v1/sessions",
-            json!({ "org": ORG, "agent_ref": "helper", "shard": shard }),
+            &format!("/v1/namespaces/{ORG}/sessions"),
+            json!({ "agent_id": "helper", "shard": shard }),
         )
         .await;
     created["id"].as_str().unwrap().to_string()
@@ -254,9 +271,7 @@ async fn archived(fleet: &Fleet) -> bool {
 async fn delivered_records_wait_for_their_archive_and_none_is_lost() {
     let cp = FakeCp::start().await.unwrap();
     cp.set_balance(ORG, 10_000_000);
-    let mut link = everruns_agentd::node_control::ControlPlane::new(cp.url.clone());
-    link.feed_archive = Duration::from_secs(3600);
-    let mut fleet = Fleet::start_with_cp(Some(link)).await;
+    let mut fleet = linked(&cp, Duration::from_secs(3600)).await;
     fleet.executor(1);
     // Config updates are the feed here: an agent's turn also sends event
     // pointers, which are archived at once with all before them.
@@ -264,7 +279,7 @@ async fn delivered_records_wait_for_their_archive_and_none_is_lost() {
     let mut push = async |fleet: &Fleet, count: u64| {
         for _ in 0..count {
             let next = update(1, version + 1, version, vec![agent("helper", version + 1)]);
-            cp.push_config(&fleet.base(), ORG, &next).await.unwrap();
+            cp.push(&fleet.base(), ORG, &DATA_KEY, &next).await.unwrap();
             version += 1;
             fleet
                 .until("the update is on record", || async {
@@ -309,15 +324,14 @@ async fn agents_come_from_config_and_turns_bill_the_org() {
     let (fleet, cp) = setup(10_000_000).await;
     let first = create(&fleet, 0).await;
     // A new revision reaches new sessions only.
-    let ack = cp
-        .push_config(
-            &fleet.base(),
-            ORG,
-            &update(1, 2, 1, vec![agent("helper", 2)]),
-        )
-        .await
-        .unwrap();
-    assert_eq!(ack, ConfigAck::Ok { applied_version: 2 });
+    cp.push(
+        &fleet.base(),
+        ORG,
+        &DATA_KEY,
+        &update(1, 2, 1, vec![agent("helper", 2)]),
+    )
+    .await
+    .unwrap();
     let second = create(&fleet, 1).await;
     for session in [&first, &second] {
         fleet.say(session, "go").await;
@@ -405,69 +419,24 @@ async fn agents_come_from_config_and_turns_bill_the_org() {
 
     // Removing the agent stops new sessions, not old ones.
     let removal = json!({ "kind": "Removal", "of": "agent", "id": "helper" });
-    cp.push_config(&fleet.base(), ORG, &update(1, 3, 2, vec![removal]))
-        .await
-        .unwrap();
+    cp.push(
+        &fleet.base(),
+        ORG,
+        &DATA_KEY,
+        &update(1, 3, 2, vec![removal]),
+    )
+    .await
+    .unwrap();
     let refused = fleet
         .http
         .post(format!("{}/v1/sessions", fleet.base()))
-        .json(&json!({ "org": ORG, "agent_ref": "helper" }))
+        .json(&json!({ "org": ORG, "agent_id": "helper" }))
         .send()
         .await
         .unwrap();
     assert_eq!(refused.status(), 404);
     fleet.say(&first, "again").await;
     fleet.turns(&first, 2).await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn config_keeps_order_through_retries_and_a_control_plane_rollback() {
-    let (fleet, cp) = setup(10_000_000).await;
-    let base = fleet.base();
-    let push = |u: ConfigUpdate| {
-        let cp = cp.clone();
-        let base = base.clone();
-        async move { cp.push_config(&base, ORG, &u).await.unwrap() }
-    };
-    assert_eq!(
-        push(update(1, 2, 1, vec![agent("helper", 2)])).await,
-        ConfigAck::Ok { applied_version: 2 }
-    );
-    assert_eq!(
-        push(update(1, 2, 1, vec![agent("helper", 2)])).await,
-        ConfigAck::AlreadyApplied { applied_version: 2 },
-        "a retried update"
-    );
-    assert_eq!(
-        push(update(1, 4, 3, vec![])).await,
-        ConfigAck::NeedFullSnapshot { applied_version: 2 },
-        "a gap"
-    );
-    // The control plane was restored from an older backup: a new epoch,
-    // which starts only from a full snapshot.
-    assert_eq!(
-        push(update(2, 1, 1, vec![])).await,
-        ConfigAck::NeedFullSnapshot { applied_version: 2 }
-    );
-    assert_eq!(
-        push(update(2, 1, 0, vec![agent("helper", 1)])).await,
-        ConfigAck::Ok { applied_version: 1 }
-    );
-    // A delayed update from before the restore is refused.
-    assert_eq!(
-        push(update(1, 3, 2, vec![agent("helper", 3)])).await,
-        ConfigAck::StaleEpoch { epoch: 2 }
-    );
-    let position = fleet.get(&format!("/dp/v1/orgs/{ORG}/config")).await;
-    assert_eq!(position, json!({ "epoch": 2, "applied_version": 1 }));
-    // The restored control plane's snapshot is the config now (its
-    // operator resolved what the data plane held beyond it first).
-    let session = create(&fleet, 0).await;
-    let definition = fleet.get(&format!("/v1/sessions/{session}/agent")).await;
-    assert!(
-        definition.to_string().contains("Revision 1"),
-        "{definition}"
-    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -554,17 +523,15 @@ async fn a_grant_expiring_mid_turn_waits_for_a_slow_replacement() {
     let cp = FakeCp::start().await.unwrap();
     cp.set_balance(ORG, 10_000_000);
     cp.set_grant_ttl_ms(1_500);
-    let mut fleet = Fleet::start_with(Some(cp.url.clone())).await;
+    let mut fleet = linked(&cp, Duration::from_secs(1)).await;
     fleet.executor(1);
     // Two provider calls (a tool, then the answer), each 3 s.
     let mut slow = everruns_agentd_testkit::definition("slow").unwrap();
     slow["name"] = json!("helper");
     let first = json!({ "kind": "Agent", "agent_id": "helper", "revision": 1, "package": slow });
-    let ack = cp
-        .push_config(&fleet.base(), ORG, &update(1, 1, 0, vec![first]))
+    cp.push(&fleet.base(), ORG, &DATA_KEY, &update(1, 1, 0, vec![first]))
         .await
         .unwrap();
-    assert_eq!(ack, ConfigAck::Ok { applied_version: 1 });
     let session = create(&fleet, 0).await;
     fleet.say(&session, "go").await;
     fleet
@@ -614,18 +581,16 @@ async fn a_delayed_feed_arrives_once_across_a_leader_change() {
 async fn a_config_change_mid_turn_keeps_the_running_turns_revision() {
     let cp = FakeCp::start().await.unwrap();
     cp.set_balance(ORG, 10_000_000);
-    let mut fleet = Fleet::start_with(Some(cp.url.clone())).await;
+    let mut fleet = linked(&cp, Duration::from_secs(1)).await;
     fleet.executor(1);
     // Revision 1 is slow (`AGENTD_MODEL_DELAY_MS`, 3 s by default).
     let mut slow = everruns_agentd_testkit::definition("slow").unwrap();
     slow["name"] = json!("helper");
     slow["instructions"] = json!("Revision 1: do the work.");
     let first = json!({ "kind": "Agent", "agent_id": "helper", "revision": 1, "package": slow });
-    let ack = cp
-        .push_config(&fleet.base(), ORG, &update(1, 1, 0, vec![first]))
+    cp.push(&fleet.base(), ORG, &DATA_KEY, &update(1, 1, 0, vec![first]))
         .await
         .unwrap();
-    assert_eq!(ack, ConfigAck::Ok { applied_version: 1 });
     let session = create(&fleet, 0).await;
     fleet.say(&session, "go").await;
     fleet
@@ -633,15 +598,14 @@ async fn a_config_change_mid_turn_keeps_the_running_turns_revision() {
             types(&fleet.events(&session).await).contains(&"turn.started")
         })
         .await;
-    let ack = cp
-        .push_config(
-            &fleet.base(),
-            ORG,
-            &update(1, 2, 1, vec![agent("helper", 2)]),
-        )
-        .await
-        .unwrap();
-    assert_eq!(ack, ConfigAck::Ok { applied_version: 2 });
+    cp.push(
+        &fleet.base(),
+        ORG,
+        &DATA_KEY,
+        &update(1, 2, 1, vec![agent("helper", 2)]),
+    )
+    .await
+    .unwrap();
     assert!(
         !types(&fleet.events(&session).await).contains(&"turn.completed"),
         "the change landed while the turn ran"
@@ -681,8 +645,8 @@ async fn a_session_with_its_own_settings_runs_its_own_definition() {
         .call(
             &fleet.base(),
             reqwest::Method::POST,
-            &format!("/dp/v1/orgs/{ORG}/sessions"),
-            &json!({ "id": id, "agent_ref": "helper", "definition": own }),
+            &format!("/v1/namespaces/{ORG}/sessions"),
+            &json!({ "id": id, "agent_id": "helper", "agent": own }),
         )
         .await
         .unwrap();
@@ -704,11 +668,11 @@ async fn a_session_with_its_own_settings_runs_its_own_definition() {
         .call(
             &fleet.base(),
             reqwest::Method::POST,
-            &format!("/dp/v1/orgs/{ORG}/sessions"),
+            &format!("/v1/namespaces/{ORG}/sessions"),
             &json!({
                 "id": everruns_contracts::typed_id::SessionId::new(),
-                "agent_ref": "helper",
-                "definition": "not a declaration",
+                "agent_id": "helper",
+                "agent": "not a declaration",
             }),
         )
         .await
@@ -735,9 +699,9 @@ async fn node_answers(fleet: &Fleet, path: &str) -> Vec<Value> {
     answers
 }
 
-/// The org's agent catalog (parity gap 9): an agent's card can arrive at
-/// the revision the shards already hold, and the directory finds the agent
-/// and its harness by the host's ids.
+/// The org's agent catalog (parity gap 9): an agent's card arrives with a
+/// push of the agent, and the directory finds the agent and its harness by
+/// the host's ids.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_catalog_finds_an_agent_by_the_hosts_id() {
     let (fleet, cp) = setup(10_000_000).await;
@@ -748,11 +712,14 @@ async fn the_catalog_finds_an_agent_by_the_hosts_id() {
         "agent": { "name": "reviewer" },
         "harness": { "name": "generic" },
     });
-    let ack = cp
-        .push_config(&fleet.base(), ORG, &update(1, 2, 1, vec![carded]))
-        .await
-        .unwrap();
-    assert_eq!(ack, ConfigAck::Ok { applied_version: 2 });
+    cp.push(
+        &fleet.base(),
+        ORG,
+        &DATA_KEY,
+        &update(1, 2, 1, vec![carded]),
+    )
+    .await
+    .unwrap();
     let found = node_answers(
         &fleet,
         &format!("/shard/orgs/{ORG}/catalog/agents/agent_reviewer"),
@@ -763,7 +730,7 @@ async fn the_catalog_finds_an_agent_by_the_hosts_id() {
         .find(|answer| !answer.is_null())
         .unwrap_or_else(|| panic!("no node found the agent: {found:?}"));
     assert_eq!(found["agent_id"], "helper");
-    assert_eq!(found["revision"], 1);
+    assert_eq!(found["revision"], 2, "agentd numbers each push");
     let harness = node_answers(
         &fleet,
         &format!("/shard/orgs/{ORG}/catalog/harnesses/harness_generic"),
@@ -791,18 +758,21 @@ async fn the_catalog_finds_an_agent_by_the_hosts_id() {
 async fn a_subagent_runs_its_agent_without_the_parents_own_settings() {
     let cp = FakeCp::start().await.unwrap();
     cp.set_balance(ORG, 10_000_000);
-    let mut fleet = Fleet::start_with(Some(cp.url.clone())).await;
+    let mut fleet = linked(&cp, Duration::from_secs(1)).await;
     fleet.executor(1);
     fleet.executor(2);
     let mut team = everruns_agentd_testkit::definition("team").unwrap();
     team["name"] = json!("helper");
     let published =
         json!({ "kind": "Agent", "agent_id": "helper", "revision": 1, "package": team.clone() });
-    let ack = cp
-        .push_config(&fleet.base(), ORG, &update(1, 1, 0, vec![published]))
-        .await
-        .unwrap();
-    assert_eq!(ack, ConfigAck::Ok { applied_version: 1 });
+    cp.push(
+        &fleet.base(),
+        ORG,
+        &DATA_KEY,
+        &update(1, 1, 0, vec![published]),
+    )
+    .await
+    .unwrap();
     let mut own = team;
     own["instructions"] = json!("Ask a helper.\n\nSession's own: be brief.");
     let id = everruns_contracts::typed_id::SessionId::new();
@@ -810,8 +780,8 @@ async fn a_subagent_runs_its_agent_without_the_parents_own_settings() {
         .call(
             &fleet.base(),
             reqwest::Method::POST,
-            &format!("/dp/v1/orgs/{ORG}/sessions"),
-            &json!({ "id": id, "agent_ref": "helper", "definition": own }),
+            &format!("/v1/namespaces/{ORG}/sessions"),
+            &json!({ "id": id, "agent_id": "helper", "agent": own }),
         )
         .await
         .unwrap();
@@ -860,8 +830,8 @@ async fn a_moved_session_takes_no_message_until_its_import_is_done() {
         }
     };
     let (status, created) = call(
-        format!("/dp/v1/orgs/{ORG}/sessions"),
-        json!({ "id": id, "agent_ref": "helper", "importing": true }),
+        format!("/v1/namespaces/{ORG}/sessions"),
+        json!({ "id": id, "agent_id": "helper", "importing": true }),
     )
     .await;
     assert_eq!(status, reqwest::StatusCode::CREATED, "{created}");
@@ -879,20 +849,20 @@ async fn a_moved_session_takes_no_message_until_its_import_is_done() {
     // Its database, whole; a file that is no database is refused.
     let empty = base64::engine::general_purpose::STANDARD.encode(b"");
     let (_, imported) = call(
-        format!("/dp/v1/orgs/{ORG}/sessions/{session}/sqldb"),
+        format!("/v1/namespaces/{ORG}/sessions/{session}/commands/sqldb"),
         json!({ "op": "import", "name": "notes", "file": empty }),
     )
     .await;
     assert_eq!(imported["result"], "done", "{imported}");
     let (_, again) = call(
-        format!("/dp/v1/orgs/{ORG}/sessions/{session}/sqldb"),
+        format!("/v1/namespaces/{ORG}/sessions/{session}/commands/sqldb"),
         json!({ "op": "import", "name": "notes", "file": empty }),
     )
     .await;
     assert_eq!(again["result"], "done", "the same file again: {again}");
     let junk = base64::engine::general_purpose::STANDARD.encode(b"not a database");
     let (_, junk) = call(
-        format!("/dp/v1/orgs/{ORG}/sessions/{session}/sqldb"),
+        format!("/v1/namespaces/{ORG}/sessions/{session}/commands/sqldb"),
         json!({ "op": "import", "name": "junk", "file": junk }),
     )
     .await;
@@ -900,7 +870,7 @@ async fn a_moved_session_takes_no_message_until_its_import_is_done() {
 
     // Opened: it takes messages now, and has its database.
     let (status, opened) = call(
-        format!("/dp/v1/orgs/{ORG}/sessions/{session}/activate"),
+        format!("/v1/namespaces/{ORG}/sessions/{session}/commands/activate"),
         json!({}),
     )
     .await;

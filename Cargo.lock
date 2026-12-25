@@ -3963,12 +3963,11 @@ dependencies = [
  "rand 0.10.5",
  "reqwest",
  "serde_json",
- "tar",
  "tempfile",
  "tikv-jemallocator",
  "tokio",
+ "urlencoding",
  "uuid",
- "zstd",
 ]
 
 [[package]]

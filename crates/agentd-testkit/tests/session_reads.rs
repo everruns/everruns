@@ -29,7 +29,7 @@ async fn read(fleet: &Fleet, cp: &FakeCp, session: &str, read: &str) -> (StatusC
     cp.call(
         &fleet.base(),
         Method::GET,
-        &format!("/dp/v1/orgs/{ORG}/sessions/{session}/{read}"),
+        &format!("/v1/namespaces/{ORG}/sessions/{session}/reads/{read}"),
         &Value::Null,
     )
     .await
@@ -190,7 +190,7 @@ async fn the_control_plane_reads_a_v2_session_and_records_a_reaction() {
         .call(
             &fleet.base(),
             Method::GET,
-            &format!("/dp/v1/orgs/org_other/sessions/{session}/trace"),
+            &format!("/v1/namespaces/org_other/sessions/{session}/reads/trace"),
             &Value::Null,
         )
         .await
@@ -255,7 +255,7 @@ async fn the_control_plane_reads_and_changes_a_v2_sessions_storage() {
     // The executor opens the org's data key that session secrets are
     // sealed with.
     let (key, id) = org_executor(&fleet).data_key(ORG).await.unwrap().unwrap();
-    assert_eq!((key, id.as_str()), (DATA_KEY, DATA_KEY_ID));
+    assert_eq!((key, id.as_str()), (*DATA_KEY, DATA_KEY_ID));
 }
 
 // 2026-12-04: one events read of a long session's large rows ran a server

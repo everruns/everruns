@@ -93,8 +93,7 @@ fn router_with_install(gateway: Arc<Gateway>, include_install: bool) -> Router {
         ))
         .layer(axum::middleware::from_fn(retry_after))
         .with_state(gateway.clone())
-        .merge(crate::mutable_recovery_api::gateway_router(gateway.clone()))
-        .merge(crate::gateway_dp::router(gateway))
+        .merge(crate::mutable_recovery_api::gateway_router(gateway))
 }
 
 /// With org tokens required: a session call needs a token that may drive
