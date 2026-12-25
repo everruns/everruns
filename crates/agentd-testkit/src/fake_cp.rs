@@ -786,7 +786,7 @@ async fn mutable_reconcile(
         .clone()
         .or_else(|| cp.knobs.link_token.lock().clone());
     let url = format!(
-        "{base}/dp/v1/orgs/{}/sessions/{}/mutable-recovery",
+        "{base}/v1/namespaces/{}/sessions/{}/mutable-recovery",
         expected.org, expected.session
     );
     let current = mutable_rpc(&url, &key, token.as_deref(), &expected, None).await?;

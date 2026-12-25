@@ -691,7 +691,7 @@ async fn epoch_fleet(cp: &ControlPlane, id: SessionId) -> EpochFleet {
     let url = format!("http://{}", listener.local_addr().unwrap());
     let app = Router::new()
         .route(
-            "/dp/v1/orgs/{org}/sessions/{session}/mutable-recovery",
+            "/v1/namespaces/{org}/sessions/{session}/mutable-recovery",
             axum::routing::post(epoch_call),
         )
         .with_state(fleet.clone());

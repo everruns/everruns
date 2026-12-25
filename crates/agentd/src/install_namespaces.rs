@@ -280,6 +280,26 @@ pub(super) async fn delete_setting(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// `POST /v1/namespaces/{ns}/config/unknown`: what the namespace holds that
+/// the caller (a controller restored from a backup) does not know, given
+/// the agents, secrets and connections it does
+/// (`control::OrgConfig::diff`). Changes nothing.
+pub(super) async fn config_unknown(
+    State(gateway): State<Arc<Gateway>>,
+    Path(ns): Path<String>,
+    Json(known): Json<crate::dp::ConfigKnown>,
+) -> Result<Json<crate::dp::ConfigDiff>, ApiError> {
+    installed(&gateway)?;
+    let org = namespace_id(&ns)?;
+    let directory = gateway.directory_shard()?;
+    let body = serde_json::to_value(&known).map_err(internal)?;
+    Ok(Json(
+        gateway
+            .call(directory, &format!("/shard/orgs/{org}/diff"), Some(&body))
+            .await?,
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -33,7 +33,6 @@ USAGE:
     everruns-server dataplane bump-epoch
     everruns-server dataplane rejoin <data_plane_id>
     everruns-server dataplane rename <data_plane_id> <new_data_plane_id>
-    everruns-server dataplane reconcile <org_public_id> [--keep | --drop]
     everruns-server dataplane move <org_public_id> [<session_id> | --archived]
     everruns-server dataplane move-orgs <data_plane_id> <org_public_id>... | - | all-v1 [--archived]
     everruns-server dataplane check-orgs <org_public_id>... [--archived]
@@ -44,10 +43,8 @@ USAGE:
     everruns-server dataplane revoke-org-signing-key <kid>
 
 `enable` switches an org to a data plane: its new sessions run there. After a
-database restore, run `diff` for every v2 org, resolve what it lists, then
-`bump-epoch`: every data plane then takes a full snapshot. What a snapshot
-lacked the data plane sets aside: `reconcile` lists it, `--keep` sends it
-again as config, `--drop` forgets it. Running turns finish either way.
+database restore, run `diff` for every v2 org (the namespace's
+`POST /v1/namespaces/{ns}/config/unknown`) and resolve what it lists.
 
 `rejoin` is for a data plane started over empty (new disks, new store
 prefix): every org on it is enabled again and sent a full snapshot, since
@@ -257,23 +254,6 @@ pub async fn run(args: Vec<String>) -> Result<()> {
             let org_id = org(&db, args.get(1)).await?;
             let diff = data_plane::config_diff(&cp, org_id).await?;
             println!("{}", serde_json::to_string_pretty(&diff)?);
-        }
-        "reconcile" => {
-            let org_id = org(&db, args.get(1)).await?;
-            let keep = match args.get(2).map(String::as_str) {
-                None => None,
-                Some("--keep") => Some(true),
-                Some("--drop") => Some(false),
-                Some(other) => anyhow::bail!("unknown option {other}: --keep or --drop"),
-            };
-            let found = data_plane::reconcile(&cp, org_id, keep).await?;
-            println!("{}", serde_json::to_string_pretty(&found)?);
-            match (found.is_some(), keep) {
-                (false, _) => eprintln!("nothing set aside"),
-                (true, None) => eprintln!("set aside; resolve with --keep or --drop"),
-                (true, Some(true)) => eprintln!("kept: the next delivery sends it again"),
-                (true, Some(false)) => eprintln!("dropped"),
-            }
         }
         "bump-epoch" => {
             let epoch = db.dp_bump_epoch().await?;

@@ -335,7 +335,7 @@ async fn check_callback_auth(
         .unwrap()
     };
     let url = format!(
-        "{}/dp/v1/orgs/org-a/sessions/{id}/mutable-recovery",
+        "{}/v1/namespaces/org-a/sessions/{id}/mutable-recovery",
         fleet.base()
     );
     // The callback does not need the private fleet secret; a distinct CP link
@@ -369,7 +369,7 @@ async fn check_callback_auth(
     let wrong_org = fleet
         .http
         .post(format!(
-            "{}/dp/v1/orgs/org-b/sessions/{id}/mutable-recovery",
+            "{}/v1/namespaces/org-b/sessions/{id}/mutable-recovery",
             fleet.base()
         ))
         .bearer_auth("cp-link-credential-not-fleet")

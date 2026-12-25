@@ -1713,6 +1713,9 @@ touching any other. Decisions (approved 2026-11-12, all as recommended):
    lists it, `--keep` writes it back into the control plane's config
    outbox (so the next delivery sends it again) and `--drop` forgets it.
    Running turns finish either way: a session carries its definition.
+   (Retired 2026-12-25: the control plane now pushes namespace changes and
+   never starts a new epoch, so nothing is set aside and `reconcile` is gone;
+   `diff` reads `POST /v1/namespaces/{ns}/config/unknown`.)
 
 How a rebuild works, and what it found:
 

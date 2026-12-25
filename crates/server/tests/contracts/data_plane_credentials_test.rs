@@ -341,7 +341,7 @@ async fn outbound_clients_select_the_addressed_planes_credentials_without_a_glob
     for (index, plane) in ["plane-a", "plane-b"].into_iter().enumerate() {
         let app = Router::new()
             .route(
-                "/check",
+                "/v1/namespaces/{ns}/check",
                 get(
                     |State(expected): State<String>, headers: HeaderMap| async move {
                         Json(json!(
@@ -366,7 +366,7 @@ async fn outbound_clients_select_the_addressed_planes_credentials_without_a_glob
             .unwrap();
         assert_eq!(
             client
-                .admin(reqwest::Method::GET, "/check", &Value::Null)
+                .namespace("org-check", reqwest::Method::GET, "/check", None)
                 .await
                 .unwrap(),
             true
