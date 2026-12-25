@@ -2,8 +2,7 @@
 //! (`Record::SessionResource`, `Record::Lease`).
 //!
 //! Decisions:
-//! - The shard keeps them, with the session (`crates/agentd/src/
-//!   session_records.rs`); its tools never ask the control plane. The
+//! - The shard keeps them, with the session (`crates/agentd/src/session/records.rs`); its tools never ask the control plane. The
 //!   control plane keeps a copy in the same tables a v1 session's fill, so
 //!   the console's Resources panel and the lease sweeper serve both planes
 //!   with one code path.
@@ -243,7 +242,7 @@ pub async fn reset(
 }
 
 /// The marker the control plane's cleanup activity skips: agentd releases
-/// a v2 session's leases itself (`agentd/src/lease_sweep.rs`), and the
+/// a v2 session's leases itself (`agentd/src/execution/lease_sweep.rs`), and the
 /// mirror only shows them.
 pub const SWEPT_BY: &str = "swept_by";
 pub const DATA_PLANE: &str = "data_plane";

@@ -63,8 +63,8 @@ the object store by its hash, the session's replicated state indexes them, and a
 write commits its new file over the hash it started from, the same
 compare-and-set as Decision 5. The executor runs SQLite on a local working copy
 of the local store above, and the shard serves the API endpoints below for those
-sessions ([`crates/agentd/src/sqldb.rs`](../../crates/agentd/src/sqldb.rs),
-[`crates/agentd/src/hosting_sqldb.rs`](../../crates/agentd/src/hosting_sqldb.rs)).
+sessions ([`crates/agentd/src/session/sqldb.rs`](../../crates/agentd/src/session/sqldb.rs),
+[`crates/agentd/src/runtime/hosting/sqldb.rs`](../../crates/agentd/src/runtime/hosting/sqldb.rs)).
 
 ### Decision 7: Auto-Create on Execute
 **Chosen:** `sql_execute` tool auto-creates database if it doesn't exist

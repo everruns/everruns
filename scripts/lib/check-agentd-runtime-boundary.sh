@@ -5,6 +5,7 @@ set -euo pipefail
 TASK_ROOT="${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
 TASK_SOURCE="$TASK_ROOT/crates/agentd/src"
 [[ -d "$TASK_SOURCE" && -f "$TASK_ROOT/crates/agentd/Cargo.toml" ]] || { echo 'agentd runtime boundary: missing source' >&2; exit 1; }
+python3 "$TASK_ROOT/crates/agentd/tests/layout.py"
 failed=0
 if rg -n 'CONTROLLER_SERVERS|worker_get_connection_token|/settings/connections|/v1/platform/auth/token|everruns_integrations::typesafe|everruns_capabilities::leased_cleanup' "$TASK_SOURCE"; then
   echo 'agentd runtime boundary: hosted protocol leaked into generic sources' >&2; failed=1
@@ -13,7 +14,7 @@ if rg -n 'everruns-internal-protocol|embedded-platform-docs|hosted-integration-c
   echo 'agentd runtime boundary: hosted product dependency enabled' >&2; failed=1
 fi
 for module in platform_calls saved_scripts user_mcp edge edge_commands; do
-  if [[ -f "$TASK_SOURCE/$module.rs" ]]; then
+  if find "$TASK_SOURCE" -name "$module.rs" -print -quit | grep -q .; then
     echo "agentd runtime boundary: native product module remains: $module" >&2; failed=1
   fi
 done

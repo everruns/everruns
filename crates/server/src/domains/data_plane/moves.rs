@@ -61,7 +61,7 @@ pub const SEED_MESSAGES: usize = 4_000;
 const FILES_BATCH_BYTES: usize = 1 << 20;
 /// Empty files and long paths must not accumulate without a count bound.
 const FILES_BATCH_COUNT: usize = 128;
-/// The largest file a shard holds (`crates/agentd/src/api_files.rs`).
+/// The largest file a shard holds (`crates/agentd/src/api/files.rs`).
 const FILE_MAX: i64 = 32 * 1024 * 1024;
 
 /// What a move carried and what stayed behind.

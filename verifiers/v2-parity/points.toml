@@ -22,14 +22,14 @@ watches = [
   "crates/server/src/worker_runtime/runtime_host/mod.rs",
   "crates/core/src/host/turn_tool_context.rs",
   "crates/core/src/engine/execution",
-  "crates/agentd/src/host.rs",
-  "crates/agentd/src/hosting.rs",
-  "crates/agentd/src/lookups.rs",
-  "crates/agentd/src/sandbox.rs",
-  "crates/agentd/src/platform_store.rs",
+  "crates/agentd/src/runtime/host.rs",
+  "crates/agentd/src/runtime/hosting.rs",
+  "crates/agentd/src/security/lookups.rs",
+  "crates/agentd/src/capabilities/sandbox.rs",
+  "crates/agentd/src/runtime/platform_store.rs",
   "crates/agentd/src/user_mcp.rs",
-  "crates/agentd/src/session_records.rs",
-  "crates/agentd/src/subagents.rs",
+  "crates/agentd/src/session/records.rs",
+  "crates/agentd/src/execution/subagents.rs",
   "crates/capabilities/src",
   "verifiers/v2-parity/wiring",
   "verifiers/v2-parity/accepted.toml",
@@ -55,7 +55,7 @@ target = "goal.shapes.share_min"
 unit = "share of shapes"
 cheapest = "L2"
 built_from = "the S1 fixtures against a local agentd (session-checks, then one llmsim turn)"
-watches = ["crates/agentd/src/gateway_dp.rs", "crates/core/src/agent_package"]
+watches = ["crates/agentd/src/gateway/data_plane.rs", "crates/core/src/agent_package"]
 
 [[point]]
 id = "D1"
@@ -104,7 +104,7 @@ weight = 5
 direction = "pass"
 cheapest = "L2"
 built_from = "moves of seeded sessions at goal.moves.large_history_mb and huge_history_mb"
-watches = ["crates/server/src/domains/data_plane/moves.rs", "crates/agentd/src/memwatch.rs"]
+watches = ["crates/server/src/domains/data_plane/moves.rs", "crates/agentd/src/observability/memwatch.rs"]
 
 [[point]]
 id = "P1"
@@ -116,4 +116,4 @@ target = "goal.production.refused_max"
 unit = "sessions"
 cheapest = "L4"
 built_from = "`everruns-server dataplane check-orgs` output, imported with verify --import-check-orgs"
-watches = ["crates/server/src/domains/data_plane", "crates/agentd/src/gateway_dp.rs"]
+watches = ["crates/server/src/domains/data_plane", "crates/agentd/src/gateway/data_plane.rs"]

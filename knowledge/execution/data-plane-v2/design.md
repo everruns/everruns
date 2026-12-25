@@ -817,9 +817,9 @@ How:
   from a ratchet request. A newer unarchived local snapshot may supply a
   covering base only after that same exact archived-tip overlap is proven;
   earlier ratchets are not replayed using its later membership. Source and regression:
-  [shipping](../../../crates/agentd/src/ship.rs),
-  [restore](../../../crates/agentd/src/restore.rs), and
-  [bootstrap recovery](../../../crates/agentd/src/restore_bootstrap_tests.rs).
+  [shipping](../../../crates/agentd/src/storage/ship.rs),
+  [restore](../../../crates/agentd/src/storage/restore.rs), and
+  [bootstrap recovery](../../../crates/agentd/src/storage/restore/bootstrap_tests.rs).
 - **A surviving replica narrows the window.** Followers fsync before they
   acknowledge, so the zone left after a two-zone loss holds every
   committed write it received. `restore --survivor <data dir>` adds its
@@ -1183,7 +1183,7 @@ the storage decision below requires. What it checks and what it found:
   ([durable execution engine](../../operations/durable-execution-engine.md),
   "Poison guard"). Since then 4 of 4 runs pass: 900 to 1 500 turns, up to
   17 kills (6 of a leader), up to 51 live moves, no tool ran twice.
-- **Log crash tests** (`crates/agentd/src/wal_tests.rs`): seeded crashes with
+- **Log crash tests** (`crates/agentd/src/storage/wal/tests.rs`): seeded crashes with
   torn tails and garbage, and named crash points inside truncation, roll
   and purge. They found a data-loss bug: truncation deleted the segments
   before renaming the rewritten log in, so a crash between the two left
@@ -1201,7 +1201,7 @@ the storage decision below requires. What it checks and what it found:
   before. (Not "one leader per term": openraft 0.9 without
   `single-term-leader` lets two candidates win one term, the higher node
   id taking over, and a loaded machine makes that happen.)
-- **Placement generations** (`crates/agentd/src/state.rs`,
+- **Placement generations** (`crates/agentd/src/state/mod.rs`,
   `state_moves_tests.rs`): moves now follow the `Moves` model. A session's
   copy carries a generation that only grows; an imported copy is prepared
   and runs nothing until the directory commits its generation over the
@@ -1211,7 +1211,7 @@ the storage decision below requires. What it checks and what it found:
   image from; an abandoned move takes the session back two generations up,
   and a prepared copy the directory never committed is dropped. The kill
   run with 300 sessions, 12 kills (7 of a leader) and 48 live moves passes.
-- **Log shipping** (`crates/agentd/src/ship.rs`): the leader ships committed
+- **Log shipping** (`crates/agentd/src/storage/ship.rs`): the leader ships committed
   entries to the object store every second, a new leader resumes after
   the highest shipped index, and new sessions and input wait (callers see
   a frozen session and retry) while shipping is more than 5 s behind.
@@ -1244,7 +1244,7 @@ the storage decision below requires. What it checks and what it found:
   writer and the poison guard to "seal after exactly K deaths without
   progress". Three bug configurations keep failing: fencing by holder name,
   the guard before the fix, and progress reports accepted from any epoch.
-- **Spend allowances** (`crates/agentd/src/allowance.rs`, the `Grants`
+- **Spend allowances** (`crates/agentd/src/raft/allowance.rs`, the `Grants`
   model): grants per tenant live in replicated shard state, so every
   replica and a new leader agree on what was spent. The shard plugs into
   the budget gate Engine already has (the host's budget authority), with
@@ -1268,7 +1268,7 @@ the storage decision below requires. What it checks and what it found:
 - **Protocol simulation** (`crates/agentd/tests/protocol_simulation.rs`):
   three shards and a directory as real `ShardState`s, with executors,
   clients, a rebalancer and move drivers that run the node's own move
-  rules (now pure functions in `crates/agentd/src/moves.rs`). One network
+  rules (now pure functions in `crates/agentd/src/raft/moves.rs`). One network
   delays, reorders, duplicates and drops every command and reply;
   executors and drivers die mid-step; proposers' clocks lag by up to a
   lease. Nothing reads the wall clock, so a seed replays exactly, and each
@@ -1349,7 +1349,7 @@ layer above it.
 
 One shard now runs as the plan's thin deployment: three state nodes, and
 executors as their own processes that pull turns on credits
-(`agentd-testnode executor`, `crates/agentd/src/remote.rs`). An executor keeps
+(`agentd-testnode executor`, `crates/agentd/src/cluster/remote.rs`). An executor keeps
 a mirror of the sessions it runs, catches it up with deltas from the shard,
 and sends every write as a fenced proposal; the nodes run no Engine when
 executors serve them (`AGENTD_EXECUTOR_CAP`). What it covers and what it
@@ -1601,7 +1601,7 @@ the shards run the turns. Decisions (approved 2026-11-12):
   routes ([fs.md](fs.md)) move to stage 2 with the rest.
 - **An org's own model provider** reaches executors as an `llm_provider`
   connection whose key is a sealed secret; only the executor running the
-  turn opens it (`crates/agentd/src/providers.rs`).
+  turn opens it (`crates/agentd/src/capabilities/providers.rs`).
 - **Tools that need a person's approval** park the turn (the Engine's
   durable approver), and `POST /v1/sessions/{id}/tool-approvals` resumes it.
   An agent's `tool_approval` capability ("ask before acting") is served on
@@ -1687,7 +1687,7 @@ or a moment before it, and one org can be taken back to a moment without
 touching any other. Decisions (approved 2026-11-12, all as recommended):
 
 1. **Both restores.** `restore` rebuilds a whole shard, latest or point in
-   time (`crates/agentd/src/restore.rs`); `restore-org` takes one org's
+   time (`crates/agentd/src/storage/restore.rs`); `restore-org` takes one org's
    sessions back to a moment where they live now. Both are modes of the
    shard binary (`cli.rs`).
 2. **Ship first only what must not be lost** (`ship::ships_first`): a
@@ -1925,13 +1925,13 @@ header into an org secret (`mcp:<BINDING>`, the binding named for the
 agent key, server and header) and the header into its `${BINDING}`
 placeholder, and a server that acts as the agent's service identity into
 an `mcp_oauth:<grant>` connection whose token secret is the grant as a
-self-contained OAuth token set. On the shard (`crates/agentd/src/mcp.rs`)
+self-contained OAuth token set. On the shard (`crates/agentd/src/capabilities/mcp.rs`)
 the placeholders and the connection leave the definition before the agent
 is built, so nodes never open a secret; per call the executor that runs
 the turn fills them for the calling session's org (a session it does not
 know gets nothing). A token within a minute of expiry is refreshed by one
 executor at a time: it leases the secret for the revision it read in the
-directory shard's replicated state (`crates/agentd/src/secrets.rs`, 30 s
+directory shard's replicated state (`crates/agentd/src/security/secrets.rs`, 30 s
 lease), writes the new token set as the next revision, and the feed takes
 it to the control plane, which stores it on the platform's grant (only
 over the access token it handed over, so a grant the person authorized
@@ -1960,7 +1960,7 @@ in v1, and sends the resolved `session_sandbox` entry with the session
 (`crates/server/src/domains/data_plane/sandboxes.rs`); the provider key
 travels as a sealed org secret (`sandbox:<provider>:<user>:<connection>`),
 sealed again only when it changed, and a published agent carries no
-sandbox of its own. On the executor (`crates/agentd/src/sandbox.rs`) the
+sandbox of its own. On the executor (`crates/agentd/src/capabilities/sandbox.rs`) the
 capability gets a sync hook (`workspace_sync.rs` in the capabilities
 crate) instead of v1's seed and checkpoints. Before a call the sandbox
 catches up with the workspace: nothing when this executor last synced it
@@ -1998,7 +1998,7 @@ stop, the fleet view), idle pause, the desktop and mount mode; they go
 with 11.6.
 
 **11.4 Schedules, triggers, detached calls and subagents.** A session's
-schedules live in its shard state (`crates/agentd/src/platform.rs`), built in
+schedules live in its shard state (`crates/agentd/src/runtime/platform.rs`), built in
 full by the proposer so every replica applies the same one. The shard leader
 fires due ones on its tick in batches of 256 (`FireSchedule` carries the
 time it was due, so a retry or the old leader's late fire does nothing),
@@ -2009,7 +2009,7 @@ trigger (schedule, webhook, GitHub, MCP event) on a v2 org creates its
 session on the data plane as before, and the control plane admits the run
 there (`POST /dp/v1/orgs/{org}/sessions/{id}/messages`, under the
 trigger's origin, idempotent per dispatch). A long tool call detaches
-(`crates/agentd/src/detach.rs`, after 5 minutes by default): its record
+(`crates/agentd/src/execution/detach.rs`, after 5 minutes by default): its record
 moves into the session's authority only when the proposing activation's
 holder and fence still match the live epoch. New proposals without that
 proof are refused; older committed commands remain replayable. The turn
@@ -2019,7 +2019,7 @@ unexpired, and its result resumes the turn; an executor that dies stops
 renewing the record, and once it
 expires (30 s) another executor resumes the turn. Input that arrives
 meanwhile waits and joins the resumed turn, as on v1. Subagents
-(`crates/agentd/src/subagents.rs`) are sessions of the parent's own agent,
+(`crates/agentd/src/execution/subagents.rs`) are sessions of the parent's own agent,
 created and driven through the gateway's own calls, so the child lands
 wherever the gateway places it; the parent's tasks live in its shard state
 (`tasks.rs`) and a finished background child's wake is admitted in the
@@ -2084,7 +2084,7 @@ hands the list to every shard on the tenants poll, so a change reaches a
 shard within one poll, about 2 s). Explicit conversation messages always
 reach the feed, including before the first policy poll, so Room delivery
 does not depend on policy propagation. The shard writes sequence-range
-pointers onto the feed (`crates/agentd/src/tap.rs`); ingest reads the events
+pointers onto the feed (`crates/agentd/src/state/tap.rs`); ingest reads the events
 and hands each to the same listeners v1 runs, once, by feed position. The
 data-plane API shares the application builder’s event service so these
 listeners are registered on both execution paths. Reports were removed
@@ -2110,7 +2110,7 @@ session (the Trace view, reactions, ratings, question answers, the context
 meter, export) for a v2 session too, with the same code: one implementation
 per feature keeps validation, attribution and policy in one place. It
 reads the session's events from the shard through the gateway's
-`GET /dp/v1/orgs/{org}/sessions/{id}/{read}` (`crates/agentd/src/gateway_reads.rs`:
+`GET /dp/v1/orgs/{org}/sessions/{id}/{read}` (`crates/agentd/src/gateway/reads.rs`:
 `trace` folds the committed events with `everruns_core::session_trace`, the
 fold the control plane's own index uses; `events` selects a sequence range by
 type or message id, public form, at most 1000; `log` pages the whole log for
@@ -2146,7 +2146,7 @@ agent's tools read them. The control plane keeps the Storage API (keys,
 secrets, the approval mode switch, which is a reserved key) for both planes
 with one code path, policy and validation: it reads them with the `storage`
 read and changes them with the `storage` session command
-(`crates/agentd/src/session_storage.rs`,
+(`crates/agentd/src/session/storage.rs`,
 `crates/server/src/domains/session_storage/plane.rs`). Moves and forks
 import values and destination-sealed secrets in byte- and count-bounded
 batches through the [storage seeder](../../../crates/server/src/domains/data_plane/storage_batches.rs).
@@ -2196,8 +2196,8 @@ clears the recorded owner with an expected-identity and revision comparison, aft
 next authenticated push claims ownership. A public install credential cannot
 clear another owner's identity. Recovery and handoff require the next protocol
 ratchet, after every voter supports them; older active versions refuse them with
-an upgrade instruction. See [`controller.rs`](../../../crates/agentd/src/controller.rs)
-for the CLI and API contract and [`group.rs`](../../../crates/agentd/src/group.rs)
+an upgrade instruction. See [`controller.rs`](../../../crates/agentd/src/cluster/controller.rs)
+for the CLI and API contract and [`group.rs`](../../../crates/agentd/src/raft/group.rs)
 for the ownership transition.
 
 Standalone record updates and deletion follow the [session lifecycle and feed
@@ -2205,7 +2205,7 @@ custody contract](standalone-lifecycle.md). Record/configuration changes are ato
 deleted identifiers remain reserved and private feed history survives public
 session removal.
 
-Standalone installs also fork through the [native coordinator](../../../crates/agentd/src/session_fork.rs).
+Standalone installs also fork through the [native coordinator](../../../crates/agentd/src/session/fork.rs).
 A fork keeps its parent's pinned definition, session configuration, public record,
 labels and group. It selects the conversation through the chosen message's turn
 end, keeping text/media and excluding tool exchanges, live leases, tasks,
@@ -2249,7 +2249,7 @@ Older shard nodes ignore the new page query during a rolling upgrade, and the
 gateway filters and truncates their replies until all nodes are upgraded.
 
 Gateway session detail and wait responses use the explicit public v1 DTO
-(`crates/agentd/src/session_dto.rs`), rather than serializing shard state types.
+(`crates/agentd/src/session/dto.rs`), rather than serializing shard state types.
 The version marker is additive: existing diagnostic fields keep their names and
 values, and a response from an older gateway without the marker is read as v1.
 Future shard fields cannot appear in this public response without an explicit
@@ -2270,7 +2270,7 @@ the shard still enforces its file and workspace limits. Upload lookups stay
 org-scoped, files stay read-only, and any refused seed rejects the message.
 Channels (Slack) do the same before they send. An inline image sent to the
 shard is written to the session's files by the gateway and referred to by id,
-so the bytes stay out of the log (`crates/agentd/src/gateway_input.rs`). The
+so the bytes stay out of the log (`crates/agentd/src/gateway/input.rs`). The
 executor reads an attachment's bytes back from the session's files, so a
 shard never asks the control plane for them during a turn, and a node refuses
 a message naming an attachment its session does not hold. The Work tab:
@@ -2298,7 +2298,7 @@ shard-owned idle timer may replace it; that is for the decision brief. A
 schedule's spend cap is kept with the schedule on the shard:
 what its latest run's model calls cost is added as their events commit,
 from the same cost the allowance settles, and the schedule stops with
-`budget_exhausted` when the cap is reached (`crates/agentd/src/platform.rs`).
+`budget_exhausted` when the cap is reached (`crates/agentd/src/runtime/platform.rs`).
 
 Standalone `serve` shares one gateway among its shard node, executor, and
 public API, so topology and load polling run once per process. The node's
@@ -2316,7 +2316,7 @@ runtime catalog and the platform capabilities it implements (approvals,
 sandbox, schedules, subagents), not the hosted catalog the v1 worker
 registers. The shard's host now registers that catalog, with the worker's
 features, for the capabilities an agent names
-(`crates/agentd/src/host.rs`, `hosted_capabilities`), and 96 of 102 build
+(`crates/agentd/src/runtime/host.rs`, `hosted_capabilities`), and 96 of 102 build
 and complete a turn. The rest: `container_sandbox`, `docker_container` and
 `parallel` were behind feature flags that are off by default, as on a
 worker (the last two were removed in 2026-11); `dreaming` and `sandbox_desktop` need their config (and the
@@ -2341,7 +2341,7 @@ fixed (executor, directory shard, `POST /dp/v1/tenants/{org}/host-calls/{name}`,
 one dispatcher in `crates/server/src/domains/data_plane/calls.rs`);
 the shard stamps the acting person, holds each org to 64 calls in flight,
 and stops calling a control plane that stopped answering for 10 s
-(`crates/agentd/src/host.rs`). Reads retry once, writes never.
+(`crates/agentd/src/runtime/host.rs`). Reads retry once, writes never.
 Both sides count each call by name and outcome. Two guards keep it the
 only path: the registry's printed copy (`host_calls_registry.txt`) must
 change with it, and `scripts/lib/check-agentd-control-plane-calls.sh` fails
@@ -2375,7 +2375,7 @@ each search key a secret sealed with the org's data key
 (`crates/server/src/domains/data_plane/org_settings.rs`). They sync
 whole when one of them changes and when the org is put on a data plane,
 and a sync never fails the change that caused it. A shard reads them from
-its directory shard (`crates/agentd/src/lookups.rs`), so web search and
+its directory shard (`crates/agentd/src/security/lookups.rs`), so web search and
 egress keep working while the control plane is down. A setting that has
 not arrived is asked as before, which covers orgs placed before this
 change until their next settings change. The session owner's own
@@ -2478,8 +2478,8 @@ has no Memory, and there is no content search over it yet (a shell's
 `grep` reads the files). A capability's virtual tree (the product docs)
 is mounted read-only from the shard's memory, built once and shared by
 every session; its inline files are written with the create, only where
-absent, as v1 copies them (`crates/agentd/src/memory.rs`,
-`crates/agentd/src/capability_files.rs`,
+absent, as v1 copies them (`crates/agentd/src/session/memory.rs`,
+`crates/agentd/src/capabilities/capability_files.rs`,
 `crates/server/src/domains/data_plane/memory.rs`).
 
 **Parity, Phase B: Console Chat on shards (2026-11-19).** The console's
@@ -2498,7 +2498,7 @@ Discovery joins the runtime's `TurnMcpServers` hook, never the session record.
 Session-scoped MCP attachments remain their own pushed records. Weak activation
 lookups keep live grants available to credentials without retaining them after
 the turn ends; starting another session cannot clear them. See
-`crates/agentd/src/turn_mcp.rs`, `crates/server/src/injected/user_mcp_chat.rs` and
+`crates/agentd/src/capabilities/turn_mcp.rs`, `crates/server/src/injected/user_mcp_chat.rs` and
 [injected capabilities](../injected-capabilities.md) for current composition and
 protocol-5 rollout. The Chat's model is the one the org set when its definition
 was last published; changes arrive on republish.
@@ -2522,8 +2522,8 @@ limits every host shares (`everruns::database`); the index also holds the
 database count and the session's total size. Executors commit under their
 activation's captured epoch and fail closed without one; the Databases API
 (`/v1/sessions/{id}/databases`, now served by the
-shard) unfenced as the gateway (`crates/agentd/src/sqldb.rs`,
-`crates/agentd/src/hosting_sqldb.rs`). Not carried yet: a fork's copy of the
+shard) unfenced as the gateway (`crates/agentd/src/session/sqldb.rs`,
+`crates/agentd/src/runtime/hosting/sqldb.rs`). Not carried yet: a fork's copy of the
 parent's databases.
 
 **Parity, Phase B: Changes, git, chat MCP servers and task push configs
@@ -2580,11 +2580,11 @@ Memory scope shares) in process memory: a dream lived only as long as
 its turn's timer and its executor, and budgets reset per session. The
 state now stays in the control plane's `dreaming_state`, through the v1
 worker's command as the host call `dreaming_state`, scoped to the
-session as an Engine session's store is (`crates/agentd/src/hosting.rs`,
+session as an Engine session's store is (`crates/agentd/src/runtime/hosting.rs`,
 `crates/internal-protocol/src/commands/dreaming.rs`). A turn still runs
 its dream from its own timer; for one that timer did not finish, each
 executor sweeps the orgs whose sessions it mirrors and asks the control
-plane for that org's due dreams (`due_org`, `crates/agentd/src/executor.rs`).
+plane for that org's due dreams (`due_org`, `crates/agentd/src/execution/executor.rs`).
 The control plane answers a shard for its own org only, and a v1 worker's
 discovery skips every session the data plane runs, so no dream runs on
 both planes. Reader ports carry the session's Memory so a swept dream can
@@ -2657,7 +2657,7 @@ request to the control plane over the link (`POST
 /dp/v1/tenants/{org}/lookups`), and the control plane runs the command
 as the org's internal caller and seals the answer with the org's data
 key under the request's own id, so the shard in between passes on
-ciphertext (`crates/agentd/src/lookups.rs`,
+ciphertext (`crates/agentd/src/security/lookups.rs`,
 `crates/server/src/domains/data_plane/calls.rs`). Only those six
 commands go over: sandbox keys and MCP credentials are already sealed
 org secrets on the data plane, and a shard leases nothing to clean up. A
@@ -2837,7 +2837,7 @@ on the last receiver's drop; this fixes the hub retaining the channel's backing
 array and map entry afterward. It changes neither the stream's lag allowance nor
 replay/deduplication rules, and adds no periodic map scan. Profile and normal-soak
 evidence must establish its byte contribution to the overall memory target. See
-[`LiveSubscription`](../../../crates/agentd/src/stream.rs).
+[`LiveSubscription`](../../../crates/agentd/src/stream/mod.rs).
 
 **Raft payload encoding.** Replication prepares the final AppendEntries JSON
 body while selecting its existing byte-bounded prefix, rather than encoding
@@ -2846,7 +2846,7 @@ network send; the same JSON request remains readable by older voters. This
 removes one redundant pass, not the separate proposal-splitting and durable WAL
 encodes. There is no resident encoded-command cache. The first oversized entry
 still travels alone so replay of older logs can make progress. See the
-[network implementation](../../../crates/agentd/src/network.rs).
+[network implementation](../../../crates/agentd/src/cluster/network.rs).
 
 **Inline workspace accounting (2026-12-05).** The shard's memory ledger now
 counts inline file content separately from event history and the Raft log.
@@ -3305,7 +3305,7 @@ the legacy lookup route. What each former call became:
 - **Shard state.** A session's resources and leases, its dreaming state,
   its subagents (`Record::Subagent` on the feed for the control plane's
   session record) and its SQL databases are the session's own, kept in
-  its shard (`crates/agentd/src/session_records.rs`). A push config's
+  its shard (`crates/agentd/src/session/records.rs`). A push config's
   signing secret is sealed with the org's data key by the edge that takes
   it, so the shard holds ciphertext only.
 - **Pushed config, and nothing else.** Org settings (web search defaults,

@@ -1,5 +1,6 @@
 # Data plane v2
 
+* [Runtime module layout](module-layout.md) - Subsystem ownership and public import compatibility.
 * [Data plane v2: shards](design.md) - Shard-native execution for 75 000 agents: control plane, data plane v1 and Raft shards with S3.
 * [agentd namespaces and the public controller API](namespaces.md) - agentd as a runtime with one boundary, the namespace; what a controller pushes and pulls.
 * [Control plane and data plane protocol](cp-dp-protocol.md) - Config stream, org admin, feed, spend allowances and org tokens over HTTPS and JSON.

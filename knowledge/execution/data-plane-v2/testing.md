@@ -66,8 +66,8 @@ restarts the actual standalone server, verifies ownership and token stability,
 then runs the CLI recovery path and checks that a delayed reset cannot revoke a
 new claim. The public API has no reset route. A handoff before the protocol
 ratchet is refused; the proof finalizes through the existing all-voter checks.
-See [`group.rs`](../../../crates/agentd/src/group.rs),
-[`controller.rs`](../../../crates/agentd/src/controller.rs), and
+See [`group.rs`](../../../crates/agentd/src/raft/group.rs),
+[`controller.rs`](../../../crates/agentd/src/cluster/controller.rs), and
 [`install.rs`](../../../crates/agentd-testkit/tests/install.rs).
 
 ## Standalone record and lifecycle
@@ -179,7 +179,7 @@ checks independent files and values, drives the child with the parent's copied
 session-scoped model binding, retries the same id after new child turns and
 restart, and denies unauthenticated/internal-listener access. It also rejects an
 unknown cut before creating a child and refuses fork writes before protocol
-finalization. The [coordinator unit contracts](../../../crates/agentd/src/session_fork_tests.rs)
+finalization. The [coordinator unit contracts](../../../crates/agentd/src/session/fork/tests.rs)
 use real Engine reducers and authenticated encryption: mixed tool request/result
 history leaves no dangling calls, text/media survive a turn cut, unfinished cuts
 stop at the message, ciphertext is rebound to the child/org, provider source types
@@ -316,14 +316,14 @@ metadata scanning remains linear in archive count per source page.
 
 | Layer | Where | Runs | Catches | Cannot catch |
 | --- | --- | --- | --- | --- |
-| Storage proofs | `crates/agentd/src/wal_tests.rs`, `sm_snapshot_tests.rs`, `store.rs`, `restore_points.rs`, `restore.rs` tests | Every PR | Lost acknowledged entries after a crash at named points and torn tails (200 seeds, each replays exactly); refusal to truncate a torn committed record; failed fsync and rewrite fencing speculative in-memory entries; nonblocking Raft runtime and ordered vote writes after cancellation; snapshot metadata or body corruption and truncation; content-addressed blob digest mismatch; retention and restore edge cases | Faults outside the write-ahead log; real store behavior |
-| Workspace commit atomicity | `crates/agentd/src/files.rs` tests | Every agentd PR | A multi-change commit that fails after creates, repeated writes, moves, and marks restores the entries and byte ledger while keeping its replayable refusal | Full fleet write latency under load |
+| Storage proofs | `crates/agentd/src/storage/wal/tests.rs`, `sm_snapshot_tests.rs`, `store.rs`, `restore_points.rs`, `restore.rs` tests | Every PR | Lost acknowledged entries after a crash at named points and torn tails (200 seeds, each replays exactly); refusal to truncate a torn committed record; failed fsync and rewrite fencing speculative in-memory entries; nonblocking Raft runtime and ordered vote writes after cancellation; snapshot metadata or body corruption and truncation; content-addressed blob digest mismatch; retention and restore edge cases | Faults outside the write-ahead log; real store behavior |
+| Workspace commit atomicity | `crates/agentd/src/session/files.rs` tests | Every agentd PR | A multi-change commit that fails after creates, repeated writes, moves, and marks restores the entries and byte ledger while keeping its replayable refusal | Full fleet write latency under load |
 | Raft simulation | `crates/agentd/tests/raft_simulation.rs` | Every agentd PR | Acknowledged placement and fenced session-record writes surviving seeded message loss, delays, directed partitions, node shutdowns, and store-only restore; session creation, input, assignment and claim share the faulted shard | Deterministic task interleavings, sudden process crashes, WAL disk faults, and multi-shard moves |
-| Stored format | `crates/agentd/src/state_format_tests.rs`, `wal_tests.rs`, `sm_snapshot_tests.rs`, `tests/fixtures/protocol-v1/` | Every agentd PR | Renamed shard commands or snapshot fields; failure to read a real pre-ratchet WAL segment or snapshot | Published previous-release binaries running together; engine-owned records keep their own format |
+| Stored format | `crates/agentd/src/state/format_tests.rs`, `wal_tests.rs`, `sm_snapshot_tests.rs`, `tests/fixtures/protocol-v1/` | Every agentd PR | Renamed shard commands or snapshot fields; failure to read a real pre-ratchet WAL segment or snapshot | Published previous-release binaries running together; engine-owned records keep their own format |
 | Protocol ratchet | `crates/agentd-testkit/tests/protocol_upgrade.rs` | Every agentd PR | A three-node shard failing to commit the next protocol or to finish turns across ratchet activation | Mixed binaries and control-plane/data-plane roll order |
 | Mixed-binary protocol upgrade | `scripts/agentd/prove_mixed_protocol.py`, `agentd-mixed-protocol.yml` | Every PR touching agentd or its testkit | Real prior/current binaries leading in both directions during active turns; after catching up, the old voter is asked to campaign through its existing election endpoint and must actually regain leadership and complete another turn with current voters; refusal to ratchet before its replacement, then seven completed turns and the selected active version on every member | Published previous-release artifact (none yet for agentd), control-plane/data-plane roll order; every new ratchet requires an immutable previous-version source pin |
-| Snapshot visibility | `crates/agentd/src/sm.rs` tests | Every PR | Failed local snapshot persistence leaving the old live state visible; a batch or installed snapshot announcing an index ahead of, or behind its applied entry; streamed transfer round trip and refusal to serve a corrupt stored body | Disk faults outside the injected failure point |
-| Sealed turn outcomes | `crates/agentd/src/gateway_wait.rs`, `api_session.rs`, `stream.rs`, `control.rs` tests | Every PR | A sealed turn left waiting sends, cancel, stream deltas or the control plane feed in a running or idle state | End-to-end timeout timing under load |
+| Snapshot visibility | `crates/agentd/src/raft/sm.rs` tests | Every PR | Failed local snapshot persistence leaving the old live state visible; a batch or installed snapshot announcing an index ahead of, or behind its applied entry; streamed transfer round trip and refusal to serve a corrupt stored body | Disk faults outside the injected failure point |
+| Sealed turn outcomes | `crates/agentd/src/gateway/wait.rs`, `api_session.rs`, `stream.rs`, `control.rs` tests | Every PR | A sealed turn left waiting sends, cancel, stream deltas or the control plane feed in a running or idle state | End-to-end timeout timing under load |
 | Snapshot memory | `crates/agentd/tests/snapshot_memory.rs` | Every PR | A snapshot build that holds more than about one copy of the unstored events on top of the live state, the shape that ran every replica of a shard out of memory at once on the 75k run (2026-11-22) | Memory of the rest of the node; the 75k run before a release covers that |
 | Memory and writes per session | `scripts/agentd/memory_bench.py` against `scripts/agentd/memory_bench_baseline.json` | Every change to storage, snapshots or what a session holds, on the author's machine | A shard node holding more per session, a snapshot build adding more over the node, or more object store writes per turn, by over 10% on a 2 000-session feature mix | Many shards, real network and disks: the 75k run before a release |
 | Protocol models | `tests/models/data-plane-v2/` (TLA+, TLC) | Every change to a model | Interleavings of moves, epochs, grants, the feed, durability that no run is likely to hit | Drift between the model and the code |
@@ -544,7 +544,7 @@ remainders and a capacity-only unit example do not qualify final heap/RSS benefi
 
 ## Neutral per-turn MCP discovery
 
-[`turn_mcp_tests.rs`](../../../crates/agentd/src/turn_mcp_tests.rs) exercises the
+[`turn_mcp_tests.rs`](../../../crates/agentd/src/capabilities/turn_mcp/tests.rs) exercises the
 real signed MCP client against an in-process discovery service: exact recorded
 actor and input, bounded context, concurrent-call coalescing, once-per-turn
 refresh, failure without legacy fallback, signer/local-process rejection and
@@ -606,7 +606,7 @@ ends before mutations; it does not measure lock-held duration. The `apply` timer
 includes acquisition, mutation and deferred-drop waiting after unlock, while
 target discovery and publication sit outside it. Assess these bounds alongside
 completed work and client latency: less mutation work need not lower acquisition
-wait. See [the state machine](../../../crates/agentd/src/sm.rs).
+wait. See [the state machine](../../../crates/agentd/src/raft/sm.rs).
 Durations round up before bucketing, so the field is an upper bound rather than
 an exact percentile. Empty, saturated or open-ended overflow results have no
 finite bound. Named histograms are capped, excess names share one aggregate, and
@@ -617,7 +617,7 @@ Collect these diagnostic bounds from the actual soak, snapshot, WAL and workspac
 workloads before assessing apply-lock latency. The normal memory benchmark does
 not measure this percentile. Source tests establish quantile/count/boundary and
 bounded-storage semantics; they do not establish workload performance or a
-before/after improvement. Source: [prof.rs](../../../crates/agentd/src/prof.rs).
+before/after improvement. Source: [prof.rs](../../../crates/agentd/src/observability/prof.rs).
 
 ## Platform edge ownership and rollout
 

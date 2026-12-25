@@ -1,6 +1,6 @@
 //! `fsdmount`: a session's durable files as a folder in a sandbox (session
 //! files redesign, 2026-12-07). The folder is served by the file service,
-//! `fsd` (`crates/agentd/src/fsd.rs`), over HTTPS with a token for one
+//! `fsd` (`crates/agentd/src/session/fsd.rs`), over HTTPS with a token for one
 //! session.
 //!
 //! Decisions:

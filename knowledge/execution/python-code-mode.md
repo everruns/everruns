@@ -65,7 +65,7 @@ an [internal session-scoped command](../../crates/server/src/domains/code_execut
 which verifies organization ownership and the code namespace, rejects forced
 settlements, and excludes snapshots from public commands and change history.
 This binding does not change outer tool replay semantics. agentd's
-[code journal](../../crates/agentd/src/session_code_journal.rs) is session-owned
+[code journal](../../crates/agentd/src/session/records/code_journal.rs) is session-owned
 replicated state and has a storage quota; it follows session moves and snapshots
 without entering the public feed. Framework can use a private file journal or
 an injected host store. Persisting this journal does not make Engine's default

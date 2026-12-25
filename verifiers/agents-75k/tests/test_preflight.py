@@ -77,7 +77,7 @@ esac
 
     def test_one_node_full_dispatch(self):
         # A changed runtime limit must trigger a layout review in both models.
-        src = Path(__file__).resolve().parents[3] / "crates/agentd/src/stream.rs"
+        src = Path(__file__).resolve().parents[3] / "crates/agentd/src/stream/mod.rs"
         limit = CFG.layout["load_workflow"]["streams_per_node"]
         self.assertIn(f"const MAX_STREAMS: usize = {limit};", src.read_text())
         plan = cloud.preflight(CFG)

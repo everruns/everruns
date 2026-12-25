@@ -3,7 +3,7 @@
 //! A v2 org's session events live on its data plane. Observers and
 //! trace exports work from events, so the org's policy names the
 //! types they need (`TenantPolicy::events`), the data plane puts a pointer
-//! to those it commits on the feed (`agentd/src/tap.rs`), and feed ingest
+//! to those it commits on the feed (`agentd/src/state/tap.rs`), and feed ingest
 //! reads them from the session's history and hands each one here.
 //!
 //! Decisions:

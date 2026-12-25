@@ -106,13 +106,13 @@ rather than cloning or serializing the complete catalog inside every Raft
 apply. Periodic snapshots compact receipts; exhausted receipt capacity refuses
 new keys until a newer baseline arrives.
 
-Source: [mutable_projection.rs](../../../crates/agentd/src/mutable_projection.rs),
-[mutable_catalog.rs](../../../crates/agentd/src/mutable_catalog.rs),
+Source: [mutable_projection.rs](../../../crates/agentd/src/state/mutable_projection.rs),
+[mutable_catalog.rs](../../../crates/agentd/src/state/mutable_catalog.rs),
 [data_plane_mutable.rs](../../../crates/server/src/storage/repositories/data_plane_mutable.rs),
-[mutable_recovery.rs](../../../crates/agentd/src/mutable_recovery.rs) and
+[mutable_recovery.rs](../../../crates/agentd/src/state/mutable_recovery.rs) and
 [CP reconciliation](../../../crates/server/src/domains/data_plane/mutable_recovery.rs).
 Reducer, database and live-shard checks live in
-[mutable_projection_tests.rs](../../../crates/agentd/src/mutable_projection_tests.rs),
-[recovery races](../../../crates/agentd/src/mutable_recovery_tests.rs),
+[mutable_projection_tests.rs](../../../crates/agentd/src/state/mutable_projection/tests.rs),
+[recovery races](../../../crates/agentd/src/state/mutable_recovery/tests.rs),
 [feed_mutable.rs](../../../crates/server/src/domains/data_plane/tests/feed_mutable.rs)
 and [mutable_projection.rs](../../../crates/agentd-testkit/tests/mutable_projection.rs).

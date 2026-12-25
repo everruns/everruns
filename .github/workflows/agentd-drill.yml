@@ -26,8 +26,8 @@ on:
       - 'scripts/agentd/memory_restart_stall.py'
       - 'scripts/agentd/prove_store_outage.py'
       - 'scripts/agentd/prove_raft_process_faults.py'
-      - 'crates/agentd/src/wal.rs'
-      - 'crates/agentd/src/wal_faults.rs'
+      - 'crates/agentd/src/storage/wal.rs'
+      - 'crates/agentd/src/storage/wal_faults.rs'
       - 'scripts/agentd/standalone_store_probe.py'
       - '.github/workflows/agentd-drill.yml'
   schedule:

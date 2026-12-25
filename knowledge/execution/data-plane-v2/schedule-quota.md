@@ -49,10 +49,10 @@ inconsistent recovery markers; legacy enable and manual-trigger paths cannot
 bypass them. Counts report authorized capacity, including uncertain admissions,
 or a clear unavailable result.
 
-Source: [schedule_quota.rs](../../../crates/agentd/src/schedule_quota.rs),
-[schedule_quota_client.rs](../../../crates/agentd/src/schedule_quota_client.rs),
-[schedule_inventory.rs](../../../crates/agentd/src/schedule_inventory.rs),
-[node_schedule_quota.rs](../../../crates/agentd/src/node_schedule_quota.rs).
+Source: [schedule_quota.rs](../../../crates/agentd/src/execution/schedule_quota.rs),
+[schedule_quota_client.rs](../../../crates/agentd/src/execution/schedule_quota_client.rs),
+[schedule_inventory.rs](../../../crates/agentd/src/execution/schedule_inventory.rs),
+[node_schedule_quota.rs](../../../crates/agentd/src/cluster/node_schedule_quota.rs).
 Admission and recovery checks:
-[schedule_quota_tests.rs](../../../crates/agentd/src/schedule_quota_tests.rs),
+[schedule_quota_tests.rs](../../../crates/agentd/src/execution/schedule_quota/tests.rs),
 [schedule_quota.rs](../../../crates/agentd-testkit/tests/schedule_quota.rs).

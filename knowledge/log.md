@@ -1,5 +1,9 @@
 # Everruns Knowledge Update Log
 
+## 2026-12-25
+
+- Mirrored the [agentd subsystem layout](execution/data-plane-v2/module-layout.md) and preserved adapter imports.
+
 ## 2026-12-23
 
 - [All-in-one mode](execution/data-plane-v2/all-in-one.md) shares single-node

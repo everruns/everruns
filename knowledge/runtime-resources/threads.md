@@ -348,12 +348,12 @@ included. It replaces `/team`.
 ## Data plane v2 / agentd
 
 Threads and Parent communication are native capabilities (sessions, tasks), consistent
-with the native-vs-injected rule. `crates/agentd/src/subagents.rs` already
+with the native-vs-injected rule. `crates/agentd/src/execution/subagents.rs` already
 runs children on any shard from the org's catalog and bounds them by the
 capability's allow list; it reads the `threads` config instead of three. The
 assignment lives in the parent's shard task state; a thread on another shard
 reaches it through the gateway, and the thread's own turn events settle it
-(`crates/agentd/src/thread_turns.rs`, the shard's counterpart of the server's
+(`crates/agentd/src/execution/thread_turns.rs`, the shard's counterpart of the server's
 thread turn listener). A child session is never offered Threads or
 Coordinator, on either data plane (`hidden_reason_capabilities`).
 

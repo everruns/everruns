@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Smoke for `agentd k8s up --ha` (crates/agentd/src/k8s.rs, charts/agentd
+# Smoke for `agentd k8s up --ha` (crates/agentd/src/cli/k8s.rs, charts/agentd
 # ha.yaml) on the current kubectl context: a three-node shard, two
 # executors and two gateways over an in-cluster SeaweedFS (the S3 stand-in
 # Everruns uses in local dev and CI). Runs a turn, deletes a shard node and an

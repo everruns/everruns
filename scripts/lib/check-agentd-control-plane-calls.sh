@@ -13,7 +13,7 @@
 # outbound paths (`/dp/v1/tenants/...` and `/dp/v1/feed`) appear only in the
 # allowlisted files. Routes served (`.route(...)` lines: the shard's inbound
 # `/dp/v1/orgs/...`, and the control plane a standalone install runs for its
-# own shards, `install_stream.rs`) are not calls and are not checked.
+# own shards, `install/stream.rs`) are not calls and are not checked.
 #
 # Fix a violation by serving the call from an injected server or by pushing
 # the value as desired state, not by adding to the allowlist.
@@ -43,7 +43,7 @@ if grep -R -n -F '/v1/platform/auth/token' "$SRC" --include='*.rs'; then
 fi
 
 ALLOWED=(
-  "node_control.rs"   # the link: feed, allowances
+  "cluster/node_control.rs"   # the link: feed, allowances
 )
 
 PATTERN='/dp/v1/(tenants/|feed")'
@@ -52,7 +52,7 @@ FAILED=0
 checked=0
 while IFS= read -r -d '' file; do
   rel="${file#"$SRC"/}"
-  case "$rel" in *_tests.rs | tests/* | */tests/*) continue ;; esac
+  case "$rel" in *_tests.rs | */tests.rs | tests/* | */tests/*) continue ;; esac
   checked=$((checked + 1))
   skip=0
   for allowed in "${ALLOWED[@]}"; do
@@ -69,7 +69,7 @@ done < <(find "$SRC" -type f -name '*.rs' -print0)
 
 if [ "$FAILED" -ne 0 ]; then
   echo "Shard control plane calls guard failed: a shard asks its control plane only"
-  echo "through the link (node_control.rs), its injected servers, or pushed state."
+  echo "through the link (cluster/node_control.rs), its injected servers, or pushed state."
   exit 1
 fi
 

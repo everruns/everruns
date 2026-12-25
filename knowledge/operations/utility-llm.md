@@ -73,7 +73,7 @@ The default server and worker platform profiles enable the facade’s
 `utility-llm` feature and resolve `SystemUtilityLlmConfig::from_env()` during
 platform construction. Data plane v2 executors (agentd) read the same
 variables and hand the service to each session's turns through the hosting
-extensions ([hosting_actors.rs](../../crates/agentd/src/hosting_actors.rs)),
+extensions ([hosting_actors.rs](../../crates/agentd/src/runtime/hosting/actors.rs)),
 so auto approval review and guardrail checks behave as on a v1 worker; the
 Compose file passes the variables to the server and to agentd. Embedders can bypass env-based setup by constructing a
 custom `HostComposition` and calling

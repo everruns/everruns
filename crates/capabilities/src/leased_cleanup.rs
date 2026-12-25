@@ -4,7 +4,7 @@
 //!
 //! Decision: shared by the hosts that sweep leases. The worker's durable
 //! cleanup activity sweeps the control plane's table (v1 sessions); agentd
-//! sweeps the leases its own shards hold (`agentd/src/lease_sweep.rs`), so a
+//! sweeps the leases its own shards hold (`agentd/src/execution/lease_sweep.rs`), so a
 //! standalone agentd does not leak what its sessions left running.
 
 use anyhow::{Result, anyhow};

@@ -1,7 +1,7 @@
-diff --git a/crates/agentd/src/state.rs b/crates/agentd/src/state.rs
+diff --git a/crates/agentd/src/state/mod.rs b/crates/agentd/src/state/mod.rs
 index 3a6a89c..9d10b8c 100644
---- a/crates/agentd/src/state.rs
-+++ b/crates/agentd/src/state.rs
+--- a/crates/agentd/src/state/mod.rs
++++ b/crates/agentd/src/state/mod.rs
 @@ -1280,11 +1280,7 @@ impl ShardState {
                  if state.placement != Placement::Frozen {
                      return Response::Duplicate;

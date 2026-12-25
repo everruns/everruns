@@ -123,7 +123,7 @@ closes all new Raft RPCs and refuses parsed requests not yet dispatched. Standal
 runtime teardown still joins its workers and blocking writes before releasing
 its directory lease. This bounds concurrently decoded bulk work, not total
 connection memory, individual legacy entry size, or total process RSS. See
-[`network_payload.rs`](../../../crates/agentd/src/network_payload.rs).
+[`network_payload.rs`](../../../crates/agentd/src/cluster/network/payload.rs).
 
 ## A node that rejoins far behind
 

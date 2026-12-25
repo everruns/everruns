@@ -19,8 +19,8 @@ with a changed payload is refused. Public responses project an explicit set of
 configuration fields; future private Engine settings cannot appear automatically.
 The session's identity, billing group and creation labels remain fixed. Unsupported
 fields are refused rather than silently discarded. See
-[`session_record.rs`](../../../crates/agentd/src/session_record.rs) and
-[`session_dto.rs`](../../../crates/agentd/src/session_dto.rs).
+[`session_record.rs`](../../../crates/agentd/src/session/record.rs) and
+[`session_dto.rs`](../../../crates/agentd/src/session/dto.rs).
 
 ## Local ownership and shutdown
 
@@ -39,7 +39,7 @@ reaper; its lease still prevents reopen until teardown finishes. Generic in-node
 turn execution has a separate runtime: this standalone boundary stops its owned
 Raft writer, while already sent external calls may finish. It does not claim to
 join arbitrary application tasks. See
-[`serve_runtime.rs`](../../../crates/agentd/src/serve_runtime.rs).
+[`serve_runtime.rs`](../../../crates/agentd/src/install/serve/lifetime.rs).
 
 ## Deletion and retry
 
@@ -59,9 +59,9 @@ mutation pages; the namespace fence rejects delayed config pushes that try to
 restore those credentials. Shared group or agent credentials remain available to
 other sessions. The public session becomes unavailable while its identifier stays
 reserved. External calls already sent may finish, and their stale authority writes
-remain fenced. See [`session_lifecycle.rs`](../../../crates/agentd/src/session_lifecycle.rs),
-[`state_lifecycle.rs`](../../../crates/agentd/src/state_lifecycle.rs), and
-[`scoped_records.rs`](../../../crates/agentd/src/scoped_records.rs).
+remain fenced. See [`session_lifecycle.rs`](../../../crates/agentd/src/session/lifecycle.rs),
+[`state_lifecycle.rs`](../../../crates/agentd/src/state/lifecycle.rs), and
+[`scoped_records.rs`](../../../crates/agentd/src/session/scoped_records.rs).
 
 These mutations require the new protocol ratchet across the fleet before the
 first destructive step. Earlier active versions refuse them with an upgrade
@@ -91,7 +91,7 @@ custody pins independently of the next archived snapshot; snapshot pack referenc
 also include retained history. Physical collection requires an explicit custody
 release or erase policy. A crash before a page's Raft commit can leave a pinned
 orphan, favouring retained storage over a missing acknowledged history range.
-See [`deleted_history.rs`](../../../crates/agentd/src/deleted_history.rs) and
+See [`deleted_history.rs`](../../../crates/agentd/src/session/deleted_history.rs) and
 [segment packs](segment-packs.md).
 
 Previous-version live readers remain usable only through an explicit readable

@@ -17,7 +17,7 @@ nor overlay pending events on reads. An admitted steering input can advance the
 journal while a batch waits without aborting the epoch or repeating its model call.
 
 After every member can decode protocol 4 and the shard commits that format,
-[`authority_batches.rs`](../../../crates/agentd/src/authority_batches.rs) validates
+[`authority_batches.rs`](../../../crates/agentd/src/raft/authority/batches.rs) validates
 scope, epoch and every terminal outcome before changing the journal. Each command
 holds at most 128 requests and 4 MiB of encoded entries-array JSON, including
 brackets, commas and string escaping. This fixed protocol-4 budget aligns with

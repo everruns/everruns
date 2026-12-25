@@ -191,7 +191,7 @@ agentd; the retired `data_knowledge` and `platform_management` stay registered
 there as inert shells so old agents still resolve.
 
 Provider resource cleanup and decision-model execution are explicit
-[host services](../../crates/agentd/src/host.rs). The runtime retains lease
+[host services](../../crates/agentd/src/runtime/host.rs). The runtime retains lease
 claiming and retry authority; a missing cleaner records a retryable failure
 instead of treating a resource as released. Hosted composition supplies the
 provider implementations, while explicit per-turn executors keep precedence.
@@ -213,7 +213,7 @@ MCP headers and grants belong to the activation and exact input, with weak looku
 references for per-use OAuth. No native personal-server catalog or global header
 map remains in agentd. Source contracts and invariants live in
 `crates/contracts/src/runtime/capability_catalog.rs`,
-`crates/agentd/src/runtime_services.rs`, and
+`crates/agentd/src/runtime/services.rs`, and
 `scripts/lib/check-agentd-runtime-boundary.sh`.
 
 Operator hooks retain the MCP DNS/private-network and runtime egress boundary.
@@ -430,7 +430,7 @@ See [receipt storage](../../crates/server/src/storage/repositories/data_plane_in
 and [retry regressions](../../crates/server/src/domains/messages/trusted_provenance/retry_tests.rs).
 
 Sources: [neutral contract](../../crates/contracts/src/runtime/mcp_conversation.rs),
-[generic adapter](../../crates/agentd/src/runtime_conversation.rs),
+[generic adapter](../../crates/agentd/src/runtime/conversation.rs),
 [CP producer/verifier](../../crates/server/src/domains/messages/trusted_provenance/mod.rs),
 [canonical lookup](../../crates/server/src/channels/slack/actions/canonical_inputs.rs).
 

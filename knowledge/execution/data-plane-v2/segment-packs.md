@@ -12,7 +12,7 @@ tags:
 # Segment packs
 
 Status: built, 2026-11-27. Part of [design.md](design.md) ("History in S3").
-Code: `crates/agentd/src/packs.rs` (pack ids, the builder, sidecars, pins and
+Code: `crates/agentd/src/storage/packs.rs` (pack ids, the builder, sidecars, pins and
 the sweep), `store.rs` (`SegRef`, ranged reads), `sm.rs` (`Shared::flush`),
 `node_restore.rs` (`store_events`), `restore_points.rs` (sidecars beside
 snapshot copies, the legacy retirement marks) and `restore.rs` (pins).
@@ -54,7 +54,7 @@ What was built differs from the proposal below in three places:
   value rather than the clock, which can move backward across a restart.
   The serialized ID and object path keep their original shape so older
   replicas can still read new references. Restore pins share the stamp.
-  See `crates/agentd/src/packs.rs`.
+  See `crates/agentd/src/storage/packs.rs`.
 - **New pack ranges are checksummed.** Each new `SegRef` carries format 2 and
   SHA-256 digests for its events and context byte ranges. Ranged reads verify
   the length and digest before decoding events; a corrupt or truncated pack

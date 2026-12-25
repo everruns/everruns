@@ -419,8 +419,8 @@ jobs:
               # The notebooks run against all-in-one: its data plane wiring
               # broke them unseen once (#6116), so changes there run them too.
               - 'crates/server/src/all_in_one/**'
-              - 'crates/agentd/src/linked.rs'
-              - 'crates/agentd/src/install_stream.rs'
+              - 'crates/agentd/src/install/linked.rs'
+              - 'crates/agentd/src/install/stream.rs'
               - 'crates/server/src/domains/data_plane/namespace_sync.rs'
             # Framework pages whose Rust blocks crates/docs-snippets compiles.
             # A change under crates/ already sets `rust`, which runs it too.
@@ -428,9 +428,9 @@ jobs:
               - 'docs/framework/**'
             edge:
               - 'crates/edge/**'
-              - 'crates/agentd/src/gateway.rs'
-              - 'crates/agentd/src/gateway_fs.rs'
-              - 'crates/agentd/src/org_token.rs'
+              - 'crates/agentd/src/gateway/mod.rs'
+              - 'crates/agentd/src/gateway/fs.rs'
+              - 'crates/agentd/src/security/org_token.rs'
               - 'Cargo.toml'
               - 'Cargo.lock'
               - '.github/workflows/ci.yml'
@@ -486,8 +486,9 @@ jobs:
               - 'crates/contracts/src/runtime/durability.rs'
               - 'crates/core/src/engine/execution/act_client_policy.rs'
               - 'crates/core/src/engine/execution/act_nested_policy.rs'
-              - 'crates/agentd/src/session_code_journal.rs'
-              - 'crates/agentd/src/session_records*.rs'
+              - 'crates/agentd/src/session/records/code_journal.rs'
+              - 'crates/agentd/src/session/records.rs'
+              - 'crates/agentd/src/session/records/**'
               - 'crates/internal-protocol/src/commands/code_execution.rs'
               - 'crates/server/src/domains/code_execution.rs'
               - 'crates/server/src/storage/runtime/durable_tool_results.rs'

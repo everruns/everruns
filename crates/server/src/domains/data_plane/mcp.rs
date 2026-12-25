@@ -9,7 +9,7 @@
 //! - Every credential header (a literal the author wrote, or one the
 //!   catalog holds) becomes an org secret, `mcp:<BINDING>`, sealed with the
 //!   org's data key, and the header the placeholder `${BINDING}`. The
-//!   executor fills it per call (`crates/agentd/src/mcp.rs`).
+//!   executor fills it per call (`crates/agentd/src/capabilities/mcp.rs`).
 //! - A server with an OAuth grant keeps its OAuth provider and identity, and
 //!   the data plane asks the credentials server for its token per use
 //!   (`calls::MCP_CONNECTION_TOKEN`); the control plane refreshes the grant.
@@ -33,7 +33,7 @@
 //!   does, and is the one refresher. With no grant the call is
 //!   unauthorized, as on the platform. A standalone agentd, with no control
 //!   plane, still refreshes the `mcp_oauth` connections its install pushes
-//!   (`agentd/src/mcp.rs`).
+//!   (`agentd/src/capabilities/mcp.rs`).
 //! - A preset that does not resolve (removed from the catalog) leaves its
 //!   server out of the copy rather than failing the agent.
 //! - Only agents with MCP servers pay for this: the rest of a session
