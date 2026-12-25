@@ -1,5 +1,11 @@
 # Everruns Knowledge Update Log
 
+## 2026-12-25
+
+- [Injected capabilities](execution/injected-capabilities.md): the `agentd-hosted` companion is
+  folded into plain `everruns-agentd`. A linked agentd loads the controller's runtime catalog
+  itself, before argument parsing, and needs its link token for that; a local catalog wins.
+
 ## 2026-12-23
 
 - [All-in-one mode](execution/data-plane-v2/all-in-one.md) shares single-node

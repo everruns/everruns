@@ -150,7 +150,7 @@ pub use host::{Host, StandardHost};
 #[cfg(test)]
 mod runtime_claim_tests;
 
-mod capability_catalog;
+pub mod capability_catalog;
 
 mod runtime_conversation;
 mod runtime_queries;
