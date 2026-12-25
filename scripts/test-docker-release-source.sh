@@ -84,6 +84,30 @@ class ReleaseSourceTests(unittest.TestCase):
                    COMMIT_SHA=RELEASE, INPUT_AMD64_ONLY="true")
         self.assertEqual(json.loads(source.resolve(env)["arches"]), ["amd64", "arm64"])
 
+    def test_stock_only_is_an_amd64_main_snapshot(self):
+        env = self.env()
+        env.update(INPUT_TAG="", INPUT_STOCK_ONLY="true")
+        result = source.resolve(env)
+        self.assertEqual(result["stock_only"], "true")
+        self.assertEqual(result["platforms"], "linux/amd64")
+        self.assertEqual(json.loads(result["groups"]), ["server", "guest"])
+        self.assertEqual((result["is_release"], result["is_latest"]), ("false", "false"))
+
+    def test_stock_cannot_replace_release_or_pr(self):
+        for changes in (dict(INPUT_TAG="v0.46.0"), dict(INPUT_TAG="", GIT_REF="refs/heads/feature"),
+                        dict(INPUT_TAG="", EVENT_NAME="pull_request")):
+            env = self.env()
+            env.update(INPUT_STOCK_ONLY="true", **changes)
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                source.resolve(env)
+
+    def test_non_stock_keeps_all_binary_groups(self):
+        env = self.env()
+        env.update(INPUT_TAG="")
+        result = source.resolve(env)
+        self.assertEqual(json.loads(result["groups"]), ["server", "guest", "shard"])
+        self.assertEqual(result["stock_only"], "false")
+
     def test_snapshot_from_other_branch_rejected(self):
         for ref in ("refs/heads/feature", "refs/tags/v0.46.0"):
             env = self.env()
@@ -118,3 +142,99 @@ for name in ("docker-publish.yml", "sandbox-images.yml"):
         raise SystemExit(f"{name} builds with {workflow}, Dockerfile.unified with {dockerfile}")
 print(f"release binaries, the sandbox guest and Dockerfile.unified share {dockerfile}")
 PY
+
+# Exercise the actual reuse step against the Docker CLI boundary without
+# downloading an image or using registry credentials.
+python3 - <<'PYTEST'
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import textwrap
+
+workflow = Path(".github/workflows/docker-publish.yml").read_text()
+step = workflow.split("- name: Reuse exact stock image if published", 1)[1]
+body = textwrap.dedent(step.split("        run: |\n", 1)[1].split("\n\n  #", 1)[0])
+sha = "a" * 40
+digest = "sha256:" + "b" * 64
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    docker = root / "docker"
+    docker.write_text('''#!/usr/bin/env bash
+set -eu
+if [ "$1" = pull ]; then
+  case "$CASE" in
+    absent) echo "manifest unknown" >&2; exit 1 ;;
+    outage) echo "network unavailable" >&2; exit 1 ;;
+    *) exit 0 ;;
+  esac
+fi
+case "$*" in
+  *Config.Labels*) if [ "$CASE" = mismatch ]; then echo bogus; else echo "$SHA"; fi ;;
+  *RepoDigests*) if [ "$CASE" = malformed ]; then echo bogus; else echo "ghcr.io/everruns/everruns@$DIGEST"; fi ;;
+  *) exit 2 ;;
+esac
+''')
+    docker.chmod(0o755)
+    for case, success, reuse in (("exists", True, True), ("absent", True, False),
+                                 ("outage", False, False), ("mismatch", False, False),
+                                 ("malformed", False, False)):
+        output = root / "output"
+        summary = root / "summary"
+        output.write_text("")
+        summary.write_text("")
+        env = dict(os.environ, PATH=f"{root}:{os.environ['PATH']}", SHA=sha,
+                   DIGEST=digest, CASE=case, IMAGE_BASE="ghcr.io/everruns",
+                   RUNNER_TEMP=tmp, GITHUB_OUTPUT=str(output), GITHUB_STEP_SUMMARY=str(summary))
+        result = subprocess.run(["bash", "-c", body], env=env, capture_output=True, text=True)
+        assert (result.returncode == 0) == success, (case, result.stderr, result.stdout)
+        assert output.read_text() == (f"digest={digest}\n" if reuse else ""), case
+print("stock reuse: exact digest, absent, registry outage, mismatched revision, malformed digest")
+PYTEST
+
+# Scheduled v2 deduplication must require a real successful suite, not a skipped
+# run. Manual requests always reach image resolution.
+python3 - <<'PYTEST'
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import textwrap
+
+workflow = Path(".github/workflows/v2-workflows.yml").read_text()
+part = workflow.split("- name: Resolve or build the images under test", 1)[1]
+body = textwrap.dedent(part.split("        run: |\n", 1)[1].split("\n\n  workflows:", 1)[0])
+sha = "a" * 40
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    for name, content in (
+        ("date", "#!/bin/sh\necho 2026-12-23T00:00:00Z\n"),
+        ("gh", """#!/bin/bash
+case "$*" in
+  *workflows/v2-workflows.yml/runs*) echo 123 ;;
+  *runs/123/jobs*) echo "$PREVIOUS" ;;
+  *) exit 2 ;;
+esac
+"""),
+        ("docker", "#!/bin/sh\n[ \"$1 $2\" = 'manifest inspect' ]\n"),
+    ):
+        script = root / name
+        script.write_text(content)
+        script.chmod(0o755)
+    for event, previous, reuse in (
+        ("schedule", "success", True),
+        ("schedule", "skipped", False),
+        ("schedule", "failure", False),
+        ("workflow_dispatch", "success", False),
+    ):
+        output, summary = root / "output", root / "summary"
+        output.write_text("")
+        summary.write_text("")
+        env = dict(os.environ, PATH=f"{root}:{os.environ['PATH']}", REPO="everruns/everruns",
+                   MAIN_SHA=sha, INPUT_TAG="", EVENT_NAME=event, RUN_ID="456",
+                   PREVIOUS=previous, GITHUB_OUTPUT=str(output), GITHUB_STEP_SUMMARY=str(summary))
+        result = subprocess.run(["bash", "-c", body], env=env, capture_output=True, text=True)
+        assert result.returncode == 0, (event, previous, result.stderr, result.stdout)
+        assert output.read_text() == ("reuse=true\n" if reuse else f"reuse=false\ntag={sha}\n")
+print("scheduled v2 dedup: actual completion only; skipped/failed and manual checks run")
+PYTEST
