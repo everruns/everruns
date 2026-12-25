@@ -49,7 +49,7 @@ Cancel an active schedule.
 
 ### `list_schedules`
 
-List the session's live (enabled) schedules. Finished and cancelled schedules are left out unless the agent passes `include_finished: true`, which adds the 20 most recent. The result also reports `finished_total`.
+List the session's live (enabled) schedules, plus any the system stopped (budget ran out, runaway, quota recheck), since those may need attention. Finished and cancelled schedules are left out unless the agent passes `include_finished: true`, which adds the 20 most recent. The result also reports `finished_total`.
 
 ## Recurring background tasks
 
