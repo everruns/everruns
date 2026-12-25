@@ -691,7 +691,7 @@ async fn epoch_fleet(cp: &ControlPlane, id: SessionId) -> EpochFleet {
     let url = format!("http://{}", listener.local_addr().unwrap());
     let app = Router::new()
         .route(
-            "/dp/v1/orgs/{org}/sessions/{session}/mutable-recovery",
+            "/v1/namespaces/{org}/sessions/{session}/mutable-recovery",
             axum::routing::post(epoch_call),
         )
         .with_state(fleet.clone());
@@ -900,7 +900,7 @@ async fn reconciliation_uses_registered_plane_key_and_link_instead_of_global_or_
     let response = cp
         .http
         .post(format!(
-            "{}/dp/v1/orgs/{}/sessions/{id}/mutable-recovery",
+            "{}/v1/namespaces/{}/sessions/{id}/mutable-recovery",
             row.url,
             org_public(ORG)
         ))

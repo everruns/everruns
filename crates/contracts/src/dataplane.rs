@@ -464,7 +464,7 @@ pub struct ConfigPosition {
     pub applied_version: u64,
 }
 
-/// `GET /dp/v1/orgs/{org}/config/unknown?epoch={e}`: after a control plane
+/// `POST /v1/namespaces/{ns}/config/unknown`: after a control plane
 /// restore, what the data plane holds that the restored epoch doesn't know.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ConfigDiff {
