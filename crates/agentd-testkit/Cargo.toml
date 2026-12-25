@@ -13,7 +13,9 @@ homepage.workspace = true
 workspace = true
 
 [dependencies]
-everruns-agentd-hosted = { path = "../agentd-hosted" }
+# The hosted catalog, to check plain agentd against a product node
+# (`tests/composition.rs`).
+everruns-capabilities = { workspace = true, features = ["embedded-platform-docs", "environment-capabilities", "hosted-integration-catalog", "portable-builtins", "a2a", "ag-ui"] }
 # `agentd-testnode edge` runs the platform edge in process.
 everruns-edge = { path = "../edge" }
 everruns-agentd = { path = "../agentd", features = ["store-faults"] }

@@ -3936,23 +3936,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "everruns-agentd-hosted"
-version = "0.55.0"
-dependencies = [
- "anyhow",
- "everruns",
- "everruns-agentd",
- "everruns-capabilities",
- "everruns-contracts",
- "everruns-core",
- "everruns-integrations",
- "futures",
- "reqwest",
- "serde_json",
- "tokio",
-]
-
-[[package]]
 name = "everruns-agentd-testkit"
 version = "0.55.0"
 dependencies = [
@@ -3966,7 +3949,7 @@ dependencies = [
  "eventsource-stream",
  "everruns",
  "everruns-agentd",
- "everruns-agentd-hosted",
+ "everruns-capabilities",
  "everruns-contracts",
  "everruns-core",
  "everruns-edge",
@@ -4827,7 +4810,6 @@ dependencies = [
  "dotenvy",
  "everruns",
  "everruns-agentd",
- "everruns-agentd-hosted",
  "everruns-capabilities",
  "everruns-cli-contract",
  "everruns-contracts",

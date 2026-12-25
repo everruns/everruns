@@ -46,6 +46,7 @@ monty = ["everruns-integrations/monty"]
 # Hosted product composition is opt-in so library hosts do not compile every
 # integration. Server and worker share this registry and its feature gates.
 hosted-integration-catalog = [
+    "leased-cleanup",
     "dep:everruns-integrations",
     "everruns-integrations/bashkit",
     "everruns-integrations/boxd",
@@ -69,6 +70,17 @@ hosted-integration-catalog = [
     "dep:everruns-integrations-experimental",
     "everruns-integrations-experimental/agentid",
     "dep:everruns-ard",
+]
+# Releasing leased provider resources (`leased_cleanup`): every host that
+# sweeps leases, plain agentd included, without the hosted catalog.
+leased-cleanup = [
+    "dep:everruns-integrations",
+    "everruns-integrations/boxd",
+    "everruns-integrations/browserless",
+    "everruns-integrations/daytona",
+    "everruns-integrations/e2b",
+    "everruns-integrations/kubernetes-sandbox",
+    "everruns-integrations/modal",
 ]
 # Outbound A2A delegation is product-owned and optional for lightweight hosts.
 a2a = ["everruns-core/a2a", "dep:url"]

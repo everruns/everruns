@@ -1106,7 +1106,7 @@ jobs:
             -p serve-example-hello -p serve-example-revenue-analyst \
             -p serve-example-ag-ui -p serve-example-a2a -p serve-example-agentcore \
             -p serve-example-agentcore-workspace \
-            -p everruns-agentd -p everruns-agentd-hosted -p everruns-agentd-testkit -p everruns-edge --message-format=json \
+            -p everruns-agentd -p everruns-agentd-testkit -p everruns-edge --message-format=json \
             -- --test-threads=1 \
             | tee "$RUNNER_TEMP/agentd-custody-build.jsonl"
           for example in support-agent everruns-support-agent coding-review-agent research-agent incident-commander-agent bashkit-repo-agent code-mode-mcp-agent foreman-agent; do

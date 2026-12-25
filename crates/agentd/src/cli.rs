@@ -573,14 +573,40 @@ where
     if truthy("AGENTD_ALLOW_SECRET_RESOLVER") {
         crate::secret_sources::allow_resolver(true);
     }
+    let args: Vec<std::ffi::OsString> = args.into_iter().map(Into::into).collect();
+    // A linked node asks its controller for the runtime catalog before
+    // anything else, `--help` included, so a node never starts (or reports
+    // itself usable) against a catalog it could not read. An operator's local
+    // catalog (`--capability-catalog`, `AGENTD_CAPABILITY_CATALOG`) wins and
+    // is loaded below.
+    let local_catalog = std::env::var_os("AGENTD_CAPABILITY_CATALOG").is_some()
+        || args.iter().any(|arg| {
+            arg == "--capability-catalog"
+                || arg.to_string_lossy().starts_with("--capability-catalog=")
+        });
+    let linked_catalog = match std::env::var("AGENTD_CONTROL_PLANE")
+        .ok()
+        .filter(|root| !root.is_empty())
+    {
+        Some(root) if !local_catalog => {
+            let token = crate::node_control::link_token().ok_or_else(|| {
+                anyhow::anyhow!("linked agentd requires AGENTD_DP_TOKEN for the controller catalog")
+            })?;
+            crate::capability_catalog::fetch_from_controller(&root, &token).await?
+        }
+        _ => None,
+    };
     let cli = Cli::parse_from(args);
-    let host: Arc<dyn Host> = if let Some(path) = cli.capability_catalog {
-        Arc::new(crate::capability_catalog::CatalogHost {
+    let catalog = match cli.capability_catalog {
+        Some(path) => Some(crate::capability_catalog::load(&path)?),
+        None => linked_catalog,
+    };
+    let host: Arc<dyn Host> = match catalog {
+        Some(catalog) => Arc::new(crate::capability_catalog::CatalogHost {
             inner: host,
-            catalog: crate::capability_catalog::load(&path)?,
-        })
-    } else {
-        host
+            catalog,
+        }),
+        None => host,
     };
     match cli.command {
         Mode::Node {

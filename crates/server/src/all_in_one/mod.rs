@@ -154,7 +154,7 @@ pub async fn run(prepared: Prepared, no_migrations: bool) -> Result<()> {
 }
 
 /// `everruns-server agentd ...`: one data plane role, run by this binary
-/// with the product capabilities, as the deployments' separate shard,
+/// (plain agentd, plus the edge), as the deployments' separate shard,
 /// executor, file service and edge processes run it. `args` are what follows
 /// `agentd`; `edge` is the platform API router (crates/edge), anything else
 /// is agentd's own command line.
@@ -169,7 +169,7 @@ pub async fn run_agentd(args: Vec<std::ffi::OsString>) -> Result<()> {
 }
 
 /// [`run_agentd`] over a deployment's own `base_host` (the SaaS adds its
-/// drivers), which gets the product composition.
+/// drivers); plain agentd loads the controller catalog itself.
 #[cfg(feature = "all-in-one")]
 pub async fn run_agentd_with(
     base_host: everruns_agentd::StandardHost,
@@ -180,8 +180,8 @@ pub async fn run_agentd_with(
         let edge = std::iter::once(std::ffi::OsString::from("edge"));
         return everruns_edge::cli::run_from(edge.chain(args.into_iter().skip(1))).await;
     }
-    let host = everruns_agentd_hosted::configured_host_with(base_host).await?;
-    everruns_agentd::cli::run_from(host, program().chain(args)).await
+    // Plain agentd: it fetches the controller's catalog itself when linked.
+    everruns_agentd::cli::run_from(base_host, program().chain(args)).await
 }
 
 /// [`run`] with a deployment's own API server and data plane host.
@@ -189,8 +189,8 @@ pub async fn run_agentd_with(
 /// `server` is the API, built after [`prepare`] so its configuration reads the
 /// environment this mode wrote; it must serve on `HTTP_ADDR`. `base_host` is
 /// the host the deployment's separate data plane processes start from; the
-/// product capabilities and the controller's catalog are composed over it
-/// here, as `everruns-agentd-hosted` does for those processes.
+/// controller's catalog is composed over it here, as plain agentd does for
+/// those processes.
 #[cfg(feature = "all-in-one")]
 pub async fn run_with<F>(
     prepared: Prepared,
@@ -343,12 +343,16 @@ where
     // the catalog from the API that just became healthy, before any turns run.
     let link_token = everruns_agentd::node_control::link_token()
         .context("all-in-one data plane requires its prepared link token")?;
-    let host = everruns_agentd_hosted::configured_host_for_controller_with(
-        base_host,
+    let catalog = everruns_agentd::capability_catalog::fetch_from_controller(
         &format!("{cp}{API_PREFIX}"),
         &link_token,
     )
-    .await?;
+    .await?
+    .context("the API serves no runtime capability catalog")?;
+    let host = everruns_agentd::capability_catalog::CatalogHost {
+        inner: Arc::new(base_host),
+        catalog,
+    };
     let mut linked = everruns_agentd::linked::start(
         everruns_agentd::linked::LinkedConfig {
             data: data.join("agentd"),

@@ -50,10 +50,12 @@ fn explicit_decision_executor_and_other_extensions_survive_host_composition() {
 }
 
 #[test]
-fn configured_executor_is_supplied_without_changing_generic_default() {
+fn configured_executor_replaces_the_generic_default() {
+    // Plain agentd releases provider leases and runs decision models itself
+    // (the TypeSafe-bound executor); an embedder may replace either.
     let generic = StandardHost::new();
-    assert!(generic.lease_cleanup().is_none());
-    assert!(generic.decision_model_executor().is_none());
+    assert!(generic.lease_cleanup().is_some());
+    assert!(generic.decision_model_executor().is_some());
     let backends = attach_decision_executor(HostBackends::in_memory(), None);
     assert!(backends.tool_context_extensions_factory.is_none());
     let executor: Arc<dyn DecisionModelExecutor> = Arc::new(Executor);
