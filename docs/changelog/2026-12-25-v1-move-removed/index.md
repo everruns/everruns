@@ -21,5 +21,11 @@ further. A later version leaves an organization with v1 sessions where it is:
 its records stay readable, and new sessions are not placed on agentd. See
 [moving from data plane v1](/agentd/operations/#moving-from-data-plane-v1).
 
-Before: `everruns-server dataplane move-orgs <plane> all-v1`.
-After: run 0.55, which moves them on its own.
+Before, an operator could move what was left by hand:
+
+```bash
+everruns-server dataplane move-orgs <data_plane_id> all-v1
+```
+
+After, that command is gone: run 0.55, which moves them on its own, before
+upgrading past it.
