@@ -132,7 +132,7 @@ impl Batcher {
         tokio::spawn(async move {
             let permits = Arc::new(Semaphore::new(IN_FLIGHT));
             // When the last batch was cut (see [`BATCH_WINDOW`]).
-            let mut last_cut: Option<std::time::Instant> = None;
+            let mut last_cut: Option<tokio::time::Instant> = None;
             while let Some(first) = rx.recv().await {
                 let waited = std::time::Instant::now();
                 // The semaphore is never closed, so acquiring cannot fail.
@@ -143,7 +143,7 @@ impl Batcher {
                 if let Some(since) = last_cut.map(|at| at.elapsed()).filter(|s| *s < window) {
                     tokio::time::sleep(window - since).await;
                 }
-                last_cut = Some(std::time::Instant::now());
+                last_cut = Some(tokio::time::Instant::now());
                 // Everything that arrived while we waited for a permit joins.
                 let mut bytes = first.1;
                 let mut batch = vec![(first.0, first.2)];
@@ -304,7 +304,8 @@ mod tests {
     /// Commands that keep arriving while writes run back to back share
     /// entries: with the window, a steady stream costs far fewer Raft
     /// entries (one fsync each on every node) than commands.
-    #[tokio::test]
+    // Drive the arrivals and batch window on the same virtual clock.
+    #[tokio::test(start_paused = true)]
     async fn commands_arriving_back_to_back_share_an_entry() {
         let sizes = Arc::new(parking_lot::Mutex::new(Vec::new()));
         let batcher = Batcher::spawn_with(

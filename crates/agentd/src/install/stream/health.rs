@@ -470,7 +470,10 @@ mod sse_tests {
     use axum::body::{Body, to_bytes};
     use axum::http::Request;
     use tower::ServiceExt as _;
-    #[tokio::test]
+
+    // The timeout bounds polling for a terminal event. Decoding the 25k-org
+    // fixture on blocking workers should not consume that polling budget.
+    #[tokio::test(start_paused = true)]
     async fn an_oversized_health_after_sse_headers_sends_actionable_error_without_cursor_advance() {
         let store = Store::open("memory://").unwrap();
         let first = FeedRecord {
