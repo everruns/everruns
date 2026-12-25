@@ -130,7 +130,8 @@ async fn hosted_endpoint_verifies_the_organization_owners_key_even_without_a_kid
     let f = fixture().await;
     // Exercise production startup wiring: no opt-in verifier can bypass the
     // placement-bound provider installed by from_env.
-    let state = everruns_server::injected::from_env(f.cp.db.clone(), "http://localhost/api").await;
+    let state =
+        everruns_server::injected::from_env(f.cp.db.clone(), None, "http://localhost/api").await;
     let definition = state
         .definitions()
         .into_iter()

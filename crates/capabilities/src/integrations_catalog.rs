@@ -249,7 +249,6 @@ pub fn data_plane_capability_registry_for_grade(grade: DeploymentGrade) -> Capab
     let mut registry = crate::capabilities::portable_capability_registry();
     register_capabilities(&mut registry, grade);
     crate::capabilities::register_node_capabilities(&mut registry, grade);
-    crate::capabilities::register_control_plane_native_capabilities(&mut registry);
     registry
 }
 

@@ -871,6 +871,13 @@ mod tests {
             "duckduckgo",
             "shell_code_mode",
             "slack_model_view",
+            "citation_retrieval",
+            "citation_web",
+            "citation_verification",
+            "published_views",
+            // Retired shells: resolve everywhere, contribute nothing.
+            "data_knowledge",
+            "platform_management",
         ] {
             assert!(plain.has(id), "{id} runs on a node alone");
         }
@@ -881,6 +888,7 @@ mod tests {
             "user_mcp",
             "plugins",
             "model_scout",
+            "openrouter_workspace",
         ] {
             assert!(!plain.has(id), "{id} reads control-plane data");
         }

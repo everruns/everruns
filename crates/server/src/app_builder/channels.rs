@@ -88,7 +88,12 @@ impl ChannelStates {
             deps.rate_limiter("poppy"),
             a2a_replay_store,
         );
-        let injected = crate::injected::from_env(deps.db.clone(), &deps.auth.config.base_url).await;
+        let injected = crate::injected::from_env(
+            deps.db.clone(),
+            deps.encryption.clone(),
+            &deps.auth.config.base_url,
+        )
+        .await;
         let injected = Arc::new(
             crate::injected::workload::register(
                 injected,

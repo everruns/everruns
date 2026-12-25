@@ -154,6 +154,8 @@ fn data_plane_leaves_out_exactly_the_served_capabilities() {
         served,
         [
             "knowledge",
+            "model_scout",
+            "openrouter_workspace",
             "platform",
             "plugins",
             "poppy_client",

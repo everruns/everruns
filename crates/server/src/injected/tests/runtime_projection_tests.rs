@@ -242,3 +242,36 @@ fn nodes_bind_bare_served_capabilities_to_this_server() {
         &everruns_capabilities::capabilities::SLACK_MODEL_VIEW_CAPABILITY_ID.to_string()
     ));
 }
+
+/// The OpenRouter tools call OpenRouter with the org's provider key, which
+/// only this server holds: a node that meets them bare binds them here.
+#[test]
+fn nodes_bind_bare_openrouter_capabilities_to_this_server() {
+    let served = [
+        hosted::definition_of(
+            &everruns_integrations::openrouter::ModelScoutCapability,
+            BASE_URL,
+        ),
+        hosted::definition_of(
+            &everruns_integrations::openrouter::OpenRouterWorkspaceCapability,
+            BASE_URL,
+        ),
+    ];
+    let catalog = super::super::runtime_catalog::catalog(&served).unwrap();
+    let projected = catalog
+        .project(&json!({"capabilities":["model_scout",{"ref":"openrouter_workspace"}]}))
+        .unwrap();
+    let refs: Vec<_> = projected["capabilities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry.get("ref").unwrap_or(entry).clone())
+        .collect();
+    assert_eq!(
+        refs,
+        [
+            json!("injected:model_scout"),
+            json!("injected:openrouter_workspace")
+        ]
+    );
+}

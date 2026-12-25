@@ -153,3 +153,19 @@ item = "outcome"
 side = "v1"
 reason = "Served whole by the control plane (register_served_capabilities): attach_for_data_plane rewrites `user_mcp` to its injected copy and the runtime catalog maps a bare `user_mcp` the same way, so agentd carries no native copy."
 approved = "2026-12-23 owner, project thread"
+
+[[accepted]]
+point = "W1"
+capability = "model_scout"
+item = "outcome"
+side = "v1"
+reason = "Served whole by the control plane (register_served_capabilities): its tools call OpenRouter with the org's provider key, which only the server holds. attach_for_data_plane rewrites `model_scout` to its injected copy and the runtime catalog maps a bare `model_scout` the same way, so agentd carries no native copy."
+approved = ""
+
+[[accepted]]
+point = "W1"
+capability = "openrouter_workspace"
+item = "outcome"
+side = "v1"
+reason = "Served whole by the control plane (register_served_capabilities): its tools call OpenRouter with the org's provider key, which only the server holds. attach_for_data_plane rewrites `openrouter_workspace` to its injected copy and the runtime catalog maps a bare `openrouter_workspace` the same way, so agentd carries no native copy."
+approved = ""
