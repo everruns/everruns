@@ -432,10 +432,7 @@ pub fn routes() -> Router<Arc<Gateway>> {
                 .get(get_namespace)
                 .delete(delete_namespace),
         )
-        .route(
-            "/v1/namespaces/{ns}/config/unknown",
-            post(namespaces::config_unknown),
-        )
+        .route("/v1/namespaces/{ns}/config/unknown", post(config_unknown))
         .route("/v1/namespaces/{ns}/agents", get(list_agents))
         .route(
             "/v1/namespaces/{ns}/agents/{agent}",
