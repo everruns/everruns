@@ -272,10 +272,13 @@ fn segments(dir: &Path) -> Vec<std::path::PathBuf> {
 /// Kill the process: drop the log, then cut the active segment anywhere
 /// past the last acknowledged byte and maybe leave garbage where the next
 /// record was being written.
-async fn crash(wal: Wal, dir: &Path, durable_len: u64, rng: &mut Rng) {
+fn crash(wal: Wal, dir: &Path, durable_len: u64, rng: &mut Rng) {
+    // The flusher may still own the writer after the last Wal is dropped.
+    // Drain userspace bytes under its lock before cutting the file so no
+    // buffered write can land after the simulated crash. Do not fsync or
+    // advance durable_len: all unacknowledged bytes remain eligible for loss.
+    wal.inner.lock().writer.flush().expect("drain before crash");
     drop(wal);
-    // Let the flusher see the log is gone.
-    tokio::task::yield_now().await;
     let Some(active) = segments(dir).pop() else {
         return;
     };
@@ -383,7 +386,7 @@ async fn acknowledged_entries_survive_any_crash_and_torn_tail() {
                     append_unacked(&wal, batch);
                 }
             }
-            crash(wal, dir, durable_len, &mut rng).await;
+            crash(wal, dir, durable_len, &mut rng);
         }
     }
 }

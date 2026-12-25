@@ -283,7 +283,9 @@ async fn jumbo_calibration_yields_and_busy_sampling_does_not_queue_payloads_or_c
         .unwrap();
     let mut ticks = 0;
     tokio::pin!(worker);
-    tokio::time::timeout(Duration::from_secs(5), async {
+    // The heartbeat below is the responsiveness check. Leave room for
+    // debug builds to serialize 32 MiB on a shared CI runner.
+    tokio::time::timeout(Duration::from_secs(60), async {
         loop {
             tokio::select! {
                 result = &mut worker => { result.unwrap(); break; }
