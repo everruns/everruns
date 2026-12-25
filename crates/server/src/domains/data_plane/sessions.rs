@@ -341,8 +341,6 @@ pub async fn created(
         Joining {
             initial_files,
             layer,
-            importing: false,
-            check: false,
         },
     )
     .await;
@@ -384,20 +382,12 @@ pub(crate) struct Joining<'a> {
     pub initial_files: &'a [InitialFile],
     /// Its own settings, as a layer over its agent.
     pub layer: Option<AgentConfigOverlay>,
-    /// A moved v1 session: closed to messages until the move activates it
-    /// (`moves.rs`).
-    pub importing: bool,
-    /// Only ask whether the data plane would take the create: everything
-    /// before it runs as for the create (the agent's revision published, the
-    /// sandbox key sealed, as the org's next session would), and the session
-    /// itself is neither created nor marked (`moves::check_session`).
-    pub check: bool,
 }
 
 /// Create `session` on `org_id`'s data plane, its agent delivered first
 /// (retry-safe: the same id is the same session); its agent's key and the
 /// data plane's id. Whether its messages go there is the caller's
-/// ([`created`], `moves.rs`).
+/// ([`created`]).
 pub(crate) async fn create_on_plane(
     cp: &ControlPlane,
     org_id: i64,
@@ -409,8 +399,6 @@ pub(crate) async fn create_on_plane(
     let Joining {
         initial_files,
         layer,
-        importing,
-        check,
     } = joining;
     let record = cp.db.get_session(org_id, session).await?;
     let (key, definition) = declaration(
@@ -446,15 +434,8 @@ pub(crate) async fn create_on_plane(
             initial_files,
             sandbox: sandbox.as_ref(),
             memory: &memory,
-            importing,
             owner,
         };
-        if check {
-            // A refusal is the answer, not a reason to ask again.
-            plane.check_session(&public, &new).await?;
-            let data_plane = plane.id().unwrap_or_default().to_owned();
-            return Ok((key, data_plane));
-        }
         match plane.create_session(&public, &new).await {
             Ok(()) => {
                 let data_plane = plane.id().unwrap_or_default().to_owned();

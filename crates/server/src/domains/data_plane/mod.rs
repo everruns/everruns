@@ -72,10 +72,10 @@ pub mod operator_cli;
 pub mod org_settings;
 pub mod outbox;
 pub mod providers;
-pub mod retire_v1;
 mod runtime_refresh;
 pub mod sandboxes;
 pub mod schedules;
+pub(crate) mod seed_files;
 pub mod session_plane;
 pub mod session_records;
 pub mod sessions;
@@ -223,9 +223,6 @@ pub struct NewSession<'a> {
     /// The control plane's Memory mounts it has (`/memory/user`, ...),
     /// whose files stay in the control plane (`data_plane::memory`).
     pub memory: &'a [String],
-    /// A moved v1 session being imported: closed to messages until it is
-    /// activated (`moves.rs`).
-    pub importing: bool,
     /// The person who owns it (`resolved_owner_user_id`): whose own tool
     /// approval settings its turns take (`org_settings.rs`).
     pub owner: Option<uuid::Uuid>,
@@ -261,10 +258,6 @@ pub trait DataPlane: Send + Sync {
     /// `POST /v1/namespaces/{org}/sessions`: create the org's session
     /// ([`NewSession`]). Creating again is a no-op.
     async fn create_session(&self, org: &str, session: &NewSession<'_>) -> anyhow::Result<()>;
-    /// The same with `?dry_run=true`: whether the data plane would
-    /// take [`create_session`](Self::create_session) with the same body,
-    /// changing nothing there. The refusal's reason when it would not.
-    async fn check_session(&self, org: &str, session: &NewSession<'_>) -> anyhow::Result<()>;
     /// `POST /v1/namespaces/{org}/sessions/{id}/commands/{command}`: a declared session
     /// command the control plane runs on one of the org's sessions itself
     /// (`messages`: an agent trigger's run, a channel's message, where a
@@ -361,9 +354,6 @@ fn session_body(session: &NewSession<'_>) -> anyhow::Result<Value> {
     if !servers.is_empty() {
         body["servers"] = serde_json::to_value(servers)?;
     }
-    if session.importing {
-        body["importing"] = serde_json::json!(true);
-    }
     if let Some(owner) = session.owner {
         body["owner"] = serde_json::json!(owner);
     }
@@ -410,10 +400,6 @@ impl DataPlane for NoDataPlane {
     }
 
     async fn create_session(&self, _: &str, _: &NewSession<'_>) -> anyhow::Result<()> {
-        Ok(())
-    }
-
-    async fn check_session(&self, _: &str, _: &NewSession<'_>) -> anyhow::Result<()> {
         Ok(())
     }
 
@@ -625,21 +611,6 @@ impl DataPlane for HttpDataPlane {
             anyhow::bail!("the data plane refused session creation (HTTP {status}): {reason}");
         }
         Ok(())
-    }
-
-    async fn check_session(&self, org: &str, session: &NewSession<'_>) -> anyhow::Result<()> {
-        let url = format!("{}/sessions?dry_run=true", self.namespace_url(org));
-        let response = self
-            .request(reqwest::Method::POST, url)
-            .json(&session_body(session)?)
-            .send()
-            .await?;
-        let status = response.status();
-        if status.is_success() {
-            return Ok(());
-        }
-        let reason = everruns_contracts::http_body::error_text(response).await;
-        anyhow::bail!("the data plane would refuse the session (HTTP {status}): {reason}")
     }
 
     async fn session_command(

@@ -187,8 +187,9 @@ repository tool without the sandbox workspace, an OAuth MCP grant with no
 token): v2 was meant as an architecture swap with no functional change, so
 parity is a goal with its own verifier, not a feature-by-feature check. Its
 points (weights and gates in `points.toml`) cover wiring, production
-shapes, differential scenarios on both planes, moves, and a read-only
-`check-orgs` against production. Decisions:
+shapes and differential scenarios on both planes (the move points and the
+production `check-orgs` gate were retired with the v1 move on 2026-12-25).
+Decisions:
 
 - **No staging level.** L1 is cargo tests, L2 a local stack with both
   planes, L4 the production plane read-only. Production definitions never
@@ -200,6 +201,3 @@ shapes, differential scenarios on both planes, moves, and a read-only
   extensions) to a checked manifest, and the verifier diffs them.
 - **Intended differences are written down once.** A difference passes only
   when `accepted.toml` names it exactly, with the owner's reason.
-- **A move checks before it switches.** Since the session check endpoint,
-  a session v2 would refuse stays on v1 untouched, so P1 finds the refusals
-  before a move batch rather than after.

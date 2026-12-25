@@ -36,15 +36,6 @@ share_min = 1.0
 # D2: share of inventory items (generated from code) with at least one D1 row.
 inventory_share_min = 1.0
 
-[moves]
-# M2: the largest histories a move must carry within its limits.
-large_history_mb = 400
-huge_history_mb = 8000
-
-[production]
-# P1: sessions `everruns-server dataplane check-orgs` reports it would refuse.
-refused_max = 0
-
 [approval]                   # not fingerprinted
 # Earlier goal fingerprints whose results still count.
 carry_from = []

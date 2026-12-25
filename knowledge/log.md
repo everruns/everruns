@@ -2,6 +2,9 @@
 
 ## 2026-12-25
 
+- [Retiring data plane v1](execution/data-plane-v2/v1-retirement.md): the automatic v1 move is
+  removed after 0.55; an install still on v1 upgrades through 0.55. The v2 parity verifier drops
+  its move points and the production `check-orgs` gate ([verifiers](operations/verifiers.md)).
 - [Control plane and data plane protocol](execution/data-plane-v2/cp-dp-protocol.md): the private
   `/dp/v1/orgs/...` routes on agentd are gone; the namespace API carries config, sessions and
   session commands, and a namespace create can pin its shard. The link keeps capabilities, feed,

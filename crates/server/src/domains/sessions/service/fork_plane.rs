@@ -145,7 +145,7 @@ pub(crate) async fn seed_fork(
     to.import(listed.values, secrets)
         .await
         .map_err(|e| anyhow::anyhow!(e.to_string()))?;
-    crate::domains::data_plane::moves::copy_files(parent, &child_plane).await?;
+    crate::domains::data_plane::seed_files::copy_files(parent, &child_plane).await?;
     Ok(fork_sequence)
 }
 
