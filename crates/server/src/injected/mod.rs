@@ -31,6 +31,7 @@
 pub mod dreaming_metadata;
 pub mod hosted;
 pub mod knowledge_base;
+mod openrouter;
 pub mod platform_chat;
 mod runtime_authority;
 mod runtime_catalog;
@@ -217,6 +218,7 @@ fn trusted_from_env() -> Option<SessionTokenVerifier> {
 /// and never opens unauthenticated access.
 pub async fn from_env(
     db: Arc<crate::storage::StorageBackend>,
+    encryption: Option<Arc<crate::storage::EncryptionService>>,
     base_url: &str,
 ) -> InjectedCapabilities {
     let configured = std::env::var(BASE_URL_ENV)
@@ -241,8 +243,12 @@ pub async fn from_env(
         ))
         .await;
     let calls = capabilities.calls();
+    let [model_scout, openrouter_workspace] =
+        openrouter::services(base_url, configs.clone(), db.clone(), encryption);
     capabilities
         .register(Arc::new(knowledge))
+        .register(Arc::new(model_scout))
+        .register(Arc::new(openrouter_workspace))
         .register(Arc::new(crate::channels::email::tools::EmailTools::new(
             db.clone(),
             base_url,

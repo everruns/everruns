@@ -9,6 +9,8 @@ pub(super) const SERVED_WHOLE: &[&str] = &[
     "knowledge",
     everruns_capabilities::capabilities::PLUGINS_CAPABILITY_ID,
     everruns_capabilities::capabilities::POPPY_CLIENT_CAPABILITY_ID,
+    everruns_integrations::openrouter::MODEL_SCOUT_CAPABILITY_ID,
+    everruns_integrations::openrouter::OPENROUTER_WORKSPACE_CAPABILITY_ID,
 ];
 
 pub(super) fn catalog(

@@ -181,10 +181,14 @@ MCP records remain in the control plane.
 
 A data plane node carries no copy of a capability the server serves whole
 (Knowledge, Plugins, Poppy, Slack's actions, Platform, the person's MCP
-servers: `register_served_capabilities`). The server rewrites agents it sends
+servers, and the OpenRouter model catalog and workspace, which use the org's
+provider key: `register_served_capabilities`). The server rewrites agents it sends
 to the served copy, and its runtime catalog maps a bare id to the same target,
 so a definition a node meets unrewritten still binds there. Slack's served
 definition depends on `slack_model_view`, which stays native on the node.
+Every other capability, citations and published views included, runs on plain
+agentd; the retired `data_knowledge` and `platform_management` stay registered
+there as inert shells so old agents still resolve.
 
 Provider resource cleanup and decision-model execution are explicit
 [host services](../../crates/agentd/src/host.rs). The runtime retains lease

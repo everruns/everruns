@@ -3,6 +3,7 @@ an imported 75k run, the plan, checkpoints and the attempt journal, all
 against a temporary results store."""
 
 import contextlib
+import datetime as dt
 import io
 import json
 import os
@@ -11,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 from engine import cli
 from engine import store as T
@@ -48,6 +50,10 @@ class EndToEnd(unittest.TestCase):
         with open(os.path.join(self.tmp, "ev", "report.json")) as f:
             return json.load(f)
 
+    # The fixture run is from 2026-11-23; evidence older than 30 days scores
+    # half, so pin the clock instead of letting the test expire with time.
+    @mock.patch("engine.score.now_utc",
+                lambda: dt.datetime(2026, 11, 24, tzinfo=dt.timezone.utc))
     def test_climb_loop(self):
         _, partial = self.main("--import-run", RUN, "--commit", "4e2953d0")
         self.assertIn("Proven agents 0", partial)
