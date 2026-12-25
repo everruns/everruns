@@ -1,6 +1,6 @@
 //! The rest of the control plane contract against the shards (data plane v2
-//! step 7): the link's token, org tokens at the gateway, an org's data key
-//! and sealed secrets, suspension, export and feed replay.
+//! step 7): the link's token, org tokens at the gateway, a namespace's
+//! secrets on executors, closing a namespace, and feed replay.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
@@ -9,42 +9,32 @@ mod support;
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
-use everruns_agentd::dp::{ConfigAck, ConfigChange, ConfigUpdate};
+use everruns_agentd::dp::{ConfigChange, ConfigUpdate};
 use everruns_agentd::node_control::ControlPlane;
 use everruns_agentd_testkit::fake_cp::FakeCp;
 use everruns_contracts::dataplane_seal as seal;
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
-use support::Fleet;
+use support::{Fleet, org};
 
-const ORG: &str = "org-a";
+use org::ORG;
 const LINK: &str = "link-secret";
 static CALLER_HTTP: LazyLock<reqwest::Client> =
     LazyLock::new(|| reqwest::Client::builder().no_proxy().build().unwrap());
 
-fn agent(id: &str) -> Value {
-    let mut package = everruns_agentd_testkit::definition("worker").unwrap();
-    package["name"] = json!(id);
-    json!({ "kind": "Agent", "agent_id": id, "revision": 1, "package": package })
-}
-
-async fn linked(org_tokens: bool) -> (Fleet, FakeCp) {
+/// A fleet without an install, whose gateway takes org tokens signed by
+/// the control plane (an install's nodes take only the fleet's token).
+/// Members run their own definitions: an org's pushed agents need an
+/// install's namespace.
+async fn linked() -> (Fleet, FakeCp) {
     let cp = FakeCp::start().await.unwrap();
     cp.set_link_token(LINK);
     cp.set_balance(ORG, 10_000_000);
     let mut link = ControlPlane::new(cp.url.clone());
     link.token = Some(LINK.into());
-    link.jwks_url = org_tokens.then(|| cp.jwks_url());
+    link.jwks_url = Some(cp.jwks_url());
     let mut fleet = Fleet::start_with_cp(Some(link)).await;
     fleet.executor(1);
-    let update = ConfigUpdate {
-        epoch: 1,
-        version: 1,
-        base_version: 0,
-        changes: vec![agent("helper")],
-    };
-    let ack = cp.push_config(&fleet.base(), ORG, &update).await.unwrap();
-    assert_eq!(ack, ConfigAck::Ok { applied_version: 1 });
     (fleet, cp)
 }
 
@@ -88,17 +78,8 @@ async fn wait_turns(fleet: &Fleet, token: &str, session: &str, turns: u64) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_link_and_the_gateway_take_only_tokens_they_trust() {
-    let (fleet, cp) = linked(true).await;
-    // The link: config without the link's token is refused.
-    let (status, _) = as_caller(
-        &fleet,
-        None,
-        Method::PUT,
-        &format!("/dp/v1/orgs/{ORG}/config/1/2"),
-        json!({ "epoch": 1, "version": 2, "base_version": 1, "changes": [] }),
-    )
-    .await;
-    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (fleet, cp) = linked().await;
+    // The link: a feed replay without the link's token is refused.
     let (status, _) = as_caller(
         &fleet,
         Some("wrong"),
@@ -109,8 +90,8 @@ async fn the_link_and_the_gateway_take_only_tokens_they_trust() {
     .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 
-    // Org tokens: none, a forged one, another org's.
-    let create = json!({ "org": ORG, "agent_ref": "helper" });
+    // Org tokens: none, a forged one, one for another data plane.
+    let create = json!({ "agent": everruns_agentd_testkit::definition("worker").unwrap() });
     let mine = cp.org_token(ORG, "sessions:write").unwrap();
     let theirs = cp.org_token("org-b", "sessions:write").unwrap();
     let forged = everruns_agentd_testkit::signer::Signer::new("cp-key-1")
@@ -125,7 +106,6 @@ async fn the_link_and_the_gateway_take_only_tokens_they_trust() {
         (None, StatusCode::UNAUTHORIZED),
         (Some(forged.as_str()), StatusCode::UNAUTHORIZED),
         (Some(elsewhere.as_str()), StatusCode::UNAUTHORIZED),
-        (Some(theirs.as_str()), StatusCode::FORBIDDEN),
     ] {
         let (status, body) =
             as_caller(&fleet, token, Method::POST, "/v1/sessions", create.clone()).await;
@@ -198,28 +178,12 @@ async fn the_link_and_the_gateway_take_only_tokens_they_trust() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn secrets_open_only_on_executors_and_suspension_stops_new_turns() {
-    let (mut fleet, cp) = linked(false).await;
+async fn secrets_open_only_on_executors_and_a_closed_namespace_stops_new_turns() {
+    let (fleet, cp) = org::org_fleet(&[]).await;
     let base = fleet.base();
-    // Enable the org with its data key, wrapped under the data plane's key.
-    let dp_key = seal::random_key();
-    let data_key = seal::random_key();
-    let wrapped =
-        seal::wrap_data_key(&dp_key, ORG, "dk-1", &data_key, seal::random_nonce()).unwrap();
-    let (status, ack) = cp
-        .call(
-            &base,
-            Method::PUT,
-            &format!("/dp/v1/orgs/{ORG}"),
-            &json!({ "command_id": "enable-1", "wrapped_data_key": wrapped, "data_key_id": "dk-1" }),
-        )
-        .await
-        .unwrap();
-    assert_eq!(status, StatusCode::OK, "{ack}");
-    assert_eq!(ack["accepted"], true);
     let sealed = seal::seal(
-        &data_key,
-        "dk-1",
+        &org::DATA_KEY,
+        org::DATA_KEY_ID,
         ORG,
         "github",
         1,
@@ -227,46 +191,30 @@ async fn secrets_open_only_on_executors_and_suspension_stops_new_turns() {
         seal::random_nonce(),
     )
     .unwrap();
-    let ack = cp
-        .push_config(
-            &base,
-            ORG,
-            &ConfigUpdate {
-                epoch: 1,
-                version: 2,
-                base_version: 1,
-                changes: vec![ConfigChange::Secret(sealed.clone()).to_value()],
-            },
-        )
-        .await
-        .unwrap();
-    assert_eq!(ack, ConfigAck::Ok { applied_version: 2 });
-    let executor = fleet.executor(2);
-    assert!(executor.secret(ORG, "github").await.is_err(), "no key yet");
-    executor.set_dp_key(dp_key);
+    cp.push(
+        &base,
+        ORG,
+        &org::DATA_KEY,
+        &ConfigUpdate {
+            epoch: 1,
+            version: 2,
+            base_version: 1,
+            changes: vec![ConfigChange::Secret(sealed).to_value()],
+        },
+    )
+    .await
+    .unwrap();
+    let executor = org::org_executor(&fleet);
     assert_eq!(executor.secret(ORG, "github").await.unwrap(), b"ghp_token");
     assert!(executor.secret(ORG, "missing").await.is_err());
 
-    // Suspension: new turns wait, the org event reaches the feed; resume.
-    let session = {
-        let created = fleet
-            .post("/v1/sessions", json!({ "org": ORG, "agent_ref": "helper" }))
-            .await;
-        created["id"].as_str().unwrap().to_owned()
-    };
+    // Closed: new turns wait, the org event reaches the feed; reopen.
+    let session = org::session(&fleet, &cp).await;
     fleet.say(&session, "one").await;
     fleet.turns(&session, 1).await;
-    let suspend = json!({ "command_id": "s-1", "state": "suspended", "reason": "billing" });
-    let (_, ack) = cp
-        .call(
-            &base,
-            Method::POST,
-            &format!("/dp/v1/orgs/{ORG}/state"),
-            &suspend,
-        )
+    cp.namespace(&base, ORG, Method::PUT, "", &json!({ "open": false }))
         .await
         .unwrap();
-    assert_eq!(ack["accepted"], true, "{ack}");
     // Every leader and executor hears within a poll.
     tokio::time::sleep(everruns_agentd::tenants::POLL * 3).await;
     fleet.say(&session, "two").await;
@@ -274,7 +222,7 @@ async fn secrets_open_only_on_executors_and_suspension_stops_new_turns() {
     let view = fleet.get(&format!("/v1/sessions/{session}")).await;
     assert_eq!(
         view["turns_completed"], 1,
-        "a suspended org started a turn: {view}"
+        "a closed namespace started a turn: {view}"
     );
     fleet
         .until("the suspension reaches the feed", || async {
@@ -282,77 +230,19 @@ async fn secrets_open_only_on_executors_and_suspension_stops_new_turns() {
                 .contains(&(ORG.to_owned(), "suspended".to_owned()))
         })
         .await;
-    let resume = json!({ "command_id": "s-2", "state": "active" });
-    cp.call(
-        &base,
-        Method::POST,
-        &format!("/dp/v1/orgs/{ORG}/state"),
-        &resume,
-    )
-    .await
-    .unwrap();
+    cp.namespace(&base, ORG, Method::PUT, "", &json!({ "open": true }))
+        .await
+        .unwrap();
     fleet.turns(&session, 2).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn an_export_lands_in_the_store_and_a_replay_is_stored_once() {
-    let (fleet, cp) = linked(false).await;
+async fn a_replay_is_stored_once() {
+    let (fleet, cp) = org::org_fleet(&[]).await;
     let base = fleet.base();
-    let session = fleet
-        .post("/v1/sessions", json!({ "org": ORG, "agent_ref": "helper" }))
-        .await["id"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let session = org::session(&fleet, &cp).await;
     fleet.say(&session, "go").await;
     fleet.turns(&session, 1).await;
-
-    let (_, ack) = cp
-        .call(
-            &base,
-            Method::POST,
-            &format!("/dp/v1/orgs/{ORG}/exports"),
-            &json!({ "command_id": "x-1", "export_id": "e-1" }),
-        )
-        .await
-        .unwrap();
-    assert_eq!(ack["accepted"], true, "{ack}");
-    fleet
-        .until("the export is done", || async {
-            let (_, status) = cp
-                .call(
-                    &base,
-                    Method::GET,
-                    &format!("/dp/v1/orgs/{ORG}/commands/x-1"),
-                    &Value::Null,
-                )
-                .await
-                .unwrap();
-            assert_ne!(status["state"], "failed", "{status}");
-            status["state"] == "done"
-        })
-        .await;
-    let compressed = fleet
-        .store()
-        .get_object(&format!("orgs/{ORG}/exports/e-1.tar.zst"))
-        .await
-        .unwrap();
-    let tar = zstd_decode(&compressed);
-    let names = tar_names(&tar);
-    assert!(names.contains(&"config.json".to_owned()), "{names:?}");
-    assert!(
-        names.contains(&format!("sessions/{session}.json")),
-        "{names:?}"
-    );
-    let exported: Vec<Value> =
-        serde_json::from_slice(&tar_entry(&tar, &format!("sessions/{session}.json"))).unwrap();
-    assert!(exported.len() > 1, "export omitted the session's history");
-    assert!(
-        exported
-            .iter()
-            .all(|event| event["sequence"].as_i64().is_some()),
-        "export contains an unsequenced event"
-    );
 
     // Replay the whole archived feed: the control plane stores nothing twice.
     fleet
@@ -388,121 +278,4 @@ async fn an_export_lands_in_the_store_and_a_replay_is_stored_once() {
         "every replayed record was a repeat"
     );
     assert_eq!(cp.usage(), usage, "usage is stored once");
-}
-
-fn zstd_decode(bytes: &[u8]) -> Vec<u8> {
-    zstd::decode_all(bytes).unwrap()
-}
-
-fn tar_names(tar: &[u8]) -> Vec<String> {
-    let mut archive = tar::Archive::new(tar);
-    archive
-        .entries()
-        .unwrap()
-        .map(|e| e.unwrap().path().unwrap().display().to_string())
-        .collect()
-}
-
-fn tar_entry(tar: &[u8], name: &str) -> Vec<u8> {
-    use std::io::Read;
-
-    let mut archive = tar::Archive::new(tar);
-    let mut entry = archive
-        .entries()
-        .unwrap()
-        .map(Result::unwrap)
-        .find(|entry| entry.path().unwrap().as_ref() == std::path::Path::new(name))
-        .expect("exported session entry");
-    let mut bytes = Vec::new();
-    entry.read_to_end(&mut bytes).unwrap();
-    bytes
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn canonical_inputs_are_exact_link_only_rows_while_public_history_stays_projected() {
-    let (fleet, cp) = linked(true).await;
-    let mine = cp.org_token(ORG, "sessions:write").unwrap();
-    let (status, created) = as_caller(
-        &fleet,
-        Some(&mine),
-        Method::POST,
-        "/v1/sessions",
-        json!({"org":ORG,"agent_ref":"helper"}),
-    )
-    .await;
-    assert_eq!(status, StatusCode::CREATED, "{created}");
-    let session = created["id"].as_str().unwrap();
-    let input = everruns_contracts::typed_id::MessageId::new();
-    let metadata = json!({"everruns_trusted_provenance":"private-cp-canary","_channel_id":"private-channel-canary","custom":{"public":"visible"}});
-    let actor = json!({"actor_id":"U_PRIVATE","source":"slack"});
-    let (status, admitted) = as_caller(
-        &fleet,
-        Some(LINK),
-        Method::POST,
-        &format!("/dp/v1/orgs/{ORG}/sessions/{session}/messages"),
-        json!({"id":input,"text":"go","metadata":metadata,"external_actor":actor}),
-    )
-    .await;
-    assert!(status.is_success(), "{admitted}");
-    wait_turns(&fleet, &mine, session, 1).await;
-    let path = format!(
-        "/dp/v1/orgs/{ORG}/sessions/{session}/canonical-inputs?paged=1&types=turn.completed"
-    );
-    for token in [None, Some("wrong"), Some(mine.as_str())] {
-        let (status, _) = as_caller(&fleet, token, Method::GET, &path, Value::Null).await;
-        assert_eq!(status, StatusCode::UNAUTHORIZED);
-    }
-    let (status, _) = as_caller(
-        &fleet,
-        Some(LINK),
-        Method::GET,
-        &path.replace(&format!("/orgs/{ORG}/"), "/orgs/org-b/"),
-        Value::Null,
-    )
-    .await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
-    let (status, rows) = as_caller(&fleet, Some(LINK), Method::GET, &path, Value::Null).await;
-    assert_eq!(status, StatusCode::OK, "{rows}");
-    let rows = rows["events"].as_array().unwrap();
-    assert_eq!(
-        rows.len(),
-        1,
-        "canonical read cannot include other event types"
-    );
-    assert_eq!(rows[0]["event_type"], "input.message");
-    assert_eq!(rows[0]["data"]["message"]["id"], input.to_string());
-    assert_eq!(rows[0]["data"]["message"]["metadata"], metadata);
-    assert_eq!(rows[0]["data"]["message"]["external_actor"], actor);
-    assert!(rows[0]["sequence"].as_i64().unwrap() > 0);
-    for (token, path) in [
-        (
-            LINK,
-            format!("/dp/v1/orgs/{ORG}/sessions/{session}/events?paged=1"),
-        ),
-        (LINK, format!("/dp/v1/orgs/{ORG}/sessions/{session}/log")),
-        (mine.as_str(), format!("/v1/sessions/{session}/events")),
-        (mine.as_str(), format!("/v1/sessions/{session}/messages")),
-    ] {
-        let (status, public) =
-            as_caller(&fleet, Some(token), Method::GET, &path, Value::Null).await;
-        assert_eq!(status, StatusCode::OK, "{public}");
-        let public = public.to_string();
-        assert!(
-            !public.contains("private-cp-canary") && !public.contains("private-channel-canary"),
-            "{public}"
-        );
-        assert!(
-            public.contains("visible"),
-            "reviewed public metadata survives: {public}"
-        );
-    }
-    let (status, _) = as_caller(
-        &fleet,
-        Some(&mine),
-        Method::GET,
-        &format!("/v1/sessions/{session}/canonical-inputs"),
-        Value::Null,
-    )
-    .await;
-    assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
 }

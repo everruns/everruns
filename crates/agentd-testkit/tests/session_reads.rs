@@ -29,7 +29,7 @@ async fn read(fleet: &Fleet, cp: &FakeCp, session: &str, read: &str) -> (StatusC
     cp.call(
         &fleet.base(),
         Method::GET,
-        &format!("/dp/v1/orgs/{ORG}/sessions/{session}/{read}"),
+        &format!("/v1/namespaces/{ORG}/sessions/{session}/reads/{read}"),
         &Value::Null,
     )
     .await
@@ -190,7 +190,7 @@ async fn the_control_plane_reads_a_v2_session_and_records_a_reaction() {
         .call(
             &fleet.base(),
             Method::GET,
-            &format!("/dp/v1/orgs/org_other/sessions/{session}/trace"),
+            &format!("/v1/namespaces/org_other/sessions/{session}/reads/trace"),
             &Value::Null,
         )
         .await

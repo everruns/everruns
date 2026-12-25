@@ -1,4 +1,5 @@
-//! A fake control plane serving `/dp/v1` to the shards (data plane v2 step
+//! A fake control plane serving `/dp/v1` (feed, allowances) to the shards
+//! and driving them through the namespace API (data plane v2 step
 //! 6, design.md "Levels", level 2): a ledger that grants spend allowances
 //! from each org's balance and takes settlements, a feed store, and knobs
 //! that break it the ways the failure suite needs (down, lost replies,
@@ -22,7 +23,7 @@ use axum::http::StatusCode;
 use axum::routing::post;
 use axum::{Json, Router};
 use everruns_agentd::dp::{
-    AllowanceGrant, AllowanceRequest, ConfigAck, ConfigUpdate, FeedAck, FeedBatch, Record,
+    AllowanceGrant, AllowanceRequest, ConfigUpdate, FeedAck, FeedBatch, Record,
 };
 use parking_lot::Mutex;
 
@@ -420,35 +421,154 @@ impl FakeCp {
             .is_ok()
     }
 
-    /// Push `update` for `org` to a data plane gateway, as the outbox
-    /// does: retried until the data plane answers (a directory shard that
-    /// is electing a leader answers 5xx for a moment), for up to 30 s.
-    pub async fn push_config(
+    /// `PUT /v1/namespaces/{org}` on a data plane: create the namespace
+    /// with `data_key` as its key, as the control plane creates one for an
+    /// org with its data key (`namespace_sync.rs`).
+    pub async fn ensure_namespace(
         &self,
         gateway: &str,
         org: &str,
+        data_key: &everruns_contracts::dataplane_seal::Key,
+    ) -> anyhow::Result<()> {
+        use base64::Engine as _;
+        let key = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(data_key);
+        self.namespace(
+            gateway,
+            org,
+            reqwest::Method::PUT,
+            "",
+            &serde_json::json!({ "key": key }),
+        )
+        .await?;
+        Ok(())
+    }
+
+    /// Send `update`'s changes for `org` to a data plane's namespace API,
+    /// as the control plane's outbox does (`namespace_sync.rs`): secrets as
+    /// values (opened with `data_key`, the namespace's key), a connection
+    /// with its token secret, the policy's taps as `stream_events`.
+    pub async fn push(
+        &self,
+        gateway: &str,
+        org: &str,
+        data_key: &everruns_contracts::dataplane_seal::Key,
         update: &ConfigUpdate,
-    ) -> anyhow::Result<ConfigAck> {
-        let http = reqwest::Client::builder().no_proxy().build()?;
-        let url = format!(
-            "{gateway}/dp/v1/orgs/{org}/config/{}/{}",
-            update.epoch, update.version
-        );
-        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(30);
-        let token = self.knobs.link_token.lock().clone();
-        loop {
-            let mut request = http.put(&url).json(update);
-            if let Some(token) = &token {
-                request = request.bearer_auth(token);
-            }
-            let sent = request.send().await;
-            let error = match sent {
-                Ok(reply) if reply.status().is_success() => return Ok(reply.json().await?),
-                Ok(reply) if reply.status().is_client_error() => {
-                    anyhow::bail!("{url}: {}", reply.status())
+    ) -> anyhow::Result<()> {
+        use everruns_agentd::dp::ConfigChange;
+        use reqwest::Method;
+        use serde_json::json;
+        let seg = |name: &str| urlencoding::encode(name).into_owned();
+        let value = |secret: &everruns_agentd::dp::SealedSecret| -> anyhow::Result<String> {
+            let plain = everruns_contracts::dataplane_seal::unseal(data_key, org, secret)
+                .map_err(|e| anyhow::anyhow!("secret {}: {e}", secret.secret_id))?;
+            Ok(String::from_utf8(plain)?)
+        };
+        let mut secrets = BTreeMap::new();
+        let mut connections = Vec::new();
+        let mut rest = Vec::new();
+        for change in &update.changes {
+            match ConfigChange::parse(change) {
+                Some(ConfigChange::Secret(secret)) => {
+                    secrets.insert(secret.secret_id.clone(), secret);
                 }
-                Ok(reply) => anyhow::anyhow!("{url}: {}", reply.status()),
-                Err(error) => error.into(),
+                Some(ConfigChange::Connection(connection)) => connections.push(connection),
+                Some(change) => rest.push(change),
+                None => anyhow::bail!("a change of an unknown kind: {change}"),
+            }
+        }
+        for connection in connections {
+            if let Some(key) = connection.connection_id.strip_prefix("setting:") {
+                let path = format!("/settings/{}", seg(key));
+                self.namespace(gateway, org, Method::PUT, &path, &connection.settings)
+                    .await?;
+                continue;
+            }
+            let secret = secrets.remove(&connection.token_secret_id).ok_or_else(|| {
+                anyhow::anyhow!(
+                    "connection {} without its token secret",
+                    connection.connection_id
+                )
+            })?;
+            let refresh = match connection.refresh_owner {
+                everruns_agentd::dp::RefreshOwner::DataPlane => "agentd",
+                everruns_agentd::dp::RefreshOwner::ControlPlane => "controller",
+            };
+            let body = json!({
+                "value": value(&secret)?,
+                "connection": {
+                    "id": connection.connection_id,
+                    "kind": connection.kind,
+                    "settings": connection.settings,
+                    "refresh": refresh,
+                },
+            });
+            let path = format!("/secrets/{}", seg(&secret.secret_id));
+            self.namespace(gateway, org, Method::PUT, &path, &body)
+                .await?;
+        }
+        for secret in secrets.into_values() {
+            let path = format!("/secrets/{}", seg(&secret.secret_id));
+            let body = json!({ "value": value(&secret)? });
+            self.namespace(gateway, org, Method::PUT, &path, &body)
+                .await?;
+        }
+        for change in rest {
+            match change {
+                ConfigChange::Agent(agent) => {
+                    let path = format!("/agents/{}", seg(&agent.agent_id));
+                    let body = json!({ "definition": agent.package, "catalog": agent.card });
+                    self.namespace(gateway, org, Method::PUT, &path, &body)
+                        .await?;
+                }
+                ConfigChange::Policy(policy) => {
+                    let body = json!({ "stream_events": policy.events });
+                    self.namespace(gateway, org, Method::PUT, "", &body).await?;
+                }
+                ConfigChange::RuntimePolicy(policy) => {
+                    let body = serde_json::to_value(policy)?;
+                    self.namespace(gateway, org, Method::PUT, "/settings/runtime", &body)
+                        .await?;
+                }
+                ConfigChange::Removal { of, id } => {
+                    let path = match of.as_str() {
+                        "agent" => format!("/agents/{}", seg(&id)),
+                        "secret" => format!("/secrets/{}", seg(&id)),
+                        "connection" => match id.strip_prefix("setting:") {
+                            Some(key) => format!("/settings/{}", seg(key)),
+                            None => format!("/secrets/{}", seg(&id)),
+                        },
+                        other => anyhow::bail!("a removal of {other}"),
+                    };
+                    self.namespace(gateway, org, Method::DELETE, &path, &json!(null))
+                        .await?;
+                }
+                ConfigChange::Secret(_) | ConfigChange::Connection(_) => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// `method` `/v1/namespaces/{org}{rest}` on a data plane, retried while
+    /// it answers 5xx (a directory shard electing a leader answers 503 for
+    /// a moment), for up to 30 s; a 4xx fails at once.
+    pub async fn namespace(
+        &self,
+        gateway: &str,
+        org: &str,
+        method: reqwest::Method,
+        rest: &str,
+        body: &serde_json::Value,
+    ) -> anyhow::Result<serde_json::Value> {
+        let path = format!("/v1/namespaces/{org}{rest}");
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(30);
+        loop {
+            let error = match self.call(gateway, method.clone(), &path, body).await {
+                Ok((status, reply)) if status.is_success() => return Ok(reply),
+                Ok((status, reply)) if status.is_client_error() => {
+                    anyhow::bail!("{method} {path}: {status}: {reply}")
+                }
+                Ok((status, reply)) => anyhow::anyhow!("{method} {path}: {status}: {reply}"),
+                Err(error) => error,
             };
             if tokio::time::Instant::now() >= deadline {
                 return Err(error);

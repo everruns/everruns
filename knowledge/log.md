@@ -2,6 +2,10 @@
 
 ## 2026-12-25
 
+- [Control plane and data plane protocol](execution/data-plane-v2/cp-dp-protocol.md): the private
+  `/dp/v1/orgs/...` routes on agentd are gone; the namespace API carries config, sessions and
+  session commands, and a namespace create can pin its shard. The link keeps capabilities, feed,
+  allowances and feed replay.
 - [Injected capabilities](execution/injected-capabilities.md): the `agentd-hosted` companion is
   folded into plain `everruns-agentd`. A linked agentd loads the controller's runtime catalog
   itself, before argument parsing, and needs its link token for that; a local catalog wins.

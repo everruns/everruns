@@ -3,7 +3,7 @@ refuse, read from its output (stdout and stderr together).
 
 The command asks agentd, per v1 session of each named org, everything a
 create runs, without placing the session (`POST
-/dp/v1/orgs/{org}/session-checks`). It prints one line per org and one line
+/v1/namespaces/{org}/sessions?dry_run=true`). It prints one line per org and one line
 per refused session; it never moves or creates anything.
 """
 

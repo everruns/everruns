@@ -112,7 +112,7 @@ helper models, web search).
 
 | Route | Behavior |
 | --- | --- |
-| `POST /v1/namespaces/{ns}/sessions` | Create a session: `{"agent_id": "...", "labels": {...}}`, or `{"agent": <definition>, "labels": {...}}` for a one-off agent. Optional: `id` (your id for it; creating again is a no-op), `initial_files`, `owner`. `?dry_run=true` checks the create and changes nothing. Returns the session with its `id`. |
+| `POST /v1/namespaces/{ns}/sessions` | Create a session: `{"agent_id": "...", "labels": {...}}`, or `{"agent": <definition>, "labels": {...}}` for a one-off agent. Optional: `id` (your id for it; creating again is a no-op), `initial_files`, `owner`, `shard` (place it on that shard; unset, agentd picks one). `?dry_run=true` checks the create and changes nothing. Returns the session with its `id`. |
 | `GET /v1/namespaces/{ns}/sessions?label=k=v&limit=n` | List the namespace's sessions matching every `label`, newest first (`limit` up to 1000, default 100). |
 | `POST /v1/sessions` | The same; in the default namespace unless the body names `"namespace"`. |
 | `GET /v1/sessions?label=k=v&limit=n` | List sessions of every namespace. Each carries its `namespace`. |

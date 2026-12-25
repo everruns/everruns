@@ -15,7 +15,7 @@ mod support;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use everruns_agentd::dp::{ConfigAck, ConfigUpdate};
+use everruns_agentd::dp::ConfigUpdate;
 use everruns_agentd::gateway::Gateway;
 use everruns_agentd::node_control::ControlPlane;
 use everruns_agentd::org_token::OrgTokens;
@@ -225,8 +225,14 @@ async fn the_edge_adds_under_5ms_p99() {
     let mut link = ControlPlane::new(cp.url.clone());
     link.token = Some(LINK.into());
     link.jwks_url = Some(cp.jwks_url());
-    let mut fleet = Fleet::start_with_cp(Some(link)).await;
-    fleet.executor(1);
+    let dp_key = everruns_contracts::dataplane_seal::random_key();
+    link.dp_key = Some(everruns_agentd::node_control::DpKey(dp_key));
+    let mut fleet = Fleet::start_with_install(Some(link)).await;
+    fleet.executor(1).set_dp_key(dp_key);
+    let data_key = everruns_contracts::dataplane_seal::random_key();
+    cp.ensure_namespace(&fleet.base(), ORG, &data_key)
+        .await
+        .unwrap();
     let mut package = everruns_agentd_testkit::definition("echo").unwrap();
     package["name"] = json!("helper");
     let update = ConfigUpdate {
@@ -237,8 +243,9 @@ async fn the_edge_adds_under_5ms_p99() {
             json!({ "kind": "Agent", "agent_id": "helper", "revision": 1, "package": package }),
         ],
     };
-    let ack = cp.push_config(&fleet.base(), ORG, &update).await.unwrap();
-    assert_eq!(ack, ConfigAck::Ok { applied_version: 1 });
+    cp.push(&fleet.base(), ORG, &data_key, &update)
+        .await
+        .unwrap();
     let tokens = Arc::new(OrgTokens::new(Some(cp.jwks_url()), Some("dp-local".into())));
     let gateway = Gateway::new(fleet.topology());
     gateway.set_link_token(Some(LINK.into()));

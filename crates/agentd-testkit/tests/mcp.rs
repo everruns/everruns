@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use everruns::hosting::services::{McpAuthProvider, McpAuthRequest};
-use everruns_agentd::dp::{ConfigAck, ConfigChange, ConfigUpdate};
+use everruns_agentd::dp::{ConfigChange, ConfigUpdate};
 use everruns_agentd::mcp::{Bindings, MCP_OAUTH, OrgMcp, mcp_binding_secret};
 use everruns_agentd::node_control::ControlPlane;
 use everruns_agentd::providers::OrgMaterial;
@@ -71,23 +71,13 @@ fn pct(mut values: Vec<Duration>, p: usize) -> Duration {
 async fn an_orgs_mcp_credentials_open_on_its_executors_and_one_refreshes_a_grant() {
     let cp = FakeCp::start().await.unwrap();
     cp.set_balance(ORG, 10_000_000);
-    let mut fleet = Fleet::start_with_cp(Some(ControlPlane::new(cp.url.clone()))).await;
-    let base = fleet.base();
-
     let dp_key = seal::random_key();
     let data_key = seal::random_key();
-    let wrapped =
-        seal::wrap_data_key(&dp_key, ORG, "dk-1", &data_key, seal::random_nonce()).unwrap();
-    let (status, ack) = cp
-        .call(
-            &base,
-            Method::PUT,
-            &format!("/dp/v1/orgs/{ORG}"),
-            &json!({ "command_id": "enable-1", "wrapped_data_key": wrapped, "data_key_id": "dk-1" }),
-        )
-        .await
-        .unwrap();
-    assert_eq!(status, StatusCode::OK, "{ack}");
+    let mut link = ControlPlane::new(cp.url.clone());
+    link.dp_key = Some(everruns_agentd::node_control::DpKey(dp_key));
+    let mut fleet = Fleet::start_with_install(Some(link)).await;
+    let base = fleet.base();
+    cp.ensure_namespace(&base, ORG, &data_key).await.unwrap();
 
     let sealed = |id: &str, revision: u64, plain: &[u8]| {
         seal::seal(
@@ -104,32 +94,31 @@ async fn an_orgs_mcp_credentials_open_on_its_executors_and_one_refreshes_a_grant
     let binding = mcp_binding_secret(BINDING);
     let mut package = everruns_agentd_testkit::definition("echo").unwrap();
     package["name"] = json!("helper");
-    let ack = cp
-        .push_config(
-            &base,
-            ORG,
-            &ConfigUpdate {
-                epoch: 1,
-                version: 1,
-                base_version: 0,
-                changes: vec![
-                    ConfigChange::Secret(sealed(&binding, 1, b"Bearer docs-key")).to_value(),
-                    ConfigChange::Secret(sealed(GRANT, 1, &tokens("access-0"))).to_value(),
-                    ConfigChange::Connection(Connection {
-                        connection_id: GRANT.into(),
-                        kind: MCP_OAUTH.into(),
-                        settings: json!({}),
-                        token_secret_id: GRANT.into(),
-                        refresh_owner: RefreshOwner::DataPlane,
-                    })
-                    .to_value(),
-                    json!({ "kind": "Agent", "agent_id": "helper", "revision": 1, "package": package }),
-                ],
-            },
-        )
-        .await
-        .unwrap();
-    assert_eq!(ack, ConfigAck::Ok { applied_version: 1 });
+    cp.push(
+        &base,
+        ORG,
+        &data_key,
+        &ConfigUpdate {
+            epoch: 1,
+            version: 1,
+            base_version: 0,
+            changes: vec![
+                ConfigChange::Secret(sealed(&binding, 1, b"Bearer docs-key")).to_value(),
+                ConfigChange::Secret(sealed(GRANT, 1, &tokens("access-0"))).to_value(),
+                ConfigChange::Connection(Connection {
+                    connection_id: GRANT.into(),
+                    kind: MCP_OAUTH.into(),
+                    settings: json!({}),
+                    token_secret_id: GRANT.into(),
+                    refresh_owner: RefreshOwner::DataPlane,
+                })
+                .to_value(),
+                json!({ "kind": "Agent", "agent_id": "helper", "revision": 1, "package": package }),
+            ],
+        },
+    )
+    .await
+    .unwrap();
     let e1 = fleet.executor(1);
     e1.set_dp_key(dp_key);
 
@@ -139,8 +128,8 @@ async fn an_orgs_mcp_credentials_open_on_its_executors_and_one_refreshes_a_grant
         .call(
             &base,
             Method::POST,
-            &format!("/dp/v1/orgs/{ORG}/sessions"),
-            &json!({ "id": id, "agent_ref": "helper" }),
+            &format!("/v1/namespaces/{ORG}/sessions"),
+            &json!({ "id": id, "agent_id": "helper" }),
         )
         .await
         .unwrap();

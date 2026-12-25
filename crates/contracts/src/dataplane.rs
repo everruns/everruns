@@ -139,7 +139,8 @@ impl LinkCapabilities {
 
 // ---------------------------------------------------------------- config
 
-/// `PUT /dp/v1/orgs/{org}/config/{epoch}/{version}`: one tenant change set.
+/// One tenant change set, as an install applies a namespace push
+/// (`/v1/namespaces/{ns}/...`) in-process.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ConfigUpdate {
     /// The control plane's epoch; a restored control plane starts a new one.
@@ -457,7 +458,7 @@ pub enum ConfigAck {
     },
 }
 
-/// `GET /dp/v1/orgs/{org}/config`.
+/// Where an org's applied config stands (in-process admin state).
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ConfigPosition {
     pub epoch: u64,
@@ -484,7 +485,7 @@ pub struct ConfigKnown {
     pub connections: Vec<String>,
 }
 
-/// `GET /dp/v1/orgs/{org}/config/leftovers`: what the data plane held
+/// What the data plane held
 /// that a restored control plane's first full snapshot (epoch `epoch`)
 /// lacked or held at an older revision. Set aside, not served, until an
 /// operator keeps it (the control plane sends it again as config) or
@@ -503,7 +504,7 @@ impl ConfigLeftovers {
     }
 }
 
-/// `POST /dp/v1/orgs/{org}/config/leftovers`: forget the leftovers.
+/// Forget the leftovers (in-process admin command).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ClearLeftovers {
     pub command_id: String,
@@ -511,7 +512,7 @@ pub struct ClearLeftovers {
 
 // ------------------------------------------------------------- org admin
 
-/// `PUT /dp/v1/orgs/{org}`: enable the org on this data plane.
+/// Enable the org on this data plane (`PUT /v1/namespaces/{ns}` with a key).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct OrgEnable {
     pub command_id: String,
@@ -529,7 +530,8 @@ pub enum OrgState {
     Suspended,
 }
 
-/// `POST /dp/v1/orgs/{org}/state`. Takes effect at once.
+/// Suspend or resume an org (`PUT /v1/namespaces/{ns}` with `open`).
+/// Takes effect at once.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct OrgStateCommand {
     pub command_id: String,
@@ -538,14 +540,14 @@ pub struct OrgStateCommand {
     pub reason: Option<String>,
 }
 
-/// `POST /dp/v1/orgs/{org}/exports`.
+/// Export an org's data to the store (in-process admin command).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct OrgExport {
     pub command_id: String,
     pub export_id: String,
 }
 
-/// `DELETE /dp/v1/orgs/{org}`: a tombstone now; the bytes go with the
+/// `DELETE /v1/namespaces/{ns}`: a tombstone now; the bytes go with the
 /// explicit deletion job.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct OrgDelete {
@@ -560,7 +562,7 @@ pub struct CommandAck {
     pub error: Option<String>,
 }
 
-/// `GET /dp/v1/orgs/{org}/commands/{command_id}`.
+/// Progress of a long admin command.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct CommandStatus {
     pub command_id: String,
@@ -1033,7 +1035,7 @@ pub struct FeedReplay {
 
 // ------------------------------------------------------- session reads
 
-/// `GET /dp/v1/orgs/{org}/sessions/{id}/trace`: the trace rows of one
+/// `GET /v1/namespaces/{ns}/sessions/{id}/reads/trace`: the trace rows of one
 /// session, computed by the data plane from its events with the fold the
 /// control plane keeps for a v1 session, so the control plane serves the
 /// Trace view of both with one code path.
@@ -1049,7 +1051,7 @@ pub struct SessionTraceRows {
     pub children: Vec<(String, String)>,
 }
 
-/// `GET /dp/v1/orgs/{org}/sessions/{id}/events?from=&to=`: one committed
+/// One committed
 /// event of a session, as the session stream serves it.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct SessionEventRow {

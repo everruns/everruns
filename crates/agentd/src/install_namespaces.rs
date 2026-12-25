@@ -28,6 +28,52 @@ pub struct NamespaceBody {
     pub stream_events: Option<Vec<String>>,
 }
 
+/// `POST /v1/namespaces/{ns}/sessions` (or `POST /v1/sessions` on an
+/// install, in the default namespace unless the body names one).
+#[derive(Debug, Default, Deserialize)]
+pub struct CreateBody {
+    /// The namespace's pushed agent, at its current revision.
+    #[serde(default)]
+    pub agent_id: Option<String>,
+    /// Or an agent definition of its own; beside `agent_id`, the session's
+    /// own declaration of that agent (its own settings on top).
+    #[serde(default)]
+    pub agent: Option<Value>,
+    #[serde(default)]
+    pub labels: BTreeMap<String, String>,
+    /// The controller's id for it; creating again is a no-op.
+    #[serde(default)]
+    pub id: Option<everruns_contracts::typed_id::SessionId>,
+    /// The session's namespace, on the short path.
+    #[serde(default)]
+    pub namespace: Option<String>,
+    /// Starter files, written where absent.
+    #[serde(default)]
+    pub initial_files: Vec<everruns_core::session_file::InitialFile>,
+    /// A sandbox pinned for the session, as a `session_sandbox` capability
+    /// entry (`sandbox.rs`); it replaces the agent's other compute.
+    #[serde(default)]
+    pub sandbox: Option<Value>,
+    /// Remote file mounts the session has (`memory.rs`).
+    #[serde(default)]
+    pub memory: Vec<String>,
+    /// Closed to messages until a controller activates it (an import).
+    #[serde(default)]
+    pub importing: bool,
+    /// The controller's servers the session calls with a session token,
+    /// by name (remote capabilities).
+    #[serde(default)]
+    pub servers: crate::platform::Servers,
+    /// The controller's id for the person who owns the session: whose own
+    /// settings its turns take (`tool_approval_personal:{owner}`).
+    #[serde(default)]
+    pub owner: Option<String>,
+    /// The shard to place it on (an operator spreading load, a test
+    /// covering each shard); unset, the gateway picks one.
+    #[serde(default)]
+    pub shard: Option<crate::state::ShardId>,
+}
+
 /// A namespace key as the body gives it.
 fn parse_key(text: &str) -> Result<seal::Key, ApiError> {
     use base64::Engine as _;

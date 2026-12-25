@@ -631,7 +631,7 @@ async fn real_cp_history_custody_survives_lifecycle() {
             .collect::<Vec<_>>()
             .join(",")
     );
-    let private = format!("{gateway}/dp/v1/orgs/{org}/sessions/{session}/feed-events?{query}");
+    let private = format!("{gateway}/v1/namespaces/{org}/sessions/{session}/history?{query}");
     let org_token = cp_post(&http, &base, "/auth/token", json!({})).await["token"]
         .as_str()
         .unwrap()
@@ -644,8 +644,8 @@ async fn real_cp_history_custody_survives_lifecycle() {
         assert_eq!(call.send().await.unwrap().status().as_u16(), 401);
     }
     let wrong_org = private.replace(
-        &format!("/orgs/{org}/"),
-        "/orgs/org_ffffffffffffffffffffffffffffffff/",
+        &format!("/namespaces/{org}/"),
+        "/namespaces/org_ffffffffffffffffffffffffffffffff/",
     );
     assert_eq!(
         request(&fleet.http, Method::GET, wrong_org, None).await.0,

@@ -183,8 +183,8 @@ async fn a_session_with_missing_or_stale_server_addresses_reaches_the_linked_con
             .call(
                 &fleet.base(),
                 reqwest::Method::POST,
-                &format!("/dp/v1/orgs/{ORG}/sessions"),
-                &json!({ "id": id, "agent_ref": "helper", "servers": servers }),
+                &format!("/v1/namespaces/{ORG}/sessions"),
+                &json!({ "id": id, "agent_id": "helper", "servers": servers }),
             )
             .await
             .unwrap();
@@ -259,8 +259,8 @@ async fn memory_files_are_read_from_the_control_plane() {
     let create = |session: &str, memory: serde_json::Value| {
         json!({
             "id": session,
-            "agent_ref": "files",
-            "definition": everruns_agentd_testkit::definition("files").unwrap(),
+            "agent_id": "files",
+            "agent": everruns_agentd_testkit::definition("files").unwrap(),
             "memory": memory,
             "servers": cp.servers(),
         })
@@ -270,7 +270,7 @@ async fn memory_files_are_read_from_the_control_plane() {
         .call(
             &fleet.base(),
             reqwest::Method::POST,
-            &format!("/dp/v1/orgs/{ORG}/sessions"),
+            &format!("/v1/namespaces/{ORG}/sessions"),
             &create(&session, json!(["/memory/user"])),
         )
         .await
@@ -310,7 +310,7 @@ async fn memory_files_are_read_from_the_control_plane() {
         .call(
             &fleet.base(),
             reqwest::Method::POST,
-            &format!("/dp/v1/orgs/{ORG}/sessions"),
+            &format!("/v1/namespaces/{ORG}/sessions"),
             &create(&SessionId::new().to_string(), json!(["/workspace"])),
         )
         .await
@@ -328,7 +328,7 @@ async fn memory_files_are_read_from_the_control_plane() {
         .call(
             &fleet.base(),
             reqwest::Method::POST,
-            &format!("/dp/v1/orgs/{ORG}/sessions"),
+            &format!("/v1/namespaces/{ORG}/sessions"),
             &create(&plain, json!([])),
         )
         .await
@@ -379,8 +379,8 @@ async fn a_sessions_own_mcp_servers_join_its_turns() {
         .call(
             &fleet.base(),
             reqwest::Method::POST,
-            &format!("/dp/v1/orgs/{ORG}/sessions"),
-            &json!({ "id": session, "agent_ref": "files", "definition": definition, "servers": cp.servers() }),
+            &format!("/v1/namespaces/{ORG}/sessions"),
+            &json!({ "id": session, "agent_id": "files", "agent": definition, "servers": cp.servers() }),
         )
         .await
         .unwrap();
@@ -474,8 +474,8 @@ async fn a_client_side_tool_parks_until_the_client_answers() {
         .call(
             &fleet.base(),
             reqwest::Method::POST,
-            &format!("/dp/v1/orgs/{ORG}/sessions"),
-            &json!({ "id": session, "agent_ref": "chat", "definition": definition }),
+            &format!("/v1/namespaces/{ORG}/sessions"),
+            &json!({ "id": session, "agent_id": "chat", "agent": definition }),
         )
         .await
         .unwrap();

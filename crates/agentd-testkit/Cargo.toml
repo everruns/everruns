@@ -41,6 +41,7 @@ chrono.workspace = true
 jsonwebtoken.workspace = true
 aws-lc-rs = "1"
 base64.workspace = true
+urlencoding.workspace = true
 
 [features]
 # jemalloc heap profiling for `agentd-testnode`: run it with
@@ -52,8 +53,6 @@ heap-profile = ["tikv-jemallocator/profiling"]
 fsdmount = { path = "../fsdmount" }
 libc.workspace = true
 tempfile.workspace = true
-tar.workspace = true
-zstd.workspace = true
 
 [[bin]]
 name = "agentd-testnode"

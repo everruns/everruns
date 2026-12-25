@@ -148,16 +148,14 @@ async fn gateway_refuses_unknown_manifest_promptly_and_retries_transient_manifes
     )
     .unwrap();
     let gateway = crate::gateway::Gateway::new(crate::cluster::TopologySource::File(path));
-    gateway.set_link_token(Some("custody-test-link".into()));
-    let app = crate::gateway_dp::router(gateway);
+    let app = crate::namespace_sessions::routes().with_state(gateway);
     let request = |digest: &str| {
         Request::builder()
             .uri(format!(
-                "/dp/v1/orgs/org-a/sessions/{id}/feed-events?feed_source=shard-1\
+                "/v1/namespaces/org-a/sessions/{id}/history?feed_source=shard-1\
                  &feed_incarnation=2&feed_index=20&feed_ordinal=3&history_branch=9\
                  &custody_sha256={digest}&from=1&to=1&types=input.message&paged=1"
             ))
-            .header("authorization", "Bearer custody-test-link")
             .body(Body::empty())
             .unwrap()
     };
