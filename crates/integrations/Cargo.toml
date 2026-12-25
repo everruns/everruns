@@ -158,7 +158,7 @@ tokio-stream = { workspace = true, features = ["net"] }
 serde_json.workspace = true
 wiremock.workspace = true
 regex.workspace = true
-fancy-regex = "0.21"
+fancy-regex = "0.22"
 tempfile.workspace = true
 everruns-core = { workspace = true, default-features = false, features = ["host", "direct-egress"] }
 
