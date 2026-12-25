@@ -255,7 +255,7 @@ async fn the_control_plane_reads_and_changes_a_v2_sessions_storage() {
     // The executor opens the org's data key that session secrets are
     // sealed with.
     let (key, id) = org_executor(&fleet).data_key(ORG).await.unwrap().unwrap();
-    assert_eq!((key, id.as_str()), (DATA_KEY, DATA_KEY_ID));
+    assert_eq!((key, id.as_str()), (*DATA_KEY, DATA_KEY_ID));
 }
 
 // 2026-12-04: one events read of a long session's large rows ran a server

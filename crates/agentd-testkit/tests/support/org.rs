@@ -15,8 +15,8 @@ use serde_json::{Value, json};
 use super::Fleet;
 
 pub const ORG: &str = "org-a";
-/// `ORG`'s data key, as the control plane keeps it.
-pub const DATA_KEY: seal::Key = [7; 32];
+/// `ORG`'s data key, as the control plane keeps it: fresh per test run.
+pub static DATA_KEY: std::sync::LazyLock<seal::Key> = std::sync::LazyLock::new(seal::random_key);
 /// Its id, as agentd names a namespace's key (`install.rs`).
 pub const DATA_KEY_ID: &str = "dk-org-a-1";
 

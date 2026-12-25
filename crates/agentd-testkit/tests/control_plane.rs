@@ -172,7 +172,8 @@ fn update(epoch: u64, version: u64, base: u64, changes: Vec<Value>) -> ConfigUpd
 }
 
 /// The org's data key, which its namespace seals secrets with.
-const DATA_KEY: everruns_contracts::dataplane_seal::Key = [9; 32];
+static DATA_KEY: std::sync::LazyLock<everruns_contracts::dataplane_seal::Key> =
+    std::sync::LazyLock::new(everruns_contracts::dataplane_seal::random_key);
 
 /// A fleet with an install, linked to `cp` (its feed archived every
 /// `archive`), and `ORG`'s namespace on it.
