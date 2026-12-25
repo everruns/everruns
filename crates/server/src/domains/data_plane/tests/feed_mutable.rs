@@ -900,7 +900,7 @@ async fn reconciliation_uses_registered_plane_key_and_link_instead_of_global_or_
     let response = cp
         .http
         .post(format!(
-            "{}/dp/v1/orgs/{}/sessions/{id}/mutable-recovery",
+            "{}/v1/namespaces/{}/sessions/{id}/mutable-recovery",
             row.url,
             org_public(ORG)
         ))
