@@ -61,8 +61,10 @@ Both apply; whichever runs out first stops the session.
 
 ## Watch how fast it spends
 
-A budget can also look at spend over a short window. Rate rules sit in the
-budget's `policy`, next to its steps:
+A budget can also look at spend over a short window. In the console, open
+a usage policy under **Settings → Costs** and add a rule in its **Spending
+speed** section. Over the API, rate rules sit in the budget's `policy`, next
+to its steps:
 
 ```bash
 curl -X PATCH http://localhost:9300/api/v1/platform/budgets/$BUDGET_ID \
