@@ -3,11 +3,13 @@
 //! Provides tools for scheduling future work within a session:
 //! - `create_schedule`: Schedule a task (one-shot or recurring cron)
 //! - `cancel_schedule`: Cancel/disable a schedule
-//! - `list_schedules`: List all schedules for the current session
+//! - `list_schedules`: List the current session's live schedules
 
 use super::{Capability, CapabilityLocalization, CapabilityStatus};
 use async_trait::async_trait;
+use everruns_contracts::runtime::session_schedule::stop_reason;
 use everruns_contracts::tool_types::ToolHints;
+use everruns_core::session_schedule::SessionSchedule;
 use everruns_core::tool_context::ToolContext;
 use everruns_core::tools::{Tool, ToolExecutionResult};
 use serde_json::{Value, json};
@@ -335,6 +337,9 @@ impl Tool for CancelScheduleTool {
 // list_schedules tool
 // ============================================================================
 
+/// Finished or cancelled schedules `include_finished` lists, newest first.
+const FINISHED_SCHEDULES_LISTED: usize = 20;
+
 pub struct ListSchedulesTool;
 
 #[async_trait]
@@ -363,13 +368,18 @@ impl Tool for ListSchedulesTool {
     }
 
     fn description(&self) -> &str {
-        "List all schedules for the current session."
+        "List this session's live schedules, including ones the system stopped (budget ran out, runaway) that may need attention. Pass include_finished to also see the most recent finished or cancelled ones."
     }
 
     fn parameters_schema(&self) -> Value {
         json!({
             "type": "object",
-            "properties": {},
+            "properties": {
+                "include_finished": {
+                    "type": "boolean",
+                    "description": "Also list finished or cancelled schedules, newest first, up to 20."
+                }
+            },
             "additionalProperties": false
         })
     }
@@ -388,17 +398,39 @@ impl Tool for ListSchedulesTool {
 
     async fn execute_with_context(
         &self,
-        _arguments: Value,
+        arguments: Value,
         context: &ToolContext,
     ) -> ToolExecutionResult {
         let Some(store) = &context.schedule_store else {
             return ToolExecutionResult::tool_error("Schedule store not available in this context");
         };
+        let include_finished = arguments
+            .get("include_finished")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
 
         match store.list_schedules(context.session_id).await {
             Ok(schedules) => {
-                let items: Vec<Value> = schedules
+                // Decision (2026-12-25): a long-lived session keeps every
+                // schedule it ever made. Listing them all put ~17k tokens of
+                // November's finished one-shots into each call of the
+                // Housekeeping agent, so finished ones are opt-in and capped.
+                // A schedule the system stopped (budget ran out, runaway,
+                // quota recheck) is not finished: it stays listed so the
+                // agent can see it and say so.
+                let (live, mut finished): (Vec<_>, Vec<_>) = schedules
                     .iter()
+                    .partition(|s| s.enabled || stopped_by_system(s));
+                let finished_total = finished.len();
+                finished.sort_by_key(|s| std::cmp::Reverse(s.updated_at));
+                finished.truncate(if include_finished {
+                    FINISHED_SCHEDULES_LISTED
+                } else {
+                    0
+                });
+                let items: Vec<Value> = live
+                    .iter()
+                    .chain(finished.iter())
                     .map(|s| {
                         json!({
                             "schedule_id": s.id.to_string(),
@@ -422,12 +454,27 @@ impl Tool for ListSchedulesTool {
 
                 ToolExecutionResult::success(json!({
                     "schedules": items,
-                    "total": schedules.len(),
+                    "total": live.len(),
+                    "finished_total": finished_total,
                 }))
             }
             Err(e) => ToolExecutionResult::internal_error(e),
         }
     }
+}
+
+/// Stopped by the system rather than run to its end or cancelled, so it may
+/// need the agent's or a person's attention.
+fn stopped_by_system(schedule: &SessionSchedule) -> bool {
+    schedule.deleted_at.is_none()
+        && matches!(
+            schedule.stop_reason.as_deref(),
+            Some(
+                stop_reason::BUDGET_EXHAUSTED
+                    | stop_reason::RUNAWAY
+                    | "quota_reauthorization_required"
+            )
+        )
 }
 
 #[cfg(test)]
@@ -436,7 +483,6 @@ mod tests {
     use async_trait::async_trait;
     use chrono::Utc;
     use everruns_contracts::typed_id::{ScheduleId, SessionId};
-    use everruns_core::session_schedule::SessionSchedule;
     use everruns_core::session_services::SessionScheduleStore;
     use std::sync::{Arc, Mutex};
 
@@ -857,6 +903,94 @@ mod tests {
             }
             other => panic!("expected success, got: {other:?}"),
         }
+    }
+
+    #[tokio::test]
+    async fn finished_schedules_are_listed_only_on_request() {
+        let store = MockScheduleStore::new();
+        let session_id = SessionId::new();
+        let mut context = ToolContext::new(session_id);
+        context.schedule_store = Some(Arc::new(store.clone()));
+        let mut finished_id = None;
+        for name in ["live", "done"] {
+            let schedule = store
+                .create_schedule(
+                    session_id,
+                    name.to_string(),
+                    None,
+                    Some(Utc::now() + chrono::Duration::hours(1)),
+                    "UTC".to_string(),
+                )
+                .await
+                .unwrap();
+            finished_id = Some(schedule.id);
+        }
+        store
+            .cancel_schedule(session_id, finished_id.unwrap())
+            .await
+            .unwrap();
+
+        let tool = ListSchedulesTool;
+        let ToolExecutionResult::Success(value) =
+            tool.execute_with_context(json!({}), &context).await
+        else {
+            panic!("expected success");
+        };
+        assert_eq!(value["total"], 1);
+        assert_eq!(value["finished_total"], 1);
+        assert_eq!(value["schedules"][0]["description"], "live");
+        assert_eq!(value["schedules"].as_array().unwrap().len(), 1);
+
+        let ToolExecutionResult::Success(value) = tool
+            .execute_with_context(json!({"include_finished": true}), &context)
+            .await
+        else {
+            panic!("expected success");
+        };
+        assert_eq!(value["schedules"].as_array().unwrap().len(), 2);
+        assert_eq!(value["schedules"][1]["description"], "done");
+    }
+
+    #[tokio::test]
+    async fn schedules_stopped_by_the_system_stay_listed() {
+        let store = MockScheduleStore::new();
+        let session_id = SessionId::new();
+        let mut context = ToolContext::new(session_id);
+        context.schedule_store = Some(Arc::new(store.clone()));
+        for name in ["out of budget", "ended"] {
+            store
+                .create_schedule(
+                    session_id,
+                    name.to_string(),
+                    None,
+                    Some(Utc::now() + chrono::Duration::hours(1)),
+                    "UTC".to_string(),
+                )
+                .await
+                .unwrap();
+        }
+        {
+            let mut schedules = store.schedules.lock().unwrap();
+            for (schedule, reason) in schedules
+                .iter_mut()
+                .zip([stop_reason::BUDGET_EXHAUSTED, stop_reason::ENDED])
+            {
+                schedule.enabled = false;
+                schedule.stop_reason = Some(reason.to_string());
+            }
+        }
+
+        let ToolExecutionResult::Success(value) = ListSchedulesTool
+            .execute_with_context(json!({}), &context)
+            .await
+        else {
+            panic!("expected success");
+        };
+        let listed = value["schedules"].as_array().unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0]["description"], "out of budget");
+        assert_eq!(listed[0]["stop_reason"], "budget_exhausted");
+        assert_eq!(value["finished_total"], 1);
     }
 
     // Metadata/tool-list constants covered by builtin_capabilities_satisfy_registry_invariants.
