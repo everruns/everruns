@@ -189,8 +189,10 @@ def check_product_image(root):
     dockerfile = (root / 'docker/Dockerfile.prebuilt').read_text()
     shard = dockerfile.split(' AS shard\n', 1)[1].split('\nFROM ', 1)[0]
     entries = [json.loads(line.removeprefix('ENTRYPOINT ')) for line in shard.splitlines() if line.startswith('ENTRYPOINT ')]
-    if entries != [['/app/everruns-server', 'agentd']]:
-        raise RuntimeError('product image must default to hosted composition')
+    # Every data plane role is plain agentd; `agentd edge` hands over to the
+    # server beside it (`everruns-server agentd edge`, crates/agentd/src/main.rs).
+    if entries != [['/app/agentd']]:
+        raise RuntimeError('data plane image must start plain agentd')
     for binary in ('agentd', 'everruns-server'):
         copy = 'COPY --chmod=0755 bin/${TARGETARCH}/' + binary + ' /app/' + binary
         if copy not in shard.splitlines():

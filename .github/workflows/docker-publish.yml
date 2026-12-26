@@ -221,9 +221,9 @@ jobs:
             exit 0
           fi
           # The generic agentd, built on its own so no product feature
-          # unifies into it. The product data plane roles (shard nodes,
-          # executors, the file service, the edge) run from the server
-          # binary: `everruns-server agentd <role>`.
+          # unifies into it. It is the data plane image's entrypoint for
+          # shard nodes, executors and the file service; only the edge runs
+          # from the server binary (`everruns-server agentd edge`).
           if [ "$GROUP" = shard ]; then
             cargo tree --locked -p everruns-agentd --edges normal,features --prefix none > "$RUNNER_TEMP/agentd-generic-tree.txt"
             python3 .github/scripts/ci/runtime_composition.py --check-tree "$RUNNER_TEMP/agentd-generic-tree.txt"
