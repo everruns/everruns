@@ -70,7 +70,7 @@ tree-sitter-c = "0.24"
 # Hold at 0.24 until ast-grep-language widens its requirement: 0.25.0 would
 # link a second copy of the same `tree_sitter_c_sharp` C symbol, and the two
 # would silently coalesce into one grammar.
-tree-sitter-c-sharp = { version = "0.24", optional = true }
+tree-sitter-c-sharp = { version = "0.25", optional = true }
 tree-sitter-cpp = "0.23"
 tree-sitter-css = "0.25"
 tree-sitter-go = "0.25"
