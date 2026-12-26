@@ -22,5 +22,42 @@ pub static malloc_conf: Option<&u8> =
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    if args.get(1).is_some_and(|role| role == "edge") {
+        return run_edge(&args[2..]);
+    }
     everruns_agentd::cli::run(everruns_agentd::StandardHost::new()).await
+}
+
+/// `agentd edge ...`: hand over to the Everruns server beside this binary.
+///
+/// Decision: the edge is Everruns' platform router, not part of agentd, but
+/// the data plane image starts agentd and every deployment names a role as
+/// its first argument (`node`, `executor`, `fsd`, `edge`). Handing `edge` to
+/// `everruns-server agentd edge` in the same image keeps that contract, so a
+/// Compose file or chart works with images from before and after agentd
+/// became the entrypoint.
+fn run_edge(rest: &[std::ffi::OsString]) -> anyhow::Result<()> {
+    let server = std::env::current_exe()?
+        .parent()
+        .map(|dir| dir.join("everruns-server"))
+        .filter(|path| path.is_file())
+        .ok_or_else(|| {
+            anyhow::anyhow!(
+                "`edge` is the Everruns server's role: run `everruns-server agentd edge` \
+                 (the data plane image carries it beside agentd)"
+            )
+        })?;
+    let mut command = std::process::Command::new(server);
+    command.arg("agentd").arg("edge").args(rest);
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt as _;
+        Err(command.exec().into())
+    }
+    #[cfg(not(unix))]
+    {
+        let status = command.status()?;
+        std::process::exit(status.code().unwrap_or(1));
+    }
 }
