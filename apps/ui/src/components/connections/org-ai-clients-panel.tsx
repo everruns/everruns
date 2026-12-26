@@ -43,6 +43,7 @@ import type {
 import { useLocale as useFormattingLocale, useUiTranslations } from "@/providers/locale-provider";
 import { useOrg } from "@/providers/org-provider";
 import { ClientLogo, RadioCards } from "./ai-client-parts";
+import { OrgIdentityProvidersSection } from "./org-identity-providers-section";
 
 const STATUS_LABELS: Record<OrgAiClientStatus, string> = {
   allowed: "Allowed",
@@ -117,6 +118,7 @@ export function OrgAiClientsPanel() {
           </p>
         )}
       </div>
+      <OrgIdentityProvidersSection />
       <QueryStateWrapper
         isLoading={clients.isLoading}
         error={clients.error}
@@ -180,6 +182,11 @@ export function OrgAiClientsPanel() {
                             <span className="text-muted-foreground">
                               {person.access === "read_only" ? ui("Read only") : ui("Read and run")}
                             </span>
+                            {person.via_identity_provider && (
+                              <Badge variant="outline" className="ml-1">
+                                {ui("via {provider}", { provider: person.via_identity_provider })}
+                              </Badge>
+                            )}
                           </div>
                         ))}
                         {active.length === 0 && (

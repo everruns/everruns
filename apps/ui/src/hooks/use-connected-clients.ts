@@ -2,7 +2,11 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  createOrgIdentityProvider,
   getConnectedClients,
+  getOrgIdentityProviders,
+  removeOrgIdentityProvider,
+  type CreateOrgIdentityProvider,
   getOrgAiClients,
   revokeConnectedClient,
   setOrgAiClientMode,
@@ -80,6 +84,39 @@ export function useSetOrgAiClientRule() {
       queryClient.invalidateQueries({
         queryKey: queryKeys.connectedClients.all,
       });
+    },
+  });
+}
+
+export function useOrgIdentityProviders() {
+  const { currentOrg } = useOrg();
+  return useQuery({
+    queryKey: queryKeys.connectedClients.identityProviders(currentOrg?.public_id),
+    enabled: !!currentOrg,
+    queryFn: async () => (await getOrgIdentityProviders(currentOrg!.public_id)).data,
+    staleTime: 30000,
+  });
+}
+
+export function useCreateOrgIdentityProvider() {
+  const { currentOrg } = useOrg();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: CreateOrgIdentityProvider) =>
+      createOrgIdentityProvider(currentOrg!.public_id, input),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.connectedClients.all });
+    },
+  });
+}
+
+export function useRemoveOrgIdentityProvider() {
+  const { currentOrg } = useOrg();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => removeOrgIdentityProvider(currentOrg!.public_id, id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.connectedClients.all });
     },
   });
 }

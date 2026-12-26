@@ -5,9 +5,12 @@
 // Decision: a revoked grant is never un-revoked. Approving a client whose grant
 // was revoked replaces the row with a fresh one (new id), so access tokens that
 // named the old grant stay rejected even after the user reconnects the same
-// client. An active grant is kept as is. Either way there is one row per client
-// and user.
+// client. An active grant is kept as is. Either way there is one consent row
+// per client and user; grants from an identity provider (ID-JAG) sit beside it,
+// one per provider (identity_providers.rs).
 
+mod identity_providers;
+pub use identity_providers::{CreateOrgIdentityProvider, IDENTITY_PROVIDER_ACCESS};
 mod org_policy;
 pub use org_policy::ORG_MCP_CLIENT_MODES;
 pub(super) mod rows;
@@ -37,7 +40,7 @@ impl Database {
         user_id: Uuid,
     ) -> Result<OAuthGrantRow> {
         sqlx::query(
-            "DELETE FROM oauth_grants WHERE client_id = $1 AND user_id = $2 AND revoked_at IS NOT NULL",
+            "DELETE FROM oauth_grants WHERE client_id = $1 AND user_id = $2 AND identity_provider_id IS NULL AND revoked_at IS NOT NULL",
         )
         .bind(client_id)
         .bind(user_id)
@@ -49,7 +52,7 @@ impl Database {
             r#"
             INSERT INTO oauth_grants (client_id, user_id, access)
             VALUES ($1, $2, $3)
-            ON CONFLICT (client_id, user_id) DO UPDATE SET client_id = EXCLUDED.client_id
+            ON CONFLICT (client_id, user_id) WHERE identity_provider_id IS NULL DO UPDATE SET client_id = EXCLUDED.client_id
             RETURNING {OAuthGrantRow}
             "#
         ))
@@ -73,7 +76,7 @@ impl Database {
         allowed_org_ids: Option<&[i64]>,
     ) -> Result<OAuthGrantRow> {
         sqlx::query(
-            "DELETE FROM oauth_grants WHERE client_id = $1 AND user_id = $2 AND revoked_at IS NOT NULL",
+            "DELETE FROM oauth_grants WHERE client_id = $1 AND user_id = $2 AND identity_provider_id IS NULL AND revoked_at IS NOT NULL",
         )
         .bind(client_id)
         .bind(user_id)
@@ -84,7 +87,7 @@ impl Database {
             r#"
             INSERT INTO oauth_grants (client_id, user_id, access, allowed_org_ids)
             VALUES ($1, $2, $3, $4)
-            ON CONFLICT (client_id, user_id) DO UPDATE
+            ON CONFLICT (client_id, user_id) WHERE identity_provider_id IS NULL DO UPDATE
                 SET access = EXCLUDED.access, allowed_org_ids = EXCLUDED.allowed_org_ids
             RETURNING {OAuthGrantRow}
             "#
@@ -113,6 +116,7 @@ impl Database {
             UPDATE oauth_grants
             SET access = $3, allowed_org_ids = $4
             WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL
+              AND identity_provider_id IS NULL
             RETURNING {OAuthGrantRow}
             "#
         ))
@@ -140,7 +144,7 @@ impl Database {
             r#"
             INSERT INTO oauth_grants (client_id, user_id, access)
             VALUES ($1, $2, $3)
-            ON CONFLICT (client_id, user_id) DO NOTHING
+            ON CONFLICT (client_id, user_id) WHERE identity_provider_id IS NULL DO NOTHING
             "#,
         )
         .bind(client_id)
@@ -153,7 +157,7 @@ impl Database {
             r#"
             SELECT {OAuthGrantRow}
             FROM oauth_grants
-            WHERE client_id = $1 AND user_id = $2
+            WHERE client_id = $1 AND user_id = $2 AND identity_provider_id IS NULL
             "#
         ))
         .bind(client_id)
@@ -186,9 +190,11 @@ impl Database {
             r#"
             SELECT g.id, g.client_id, c.client_name, c.redirect_uris,
                    c.source AS client_source, c.client_uri, c.logo_data_url, g.access,
-                   g.allowed_org_ids, g.created_at, g.last_used_at
+                   g.allowed_org_ids, g.created_at, g.last_used_at,
+                   idp.name AS identity_provider_name
             FROM oauth_grants g
             JOIN oauth_clients c ON c.client_id = g.client_id
+            LEFT JOIN org_identity_providers idp ON idp.id = g.identity_provider_id
             WHERE g.user_id = $1 AND g.revoked_at IS NULL
             ORDER BY COALESCE(g.last_used_at, g.created_at) DESC, g.id DESC
             LIMIT $2
@@ -224,6 +230,7 @@ impl Database {
                 DELETE FROM oauth_refresh_tokens rt
                 USING revoked r
                 WHERE rt.client_id = r.client_id AND rt.user_id = r.user_id
+                  AND r.identity_provider_id IS NULL
                 RETURNING rt.id
             )
             SELECT {OAuthGrantRow} FROM revoked

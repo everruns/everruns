@@ -56,4 +56,35 @@ export const messages: Readonly<Record<string, string>> = {
     "Керувати клієнтами ШІ можуть лише адміністратори організації.",
   "See the AI apps members use here and choose which ones may act":
     "Переглядайте застосунки ШІ, якими користуються учасники, і вибирайте, яким можна діяти",
+  "Enterprise sign-in": "Корпоративний вхід",
+  "Let members connect AI clients through your company identity provider (Okta, Entra ID, ...), without a consent screen. The provider issues an identity assertion (ID-JAG) and the client exchanges it here for access to this organization only. The client policy above still applies.":
+    "Дозвольте учасникам підключати клієнти ШІ через корпоративного постачальника ідентичності (Okta, Entra ID, ...) без екрана згоди. Постачальник видає твердження ідентичності (ID-JAG), а клієнт обмінює його тут на доступ лише до цієї організації. Політика клієнтів вище все одно діє.",
+  "Add identity provider": "Додати постачальника ідентичності",
+  "Identity providers could not be loaded:": "Не вдалося завантажити постачальників ідентичності:",
+  "Identity provider": "Постачальник ідентичності",
+  Tenant: "Тенант",
+  "Most access it can give": "Найбільший доступ, який він може надати",
+  "People linked": "Пов’язано людей",
+  "No identity provider is trusted.": "Жоден постачальник ідентичності не довірений.",
+  "A person is matched by the provider's subject id once linked, otherwise by email among this organization's members. Nobody new joins the organization this way. Removing a provider ends its connections.":
+    "Людину зіставляють за ідентифікатором суб’єкта в постачальника після зв’язування, інакше за email серед учасників цієї організації. Так ніхто нový не приєднується до організації. Видалення постачальника завершує його підключення.",
+  "The provider could not be removed:": "Не вдалося видалити постачальника:",
+  "Members signed in to this provider can connect AI clients to {org}.":
+    "Учасники, які увійшли до цього постачальника, можуть підключати клієнти ШІ до {org}.",
+  "Issuer URL": "URL видавця",
+  "Tenant (optional)": "Тенант (необов’язково)",
+  "Only when the provider sends a tenant claim":
+    "Лише якщо постачальник надсилає твердження tenant",
+  "Keys URL (optional)": "URL ключів (необов’язково)",
+  "Found from the issuer's OpenID configuration when empty":
+    "Визначається з конфігурації OpenID видавця, якщо порожньо",
+  "A client can still ask for less with scope mcp:read.":
+    "Клієнт усе одно може попросити менше через scope mcp:read.",
+  "Read-only tools and commands, whatever the client asks for.":
+    "Інструменти й команди лише для читання, хоч би що просив клієнт.",
+  "The provider could not be added:": "Не вдалося додати постачальника:",
+  "via {provider}": "через {provider}",
+  "Managed by {provider}": "Керує {provider}",
+  "Your organization's identity provider manages this connection. It comes back when the provider signs you in again; to stop it for good, ask an admin of that organization.":
+    "Цим підключенням керує постачальник ідентичності вашої організації. Воно повертається, коли постачальник знову вас авторизує; щоб зупинити його назавжди, зверніться до адміністратора цієї організації.",
 };

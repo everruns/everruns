@@ -75,6 +75,7 @@ mod mcp_events_conformance_test;
 mod mcp_events_test;
 mod mcp_files_test;
 mod mcp_oauth_cimd_test;
+mod mcp_oauth_id_jag_test;
 mod mcp_oauth_user_switch_test;
 mod mcp_tasks_interop_test;
 mod mcp_tool_labels_test;
