@@ -2,8 +2,8 @@
 
 ## 2026-12-26
 
-- [Testing](execution/data-plane-v2/testing.md): the data plane image starts plain `agentd`; only the
-  edge runs from the server binary, by its own entrypoint in Compose and Helm.
+- [Testing](execution/data-plane-v2/testing.md): the data plane image starts plain `agentd`; `agentd edge`
+  hands over to the server binary beside it, so Compose and Helm keep naming roles.
 - [Namespaces](execution/data-plane-v2/namespaces.md): the edge calls a node's session API over
   HTTP with the caller's namespace token instead of embedding agentd's gateway; fleet nodes take
   namespace tokens on session routes only. MCP OAuth refresh stays in agentd (reverses the

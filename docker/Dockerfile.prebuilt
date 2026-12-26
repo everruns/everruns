@@ -65,9 +65,9 @@ RUN case "$TARGETARCH" in amd64) a=x86_64 ;; arm64) a=aarch64 ;; *) exit 1 ;; es
 # Data plane image (distroless): plain agentd by default. Roles use the first
 # argument: `node` (a shard's Raft node, gateway on 7000), `executor` (runs
 # turns, 7001), `fsd` (the file service, 7200) and `serve` (a whole install
-# on its own, 7700: infra/agentd, charts/agentd). The edge (Everruns' platform
-# API router, 7100) is part of the server: run it with the entrypoint
-# `/app/everruns-server agentd` and the command `edge ...`.
+# on its own, 7700: infra/agentd, charts/agentd). `edge` (Everruns' platform
+# API router, 7100) is the server's role: agentd hands it over to
+# `/app/everruns-server agentd edge` beside it.
 #
 # Decision (2026-12-26): plain agentd since it carries every node capability
 # (#6145-#6188) and the edge reaches it over HTTP (#6196); the server binary

@@ -631,8 +631,9 @@ generic agentd sources.
 The edge runs as `everruns-server agentd edge` (and `agentd-testnode edge` in
 test fleets) and reaches agentd over HTTP. Local full-stack startup, Helm and
 Compose run it from the server binary the same way: the data plane image starts
-plain `agentd`, so they set the entrypoint `/app/everruns-server agentd` for the
-edge alone (`runtime_composition.py` checks both). The runtime composition CI
+plain `agentd`, whose `edge` hands over to `everruns-server agentd edge` beside
+it, so every role is still named by the first argument (`runtime_composition.py`
+checks it). The runtime composition CI
 job checks its help from the same-run server artifact.
 
 ## Runtime5 conversation delivery qualification

@@ -234,7 +234,6 @@ services:
 
   edge:
     image: ghcr.io/everruns/agentd:${EVERRUNS_TAG:-latest}
-    entrypoint: ["/app/everruns-server", "agentd"]
     command: ["edge", "--listen", "0.0.0.0:7100", "--control-plane", "http://server:9000", "--api-prefix", "/api"]
     # AGENTD_STORE opts the edge into running fsd. The dedicated service
     # below owns the store and handles all sandbox mounts.

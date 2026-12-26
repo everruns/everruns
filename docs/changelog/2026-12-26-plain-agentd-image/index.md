@@ -1,8 +1,8 @@
 ---
 title: "The data plane image starts plain agentd"
-description: "ghcr.io/everruns/agentd now starts the agentd binary itself; only the edge still runs from the server binary inside the image, by its own entrypoint."
+description: "Shard nodes, executors and the file service in ghcr.io/everruns/agentd now run the agentd binary itself, the same one a standalone install runs."
 date: 2026-12-26
-kind: breaking
+kind: improvement
 significance: minor
 products: [platform]
 surfaces: [operations]
@@ -10,18 +10,13 @@ links:
   docs: [/agentd/production/]
 ---
 
-Shard nodes, executors and the file service in the `ghcr.io/everruns/agentd`
-image now run the `agentd` binary directly, the same one a standalone install
-runs. Everything a node needs has moved into it over the past weeks, so the
-server binary in the image now has one job: the edge, which routes Platform API
-calls (see [running agentd in production](/agentd/production/)).
+The `ghcr.io/everruns/agentd` image now starts the `agentd` binary directly for
+shard nodes, executors and the file service. It is the same binary a
+standalone install runs, now that everything a node needs has moved into it
+(see [running agentd in production](/agentd/production/)). Before, those roles
+ran inside the Everruns server binary, which carried product code a node never
+used.
 
-The Compose file and the Helm chart already start the edge the new way. If you
-run the edge from this image yourself, give it the server's entrypoint:
-
-```yaml
-edge:
-  image: ghcr.io/everruns/agentd:latest
-  entrypoint: ["/app/everruns-server", "agentd"]
-  command: ["edge", "--listen", "0.0.0.0:7100", "--control-plane", "http://server:9000"]
-```
+Nothing changes in how you start a role. `agentd edge` hands over to the
+Everruns server beside it, since the edge routes Platform API calls, so Compose
+files and Helm values that name roles keep working with older and newer images.
