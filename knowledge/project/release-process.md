@@ -461,7 +461,8 @@ Release binaries compile once per architecture on native runners (`ubuntu-latest
 `ubuntu-24.04-arm` for arm64), all in parallel, in three groups: the server (with `sqlx` and the
 egress proxy), the generic `agentd`, and
 the static sandbox guest. The server binary carries every product role: the API, `all-in-one`,
-the data plane roles (`everruns-server agentd node|executor|fsd|edge`) and the admin tools
+the edge (`everruns-server agentd edge`; the data plane image runs every other role from the
+generic `agentd`, the default entrypoint since 2026-12-26) and the admin tools
 (`everruns-server migrate`, `reencrypt-secrets`, `dataplane`). Decision (2026-12-16): a role is a subcommand, never a binary of
 its own, because every extra binary linked the same crates under other features and compiled them
 again (SaaS spent about an hour of a two-hour image build on `everruns-edge` and

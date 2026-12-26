@@ -62,12 +62,16 @@ RUN case "$TARGETARCH" in amd64) a=x86_64 ;; arm64) a=aarch64 ;; *) exit 1 ;; es
  && install -m 0755 /tmp/fsdmount "/out/fsdmount/fsdmount-$a"
 
 # ============================================================================
-# Product data plane image (distroless): the server binary's `agentd` roles
-# by default, with a separate generic /app/agentd executable. Roles use the
-# first argument: `node` (a shard's Raft node, gateway on 7000), `executor`
-# (runs turns, 7001), `fsd` (the file service, 7200), `edge` (the platform
-# API router, 7100) and `serve` (a whole install on its own, 7700:
-# infra/agentd, charts/agentd).
+# Data plane image (distroless): plain agentd by default. Roles use the first
+# argument: `node` (a shard's Raft node, gateway on 7000), `executor` (runs
+# turns, 7001), `fsd` (the file service, 7200) and `serve` (a whole install
+# on its own, 7700: infra/agentd, charts/agentd). The edge (Everruns' platform
+# API router, 7100) is part of the server: run it with the entrypoint
+# `/app/everruns-server agentd` and the command `edge ...`.
+#
+# Decision (2026-12-26): plain agentd since it carries every node capability
+# (#6145-#6188) and the edge reaches it over HTTP (#6196); the server binary
+# stays in the image only for the edge.
 # ============================================================================
 FROM gcr.io/distroless/cc-debian12:nonroot@sha256:9dac0a79194e45a7da0158a9c6da57b217585af0786db3845d1f0ec1a0dd182f AS shard
 
@@ -93,7 +97,7 @@ EXPOSE 7700
 
 ENV RUST_LOG=info,openraft=warn
 
-ENTRYPOINT ["/app/everruns-server", "agentd"]
+ENTRYPOINT ["/app/agentd"]
 
 # ============================================================================
 # Admin runtime (migrations, key rotation). See docs/sre/admin-container.md.

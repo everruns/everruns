@@ -313,6 +313,8 @@ spec:
         - name: edge
           image: {{ include "everruns.shardImage" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          # The image starts plain agentd; the edge is the server's role.
+          command: ["/app/everruns-server", "agentd"]
           args: ["edge", "--listen", "0.0.0.0:7100", "--control-plane", {{ printf "http://%s:9000" $server | quote }}, "--api-prefix", "/api"]
           ports:
             - { name: http, containerPort: 7100 }

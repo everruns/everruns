@@ -189,8 +189,10 @@ def check_product_image(root):
     dockerfile = (root / 'docker/Dockerfile.prebuilt').read_text()
     shard = dockerfile.split(' AS shard\n', 1)[1].split('\nFROM ', 1)[0]
     entries = [json.loads(line.removeprefix('ENTRYPOINT ')) for line in shard.splitlines() if line.startswith('ENTRYPOINT ')]
-    if entries != [['/app/everruns-server', 'agentd']]:
-        raise RuntimeError('product image must default to hosted composition')
+    # Every data plane role but the edge is plain agentd; the edge (Everruns'
+    # platform routing) is the server's `agentd edge` and says so itself.
+    if entries != [['/app/agentd']]:
+        raise RuntimeError('data plane image must start plain agentd')
     for binary in ('agentd', 'everruns-server'):
         copy = 'COPY --chmod=0755 bin/${TARGETARCH}/' + binary + ' /app/' + binary
         if copy not in shard.splitlines():
@@ -213,7 +215,8 @@ def check_product_image(root):
         raise RuntimeError('only the dedicated file service should mount the store on behalf of sandboxes')
     for name, role in [('agentd', 'node'), ('executor', 'executor'), ('edge', 'edge'), ('fsd', 'fsd')]:
         service = services[name]
-        if 'entrypoint' in service or service['command'][0] != role:
+        entrypoint = ['/app/everruns-server', 'agentd'] if role == 'edge' else None
+        if service.get('entrypoint') != entrypoint or service['command'][0] != role:
             raise RuntimeError('Compose must preserve the published image role command contract')
     release = yaml.safe_load((root / '.github/workflows/docker-publish.yml').read_text())['jobs']['build-binaries']
     command = next(step['run'] for step in release['steps'] if step.get('name') == 'Build release binaries')
