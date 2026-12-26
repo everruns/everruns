@@ -1,11 +1,10 @@
 """The v2 parity verifier: its goal and points, the W1 wiring diff on
-crafted manifests (and that it fails when a plane drops a service), and the
-P1 import of a check-orgs output."""
+crafted manifests (and that it fails when a plane drops a service)."""
 
 import os
 import unittest
 
-from checks import production, shapes, wiring
+from checks import shapes, wiring
 from engine import config as C
 from engine import score as S
 
@@ -22,10 +21,10 @@ BASE = ["service:EgressService", "service:SessionFileSystem"]
 
 
 class Points(unittest.TestCase):
-    def test_nine_points_weigh_100_with_two_gates(self):
-        self.assertEqual(len(CFG.points), 9)
+    def test_six_points_weigh_100_with_one_gate(self):
+        self.assertEqual(len(CFG.points), 6)
         self.assertEqual(CFG.total_weight, 100)
-        self.assertEqual(sorted(p.id for p in CFG.points if p.gate), ["P1", "W1"])
+        self.assertEqual(sorted(p.id for p in CFG.points if p.gate), ["W1"])
 
     def test_the_levels_are_code_local_prod(self):
         self.assertEqual({k: v["certainty"] for k, v in CFG.levels.items()},
@@ -150,21 +149,6 @@ class Shapes(unittest.TestCase):
         compiled = shapes.results("v2")
         expected = {s["id"] for s in shapes.fixtures() if s.get("stage") != "turn"}
         self.assertEqual(set(compiled), expected)
-
-
-class CheckOrgs(unittest.TestCase):
-    def test_the_import_counts_refusals_and_names_their_reasons(self):
-        with open(os.path.join(HERE, "fixtures", "check-orgs.txt")) as f:
-            out = production.import_output(f.read(), "check-orgs.txt")
-        (entry,) = out.entries
-        self.assertEqual((entry["point"], entry["level"], entry["value"]), ("P1", "L4", 1))
-        self.assertIn("2 orgs, 53 v1 sessions checked, 1 would be refused", entry["note"])
-        self.assertIn("sandbox account was deleted", entry["note"])
-        self.assertFalse(S.passes(CFG.point("P1"), entry, CFG.target(CFG.point("P1"))))
-
-    def test_output_without_an_org_line_is_refused(self):
-        with self.assertRaises(ValueError):
-            production.import_output("Error: connection refused", "x")
 
 
 if __name__ == "__main__":

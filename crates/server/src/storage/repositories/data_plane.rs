@@ -136,8 +136,8 @@ impl Database {
 
     /// Orgs on no data plane that have never had a session: the ones a
     /// default data plane takes at once (`domains::data_plane::default_plane`).
-    /// One with v1 sessions is moved with them by the v1 retirement job
-    /// (`domains::data_plane::retire_v1`).
+    /// One with v1 sessions stays put: the v1 retirement job that moved
+    /// those was removed 2026-12-25 (installs upgrade through 0.55).
     pub async fn dp_orgs_to_place(&self, limit: i64) -> Result<Vec<i64>> {
         Ok(sqlx::query_scalar(
             "SELECT o.org_id FROM organizations o
@@ -147,20 +147,6 @@ impl Database {
              LIMIT $1",
         )
         .bind(limit)
-        .fetch_all(&self.pool)
-        .await?)
-    }
-
-    /// Orgs still on v1: on no data plane and never sent back from one by
-    /// the retired `to-v1` (the v1 retirement job moves those too).
-    /// `move-orgs <plane> all-v1` moves these. Decision (user, 2026-12-09):
-    /// no org stays on v1, the unused ones included.
-    pub async fn dp_v1_orgs(&self) -> Result<Vec<String>> {
-        Ok(sqlx::query_scalar(
-            "SELECT o.public_id FROM organizations o
-             WHERE NOT EXISTS (SELECT 1 FROM dp_orgs d WHERE d.org_id = o.org_id)
-             ORDER BY o.org_id",
-        )
         .fetch_all(&self.pool)
         .await?)
     }

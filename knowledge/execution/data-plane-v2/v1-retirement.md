@@ -29,27 +29,18 @@ asked for the removal on 2026-12-10.
 - **Background jobs left the workers.** Agent triggers, scheduled channel runs and the
   leased-resource sweep run on the server's cluster job pool (`background/worker_jobs.rs`).
 
-## Installs still on v1 move on their own
+## Installs still on v1 move on their own (until 0.55)
 
 Decision (owner, 2026-12-10): a self-hosted install that upgrades is moved automatically, not
-refused at start. The move is the one proven on every hosted organization, keeps each session's
-id, record and history, and is resumable, so an upgrade needs no operator step.
+refused at start. 0.55 shipped that move: a cluster job every two minutes put each organization
+still on v1 on the default data plane and moved each session that was not archived, keeping its
+id, record and history.
 
-- The v1 retirement job (`domains/data_plane/retire_v1.rs`) is a cluster job every two minutes on
-  any server with a default data plane. It puts each organization still on v1 on that plane and
-  moves each session that is not archived, the same move as `move-orgs`
-  (`domains/data_plane/moves.rs`).
-- A return to the same plane reuses the key its shard retained. The job rotates through
-  organizations and resumes interrupted session scans. These cursors are per replica and
-  may be lost on restart. Durable placement and move state determine which work remains.
-- A turn a worker still holds is waited for. A turn nothing will finish (no live lease, untouched
-  for two minutes) is ended first with the same events a person's cancel records, then the session
-  moves. A turn waiting on tool results is left to the tool result timeout.
-- Archived sessions stay where they are and stay readable from the control plane's database (no
-  migration, nothing purged). One unarchived later moves on the next run.
-- What the data plane refuses stays on v1 untouched and is logged once per reason per replica.
-- Without a default data plane, the server logs an error at start: nothing moves v1's
-  organizations.
+Decision (owner, 2026-12-25): the move is removed after 0.55 (the server's `moves.rs` move, the
+retirement job, `move`, `move-orgs`, `check-orgs` and `settle-moved`). Every hosted organization
+had moved, and 0.55 carries the move, so an install still on v1 upgrades through 0.55 first. A
+later server leaves an organization with v1 sessions where it is: its records stay readable, and
+it is not placed on the data plane.
 
 ## What goes
 
@@ -76,8 +67,7 @@ The first two ship in one release, after the release that moved background jobs 
 - **Customer-hosted workers.** Pull and HTTPS custom workers have their own listener, and their
   sessions run on the control plane by design ([custom workers](../../operations/custom-workers.md)).
   The control plane's session paths for sessions not on a data plane stay for them.
-- **The move tooling.** `move`, `move-orgs`, `check-orgs` and `settle-moved` stay for operators who
-  want to watch a move or use another data plane.
+- **Where a moved session's v1 history ends** (`dp_session_moves`), read by Trace, Cost and spend.
 - **The control plane's commands behind injected servers.** Platform commands, credentials and the
   person's MCP servers answer shard tool calls through `domains/data_plane/calls.rs`.
 - **The `/dp/v1` contract**, which is the control plane and data plane protocol's version, not

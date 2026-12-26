@@ -14,8 +14,7 @@
 #   to the API server unchanged.
 # - The API server registers the data plane and puts every org on it
 #   (EVERRUNS_DEFAULT_DATA_PLANE_URL), as a self-hosted install does: new
-#   orgs at once, and orgs with v1 sessions, sessions and all, within a few
-#   minutes (the v1 retirement job).
+#   orgs at once.
 # - The shard runs from the server binary (`everruns-server agentd ...`,
 #   with the product capabilities): an org's providers come through its
 #   sealed connections.

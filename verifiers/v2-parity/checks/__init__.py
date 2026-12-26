@@ -20,6 +20,4 @@ NOT_BUILT = {
     "D1": ("L2", "differential scenarios on both planes of a local stack, accepted.toml for intended changes"),
     "D2": ("L1", "inventory generator over the catalog, auth modes, channels, sources, overrides and routes"),
     "D3": ("L2", "import of the v2 Workflows run (scripts/e2e-v2-workflows.mjs)"),
-    "M1": ("L2", "a moved session's Trace, Cost and files compared with its v1 record"),
-    "M2": ("L2", "moves of seeded sessions at the goal's history sizes"),
 }
