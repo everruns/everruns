@@ -20,3 +20,9 @@ used.
 Nothing changes in how you start a role. `agentd edge` hands over to the
 Everruns server beside it, since the edge routes Platform API calls, so Compose
 files and Helm values that name roles keep working with older and newer images.
+
+```yaml
+edge:
+  image: ghcr.io/everruns/agentd:latest
+  command: ["edge", "--listen", "0.0.0.0:7100", "--control-plane", "http://server:9000"]
+```
