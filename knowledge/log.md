@@ -2,6 +2,8 @@
 
 ## 2026-12-26
 
+- [Operations](execution/data-plane-v2/operations.md): installs accept task push configs again;
+  the controller opens their secrets by the org key, not the key's id.
 - [Testing](execution/data-plane-v2/testing.md): the data plane image starts plain `agentd`; `agentd edge`
   hands over to the server binary beside it, so Compose and Helm keep naming roles.
 - [Namespaces](execution/data-plane-v2/namespaces.md): the edge calls a node's session API over
