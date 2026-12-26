@@ -30,9 +30,11 @@ gateway requires its link token for outbound shard requests even when TLS
 requires client certificates on its inbound API.
 Standalone `serve` supplies its own internal token. Node-only `/shard/*`,
 `/raft/*`, and `/metrics` routes require that token in `Authorization: Bearer`; the shard
-nodes, gateways, executors, and inspector send it on fleet requests. `/health`
-remains open. Hosted nodes still require a private network because the shard
-routes share the gateway listener; moving them to a separate internal listener
+nodes, gateways, executors, and inspector send it on fleet requests. An
+install mounted on a node requires the fleet token on both its namespace API
+and its control-plane routes; the temporary peer-token compatibility mode
+never applies to those routes. `/health` remains open. Hosted nodes still
+require a private network because the shard routes share the gateway listener; moving them to a separate internal listener
 is a further isolation step.
 
 The control plane builds its link context once in API state, including the

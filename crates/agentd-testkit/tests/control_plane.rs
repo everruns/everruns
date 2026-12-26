@@ -905,7 +905,25 @@ async fn a_fleet_started_with_an_install_serves_the_namespace_api() {
     fleet.check();
 
     let encoded = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(key);
+    let unsigned = reqwest::Client::builder().no_proxy().build().unwrap();
     for base in fleet.bases() {
+        // The install and its node-side control plane are both fleet-only,
+        // including discovery. A caller must be authenticated before dispatch.
+        for path in ["/v1/capabilities", "/v1/namespaces", "/dp/v1/capabilities"] {
+            let url = format!("{base}{path}");
+            for credential in [None, Some("wrong-fleet-token")] {
+                let mut request = unsigned.get(&url);
+                if let Some(token) = credential {
+                    request = request.bearer_auth(token);
+                }
+                assert_eq!(request.send().await.unwrap().status(), 401, "{path}");
+            }
+            assert_eq!(
+                fleet.http.get(&url).send().await.unwrap().status(),
+                200,
+                "{path}"
+            );
+        }
         let made = fleet
             .http
             .request(
