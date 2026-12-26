@@ -78,7 +78,7 @@ tree-sitter-html = "0.23"
 tree-sitter-java = "0.23"
 tree-sitter-javascript = "0.25"
 tree-sitter-kotlin-ng = { version = "1.1", optional = true }
-tree-sitter-php = { version = "0.25", optional = true }
+tree-sitter-php = { version = "0.26", optional = true }
 tree-sitter-python = "0.25"
 tree-sitter-ruby = { version = "0.23", optional = true }
 tree-sitter-rust = "0.24"
