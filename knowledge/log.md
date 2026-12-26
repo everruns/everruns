@@ -2,6 +2,8 @@
 
 ## 2026-12-26
 
+- [Operations](execution/data-plane-v2/operations.md): installs accept task push configs again;
+  the controller opens their secrets by the org key, not the key's id.
 - [Namespaces](execution/data-plane-v2/namespaces.md): the edge calls a node's session API over
   HTTP with the caller's namespace token instead of embedding agentd's gateway; fleet nodes take
   namespace tokens on session routes only. MCP OAuth refresh stays in agentd (reverses the
