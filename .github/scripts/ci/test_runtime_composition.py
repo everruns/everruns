@@ -84,7 +84,7 @@ class CompositionPolicy(unittest.TestCase):
             ('docker/Dockerfile.prebuilt', 'COPY --from=shard-dirs /out/fsdmount /app/fsdmount\nCOPY --from=ui-files', 'COPY --from=ui-files'),
             ('infra/docker-compose/docker-compose.yaml', '    command: ["node",', '    entrypoint: ["/app/everruns-server"]\n    command: ["node",'),
             ('infra/docker-compose/docker-compose.yaml', '    command: ["edge",', '    command: ['),
-            ('infra/docker-compose/docker-compose.yaml', '    environment: *agentd-link', '    environment:\n      <<: *agentd-link\n      AGENTD_STORE: file:///store'),
+            ('infra/docker-compose/docker-compose.yaml', '      AGENTD_EDGE_AGENTD: http://agentd:7000', '      AGENTD_EDGE_AGENTD: http://agentd:7000\n      AGENTD_STORE: file:///store'),
             ('crates/cli/assets/docker-compose.yaml', '    command: ["edge",', '    command: ['),
             ('.github/workflows/docker-publish.yml', 'cargo build --locked --release -p everruns-agentd --bin agentd', 'cargo build --locked --release -p everruns-agentd --bin agentd -p everruns-agentd-hosted'),
             ('.github/workflows/docker-publish.yml', 'cp target/release/agentd "out/$ARCH/agentd"', 'true'),

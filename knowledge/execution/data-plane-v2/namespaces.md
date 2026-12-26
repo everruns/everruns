@@ -61,6 +61,15 @@ controller can have.
   scales with shards and instances come and go. A page is the shard's archive
   and then the records its leader has yet to archive.
 - LLM deltas are unchanged: executor to the stream node, gateway SSE, edge.
+- The edge is a client like any other (2026-12-26): it calls a node's
+  session API over HTTP with the caller's namespace token, and no longer
+  embeds agentd's gateway.
+- MCP OAuth refresh stays in agentd (decided 2026-12-26, reversing the
+  November plan to move it to the control plane): a namespace's own
+  connection token set is renewed by the executor that needs it, under the
+  directory shard's lease, and stored as the secret's next revision
+  (`mcp.rs`). That works under any controller, which agentd must. Tokens
+  that act as the turn's person still come from the controller per use.
 
 ## The control plane as a controller
 

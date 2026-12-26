@@ -247,9 +247,8 @@ async fn the_edge_adds_under_5ms_p99() {
         .await
         .unwrap();
     let tokens = Arc::new(OrgTokens::new(Some(cp.jwks_url()), Some("dp-local".into())));
-    let gateway = Gateway::new(fleet.topology());
-    gateway.set_link_token(Some(LINK.into()));
-    let edge = Edge::new(gateway, &cp.url, tokens);
+    // The edge is a client of the fleet's session API, as any other is.
+    let edge = Edge::new(&fleet.base(), &cp.url, tokens);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let edge_url = format!("http://{}", listener.local_addr().unwrap());
     let app = edge.router();

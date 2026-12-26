@@ -98,7 +98,7 @@ data_plane_local_start() {
     >> "$dir/logs/executor.log" 2>&1 &
   record_pid shard-executor "$!"
   CHILD_PIDS+=("$!")
-  "$bin" agentd edge --topology "$dir/topology.json" --listen "127.0.0.1:${DP_EDGE_PORT}" \
+  "$bin" agentd edge --agentd "http://127.0.0.1:${PORT_PREFIX}41" --listen "127.0.0.1:${DP_EDGE_PORT}" \
     --control-plane "http://127.0.0.1:${API_PORT}" --api-prefix /api \
     >> "$dir/logs/edge.log" 2>&1 &
   record_pid shard-edge "$!"

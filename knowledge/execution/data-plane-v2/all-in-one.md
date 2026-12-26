@@ -41,8 +41,9 @@ Code: `crates/server/src/all_in_one/`, `crates/agentd/src/linked.rs`,
   image carries them; `everruns serve` does not download them.
 
 The public port routes the way the Compose Caddyfile does: API paths and
-`/v1/fsd` go to the edge, which sends a data plane session's calls to the shard
-and every other call to the API. All other paths go to the console.
+`/v1/fsd` go to the edge, which sends a data plane session's calls to the node's
+session API over loopback (with the caller's namespace token, as any agentd
+client) and every other call to the API. All other paths go to the console.
 A hostname below `CHAT_DOMAIN` is decided first: all its paths go to the chat
 process, never to the console or the API.
 

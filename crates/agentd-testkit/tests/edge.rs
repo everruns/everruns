@@ -11,7 +11,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use everruns_agentd::dp::ConfigUpdate;
-use everruns_agentd::gateway::Gateway;
 use everruns_agentd::node_control::ControlPlane;
 use everruns_agentd::org_token::OrgTokens;
 use everruns_agentd_testkit::fake_cp::FakeCp;
@@ -61,9 +60,8 @@ async fn setup() -> Setup {
         .unwrap();
 
     let tokens = Arc::new(OrgTokens::new(Some(cp.jwks_url()), Some("dp-local".into())));
-    let gateway = Gateway::new(fleet.topology());
-    gateway.set_link_token(Some(LINK.into()));
-    let edge = Edge::new(gateway, &cp.url, tokens);
+    // The edge is a client of the fleet's session API, as any other is.
+    let edge = Edge::new(&fleet.base(), &cp.url, tokens);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let app = edge.router();
@@ -346,9 +344,11 @@ async fn the_clis_commands_for_a_v2_session_reach_the_data_plane() {
 #[tokio::test(flavor = "multi_thread")]
 async fn no_token_reaches_another_orgs_session() {
     let s = setup().await;
-    // A member of another org on the data plane.
-    let (status, body) = s.events("Bearer user-org-b").await;
-    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    // A member of another org on the data plane: agentd shows its token
+    // no such session, so the call is the control plane's to refuse, as for
+    // any session the caller's org does not hold.
+    let (_, body) = s.events("Bearer user-org-b").await;
+    assert!(from_control_plane(&body), "{body}");
     // An org token sent outright: expired, or signed by someone else.
     let expired =
         s.cp.signer
@@ -495,4 +495,36 @@ async fn the_load_driver_signs_in_as_an_org_of_the_control_plane() {
         || serde_json::from_slice::<Value>(&output.stdout)
             .is_ok_and(|report| report["turns_completed"] == 0);
     assert!(refused, "{}", String::from_utf8_lossy(&output.stdout));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_namespace_token_reaches_only_its_sessions_on_an_install_node() {
+    let s = setup().await;
+    let node = s.fleet.base();
+    let get = |path: String, token: String| {
+        let http = s.fleet.http.clone();
+        let node = node.clone();
+        async move {
+            http.get(format!("{node}{path}"))
+                .bearer_auth(token)
+                .send()
+                .await
+                .unwrap()
+                .status()
+        }
+    };
+    let mine = s.cp.org_token(ORG, "sessions:write").unwrap();
+    let session = format!("/v1/sessions/{}", s.session);
+    assert_eq!(get(session.clone(), mine.clone()).await, StatusCode::OK);
+    // Another namespace's token: no such session.
+    let theirs = s.cp.org_token("org-b", "sessions:write").unwrap();
+    assert_eq!(get(session.clone(), theirs).await, StatusCode::NOT_FOUND);
+    // Nothing but session routes: the rest of a node is the fleet's.
+    assert_eq!(
+        get("/v1/shards".into(), mine).await,
+        StatusCode::UNAUTHORIZED
+    );
+    // A controller's admin token is no substitute for the fleet token.
+    let admin = s.cp.org_token(ORG, "admin").unwrap();
+    assert_eq!(get(session, admin).await, StatusCode::UNAUTHORIZED);
 }

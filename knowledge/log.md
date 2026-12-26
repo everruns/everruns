@@ -1,5 +1,14 @@
 # Everruns Knowledge Update Log
 
+## 2026-12-26
+
+- [Namespaces](execution/data-plane-v2/namespaces.md): the edge calls a node's session API over
+  HTTP with the caller's namespace token instead of embedding agentd's gateway; fleet nodes take
+  namespace tokens on session routes only. MCP OAuth refresh stays in agentd (reverses the
+  November plan to move it to the control plane).
+- [Control plane and data plane protocol](execution/data-plane-v2/cp-dp-protocol.md) and
+  [all-in-one mode](execution/data-plane-v2/all-in-one.md) say the same.
+
 ## 2026-12-25
 
 - [Retiring data plane v1](execution/data-plane-v2/v1-retirement.md): the automatic v1 move is

@@ -318,6 +318,8 @@ spec:
             - { name: http, containerPort: 7100 }
           env:
             {{- include "everruns.shardLinkEnv" . | nindent 12 }}
+            # The shard's session API, which the edge calls as any client does.
+            - { name: AGENTD_EDGE_AGENTD, value: {{ printf "http://%s-gateway:7000" $shard | quote }} }
             {{- with .Values.dataPlane.extraEnv }}{{ toYaml . | nindent 12 }}{{ end }}
           readinessProbe:
             httpGet: { path: /health, port: http }
