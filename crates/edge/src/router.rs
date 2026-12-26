@@ -20,8 +20,12 @@
 //!   data plane" is cached for a minute. While the control plane is down a
 //!   cached token keeps working until it expires.
 //! - A shard never sees the caller's own credential: the edge replaces it
-//!   with the org token, and the gateway checks that token as it would from
+//!   with the org token, and agentd checks that token as it would from
 //!   any client (signature, data plane, the session's org).
+//! - The edge is an ordinary client of agentd's public session API, over
+//!   HTTP: it knows one agentd URL, not the fleet's shards, so it works in
+//!   front of any agentd install that accepts the controller's namespace
+//!   tokens (`install_auth.rs`).
 //! - A session the data plane does not know (made before its org moved) is
 //!   the control plane's; that answer is cached for half a minute.
 //! - The CLI's command transport (`POST /v1/commands/{name}`) is routed the
@@ -39,13 +43,10 @@ use axum::response::{IntoResponse, Response};
 use everruns_contracts::session_commands::{self, Plane};
 use everruns_contracts::typed_id::SessionId;
 use parking_lot::Mutex;
-use sha2::{Digest, Sha256};
-use tower::ServiceExt as _;
-
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 use crate::commands as edge_commands;
-use agentd::gateway::Gateway;
 use agentd::org_token::OrgTokens;
 use everruns_agentd as agentd;
 use lru::LruCache;
@@ -62,8 +63,8 @@ fn cache_capacity() -> NonZeroUsize {
 }
 
 pub struct Edge {
-    gateway: Arc<Gateway>,
-    app: Router,
+    /// agentd's public API, without a trailing slash.
+    agentd: String,
     control_plane: String,
     /// The path prefix the API is served under (`/api` behind the local
     /// proxy, empty in production), kept on calls to the control plane and
@@ -72,7 +73,9 @@ pub struct Edge {
     http: reqwest::Client,
     tokens: Arc<OrgTokens>,
     exchanged: Mutex<LruCache<[u8; 32], Exchanged>>,
-    unknown: Mutex<LruCache<SessionId, Instant>>,
+    /// Sessions agentd did not show a caller, by session and a hash of the
+    /// caller's org token: one org's probe never hides a session from another.
+    unknown: Mutex<LruCache<(SessionId, [u8; 32]), Instant>>,
     /// Requests by route, for the bench.
     pub routed: agentd::prom::Counters,
 }
@@ -159,25 +162,21 @@ fn memory_file(rest: &[&str]) -> bool {
 }
 
 impl Edge {
-    /// An edge over `gateway` (its topology names the shards), passing
-    /// control plane calls to `control_plane` and checking org tokens with
-    /// `tokens`.
-    pub fn new(gateway: Arc<Gateway>, control_plane: &str, tokens: Arc<OrgTokens>) -> Arc<Self> {
-        Self::with_prefix(gateway, control_plane, tokens, "")
+    /// An edge in front of the agentd at `agentd`, passing control plane
+    /// calls to `control_plane` and checking org tokens with `tokens`.
+    pub fn new(agentd: &str, control_plane: &str, tokens: Arc<OrgTokens>) -> Arc<Self> {
+        Self::with_prefix(agentd, control_plane, tokens, "")
     }
 
     /// [`Edge::new`] for an API served under `prefix` (such as `/api`).
     pub fn with_prefix(
-        gateway: Arc<Gateway>,
+        agentd: &str,
         control_plane: &str,
         tokens: Arc<OrgTokens>,
         prefix: &str,
     ) -> Arc<Self> {
-        gateway.require_org_tokens(tokens.clone());
-        let app = agentd::gateway::router(gateway.clone());
         Arc::new(Self {
-            gateway,
-            app,
+            agentd: agentd.trim_end_matches('/').to_owned(),
             control_plane: control_plane.trim_end_matches('/').to_owned(),
             prefix: prefix.trim_end_matches('/').to_owned(),
             http: reqwest::Client::builder()
@@ -283,29 +282,58 @@ impl Edge {
         }
     }
 
-    /// Whether the data plane holds `session`.
-    async fn on_data_plane(&self, session: SessionId) -> Result<bool, Response> {
+    /// Whether agentd holds `session` for the org `token` names.
+    async fn on_data_plane(&self, session: SessionId, token: &str) -> Result<bool, Response> {
+        let key = (session, Sha256::digest(token.as_bytes()).into());
         if self
             .unknown
             .lock()
-            .get(&session)
+            .get(&key)
             .is_some_and(|at| at.elapsed() < UNKNOWN_FOR)
         {
             return Ok(false);
         }
-        match self.gateway.locate(session).await {
-            Ok(_) => Ok(true),
-            Err((StatusCode::NOT_FOUND, _)) => {
-                self.unknown.lock().put(session, Instant::now());
+        let reply = self
+            .http
+            .get(format!("{}/v1/sessions/{session}", self.agentd))
+            .bearer_auth(token)
+            .timeout(Duration::from_secs(10))
+            .send()
+            .await
+            .map_err(|error| {
+                (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    format!("the data plane did not answer: {error}"),
+                )
+                    .into_response()
+            })?;
+        match reply.status() {
+            status if status.is_success() => Ok(true),
+            StatusCode::NOT_FOUND => {
+                self.unknown.lock().put(key, Instant::now());
                 Ok(false)
             }
-            Err(error) => Err(error.into_response()),
+            status => Err((
+                if status.is_server_error() {
+                    StatusCode::SERVICE_UNAVAILABLE
+                } else {
+                    status
+                },
+                reply.text().await.unwrap_or_default(),
+            )
+                .into_response()),
         }
     }
 
     /// Pass `request` to the control plane as it came.
     async fn to_control_plane(&self, request: Request) -> Response {
         self.routed.inc(&[("route", "control_plane")]);
+        self.proxy(&self.control_plane, request, "the control plane")
+            .await
+    }
+
+    /// Pass `request` on to `base`, streaming both ways.
+    async fn proxy(&self, base: &str, request: Request, who: &str) -> Response {
         let (parts, body) = request.into_parts();
         let path = parts
             .uri
@@ -313,10 +341,7 @@ impl Edge {
             .map_or(parts.uri.path(), |p| p.as_str());
         let mut upstream = self
             .http
-            .request(
-                parts.method.clone(),
-                format!("{}{path}", self.control_plane),
-            )
+            .request(parts.method.clone(), format!("{base}{path}"))
             .body(reqwest::Body::wrap_stream(body.into_data_stream()));
         for (name, value) in &parts.headers {
             if !hop_by_hop(name) && name != header::HOST {
@@ -344,7 +369,7 @@ impl Edge {
             }
             Err(error) => (
                 StatusCode::BAD_GATEWAY,
-                format!("the control plane did not answer: {error}"),
+                format!("{who} did not answer: {error}"),
             )
                 .into_response(),
         }
@@ -383,10 +408,7 @@ impl Edge {
         if let Ok(uri) = uri {
             *request.uri_mut() = uri;
         }
-        match self.app.clone().oneshot(request).await {
-            Ok(response) => response,
-            Err(never) => match never {},
-        }
+        self.proxy(&self.agentd, request, "the data plane").await
     }
 }
 
@@ -448,7 +470,7 @@ async fn handle_canonical(State(edge): State<Arc<Edge>>, request: Request) -> Re
         Ok(None) => return edge.to_control_plane(request).await,
         Err(refused) => return refused,
     };
-    match edge.on_data_plane(session).await {
+    match edge.on_data_plane(session, &token).await {
         Ok(true) => {}
         Ok(false) => return edge.to_control_plane(request).await,
         Err(response) => return response,
@@ -549,7 +571,7 @@ impl Edge {
             Some(call) => match self.token_for(&parts.headers).await {
                 Err(refused) => return refused,
                 Ok(None) => None,
-                Ok(Some(token)) => match self.on_data_plane(call.session).await {
+                Ok(Some(token)) => match self.on_data_plane(call.session, &token).await {
                     Ok(true) => Some((call, token)),
                     Ok(false) => None,
                     Err(response) => return response,
@@ -653,73 +675,73 @@ fn hop_by_hop(name: &HeaderName) -> bool {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
-    use std::collections::BTreeMap;
     use std::sync::atomic::{AtomicU8, Ordering};
 
     #[tokio::test]
-    async fn directory_failure_is_not_cached_as_a_missing_session() {
+    async fn a_failed_lookup_is_not_cached_as_a_missing_session() {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap().to_string();
         let state = Arc::new(AtomicU8::new(0));
         let reply_state = state.clone();
         let app = Router::new().route(
-            "/shard/directory/{session}",
-            axum::routing::get(move || {
+            "/v1/sessions/{session}",
+            axum::routing::get(move |headers: HeaderMap| {
                 let reply_state = reply_state.clone();
                 async move {
+                    // The caller's org token reaches agentd as the bearer.
+                    assert_eq!(headers[header::AUTHORIZATION], "Bearer org-a");
                     match reply_state.load(Ordering::Relaxed) {
                         0 => StatusCode::SERVICE_UNAVAILABLE.into_response(),
-                        1 => axum::Json(None::<agentd::state::Placed>).into_response(),
-                        2 => axum::Json(Some(agentd::state::Placed {
-                            shard: 0,
-                            generation: 1,
-                        }))
-                        .into_response(),
-                        _ => (StatusCode::OK, "bad directory reply").into_response(),
+                        1 => StatusCode::NOT_FOUND.into_response(),
+                        2 => axum::Json(serde_json::json!({ "id": "s" })).into_response(),
+                        _ => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
                     }
                 }
             }),
         );
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("topology.json");
-        std::fs::write(
-            &path,
-            serde_json::to_vec(&agentd::cluster::Topology {
-                directory_shard: 0,
-                shards: BTreeMap::from([(0, BTreeMap::from([(1, addr)]))]),
-            })
-            .unwrap(),
-        )
-        .unwrap();
-        let gateway = Gateway::new(agentd::cluster::TopologySource::File(path));
         let edge = Edge::new(
-            gateway,
+            &format!("http://{addr}"),
             "http://127.0.0.1:9",
             Arc::new(OrgTokens::new(None, None)),
         );
 
         let session = SessionId::new();
         assert_eq!(
-            edge.on_data_plane(session).await.unwrap_err().status(),
+            edge.on_data_plane(session, "org-a")
+                .await
+                .unwrap_err()
+                .status(),
             StatusCode::SERVICE_UNAVAILABLE
         );
-        assert!(!edge.unknown.lock().contains(&session));
+        assert_eq!(edge.unknown.lock().len(), 0);
         state.store(3, Ordering::Relaxed);
         assert_eq!(
-            edge.on_data_plane(session).await.unwrap_err().status(),
+            edge.on_data_plane(session, "org-a")
+                .await
+                .unwrap_err()
+                .status(),
             StatusCode::SERVICE_UNAVAILABLE
         );
         state.store(2, Ordering::Relaxed);
-        assert!(edge.on_data_plane(session).await.unwrap());
+        assert!(edge.on_data_plane(session, "org-a").await.unwrap());
 
         let missing = SessionId::new();
         state.store(1, Ordering::Relaxed);
-        assert!(!edge.on_data_plane(missing).await.unwrap());
-        assert!(edge.unknown.lock().contains(&missing));
+        assert!(!edge.on_data_plane(missing, "org-a").await.unwrap());
+        assert_eq!(edge.unknown.lock().len(), 1);
         state.store(2, Ordering::Relaxed);
-        assert!(!edge.on_data_plane(missing).await.unwrap());
+        assert!(!edge.on_data_plane(missing, "org-a").await.unwrap());
+        // Another org's "missing" is its own: it never hides the session
+        // from the org that holds it.
+        let key = (missing, Sha256::digest(b"org-b").into());
+        edge.unknown.lock().put(key, Instant::now());
+        assert!(
+            !edge
+                .unknown
+                .lock()
+                .contains(&(missing, Sha256::digest(b"org-c").into()))
+        );
     }
 
     #[test]
@@ -806,20 +828,8 @@ mod tests {
         let address = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
 
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("topology.json");
-        std::fs::write(
-            &path,
-            serde_json::to_vec(&agentd::cluster::Topology {
-                directory_shard: 0,
-                shards: BTreeMap::from([(0, BTreeMap::from([(1, "127.0.0.1:9".into())]))]),
-            })
-            .unwrap(),
-        )
-        .unwrap();
-        let gateway = Gateway::new(agentd::cluster::TopologySource::File(path));
         let edge = Edge::new(
-            gateway,
+            "http://127.0.0.1:9",
             &format!("http://{address}"),
             Arc::new(OrgTokens::new(None, None)),
         );

@@ -237,7 +237,11 @@ services:
     command: ["edge", "--listen", "0.0.0.0:7100", "--control-plane", "http://server:9000", "--api-prefix", "/api"]
     # AGENTD_STORE opts the edge into running fsd. The dedicated service
     # below owns the store and handles all sandbox mounts.
-    environment: *agentd-link
+    environment:
+      <<: *agentd-link
+      # The node's session API, which the edge calls as any client does. An
+      # env var, not `--agentd`, so an older image still starts.
+      AGENTD_EDGE_AGENTD: http://agentd:7000
     configs:
       - source: agentd_topology
         target: /etc/agentd/topology.json

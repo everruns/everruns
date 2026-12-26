@@ -17,7 +17,9 @@ A JWKS token with the `admin` scope is a controller and may call everything. A
 token without it is a **namespace token**: its `org` claim names one namespace
 and its `sessions:write` scope lets it create and drive that namespace's sessions
 only. Hand one to a browser or an edge server so session traffic reaches `agentd`
-without your controller in the path.
+without your controller in the path. A fleet's nodes take a namespace token on
+session routes (`/v1/sessions/{id}/...`) too, when they have `AGENTD_JWKS_URL`;
+every other node route needs the fleet token.
 
 Names (namespaces, agent ids, label names) allow letters, digits, `-`, `_`,
 and `.`, up to 128 characters. Secret and setting names can be a

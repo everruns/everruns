@@ -317,6 +317,9 @@ where
         first_admin_password,
     } = prepared;
 
+    // The edge reaches the node at this address once the listener moves
+    // into the linked plane below.
+    let node = node_listener.local_addr()?;
     // Reserve the public port first: a taken port fails before any work.
     let public = tokio::net::TcpListener::bind(args.listen)
         .await
@@ -376,8 +379,10 @@ where
     };
     let chat = start_chat(chat, args.chat_dir.as_deref(), args.listen).await;
     // Product credential exchange and routing stay outside generic agentd.
+    // The edge calls the node's session API over loopback, as any client
+    // of agentd does, with each caller's namespace token.
     let edge = everruns_edge::Edge::with_prefix(
-        linked.gateway.clone(),
+        &format!("http://{node}"),
         &cp,
         linked.tokens.clone(),
         API_PREFIX,

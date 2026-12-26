@@ -18,6 +18,22 @@ pub(crate) fn router_without_install(gateway: Arc<Gateway>) -> Router {
                 // listener. The public install auth layer is only on the
                 // public listener, so its node-side gateway routes require
                 // the private fleet token even after install is set later.
+                // A namespace token (`install_auth.rs`) is the exception: on a
+                // session route it is what a controller hands an edge, so the
+                // edge reaches the session API as any client does, scoped to
+                // the token's namespace by `check_org_token`.
+                let mut request = request;
+                if gateway.install().is_some()
+                    && let Some(claims) = namespace_claims(
+                        &gateway,
+                        request.uri().path().to_owned(),
+                        request.headers().clone(),
+                    )
+                    .await
+                {
+                    request.extensions_mut().insert(claims);
+                    return next.run(request).await;
+                }
                 if gateway.install().is_some() {
                     crate::node_control::require_link_token(
                         State(gateway.link_token()),
@@ -31,6 +47,33 @@ pub(crate) fn router_without_install(gateway: Arc<Gateway>) -> Router {
             }
         },
     ))
+}
+
+/// The claims of a verified namespace token (`sessions:write`, never
+/// `admin`: a controller uses the fleet token) on a session or workspace
+/// route; None for anything else.
+// THREAT[TM-TENANT]: an admin JWT or a non-session route still needs the
+// fleet token, so a namespace token reaches only its namespace's sessions.
+async fn namespace_claims(
+    gateway: &Gateway,
+    path: String,
+    headers: axum::http::HeaderMap,
+) -> Option<crate::org_token::OrgTokenClaims> {
+    use crate::org_token::{ADMIN, OrgTokenClaimsExt, SESSIONS, bearer};
+    let session_route = matches!(
+        path.trim_matches('/')
+            .split('/')
+            .collect::<Vec<_>>()
+            .as_slice(),
+        ["v1", "sessions", _, ..] | ["v1", "workspaces", _, "fs", ..]
+    );
+    if !session_route {
+        return None;
+    }
+    let tokens = gateway.org_tokens.get()?;
+    let token = bearer(&headers)?.to_owned();
+    let claims = tokens.verify(&token).await.ok()?;
+    (claims.has(SESSIONS) && !claims.has(ADMIN)).then_some(claims)
 }
 
 fn router_with_install(gateway: Arc<Gateway>, include_install: bool) -> Router {
