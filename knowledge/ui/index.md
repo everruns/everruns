@@ -26,7 +26,6 @@
 * [MCP Apps: Everruns in ChatGPT, Codex and Claude](mcp-apps.md) - Interactive session, question, approval and home views on /mcp.
 * [Navigation Information Architecture](information-architecture.md) - How navigation is grouped by what you do with a thing, and the dismissed alternatives.
 * [Brand Specification](brand.md) - Brand identity, colors, typography.
-* [Demo Screenshot Set](demo-screenshots.md) - Maintained light and dark demo scenes, data, framing, and refresh contract.
 * [Documentation Site Specification](documentation.md) - Documentation site.
 * [Slate Design System Pages](design-system.md) - Why Slate is published as docs pages built from the app's tokens and icons, and the contract that keeps them current.
 * [Facet Iconography](iconography.md) - Custom domain icon philosophy, the original Intent Agent mark, and the reproduction contract.
