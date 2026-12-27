@@ -47,7 +47,7 @@ Each `agent.toml` includes the public schema directive for editor completion.
 Schema validation checks the document; CLI validation also checks assets and
 skill trees. Relative file selection excludes each example's README unless listed.
 
-## Framework and serve
+## Framework
 
 Run a complete Framework session with the deterministic offline model:
 
@@ -56,8 +56,7 @@ cargo run -p everruns --example file_agent -- examples/agents/triage
 ```
 
 Applications load these folders with `AgentPackage::load(path)`. Bind executable
-custom tools and MCP dependencies in host code. Serve applications can use
-`serve::App::builder().agent_package(path).build()`. See the how-to for full code.
+custom tools and MCP dependencies in host code.
 
 Code-first Framework walkthroughs remain in [the root examples directory](../README.md).
 They have their own Cargo packages, live provider profiles, fixtures and tests.

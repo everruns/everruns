@@ -1661,6 +1661,8 @@ GitHub Scout is a blueprint-only integration. It gives the child agent private r
 
 ## 18. E2B Cloud Sandbox (TM-E2B)
 
+Historical controls for prior versions. E2B and Modal have been retired. Keep legacy secrets protected and reconcile outstanding machines before upgrading.
+
 E2B sandboxes are remote Linux environments managed through the E2B Management API plus per-sandbox envd runtime endpoints. Users bring their own E2B API key via the connection provider; no platform-owned or environment-variable fallback exists. Per-sandbox envd access tokens are stored in session-scoped secrets.
 
 | ID | Threat | Severity | Mitigation | Status |
@@ -1669,8 +1671,8 @@ E2B sandboxes are remote Linux environments managed through the E2B Management A
 | TM-E2B-002 | envd access token disclosure | Medium | envd access token stored only in encrypted session secrets and sent only to E2B runtime headers | MITIGATED |
 | TM-E2B-003 | Cross-session sandbox access | Critical | E2B tools require session-owned sandbox IDs via leased-resource/session-resource ownership checks; envd state remains session-scoped under `e2b_sandbox:{id}` | MITIGATED |
 | TM-E2B-004 | Sandbox not deleted or paused, resource leak | Low | E2B timeout + auto-pause on create/resume, plus Everruns leased-resource cleanup | MITIGATED |
-| TM-E2B-005 | Full-network sandbox misuse | High | Capability is high-risk/Admin-gated via capability assignment policy; the template network policy and the session network access list are merged and pushed to E2B (`allowInternetAccess`, `network.allowOut` with `denyOut: 0.0.0.0/0`) on create and re-applied on resume, for session (including desktop) and tool-created sandboxes (`crates/integrations/src/e2b/network.rs`); restricted rules fail closed. With `EVERRUNS_EGRESS_PROXY_SOCKS_ADDRESS` set, the sandbox's outbound TCP is also tunneled through the tenant egress proxy (E2B `network.egressProxy`), which applies the non-public refusal, SMTP block and per-org caps and counts it per org and session (TM-E2B-008). With no restriction the sandbox stays fully networked, so a screen-steered agent (TM-TOOL-048) on an open desktop can browse anywhere | **CALLER RISK** |
-| TM-E2B-006 | Text a computer-use model types, or a key name it sends, runs as a shell command in the desktop sandbox | High | Every desktop action is an `xdotool` argv sent through envd's process API with no shell; typed text is a single argument after `--`; key names map to X keysyms and anything else is refused. The display start and screenshot scripts are constants that take only numbers and fixed paths as positional arguments. Unit tests feed shell metacharacters through the mapping, and the live test types them into a terminal and checks nothing ran (`crates/integrations/src/e2b/computer.rs`). | MITIGATED |
+| TM-E2B-005 | Full-network sandbox misuse | High | Capability is high-risk/Admin-gated via capability assignment policy; the template network policy and the session network access list are merged and pushed to E2B (`allowInternetAccess`, `network.allowOut` with `denyOut: 0.0.0.0/0`) on create and re-applied on resume, for session (including desktop) and tool-created sandboxes (the retired E2B network adapter); restricted rules fail closed. With `EVERRUNS_EGRESS_PROXY_SOCKS_ADDRESS` set, the sandbox's outbound TCP is also tunneled through the tenant egress proxy (E2B `network.egressProxy`), which applies the non-public refusal, SMTP block and per-org caps and counts it per org and session (TM-E2B-008). With no restriction the sandbox stays fully networked, so a screen-steered agent (TM-TOOL-048) on an open desktop can browse anywhere | **CALLER RISK** |
+| TM-E2B-006 | Text a computer-use model types, or a key name it sends, runs as a shell command in the desktop sandbox | High | Every desktop action is an `xdotool` argv sent through envd's process API with no shell; typed text is a single argument after `--`; key names map to X keysyms and anything else is refused. The display start and screenshot scripts are constants that take only numbers and fixed paths as positional arguments. Unit tests feed shell metacharacters through the mapping, and the live test types them into a terminal and checks nothing ran (the retired E2B desktop adapter). | MITIGATED |
 | TM-E2B-007 | A model points the computer-use desktop at another sandbox, or makes every call open a new one, by rewriting the recorded sandbox id | Medium | The desktop is the Session Sandbox itself (`sandbox_desktop`): every acquire resolves it from the session's server-owned sandbox state, which the model cannot write, so there is no recorded id to rewrite. Session cleanup and the sandbox retention sweep delete it. | MITIGATED |
 | TM-E2B-008 | A sandbox proxy credential is stolen or replayed to use the tenant egress proxy as an open relay billed to another org | High | The credential (`s1.<org>.<session>.<exp>.<hmac>`) is signed with the proxy secret, names its org inside the signature, and is accepted only by the SOCKS5 listener, never as an HTTP request token (and a request token never opens a tunnel). It is sent to E2B's API only, never placed in the sandbox, and E2B never returns the password. It expires with the sandbox timeout plus an hour (verifier cap two days) and is replaced on resume. E2B reaches the listener over TLS by default (`EVERRUNS_EGRESS_PROXY_SOCKS_TLS`). Traffic on it passes the same port policy, non-public refusal and per-org caps as tool traffic. Residual: no revocation before expiry; a leaked credential works until it expires, within that org's caps (`crates/core/src/host/egress_proxy.rs`, `crates/egress-proxy/src/socks.rs`) | MITIGATED |
 
@@ -1685,7 +1687,7 @@ Session A cannot access sb_xyz because tool-side ownership checks reject non-own
 before the E2B API call, and storage lookups remain scoped by session_id.
 ```
 
-## 18A. Modal Sandbox (TM-MODAL)
+## 18A. Modal Sandbox (TM-MODAL, retired)
 
 Modal sandboxes are remote Linux VMs (default) or gVisor containers driven over Modal's gRPC API: the control plane at `api.modal.com` plus a per-task command router for exec. Users bring their own Modal token pair via the connection provider; there is no platform-owned or environment-variable fallback. The capability is experimental (dev grade only). Design: [`knowledge/integrations/modal.md`](../integrations/modal.md).
 
@@ -2150,7 +2152,6 @@ separate live gates. Unknown-send recovery has no operator UI yet.
 - `knowledge/execution/capabilities.md`, Agent capabilities system
 - `knowledge/execution/bashkit-requirements.md`, Bashkit integration requirements
 - `crates/integrations/src/daytona/SPEC.md`, Daytona cloud sandbox integration
-- `crates/integrations/src/e2b/SPEC.md`, E2B cloud sandbox integration
 - `knowledge/execution/client-side-tools.md`, Client-side tools for API/SDK consumers
 - `knowledge/integrations/agent-exposure.md`, Apps system (agent deployment to channels)
 - `knowledge/integrations/slack-integration.md`, Slack bot integration

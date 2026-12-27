@@ -41,14 +41,9 @@ half of that capability an embedding host owns.
 session history, workspaces, cancellation, structured questions, and other
 individual features.
 [Desktop X review](desktop-x-review/) runs against a Platform server: an agent
-reads an X profile on a Daytona, E2B or Isolated sandbox desktop.
+reads an X profile on a Daytona or Isolated sandbox desktop.
 [Portable agent folders](agents/) use TOML instructions and asset definitions
-that import into the Platform or load in Framework and serve hosts.
-[Serve examples](serve/) run agents as HTTP services with `everruns-serve`:
-[hello](serve/hello/) is the smallest app, [ag-ui](serve/ag-ui/) streams to
-AG-UI clients, and [a2a](serve/a2a/) has two agents talking over A2A, one served
-and one delegating to it (`cargo run -p serve-example-a2a --bin researcher`), and
-[voice](serve/voice/) is a front desk people call from the browser.
+that import into the Platform or load in Framework hosts.
 
 [Durable multiplayer chat](cloudflare-durable-chat/) runs the Everruns kernel inside a
 Cloudflare Durable Object, with shared conversations, forks, scheduled

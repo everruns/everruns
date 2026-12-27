@@ -24,7 +24,7 @@ use crate::domains::sandbox_templates::types::{
 /// Precedence matters: a harness carrying both a managed sandbox and the
 /// in-process shell runs its real work in the sandbox, so that is the
 /// Sandbox to report.
-const COMPUTE_CAPABILITIES: &[&str] = &["session_sandbox", "daytona", "e2b", "bashkit_shell"];
+const COMPUTE_CAPABILITIES: &[&str] = &["session_sandbox", "daytona", "bashkit_shell"];
 
 fn full_machine() -> SandboxCapabilities {
     SandboxCapabilities {
@@ -210,12 +210,6 @@ pub fn sandbox_from_capabilities(capabilities: &[CapabilityRef]) -> SessionSandb
                 managed_capabilities(false),
                 "provider_snapshot",
             ),
-            "e2b" => (
-                "managed",
-                Some("e2b".to_string()),
-                managed_capabilities(false),
-                "provider_snapshot",
-            ),
             // Unreachable while this list and COMPUTE_CAPABILITIES agree, and
             // harmless if they ever stop agreeing.
             _ => ("managed", None, SandboxCapabilities::default(), "none"),
@@ -266,7 +260,7 @@ pub fn sandbox_from_record(
     // A pinned native target has a validated provider policy. Legacy capability
     // defaults must not contradict that spec in the Session inspection panel.
     if spec.target.kind == super::record::SandboxTargetKind::Managed
-        && matches!(spec.target.provider.as_deref(), Some("daytona" | "e2b"))
+        && matches!(spec.target.provider.as_deref(), Some("daytona"))
     {
         response.capabilities = SandboxCapabilities {
             network_enforced: true,
@@ -319,20 +313,10 @@ pub fn sandbox_from_record(
 /// Availability is asked, never assumed: a managed provider counts only when
 /// its plugin is actually registered in this binary.
 pub fn sandbox_targets() -> Vec<SandboxTargetDescriptor> {
-    sandbox_targets_for_grade(everruns_core::DeploymentGrade::from_env())
-}
-
-fn sandbox_targets_for_grade(
-    grade: everruns_core::DeploymentGrade,
-) -> Vec<SandboxTargetDescriptor> {
     let registered = |provider: &str| {
         everruns_capabilities::session_sandbox::create_session_sandbox_provider(provider).is_some()
     };
     let daytona_registered = registered("daytona");
-    let e2b_registered = registered("e2b");
-    let modal_registered = registered("modal");
-    let modal_offered = super::resolution::managed_provider_offered("modal", grade);
-    let boxd_registered = registered("boxd");
     let kubernetes = kubernetes_target(registered("kubernetes"));
 
     vec![
@@ -364,81 +348,6 @@ fn sandbox_targets_for_grade(
             },
             containment_levels: vec!["isolated".to_string()],
             durability: "checkpointed".to_string(),
-            credential_sources: vec![
-                "session_user".to_string(),
-                "agent".to_string(),
-                "organization".to_string(),
-            ],
-            isolation: None,
-        },
-        SandboxTargetDescriptor {
-            display_name: "E2B".to_string(),
-            icon: "cloud".to_string(),
-            kind: "managed".to_string(),
-            provider: Some("e2b".to_string()),
-            available: e2b_registered,
-            reason: (!e2b_registered)
-                .then(|| "the E2B provider is not registered in this deployment".to_string()),
-            // E2B enforces deny and allowlists on its own network.
-            capabilities: SandboxCapabilities {
-                network_enforced: true,
-                ..managed_capabilities(false)
-            },
-            containment_levels: vec!["isolated".to_string()],
-            durability: "provider_snapshot".to_string(),
-            credential_sources: vec![
-                "session_user".to_string(),
-                "agent".to_string(),
-                "organization".to_string(),
-            ],
-            isolation: None,
-        },
-        // Modal pauses by snapshotting the filesystem into a provider image;
-        // nothing portable leaves Modal.
-        SandboxTargetDescriptor {
-            display_name: "Modal".to_string(),
-            icon: "cloud".to_string(),
-            kind: "managed".to_string(),
-            provider: Some("modal".to_string()),
-            available: modal_registered && modal_offered,
-            reason: if !modal_registered {
-                Some("the Modal provider is not registered in this deployment".to_string())
-            } else if !modal_offered {
-                Some("Modal is experimental and offered only at development grade".to_string())
-            } else {
-                None
-            },
-            // Modal enforces deny and allowlists outside the sandbox.
-            capabilities: SandboxCapabilities {
-                network_enforced: true,
-                ..managed_capabilities(false)
-            },
-            containment_levels: vec!["isolated".to_string()],
-            durability: "provider_snapshot".to_string(),
-            credential_sources: vec![
-                "session_user".to_string(),
-                "agent".to_string(),
-                "organization".to_string(),
-            ],
-            isolation: None,
-        },
-        // boxd pauses by hibernating the VM: disk and memory stay with boxd,
-        // and running processes come back on resume.
-        SandboxTargetDescriptor {
-            display_name: "boxd".to_string(),
-            icon: "cloud".to_string(),
-            kind: "managed".to_string(),
-            provider: Some("boxd".to_string()),
-            available: boxd_registered,
-            reason: (!boxd_registered)
-                .then(|| "the boxd provider is not registered in this deployment".to_string()),
-            // boxd enforces the egress allowlist on its hosts, DNS included.
-            capabilities: SandboxCapabilities {
-                network_enforced: true,
-                ..managed_capabilities(false)
-            },
-            containment_levels: vec!["isolated".to_string()],
-            durability: "provider_snapshot".to_string(),
             credential_sources: vec![
                 "session_user".to_string(),
                 "agent".to_string(),
@@ -491,7 +400,8 @@ mod tests {
     #[test]
     fn pinned_native_specs_report_their_network_and_recovery_capabilities() {
         use crate::domains::sandbox_templates::record::*;
-        for provider in ["daytona", "e2b"] {
+        {
+            let provider = "daytona";
             let authored = SandboxTemplateSpec {
                 template_revision_id: None,
                 target: SandboxTargetSpec::managed(provider),
@@ -568,7 +478,6 @@ mod tests {
         for capability in [
             CapabilityRef::with_config("session_sandbox", json!({ "provider": "daytona" })),
             capability("daytona"),
-            capability("e2b"),
         ] {
             let view = sandbox_from_capabilities(&[capability]);
 
@@ -609,43 +518,6 @@ mod tests {
         )]);
         assert_eq!(with.durability, "checkpointed");
         assert!(with.capabilities.portable_checkpoint);
-    }
-
-    #[test]
-    fn modal_is_listed_but_offered_only_at_development_grade() {
-        let modal = |grade| {
-            sandbox_targets_for_grade(grade)
-                .into_iter()
-                .find(|target| target.provider.as_deref() == Some("modal"))
-                .expect("modal is listed")
-        };
-        let dev = modal(everruns_core::DeploymentGrade::Dev);
-        assert!(dev.available, "{:?}", dev.reason);
-        assert_eq!(dev.durability, "provider_snapshot");
-        assert!(!dev.capabilities.portable_checkpoint);
-        assert!(dev.capabilities.network_enforced);
-
-        let prod = modal(everruns_core::DeploymentGrade::Prod);
-        assert!(!prod.available);
-        assert!(prod.reason.unwrap().contains("development grade"));
-    }
-
-    #[test]
-    fn boxd_is_offered_at_every_grade_with_enforced_network() {
-        for grade in [
-            everruns_core::DeploymentGrade::Dev,
-            everruns_core::DeploymentGrade::Prod,
-        ] {
-            let boxd = sandbox_targets_for_grade(grade)
-                .into_iter()
-                .find(|target| target.provider.as_deref() == Some("boxd"))
-                .expect("boxd is listed");
-            assert!(boxd.available, "{:?}", boxd.reason);
-            assert_eq!(boxd.kind, "managed");
-            assert_eq!(boxd.durability, "provider_snapshot");
-            assert!(boxd.capabilities.network_enforced);
-            assert!(!boxd.capabilities.portable_checkpoint);
-        }
     }
 
     #[test]

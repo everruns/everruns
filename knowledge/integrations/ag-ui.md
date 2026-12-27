@@ -14,9 +14,7 @@ Implemented on AG-UI 1.0 for the endpoint `POST /v1/channels/{channel_id}/ag-ui`
 subagents, run metadata, and a capabilities declaration at
 `GET /v1/channels/{channel_id}/ag-ui/capabilities`. The framework serves the same
 protocol from any session behind the facade's `ag-ui` feature (see
-[Framework](#framework)), and `serve` mounts it at `POST /v1/channels/{agent}/ag-ui`
-behind its own `ag-ui` feature (see [serve](#serve)), with the runnable
-`examples/serve/ag-ui` driven by `@ag-ui/client`. The crate also has the
+[Framework](#framework)). The crate also has the
 consumer half (below), which outbound delegation, the
 [AG-UI Capability](ag-ui-capability.md), builds on.
 
@@ -49,7 +47,7 @@ the protocol migration.
   `unevaluatedProperties`, which generators turn into unidiomatic Rust.
 - **Projection**: `everruns_core::ag_ui::projection::Projector` (core feature `ag-ui-projection`)
   turns canonical runtime events into AG-UI events. It is transport-free so the
-  server endpoint, the framework and `serve` share one projection.
+  server endpoint and the framework share one projection.
 - **Consumer**: `everruns_core::ag_ui::consumer` decodes a producer's events,
   enforces the 1.0 consumer rules and assembles a `RunResult`;
   `ResumeBuilder` answers interrupts. The HTTP/SSE `client` (core feature `ag-ui-client`)
@@ -60,9 +58,6 @@ the protocol migration.
 - **Framework**: `Session::ag_ui` in
   [`crates/everruns/src/ag_ui.rs`](../../crates/everruns/src/ag_ui.rs), one run
   per request over a session, with interrupts read through `InterruptSource`.
-- **serve channel**: [`crates/serve/src/ag_ui.rs`](../../crates/serve/src/ag_ui.rs)
-  maps each thread to a session and implements `InterruptSource` over serve's
-  pending approvals and questions.
 
 ## Framework
 
@@ -124,7 +119,7 @@ errors visible), because the developer owns both ends.
 - **Interrupts without a durable park.** In-process `ask_user` and approvals
   block the turn on a responder instead of parking it, so the facade ships
   `InterruptGate`, a responder for both that parks each request in memory
-  under (session, call id), the same shape as `serve`'s gate. A park ends the
+  under (session, call id). A park ends the
   run with the interrupt outcome; the resuming run's entries complete the
   waiting responder and stream the rest of the same turn. The producer rules
   match the server's: validate every entry before applying any, re-interrupt
@@ -145,9 +140,7 @@ errors visible), because the developer owns both ends.
   `StaticToken` compares in constant time (TM-AUTH-030), and an authorizer's
   `AgUiCaller::scoped` scopes threads to the caller (TM-TENANT-017). Failures
   before the stream are statuses (401 before the body is read, 400 for bad
-  input, 500 logged with a fixed message), never details. serve frames its
-  own route with `sse_response` but resolves threads and authorizes its own
-  way.
+  input, 500 logged with a fixed message), never details.
 
 - **Host interrupt sources.** `InterruptSource` is the seam between a run
   and whatever parks requests: it lists a session's open interrupts, names
@@ -157,34 +150,6 @@ errors visible), because the developer owns both ends.
   AG-UI client and that API see the same request. A run exposes the message
   it sent (`AgUiStream::sent`), so a host that tracks turns (cancel, status)
   follows the turn the run started.
-
-## serve
-
-`serve`'s `ag-ui` feature serves `POST /v1/channels/{agent}/ag-ui` for every
-top-level agent, listed in the manifest's routes and the agent card's `ag_ui`
-map. The path has the server's channel shape so a CopilotKit front end moves
-between serve and Everruns by base URL and id alone; the id is the agent name
-because every top-level agent is an endpoint and none is declared separately.
-
-- **Built in, not a `Channel`.** That trait answers a webhook and delivers
-  later; AG-UI streams in the response.
-- **Threads.** One session per (agent, `threadId`), kept in the thread map
-  channels use under channel key `ag-ui:{agent}`, so a thread survives a
-  restart. serve keeps that map rather than `AgUiThreads` because its sessions
-  live in its own catalog, and sets `seed_history` on a thread's first run.
-- **Interrupts.** serve's own parked approvals and questions, through
-  `InterruptSource`: an interrupt can be answered by a `resume` entry, by
-  `/question-answers` or by `/approvals/{tool_call_id}`, and the reverse.
-  They live in memory, like every serve park, and come back after a restart
-  because serve resumes a turn its old process left waiting on a person
-  (see [serve](../framework/serve.md)).
-- **Policy.** Trusted: reasoning, usage and runtime errors visible, because
-  the developer owns both ends. A public deployment puts serve behind its own
-  auth, as with every serve route.
-- **Errors.** A body that is not a `RunAgentInput`, an empty `threadId`, or
-  input the run cannot use is a `400` problem; an unknown agent or a subagent
-  is `404`. SSE framing matches the server: unnamed `data:` events and a
-  `keepalive` comment every 15 seconds.
 
 ## Rules the stream keeps
 
@@ -319,7 +284,7 @@ with its snapshot, right after `RUN_STARTED`, so a reconnecting client agrees
 with one that followed along; a session that never wrote one sends no state.
 Subagent todos stay in the child session and are not projected.
 
-`ProjectionPolicy::state_visible` gates it: on for the framework and serve
+`ProjectionPolicy::state_visible` gates it: on for the framework
 (trusted), and per endpoint on the server through `state_visible`, default off
 because the items are `write_todos` arguments, which public tool visibility
 never shows. Two-way state is a later step:

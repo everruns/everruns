@@ -78,14 +78,6 @@ providers = {
             ".github/workflows/ci.yml",
         ],
     },
-    "e2b": {
-        "job": "e2b-live-test",
-        "command": "cargo test -p everruns-integrations --features e2b-live-tests --test e2b_live_api_test",
-        "probes": [
-            "crates/integrations/src/e2b/client.rs",
-            ".github/workflows/ci.yml",
-        ],
-    },
 }
 
 aggregate_needs = jobs.get("ci-success", {}).get("needs", [])
@@ -138,7 +130,6 @@ sweep_tests = {
 }
 for name, command in {
     "Daytona Live API Tests": providers["daytona"]["command"],
-    "E2B Live API Tests": providers["e2b"]["command"],
     "Cursor Live API Tests": "cargo test -p everruns-integrations --features cursor-live-tests --test cursor_live_api_test",
 }.items():
     if not sweep_tests.get(name, "").startswith(command):
@@ -202,7 +193,6 @@ for provider, expected in providers.items():
     patterns = filters[provider]
     for probe in [
         "crates/integrations/src/daytona/README.md",
-        "crates/integrations/src/e2b/SPEC.md",
         "crates/integrations/src/browserless/README.md",
         "apps/ui/src/app/page.tsx",
     ]:

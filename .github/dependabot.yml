@@ -15,11 +15,6 @@ updates:
         patterns:
           - "*"
     ignore:
-      # `buffa` must track whatever `connectrpc` links against. connectrpc 0.10
-      # depends on buffa 0.9, so taking buffa 0.10 puts two buffa crates in the
-      # graph and the connectrpc-generated e2b code stops type-checking against
-      # `::buffa::bytes::BufMut`. Bump both together.
-      - dependency-name: "buffa"
       # tree-sitter-c-sharp must stay on the release ast-grep-language links
       # against (`crates/coding/Cargo.toml`): 0.25 beside its 0.24 puts two
       # copies of the `tree_sitter_c_sharp` C symbol in the binary, and the

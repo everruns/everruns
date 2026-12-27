@@ -26,7 +26,7 @@ an installation of the shared Everruns App, so it acts as `everruns[bot]`, not
 as the person. An agent's own App is set up from the Triggers section although
 it is the agent's GitHub identity for everything. The GitHub MCP server has a
 third login of its own when it acts as a person. Sandboxes get a token only
-through one Daytona tool or Modal's egress injection. Repository sync for
+through one Daytona tool. Repository sync for
 memories and knowledge indexes borrows the index owner's personal connection.
 
 This design replaces those paths with one model of four parts:
@@ -52,7 +52,7 @@ Verified against `origin/main` at `c79edc4` and saas `main`.
 | `github` capability tools | `get_connection_token(session, "github")`: the invoking person's connection when the turn has a person, otherwise the agent's | Whichever of the two above was picked, implicitly | Capability on the agent | `crates/integrations/src/github/` |
 | GitHub MCP preset | `acts as service`: the agent's `github` connection (connection-backed preset). `acts as user`: a separate OAuth grant `mcp_oauth_<server>` through the preset's OAuth client | Agent bot, or the person | Agent MCP sheet | `setup/seed/mcp_servers.rs`, `domains/mcp_servers/connection_backed.rs` |
 | GitHub triggers | Per-agent App webhook only; the shared App has no webhook route | Inbound only | Agent > Integrations > Triggers | `api/github_webhooks.rs`, `domains/agent_triggers/github.rs` |
-| Sandbox git | `daytona_git_clone` writes a full installation token into `/tmp/.git-credentials` in the sandbox; Modal injects the `github` connection at its egress proxy; plain sandbox `bash` gets nothing. Since step 1c, `github_checkout_pull_request` fetches one pull request into the managed sandbox with a `contents: read, pull_requests: read` token for that repository, handed over in a file removed after the fetch (TM-GITHUB-007) | Same as tools | Daytona capability, Modal sandbox template, `github` capability with a managed sandbox | `crates/integrations/src/daytona/tools/git.rs`, `crates/integrations/src/modal/egress.rs`, `crates/integrations/src/github/checkout.rs` |
+| Sandbox git | `daytona_git_clone` writes a full installation token into `/tmp/.git-credentials` in the sandbox; plain sandbox `bash` gets nothing. Since step 1c, `github_checkout_pull_request` fetches one pull request into the managed sandbox with a `contents: read, pull_requests: read` token for that repository, handed over in a file removed after the fetch (TM-GITHUB-007) | Same as tools | Daytona capability, `github` capability with a managed sandbox | `crates/integrations/src/daytona/tools/git.rs`, `crates/integrations/src/github/checkout.rs` |
 | Memory and knowledge index sync | `get_connection_token_for_user(resolved_owner_user_id, "github")` | The owner's shared-App installation | Memory / knowledge index source form | `domains/memory/source_sync.rs`, `domains/knowledge_indexes/source_sync/mod.rs` |
 
 What this costs people:
@@ -333,7 +333,7 @@ Each step is one PR unless noted, and leaves everything working.
 
 1. **One resolver call.** `acts as` plus repositories plus permissions in,
    cut-down token out; `kind` on the connection. Move the `github`
-   capability, connection-backed MCP, Daytona clone, Modal injection and
+   capability, connection-backed MCP, Daytona clone, and
    memory and knowledge sync onto it.
    Done: `get_github_token` with `GitHubAccess` mints narrowed installation
    tokens (`storage/connection_resolver/github.rs`); the `github` capability

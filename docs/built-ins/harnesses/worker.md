@@ -21,7 +21,7 @@ policy decides where commands execute:
   filesystem and a Bash-like shell that need no sandbox provider. It cannot install native packages,
   start processes or servers, open ports or attach a terminal.
 - With an Agent [sandbox policy](/features/sandbox-templates/) that names a container or a managed
-  provider such as Daytona, E2B or Modal, the sandbox's own shell replaces the Bashkit shell.
+  provider such as Daytona, the sandbox's own shell replaces the Bashkit shell.
 
 Worker does not start other agents on its own. Add [Spawn agents](/capabilities/spawn-agents/) for
 one-off calls or [Threads](/capabilities/threads/) for followed work to the agent that needs it; an

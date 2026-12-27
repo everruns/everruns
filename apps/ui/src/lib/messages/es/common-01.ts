@@ -3,8 +3,8 @@ export const messages: Readonly<Record<string, string>> = {
   Team: "Equipo",
   "web_fetch and Bashkit send {placement} only to this URL.":
     "web_fetch y Bashkit envían {placement} solo a esta URL.",
-  "Daytona, E2B, and Modal commands run without this credential.":
-    "Los comandos de Daytona, E2B y Modal se ejecutan sin esta credencial.",
+  "Daytona commands run without this credential.":
+    "Los comandos de Daytona se ejecutan sin esta credencial.",
 
   " · {value0}": " · {value0}",
   " · Reset due {value0}": " · Restablecer debido a {value0}",
@@ -123,8 +123,8 @@ export const messages: Readonly<Record<string, string>> = {
     "Una cuenta de búsqueda de esta organización. Cada agente puede buscar con él; la clave permanece cifrada y nunca llega a un agente.",
   "A section-per-output reference page built entirely from the production tool transcript components.":
     "Una página de referencia de sección por resultado creada completamente a partir de los componentes de transcripción de la herramienta de producción.",
-  "A Session gets a Sandbox when its Agent or harness uses a Sandbox Template with a provider such as Daytona or Modal. Sandboxes appear here once a Session starts one. In-process sandboxes are not listed.":
-    "Una Sesión obtiene un Sandbox cuando su Agente o entorno de ejecución utiliza una Plantilla Sandbox con un proveedor como Daytona o Modal. Los entornos sandbox aparecen aquí una vez que se inicia una sesión. Los entornos sandbox en proceso no aparecen en la lista.",
+  "A Session gets a Sandbox when its Agent or harness uses a Sandbox Template with a provider such as Daytona. Sandboxes appear here once a Session starts one. In-process sandboxes are not listed.":
+    "Una Sesión obtiene un Sandbox cuando su Agente o entorno de ejecución utiliza una Plantilla Sandbox con un proveedor como Daytona. Los entornos sandbox aparecen aquí una vez que se inicia una sesión. Los entornos sandbox en proceso no aparecen en la lista.",
   "A task wake right after its run card adds no row. Further down it is one status line; the report stays in the task's thread.":
     "Un aviso de tarea justo después de su tarjeta no añade ninguna fila. Más abajo es una línea de estado; el informe se queda en el hilo de la tarea.",
   "A virtual user has its own profile, runtime defaults, and connections. End users use agents; service accounts let agents act on external services.":

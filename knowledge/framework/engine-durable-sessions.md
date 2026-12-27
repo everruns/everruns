@@ -49,8 +49,7 @@ activation. Context and interruption queries use read-only authority snapshots;
 resumption reuses the original admission and does not force ownership.
 
 Workers polling/SSE reads bounded canonical pages and resolves opaque event IDs.
-Native serve derives routing and status from authoritative bindings and repairs
-its catalog projection. The celld isolate bootstrap and native container adapter
+The celld isolate bootstrap and native container adapter
 use these same Engine paths. The maintained recovery harnesses cover workerd,
 the actual Cloudflare service, a local replicated celld fleet, and replaceable
 native containers, observing recovery without client requests. The
@@ -58,7 +57,7 @@ native containers, observing recovery without client requests. The
 
 A durable journal does not supply workspace, compute, channel, schedule or
 subagent services. Environment factories reopen declared workspace services;
-unsupported external serve declarations fail before listening. Explicit legacy
+Explicit legacy
 `LocalConfig` and custom host backends retain their separate weaker facade lane.
 They are not coherent durable profiles. Their sessions move to the SQLite
 authority through a lossless, recorded cutover; the
@@ -114,7 +113,7 @@ Framework Agents. A hosting plugin owns all low-level backend wiring.
 
 The primary DO target is an Engine compiled to Wasm inside the object. A native
 executor over DO authority is another placement of that same Engine, not an
-alternative application API. serve continues to call Engine. Yolop's current
+alternative application API. Yolop's current
 custom core host is a separate consumer and need not be migrated to establish
 this contract.
 
@@ -139,7 +138,7 @@ Wrapping `Agent::execution_host` or renaming the example would preserve the gap.
 
 ```mermaid
 flowchart TB
-    App[Application or serve] --> E[everruns::Engine]
+    App[Application] --> E[everruns::Engine]
     E --> S[Session command and query handle]
     S --> A[Session authority]
     A --> W[Durable activation obligation]
@@ -164,7 +163,6 @@ library, with the retained application registry and execution role enabled.
 | Session authority | Authoritative identity/binding, admitted commands, canonical journal, receipts, execution epochs, waits and runnable state |
 | Activation implementation | Deliver wakeups, retry or discover runnable work, observe lease expiry and preserve the recovery obligation |
 | Host services | Supported provider transport, workspace, secrets, clocks and other declared effects |
-| serve | HTTP auth and protocol mapping, app discovery, channels and deployment integration |
 
 The neutral session contracts and shared actor mechanics belong below the
 facade in core/contracts. The coherent profile extension and Agent registry are
@@ -472,31 +470,12 @@ Persisted semantic events are replayable; ephemeral token deltas are not.
 Engine listeners remain best-effort and may see duplicates across restarts;
 effectful consumers need their own durable outbox/consumer receipts.
 
-## serve integration and trust
+## Hosting and trust
 
-serve registers its discovered agent factories with Engine and uses its normal
-session creation, sending, resolution, history and cancellation methods. A
-DO hosting package wires the Engine profile and platform entrypoints. There is
-no separate authority-client send path in an example and no independent
-`Server::execution_host` execution flow. Both native serve and the DO target
-reach the same Engine session contract; sharing a router is not sufficient.
-
-serve's current SQLite catalog, build checks, approval waiters and channel state
-must be audited individually. Session identity/build binding and durable waits
-move behind Engine authority. UI/catalog indexes may be projections. Channel
-inbox deduplication and reply delivery still require a durable channel store and
-outbox; changing the session profile does not make that store durable. Initially
-port a thin Workers `/v1`/SSE adapter over the shared Framework execution API
-contracts; native Axum/CLI and process-specific serve tooling need not compile
-to Wasm. This adapter performs no agent planning or independent event authoring.
-
-The current HTTP message response already identifies a message without requiring
-an immediate turn id. Preserve that compatibility where possible; replace
-serve's internal Started/Steered-based tracking with authoritative assignment and
-outcomes. Audit cancellation responses separately: accepting a cancel command
-must not claim terminal cancellation already happened. Any required wire changes
-belong in the shared execution API contracts and SDK compatibility tests, not a
-DO-specific protocol.
+Session identity, build binding and durable waits belong to Engine authority.
+Channel inbox deduplication and reply delivery still require a durable channel
+store and outbox. Accepting a cancellation request does not prove that a turn
+has reached terminal cancellation.
 
 Tenant identity comes from authenticated host context. Authority operations,
 creation identity, receipts and event cursors remain tenant/session scoped.

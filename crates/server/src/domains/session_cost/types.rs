@@ -192,7 +192,7 @@ pub struct CostSandbox {
     /// Sandbox's prefixed public identifier.
     #[schema(example = "sandbox_01a1510c99c8714eabb22a463e7c1fa1")]
     pub sandbox_id: String,
-    /// Sandbox provider, e.g. `daytona` or `e2b`.
+    /// Sandbox provider, e.g. `daytona` or `kubernetes`.
     #[schema(example = "daytona")]
     pub provider: String,
     /// Sandbox template profile, when one was used.
