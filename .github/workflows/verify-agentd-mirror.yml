@@ -29,8 +29,9 @@ jobs:
           from pathlib import Path
           for name in subprocess.check_output(["git","diff","--name-only","--diff-filter=U"],text=True).splitlines():
               print("file>>",name)
-              for c in re.findall(r"^<<<<<<< HEAD\n(.*?)^>>>>>>> [^\n]*", Path(name).read_text(),re.M|re.S):
+              for c in re.findall(r"^<{7,} [^\n]*\n(.*?)^>{7,} [^\n]*", Path(name).read_text(),re.M|re.S):
                   print("hunk>>",len(c))
-                  print(c if len(c)<1200 else c[:380]+" ... "+c[-380:])
+                  print(c if len(c)<1600 else c[:220]+" ... "+c[-220:])
           PY
-          git diff "$BASE" --stat | tail -35
+          git diff --name-status "$BASE" "$MIRROR" -- crates/agentd/src | grep '^R' | wc -l
+          git diff --stat f3d4b6d878de68c88c33e56ee62ba906f8a767dd "$MIRROR" | tail -28
