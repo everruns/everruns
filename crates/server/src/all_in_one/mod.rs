@@ -104,7 +104,6 @@ pub struct Prepared {
     node_listener: std::net::TcpListener,
     /// `Some` when the bundled PostgreSQL runs: its port and password.
     postgres: Option<(u16, String)>,
-    ui_port: u16,
     /// `Some` when hosted chat pages are configured.
     chat: Option<chat::Chat>,
     public_url: String,
@@ -215,10 +214,9 @@ fn prepare_linked(args: AllInOneArgs) -> Result<Prepared> {
     let lock = lock(&data)?;
 
     let mut secrets = secrets::Secrets::load_or_create(&data.join("secrets.env"))?;
-    let control_plane = free_loopback()?;
+    let control_plane = crate::app_builder::serve::reserve_loopback()?;
     let node_listener = everruns_agentd::linked::node_listener(&data.join("agentd"))?;
     let node = node_listener.local_addr()?;
-    let ui_port = free_loopback()?.port();
     let public_url = args
         .public_url
         .clone()
@@ -288,7 +286,6 @@ fn prepare_linked(args: AllInOneArgs) -> Result<Prepared> {
         control_plane,
         node_listener,
         postgres,
-        ui_port,
         chat,
         public_url,
         first_admin_password,
@@ -311,7 +308,6 @@ where
         control_plane,
         node_listener,
         postgres,
-        ui_port,
         chat,
         public_url,
         first_admin_password,
@@ -370,6 +366,7 @@ where
     )
     .await?;
 
+    let ui_port = free_loopback()?.port();
     let ui = match ui_dir(args.ui_dir.as_deref()) {
         Some(dir) => front::NodeApp::console(&dir, ui_port, &format!("{cp}{API_PREFIX}"))?,
         None => {
