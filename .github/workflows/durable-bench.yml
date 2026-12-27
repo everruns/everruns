@@ -198,5 +198,20 @@ jobs:
       # crate with LTO needs more memory than the 16 GB runner has, which killed
       # the runner itself on 2026-12-21. The budget measures PostgreSQL's query
       # plan, not Rust codegen, so the cheaper build answers the same question.
+      # opt-level 0 as in ci.yml's server binaries (level 1 still killed the
+      # runner), two jobs so nothing heavy runs beside the server crate, and
+      # swap to carry a peak instead of losing the runner.
+      - name: Add swap for the server build
+        run: |
+          sudo fallocate -l 16G /mnt/build-swap \
+            && sudo chmod 600 /mnt/build-swap \
+            && sudo mkswap /mnt/build-swap >/dev/null \
+            && sudo swapon /mnt/build-swap \
+            || echo "::warning title=Build swap::could not add swap"
+          grep -E "^(MemTotal|SwapTotal):" /proc/meminfo
+
       - name: Run knowledge_catalog
+        env:
+          CARGO_BUILD_JOBS: 2
+          CARGO_PROFILE_RELEASE_CI_OPT_LEVEL: 0
         run: cargo bench --profile release-ci -p everruns-server --bench knowledge_catalog | tee -a "$GITHUB_STEP_SUMMARY"
