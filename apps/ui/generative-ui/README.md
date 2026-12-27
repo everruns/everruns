@@ -22,12 +22,8 @@ Both hosts have browser tests using the 69-component fixtures. The console also
 has a development-only gallery at `/dev/generative-ui`.
 
 The public docs [component gallery](../../../docs/reference/generative-ui/index.mdx)
-uses the same authored fixtures, with light and dark screenshots and expandable
-A2UI source. Regenerate screenshots with the console dev server running:
-`node scripts/capture-generative-ui-gallery.mjs http://localhost:9120` from
-`apps/ui` (install docs dependencies for Sharp first). External maps and media
-have source-only examples so an unavailable provider cannot produce a broken
-public preview.
+renders the same authored fixtures live, with expandable A2UI source. Examples
+that need external maps or media load only when a reader asks for them.
 
 The owning behavioral contract is [A2UI](../../../knowledge/ui/a2ui.md).
 Upstream fixture and generated-catalog attribution is retained in

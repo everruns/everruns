@@ -1,5 +1,11 @@
 # Everruns Knowledge Update Log
 
+## 2026-12-27
+
+- [Unit-test quality](evaluation/unit-test-quality.md): the per-test review ledger and its tool are
+  removed; nearly every decision was for code that has since changed. The review standard stays.
+- [A2UI](ui/a2ui.md): static gallery captures are removed; the public gallery renders live.
+
 ## 2026-12-26
 
 - [Operations](execution/data-plane-v2/operations.md): installs accept task push configs again;
