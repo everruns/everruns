@@ -12955,6 +12955,7 @@ export interface components {
       status: components["schemas"]["TriggerDeliveryStatus"];
       /** @description Subject the event is about (for example `owner/repo#12`). */
       subject?: string | null;
+      wake_check?: components["schemas"]["WakeCheckedData"] | null;
     };
     /** @description One recent durable execution of an agent schedule trigger. */
     AgentTriggerRun: {
@@ -16463,6 +16464,7 @@ export interface components {
       token?: string | null;
       /** @description Trigger kind. Omitted values retain the schedule API default. */
       trigger_type?: components["schemas"]["AgentTriggerType"];
+      wake_if?: components["schemas"]["WakeIf"] | null;
     };
     /** @description Request to create a branch */
     CreateBranchRequest: {
@@ -18993,6 +18995,7 @@ export interface components {
       | components["schemas"]["TurnCompletionCheckedData"]
       | components["schemas"]["TurnCreditShortfallData"]
       | components["schemas"]["AgentProblemReportedData"]
+      | components["schemas"]["WakeCheckedData"]
       | components["schemas"]["SessionStartedData"]
       | components["schemas"]["SessionActivatedData"]
       | components["schemas"]["SessionIdledData"]
@@ -33011,6 +33014,7 @@ export interface components {
       target?: components["schemas"]["ScheduleTriggerTarget"] | null;
       /** @description IANA timezone identifier for cron evaluation. */
       timezone?: string;
+      wake_if?: components["schemas"]["WakeIf"] | null;
     };
     /**
      * @description A conversation a schedule or GitHub trigger runs in: the session a message
@@ -34445,6 +34449,7 @@ export interface components {
     /** @description A session-scoped schedule. */
     SessionSchedule: {
       budget?: components["schemas"]["ScheduleBudget"] | null;
+      check?: components["schemas"]["WakeCheck"] | null;
       /**
        * Format: date-time
        * @description Time the schedule was created.
@@ -38279,6 +38284,7 @@ export interface components {
       timezone?: string | null;
       /** @description Replacement webhook token. */
       token?: string | null;
+      wake_if?: components["schemas"]["WakeIf"] | null;
     };
     /** @description Request body for changing a spending budget. */
     UpdateBudgetRequest: {
@@ -39353,10 +39359,106 @@ export interface components {
       voice_connection_id: string;
     };
     /**
+     * @description What must hold before the message it travels on reaches the agent's model.
+     *     The steps run in order: the script or built-in condition, then the question.
+     */
+    WakeCheck: {
+      /**
+       * @description The checked session only decides: when the check passes, the message
+       *     goes to another conversation and this session's model is not called.
+       */
+      hand_off?: boolean;
+      script?: components["schemas"]["ScriptRun"] | null;
+      wake_if?: components["schemas"]["WakeIf"] | null;
+      wake_when?: components["schemas"]["WakeWhen"] | null;
+    };
+    /** @description A wake check ran before the agent's model. */
+    WakeCheckedData: {
+      /**
+       * @description The decision model that answered.
+       * @example jev-1.16
+       */
+      model?: string | null;
+      /** @description How the check ended. */
+      outcome: components["schemas"]["WakeOutcome"];
+      /**
+       * @description What the check's script printed, when the message is passed on to
+       *     another conversation. Shortened, and untrusted text.
+       */
+      output?: string | null;
+      /**
+       * @description The question that was asked, when the check got to it.
+       * @example Does this comment ask the maintainers to do something?
+       */
+      question?: string | null;
+      /**
+       * @description Why, in one line.
+       * @example the answer scored 0.12, under 0.50
+       */
+      reason: string;
+      /**
+       * Format: double
+       * @description The probability of yes the decision model returned.
+       * @example 0.12
+       */
+      score?: number | null;
+      /**
+       * Format: double
+       * @description The probability needed to wake the agent.
+       * @example 0.5
+       */
+      threshold?: number | null;
+    };
+    /**
+     * @description One yes/no question the organization's decision model answers before the
+     *     agent wakes.
+     */
+    WakeIf: {
+      /**
+       * @description The question, answered yes to wake the agent.
+       * @example Does this comment ask the maintainers to do something?
+       */
+      question: string;
+      /**
+       * Format: double
+       * @description Wake at this probability of yes or above, from 0 to 1.
+       * @example 0.5
+       */
+      threshold?: number;
+    };
+    /**
      * @description When an agent member is woken.
      * @enum {string}
      */
     WakeMode: "mentions" | "everything" | "relevant" | "never";
+    /**
+     * @description How a wake check ended.
+     * @enum {string}
+     */
+    WakeOutcome: "skipped" | "woke" | "failed";
+    /**
+     * @description A built-in condition a schedule waits for, read with one tool call and no
+     *     model. Exactly one of `thread_id` and `pull_request` is set.
+     */
+    WakeWhen: {
+      /**
+       * @description Wake when every check of this pull request (`owner/repo#12`) finished.
+       * @example acme/api#12
+       */
+      pull_request?: string | null;
+      /**
+       * Format: int32
+       * @description With `thread_id`: also wake when the thread wrote nothing for this many
+       *     minutes.
+       * @example 30
+       */
+      silent_minutes?: number | null;
+      /**
+       * @description Wake when this thread has finished.
+       * @example session_01933b5a00007000800000000000001
+       */
+      thread_id?: string | null;
+    };
     /** @description An organization's web search defaults. */
     WebSearchDefaults: {
       /**
@@ -40794,6 +40896,7 @@ export interface components {
      */
     WithUrls_SessionSchedule: {
       budget?: components["schemas"]["ScheduleBudget"] | null;
+      check?: components["schemas"]["WakeCheck"] | null;
       /**
        * Format: date-time
        * @description Time the schedule was created.
