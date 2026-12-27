@@ -83,7 +83,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@1.96.0
+        uses: dtolnay/rust-toolchain@1.100.0
 
       - name: Cache Rust
         uses: Swatinem/rust-cache@v2
@@ -142,7 +142,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@1.96.0
+        uses: dtolnay/rust-toolchain@1.100.0
 
       - name: Cache Rust
         uses: Swatinem/rust-cache@v2
@@ -175,14 +175,14 @@ jobs:
   server-knowledge-catalog:
     name: Server Knowledge Catalog
     runs-on: ubuntu-latest
-    # A release build of the whole server (thin LTO) is most of the time, and a
-    # weekly run rarely finds a warm cache.
+    # Building the whole server is most of the time, and a weekly run rarely
+    # finds a warm cache.
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@1.96.0
+        uses: dtolnay/rust-toolchain@1.100.0
 
       # Save the cache even when the budget check fails: rust-cache skips saving
       # on a failed job by default, so a failing week would keep the build cold.
@@ -194,6 +194,9 @@ jobs:
 
       # Catalog pages on a million-file knowledge collection, in the bench's own
       # embedded PostgreSQL; the bench exits non-zero when a page is over its
-      # time budget.
+      # time budget. `release-ci`, not the bench profile: optimizing the server
+      # crate with LTO needs more memory than the 16 GB runner has, which killed
+      # the runner itself on 2026-12-21. The budget measures PostgreSQL's query
+      # plan, not Rust codegen, so the cheaper build answers the same question.
       - name: Run knowledge_catalog
-        run: cargo bench -p everruns-server --bench knowledge_catalog | tee -a "$GITHUB_STEP_SUMMARY"
+        run: cargo bench --profile release-ci -p everruns-server --bench knowledge_catalog | tee -a "$GITHUB_STEP_SUMMARY"

@@ -15,15 +15,20 @@ updates:
         patterns:
           - "*"
     ignore:
-      # `buffa` must track whatever `connectrpc` links against. connectrpc 0.8.1
-      # depends on buffa 0.8, so taking buffa 0.9 puts two buffa crates in the
+      # `buffa` must track whatever `connectrpc` links against. connectrpc 0.10
+      # depends on buffa 0.9, so taking buffa 0.10 puts two buffa crates in the
       # graph and the connectrpc-generated e2b code stops type-checking against
-      # `::buffa::bytes::BufMut`. Drop this once connectrpc ships a 0.9 release.
+      # `::buffa::bytes::BufMut`. Bump both together.
       - dependency-name: "buffa"
+      # tree-sitter-c-sharp must stay on the release ast-grep-language links
+      # against (`crates/coding/Cargo.toml`): 0.25 beside its 0.24 puts two
+      # copies of the `tree_sitter_c_sharp` C symbol in the binary, and the
+      # linker silently keeps one. Drop this once ast-grep-language moves.
+      - dependency-name: "tree-sitter-c-sharp"
       # arrow and parquet must stay on the major datafusion links against
-      # (datafusion 55 requires arrow ^59.2); arrow 60 alone leaves two arrow
-      # crates in the graph and everruns-trace-store stops compiling. Drop this
-      # once a datafusion release on arrow 60 lands, and bump all three together.
+      # (datafusion 56 requires arrow 60); a newer arrow alone leaves two arrow
+      # crates in the graph and everruns-trace-store stops compiling. Bump all
+      # three together.
       - dependency-name: "arrow"
         update-types: ["version-update:semver-major"]
       - dependency-name: "parquet"
