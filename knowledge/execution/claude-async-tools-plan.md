@@ -90,7 +90,7 @@ Hosting sources: [PostgreSQL native journal](../../crates/server/src/storage/run
 worker Engine wiring,
 [Framework backends](../../crates/core/src/host/backends.rs),
 [SQLite ports](../../crates/everruns/src/hosting/sqlite/ports.rs) and
-[agentd hosting](../../crates/agentd/src/hosting.rs).
+[agentd hosting](../../crates/agentd/src/runtime/hosting.rs).
 
 ### Existing mechanisms solve different problems
 

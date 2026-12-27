@@ -56,7 +56,7 @@ FROM --platform=$BUILDPLATFORM debian:bookworm-slim AS shard-dirs
 ARG TARGETARCH
 RUN mkdir -p /out/data /out/store /out/fsdmount
 # fsd hands the sandbox mount client out by `uname -m` name
-# (crates/agentd/src/fsd.rs, `AGENTD_FSDMOUNT_DIR`).
+# (crates/agentd/src/session/fsd.rs, `AGENTD_FSDMOUNT_DIR`).
 COPY bin/${TARGETARCH}/fsdmount /tmp/fsdmount
 RUN case "$TARGETARCH" in amd64) a=x86_64 ;; arm64) a=aarch64 ;; *) exit 1 ;; esac \
  && install -m 0755 /tmp/fsdmount "/out/fsdmount/fsdmount-$a"
