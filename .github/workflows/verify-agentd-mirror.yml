@@ -1,0 +1,31 @@
+name: Validate agentd module layout
+on:
+  push:
+    branches: [verify/agentd-layout-aeda2539]
+permissions:
+  contents: read
+jobs:
+  mirror:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      BASE: 9298911492e160072eadee201d68528505967e0e
+      MIRROR: aeda253952cc6be787169d662bede69e4d1f36d9
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check the merge against pinned upstream
+        run: |
+          git switch --detach "$BASE"
+          git -c user.name=validation -c user.email=validation@localhost merge --no-commit --no-ff "$MIRROR" || true
+          git rev-parse MERGE_HEAD | grep -Fx "$MIRROR"
+          git diff --name-only --diff-filter=U
+          git diff --cc --stat
+          test -z "$(git ls-files -u)"
+          git diff --cached --check
+          git write-tree
