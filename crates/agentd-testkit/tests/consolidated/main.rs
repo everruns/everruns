@@ -3,22 +3,21 @@
 //! Pure tests that do not mutate process-wide environment variables or rewrite
 //! checked-in snapshots live here so `everruns-agentd-testkit` links once
 //! instead of once per file. `qualification.rs` stays top-level for the custody
-//! artifact extractor, and `capabilities.rs`, `wiring.rs`, `durability.rs`,
-//! `stream.rs`, `detached.rs`, and `recovery.rs` remain separate binaries.
+//! artifact extractor, `control_plane.rs` and `executors.rs` stay top-level for
+//! `verifiers/agents-{1m,75k}/checks/fleettests.py`, and `capabilities.rs`,
+//! `wiring.rs`, `durability.rs`, `stream.rs`, `detached.rs`, and `recovery.rs`
+//! remain separate binaries.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
-#[allow(dead_code)]
 #[path = "../support/mod.rs"]
 mod support;
 
 mod allowance;
 mod attachments;
 mod big_session;
-mod control_plane;
 mod definitions;
 mod edge;
-mod executors;
 mod fsd_mount;
 mod inspect;
 mod install;

@@ -1384,7 +1384,7 @@ found:
   with no answer yet waits, a refused one ends exhausted. Feed records are
   made at apply from committed events, numbered by Raft index and position,
   and leave state only when acknowledged.
-- **Failure qualification** (`crates/agentd-testkit/tests/consolidated/control_plane.rs`
+- **Failure qualification** (`crates/agentd-testkit/tests/control_plane.rs`
   and `qualification.rs`, against a live fleet): lost acknowledgements
   grant and bill once; with the control plane down turns wait for money
   and then run; a control plane restored to an older epoch starts only
