@@ -51,6 +51,7 @@ pub(super) async fn dispatch_schedule(
             filter: None,
             session_source: crate::domains::sessions::record::SessionSource::Schedule,
             script: config.script.as_ref(),
+            wake_if: config.wake_if.as_ref(),
             channel: config.target.as_ref().map(|target| events::ChannelRun {
                 target,
                 channels,

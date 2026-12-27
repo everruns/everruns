@@ -18,7 +18,8 @@ called, saved from the shell, and permissioned lives there. This concept covers
 only the resource.
 
 It is modeled on [agent triggers](agent-triggers.md) and deliberately much
-smaller: no schedule, webhook, or delivery machinery. Nothing runs on its own.
+smaller: no schedule, webhook, or delivery machinery. Nothing runs on its own;
+triggers and schedules run one, also as a [wake check](wake-checks.md).
 
 Field shapes, limits, SQL, and handlers live in code: `AgentScript` in
 `crates/server/src/domains/agent_scripts/record.rs`, migration

@@ -8,7 +8,9 @@
 //   accessors parse it on demand, mirroring `AgentChannel::schedule_config()`.
 
 use chrono::{DateTime, Utc};
+use everruns_contracts::runtime::events::WakeCheckedData;
 use everruns_contracts::runtime::saved_scripts::ScriptRun;
+use everruns_contracts::runtime::wake_check::WakeIf;
 use serde::{Deserialize, Serialize};
 
 // Reuse the app-side invocation/schedule config so schedule triggers and
@@ -78,6 +80,10 @@ pub struct ScheduleTriggerConfig {
     /// is then the line the run is recorded under.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub script: Option<ScriptRun>,
+    /// Yes/no question a decision model answers about each event, after the
+    /// script if there is one. The agent wakes only on yes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wake_if: Option<WakeIf>,
     /// Conversation of one of the agent's own channels each run speaks in,
     /// instead of a session of the trigger's own. `session_mode` then does
     /// not apply: the conversation's binding picks the session.
@@ -134,6 +140,10 @@ pub struct WebhookTriggerConfig {
     /// then the line the run is recorded under.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub script: Option<ScriptRun>,
+    /// Yes/no question a decision model answers about each event, after the
+    /// script if there is one. The agent wakes only on yes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wake_if: Option<WakeIf>,
 }
 
 /// Typed configuration for a `GitHub` trigger.
@@ -172,6 +182,10 @@ pub struct GitHubTriggerConfig {
     /// when the script prints a finding.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub script: Option<ScriptRun>,
+    /// Yes/no question a decision model answers about each event, after the
+    /// script if there is one. The agent wakes only on yes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wake_if: Option<WakeIf>,
 }
 
 fn default_github_binding() -> SessionBinding {
@@ -208,6 +222,10 @@ pub struct McpEventTriggerConfig {
     /// Optional conditions an event must meet to start a run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub filter: Option<TriggerEventFilter>,
+    /// Yes/no question a decision model answers about each event, after the
+    /// script if there is one. The agent wakes only on yes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wake_if: Option<WakeIf>,
 }
 
 fn empty_object() -> serde_json::Value {
@@ -296,6 +314,10 @@ pub struct AgentTriggerDelivery {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<String>)]
     pub session_id: Option<everruns_contracts::typed_id::SessionId>,
+    /// What the trigger's check (`script`, `wake_if`) decided, once it has:
+    /// `skipped` did not wake the agent, `woke` and `failed` did.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wake_check: Option<WakeCheckedData>,
     /// When the event was received.
     pub created_at: DateTime<Utc>,
 }

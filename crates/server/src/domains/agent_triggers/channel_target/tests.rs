@@ -121,6 +121,7 @@ async fn targeted_trigger(slack: &Slack, key: &str) -> TriggerId {
         session_mode: SessionBinding::Shared,
         message: "Morning briefing".into(),
         script: None,
+        wake_if: None,
         target: Some(ScheduleTriggerTarget {
             channel_id: slack.channel.public_id,
             binding_key: key.into(),
@@ -325,6 +326,7 @@ async fn a_github_event_and_a_schedule_share_the_conversations_session() {
             binding_key: "slack:user:U1".into(),
         }),
         script: None,
+        wake_if: None,
     };
     let id = TriggerId::new();
     let row = slack
@@ -387,4 +389,120 @@ async fn a_github_event_and_a_schedule_share_the_conversations_session() {
         input.data["message"]["metadata"]["agent_trigger_id"],
         id.to_string()
     );
+}
+
+/// A checked trigger decides in a session of its own; only an event whose
+/// check passed or broke reaches the conversation, once.
+#[tokio::test]
+async fn a_checked_event_reaches_the_conversation_only_when_its_check_passes() {
+    use crate::domains::agent_triggers::events::ChannelHost;
+    use crate::domains::agent_triggers::wake_check::hand_off;
+    use everruns_contracts::runtime::wake_check::{WAKE_CHECK_METADATA_KEY, WakeCheck};
+    use everruns_contracts::typed_id::MessageId;
+
+    let slack = Slack::new(slack_config(SessionBinding::Requester)).await;
+    let mut request = dm_target(&slack, "slack:user:U1");
+    request["wake_if"] = json!({ "question": "Is this urgent?" });
+    create(&slack, request).await.unwrap();
+    let trigger = slack
+        .db
+        .list_agent_triggers(DEFAULT_ORG_ID, Some(agent(&slack).await.id), false)
+        .await
+        .unwrap()
+        .remove(0)
+        .id;
+    let host = || ChannelHost {
+        channels: slack.state.channels.as_deref(),
+        encryption: None,
+    };
+
+    for (outcome, posted) in [("skipped", false), ("woke", true)] {
+        let run = fire(&slack, trigger).await.unwrap();
+        assert!(run.created_session, "each check has a session of its own");
+        let input = latest_input(&slack, run.session_id).await;
+        let check: WakeCheck = serde_json::from_value(
+            input.data["message"]["metadata"][WAKE_CHECK_METADATA_KEY].clone(),
+        )
+        .unwrap();
+        assert!(check.hand_off);
+        assert_eq!(check.wake_if.unwrap().question, "Is this urgent?");
+
+        // Undecided: it waits.
+        hand_off(&slack.db, host()).await;
+        assert_eq!(slack.bound("slack:user:U1").await, None);
+
+        let message: MessageId = run.input_message_id.unwrap();
+        slack
+            .db
+            .record_wake_check_result(
+                DEFAULT_ORG_ID,
+                message,
+                run.session_id,
+                &json!({ "outcome": outcome, "reason": "r", "score": 0.9, "output": "two alerts" }),
+            )
+            .await
+            .unwrap();
+        hand_off(&slack.db, host()).await;
+        hand_off(&slack.db, host()).await;
+        assert_eq!(slack.bound("slack:user:U1").await.is_some(), posted);
+        let shown = slack
+            .db
+            .wake_check_results(DEFAULT_ORG_ID, &[message.uuid()])
+            .await
+            .unwrap();
+        assert_eq!(shown[&message.uuid()]["outcome"], outcome);
+        assert!(shown[&message.uuid()].get("output").is_none());
+    }
+
+    let session: SessionId = slack.bound("slack:user:U1").await.unwrap().parse().unwrap();
+    let input = latest_input(&slack, session).await;
+    let text = input.data["message"]["content"][0]["text"]
+        .as_str()
+        .unwrap();
+    assert!(text.starts_with("Morning briefing"), "{text}");
+    assert!(text.ends_with("two alerts"), "{text}");
+    assert!(
+        input.data["message"]["metadata"]
+            .get(WAKE_CHECK_METADATA_KEY)
+            .is_none()
+    );
+    let inputs: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM events WHERE session_id = $1 AND event_type = 'input.message'",
+    )
+    .bind(session.uuid())
+    .fetch_one(slack.db.database().pool())
+    .await
+    .unwrap();
+    assert_eq!(inputs, 1, "the event is posted once");
+}
+
+/// A script alone in front of a conversation must be able to say something.
+#[tokio::test]
+async fn a_silent_script_cannot_stand_before_a_conversation() {
+    use crate::domains::agent_scripts::commands::CreateAgentScript;
+
+    let slack = Slack::new(slack_config(SessionBinding::Requester)).await;
+    let command: CreateAgentScript = serde_json::from_value(json!({
+        "agent_id": agent(&slack).await.public_id,
+        "name": "look", "description": "Look.", "body": "echo ok",
+    }))
+    .unwrap();
+    command.execute(&ctx(&slack)).await.unwrap();
+
+    let request = |script: Value| {
+        let mut request = dm_target(&slack, "slack:user:U1");
+        request["script"] = script;
+        request
+    };
+    let error = create(&slack, request(json!({ "script": "look" })))
+        .await
+        .unwrap_err();
+    assert_eq!(error.status().as_u16(), 400, "{error}");
+    let config = create(
+        &slack,
+        request(json!({ "script": "look", "wake_agent_on_output": true })),
+    )
+    .await
+    .unwrap();
+    assert!(config.target.is_some() && config.script.is_some());
 }

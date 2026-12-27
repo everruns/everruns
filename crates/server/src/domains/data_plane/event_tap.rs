@@ -58,6 +58,9 @@ pub async fn wanted(
         everruns_contracts::runtime::events::CONVERSATION_MESSAGE,
         everruns_contracts::runtime::events::AGENT_PROBLEM_REPORTED,
         everruns_contracts::runtime::events::TURN_COMPLETED,
+        // Delivery history and checked events for channel conversations
+        // (`agent_triggers::wake_check`); one per checked message.
+        everruns_contracts::runtime::events::WAKE_CHECKED,
     ]);
     // Uncached: called right after an observer changed.
     if db.count_active_observers(org_id).await? > 0 {
@@ -262,6 +265,8 @@ pub async fn deliver(
     let kind = event.event_type.as_str();
     super::dreaming::observe(&cp.db, org_id, &event).await?;
     crate::domains::rooms::dispatch::queue_event(&cp.db, &event).await?;
+    // A lost result would hold a checked event back from its conversation.
+    crate::domains::agent_triggers::wake_check::record(&cp.db, &event).await?;
     // Persist system matching before handing the record to best-effort user
     // listeners. A storage failure retries this feed position, idempotently.
     crate::domains::observers::system::enqueue_event(&cp.db, &event).await?;

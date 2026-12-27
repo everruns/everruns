@@ -126,6 +126,18 @@ pub fn spawn_session_scheduler(
             // Fires a data plane sent back for its Slack sessions
             // (`data_plane::schedules`).
             data_plane_fires::send(&db, channels.as_ref()).await;
+            // Trigger events whose wake check passed, for the channel
+            // conversations they speak in.
+            if let Some(channels) = channels.as_ref() {
+                crate::domains::agent_triggers::wake_check::hand_off(
+                    &db,
+                    crate::domains::agent_triggers::events::ChannelHost {
+                        channels: Some(&channels.channels),
+                        encryption: channels.encryption.as_ref(),
+                    },
+                )
+                .await;
+            }
 
             // Orphan sweep: run at most once per ORPHAN_SWEEP_INTERVAL.
             let should_sweep = last_sweep
@@ -351,6 +363,7 @@ async fn poll_and_trigger(
             everruns_core::message::MESSAGE_ORIGIN_METADATA_KEY.to_string(),
             fired.fire_origin().to_value(),
         );
+        metadata.extend(fired.check_metadata());
 
         // A session bound to a Slack conversation fires through the channel
         // host, so the turn's replies are posted there on either plane
@@ -799,6 +812,7 @@ mod tests {
                 ends_at: None,
                 max_runs: None,
                 stop_when: None,
+                wake_check: None,
             })
             .await
             .unwrap();
@@ -1256,6 +1270,7 @@ mod limits_tests {
             ends_at,
             max_runs,
             stop_when: Some("the claim is approved".to_string()),
+            wake_check: None,
         })
         .await
         .unwrap()

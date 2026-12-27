@@ -75,6 +75,7 @@ mod tool_changes;
 mod transcript;
 mod truncation_gate;
 mod types;
+mod wake_check;
 use types::default_max_iterations;
 pub use types::{NativeExecutionCounts, ReasonInput, ReasonResult, StepContinuation};
 

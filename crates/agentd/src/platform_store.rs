@@ -70,6 +70,7 @@ pub fn build(
         stop_when: None,
         stop_reason: None,
         budget: None,
+        check: None,
     };
     if schedule.cron_expression.is_some() {
         schedule.next_trigger_at = Some(next_cron(&schedule, now)?);
@@ -167,6 +168,7 @@ impl SessionScheduleStore for ShardSchedules {
         schedule.ends_at = bounds.ends_at;
         schedule.max_runs = bounds.max_runs;
         schedule.stop_when = bounds.stop_when;
+        schedule.check = bounds.check;
         self.create(schedule).await.map_err(|error| match error {
             AgentLoopError::Configuration(reason) => ScheduleLimitError::Rejected(reason),
             error => ScheduleLimitError::Store(error),

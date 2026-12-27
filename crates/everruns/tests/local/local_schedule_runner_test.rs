@@ -797,6 +797,7 @@ async fn existing_recurring_schedule_is_migrated_and_executed() {
         stop_when: None,
         stop_reason: None,
         budget: None,
+        check: None,
     };
     {
         let conn = rusqlite::Connection::open(&path).unwrap();

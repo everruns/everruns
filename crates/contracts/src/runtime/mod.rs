@@ -108,6 +108,7 @@ pub mod truncation_info;
 pub mod turn_agent;
 pub mod user_hook_types;
 pub mod utility_llm;
+pub mod wake_check;
 pub mod web_search;
 pub mod work_report;
 

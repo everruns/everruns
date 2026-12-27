@@ -756,6 +756,19 @@ fn representative_event_payloads_preserve_wire_identity() {
             .into(),
         ),
         (
+            "wake.checked",
+            WakeCheckedData {
+                outcome: WakeOutcome::Skipped,
+                reason: "the answer scored 0.12, under 0.50".to_string(),
+                question: Some("Urgent?".to_string()),
+                score: Some(0.12),
+                threshold: Some(0.5),
+                model: Some("jev".to_string()),
+                output: None,
+            }
+            .into(),
+        ),
+        (
             "reason.started",
             ReasonStartedData {
                 harness_id: test_harness_id(),

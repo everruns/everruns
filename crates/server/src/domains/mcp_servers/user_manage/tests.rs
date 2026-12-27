@@ -1072,6 +1072,7 @@ async fn a_provider_retry_can_register_personal_mcp_and_offer_the_sign_in_card()
         ends_at: None,
         max_runs: None,
         stop_when: None,
+        wake_check: None,
     };
     let retry = fixture
         .db

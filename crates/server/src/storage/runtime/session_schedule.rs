@@ -67,6 +67,12 @@ pub fn row_to_domain(row: &SessionScheduleRow) -> SessionSchedule {
         stop_reason: row.stop_reason.clone(),
         // Filled by the schedule service from the schedule's budget row.
         budget: None,
+        // A check this version cannot read leaves the schedule without one:
+        // it then wakes the agent, as a check that breaks does.
+        check: row
+            .wake_check
+            .clone()
+            .and_then(|check| serde_json::from_value(check).ok()),
     }
 }
 
@@ -121,6 +127,7 @@ impl SessionScheduleStore for DbSessionScheduleStore {
                 ends_at: None,
                 max_runs: None,
                 stop_when: None,
+                wake_check: None,
             })
             .await
             .store_err()?;
@@ -183,6 +190,10 @@ impl SessionScheduleStore for DbSessionScheduleStore {
                     ends_at: bounds.ends_at,
                     max_runs: bounds.max_runs.map(|runs| runs.min(i32::MAX as u32) as i32),
                     stop_when: bounds.stop_when.clone(),
+                    wake_check: bounds
+                        .check
+                        .as_ref()
+                        .and_then(|check| serde_json::to_value(check).ok()),
                 },
                 MAX_ACTIVE_SCHEDULES_PER_SESSION,
                 max_per_org,

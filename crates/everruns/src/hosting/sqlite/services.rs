@@ -575,6 +575,7 @@ impl LocalSessionRunner for HostedSessionRunner {
         content: &str,
         occurrence: everruns_contracts::typed_id::MessageId,
         origin: &everruns_contracts::message_origin::MessageOrigin,
+        check: Option<&everruns_contracts::runtime::wake_check::WakeCheck>,
     ) -> Result<()> {
         let session = self
             .engine()?
@@ -595,6 +596,10 @@ impl LocalSessionRunner for HostedSessionRunner {
         // whether its turn is pending, running or already finished (EVE-1309).
         let mut input = crate::InputMessage::user(content);
         origin.write(&mut input.metadata);
+        input
+            .metadata
+            .get_or_insert_default()
+            .extend(check.and_then(everruns_contracts::runtime::wake_check::WakeCheck::metadata));
         let result = match session.send_with_id(occurrence, input).await {
             Ok(sent) => sent.wait().await,
             Err(error) => Err(error),
@@ -905,7 +910,7 @@ mod occurrence_tests {
         let first = crate::local::occurrence_message_id(&claim[0].schedule);
         let origin = crate::local::fire_origin(&claim[0].schedule);
         runner
-            .deliver_occurrence(session, DESCRIPTION, first, &origin)
+            .deliver_occurrence(session, DESCRIPTION, first, &origin, None)
             .await
             .unwrap();
         assert_eq!(effects.load(Ordering::SeqCst), 1);
@@ -928,7 +933,7 @@ mod occurrence_tests {
         );
         let origin = crate::local::fire_origin(&claim[0].schedule);
         runner
-            .deliver_occurrence(session, DESCRIPTION, first, &origin)
+            .deliver_occurrence(session, DESCRIPTION, first, &origin, None)
             .await
             .unwrap();
         assert_eq!(
@@ -975,7 +980,7 @@ mod occurrence_tests {
         );
         let origin = crate::local::fire_origin(&claim[0].schedule);
         runner
-            .deliver_occurrence(session, DESCRIPTION, second, &origin)
+            .deliver_occurrence(session, DESCRIPTION, second, &origin, None)
             .await
             .unwrap();
         store

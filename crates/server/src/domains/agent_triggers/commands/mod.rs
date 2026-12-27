@@ -454,25 +454,26 @@ impl Command for CreateAgentTrigger {
             req.target_channel_id.clone(),
             req.target_binding_key.clone(),
         )? {
-            Some(Some((channel_id, binding_key))) => {
-                if req.script.is_some() {
-                    return Err(CommandError::bad_request(
-                        "A trigger that runs in a channel conversation cannot run a saved script",
-                    ));
-                }
-                Some(
-                    super::channel_target::validate(
-                        ctx,
-                        req.trigger_type,
-                        &agent,
-                        &channel_id,
-                        &binding_key,
-                    )
-                    .await?,
+            Some(Some((channel_id, binding_key))) => Some(
+                super::channel_target::validate(
+                    ctx,
+                    req.trigger_type,
+                    &agent,
+                    &channel_id,
+                    &binding_key,
                 )
-            }
+                .await?,
+            ),
             _ => None,
         };
+        let mut req = req;
+        req.wake_if = super::wake_check::requested(req.wake_if)?;
+        super::wake_check::validate_target(
+            target.as_ref(),
+            req.script.as_ref(),
+            req.wake_if.as_ref(),
+        )?;
+        let checked = req.wake_if.is_some() || (target.is_some() && req.script.is_some());
 
         // GitHub events always carry a subject (repository, pull request).
         let has_subject = req.trigger_type == AgentTriggerType::GitHub
@@ -508,6 +509,7 @@ impl Command for CreateAgentTrigger {
                     session_mode: req.session_mode,
                     message: req.message,
                     script: req.script,
+                    wake_if: req.wake_if,
                     target,
                 };
                 (None, build_schedule_config_value(&config)?, None)
@@ -526,6 +528,7 @@ impl Command for CreateAgentTrigger {
                     subject_template: events::optional_template(req.subject_template),
                     filter: events::optional_filter(req.filter)?,
                     script: req.script,
+                    wake_if: req.wake_if,
                 };
                 let (config, encrypted) = prepare_trigger_config(ctx, &config)?;
                 (
@@ -573,6 +576,11 @@ impl Command for CreateAgentTrigger {
         sync_agent_trigger_binding(ctx, &row).await?;
         if req.trigger_type == AgentTriggerType::McpEvent {
             mcp_event::after_create(ctx, &row).await?;
+        }
+        if checked {
+            // A data plane enabled before checks existed does not send their
+            // results yet.
+            crate::domains::data_plane::event_tap::resync(&ctx.db, ctx.org_id()).await;
         }
         // Re-read so the response carries the persisted durable_schedule_id.
         let row = q::get_by_id(&ctx.db, ctx.org_id(), row.id)
@@ -702,6 +710,8 @@ impl Command for UpdateAgentTriggerCmd {
             resolve_trigger_for_agent(ctx, &self.agent_id, &self.trigger_id).await?;
         let req = self.req;
         let mut resubscribe = false;
+        let may_check =
+            req.wake_if.is_some() || req.script.is_some() || req.target_channel_id.is_some();
         crate::domains::agents::source::ensure_trigger_writable(
             ctx,
             agent.id,
@@ -793,11 +803,12 @@ impl Command for UpdateAgentTriggerCmd {
                     Some(None) => config.target = None,
                     None => {}
                 }
-                if config.target.is_some() && config.script.is_some() {
-                    return Err(CommandError::bad_request(
-                        "A trigger that runs in a channel conversation cannot run a saved script",
-                    ));
-                }
+                config.wake_if = super::wake_check::updated(req.wake_if, config.wake_if)?;
+                super::wake_check::validate_target(
+                    config.target.as_ref(),
+                    config.script.as_ref(),
+                    config.wake_if.as_ref(),
+                )?;
                 config.cron_expression = validate_schedule_config(
                     &config.cron_expression,
                     &config.timezone,
@@ -832,6 +843,7 @@ impl Command for UpdateAgentTriggerCmd {
                 }
                 config.script =
                     super::script_target::updated(ctx, &agent, req.script, config.script).await?;
+                config.wake_if = super::wake_check::updated(req.wake_if, config.wake_if)?;
                 events::validate_trigger_binding(
                     config.session_mode,
                     config.subject_template.is_some(),
@@ -871,6 +883,9 @@ impl Command for UpdateAgentTriggerCmd {
                 .await?;
         }
 
+        if may_check {
+            crate::domains::data_plane::event_tap::resync(&ctx.db, ctx.org_id()).await;
+        }
         if trigger.trigger_type == AgentTriggerType::Schedule {
             if new_enabled {
                 sync_agent_trigger_binding(ctx, &row).await?;
@@ -1338,7 +1353,7 @@ pub(super) async fn dispatch_trigger_message(
     harness_id: everruns_contracts::typed_id::HarnessId,
     owner_principal_id: everruns_contracts::typed_id::PrincipalId,
     rendered_message: String,
-    script: Option<&everruns_contracts::runtime::saved_scripts::ScriptRun>,
+    before_model: Option<(String, Value)>,
     request_id: Option<String>,
 ) -> Result<Option<everruns_contracts::typed_id::MessageId>, CommandError> {
     // Data plane v2 (step 11.4): a session the org's data plane runs takes
@@ -1352,7 +1367,7 @@ pub(super) async fn dispatch_trigger_message(
             .map(|r| format!("{trigger_id}:{session_id}:{r}")),
         text: &rendered_message,
         origin: &origin,
-        script,
+        before_model: before_model.clone(),
     };
     if let Some(message) = run.admit_message(&message_service.data_plane()).await? {
         return Ok(Some(message));
@@ -1402,7 +1417,7 @@ pub(super) async fn dispatch_trigger_message(
         client_message_id: None,
     };
     let message = message_service
-        .create_with_origin(ctx, req, origin, script)
+        .create_with_origin(ctx, req, origin, before_model)
         .await?;
     Ok(Some(message.id))
 }

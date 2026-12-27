@@ -31,4 +31,5 @@ mod tool_scheduler_e2e_test;
 mod turn_loop_test;
 mod turn_recovery_test;
 mod usage_limit_auto_continue_test;
+mod wake_check_test;
 mod workspace_paths_conformance_test;

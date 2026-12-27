@@ -63,6 +63,8 @@ impl Command for ListAgentTriggerDeliveries {
                 self.before,
             )
             .await?;
+        let inputs: Vec<uuid::Uuid> = rows.iter().filter_map(|row| row.input_message_id).collect();
+        let mut checks = ctx.db.wake_check_results(ctx.org_id(), &inputs).await?;
         Ok(rows
             .into_iter()
             .map(
@@ -85,6 +87,10 @@ impl Command for ListAgentTriggerDeliveries {
                     ),
                     reason: row.reason,
                     session_id: row.session_id.map(SessionId::from_uuid),
+                    wake_check: row
+                        .input_message_id
+                        .and_then(|input| checks.remove(&input))
+                        .and_then(|result| serde_json::from_value(result).ok()),
                     created_at: row.created_at,
                 },
             )

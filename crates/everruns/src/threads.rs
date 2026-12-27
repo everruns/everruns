@@ -1277,9 +1277,14 @@ impl LocalSessionRunner for EngineSessionRunner {
         content: &str,
         _occurrence: everruns_contracts::typed_id::MessageId,
         origin: &everruns_contracts::message_origin::MessageOrigin,
+        check: Option<&everruns_contracts::runtime::wake_check::WakeCheck>,
     ) -> Result<()> {
         let mut input = InputMessage::user(content);
         origin.write(&mut input.metadata);
+        input
+            .metadata
+            .get_or_insert_default()
+            .extend(check.and_then(everruns_contracts::runtime::wake_check::WakeCheck::metadata));
         self.run_input(session_id, input).await
     }
 

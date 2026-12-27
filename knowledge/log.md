@@ -1,5 +1,10 @@
 # Everruns Knowledge Update Log
 
+## 2026-12-27
+
+- [Wake checks](runtime-resources/wake-checks.md): triggers and schedules decide with a script,
+  a built-in condition or one decision question whether to wake the agent.
+
 ## 2026-12-26
 
 - [Operations](execution/data-plane-v2/operations.md): installs accept task push configs again;

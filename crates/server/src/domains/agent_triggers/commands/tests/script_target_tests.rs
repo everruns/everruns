@@ -1,5 +1,6 @@
 //! Triggers that run a saved script: the script must exist, only schedule,
-//! webhook and GitHub triggers take one, and updates keep or clear it.
+//! webhook and GitHub triggers take one, and updates keep or clear it. A
+//! `wake_if` question is stored beside it the same way.
 
 use super::*;
 use crate::domains::agent_scripts::commands::CreateAgentScript;
@@ -109,4 +110,58 @@ async fn a_trigger_can_target_an_existing_saved_script() {
     .await
     .expect("clear script");
     assert_eq!(cleared.config.get("script"), None);
+}
+
+#[tokio::test]
+async fn a_trigger_keeps_and_clears_its_wake_question() {
+    let db = Arc::new(StorageBackend::test_database());
+    let (agent_id, _) = seed_agent(&db).await;
+    let ctx = role_ctx(db, OrgRole::Owner);
+    let wake_if = |question: &str, threshold: f64| {
+        Some(everruns_contracts::runtime::wake_check::WakeIf {
+            question: question.to_string(),
+            threshold,
+        })
+    };
+    let create = |wake_if| CreateAgentTrigger {
+        agent_id: agent_id.clone(),
+        req: CreateAgentTriggerRequest {
+            wake_if,
+            ..webhook_req(false)
+        },
+    };
+    let error = create(wake_if("Urgent?", 1.5))
+        .run(&ctx)
+        .await
+        .expect_err("a threshold is a probability");
+    assert_eq!(error.status(), axum::http::StatusCode::BAD_REQUEST);
+
+    let trigger = create(wake_if(" Urgent? ", 0.7))
+        .run(&ctx)
+        .await
+        .expect("a trigger can ask before it wakes the agent");
+    let asked = serde_json::json!({"question": "Urgent?", "threshold": 0.7});
+    assert_eq!(trigger.config.get("wake_if"), Some(&asked));
+
+    let update = |req| UpdateAgentTriggerCmd {
+        agent_id: agent_id.clone(),
+        trigger_id: trigger.id.to_string(),
+        req,
+    };
+    let kept = update(UpdateAgentTriggerRequest {
+        message: Some("Look".to_string()),
+        ..Default::default()
+    })
+    .run(&ctx)
+    .await
+    .expect("update message");
+    assert_eq!(kept.config.get("wake_if"), Some(&asked));
+    let cleared = update(UpdateAgentTriggerRequest {
+        wake_if: wake_if("", 0.5),
+        ..Default::default()
+    })
+    .run(&ctx)
+    .await
+    .expect("clear the question");
+    assert_eq!(cleared.config.get("wake_if"), None);
 }

@@ -89,6 +89,7 @@ pub(super) async fn create_config(
         message: require_message(&req.message)?,
         subject_template: events::optional_template(req.subject_template.clone()),
         filter: events::optional_filter(req.filter.clone())?,
+        wake_if: req.wake_if.clone(),
     };
     find_attachment(&ctx.db, agent, &config.server).await?;
     to_value(&config)
@@ -127,6 +128,7 @@ pub(super) async fn update_config(
     if let Some(filter) = &req.filter {
         config.filter = events::optional_filter(Some(filter.clone()))?;
     }
+    config.wake_if = super::wake_check::updated(req.wake_if.clone(), config.wake_if)?;
     events::validate_trigger_binding(config.session_mode, config.subject_template.is_some())?;
     let resubscribe = config.server != before.server
         || config.event != before.event
@@ -936,6 +938,7 @@ pub(super) async fn dispatch_event(
             filter: config.filter.as_ref(),
             session_source: crate::domains::sessions::record::SessionSource::Webhook,
             script: None,
+            wake_if: config.wake_if.as_ref(),
             channel: None,
         },
         TriggerEvent {

@@ -48,6 +48,7 @@ impl Fixture {
             ends_at: None,
             max_runs: None,
             stop_when: None,
+            wake_check: None,
         }).await.unwrap();
         Self {
             db,

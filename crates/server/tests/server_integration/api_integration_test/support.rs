@@ -41,6 +41,7 @@ pub(crate) async fn seed_session_schedule(server: &TestServer, session: &Session
             ends_at: None,
             max_runs: None,
             stop_when: None,
+            wake_check: None,
         })
         .await
         .unwrap();

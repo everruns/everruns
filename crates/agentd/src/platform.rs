@@ -848,6 +848,10 @@ fn fire(
     fired.trigger_count = fired.trigger_count.saturating_add(1);
     let mut input = everruns_core::InputMessage::user(schedule.description.clone());
     fired.fire_origin().write(&mut input.metadata);
+    input
+        .metadata
+        .get_or_insert_default()
+        .extend(fired.check_metadata());
     let refused = if state.platform.channel_delivery {
         // The control plane admits it through the channel host under this
         // id (`Platform::channel_delivery`); the run counts from here.

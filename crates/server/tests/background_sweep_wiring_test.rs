@@ -252,6 +252,7 @@ async fn run_background_sweep_regression(database_url: &str) {
             ends_at: None,
             max_runs: None,
             stop_when: None,
+            wake_check: None,
         })
         .await
         .expect("create overdue schedule");

@@ -104,6 +104,7 @@ pub(super) async fn create_config(
         filter: events::optional_filter(req.filter.clone())?,
         target,
         script: req.script.clone(),
+        wake_if: req.wake_if.clone(),
     };
     to_value(&config)
 }
@@ -155,11 +156,12 @@ pub(super) async fn update_config(
     }
     config.script =
         super::script_target::updated(ctx, agent, req.script.clone(), config.script).await?;
-    if config.target.is_some() && config.script.is_some() {
-        return Err(CommandError::bad_request(
-            "A trigger that runs in a channel conversation cannot run a saved script",
-        ));
-    }
+    config.wake_if = super::wake_check::updated(req.wake_if.clone(), config.wake_if)?;
+    super::wake_check::validate_target(
+        config.target.as_ref(),
+        config.script.as_ref(),
+        config.wake_if.as_ref(),
+    )?;
     to_value(&config)
 }
 
@@ -528,6 +530,7 @@ pub(super) async fn dispatch_to_trigger(
             filter: filter.as_ref(),
             session_source: crate::domains::sessions::record::SessionSource::Webhook,
             script: config.script.as_ref(),
+            wake_if: config.wake_if.as_ref(),
             // A trigger bound to a channel conversation speaks there: the
             // conversation's session receives the event as its next message.
             channel: host.run_in(config.target.as_ref()),
@@ -757,6 +760,7 @@ mod tests {
             filter: None,
             target: None,
             script: None,
+            wake_if: None,
         };
         assert!(subscribes(&config, "pull_request", Some("opened")));
         assert!(!subscribes(&config, "pull_request", Some("closed")));

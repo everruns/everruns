@@ -208,6 +208,7 @@ impl LocalScheduleRunner {
             &schedule.description,
             occurrence_message_id(schedule),
             &origin,
+            schedule.check.as_ref(),
         );
         tokio::pin!(delivery);
         let heartbeat_interval = (self.config.claim_timeout / 3).max(Duration::from_millis(1));

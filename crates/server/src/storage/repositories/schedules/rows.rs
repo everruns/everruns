@@ -67,6 +67,10 @@ pub struct SessionScheduleRow {
     /// Why the schedule stopped on its own.
     #[sqlx(default)]
     pub stop_reason: Option<String>,
+    /// What must hold at each fire before the agent wakes
+    /// (`contracts::runtime::wake_check::WakeCheck`).
+    #[sqlx(default)]
+    pub wake_check: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone)]
@@ -83,6 +87,7 @@ pub struct CreateSessionScheduleRow {
     pub ends_at: Option<DateTime<Utc>>,
     pub max_runs: Option<i32>,
     pub stop_when: Option<String>,
+    pub wake_check: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Default)]

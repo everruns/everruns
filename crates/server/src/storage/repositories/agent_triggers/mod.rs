@@ -699,3 +699,97 @@ impl Database {
         Ok(())
     }
 }
+
+/// Wake checks (`domains::agent_triggers::wake_check`).
+impl Database {
+    /// Keep what a check decided about `input`; the first result stands.
+    pub async fn record_wake_check_result(
+        &self,
+        org_id: i64,
+        input: everruns_contracts::typed_id::MessageId,
+        session: everruns_contracts::typed_id::SessionId,
+        result: &serde_json::Value,
+    ) -> Result<()> {
+        sqlx::query(
+            "INSERT INTO wake_check_results (org_id, input_message_id, session_id, result)
+             VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING",
+        )
+        .bind(org_id)
+        .bind(input.uuid())
+        .bind(session.uuid())
+        .bind(result)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// What the checks of these messages decided, without script output.
+    pub async fn wake_check_results(
+        &self,
+        org_id: i64,
+        inputs: &[Uuid],
+    ) -> Result<std::collections::HashMap<Uuid, serde_json::Value>> {
+        let rows: Vec<(Uuid, serde_json::Value)> = sqlx::query_as(
+            "SELECT input_message_id, result - 'output' FROM wake_check_results
+             WHERE org_id = $1 AND input_message_id = ANY($2)",
+        )
+        .bind(org_id)
+        .bind(inputs)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.into_iter().collect())
+    }
+
+    /// Hold a delivery's rendered message until its check decided.
+    pub async fn hold_trigger_hand_off(&self, delivery: Uuid, text: &str) -> Result<()> {
+        sqlx::query("UPDATE agent_trigger_deliveries SET hand_off_text = $2 WHERE id = $1")
+            .bind(delivery)
+            .bind(text)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    /// Claim held messages whose check decided, or did not for
+    /// `patience_minutes`. The claim is a short lease, so an instance that
+    /// dies while posting hands the message to another.
+    pub async fn claim_trigger_hand_offs(
+        &self,
+        limit: i64,
+        patience_minutes: i32,
+    ) -> Result<Vec<PendingHandOffRow>> {
+        Ok(sqlx::query_as(
+            "WITH due AS (
+                 SELECT d.id, r.result
+                   FROM agent_trigger_deliveries d
+                   LEFT JOIN wake_check_results r
+                     ON r.org_id = d.org_id AND r.input_message_id = d.input_message_id
+                  WHERE d.hand_off_text IS NOT NULL
+                    AND (d.hand_off_claimed_at IS NULL
+                         OR d.hand_off_claimed_at < NOW() - INTERVAL '2 minutes')
+                    AND (r.input_message_id IS NOT NULL
+                         OR d.created_at < NOW() - make_interval(mins => $2))
+                  ORDER BY d.created_at
+                  LIMIT $1
+                  FOR UPDATE OF d SKIP LOCKED
+             )
+             UPDATE agent_trigger_deliveries d SET hand_off_claimed_at = NOW()
+               FROM due WHERE d.id = due.id
+             RETURNING d.id, d.org_id, d.trigger_id, d.created_at, d.hand_off_text AS text,
+                       due.result",
+        )
+        .bind(limit)
+        .bind(patience_minutes)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    /// The held message was posted, dropped or given up.
+    pub async fn end_trigger_hand_off(&self, delivery: Uuid) -> Result<()> {
+        sqlx::query("UPDATE agent_trigger_deliveries SET hand_off_text = NULL WHERE id = $1")
+            .bind(delivery)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+}

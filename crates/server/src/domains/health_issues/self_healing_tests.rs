@@ -52,6 +52,7 @@ async fn schedule(db: &Arc<StorageBackend>) -> SessionScheduleRow {
         ends_at: None,
         max_runs: Some(96),
         stop_when: None,
+        wake_check: None,
     })
     .await
     .unwrap()

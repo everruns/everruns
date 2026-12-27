@@ -3053,6 +3053,7 @@ async fn list_monitor_tasks_with_inactive_schedules_pg() {
         ends_at: None,
         max_runs: None,
         stop_when: None,
+        wake_check: None,
     };
 
     // Fixture: a recurring session schedule, enabled by default.
@@ -3766,6 +3767,7 @@ async fn seed_overdue_schedules(
                 ends_at: None,
                 max_runs: None,
                 stop_when: None,
+                wake_check: None,
             })
             .await
             .expect("Failed to create overdue schedule");
