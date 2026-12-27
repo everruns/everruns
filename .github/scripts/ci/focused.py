@@ -133,7 +133,7 @@ def risk_filters(paths):
         filters.update(['migration_baseline_test::', 'migration_history_test::'])
     if '.github/scripts/ci/focused.py' in paths or any(any(x in p for x in ('/auth', '/permissions', '/policy', '/org_', '/organization', '/principal', '/roles', '/members', '/pat_', '/storage/repositories/', '/runtime_identity/')) for p in paths):
         filters.update(['auth_integration_test::', 'org_isolation_test::', 'command_policy_enforcement_test::', 'pat_scope_coverage_test::'])
-    if any(p.endswith('/tests/test_harness.rs') or '/tests/test_harness/' in p
+    if any(p.endswith('/tests/support/test_harness.rs') or '/tests/test_harness/' in p
            or p.endswith('/storage/test_database.rs') for p in paths):
         filters.update(['auth_integration_test::', 'org_isolation_test::',
                         'db_pool_isolation_test::', 'service_mcp_oauth_lifecycle_test::',
@@ -149,7 +149,8 @@ def real_server_targets(paths):
     # These fixtures retain separate processes for router/host environment state.
     targets = ['background_sweep_wiring_test', 'pat_scope_sweep_test', 'plugins_integration_test',
                'server_integration']
-    if any(p.startswith(('crates/server/tests/test_harness',
+    if any(p.startswith(('crates/server/tests/support/test_harness',
+                         'crates/server/tests/test_harness',
                          'crates/server/src/storage/embedded_postgres/'))
            or p in ('crates/server/src/storage/test_database.rs',
                     'crates/server/src/setup/storage_init.rs') for p in paths):

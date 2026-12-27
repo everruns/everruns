@@ -7,6 +7,7 @@
 //   (d) SSRF rejection at create-time for private-address url source
 //   (e) End-to-end install from a faked github marketplace
 
+#[path = "support/test_harness.rs"]
 mod test_harness;
 
 use async_trait::async_trait;

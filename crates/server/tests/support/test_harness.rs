@@ -1,0 +1,1422 @@
+//! Test harness for in-process server testing: `TestServer` runs integration
+//! tests against the full API without a TCP listener, sending requests straight
+//! to the router with tower's `oneshot`, e.g.
+//! `TestServer::new().await.post("/v1/platform/agents", json!({"name": "Test"})).await`.
+
+// Allow unused code - this is a test utility module and not all
+// functions/methods are used by all tests
+#![allow(dead_code)]
+
+use std::sync::Arc;
+
+use axum::{
+    Router,
+    body::Body,
+    http::{HeaderMap, Method, Request, StatusCode},
+    routing::get,
+};
+use http_body_util::BodyExt;
+use serde::Serialize;
+use serde_json::Value;
+use sqlx::PgPool;
+use tower::ServiceExt;
+
+use everruns_core::host::TurnBackend;
+use everruns_durable::{PostgresWorkflowEventStore, WorkflowEventStore};
+use everruns_server::{
+    api, auth, domains, services,
+    storage::{EncryptionService, StorageBackend},
+    turns::ActorTurnBackend,
+};
+
+// Relative to this file's directory (`tests/support/`); support modules live
+// under `tests/test_harness/`.
+#[path = "../test_harness/egress_fakes.rs"]
+mod egress_fakes;
+#[path = "../test_harness/mcp_events_conformance.rs"]
+mod mcp_events_conformance;
+pub use egress_fakes::{McpServerSlot, WebhookReceiver};
+#[path = "../test_harness/response.rs"]
+mod response;
+pub use response::TestResponse;
+#[path = "../test_harness/capabilities.rs"]
+mod capabilities;
+#[path = "../test_harness/database.rs"]
+mod database;
+#[allow(unused_imports)] // each test binary uses a different subset
+pub use database::{
+    IsolatedDatabase, create_test_pool, database_before_server_environment,
+    database_migrated_before, get_database_url, isolated_postgres_database, isolated_test_database,
+};
+
+pub fn extract_cookie(headers: &HeaderMap, name: &str) -> String {
+    headers
+        .get_all(axum::http::header::SET_COOKIE)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .find_map(|cookie| {
+            let prefix = format!("{name}=");
+            cookie
+                .strip_prefix(&prefix)
+                .and_then(|rest| rest.split(';').next())
+                .map(|value| format!("{name}={value}"))
+        })
+        .unwrap_or_else(|| panic!("{name} cookie must be set"))
+}
+
+async fn lookup_built_in_harness(db: &Arc<StorageBackend>, name: &str) -> String {
+    use everruns_core::DEFAULT_ORG_ID;
+    db.get_harness_by_name(DEFAULT_ORG_ID, name)
+        .await
+        .expect("db error looking up built-in harness")
+        .filter(|h| h.is_built_in)
+        .map(|h| h.id.to_string())
+        .unwrap_or_else(|| panic!("built-in harness '{name}' not provisioned for default org"))
+}
+
+/// Test server for in-process API testing
+pub struct TestServer {
+    router: Router,
+    pub db: Arc<StorageBackend>,
+    pub encryption: Option<Arc<EncryptionService>>,
+    pub pool: PgPool,
+    pub virtual_registry:
+        Arc<everruns_server::domains::session_files::virtual_mount_registry::VirtualMountRegistry>,
+    pub runner: Arc<dyn TurnBackend>,
+    /// Writes events and publishes them to the server's subscribers, for test
+    /// runners that stand in for a worker.
+    pub event_service: Arc<services::EventService>,
+    /// Public ID of the built-in `base` harness for the default org (resolved
+    /// at construction time; no hardcoded UUIDs).
+    pub seed_base_harness_id: String,
+    /// Public ID of the built-in `generic` harness for the default org.
+    pub seed_worker_harness_id: String,
+    /// Public ID of the built-in `bashkit-worker` Harness used by Platform Chat.
+    pub seed_chat_harness_id: String,
+    /// Public ID of the managed Platform Chat.
+    pub seed_chat_agent_id: String,
+    /// Outbound MCP Events, wired to `webhooks` instead of the network.
+    pub mcp_events: Arc<domains::mcp_servers::events::McpEventsService>,
+    pub webhooks: Arc<WebhookReceiver>,
+    /// Inbound MCP Events (`mcp_event` triggers), wired to `mcp_servers`.
+    pub mcp_event_triggers: Arc<everruns_server::domains::agent_triggers::McpEventTriggers>,
+    pub mcp_servers: Arc<McpServerSlot>,
+    /// Serves personal agents' Poppy client documents without the network.
+    pub poppy_documents: api::channel_auth::ChannelAuthVerifier,
+    pub application_verifier: api::channel_auth::ChannelAuthVerifier,
+    /// The private database of this server; dropping the last
+    /// handle drops the database.
+    isolated_database: Arc<IsolatedDatabase>,
+}
+
+impl TestServer {
+    /// Pass this server's private database to subprocess fixtures explicitly.
+    pub fn database_url(&self) -> String {
+        self.isolated_database.url()
+    }
+
+    /// Insert a real user and return its id, for tests that need another
+    /// person to point a foreign key at (session owners, members).
+    pub async fn create_user(&self, label: &str) -> uuid::Uuid {
+        self.db
+            .create_user(everruns_server::storage::CreateUserRow {
+                email: format!("{label}-{}@example.com", uuid::Uuid::now_v7()),
+                name: format!("Test {label}"),
+                avatar_url: None,
+                roles: vec!["user".to_string()],
+                password_hash: None,
+                email_verified: true,
+                auth_provider: None,
+                auth_provider_id: None,
+                external_id: None,
+            })
+            .await
+            .expect("create test user")
+            .id
+    }
+
+    /// Create a new test server with PostgreSQL backend
+    pub async fn new() -> Self {
+        Self::with_mode_and_url(TestMode::Postgres, "http://127.0.0.1:0/api".to_string()).await
+    }
+    pub async fn postgres_without_encryption() -> Self {
+        Self::build(
+            TestMode::Postgres,
+            "http://127.0.0.1:0/api".to_string(),
+            None,
+            false,
+            None,
+            None,
+        )
+        .await
+    }
+
+    /// Create a new test server in dev mode (in-memory storage)
+    pub async fn in_memory() -> Self {
+        Self::with_mode_and_url(TestMode::InMemory, "http://127.0.0.1:0/api".to_string()).await
+    }
+    pub async fn in_memory_with_runner(runner: Arc<dyn TurnBackend>) -> Self {
+        Self::build(
+            TestMode::InMemory,
+            "http://127.0.0.1:0/api".to_string(),
+            None,
+            true,
+            Some(runner),
+            None,
+        )
+        .await
+    }
+
+    pub async fn in_memory_with_runner_and_permission_resolver(
+        runner: Arc<dyn TurnBackend>,
+        permission_resolver: Arc<dyn everruns_core::PermissionResolver>,
+    ) -> Self {
+        Self::build(
+            TestMode::InMemory,
+            "http://127.0.0.1:0/api".to_string(),
+            None,
+            true,
+            Some(runner),
+            Some(permission_resolver),
+        )
+        .await
+    }
+
+    /// In-memory test server with a shrunk ATIF export size cap, so 413
+    /// coverage does not need to build a 50 MiB document.
+    pub async fn in_memory_with_atif_export_cap(max_bytes: usize) -> Self {
+        Self::build(
+            TestMode::InMemory,
+            "http://127.0.0.1:0/api".to_string(),
+            Some(max_bytes),
+            true,
+            None,
+            None,
+        )
+        .await
+    }
+
+    pub async fn seed_channel_bundle(
+        &self,
+        _name: &str,
+        agent_public_id: &str,
+        channel_type: &str,
+        mut channel_config: Value,
+    ) -> Value {
+        use everruns_core::DEFAULT_ORG_ID;
+        use everruns_server::domains::agent_channels::queries::prepare_channel_storage;
+        use everruns_server::records::AgentChannelId;
+        use everruns_server::storage::CreateAgentChannelRow;
+        if let Some(provider) = channel_config
+            .get_mut("auth")
+            .and_then(|auth| auth.get_mut("provider"))
+            .and_then(Value::as_object_mut)
+            && provider.get("type").and_then(Value::as_str) == Some("http_basic")
+            && let Some(password) = provider
+                .remove("password")
+                .and_then(|v| v.as_str().map(str::to_owned))
+        {
+            provider.insert(
+                "password_hash".into(),
+                Value::String(
+                    everruns_server::storage::password::hash_password(&password).unwrap(),
+                ),
+            );
+        }
+        let agent = self
+            .db
+            .get_agent_by_public_id(DEFAULT_ORG_ID, agent_public_id)
+            .await
+            .unwrap()
+            .unwrap();
+        let owner = everruns_server::domains::users::PrincipalService::new(self.db.clone())
+            .ensure_org_principal(DEFAULT_ORG_ID)
+            .await
+            .unwrap()
+            .id;
+        let prepared = prepare_channel_storage(self.encryption.as_ref(), &channel_config).unwrap();
+        let id = AgentChannelId::new().to_string();
+        self.db
+            .create_agent_channel(
+                DEFAULT_ORG_ID,
+                CreateAgentChannelRow {
+                    agent_id: agent.id.uuid(),
+                    public_id: id.clone(),
+                    channel_type: channel_type.into(),
+                    channel_config: prepared.channel_config,
+                    channel_config_encrypted: prepared.channel_config_encrypted,
+                    auth: prepared.auth,
+                    auth_encrypted: prepared.auth_encrypted,
+                    enabled: true,
+                    status: "draft".into(),
+                    actor_id: None,
+                    owner_principal_id: owner.uuid(),
+                    resolved_owner_user_id: None,
+                },
+            )
+            .await
+            .unwrap();
+        let channel = self.set_channel_status(&id, "draft").await;
+        serde_json::json!({"id": id, "agent_id": agent_public_id, "channels": [channel]})
+    }
+
+    pub async fn read_channel_bundle(&self, id: &str) -> Value {
+        let row = self
+            .db
+            .get_ingress_channel_by_public_id(id)
+            .await
+            .unwrap()
+            .unwrap();
+        let channel: Value = self
+            .get(&format!(
+                "/v1/platform/agents/{}/channels/{id}",
+                row.agent_public_id
+            ))
+            .await
+            .assert_status(StatusCode::OK)
+            .json();
+        serde_json::json!({"id":id, "agent_id":row.agent_public_id,"channels":[channel]})
+    }
+
+    pub async fn set_bundle_live(&self, channel_id: &str, live: bool) -> Value {
+        let channel = self
+            .set_channel_status(channel_id, if live { "live" } else { "draft" })
+            .await;
+        serde_json::json!({"id": channel_id, "agent_id": self.db.get_ingress_channel_by_public_id(channel_id).await.unwrap().unwrap().agent_public_id, "channels": [channel]})
+    }
+
+    pub async fn seed_sibling_channel(
+        &self,
+        channel_id: &str,
+        channel_type: &str,
+        channel_config: Value,
+    ) -> Value {
+        let row = self
+            .db
+            .get_ingress_channel_by_public_id(channel_id)
+            .await
+            .unwrap()
+            .unwrap();
+        self.seed_channel_bundle(
+            "channel",
+            &row.agent_public_id,
+            channel_type,
+            channel_config,
+        )
+        .await["channels"][0]
+            .clone()
+    }
+
+    pub async fn set_channel_status(&self, channel_public_id: &str, status: &str) -> Value {
+        use everruns_server::storage::UpdateChannelByIdRow;
+
+        let endpoint = self
+            .db
+            .get_channel_row_by_public_id(channel_public_id)
+            .await
+            .expect("get fixture endpoint")
+            .expect("fixture endpoint exists");
+        let endpoint = self
+            .db
+            .update_channel_by_id(
+                endpoint.id,
+                UpdateChannelByIdRow {
+                    enabled: Some(status != "disabled"),
+                    status: Some(status.to_string()),
+                    ..Default::default()
+                },
+            )
+            .await
+            .expect("update fixture endpoint")
+            .expect("fixture endpoint exists");
+        serde_json::to_value(
+            everruns_server::domains::agent_channels::queries::channel_row_to_channel(
+                self.encryption.as_ref(),
+                endpoint,
+            )
+            .expect("fixture channel type is supported"),
+        )
+        .expect("serialize fixture endpoint")
+    }
+
+    pub async fn update_channel_config(
+        &self,
+        channel_public_id: &str,
+        channel_config: Value,
+    ) -> Value {
+        use everruns_server::domains::agent_channels::queries::{
+            decrypt_channel_config, prepare_channel_storage,
+        };
+        use everruns_server::storage::UpdateChannelByIdRow;
+        use everruns_server::storage::UpdateField;
+
+        let endpoint = self
+            .db
+            .get_channel_row_by_public_id(channel_public_id)
+            .await
+            .expect("get fixture endpoint")
+            .expect("fixture endpoint exists");
+        let mut merged_config = decrypt_channel_config(
+            self.encryption.as_ref(),
+            endpoint.channel_config_encrypted.as_deref(),
+            &endpoint.channel_config,
+        );
+        if let (Some(existing), Some(update)) =
+            (merged_config.as_object_mut(), channel_config.as_object())
+        {
+            existing.extend(update.clone());
+        } else {
+            merged_config = channel_config;
+        }
+        let prepared = prepare_channel_storage(self.encryption.as_ref(), &merged_config)
+            .expect("prepare endpoint config");
+        let endpoint = self
+            .db
+            .update_channel_by_id(
+                endpoint.id,
+                UpdateChannelByIdRow {
+                    channel_config: Some(prepared.channel_config),
+                    channel_config_encrypted: UpdateField::from_option(
+                        prepared.channel_config_encrypted,
+                    ),
+                    auth: UpdateField::from_option(prepared.auth),
+                    auth_encrypted: UpdateField::from_option(prepared.auth_encrypted),
+                    ..Default::default()
+                },
+            )
+            .await
+            .expect("update fixture endpoint")
+            .expect("fixture endpoint exists");
+        serde_json::to_value(
+            everruns_server::domains::agent_channels::queries::channel_row_to_channel(
+                self.encryption.as_ref(),
+                endpoint,
+            )
+            .expect("fixture channel type is supported"),
+        )
+        .expect("serialize fixture endpoint")
+    }
+
+    /// Create a test server backed by a real TCP listener.
+    ///
+    /// Returns `(server, base_url)`. The server is served on a random port
+    /// and the MCP endpoint's `execute` tool can make HTTP callbacks to it.
+    pub async fn serving() -> (Self, String) {
+        Self::serving_with_mode(TestMode::Postgres).await
+    }
+
+    /// Create an in-memory test server backed by a real TCP listener.
+    ///
+    /// Returns `(server, base_url)`. Use this when the code under test needs
+    /// to make real HTTP callbacks but does not need PostgreSQL-backed storage.
+    pub async fn serving_in_memory() -> (Self, String) {
+        Self::serving_with_mode(TestMode::InMemory).await
+    }
+
+    /// [`Self::serving_in_memory`] with a test runner. Requests arrive with
+    /// `X-Forwarded-Proto: http`, as they would behind a proxy, so absolute
+    /// URLs the server builds (Agent Cards) point back at this listener.
+    pub async fn serving_in_memory_with_runner(runner: Arc<dyn TurnBackend>) -> (Self, String) {
+        let (listener, base_url) = Self::bind().await;
+        let server = Self::build(
+            TestMode::InMemory,
+            format!("{base_url}/api"),
+            None,
+            true,
+            Some(runner),
+            None,
+        )
+        .await;
+        let router = server.router.clone().layer(axum::middleware::map_request(
+            |mut request: axum::extract::Request| async move {
+                // A TLS front in the test (the Poppy interop run) says https.
+                request
+                    .headers_mut()
+                    .entry("x-forwarded-proto")
+                    .or_insert(axum::http::HeaderValue::from_static("http"));
+                request
+            },
+        ));
+        Self::serve(listener, router).await;
+        (server, base_url)
+    }
+
+    async fn bind() -> (tokio::net::TcpListener, String) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("Failed to bind TCP listener");
+        let base_url = format!("http://{}", listener.local_addr().unwrap());
+        (listener, base_url)
+    }
+
+    async fn serving_with_mode(mode: TestMode) -> (Self, String) {
+        let (listener, base_url) = Self::bind().await;
+        let server = Self::with_mode_and_url(mode, format!("{base_url}/api")).await;
+        Self::serve(listener, server.router.clone()).await;
+        (server, base_url)
+    }
+
+    async fn serve(listener: tokio::net::TcpListener, router: Router) {
+        let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
+        let handle = tokio::spawn(async move {
+            axum::serve(listener, router)
+                .with_graceful_shutdown(async { drop(shutdown_rx.await) })
+                .await
+                .unwrap();
+        });
+
+        // Store shutdown handle so caller can drop it; stash in a leaked box
+        // so the server task is cleaned up when the process exits.
+        // Also wait briefly for the server to start accepting connections.
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+
+        // Leak the handles — tests are short-lived processes and this avoids
+        // adding lifetime complexity to TestServer. The graceful shutdown +
+        // oneshot still ensures the server stops promptly on drop.
+        std::mem::forget((shutdown_tx, handle));
+    }
+
+    fn normalize_uri(uri: &str) -> String {
+        if uri.starts_with("/v1/") {
+            format!("/api{uri}")
+        } else {
+            uri.to_string()
+        }
+    }
+
+    async fn with_mode_and_url(mode: TestMode, api_base_url: String) -> Self {
+        Self::build(mode, api_base_url, None, true, None, None).await
+    }
+
+    async fn build(
+        mode: TestMode,
+        api_base_url: String,
+        atif_export_max_bytes: Option<usize>,
+        encryption_enabled: bool,
+        runner_override: Option<Arc<dyn TurnBackend>>,
+        permission_resolver: Option<Arc<dyn everruns_core::PermissionResolver>>,
+    ) -> Self {
+        Self::build_with_overrides(
+            mode,
+            api_base_url,
+            atif_export_max_bytes,
+            encryption_enabled,
+            runner_override,
+            permission_resolver,
+            (None, auth::config::AuthMode::None),
+        )
+        .await
+    }
+
+    pub async fn in_memory_with_feature_policy(
+        policy: everruns_server::records::FeatureFlagPolicy,
+    ) -> Self {
+        Self::build_with_overrides(
+            TestMode::InMemory,
+            "http://127.0.0.1:0/api".to_string(),
+            None,
+            true,
+            None,
+            None,
+            (Some(policy), auth::config::AuthMode::None),
+        )
+        .await
+    }
+
+    pub async fn in_memory_authenticated() -> Self {
+        Self::build_with_overrides(
+            TestMode::InMemory,
+            "http://127.0.0.1:0/api".into(),
+            None,
+            true,
+            None,
+            None,
+            (None, auth::config::AuthMode::Full),
+        )
+        .await
+    }
+
+    async fn build_with_overrides(
+        mode: TestMode,
+        api_base_url: String,
+        atif_export_max_bytes: Option<usize>,
+        encryption_enabled: bool,
+        runner_override: Option<Arc<dyn TurnBackend>>,
+        permission_resolver: Option<Arc<dyn everruns_core::PermissionResolver>>,
+        (policy_override, auth_mode): (
+            Option<everruns_server::records::FeatureFlagPolicy>,
+            auth::config::AuthMode,
+        ),
+    ) -> Self {
+        let grade = everruns_core::DeploymentGrade::from_env();
+        let host_composition = Arc::new(everruns_server::oss_host_composition_for_grade(grade));
+        let built_in_harnesses = Arc::new(everruns_server::oss_built_in_harnesses());
+        let database =
+            database::seeded_database(mode, grade, &host_composition, &built_in_harnesses).await;
+        let pool = database.pool.clone();
+        let db = Arc::new(database.backend());
+        let durable_store: Arc<dyn WorkflowEventStore + Send + Sync> =
+            Arc::new(PostgresWorkflowEventStore::new(pool.clone()));
+        let isolated_database = Arc::new(database);
+
+        // Initialize encryption service (use test key)
+        let encryption = encryption_enabled.then(|| {
+            Arc::new(
+                EncryptionService::new("kek-v1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", &[])
+                    .expect("Invalid test encryption key"),
+            )
+        });
+
+        // Create auth config and backend (no auth for tests)
+        let auth_config = auth::AuthConfig {
+            mode: auth_mode,
+            base_url: api_base_url.clone(),
+            frontend_url: api_base_url
+                .trim_end_matches("/api")
+                .trim_end_matches('/')
+                .to_string(),
+            ..auth::AuthConfig::default()
+        };
+        let auth_backend = auth::BuiltinAuthBackend::new(
+            auth_config.clone(),
+            db.clone(),
+            host_composition.clone(),
+        );
+        let mut auth_state =
+            auth::AuthState::new(auth_config.clone(), Arc::new(auth_backend.clone()))
+                .with_db(db.clone());
+        if let Some(permission_resolver) = permission_resolver {
+            auth_state.permission_resolver = permission_resolver;
+        }
+
+        // The requested runner, or production's: turns start as session actors.
+        // No worker runs here, so a started turn stays runnable until cancelled.
+        let runner =
+            runner_override.unwrap_or_else(|| Arc::new(ActorTurnBackend::new(db.clone(), None)));
+
+        // Create driver registry
+        let driver_registry = Arc::new(host_composition.driver_registry().clone());
+
+        // Shared event delivery — mirrors production wiring where all services
+        // publish to the same broadcast backend that SSE subscribers listen on.
+        let event_delivery = everruns_server::EventDelivery::in_memory();
+
+        let mut feature_flags = everruns_server::records::FeatureFlags::from_env(&grade);
+        feature_flags.evals = true;
+        feature_flags.observers = true;
+        // System side of the experimental gates exercised by integration tests.
+        // Org-effective = system && org-opt-in, so both must be on (see the
+        // org opt-in seeded just below).
+        feature_flags.voice = true;
+        feature_flags.skills = true;
+
+        // Org-effective flags are `system && org-opt-in`, so opt the default test org
+        // into the experimental flags integration tests exercise.
+        let org_flag_overrides: std::collections::HashMap<String, bool> =
+            ["evals", "skills", "observers", "voice"]
+                .into_iter()
+                .map(|name| (name.to_string(), true))
+                .collect();
+        db.replace_org_feature_flags(everruns_core::DEFAULT_ORG_ID, &org_flag_overrides)
+            .await
+            .expect("seed org feature flags for test org");
+
+        let mut feature_flag_policy = everruns_server::records::FeatureFlagPolicy::from_env(grade);
+        for (name, enabled) in &feature_flags.to_map().0 {
+            feature_flag_policy = feature_flag_policy.with_grade(
+                name,
+                if *enabled {
+                    everruns_server::records::FeatureFlagGrade::Adoption
+                } else {
+                    everruns_server::records::FeatureFlagGrade::Off
+                },
+            );
+        }
+        let feature_flag_policy = policy_override.unwrap_or(feature_flag_policy);
+        let feature_flags = feature_flag_policy.deployment_flags();
+        let auth_state = auth_state.with_feature_flag_policy(feature_flag_policy.clone());
+
+        let webhooks = Arc::new(WebhookReceiver::default());
+        let mcp_events = Arc::new(
+            domains::mcp_servers::events::McpEventsService::new(
+                db.clone(),
+                encryption.clone(),
+                webhooks.clone(),
+            )
+            .with_ui_base(auth_config.frontend_url.clone())
+            .with_retry_delays(vec![std::time::Duration::ZERO; 2])
+            .with_permission_resolver(auth_state.permission_resolver.clone()),
+        );
+
+        // Create event listeners (minimal for tests)
+        let event_service = Arc::new(services::EventService::with_listeners(
+            db.clone(),
+            event_delivery.clone(),
+            vec![],
+        ));
+        let mcp_servers = Arc::new(McpServerSlot::default());
+        let mcp_event_triggers = Arc::new(
+            everruns_server::domains::agent_triggers::McpEventTriggers::new(
+                db.clone(),
+                encryption.clone(),
+                mcp_servers.clone(),
+                auth_config.base_url.clone(),
+            ),
+        );
+
+        // Create module-specific states
+        let sessions_state = api::sessions::AppState::with_host_composition(
+            db.clone(),
+            runner.clone(),
+            auth_state.clone(),
+            &host_composition,
+            &built_in_harnesses,
+            event_delivery.clone(),
+        );
+        let sse_tracker = Arc::new(everruns_server::api::sse::SseConnectionTracker::new(
+            everruns_server::api::sse::SseConnectionLimits::default(),
+        ));
+        let mut messages_state = api::messages::AppState::new(
+            db.clone(),
+            runner.clone(),
+            auth_state.clone(),
+            event_delivery.clone(),
+            sse_tracker.clone(),
+        );
+        if let Some(max_bytes) = atif_export_max_bytes {
+            messages_state = messages_state.with_atif_export_max_bytes(max_bytes);
+        }
+        let tool_results_state = api::tool_results::AppState::new(
+            db.clone(),
+            runner.clone(),
+            auth_state.clone(),
+            event_delivery.clone(),
+        );
+        let events_state = api::events::AppState {
+            db: db.clone(),
+            session_service: Arc::new(
+                everruns_server::domains::sessions::SessionService::with_registry(
+                    db.clone(),
+                    (*host_composition.capability_registry()).clone(),
+                ),
+            ),
+            event_service: event_service.clone(),
+            sse_tracker: sse_tracker.clone(),
+            auth: auth_state.clone(),
+        };
+        let providers_state = api::providers::AppState::new(
+            db.clone(),
+            encryption.clone(),
+            driver_registry.clone(),
+            auth_state.clone(),
+            None,
+        );
+        let models_state = api::models::AppState::new(db.clone(), auth_state.clone(), None);
+        let virtual_registry = Arc::new(
+            everruns_server::domains::session_files::virtual_mount_registry::VirtualMountRegistry::new(),
+        );
+        // Session SQL database store (in-memory for all test modes)
+        let sqldb_backend = Arc::new(everruns_server::session_sqldb::InMemorySqlDbBackend::new());
+        let sqldb_store: Arc<dyn everruns_contracts::session_sqldb::SessionSqlDbStore> = Arc::new(
+            everruns_server::session_sqldb::InMemorySqlDbStore::new(sqldb_backend),
+        );
+        // Mirror production: service-bound resolution (realtime voice,
+        // embeddings) needs the driver registry.
+        let provider_resolver = Arc::new(
+            services::ProviderResolverService::new(db.clone(), encryption.clone())
+                .with_driver_registry(driver_registry.as_ref().clone()),
+        );
+        let capability_service = Arc::new(services::CapabilityService::with_registry(
+            db.clone(),
+            encryption.clone(),
+            (*host_composition.capability_registry()).clone(),
+        ));
+        let mcp_service = Arc::new(
+            everruns_server::domains::mcp_servers::McpServerService::new(
+                db.clone(),
+                encryption.clone(),
+            ),
+        );
+        let capabilities_state = api::capabilities::AppState::new(
+            db.clone(),
+            capability_service.clone(),
+            auth_state.clone(),
+        );
+        let harnesses_state = api::harnesses::AppState::new(
+            db.clone(),
+            capability_service.clone(),
+            auth_state.clone(),
+            grade,
+            host_composition.clone(),
+        );
+        let commands_state = api::commands::AppState::new(
+            capability_service.clone(),
+            Arc::new(
+                everruns_server::domains::session_commands::SessionCommandService::new(
+                    db.clone(),
+                    event_service.clone(),
+                    provider_resolver.clone(),
+                    mcp_service.clone(),
+                    (*host_composition.capability_registry()).clone(),
+                    driver_registry.as_ref().clone(),
+                    sqldb_store.clone(),
+                )
+                .with_virtual_registry(virtual_registry.clone()),
+            ),
+            auth_state.clone(),
+        );
+        let budgets_state = api::budgets::AppState::new(
+            db.clone(),
+            Arc::new(everruns_server::domains::budgets::BudgetService::new(
+                db.clone(),
+            )),
+            auth_state.clone(),
+        );
+        let agents_state = api::agents::AppState::new(
+            db.clone(),
+            encryption.clone(),
+            capability_service.clone(),
+            auth_state.clone(),
+            grade,
+            host_composition.clone(),
+            built_in_harnesses.clone(),
+        );
+        let session_files_state = api::session_files::AppState::new(
+            db.clone(),
+            event_service.clone(),
+            auth_state.clone(),
+        );
+        let workspace_files_state =
+            api::workspace_files::AppState::new(db.clone(), auth_state.clone());
+        let session_git_state = api::session_git::AppState::new(db.clone(), auth_state.clone());
+        let session_databases_state = api::session_databases::AppState::new(
+            sqldb_store.clone(),
+            db.clone(),
+            auth_state.clone(),
+        );
+        // Eval runs execute locally here (no durable queue), so a created run
+        // actually dispatches its cases like production does.
+        let eval_run_ctx = Arc::new(everruns_server::domains::evals::EvalRunContext {
+            db: db.clone(),
+            session_service: messages_state.session_service.clone(),
+            message_service: messages_state.message_service.clone(),
+            graders: everruns_server::domains::evals::graders::Graders::new(db.clone()),
+            queue: Default::default(),
+            fallback_harness_name: everruns_server::domains::harnesses::record::harness_for_role(
+                &built_in_harnesses,
+                everruns_server::domains::harnesses::record::BuiltInHarnessRole::Default,
+            )
+            .map(|h| h.name.clone()),
+        });
+        let evals_state = api::evals::AppState::new(db.clone(), auth_state.clone())
+            .with_run_context(eval_run_ctx);
+        let durable_state = api::durable::AppState::new(
+            Some(durable_store.clone()),
+            auth_state.clone(),
+            None,
+            "in_memory".to_string(),
+        );
+        let schedules_state = api::schedules::ScheduleAppState::new(
+            db.clone(),
+            Some(durable_store.clone()),
+            auth_state.clone(),
+        );
+        let plugins_state =
+            api::plugins::AppState::new(db.clone(), capability_service.clone(), auth_state.clone());
+        let organizations_state = api::organizations::AppState::with_harnesses(
+            db.clone(),
+            auth_state.clone(),
+            built_in_harnesses.as_ref().clone(),
+        );
+        let org_invitations_state = api::org_invitations::AppState::new(
+            db.clone(),
+            auth_state.clone(),
+            everruns_server::platform::system_email_sender(),
+            auth_config.frontend_url.clone(),
+        );
+        let session_schedules_state =
+            api::session_schedules::AppState::new(db.clone(), auth_state.clone());
+        let notifications_state = api::notifications::AppState {
+            db: db.clone(),
+            notification_service: Arc::new(
+                everruns_server::domains::notifications::NotificationService::new(db.clone()),
+            ),
+            sse_tracker: sse_tracker.clone(),
+            notification_broadcaster: None,
+            auth: auth_state.clone(),
+        };
+        let feature_flags_state = api::feature_flags::AppState {
+            flags: feature_flags.clone(),
+        };
+        let org_feature_flags_state = api::org_feature_flags::AppState::new(
+            db.clone(),
+            auth_state.clone(),
+            feature_flag_policy.clone(),
+        );
+        // Environments are gated on the deployment flag, which this harness
+        // turns on above, so integration tests can exercise the routes.
+        let environments_state = api::sandbox_templates::AppState::new(
+            db.clone(),
+            sessions_state.session_service.clone(),
+            auth_state.clone(),
+        )
+        .with_encryption(encryption.clone());
+        let user_connections_state = api::user_connections::AppState::new(
+            db.clone(),
+            encryption.clone(),
+            auth_state.clone(),
+            auth_config.clone(),
+            everruns_server::platform::oss_connector_registry(),
+            mcp_service,
+        );
+
+        let actor_connections_state = api::actor_connections::AppState::new(
+            db.clone(),
+            encryption.clone(),
+            auth_state.clone(),
+            everruns_server::platform::oss_connector_registry(),
+        );
+        let agent_triggers_state = api::agent_triggers::AppState::new(
+            db.clone(),
+            encryption.clone(),
+            Some(durable_store.clone()),
+            capability_service.clone(),
+            auth_state.clone(),
+            messages_state.session_service.clone(),
+            messages_state.message_service.clone(),
+        )
+        .with_mcp_event_triggers(mcp_event_triggers.clone());
+        let slack_state = everruns_server::channels::slack::events::SlackState::new(
+            db.clone(),
+            encryption.clone(),
+            runner.clone(),
+            event_delivery.clone(),
+            "https://example.com/api".to_string(),
+        )
+        .with_channel_host();
+        let channel_webhooks_state = api::channel_webhooks::ChannelWebhookState::new(
+            db.clone(),
+            encryption.clone(),
+            runner.clone(),
+            event_delivery.clone(),
+            api::channel_rate_limit::ChannelRateLimiter::in_memory("webhook"),
+        )
+        .with_mcp_event_triggers(mcp_event_triggers.clone());
+        let channel_a2a_state = everruns_server::channels::a2a::ChannelA2aState::new(
+            db.clone(),
+            encryption.clone(),
+            runner.clone(),
+            event_delivery.clone(),
+            sse_tracker.clone(),
+            api::channel_rate_limit::ChannelRateLimiter::in_memory("a2a"),
+            everruns_server::channels::a2a::signing::A2aReplayStore::in_memory(),
+            "https://app.everruns.test".to_string(),
+        );
+        let poppy_state = everruns_server::channels::poppy::PoppyState::new(
+            db.clone(),
+            encryption.clone(),
+            runner.clone(),
+            event_delivery.clone(),
+            api::channel_rate_limit::ChannelRateLimiter::in_memory("poppy"),
+            everruns_server::channels::a2a::signing::A2aReplayStore::in_memory(),
+        );
+        let poppy_documents = poppy_state.verifier.clone();
+        let mut channel_api_state = api::channel_api::ChannelApiState::new(
+            db.clone(),
+            encryption.clone(),
+            runner.clone(),
+            event_delivery.clone(),
+            sse_tracker.clone(),
+            api::channel_rate_limit::ChannelRateLimiter::in_memory("apikey"),
+        )
+        .with_runtime_auth(auth_state.clone())
+        .with_command_service(commands_state.command_service.clone());
+        channel_api_state.session_service = Arc::new(
+            everruns_server::domains::sessions::SessionService::with_registry(
+                db.clone(),
+                (*host_composition.capability_registry()).clone(),
+            )
+            .with_virtual_registry(virtual_registry.clone()),
+        );
+        let ag_ui_state = everruns_server::channels::ag_ui::AgUiState::new(
+            db.clone(),
+            encryption.clone(),
+            runner.clone(),
+            event_delivery.clone(),
+            sse_tracker.clone(),
+            api::channel_rate_limit::ChannelRateLimiter::in_memory("agui"),
+        );
+        let fcp_state = everruns_server::channels::fcp::FcpState::new(
+            db.clone(),
+            encryption.clone(),
+            runner.clone(),
+            event_delivery.clone(),
+            api::channel_rate_limit::ChannelRateLimiter::in_memory("fcp"),
+        );
+        let mcp_endpoint_state = api::mcp_endpoint::AppState::new(
+            db.clone(),
+            runner.clone(),
+            auth_state.clone(),
+            &host_composition,
+            &built_in_harnesses,
+            event_service.clone(),
+            encryption.clone(),
+            Some(durable_store.clone()),
+            capability_service.clone(),
+            Some(sqldb_store.clone()),
+        )
+        .with_virtual_registry(virtual_registry.clone())
+        // URL mode elicitation pages hang off the same root `/mcp` is served
+        // under, matching app_builder.
+        .with_mcp_resource(format!(
+            "{}/mcp",
+            auth::builtin::root_url_from_api_base(&auth_config.base_url)
+        ))
+        .with_elicitation_base_url(auth::builtin::root_url_from_api_base(&auth_config.base_url))
+        .with_mcp_events(mcp_events.clone())
+        .with_provider_services(providers_state.provider_services());
+        let api_state = api::state::ApiState::from_mcp(&mcp_endpoint_state);
+        let mcp_elicitation_state = api::mcp_elicitation::AppState::new(
+            db.clone(),
+            encryption.clone(),
+            auth_state.clone(),
+            auth_config.base_url.clone(),
+        );
+
+        let voice_state = everruns_server::channels::voice::AppState::new(
+            db.clone(),
+            auth_state.clone(),
+            feature_flags.clone(),
+            everruns_server::channels::voice::AppDependencies {
+                runner: runner.clone(),
+                message_service: messages_state.message_service.clone(),
+                provider_resolver: provider_resolver.clone(),
+                event_delivery: event_delivery.clone(),
+                encryption: encryption.clone(),
+            },
+            host_composition.as_ref(),
+            &built_in_harnesses,
+        );
+
+        let application_verifier = api::channel_auth::ChannelAuthVerifier::new();
+        // Build API routes
+        let application_state = api::applications::AppState {
+                rooms:api::rooms::AppState{db:api_state.db.clone(),encryption:api_state.encryption.clone(),capability_service:api_state.capability_service.clone(),auth:api_state.auth.clone(),session_service:messages_state.session_service.clone(),message_service:messages_state.message_service.clone(),relevance:None},
+                auth:auth_state.clone(),verifier:application_verifier.clone(),
+                oidc:Some(serde_json::from_value(serde_json::json!({"mode":"oidc","provider":{"type":"oidc","issuer":"https://application-identity.example.com"},"requirements":{"audiences":["application-tests"]}})).unwrap()),
+            };
+        let published_mcp_state =
+            api::published_mcp::AppState::new(channel_api_state.clone(), application_state.clone());
+        let mut api_routes = Router::new()
+            .merge(api::health_issues::routes(api_state.clone()))
+            .merge(api::agents::routes(agents_state))
+            .merge(api::agent_packages::routes(api_state.clone()))
+            .merge(api::budgets::routes(budgets_state))
+            .merge(api::audit_logs::routes(api_state.clone()))
+            .merge(api::agent_credentials::routes(api_state.clone()))
+            .merge(api::credentials::routes(api_state.clone()))
+            .merge(api::actors::routes(api_state.clone()))
+            .merge(api::actor_connections::routes(actor_connections_state))
+            .merge(api::agent_channels::routes(agent_triggers_state.clone()))
+            .merge(api::agent_triggers::routes(agent_triggers_state))
+            .merge(api::harnesses::routes(harnesses_state))
+            .merge(api::sessions::routes(sessions_state))
+            .merge(api::rooms::routes_from(&api_state, &messages_state))
+            .merge(api::applications::routes(application_state))
+            .merge(api::session_trace::routes(api_state.clone()))
+            .merge(everruns_server::channels::voice::routes(voice_state))
+            .merge(api::messages::routes(messages_state))
+            .merge(api::tool_results::routes(tool_results_state))
+            .merge(api::events::routes(events_state))
+            .merge(api::models::routes(models_state))
+            .merge(api::knowledge::routes(api_state.clone()))
+            .merge(api::memory::routes(api_state.clone()))
+            .merge(api::memory_files::routes(api_state.clone()))
+            .merge(api::providers::routes(providers_state))
+            .merge(api::mcp_servers::routes(api_state.clone()))
+            .merge(api::capabilities::routes(capabilities_state))
+            .merge(api::commands::routes(commands_state))
+            .merge(api::command_dispatch::routes(mcp_endpoint_state.clone()))
+            .merge(api::session_files::routes(
+                session_files_state.with_virtual_registry(virtual_registry.clone()),
+            ))
+            .merge(api::workspaces::routes(api_state.clone()))
+            .merge(api::workspace_files::routes(
+                workspace_files_state.with_virtual_registry(virtual_registry.clone()),
+            ))
+            .merge(api::session_git::routes(session_git_state))
+            .merge(api::session_storage::routes(api_state.clone()))
+            .merge(api::session_databases::routes(session_databases_state))
+            .merge(api::users::routes(api_state.clone()))
+            .merge(api::durable::routes(durable_state))
+            .merge(api::schedules::routes(schedules_state))
+            .merge(api::skills::routes(api_state.clone()))
+            .merge(api::plugins::routes(plugins_state))
+            .merge(api::images::routes(api_state.clone()))
+            .merge(api::organizations::routes(organizations_state))
+            .merge(api::org_invitations::routes(org_invitations_state))
+            .merge(api::session_schedules::routes(session_schedules_state))
+            .merge(api::feature_flags::routes(feature_flags_state))
+            .merge(api::org_feature_flags::routes(org_feature_flags_state))
+            .merge(api::sandbox_templates::routes(environments_state))
+            .merge(api::user_connections::routes(user_connections_state))
+            .merge(everruns_server::channels::ag_ui::routes(ag_ui_state))
+            .merge(everruns_server::channels::fcp::routes(fcp_state))
+            .merge(everruns_server::channels::slack::events::routes(
+                slack_state,
+            ))
+            .merge(api::channel_webhooks::routes(channel_webhooks_state))
+            .merge(everruns_server::channels::a2a::routes(channel_a2a_state))
+            .merge(everruns_server::channels::poppy::routes(
+                poppy_state.clone(),
+            ))
+            .merge(api::channel_api::routes(channel_api_state))
+            .merge(api::runtime_auth::routes(api::runtime_auth::AppState {
+                db: db.clone(),
+                auth: auth_state.clone(),
+                encryption: encryption.clone(),
+                verifier: api::channel_auth::ChannelAuthVerifier::new(),
+            }))
+            .merge(auth::routes(auth_backend.clone()))
+            .merge(auth::cli_auth::cli_auth_routes(
+                auth::cli_auth::CliAuthState {
+                    db: db.clone(),
+                    auth: auth_state.clone(),
+                    frontend_url: auth_config.frontend_url.clone(),
+                    login_origin: auth_config.login_origin.clone(),
+                    base_url: auth_config.base_url.clone(),
+                },
+            ));
+
+        api_routes = api_routes.merge(api::notifications::routes(notifications_state));
+        if feature_flags.evals {
+            api_routes = api_routes.merge(api::evals::routes(evals_state));
+        }
+        if feature_flags.observers {
+            api_routes = api_routes.merge(api::observers::routes(api_state.clone()));
+        }
+
+        api_routes = api_routes.merge(auth::personal_access_token_routes(
+            auth::PersonalAccessTokenState {
+                db: db.clone(),
+                auth: auth_state.clone(),
+                resource_limits: everruns_server::server::ResourceLimitsConfig::default(),
+            },
+        ));
+
+        // As in production (`app_builder`): capture the change reason header.
+        let api_routes = api_routes.layer(axum::middleware::from_fn(
+            everruns_server::domains::change_history::http_change_intent_layer,
+        ));
+
+        let root_routes = Router::new()
+            .merge(everruns_server::channels::poppy::well_known_routes(
+                poppy_state,
+            ))
+            .merge(api::mcp_endpoint::routes(
+                mcp_endpoint_state.with_app_router(auth::pat_scope::classify_api_routes(
+                    api_routes.clone(),
+                    "/api",
+                    Default::default(),
+                )),
+            ))
+            .merge(api::published_mcp::routes(
+                published_mcp_state.with_consumer_router(auth::pat_scope::classify_api_routes(
+                    api_routes.clone(),
+                    "/api",
+                    Default::default(),
+                )),
+            ))
+            .merge(api::mcp_elicitation::routes(mcp_elicitation_state))
+            .merge(auth::cli_auth::cli_auth_public_routes(
+                auth::cli_auth::CliAuthState {
+                    db: db.clone(),
+                    auth: auth_state.clone(),
+                    frontend_url: auth_config.frontend_url.clone(),
+                    login_origin: auth_config.login_origin.clone(),
+                    base_url: auth_config.base_url.clone(),
+                },
+            ))
+            .merge(auth::mcp_oauth::mcp_oauth_routes(
+                auth::mcp_oauth::McpOAuthState {
+                    db: db.clone(),
+                    auth: auth_state.clone(),
+                    jwt_service: auth_backend.jwt_service.clone(),
+                    issuer_url: auth_config.frontend_url.clone(),
+                    frontend_url: auth_config.frontend_url.clone(),
+                    login_origin: auth_config.login_origin.clone(),
+                    rate_limiter: auth_backend.rate_limiter.clone(),
+                    client_documents: Arc::new(
+                        auth::mcp_oauth::cimd::SafeClientDocumentFetcher::default(),
+                    ),
+                    client_assertion_replay:
+                        everruns_server::channels::a2a::signing::A2aReplayStore::in_memory(),
+                },
+            ));
+
+        // Build main router with health endpoint
+        let api_routes =
+            auth::pat_scope::classify_api_routes(api_routes, "/api", Default::default());
+        let router = Router::new()
+            .route(
+                "/health",
+                get(|| async { axum::Json(serde_json::json!({"status": "ok"})) }),
+            )
+            .merge(root_routes)
+            .nest("/api", api_routes);
+        let router = everruns_server::server::with_platform_api_compatibility(
+            router,
+            "/api",
+            &Default::default(),
+            [],
+        );
+
+        let seed_base_harness_id = lookup_built_in_harness(&db, "base").await;
+        let seed_worker_harness_id = lookup_built_in_harness(&db, "worker").await;
+        let seed_chat_harness_id = lookup_built_in_harness(&db, "worker").await;
+        let seed_chat_agent_id = db
+            .get_agent_by_name(1, "platform-chat")
+            .await
+            .unwrap()
+            .unwrap()
+            .public_id;
+
+        Self {
+            router,
+            application_verifier,
+            db,
+            encryption,
+            pool,
+            virtual_registry,
+            runner,
+            event_service,
+            seed_base_harness_id,
+            seed_worker_harness_id,
+            seed_chat_harness_id,
+            seed_chat_agent_id,
+            mcp_events,
+            webhooks,
+            mcp_event_triggers,
+            mcp_servers,
+            poppy_documents,
+            isolated_database,
+        }
+    }
+
+    /// Make a GET request
+    pub async fn get(&self, uri: &str) -> TestResponse {
+        self.request(Method::GET, uri, None::<()>).await
+    }
+
+    /// Make a POST request with JSON body
+    pub async fn post<T: Serialize>(&self, uri: &str, body: T) -> TestResponse {
+        self.request(Method::POST, uri, Some(body)).await
+    }
+
+    /// Make a PUT request with JSON body
+    pub async fn put<T: Serialize>(&self, uri: &str, body: T) -> TestResponse {
+        self.request(Method::PUT, uri, Some(body)).await
+    }
+
+    /// Make a PATCH request with JSON body
+    pub async fn patch<T: Serialize>(&self, uri: &str, body: T) -> TestResponse {
+        self.request(Method::PATCH, uri, Some(body)).await
+    }
+
+    /// Make a DELETE request
+    pub async fn delete(&self, uri: &str) -> TestResponse {
+        self.request(Method::DELETE, uri, None::<()>).await
+    }
+
+    /// Make a raw request with custom headers and body bytes (for Slack webhook testing)
+    pub async fn request_raw(
+        &self,
+        method: Method,
+        uri: &str,
+        headers: Vec<(&str, &str)>,
+        body: Vec<u8>,
+    ) -> TestResponse {
+        let normalized_uri = Self::normalize_uri(uri);
+        let mut builder = Request::builder().method(method).uri(&normalized_uri);
+        for (key, value) in headers {
+            builder = builder.header(key, value);
+        }
+        let request = builder
+            .body(Body::from(body))
+            .expect("Failed to build request");
+
+        let response = self
+            .router
+            .clone()
+            .oneshot(request)
+            .await
+            .expect("Request failed");
+
+        let status = response.status();
+        let headers = response.headers().clone();
+        let body_bytes = response
+            .into_body()
+            .collect()
+            .await
+            .expect("Failed to read body")
+            .to_bytes();
+
+        TestResponse {
+            status,
+            headers,
+            body: body_bytes.to_vec(),
+        }
+    }
+
+    /// Make a raw request and return once the response headers are available,
+    /// without collecting a streaming response body.
+    pub async fn request_raw_without_collecting_body(
+        &self,
+        method: Method,
+        uri: &str,
+        headers: Vec<(&str, &str)>,
+        body: Vec<u8>,
+    ) -> TestResponse {
+        let normalized_uri = Self::normalize_uri(uri);
+        let mut builder = Request::builder().method(method).uri(&normalized_uri);
+        for (key, value) in headers {
+            builder = builder.header(key, value);
+        }
+        let request = builder
+            .body(Body::from(body))
+            .expect("Failed to build request");
+
+        let response = self
+            .router
+            .clone()
+            .oneshot(request)
+            .await
+            .expect("Request failed");
+
+        TestResponse {
+            status: response.status(),
+            headers: response.headers().clone(),
+            body: Vec::new(),
+        }
+    }
+
+    /// GET a streaming endpoint (SSE) and return the text received until the
+    /// stream falls quiet for `idle` or `max_bytes` have arrived. SSE streams
+    /// never end on their own, so a normal request would hang here.
+    pub async fn get_stream_prefix(
+        &self,
+        uri: &str,
+        max_bytes: usize,
+        idle: std::time::Duration,
+    ) -> String {
+        self.get_stream_prefix_with_headers(uri, &[], max_bytes, idle)
+            .await
+    }
+
+    /// [`Self::get_stream_prefix`] with extra request headers.
+    pub async fn get_stream_prefix_with_headers(
+        &self,
+        uri: &str,
+        headers: &[(&str, &str)],
+        max_bytes: usize,
+        idle: std::time::Duration,
+    ) -> String {
+        let normalized_uri = Self::normalize_uri(uri);
+        let mut builder = Request::builder().method(Method::GET).uri(&normalized_uri);
+        for (name, value) in headers {
+            builder = builder.header(*name, *value);
+        }
+        let request = builder
+            .body(Body::empty())
+            .expect("Failed to build request");
+
+        let response = self
+            .router
+            .clone()
+            .oneshot(request)
+            .await
+            .expect("Request failed");
+        assert_eq!(
+            response.status(),
+            StatusCode::OK,
+            "streaming request {normalized_uri} failed"
+        );
+
+        let mut body = response.into_body();
+        let mut text = String::new();
+        while text.len() < max_bytes {
+            match tokio::time::timeout(idle, body.frame()).await {
+                Ok(Some(Ok(frame))) => {
+                    if let Some(chunk) = frame.data_ref() {
+                        text.push_str(&String::from_utf8_lossy(chunk));
+                    }
+                }
+                // Stream ended, errored, or went idle — return what arrived.
+                Ok(_) | Err(_) => break,
+            }
+        }
+        text
+    }
+
+    /// Make a request with custom method and optional body
+    async fn request<T: Serialize>(
+        &self,
+        method: Method,
+        uri: &str,
+        body: Option<T>,
+    ) -> TestResponse {
+        let normalized_uri = Self::normalize_uri(uri);
+        let request_builder = Request::builder()
+            .method(method)
+            .uri(&normalized_uri)
+            .header("content-type", "application/json");
+
+        let request = if let Some(body) = body {
+            let json = serde_json::to_string(&body).expect("Failed to serialize body");
+            request_builder
+                .body(Body::from(json))
+                .expect("Failed to build request")
+        } else {
+            request_builder
+                .body(Body::empty())
+                .expect("Failed to build request")
+        };
+
+        let response = self
+            .router
+            .clone()
+            .oneshot(request)
+            .await
+            .expect("Request failed");
+
+        let status = response.status();
+        let headers = response.headers().clone();
+        let body_bytes = response
+            .into_body()
+            .collect()
+            .await
+            .expect("Failed to read body")
+            .to_bytes();
+
+        TestResponse {
+            status,
+            headers,
+            body: body_bytes.to_vec(),
+        }
+    }
+}
+
+/// Test mode for the server
+#[derive(Clone, Copy)]
+pub enum TestMode {
+    Postgres,
+    InMemory,
+}
+
+#[derive(serde::Deserialize)]
+pub struct ChannelBundle {
+    pub agent_id: Option<everruns_contracts::typed_id::AgentId>,
+    #[serde(rename = "id")]
+    pub public_id: everruns_contracts::typed_id::AgentChannelId,
+    pub channels: Vec<everruns_server::domains::agent_channels::record::AgentChannel>,
+}

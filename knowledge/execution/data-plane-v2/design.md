@@ -1384,7 +1384,7 @@ found:
   with no answer yet waits, a refused one ends exhausted. Feed records are
   made at apply from committed events, numbered by Raft index and position,
   and leave state only when acknowledged.
-- **Failure qualification** (`crates/agentd-testkit/tests/control_plane.rs`
+- **Failure qualification** (`crates/agentd-testkit/tests/consolidated/control_plane.rs`
   and `qualification.rs`, against a live fleet): lost acknowledgements
   grant and bill once; with the control plane down turns wait for money
   and then run; a control plane restored to an older epoch starts only
@@ -1550,7 +1550,7 @@ Gate:
   (`allowances_never_overspend_under_concurrency_and_retries`).
 - **Conformance and the failure suite:** green on the shard side against
   the fake control plane, which now also checks link and org tokens,
-  secrets, suspension, export and replay (`crates/agentd-testkit/tests/org_admin.rs`).
+  secrets, suspension, export and replay (`crates/agentd-testkit/tests/consolidated/org_admin.rs`).
   The server side is tested on a real database against a stub data plane
   (`domains/data_plane/tests.rs`). Both sides use the same wire types. A
   shard fleet driven by the real server, not the fake, comes with step 8's
@@ -1633,7 +1633,7 @@ Gate, measured:
   answer p50 4.1 ms, p99 25 ms; against 100 ms (release build, one machine,
   three nodes, two executors and 200 clients in one process; 3 976 of
   4 000 deltas arrived live, the rest were the last of an answer, which its
-  committed message already carries; `crates/agentd-testkit/tests/latency.rs`). The bench found that every
+  committed message already carries; `crates/agentd-testkit/tests/consolidated/latency.rs`). The bench found that every
   answer lost its first delta on the live stream: the stream node
   numbered "nothing taken yet" as 0, the number of an epoch's first delta.
 - **Edge hop:** p50 0.1 ms, p99 under 1 ms, against 5 ms (400 calls
@@ -1642,7 +1642,7 @@ Gate, measured:
 - **Token expiry** with a 30 s token: an expired token gets 401. Clock
   skew allowed on an org token was cut from 30 s to 5 s, which had given
   a 30 s token twice its life. A token of another org reaches nothing
-  (`crates/agentd-testkit/tests/edge.rs`).
+  (`crates/agentd-testkit/tests/consolidated/edge.rs`).
 - **Control plane down:** running sessions keep taking messages and
   finishing turns through the edge; new sessions and record calls fail
   until it is back (the record is the control plane's).
@@ -1943,7 +1943,7 @@ the same one spent twice. Still on the platform after 11.2: a person's own
 grant (`actsAs: user`), connection-backed presets (GitHub), legacy
 capability servers and session-level server overrides; they go with 11.6.
 
-What a call pays for its credentials (`crates/agentd-testkit/tests/mcp.rs`,
+What a call pays for its credentials (`crates/agentd-testkit/tests/consolidated/mcp.rs`,
 a header binding and a grant together, on a fleet executor): opened from
 the directory shard 3.6 / 4.1 ms p50 / p99, kept 7 / 21 µs, against a gate
 of 20 ms p99. The same test shows the lease across two executors: the
@@ -1986,7 +1986,7 @@ create and the record leaves no orphan behind. Engine does not run a
 cut-off `bash` call again; the next call finds the sandbox put back to the
 workspace.
 
-What it costs (`crates/agentd-testkit/tests/sandboxes.rs`, a local provider
+What it costs (`crates/agentd-testkit/tests/consolidated/sandboxes.rs`, a local provider
 taking 1.5 s to create and 50 ms per call, about Daytona's warm numbers):
 a first call takes four provider calls (orphan check, create, command,
 scan) against v1's two, 1700 ms of provider time against 1600 ms (+6.2%,
@@ -2027,7 +2027,7 @@ wherever the gateway places it; the parent's tasks live in its shard state
 (`tasks.rs`) and a finished background child's wake is admitted in the
 same command that settles its task.
 
-What it costs (`crates/agentd-testkit/tests/schedules.rs`, `detached.rs`,
+What it costs (`crates/agentd-testkit/tests/consolidated/schedules.rs`, `detached.rs`,
 `subagents.rs`, debug build, 2 shards): 10 000 one-shot schedules on 2000
 sessions fire with lag p50 113 ms and max 121 ms (gate 1 s). With the
 leader killed just before they are due, the new leader took 4.97 s to be
@@ -2235,7 +2235,7 @@ child id makes retries return the original fork, including after restart, withou
 replacing the child's later history. Existing or deleted session ids cannot be
 reused. These transitions and consistent-read state require the shard's finalized
 protocol; older voters continue serving ordinary sessions until the rollout gate
-passes. The [install test](../../../crates/agentd-testkit/tests/install.rs) covers
+passes. The [install test](../../../crates/agentd-testkit/tests/consolidated/install.rs) covers
 the public flow and a child that inherits only a session-scoped model key.
 
 An installed gateway exposes read-only shard inspection to its authenticated
@@ -2713,7 +2713,7 @@ feature's turn latency is reported on its own. The MCP server is a stub
 the test node answers in process behind the agents' egress
 (`HostServices::egress`, `crates/agentd-testkit/src/stub_mcp.rs`), since
 the MCP transport refuses a server whose address is private, which an
-in-cluster one would be. `crates/agentd-testkit/tests/mix.rs` runs the mix on
+in-cluster one would be. `crates/agentd-testkit/tests/consolidated/mix.rs` runs the mix on
 a fleet and checks what each kind of session answered.
 
 The first EKS run with the mix (saas run 44355318472, run 6 shape, chaos

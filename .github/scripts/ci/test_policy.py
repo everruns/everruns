@@ -256,7 +256,7 @@ class Policy(unittest.TestCase):
             for contract in ['openapi_coverage_test::', 'openapi_descriptions_test::', 'pat_scope_coverage_test::']:
                 self.assertIn(contract, filters)
             self.assertNotIn('auth_integration_test::', filters)
-        self.assertIn('service_mcp_oauth_lifecycle_test::', focused.risk_filters(['crates/server/tests/test_harness.rs']))
+        self.assertIn('service_mcp_oauth_lifecycle_test::', focused.risk_filters(['crates/server/tests/support/test_harness.rs']))
         self.assertIn('db_pool_isolation_test::', focused.risk_filters(['crates/server/tests/test_harness/database.rs']))
 
     def test_changed_domain_fixtures_run_instead_of_only_compiling(self):

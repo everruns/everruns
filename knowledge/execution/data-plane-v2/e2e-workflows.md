@@ -72,6 +72,6 @@ Done means every row passes on main for a week; then the v1, v2 or hybrid
 decision.
 
 Thread behaviour the suite cannot force with a real model is covered in the
-testkit (`crates/agentd-testkit/tests/subagents.rs`): a thread is offered no
+testkit (`crates/agentd-testkit/tests/consolidated/subagents.rs`): a thread is offered no
 thread tools, and a thread turn that ends without `finish` flags its
 parent's assignment (`crates/agentd/src/execution/thread_turns.rs`).

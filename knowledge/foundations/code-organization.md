@@ -453,7 +453,7 @@ just test-shell
 
 **In-process API testing:**
 - Uses Tower's `ServiceExt::oneshot` for HTTP testing without TCP listener
-- See `crates/server/tests/test_harness.rs` for `TestServer` implementation
+- See `crates/server/tests/support/test_harness.rs` for `TestServer` implementation
 - Provides fast, isolated tests with full router stack
 
 **Database setup:**

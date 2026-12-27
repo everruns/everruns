@@ -14,6 +14,7 @@
 // They require `DEV_MODE=true` (or equivalent deployment grade) so `local_path`
 // is accepted. We set `DEPLOYMENT_GRADE=dev` to gate the source-type check.
 
+#[path = "support/test_harness.rs"]
 mod test_harness;
 
 use axum::http::StatusCode;

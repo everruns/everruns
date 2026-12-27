@@ -28,6 +28,7 @@
 //! - Migrations applied (run migrations from crates/server/migrations/)
 //! - Optionally STORAGE_BLOB_BACKEND=s3 + STORAGE_S3_* for the real S3 path.
 
+#[path = "support/test_harness.rs"]
 mod test_harness;
 
 use std::sync::{Arc, OnceLock};

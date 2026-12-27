@@ -19,7 +19,7 @@
 // Nothing cancels a test mid-`BEGIN`; see the root clippy.toml.
 #![allow(clippy::disallowed_methods)]
 
-#[path = "../test_harness.rs"]
+#[path = "../support/test_harness.rs"]
 mod test_harness;
 
 mod ag_ui_capabilities_test;
@@ -30,8 +30,6 @@ mod agent_api_end_user_test;
 mod agent_api_retry_cors_test;
 mod agent_api_spend_members_test;
 mod agent_trigger_invocation_integration_test;
-mod agent_versions_retirement_migration_test;
-mod api_endpoint_check_migration_test;
 mod api_endpoint_conversion_test;
 mod applications_test;
 mod atif_library_export_test;
@@ -47,7 +45,6 @@ mod channel_a2a_protocol_test;
 mod channel_a2a_reactions_test;
 mod channel_invocation_integration_test;
 mod channel_poppy_test;
-mod channel_rename_test;
 mod cli_auth_no_org_test;
 mod cli_auth_test;
 mod client_side_tools_test;
@@ -63,7 +60,6 @@ mod evals_integration_test;
 mod evals_multistep_test;
 mod evals_trials_test;
 mod fcp_integration_test;
-mod github_person_installs_migration_test;
 mod guardrails_integration_test;
 mod llm_model_default_test;
 mod mcp_apps_test;
@@ -80,9 +76,6 @@ mod mcp_tasks_interop_test;
 mod mcp_tool_labels_test;
 mod migration_baseline_test;
 mod migration_history_test;
-mod models_listed_spelling_migration_test;
-mod narrow_pat_cleanup_migration_test;
-mod oauth_grants_migration_test;
 mod observers_integration_test;
 mod org_creation_test;
 mod org_invitations_test;
@@ -98,16 +91,11 @@ mod session_git_integration_test;
 mod session_tab_counts_integration_test;
 mod session_workspace_attach_test;
 mod skills_integration_test;
-mod stale_models_repair_migration_test;
 mod subagent_spawn_handles_test;
-mod thread_binding_ambiguity_migration_test;
 mod trigger_budget_subject_test;
-mod webhook_trigger_migration_test;
 mod work_chat_mcp_test;
 mod work_chat_test;
 mod workspace_files_integration_test;
-
-mod virtual_users_migration_test;
 
 mod actors_api_test;
 
@@ -116,7 +104,5 @@ mod slack_install_integration_test;
 mod health_issues_test;
 
 mod agent_packages_test;
-
-mod user_mcp_servers_from_grants_migration_test;
 
 mod retired_apps_removal_test;

@@ -156,24 +156,9 @@ path = "src/bin/everruns-sandbox-guest.rs"
 required-features = ["sandbox-guest"]
 
 [[test]]
-name = "sandbox_guest"
-path = "tests/sandbox_guest.rs"
-required-features = ["sandbox-guest"]
-
-[[test]]
-name = "kubernetes_sandbox"
-path = "tests/kubernetes_sandbox.rs"
-required-features = ["kubernetes-sandbox"]
-
-[[test]]
 name = "kubernetes_sandbox_live"
 path = "tests/kubernetes_sandbox_live.rs"
 required-features = ["kubernetes-sandbox-live-tests"]
-
-[[test]]
-name = "brave_search_plugin_registration"
-path = "tests/brave_search_plugin_registration.rs"
-required-features = ["brave-search"]
 
 [[test]]
 name = "brave_search_smoke_real_api"
@@ -191,19 +176,9 @@ path = "tests/browserless_live_api.rs"
 required-features = ["browserless-live-tests"]
 
 [[test]]
-name = "browserless_plugin_registration"
-path = "tests/browserless_plugin_registration.rs"
-required-features = ["browserless"]
-
-[[test]]
 name = "browserless_tool_integration"
 path = "tests/browserless_tool_integration.rs"
 required-features = ["browserless"]
-
-[[test]]
-name = "daytona_api_call_labels_and_tracking"
-path = "tests/daytona_api_call_labels_and_tracking.rs"
-required-features = ["daytona", "daytona-test-util"]
 
 [[test]]
 name = "daytona_live_api_test"
@@ -216,31 +191,6 @@ path = "tests/daytona_live_openapi_test.rs"
 required-features = ["daytona-live-tests"]
 
 [[test]]
-name = "daytona_plugin_registration"
-path = "tests/daytona_plugin_registration.rs"
-required-features = ["daytona", "daytona-test-util"]
-
-[[test]]
-name = "daytona_session_sandbox_provider"
-path = "tests/daytona_session_sandbox_provider.rs"
-required-features = ["daytona", "daytona-test-util"]
-
-[[test]]
-name = "daytona_tool_integration"
-path = "tests/daytona_tool_integration.rs"
-required-features = ["daytona", "daytona-test-util"]
-
-[[test]]
-name = "daytona_tool_narration"
-path = "tests/daytona_tool_narration.rs"
-required-features = ["daytona", "daytona-test-util"]
-
-[[test]]
-name = "duckduckgo_plugin_registration"
-path = "tests/duckduckgo_plugin_registration.rs"
-required-features = ["duckduckgo"]
-
-[[test]]
 name = "duckduckgo_smoke_real_api"
 path = "tests/duckduckgo_smoke_real_api.rs"
 required-features = ["duckduckgo"]
@@ -249,16 +199,6 @@ required-features = ["duckduckgo"]
 name = "github_live_api_test"
 path = "tests/github_live_api_test.rs"
 required-features = ["github-live-tests"]
-
-[[test]]
-name = "github_plugin_registration"
-path = "tests/github_plugin_registration.rs"
-required-features = ["github"]
-
-[[test]]
-name = "github_tool_narration"
-path = "tests/github_tool_narration.rs"
-required-features = ["github"]
 
 [[test]]
 name = "openai_decisions_live"
@@ -291,39 +231,14 @@ path = "tests/web_search_cloudflare_live.rs"
 required-features = ["web-search"]
 
 [[test]]
-name = "parallel_plugin_registration"
-path = "tests/parallel_plugin_registration.rs"
-required-features = ["parallel"]
-
-[[test]]
-name = "typesafe_classifier"
-path = "tests/typesafe_classifier.rs"
-required-features = ["typesafe"]
-
-[[test]]
 name = "typesafe_classifier_live"
 path = "tests/typesafe_classifier_live.rs"
 required-features = ["typesafe-live-tests"]
 
 [[test]]
-name = "typesafe_client"
-path = "tests/typesafe_client.rs"
-required-features = ["typesafe"]
-
-[[test]]
 name = "typesafe_client_live"
 path = "tests/typesafe_client_live.rs"
 required-features = ["typesafe-live-tests"]
-
-[[test]]
-name = "typesafe_plugin_registration"
-path = "tests/typesafe_plugin_registration.rs"
-required-features = ["typesafe-hosted"]
-
-[[test]]
-name = "typesafe_tool_narration"
-path = "tests/typesafe_tool_narration.rs"
-required-features = ["typesafe-hosted"]
 
 [[example]]
 name = "typesafe_joke_judge"

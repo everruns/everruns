@@ -1,0 +1,44 @@
+//! Consolidated integration tests for `everruns-agentd-testkit`.
+//!
+//! Pure tests that do not mutate process-wide environment variables or rewrite
+//! checked-in snapshots live here so `everruns-agentd-testkit` links once
+//! instead of once per file. `qualification.rs` stays top-level for the custody
+//! artifact extractor, and `capabilities.rs`, `wiring.rs`, `durability.rs`,
+//! `stream.rs`, `detached.rs`, and `recovery.rs` remain separate binaries.
+
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
+
+#[allow(dead_code)]
+#[path = "../support/mod.rs"]
+mod support;
+
+mod allowance;
+mod attachments;
+mod big_session;
+mod control_plane;
+mod definitions;
+mod edge;
+mod executors;
+mod fsd_mount;
+mod inspect;
+mod install;
+mod integrations;
+mod latency;
+mod lookups;
+mod mcp;
+mod message_metadata;
+mod mix;
+mod mutable_projection;
+mod org_admin;
+mod protocol_auto_finalize;
+mod protocol_upgrade;
+mod providers;
+mod sandbox_memory;
+mod sandboxes;
+mod schedule_quota;
+mod schedule_quota_recovery;
+mod schedules;
+mod session_reads;
+mod shapes;
+mod subagents;
+mod workspace_lists;

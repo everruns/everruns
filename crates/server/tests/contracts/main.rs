@@ -10,7 +10,7 @@
 //! Run with: `cargo test -p everruns-server --lib --test contracts`
 //! Run one module: `cargo test -p everruns-server --lib --test contracts <module>::`
 
-#[path = "../test_harness.rs"]
+#[path = "../support/test_harness.rs"]
 mod test_harness;
 
 mod data_plane_credentials_test;

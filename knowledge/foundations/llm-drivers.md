@@ -277,7 +277,7 @@ The [retention mapping](../../crates/contracts/src/driver_registry/configuration
 is constrained again at the Responses endpoint: only the official OpenAI API
 receives twelve-hour requests; Azure and gateways retain their existing tier.
 Completed-call metadata uses captured wire retention where available. The
-[wire regression](../../crates/contracts/tests/prompt_cache_retention.rs) exercises
+[wire regression](../../crates/contracts/tests/consolidated/prompt_cache_retention.rs) exercises
 both transport modes without paid calls. Price estimates consume provider-reported
 lifetime subsets, never infer billable writes from requested retention, and apply
 the served service tier. These subsets do not add to the total write-token bucket.

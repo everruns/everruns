@@ -102,7 +102,7 @@ control-plane clients consume the existing bounded row contract.
 
 ## Evidence
 
-The native [install suite](../../../crates/agentd-testkit/tests/install.rs) exercises
+The native [install suite](../../../crates/agentd-testkit/tests/consolidated/install.rs) exercises
 record updates and retry conflicts, deletion, public/private access, tenant checks,
 scoped credential preservation, identifier reuse refusal, and full restart.
 State tests cover interrupted history copy, snapshot recovery, old executor writes,

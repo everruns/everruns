@@ -127,9 +127,9 @@ scripts run as guest argv exec, never a shell line.
 
 ## Tests
 
-- `tests/sandbox_guest.rs`: the guest end to end (exec, timeouts, files,
+- `tests/offline/sandbox_guest.rs`: the guest end to end (exec, timeouts, files,
   archives, auth).
-- `tests/kubernetes_sandbox.rs`: the provider against an in-process
+- `tests/offline/kubernetes_sandbox.rs`: the provider against an in-process
   Kubernetes API whose pods run the real guest (lifecycle, eviction, lost
   volume, egress policies, caps, image limits, failed pulls, API proxy route,
   platform gate admit/settle, orphan scan).
