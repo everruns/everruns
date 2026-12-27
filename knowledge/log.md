@@ -4,9 +4,6 @@
 
 - [Unit-test quality](evaluation/unit-test-quality.md): the per-test review ledger and its tool are
   removed; nearly every decision was for code that has since changed. The review standard stays.
-- Demo Screenshot Set: removed with its capture script. Nothing used the images and they showed
-  the September console. `assets/screenshots/agents-home-dark.png` stays as the source of the
-  everruns.com home page picture.
 - [A2UI](ui/a2ui.md): static gallery captures are removed; the public gallery renders live.
 
 ## 2026-12-26
@@ -3459,7 +3456,7 @@
   now covers Platform Chat, Sessions, Agents, Harnesses, and Durable Execution in matching light and
   dark frames. Captures preserve a 1440-by-900 CSS viewport while rendering 2880-by-1800 HiDPI
   assets. Their scene data, framing constraints, refresh policy, and reproducible capture entry point
-  are recorded in Demo Screenshot Set; transient UI review evidence remains
+  are recorded in [Demo Screenshot Set](ui/demo-screenshots.md); transient UI review evidence remains
   upload-only.
 
 * **Blueprint config schemas were hand-written JSON that nothing validated.**
