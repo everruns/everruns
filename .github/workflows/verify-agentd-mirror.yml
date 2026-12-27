@@ -33,7 +33,9 @@ jobs:
           sed -i '/pub use capabilities::container;/i pub use capabilities::capability_catalog;' lib.rs
           sed -i 's/crate::feed_replay_api/crate::stream::feed_replay_api/g' gateway/data_plane.rs
           sed -i 's/crate::mutable_recovery_api/crate::state::mutable_recovery_api/g' gateway/routes.rs
+          sed -i 's/crate::gateway_storage_batch/crate::gateway::storage_batch/g' install/namespace_sessions.rs
           cd ../../..
+          sed -i 's@crates/agentd/src/cli\.rs@crates/agentd/src/cli/mod.rs@g;s@crates/agentd/src/node_control\.rs@crates/agentd/src/cluster/node_control.rs@g;s@crates/agentd/src/shard_http\.rs@crates/agentd/src/api/shard_http.rs@g;s@crates/agentd/src/inspect\.rs@crates/agentd/src/cli/inspect.rs@g;s@crates/agentd/src/gateway_routes\.rs@crates/agentd/src/gateway/routes.rs@g;s@crates/agentd/src/controller\.rs@crates/agentd/src/cluster/controller.rs@g' knowledge/security/threat-model.md
           sed -i 's/install_stream\.rs/install\/stream.rs/g' scripts/lib/check-agentd-control-plane-calls.sh
           sed -i 's@crates/agentd/src/gateway_reads.rs@crates/agentd/src/gateway/reads.rs@g' knowledge/execution/data-plane-v2/design.md
           sed -i '/^## 2026-12-27$/{n;a - Mirrored the [agentd subsystem layout](execution/data-plane-v2/module-layout.md) and preserved adapter imports.
@@ -80,6 +82,8 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y ripgrep python3-yaml protobuf-compiler
+          git config user.name "$(git show -s --format=%an "$GITHUB_SHA")"
+          git config user.email "$(git show -s --format=%ae "$GITHUB_SHA")"
           bash scripts/lib/pre-push.sh
       - name: Test the reorganized agentd crate
         run: cargo test --locked -p everruns-agentd --lib
