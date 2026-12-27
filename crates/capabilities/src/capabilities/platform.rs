@@ -48,7 +48,7 @@ Bash commands like `cat /workspace/docs/...`, `ls /workspace/docs/`, and
 Key sections:
 - /workspace/docs/getting-started/ — Introduction, concepts, Docker and Kubernetes setup
 - /workspace/docs/features/ — SDK, CLI, UI, events, harnesses, capabilities, endpoints, skills
-- /workspace/docs/capabilities/ — Per-capability reference, including vendor integrations (Slack, Daytona, E2B, Browserless)
+- /workspace/docs/capabilities/ — Per-capability reference, including vendor integrations (Slack, Daytona, Browserless)
 - /workspace/docs/integrations/ — Vendor index and integrations without a capability page (Cursor, TypeSafe, etc.)
 - /workspace/docs/explanation/ — Architecture, agentic loop, durable execution, events
 - /workspace/docs/advanced/ — Budgets, compaction, ID schema, network access, physical architecture, tool output pipeline

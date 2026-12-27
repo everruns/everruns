@@ -173,7 +173,7 @@ export function SandboxFleetTab() {
         icon={<SandboxIcon />}
         title={ui("No Sandboxes yet")}
         description={ui(
-          "A Session gets a Sandbox when its Agent or harness uses a Sandbox Template with a provider such as Daytona or Modal. Sandboxes appear here once a Session starts one. In-process sandboxes are not listed.",
+          "A Session gets a Sandbox when its Agent or harness uses a Sandbox Template with a provider such as Daytona. Sandboxes appear here once a Session starts one. In-process sandboxes are not listed.",
         )}
         action={
           <Link href="/sandboxes/templates" className={buttonVariants({ variant: "outline" })}>

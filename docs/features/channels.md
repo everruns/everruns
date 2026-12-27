@@ -82,7 +82,7 @@ Files sent to a channel reach the Agent the same way on every channel. Each one 
 | Slack | Files shared in the message, downloaded with the app's bot token. Files linked from external services are described by name. |
 | AG-UI | Image, audio, video and document parts of the user message, inline or by URL. |
 | A2A | File parts, as bytes or a URI. PACT endpoints take text only, as the PACT protocol requires. |
-| Agent API | The `files` list of a message, as base64 `data` or a `url` ([Call your agent from code](/how-to/call-your-agent-from-code/#send-files)). A [serve](/framework/serve/) app takes the same list. |
+| Agent API | The `files` list of a message, as base64 `data` or a `url` ([Call your agent from code](/how-to/call-your-agent-from-code/#send-files)). |
 
 Files sent by URL are downloaded only from public `https` addresses. A message keeps at most 10 files of up to 25 MB each, and the file's contents decide its type, whatever the sender declared. A file that cannot be taken, for example because it is too large or its download failed, becomes a note in the message, such as `[Attachment report.pdf not received: 31 MB is over the 25 MB limit]`, so the Agent knows it was sent.
 
@@ -162,7 +162,7 @@ Every response, including errors, is `text/markdown` with instructions that poin
 
 An Agent API channel gives one Agent a base URL, `/v1/channels/{channel_id}`, that your own code calls with an **agent key** (`evr_ak_…`). A key reaches only this Agent's session routes, never the management API. Callers start sessions, send messages, follow events over SSE, answer questions, approve tool calls and cancel turns, and each caller sees only its own sessions. Channel settings add end users, your own identity provider, browser origins, safe retries and a daily spending limit per caller. In the console that daily limit sits with the channel budget under **Spending**: the budget is the shared pool, and the daily limit caps each person until midnight UTC.
 
-Add an **Agent API** channel on the Agent's **Channels and triggers** tab, publish it, and create a key in its **Agent keys** card. See [Agent API](/features/agent-api/) for keys, every route, authentication, settings, streaming and errors, and [Call your agent from code](/how-to/call-your-agent-from-code/) for a walkthrough. A [serve](/framework/serve/) app serves the same routes at `/v1/channels/{agent}`.
+Add an **Agent API** channel on the Agent's **Channels and triggers** tab, publish it, and create a key in its **Agent keys** card. See [Agent API](/features/agent-api/) for keys, every route, authentication, settings, streaming and errors, and [Call your agent from code](/how-to/call-your-agent-from-code/) for a walkthrough.
 
 ## Other transports
 

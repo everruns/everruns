@@ -8,8 +8,10 @@ significance: notable
 products: [platform, framework]
 surfaces: [ui, api, code]
 links:
-  docs: [/capabilities/image-generation/, /framework/serve/, /framework/capability-integrations/]
+  docs: [/capabilities/image-generation/, /framework/deployment/, /framework/capability-integrations/]
 ---
+
+> The experimental Serve crates have since been retired. See the [current deployment guide](/framework/deployment/).
 
 Agents can now make animated GIFs and SVG vector art with
 [GPT Image 2.6](https://openai.com/index/introducing-images-2-6/). Ask for a GIF in
@@ -27,7 +29,7 @@ the Models list gains an Images filter with GIF, SVG and Edit badges.
 
 **In code:** enable the `images` feature of the [Framework](/framework/capability-integrations/)
 and add the capability. A `serve.toml` `[images]` section does the same for
-[serve](/framework/serve/#images) apps.
+[serve](https://github.com/everruns/everruns/blob/73ba620812d4585051951b1c1c78ba0c6aaf4e2f/docs/framework/serve.md#images) apps.
 
 ```rust
 use everruns::{Agent, CapabilityRef, OpenAI};

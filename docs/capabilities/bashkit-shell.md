@@ -118,10 +118,9 @@ is refused before it is sent, including a redirect to another destination. A
 response that echoes the key is redacted. The bound URL still has to pass the
 agent's network access list.
 
-A Daytona, E2B, or Modal command runs without these bindings. `sandbox_exec`
+A Daytona command runs without these bindings. `sandbox_exec`
 does not expand `$NAME`, and those providers do not add the credential to
-outbound HTTPS. Modal's GitHub connection injection is a separate, domain-wide
-control.
+outbound HTTPS.
 
 Set one for every session of an agent on the agent's **Credentials** tab:
 **Add binding**, choose **HTTP API**, and give the shell variable, the URL and

@@ -1,13 +1,13 @@
-//! Application-owned Cursor, Browserless and E2B credentials; real native tools.
-//! Choose one: service_credentials cursor|browserless|e2b [TASK]
-//! cargo run -p everruns --features openai,cursor,browserless,e2b --example service_credentials -- e2b
+//! Application-owned Cursor and Browserless credentials; real native tools.
+//! Choose one: service_credentials cursor|browserless [TASK]
+//! cargo run -p everruns --features openai,cursor,browserless --example service_credentials -- cursor
 use everruns::{Agent, Engine, Model, OpenAI, services::ApiKey};
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let service = std::env::args()
         .nth(1)
-        .ok_or("Choose cursor, browserless, or e2b")?;
-    let builder=Agent::builder().instructions("Use the selected native integration to complete the request. Never print credentials. Release browsers and delete sandboxes you create after finishing, including after a tool failure.").model(Model::new("gpt-6.2-sol",OpenAI::from_env()?));
+        .ok_or("Choose cursor or browserless")?;
+    let builder=Agent::builder().instructions("Use the selected native integration to complete the request. Never print credentials. Release browsers after finishing, including after a tool failure.").model(Model::new("gpt-6.2-sol",OpenAI::from_env()?));
     let (builder, default_task) = match service.as_str() {
         "cursor" => (
             builder.cursor(ApiKey::new(std::env::var("CURSOR_API_KEY")?)),
@@ -17,11 +17,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             builder.browserless(ApiKey::new(std::env::var("BROWSERLESS_API_TOKEN")?)),
             "Open https://example.com, report the title, and close the browser.",
         ),
-        "e2b" => (
-            builder.e2b(ApiKey::new(std::env::var("E2B_API_KEY")?)),
-            "Create a sandbox, run python3 to compute sum(range(100)), and delete the sandbox.",
-        ),
-        _ => return Err("Choose cursor, browserless, or e2b".into()),
+        _ => return Err("Choose cursor or browserless".into()),
     };
     let agent = builder.build()?;
     let session = Engine::new().create(agent);

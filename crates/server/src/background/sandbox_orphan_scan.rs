@@ -3,7 +3,7 @@
 // Decision: records can lose track of a provider sandbox (a create whose state
 // save failed, a delete that never reached the provider, a crash between the
 // two), and a lost sandbox bills until someone notices. Leases only cover what
-// was leased, so this job asks each managed provider (Daytona, E2B, Modal)
+// was leased, so this job asks each managed provider (Daytona)
 // directly, by provider-side label, which sandboxes Everruns created, and
 // cleans up the ones no live record tracks.
 //
@@ -22,8 +22,7 @@
 // are ones an unreleased `leased_resources` row still owns (lease cleanup is
 // that row's job).
 //
-// Decision: two-phase action. The first sighting stops the sandbox (pause on
-// E2B, terminate on Modal, which cannot pause from the control plane) and
+// The first sighting stops the sandbox and
 // records it in `sandbox_orphan_sightings`; a sighting at least
 // `DELETE_AFTER` later deletes it. A sandbox that becomes tracked again in
 // between loses its sighting. At most `MAX_ACTIONS_PER_RUN` provider calls
@@ -63,7 +62,7 @@ pub const SANDBOX_ORPHAN_SCAN_SCHEDULE: &str = "sandbox-orphan-scan";
 pub const SANDBOX_ORPHAN_SCAN_ACTIVITY: &str = "sandbox_orphan_scan";
 
 /// Providers asked for their managed sandboxes.
-pub const SCAN_PROVIDERS: &[&str] = &["boxd", "daytona", "e2b", "modal"];
+pub const SCAN_PROVIDERS: &[&str] = &["daytona"];
 /// Providers the deployment runs itself, listed without an account.
 pub const PLATFORM_SCAN_PROVIDERS: &[&str] = &["kubernetes"];
 /// Candidates younger than this may be a create whose state save is in flight.

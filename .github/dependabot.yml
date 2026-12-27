@@ -15,11 +15,6 @@ updates:
         patterns:
           - "*"
     ignore:
-      # `buffa` must track whatever `connectrpc` links against. connectrpc 0.8.1
-      # depends on buffa 0.8, so taking buffa 0.9 puts two buffa crates in the
-      # graph and the connectrpc-generated e2b code stops type-checking against
-      # `::buffa::bytes::BufMut`. Drop this once connectrpc ships a 0.9 release.
-      - dependency-name: "buffa"
       # arrow and parquet must stay on the major datafusion links against
       # (datafusion 55 requires arrow ^59.2); arrow 60 alone leaves two arrow
       # crates in the graph and everruns-trace-store stops compiling. Drop this

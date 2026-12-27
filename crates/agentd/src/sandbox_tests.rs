@@ -50,7 +50,7 @@ fn a_session_with_a_managed_sandbox_gets_the_sandbox_workspace() {
 
 #[test]
 fn the_providers_are_linked() {
-    for provider in ["daytona", "e2b", "boxd", "modal", "kubernetes"] {
+    for provider in ["daytona", "kubernetes"] {
         assert!(
             everruns_capabilities::session_sandbox::create_session_sandbox_provider(provider)
                 .is_some(),

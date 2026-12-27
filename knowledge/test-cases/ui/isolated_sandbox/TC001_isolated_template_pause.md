@@ -35,7 +35,7 @@ pause keeps the workspace while the pod goes away.
 ## Steps
 
 1. Sandboxes → Templates → New. Open **Runs in**: verify **Isolated sandbox**
-   is under **On this deployment** and Daytona, E2B, boxd under **Your
+   is under **On this deployment** and Daytona under **Your
    provider account**.
 2. Pick **Isolated sandbox**. Verify no Provider account field, the
    **Not isolated: plain containers** warning, and Containment **Container

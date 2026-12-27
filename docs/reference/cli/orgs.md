@@ -22,7 +22,7 @@ Organizations you belong to, and which one is active.
 | [`orgs egress-allowlist get`](#orgs-egress-allowlist-get) | Get the organization's outbound allowlist extension: whether a platform administrator granted it, its host patterns, and the deployment's egress policy mode. |
 | [`orgs egress-allowlist set`](#orgs-egress-allowlist-set) | Replace the organization's outbound allowlist extension. |
 | [`orgs egress-allowlist grant set`](#orgs-egress-allowlist-grant-set) | Platform administrators only: allow or stop an organization extending the outbound allowlist (revoking keeps its patterns but stops enforcing them), and give or take back open egress (any public host the deny list allows, reads and writes). |
-| [`orgs provider-accounts list`](#orgs-provider-accounts-list) | List the organization's provider accounts (sandbox provider accounts such as Daytona or E2B, and web search accounts): id, name, provider, provider username, and timestamps. |
+| [`orgs provider-accounts list`](#orgs-provider-accounts-list) | List the organization's provider accounts (sandbox provider accounts such as Daytona, and web search accounts): id, name, provider, provider username, and timestamps. |
 | [`orgs quality-monitoring get`](#orgs-quality-monitoring-get) | Read organization compaction monitoring policy, coverage and budget reservations. |
 | [`orgs quality-monitoring scores list`](#orgs-quality-monitoring-scores-list) | Read the newest fifty compaction monitoring findings with source trace references. |
 | [`orgs quality-monitoring scores review`](#orgs-quality-monitoring-scores-review) | Record a person's agreement with a compaction assessment, without starting model work. |
@@ -253,7 +253,7 @@ everruns orgs egress-allowlist grant set --org org_01h9 --open true --reason 'Pa
 
 ## orgs provider-accounts list
 
-List the organization's provider accounts (sandbox provider accounts such as Daytona or E2B, and web search accounts): id, name, provider, provider username, and timestamps. Metadata only, never credentials. Use an id as a Sandbox Template's connection or a web search account. Organization admins only.
+List the organization's provider accounts (sandbox provider accounts such as Daytona, and web search accounts): id, name, provider, provider username, and timestamps. Metadata only, never credentials. Use an id as a Sandbox Template's connection or a web search account. Organization admins only.
 
 ```bash
 everruns orgs provider-accounts list [OPTIONS] --org <org>

@@ -128,7 +128,7 @@ class DatabaseOwnership(unittest.TestCase):
             root = Path(directory)
             (root / "src").mkdir()
             source = root / "src/lib.rs"
-            entry = {"name": "everruns-serve", "manifest_path": str(root / "Cargo.toml")}
+            entry = {"name": "example-consumer", "manifest_path": str(root / "Cargo.toml")}
             for code in [
                 "use everruns::sqlite::QueryConnection as Db; Db::open(path);",
                 "use everruns::sqlite::{Connection as Db, Row}; Db::open_in_memory();",

@@ -64,7 +64,6 @@ defines the failure semantics and qualification tests.
 | [HostBackends](../../crates/core/src/host/backends.rs) and [EventLog](../../crates/core/src/host/events.rs) | Custom stores, canonical identity/sequences, bounded reads, conditional append, declared crash durability | Atomic log/control updates and execution-epoch fencing across ports |
 | Platform actor runtime | Runnable-session leasing, inbox progress, cancellation, restart pickup | Host-neutral extraction of semantics currently in worker code |
 | [Tool result store](../../crates/contracts/src/runtime/durability.rs) and [durable start barrier](../../crates/core/src/engine/execution/act_start_record.rs) | Claim/settle, known-result reuse, conservative handling of unsafe interrupted calls | Consistent operation durability and recovery across all host profiles |
-| [serve hosting seam](../../crates/serve/src/hosting.rs) | Host wrappers around the existing application and `/v1` API | Injecting distributed session services instead of assuming local Engine/SQLite |
 
 The [actor backend design](execution-backends.md) is the right starting point.
 The platform already resumes whole turns from the log. Its old per-step turn

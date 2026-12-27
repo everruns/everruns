@@ -40,14 +40,8 @@ jobs:
           # a small credit allowance, so its live job runs only when the
           # integration changes or on manual dispatch of
           # browserless-integration.yml.
-          - name: E2B Live API Tests
-            command: cargo test -p everruns-integrations --features e2b-live-tests --test e2b_live_api_test -- --test-threads=1
           - name: Cursor Live API Tests
             command: cargo test -p everruns-integrations --features cursor-live-tests --test cursor_live_api_test -- --test-threads=1
-          - name: Modal Live API Tests
-            command: cargo test -p everruns-integrations --features modal-live-tests --test modal_live -- --test-threads=1
-          - name: boxd Live API Tests
-            command: cargo test -p everruns-integrations --features boxd-live-tests --test boxd_live -- --test-threads=1
           - name: Brave Search API Tests
             command: cargo test -p everruns-integrations --features brave-search-integration
           - name: TypeSafe System One API Tests

@@ -154,7 +154,8 @@ async fn sandbox_worker_under_a_managed_template_exposes_no_vfs_file_tool() {
     let harness = BuiltInHarnessPreset::Worker.effective_capabilities();
     let session = apply_sandbox_to_capabilities(&[], &harness, Some(&managed));
     let effective = everruns_core::merge_capabilities(&harness, &session);
-    let registry = crate::platform::oss_capability_registry_for_grade(DeploymentGrade::Dev);
+    let registry =
+        crate::platform::oss_capability_registry_for_grade(everruns_core::DeploymentGrade::Dev);
     let resolved = resolve_capability_configs(&effective, &registry).unwrap();
     let ctx =
         SystemPromptContext::without_file_store(everruns_contracts::typed_id::SessionId::new());
@@ -320,51 +321,6 @@ fn checkpointed_daytona_profile_enables_portable_recovery() {
 }
 
 #[test]
-fn modal_profile_maps_to_a_session_sandbox_with_its_options() {
-    let mut value = profile(SandboxTargetSpec::managed("modal"));
-    value.target.options = json!({
-        "runtime": "gvisor", "image": "node:22", "cpu": 0.5, "memory_mb": 1024,
-        "workspace_path": "/srv/app", "title": "web"
-    });
-    let resolved = resolve_spec(&value).unwrap();
-    assert_eq!(resolved.durability, SandboxDurability::ProviderSnapshot);
-    let capability = capability_for_sandbox(&resolved);
-    let config = capability.config_value();
-    assert_eq!(capability.id(), "session_sandbox");
-    assert_eq!(config["provider"], "modal");
-    assert_eq!(config["provider_config"]["runtime"], "gvisor");
-    assert_eq!(config["provider_config"]["workspace_path"], "/srv/app");
-    assert!(config["provider_config"].get("recovery").is_none());
-}
-
-#[test]
-fn boxd_profile_maps_to_a_session_sandbox_with_region_and_size() {
-    let mut value = profile(SandboxTargetSpec::managed("boxd"));
-    value.target.options = json!({
-        "region": "nyc", "size": "4x16", "workspace_path": "/srv/app", "title": "web"
-    });
-    value.containment = Some(SandboxContainmentSpec {
-        network: SandboxNetworkPolicy::Allowlist {
-            allowed_hosts: vec!["github.com".into()],
-        },
-        ..SandboxContainmentSpec::isolated()
-    });
-    let resolved = resolve_spec(&value).unwrap();
-    assert_eq!(resolved.durability, SandboxDurability::ProviderSnapshot);
-    let capability = capability_for_sandbox(&resolved);
-    let config = capability.config_value();
-    assert_eq!(capability.id(), "session_sandbox");
-    assert_eq!(config["provider"], "boxd");
-    assert_eq!(config["provider_config"]["region"], "nyc");
-    assert_eq!(config["provider_config"]["size"], "4x16");
-    assert_eq!(
-        config["provider_config"]["network"],
-        json!({"mode": "allowlist", "domains": ["github.com"]})
-    );
-    assert!(config["provider_config"].get("recovery").is_none());
-}
-
-#[test]
 fn isolated_sandbox_profile_runs_on_the_platform_credential() {
     let mut value = profile(SandboxTargetSpec::managed("kubernetes"));
     value.target.options = json!({"size": "medium", "desktop": true, "title": "web"});
@@ -446,170 +402,11 @@ fn isolated_sandbox_profile_rejects_what_the_cluster_cannot_enforce() {
 }
 
 #[test]
-fn boxd_profile_rejects_what_boxd_would_refuse() {
-    for (options, needle) in [
-        (json!({"region": "lon"}), "region"),
-        (json!({"size": "large"}), "size"),
-        (
-            json!({"snapshot": "base", "size": "2x8"}),
-            "cannot be combined",
-        ),
-        (json!({"desktop": true}), "not caller-configurable"),
-        (json!({"image": "node:22"}), "not caller-configurable"),
-        (json!({"workspace_path": "relative"}), "workspace_path"),
-    ] {
-        let mut value = profile(SandboxTargetSpec::managed("boxd"));
-        value.target.options = options.clone();
-        let error = resolve_spec(&value).unwrap_err();
-        assert!(error.contains(needle), "{options}: {error}");
-    }
-
-    let mut checkpointed = profile(SandboxTargetSpec::managed("boxd"));
-    checkpointed.durability = Some(SandboxDurability::Checkpointed);
-    assert!(
-        resolve_spec(&checkpointed)
-            .unwrap_err()
-            .contains("provider_snapshot")
-    );
-
-    // boxd machines have no IPv6 egress.
-    let mut value = profile(SandboxTargetSpec::managed("boxd"));
-    value.containment = Some(SandboxContainmentSpec {
-        network: SandboxNetworkPolicy::Allowlist {
-            allowed_hosts: vec!["2001:db8::1".to_string()],
-        },
-        ..SandboxContainmentSpec::isolated()
-    });
-    let error = resolve_spec(&value).unwrap_err();
-    assert!(error.contains("IPv6"), "{error}");
-}
-
-#[test]
-fn modal_profile_rejects_what_the_provider_cannot_do() {
-    let cases = [
-        (json!({"snapshot": "x"}), "not caller-configurable"),
-        (
-            json!({"_test_server_url": "http://x"}),
-            "not caller-configurable",
-        ),
-        (json!({"runtime": "firecracker"}), "vm or gvisor"),
-        (json!({"cpu": 0}), "cpu"),
-        (json!({"memory_mb": 64}), "memory_mb"),
-        (json!({"workspace_path": "/a/../b"}), "workspace_path"),
-        (json!({"image": ""}), "image"),
-    ];
-    for (options, expected) in cases {
-        let mut value = profile(SandboxTargetSpec::managed("modal"));
-        value.target.options = options.clone();
-        let error = resolve_spec(&value).unwrap_err();
-        assert!(error.contains(expected), "{options}: {error}");
-    }
-
-    let mut checkpointed = profile(SandboxTargetSpec::managed("modal"));
-    checkpointed.durability = Some(SandboxDurability::Checkpointed);
-    assert!(
-        resolve_spec(&checkpointed)
-            .unwrap_err()
-            .contains("provider_snapshot")
-    );
-
-    let unknown = profile(SandboxTargetSpec::managed("fly"));
-    assert!(
-        resolve_spec(&unknown)
-            .unwrap_err()
-            .contains("boxd, daytona, e2b, kubernetes, modal")
-    );
-}
-
-#[test]
-fn e2b_profile_maps_provider_options_and_rejects_checkpointed_durability() {
-    let mut value = profile(SandboxTargetSpec::managed("e2b"));
-    value.target.options = json!({
-        "template": "base",
-        "timeout_seconds": 3600,
-        "workspace_path": "/home/user/workspace"
-    });
-    let resolved = resolve_spec(&value).unwrap();
-    let config = capability_for_sandbox(&resolved).config_value().clone();
-    assert_eq!(config["provider"], "e2b");
-    assert_eq!(config["provider_config"]["template"], "base");
-    assert_eq!(config["provider_config"]["timeout_seconds"], 3600);
-
-    value.durability = Some(SandboxDurability::Checkpointed);
-    assert!(
-        resolve_spec(&value)
-            .unwrap_err()
-            .contains("provider_snapshot")
-    );
-}
-
-#[test]
 fn managed_providers_enforce_the_template_network_policy() {
-    let modal = |network: SandboxNetworkPolicy, options: Value| {
-        let mut value = profile(SandboxTargetSpec::managed("modal"));
-        value.containment = Some(SandboxContainmentSpec {
-            network,
-            ..SandboxContainmentSpec::isolated()
-        });
-        value.target.options = options;
-        resolve_spec(&value)
-    };
     let config = |resolved: &ResolvedSandboxSpec| {
         capability_for_sandbox(resolved).config_value()["provider_config"].clone()
     };
 
-    let denied = modal(SandboxNetworkPolicy::Deny, json!({})).unwrap();
-    assert_eq!(config(&denied)["network"], json!({"mode": "blocked"}));
-    let listed = modal(
-        SandboxNetworkPolicy::Allowlist {
-            allowed_hosts: vec!["pypi.org".into(), "*.pythonhosted.org".into()],
-        },
-        json!({}),
-    )
-    .unwrap();
-    assert_eq!(
-        config(&listed)["network"],
-        json!({"mode": "allowlist", "domains": ["pypi.org", "*.pythonhosted.org"]})
-    );
-    let injected = modal(
-        SandboxNetworkPolicy::Allow,
-        json!({"inject_connections": ["github"]}),
-    )
-    .unwrap();
-    assert_eq!(config(&injected)["network"], json!({"mode": "open"}));
-    assert_eq!(config(&injected)["inject_connections"], json!(["github"]));
-
-    for (network, options, expected) in [
-        (
-            SandboxNetworkPolicy::Deny,
-            json!({"inject_connections": ["github"]}),
-            "needs network",
-        ),
-        (
-            SandboxNetworkPolicy::Allowlist {
-                allowed_hosts: vec!["github.com".into()],
-            },
-            json!({"inject_connections": ["github"]}),
-            "limited to domains",
-        ),
-        (
-            SandboxNetworkPolicy::Allow,
-            json!({"inject_connections": ["slack"]}),
-            "cannot be injected",
-        ),
-        (
-            SandboxNetworkPolicy::Allowlist {
-                allowed_hosts: vec!["localhost".into()],
-            },
-            json!({}),
-            "not a domain",
-        ),
-    ] {
-        let error = modal(network, options).unwrap_err();
-        assert!(error.contains(expected), "{error}");
-    }
-
-    // Daytona and E2B enforce deny and allowlists too.
     let restricted = |provider: &str, network: SandboxNetworkPolicy| {
         let mut value = profile(SandboxTargetSpec::managed(provider));
         value.containment = Some(SandboxContainmentSpec {
@@ -631,25 +428,15 @@ fn managed_providers_enforce_the_template_network_policy() {
     );
     let daytona = restricted("daytona", SandboxNetworkPolicy::Deny).unwrap();
     assert_eq!(config(&daytona)["network"], json!({"mode": "blocked"}));
-    let e2b = restricted("e2b", SandboxNetworkPolicy::Deny).unwrap();
-    assert_eq!(config(&e2b)["network"], json!({"mode": "blocked"}));
 }
 
 #[test]
-fn modal_is_offered_only_at_development_grade() {
-    assert!(managed_provider_offered("modal", DeploymentGrade::Dev));
-    assert!(!managed_provider_offered("modal", DeploymentGrade::Prod));
-    assert!(managed_provider_offered("daytona", DeploymentGrade::Prod));
-
-    let resolved = resolve_spec(&profile(SandboxTargetSpec::managed("modal"))).unwrap();
-    assert!(validate_target_available_for_grade(&resolved, DeploymentGrade::Dev).is_ok());
-    assert!(
-        validate_target_available_for_grade(&resolved, DeploymentGrade::Prod)
-            .unwrap_err()
-            .contains("development grade")
-    );
+fn retired_providers_are_rejected_even_with_empty_options() {
+    for provider in ["boxd", "modal", "e2b", "fly"] {
+        let error = resolve_spec(&profile(SandboxTargetSpec::managed(provider))).unwrap_err();
+        assert!(error.contains("daytona, kubernetes"), "{error}");
+    }
 }
-
 #[test]
 fn default_must_name_a_profile() {
     let set = SandboxPolicy {
@@ -669,7 +456,8 @@ fn default_must_name_a_profile() {
 
 #[test]
 fn desktop_option_adds_the_sandbox_desktop_and_replaces_other_displays() {
-    for provider in ["daytona", "e2b"] {
+    {
+        let provider = "daytona";
         let mut value = profile(SandboxTargetSpec::managed(provider));
         value.target.options = json!({"desktop": {"display_width": 1024, "display_height": 768}});
         let resolved = resolve_spec(&value).unwrap();
@@ -695,7 +483,7 @@ fn desktop_option_adds_the_sandbox_desktop_and_replaces_other_displays() {
 #[test]
 fn templates_without_a_desktop_keep_their_computer_use_capability() {
     for desktop in [None, Some(json!(false))] {
-        let mut value = profile(SandboxTargetSpec::managed("e2b"));
+        let mut value = profile(SandboxTargetSpec::managed("daytona"));
         if let Some(desktop) = desktop {
             value.target.options = json!({ "desktop": desktop });
         }
@@ -726,16 +514,15 @@ fn desktop_option_rejects_bad_settings_and_unsupported_providers() {
         value.target.options = options;
         resolve_spec(&value).unwrap_err()
     };
-    assert!(rejected("e2b", json!({"desktop": "yes"})).contains("desktop must be"));
+    assert!(rejected("daytona", json!({"desktop": "yes"})).contains("desktop must be"));
     assert!(
-        rejected("e2b", json!({"desktop": {"display_width": 99_999}}))
+        rejected("daytona", json!({"desktop": {"display_width": 99_999}}))
             .contains("desktop is not valid")
     );
     assert!(
         rejected("daytona", json!({"desktop": true, "size": "small"}))
             .contains("cannot be combined with desktop")
     );
-    assert!(rejected("modal", json!({"desktop": true})).contains("desktop"));
     assert!(
         rejected("daytona", json!({"desktop": {"record": "no"}}))
             .contains("desktop.record must be true or false")

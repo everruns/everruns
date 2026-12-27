@@ -19,7 +19,7 @@ It adds:
 
 Coding needs real processes, packages and builds. Creating a session on it fails unless the Agent's
 [sandbox policy](/features/sandbox-templates/) names a container or a managed provider such as
-Daytona, E2B or Modal. A policy that only allows Bashkit is rejected, and the session never falls
+Daytona. A policy that only allows Bashkit is rejected, and the session never falls
 back to Bashkit quietly.
 
 In the Framework, `Harness::coding()` needs an Environment that provides native processes.
