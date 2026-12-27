@@ -103,6 +103,4 @@ The [public component gallery](../../docs/reference/generative-ui/index.mdx)
 uses the same shared renderer in isolated, lazy-loaded preview frames. Controls
 work locally, and message actions display their payload without an agent or API
 write. External media examples require activation before contacting their hosts.
-Frames follow the documentation theme and can reset their local state. Static
-captures remain available for release illustrations; the capture script is
-[`capture-generative-ui-gallery.mjs`](../../apps/ui/scripts/capture-generative-ui-gallery.mjs).
+Frames follow the documentation theme and can reset their local state.
