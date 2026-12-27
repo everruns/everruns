@@ -12,7 +12,10 @@
 // Decision: a sandbox unused for `STALE_TURN` is paused even while its session
 // claims to run a turn. A turn whose worker died can leave the session
 // `active` for days (yolop#858 ran its Daytona sandbox for nine). Pausing a
-// live turn's sandbox is harmless: its next sandbox call resumes it.
+// live turn's sandbox is not harmless: a command that is running dies with it.
+// So nothing shorter than `STALE_TURN` pauses one. For a session on a data
+// plane only its shard knows about a running turn, so the sweep asks it
+// (`plane.rs`).
 //
 // Decision: the same job deletes paused sandboxes past their template's
 // `lifecycle.delete_after_seconds` (default one day), and right away when the

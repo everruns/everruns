@@ -301,6 +301,8 @@ fn sandbox_report(s: &crate::state::SessionState) -> serde_json::Value {
             "turn_running": running,
             "inbox": queued,
             "claimed": a.holder.is_some(),
+            // A tool call still runs while its turn is parked on it.
+            "detached": crate::detach::live(a, now_ms),
             "attempts": a.attempts,
             "runnable": a.runnable,
             "suspended": a.suspended,

@@ -117,6 +117,21 @@ pub async fn take_replacement_notice(
 /// host mounts again before the next call.
 pub const MOUNT_KEY: &str = "everruns_mount";
 
+/// A paused sandbox keeps its mount record (providers answer a pause with
+/// fresh metadata). Without it the resume cannot tell that the workspace was
+/// a mount: files were pushed into a folder the agent may not write to, and
+/// `/repos` no longer named the checkouts (2026-12-27).
+pub(super) fn keep_mount(
+    instance: &mut super::SessionSandboxInstance,
+    mount: Option<serde_json::Value>,
+) {
+    let Some(mount) = mount else { return };
+    if !instance.metadata.is_object() {
+        instance.metadata = serde_json::json!({});
+    }
+    instance.metadata[MOUNT_KEY] = mount;
+}
+
 /// The same sandbox, resumed in place, keeps its mount record with
 /// `mounted` cleared (providers answer a resume with fresh metadata); a
 /// replacement starts without one.
@@ -343,6 +358,56 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(test_provider_state("sb_new_paused").exec_commands.len(), 1);
+    }
+
+    /// The mount record is what makes the next call mount the session's files
+    /// again. Lost in a pause, the workspace came back as an empty folder the
+    /// agent cannot write to (2026-12-27).
+    #[tokio::test]
+    async fn a_pause_keeps_the_mount_record_for_the_next_resume() {
+        let external_id = "sb_mounted_pause";
+        reset_test_provider_state(external_id, SessionSandboxStatus::Running);
+        let context =
+            ToolContext::with_storage_store(SessionId::new(), Arc::new(MemorySecrets::default()));
+        let mut instance = test_instance(external_id);
+        instance.workspace_path = Some("/home/daytona/workspace".into());
+        instance.metadata = json!({ MOUNT_KEY: {
+            "sandbox": external_id, "mode": "mount", "mounted": true,
+            "generation": "before", "root": "/home/daytona/workspace"
+        }});
+        let mut state = SessionSandboxState {
+            sandbox: None,
+            provider: "core-test-session-sandbox".to_string(),
+            status: SessionSandboxStatus::Running,
+            instance,
+            init_completed_at: Some(now_rfc3339()),
+            last_init_error: None,
+            created_at: now_rfc3339(),
+            updated_at: now_rfc3339(),
+        };
+        save_session_sandbox_state(&context, &mut state)
+            .await
+            .unwrap();
+        let config = test_config_with_init(vec![]);
+
+        let paused = crate::session_sandbox::pause_session_sandbox(&context, &config)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(paused.status, SessionSandboxStatus::Paused);
+        assert_eq!(paused.instance.metadata["remote_state"], "stopped");
+        assert_eq!(paused.instance.metadata[MOUNT_KEY]["mode"], "mount");
+
+        let resumed = ensure_session_sandbox_running(&context, &config)
+            .await
+            .unwrap();
+        let mount = &resumed.instance.metadata[MOUNT_KEY];
+        assert_eq!(mount["mode"], "mount");
+        assert_eq!(mount["mounted"], false, "the next call mounts again");
+        assert_eq!(
+            resumed.instance.workspace_path.as_deref(),
+            Some("/home/daytona/workspace")
+        );
     }
 
     #[test]

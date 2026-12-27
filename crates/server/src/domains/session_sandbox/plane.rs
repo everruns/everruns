@@ -20,8 +20,13 @@
 //!   than the sandbox's idle limit, from the turn summaries the data plane
 //!   feeds back. A lifecycle event records the result for that activity.
 //!   A failed pause is retried after a cooldown, leaving room for other
-//!   sandboxes in the batch. A turn past the limit may
-//!   find its sandbox paused; its next sandbox call resumes it, as on v1.
+//!   sandboxes in the batch.
+//! - A summary only moves when a turn ends, so it cannot say that a turn is
+//!   running (2026-12-27: turns past the limit lost their sandbox while
+//!   using it). The summary picks candidates; before pausing one the sweep
+//!   asks the session's shard for its work and its newest event, and leaves
+//!   a session at work alone, up to `STALE_TURN` without an event. A shard
+//!   that does not answer is a failed attempt, never a pause.
 //!   An idle action of `delete` pauses here: retention deletes come later.
 
 use std::sync::Arc;
@@ -31,11 +36,13 @@ use everruns_capabilities::session_sandbox::{
     SessionSandboxConfig, session_sandbox_config_from_capabilities,
 };
 use everruns_contracts::error::{AgentLoopError, Result};
+use everruns_contracts::session_commands;
 use everruns_contracts::session_sandbox::SESSION_SANDBOX_SECRET_NAME;
 use everruns_contracts::typed_id::SessionId;
 use everruns_core::session_services::{KeyInfo, SecretInfo, SessionStorageStore};
 
 use crate::domains::common::CommandError;
+use crate::domains::data_plane::session_plane::SessionPlane;
 use crate::domains::sandbox_templates::record::SandboxTargetKind;
 use crate::domains::sandbox_templates::resolution::capability_for_sandbox;
 use crate::domains::sandboxes::events;
@@ -69,10 +76,19 @@ pub async fn idle_on_data_planes(
                 AND e.at >= d.last_activity_at
                 AND e.detail->>'idle_activity_micros'
                     = (EXTRACT(EPOCH FROM d.last_activity_at) * 1000000)::bigint::text
-                AND (e.outcome IN ('done', 'skipped')
+                AND (e.outcome = 'done'
+                     OR (e.outcome = 'skipped' AND e.reason <> 'session_active')
                      OR (e.outcome = 'failed' AND e.at > now() - interval '5 minutes'))
           )
-        ORDER BY d.last_activity_at
+        -- Sessions last seen at work go last, in no fixed order, so a batch
+        -- of long turns never keeps an idle sandbox waiting.
+        ORDER BY CASE WHEN EXISTS (
+              SELECT 1 FROM sandbox_events e
+              WHERE e.sandbox_id = s.id AND e.generation = s.generation
+                AND e.actor = 'idle_sweep' AND e.reason = 'session_active'
+                AND e.detail->>'idle_activity_micros'
+                    = (EXTRACT(EPOCH FROM d.last_activity_at) * 1000000)::bigint::text
+          ) THEN random() ELSE -1 END, d.last_activity_at
         LIMIT $2
         "#,
     )
@@ -99,6 +115,65 @@ pub async fn idle_handled(
     .map(|_| ())
 }
 
+/// What one idle pause did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum IdlePause {
+    Paused,
+    /// Paused under a turn that recorded nothing for `STALE_TURN`.
+    PausedStaleTurn,
+    NothingToPause,
+    /// The session is at work, or was within its idle limit.
+    InUse,
+}
+
+/// Whether a session uses its sandbox, by its shard.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Use {
+    Idle,
+    StaleTurn,
+    InUse,
+}
+
+/// Read a shard's `sandbox` report (`work`) and the time of the session's
+/// newest event. `None` when the report does not say whether a turn runs.
+fn sandbox_use(
+    work: &serde_json::Value,
+    newest: chrono::DateTime<chrono::Utc>,
+    idle_after: std::time::Duration,
+    now: chrono::DateTime<chrono::Utc>,
+) -> Option<Use> {
+    let unused = (now - newest).to_std().unwrap_or_default();
+    let is = |name: &str| work[name].as_bool().unwrap_or(false);
+    let at_work = work["turn_running"].as_bool()?
+        || is("detached")
+        || is("owed")
+        || work["inbox"].as_u64().unwrap_or(0) > 0;
+    Some(if at_work {
+        if unused >= crate::background::sandbox_idle_sweep::STALE_TURN {
+            Use::StaleTurn
+        } else {
+            Use::InUse
+        }
+    } else if unused < idle_after {
+        Use::InUse
+    } else {
+        Use::Idle
+    })
+}
+
+/// Ask `plane`'s shard whether the session uses its sandbox now.
+async fn current_use(
+    plane: &SessionPlane,
+    activity: chrono::DateTime<chrono::Utc>,
+    idle_after: std::time::Duration,
+) -> anyhow::Result<Use> {
+    let report = plane.read(&session_commands::SANDBOX).await?;
+    let newest = plane.events(1, i32::MAX, &[], Some(1)).await?;
+    let newest = newest.last().map_or(activity, |e| e.ts.max(activity));
+    sandbox_use(&report["work"], newest, idle_after, chrono::Utc::now())
+        .ok_or_else(|| anyhow::anyhow!("the shard did not report the session's work"))
+}
+
 /// Pause `session`'s sandbox on its data plane when its idle pause is on;
 /// whether a running one was paused.
 pub async fn pause_idle(
@@ -112,7 +187,7 @@ pub async fn pause_idle(
     // cools down instead of holding the sweep.
     let result = match crate::background::sandbox_idle_sweep::bounded(
         crate::background::sandbox_idle_sweep::ITEM_TIMEOUT,
-        pause_idle_on_plane(service, org_id, session),
+        pause_idle_on_plane(service, org_id, session, activity),
     )
     .await
     {
@@ -123,12 +198,22 @@ pub async fn pause_idle(
     // finishes during the attempt starts a fresh idle spell. Legacy watermarks
     // did not record an outcome, so those sandboxes are checked once again.
     let (outcome, reason, message) = match &result {
-        Ok(true) => (
+        Ok(IdlePause::Paused) => (
             events::outcome::DONE,
             events::reason::IDLE_LIMIT,
             "Sandbox is paused after its idle limit.",
         ),
-        Ok(false) => (
+        Ok(IdlePause::PausedStaleTurn) => (
+            events::outcome::DONE,
+            events::reason::STALE_TURN,
+            "Sandbox is paused: its session claims to be at work but recorded nothing for the stale-turn limit.",
+        ),
+        Ok(IdlePause::InUse) => (
+            events::outcome::SKIPPED,
+            events::reason::SESSION_ACTIVE,
+            "The session is using its Sandbox. The sweep checks again.",
+        ),
+        Ok(IdlePause::NothingToPause) => (
             events::outcome::SKIPPED,
             events::reason::IDLE_LIMIT,
             "No running Sandbox to pause.",
@@ -146,22 +231,28 @@ pub async fn pause_idle(
             .with_detail(serde_json::json!({"idle_activity_micros": activity.timestamp_micros()})),
     )
     .await;
-    result
+    result.map(|done| matches!(done, IdlePause::Paused | IdlePause::PausedStaleTurn))
 }
 
 async fn pause_idle_on_plane(
     service: &super::SessionSandboxService,
     org_id: i64,
     session: SessionId,
-) -> anyhow::Result<bool> {
+    activity: chrono::DateTime<chrono::Utc>,
+) -> anyhow::Result<IdlePause> {
     let Some(storage) = PlaneStorage::on(&service.db, org_id, session).await? else {
-        return Ok(false);
+        return Ok(IdlePause::NothingToPause);
     };
     let Some(config) = config(&service.db, session).await? else {
-        return Ok(false);
+        return Ok(IdlePause::NothingToPause);
     };
     if !config.idle_pause_enabled {
-        return Ok(false);
+        return Ok(IdlePause::NothingToPause);
+    }
+    let idle_after = std::time::Duration::from_secs(config.idle_pause_after_seconds);
+    let used = current_use(storage.plane(), activity, idle_after).await?;
+    if used == Use::InUse {
+        return Ok(IdlePause::InUse);
     }
     let context = service
         .plane_tool_context(session, PlaneSandboxStorage::new(storage))
@@ -169,7 +260,11 @@ async fn pause_idle_on_plane(
     let state = everruns_capabilities::session_sandbox::pause_session_sandbox(&context, &config)
         .await
         .map_err(|err| anyhow::anyhow!("{err:?}"))?;
-    Ok(state.is_some())
+    Ok(match (state, used) {
+        (None, _) => IdlePause::NothingToPause,
+        (Some(_), Use::StaleTurn) => IdlePause::PausedStaleTurn,
+        (Some(_), _) => IdlePause::Paused,
+    })
 }
 
 /// The managed sandbox pinned for `session`, or `None` when it has none.
@@ -285,5 +380,42 @@ impl SessionStorageStore for PlaneSandboxStorage {
                 updated_at: info_epoch(),
             })
             .collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::background::sandbox_idle_sweep::STALE_TURN;
+    use serde_json::json;
+    use std::time::Duration;
+
+    #[test]
+    fn a_session_at_work_keeps_its_sandbox_until_the_stale_limit() {
+        let now = chrono::Utc::now();
+        let limit = Duration::from_secs(900);
+        let used = |work: serde_json::Value, unused: Duration| {
+            sandbox_use(&work, now - unused, limit, now)
+        };
+        let hour = Duration::from_secs(3600);
+        for work in [
+            json!({"turn_running": true}),
+            json!({"turn_running": false, "detached": true}),
+            json!({"turn_running": false, "owed": true}),
+            json!({"turn_running": false, "inbox": 1}),
+        ] {
+            assert_eq!(used(work.clone(), hour), Some(Use::InUse), "{work}");
+            assert_eq!(
+                used(work.clone(), STALE_TURN),
+                Some(Use::StaleTurn),
+                "{work}"
+            );
+        }
+        let idle = json!({"turn_running": false, "detached": false, "owed": false, "inbox": 0});
+        assert_eq!(used(idle.clone(), hour), Some(Use::Idle));
+        // A turn that parked, or ended before its summary arrived, a minute ago.
+        assert_eq!(used(idle, Duration::from_secs(60)), Some(Use::InUse));
+        // A report that does not say is never a reason to pause.
+        assert_eq!(used(json!(null), hour), None);
     }
 }
