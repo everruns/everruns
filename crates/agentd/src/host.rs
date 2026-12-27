@@ -667,7 +667,6 @@ fn register_node_integrations(
         i::bashkit::shell_code_mode::CAPABILITY_PLUGINS,
         i::boxd::CAPABILITY_PLUGINS,
         i::browserless::CAPABILITY_PLUGINS,
-        i::cursor::CAPABILITY_PLUGINS,
         i::daytona::CAPABILITY_PLUGINS,
         i::duckduckgo::CAPABILITY_PLUGINS,
         i::e2b::CAPABILITY_PLUGINS,

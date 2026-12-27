@@ -571,32 +571,6 @@
       ]
     },
     {
-      "category": "Execution",
-      "dependencies": [],
-      "docs_slug": null,
-      "feature_flag": null,
-      "features": [],
-      "grades": [
-        "prod",
-        "dev"
-      ],
-      "id": "cursor",
-      "name": "Cursor",
-      "status": "available",
-      "tier": "agent",
-      "tools": [
-        "cursor_add_followup",
-        "cursor_delete_agent",
-        "cursor_get_agent",
-        "cursor_get_conversation",
-        "cursor_key_info",
-        "cursor_launch_agent",
-        "cursor_list_agents",
-        "cursor_list_models",
-        "cursor_list_repositories"
-      ]
-    },
-    {
       "category": "Data",
       "dependencies": [],
       "docs_slug": "data-knowledge",

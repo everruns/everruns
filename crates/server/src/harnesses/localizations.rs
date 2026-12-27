@@ -32,10 +32,6 @@ pub(crate) fn for_builtin(name: &str) -> EntityLocalizations {
             "Допомагає виконувати завдання в командному рядку.",
         ),
         "image-studio-agent" => ("Студія зображень", "Створює та редагує зображення."),
-        "cursor-agent-manager" => (
-            "Керівник агентів Cursor",
-            "Керує агентами програмування Cursor.",
-        ),
         "e2b-coder" => ("Програміст E2B", "Працює з кодом у пісочниці E2B."),
         _ => return EntityLocalizations::default(),
     };
@@ -79,7 +75,6 @@ pub(crate) fn for_builtin(name: &str) -> EntityLocalizations {
         ),
         "shell-assistant" => ("Shell Assistant", "Perform tasks in the command line."),
         "image-studio-agent" => ("Image Studio", "Create and edit images."),
-        "cursor-agent-manager" => ("Cursor Agent Manager", "Manage Cursor coding agents."),
         "e2b-coder" => ("E2B Coder", "Work with code in an E2B sandbox."),
         _ => return entries,
     };

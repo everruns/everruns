@@ -19,7 +19,6 @@
 * [Chat commands](chat_commands/) - Manual UI cases.
 * [Chats](chats/) - Manual UI cases.
 * [Cross org resolution](cross_org_resolution/) - Manual UI cases.
-* [Cursor connection](cursor_connection/) - Manual UI cases.
 * [TypeSafe connection](typesafe_connection/) - Manual UI cases.
 * [Daytona connection](daytona_connection/) - Manual UI cases.
 * [boxd sandbox](boxd_sandbox/) - Manual UI cases.

@@ -66,10 +66,6 @@ pub fn compose_runtime_capability_registry(mut registry: CapabilityRegistry) -> 
     if !registry.has("slack") {
         registry.register(everruns_capabilities::capabilities::SlackCapability);
     }
-    #[cfg(feature = "cursor")]
-    if !registry.has("cursor") {
-        registry.register(everruns_integrations::cursor::CursorCapability);
-    }
     #[cfg(feature = "browserless")]
     if !registry.has("browserless") {
         registry.register(everruns_integrations::browserless::BrowserlessCapability);

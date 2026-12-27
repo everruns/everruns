@@ -68,7 +68,7 @@ mod seed_ids {
         Uuid::from_u128(0x01933b5a_0000_7000_8000_00000000010e);
     pub const KNOWLEDGE_BASE_AGENT: Uuid = Uuid::from_u128(0x01933b5a_0000_7000_8000_000000000112);
     pub const IMAGE_STUDIO_AGENT: Uuid = Uuid::from_u128(0x01933b5a_0000_7000_8000_000000000114);
-    pub const CURSOR_AGENT_MANAGER: Uuid = Uuid::from_u128(0x01933b5a_0000_7000_8000_000000000115);
+    // 0x…0115: retired Cursor Agent Manager example (Cursor integration removed). Do not reuse.
     pub const GUARDED_BASH_AGENT: Uuid = Uuid::from_u128(0x01933b5a_0000_7000_8000_000000000116);
     pub const CAPABILITY_SCOUT_AGENT: Uuid =
         Uuid::from_u128(0x01933b5a_0000_7000_8000_000000000117);

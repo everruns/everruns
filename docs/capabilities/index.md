@@ -143,7 +143,6 @@ External-service capabilities and blueprint-backed workflows.
 | [GitHub Scout](/capabilities/github-scout/) | `github_scout` | 0 |
 | [Repositories](/capabilities/repositories/) | `repositories` | 3 (4 with a writable repository) |
 | [Slack](/capabilities/slack/) | `slack` | 4 |
-| Cursor | `cursor` | 9 |
 | [Agentic Resource Discovery](/integrations/ard/) | `resource_discovery` | 3 |
 | [AgentID Sign-In](/integrations/agentid/) | `agentid` | 1 |
 | [Brave Search](/integrations/brave-search/) | `brave_search` | 1 |

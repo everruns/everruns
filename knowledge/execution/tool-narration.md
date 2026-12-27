@@ -56,7 +56,7 @@ Two levels:
    A capability **overrides** this only when narration is config-driven, spans
    tools, or the tools are dynamic with no local `Tool` struct, e.g. the `mcp`
    capability narrates proxied `*__search` tools by pattern, and the
-   `browserless`/`cursor` integrations narrate their families in one place.
+   `browserless` integration narrates its family in one place.
 
 So adding a tool that implements `Tool::narrate` "just works", nothing to wire
 in the capability. A capability returns `None` for tools it does not provide, so

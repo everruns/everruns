@@ -84,7 +84,6 @@ jobs:
       has_tests: ${{ steps.focused.outputs.has_tests }}
       rust: ${{ steps.plan.outputs.force == 'true' || steps.core_filter.outputs.rust }}
       daytona: ${{ steps.plan.outputs.mode == 'nightly' || steps.plan.outputs.mode == 'full' || steps.live_filter.outputs.daytona }}
-      cursor: ${{ steps.plan.outputs.force == 'true' || steps.live_filter.outputs.cursor }}
       e2b: ${{ steps.plan.outputs.mode == 'nightly' || steps.plan.outputs.mode == 'full' || steps.live_filter.outputs.e2b }}
       sdk_compat: ${{ steps.plan.outputs.force == 'true' || steps.core_filter.outputs.sdk_compat }}
       shell: ${{ steps.plan.outputs.force == 'true' || steps.core_filter.outputs.shell }}
@@ -552,10 +551,6 @@ jobs:
               - 'crates/capabilities/src/sandbox_checkpoint.rs'
               - 'crates/capabilities/src/sandbox_state.rs'
               - '.github/workflows/ci.yml'
-            cursor:
-              - 'crates/integrations/src/cursor/**'
-              - 'crates/integrations/tests/cursor_*.rs'
-              - '!crates/integrations/src/cursor/**/*.md'
             e2b:
               - 'crates/integrations/src/e2b/**'
               - 'crates/integrations/tests/e2b_*.rs'
@@ -1137,7 +1132,7 @@ jobs:
           # while CI stayed green, because nothing executed it. Run the whole
           # suite, not --lib: the point is the integration tests.
           cargo test -p everruns-contracts --all-features
-          cargo test -p everruns-integrations --features bashkit,brave-search,brave-search-hosted,browserless,cursor,daytona,daytona-test-util,duckduckgo,e2b,filesystem,github,openai-decisions,image-generation,openrouter,parallel,typesafe,typesafe-hosted,web-fetch,modal,modal-test-util,boxd,boxd-test-util,kubernetes-sandbox,discord-channel -- --test-threads=1
+          cargo test -p everruns-integrations --features bashkit,brave-search,brave-search-hosted,browserless,daytona,daytona-test-util,duckduckgo,e2b,filesystem,github,openai-decisions,image-generation,openrouter,parallel,typesafe,typesafe-hosted,web-fetch,modal,modal-test-util,boxd,boxd-test-util,kubernetes-sandbox,discord-channel -- --test-threads=1
           # Experimental integrations stay on their own support track; unit and
           # deterministic coverage runs here.
           cargo test -p everruns-integrations-experimental --features agentid -- --test-threads=1
@@ -1203,7 +1198,6 @@ jobs:
             # own dedicated jobs (e.g. `daytona-live-test`) that provide Doppler secrets.
             cargo test -p everruns-integrations --features daytona,daytona-test-util
             cargo test -p everruns-integrations --features browserless
-            cargo test -p everruns-integrations --features cursor
             cargo test -p everruns-integrations --features e2b
             cargo test -p everruns-integrations --features github
             cargo test -p everruns-integrations-experimental --features agentid

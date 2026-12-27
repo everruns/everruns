@@ -19,8 +19,6 @@ RUNTIME_HANDLES = {
     'crates/serve/src/agent.rs': {'Agent'},
     'crates/serve/src/app.rs': {'App', 'Skill'},
     'crates/serve/src/connection.rs': {'McpServer'},
-    # This is the external Cursor service's status, not an Everruns agent row.
-    'crates/integrations/src/cursor/client.rs': {'AgentStatus'},
 }
 PUBLIC_DECLARATION = re.compile(r'\bpub(?:\([^)]*\))?\s+(?:struct|enum|type)\s+(\w+)\b')
 DECLARATION = re.compile(r'\b(?:pub(?:\([^)]*\))?\s+)?(?:struct|enum|type)\s+(\w+)\b')

@@ -27,7 +27,6 @@ default = []
 bashkit = ["dep:everruns-cli-contract", "dep:async-trait", "dep:base64", "dep:bashkit", "dep:clap", "dep:serde_json", "dep:futures", "dep:tokio", "dep:tracing", "dep:url", "dep:everruns-contracts", "everruns-contracts/runtime"]
 brave-search = ["dep:reqwest", "dep:serde", "dep:serde_json", "dep:async-trait", "dep:tokio", "dep:chrono", "dep:tracing", "dep:everruns-contracts", "everruns-contracts/definition", "everruns-contracts/runtime"]
 browserless = ["dep:reqwest", "reqwest/brotli", "reqwest/deflate", "reqwest/gzip", "reqwest/zstd", "dep:tokio-tungstenite", "dep:futures-util", "dep:rustls", "dep:rustls-native-certs", "dep:serde", "dep:serde_json", "dep:async-trait", "dep:tokio", "dep:chrono", "dep:tracing", "dep:base64", "dep:flate2", "dep:url", "dep:everruns-contracts", "everruns-contracts/http", "everruns-contracts/runtime"]
-cursor = ["dep:reqwest", "dep:serde", "dep:serde_json", "dep:async-trait", "dep:tokio", "dep:tracing", "dep:everruns-contracts", "everruns-contracts/runtime"]
 daytona = ["dep:inventory", "dep:reqwest", "dep:futures", "dep:progenitor-client", "dep:progenitor", "dep:openapiv3", "dep:serde", "dep:serde_json", "dep:async-trait", "dep:tokio", "dep:chrono", "dep:tracing", "dep:everruns-contracts", "everruns-contracts/runtime", "everruns-contracts/session-sandbox", "everruns-contracts/http-body"]
 duckduckgo = ["dep:reqwest", "dep:serde", "dep:serde_json", "dep:async-trait", "dep:tokio", "dep:tracing", "dep:everruns-contracts", "everruns-contracts/runtime"]
 e2b = ["dep:async-trait", "dep:base64", "dep:chrono", "dep:reqwest", "dep:serde", "dep:serde_json", "dep:tracing", "dep:urlencoding", "dep:http", "dep:http-body", "dep:futures", "dep:connectrpc", "dep:buffa", "dep:rustls", "dep:rustls-native-certs", "dep:tokio", "dep:inventory", "dep:everruns-contracts", "everruns-contracts/runtime", "everruns-contracts/session-sandbox", "dep:connectrpc-build", "dep:protox", "dep:prost"]
@@ -58,7 +57,6 @@ parallel-integration = ["parallel"]
 typesafe-hosted = ["typesafe", "dep:inventory"]
 typesafe-integration = ["typesafe"]
 typesafe-live-tests = ["typesafe"]
-cursor-live-tests = ["cursor"]
 daytona-live-tests = ["daytona", "dep:urlencoding", "dep:uuid"]
 daytona-test-util = ["daytona", "dep:uuid"]
 browserless-live-tests = ["browserless"]
@@ -224,21 +222,6 @@ required-features = ["browserless"]
 name = "browserless_tool_integration"
 path = "tests/browserless_tool_integration.rs"
 required-features = ["browserless"]
-
-[[test]]
-name = "cursor_live_api_test"
-path = "tests/cursor_live_api_test.rs"
-required-features = ["cursor-live-tests"]
-
-[[test]]
-name = "cursor_plugin_registration"
-path = "tests/cursor_plugin_registration.rs"
-required-features = ["cursor"]
-
-[[test]]
-name = "cursor_tool_integration"
-path = "tests/cursor_tool_integration.rs"
-required-features = ["cursor"]
 
 [[test]]
 name = "daytona_api_call_labels_and_tracking"

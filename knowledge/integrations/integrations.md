@@ -58,7 +58,6 @@ The canonical crates publish `CAPABILITY_PLUGINS` / `CONNECTOR_PLUGINS` consts a
 | E2B | [`crates/integrations/src/e2b/SPEC.md`](../../crates/integrations/src/e2b/SPEC.md) | Cloud sandbox environments via E2B management API + envd runtime endpoints. BYO API key via connection provider, multiple sandboxes per session. |
 | Daytona | [`crates/integrations/src/daytona/SPEC.md`](../../crates/integrations/src/daytona/SPEC.md) | Cloud sandbox environments via Daytona REST API. Multiple sandboxes per session. |
 | Modal | [`modal.md`](modal.md) | Modal VM (default) or gVisor sandboxes over gRPC, with files, snapshots and tunnels. First module of the `crates/integrations` (`everruns-integrations`) crate, feature `modal`. Experimental (Dev only). Live tests run on push to `main` and in the weekly sweep. |
-| Cursor | [`crates/integrations/src/cursor/SPEC.md`](../../crates/integrations/src/cursor/SPEC.md) | Cursor Cloud Agents API for launching and managing asynchronous coding agents on GitHub repositories. |
 
 > **ARD is not an integration.** Agentic Resource Discovery is a platform-level
 > discovery protocol (a sibling of MCP and A2A), so it lives in `crates/ard`

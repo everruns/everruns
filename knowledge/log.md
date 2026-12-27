@@ -1,5 +1,10 @@
 # Everruns Knowledge Update Log
 
+## 2026-12-27
+
+- [Integrations](integrations/integrations.md): the Cursor Cloud Agents integration is removed (owner
+  decision). Its threat section `TM-CURSOR` and test case are gone, and seed id `0x115` stays retired.
+
 ## 2026-12-26
 
 - [Operations](execution/data-plane-v2/operations.md): installs accept task push configs again;

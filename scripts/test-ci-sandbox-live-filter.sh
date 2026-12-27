@@ -139,7 +139,6 @@ sweep_tests = {
 for name, command in {
     "Daytona Live API Tests": providers["daytona"]["command"],
     "E2B Live API Tests": providers["e2b"]["command"],
-    "Cursor Live API Tests": "cargo test -p everruns-integrations --features cursor-live-tests --test cursor_live_api_test",
 }.items():
     if not sweep_tests.get(name, "").startswith(command):
         sys.exit(f"integration live sweep: `{name}` must run `{command}`")
@@ -187,16 +186,6 @@ if browserless_live_runs[0].get("env", {}).get("DOPPLER_TOKEN") != "${{ secrets.
     sys.exit(f"{browserless_path}: must scope DOPPLER_TOKEN to its live run step")
 if any(job.get("if") != "github.ref == 'refs/heads/main'" for job in browserless["jobs"].values()):
     sys.exit(f"{browserless_path}: live job must stay gated to main")
-
-cursor = yaml.safe_load(Path(".github/workflows/cursor-integration.yml").read_text())
-cursor_live_runs = [
-    step.get("run", "")
-    for job in cursor["jobs"].values()
-    for step in job.get("steps") or []
-    if "DOPPLER_TOKEN" in (step.get("env") or {})
-]
-if not any("--test cursor_live_api_test" in run for run in cursor_live_runs):
-    sys.exit("cursor integration workflow must target `cursor_live_api_test`")
 
 for provider, expected in providers.items():
     patterns = filters[provider]

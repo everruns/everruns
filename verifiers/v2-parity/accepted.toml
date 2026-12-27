@@ -169,3 +169,11 @@ item = "outcome"
 side = "v1"
 reason = "Served whole by the control plane (register_served_capabilities): its tools call OpenRouter with the org's provider key, which only the server holds. attach_for_data_plane rewrites `openrouter_workspace` to its injected copy and the runtime catalog maps a bare `openrouter_workspace` the same way, so agentd carries no native copy."
 approved = "2026-12-25 owner, project thread"
+
+[[accepted]]
+point = "W1"
+capability = "cursor"
+item = "missing row"
+side = "v1"
+reason = "The Cursor Cloud Agents integration was removed from the product, so no plane offers it; the frozen v1 manifest still lists it."
+approved = "2026-12-27 owner, project thread"

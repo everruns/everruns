@@ -27,7 +27,6 @@ let _ = std::any::type_name::<FileSystemCapability>();
 | `boxd` | `boxd` | Boxd cloud sandboxes |
 | `brave-search` | `brave_search` | Brave web search |
 | `browserless` | `browserless` | Browserless cloud browser |
-| `cursor` | `cursor` | Cursor cloud agent |
 | `daytona` | `daytona` | Daytona sandboxes |
 | `discord-channel` | `discord_channel` | Discord Gateway normalization and scoped text delivery through Channelkit |
 | `duckduckgo` | `duckduckgo` | DuckDuckGo search |

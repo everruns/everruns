@@ -13,8 +13,6 @@ pub mod browserless;
 pub mod channelkit_bridge;
 #[cfg(feature = "slack-channel")]
 pub mod channelkit_ui;
-#[cfg(feature = "cursor")]
-pub mod cursor;
 #[cfg(feature = "daytona")]
 pub mod daytona;
 #[cfg(feature = "discord-channel")]
