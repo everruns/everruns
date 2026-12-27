@@ -153,6 +153,11 @@ impl Command {
                 change: crate::group::GroupOp::Transfer { .. },
                 ..
             } => 4,
+            // Schedule trigger marks: an older voter cannot decode them.
+            Self::Group {
+                change: crate::group::GroupOp::Triggers { .. },
+                ..
+            } => crate::triggers::PROTOCOL,
             Self::DeleteDirectory { .. }
             | Self::DeleteSession { .. }
             | Self::AdoptDeleted { .. }

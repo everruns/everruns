@@ -524,6 +524,7 @@ async fn push_agent(
     let (package, catalog) = agent_body(body)?;
     // A malformed definition is refused at push, not at its first turn.
     crate::host::package(&package).map_err(|e| (StatusCode::BAD_REQUEST, format!("agent: {e}")))?;
+    crate::triggers::schedule_triggers(&package).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
     let card: Option<crate::dp::AgentCard> = catalog
         .map(serde_json::from_value)
         .transpose()
@@ -1097,13 +1098,34 @@ impl Install {
         body: CreateBody,
         dry_run: bool,
     ) -> Result<Value, ApiError> {
+        if let Some(key) = body.labels.keys().find(|k| k.starts_with("agentd.")) {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                format!("label {key:?}: `agentd.` labels are set by agentd"),
+            ));
+        }
+        self.create_checked(gateway, namespace, body, dry_run).await
+    }
+
+    /// A create agentd makes itself (a trigger's fire): its `agentd.`
+    /// labels are taken.
+    pub(crate) async fn create_labelled(
+        &self,
+        gateway: &Gateway,
+        namespace: &str,
+        body: CreateBody,
+    ) -> Result<Value, ApiError> {
+        self.create_checked(gateway, namespace, body, false).await
+    }
+
+    async fn create_checked(
+        &self,
+        gateway: &Gateway,
+        namespace: &str,
+        body: CreateBody,
+        dry_run: bool,
+    ) -> Result<Value, ApiError> {
         for (key, value) in &body.labels {
-            if key.starts_with("agentd.") {
-                return Err((
-                    StatusCode::BAD_REQUEST,
-                    format!("label {key:?}: `agentd.` labels are set by agentd"),
-                ));
-            }
             if !valid_name(key) || value.len() > 256 {
                 return Err((
                     StatusCode::BAD_REQUEST,

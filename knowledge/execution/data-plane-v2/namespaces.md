@@ -71,6 +71,30 @@ controller can have.
   (`mcp.rs`). That works under any controller, which agentd must. Tokens
   that act as the turn's person still come from the controller per use.
 
+## Schedule triggers (2026-12-27)
+
+- A pushed definition's `triggers.<name>` of type `schedule` run in agentd
+  itself (`triggers.rs`), so an agent with a daily run needs no controller.
+  The directory shard's leader fires them: it holds every namespace's
+  agents, and a tick costs per trigger, not per session, so it holds in the
+  cell design. Fired sessions are placed like any other.
+- Exactly once per scheduled time: the mark (last scheduled time, and the
+  cron and timezone it belongs to) is replicated group state, committed
+  after the fire, and the fire is idempotent (session id per scheduled time,
+  or one fixed session plus a message id per time). A new or changed
+  trigger is armed at push time, not fired for the past; an outage or a
+  closed namespace fires the latest missed time once.
+- Marks are protocol 6, so triggers start once the directory shard
+  finalizes it.
+- Webhook, GitHub and MCP event triggers stay with a controller (they need
+  ingress). The Everruns control plane never puts `triggers` in the
+  definitions it pushes (`agent_definitions::compile`), so its own trigger
+  system and agentd never both fire one schedule.
+- `agentd push` takes package folders (`agent.toml`); each `team/` member is
+  pushed as its own agent. A parent starting a member by name with its
+  threads tool still needs a catalog card naming that member, which only a
+  controller writes today.
+
 ## The control plane as a controller
 
 - Config: the outbox (`dp_config_items`) is unchanged; a delivery turns the

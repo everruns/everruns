@@ -109,6 +109,13 @@ If you keep agents in git, put one `.json` or `.yaml` file per agent in a folder
 agentd push ./agents --url http://localhost:7700 --api-key "$AGENTD_KEY"
 ```
 
+A subfolder with an `agent.toml` (or `agent.md`, `agent.yaml`, `agent.json`)
+is an [agent package](/reference/agent-package/): its folder name is the agent
+id, and its `instructions_file`, `files/` and skills are sent with it. Each
+bundled agent in its `team/` folder is pushed as an agent of its own, under
+its manifest `name`. Schedule triggers in a definition run on `agentd` itself
+(see [schedule triggers](/agentd/api/#schedule-triggers)).
+
 Add `--prune` to remove agents that no longer have a file. Sessions already in
 progress keep the revision they started with.
 

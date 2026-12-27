@@ -6,6 +6,10 @@
 - [Unit-test quality](evaluation/unit-test-quality.md): the per-test review ledger and its tool are
   removed; nearly every decision was for code that has since changed. The review standard stays.
 - [A2UI](ui/a2ui.md): static gallery captures are removed; the public gallery renders live.
+- [Namespaces](execution/data-plane-v2/namespaces.md): schedule triggers in pushed definitions
+  run in agentd (directory shard leader, replicated marks, protocol 6, exactly once per scheduled
+  time); webhook, GitHub and MCP event triggers stay with a controller. `agentd push` reads
+  agent package folders and pushes each `team/` member as its own agent.
 
 ## 2026-12-26
 

@@ -12,6 +12,8 @@ BASELINES = {
     4: "b057e82e27cd150e6f380dde51c6d320436cc777",
     1: "85f48181869628f4a90463a5e63a2619e74770f4",
     3: 'c77fb4a716ecd480e50fc66619101bda70df0260',
+    # Protocol five, the last main before schedule trigger marks (PR #6210).
+    5: "ef4e20c8174092ef2ac7d9101ee5af331e05942b",
 }
 
 

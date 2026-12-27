@@ -70,6 +70,7 @@ pub use execution::senders;
 pub use execution::subagents;
 pub use execution::tasks;
 pub use execution::thread_turns;
+pub use execution::triggers;
 pub use gateway::data_plane as gateway_dp;
 pub use gateway::fs as gateway_fs;
 pub use gateway::input as gateway_input;

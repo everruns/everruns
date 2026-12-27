@@ -59,6 +59,54 @@ namespace's sessions can never open another's.
 
 `/v1/agents/...` is the same for the default namespace.
 
+### Schedule triggers
+
+An agent definition can carry schedule triggers, and `agentd` runs them on its
+own, with no controller:
+
+```json
+{
+  "name": "housekeeping",
+  "instructions": "Keep main green.",
+  "model": { "provider": "openai", "model": "gpt-6.2-sol" },
+  "triggers": {
+    "daily-run": {
+      "type": "schedule",
+      "config": {
+        "cron_expression": "0 8 * * *",
+        "timezone": "America/Chicago",
+        "session_mode": "session_per_invocation",
+        "message": "Run the daily goals."
+      }
+    }
+  }
+}
+```
+
+- **`cron_expression`**: 5 fields (minute hour day month weekday), or 6 or 7
+  with seconds. **`timezone`** is an IANA name, `UTC` by default.
+- **`session_mode`**: `session_per_invocation` (the default) creates a new
+  session for each run; `shared_session` sends each run's message to one
+  session that the trigger keeps. Sessions are labelled
+  `agentd.agent=<agent>` and `agentd.trigger=<name>`, so
+  `GET /v1/sessions?label=agentd.trigger=daily-run` lists the runs, and the
+  stream reports them like any other session.
+- **`enabled: false`**, or removing the trigger in a new push, stops it.
+- A trigger fires once per scheduled time, also across leader changes. A
+  newly pushed trigger never fires for a time before it existed. After an
+  outage, or while its namespace is closed, it fires the latest missed time
+  once, not every missed one.
+- Only `schedule` triggers run in `agentd`. Webhook, GitHub and MCP event
+  triggers need a controller to receive their events; a definition may still
+  carry them for one. `channel` and `target` are a controller's and are
+  ignored. A definition whose schedule trigger `agentd` cannot run (a bad cron
+  or timezone, no `message`, a saved-script run) is refused at push with
+  `400`.
+- Triggers start once the directory shard has finalized protocol 6. A
+  cluster finalizes each protocol version on its own 30 minutes after every
+  member runs a build that has it; `POST /v1/shards/{shard}/protocol/finalize`
+  with `{"version": n}` does it now, one version at a time.
+
 ## Secrets
 
 A secret body specifies one source and, for a model key, a provider binding:
