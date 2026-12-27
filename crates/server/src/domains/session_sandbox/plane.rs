@@ -131,7 +131,8 @@ enum IdlePause {
 enum Use {
     Idle,
     StaleTurn,
-    InUse,
+    /// At work, or within its idle limit.
+    Working,
 }
 
 /// Read a shard's `sandbox` report (`work`) and the time of the session's
@@ -152,10 +153,10 @@ fn sandbox_use(
         if unused >= crate::background::sandbox_idle_sweep::STALE_TURN {
             Use::StaleTurn
         } else {
-            Use::InUse
+            Use::Working
         }
     } else if unused < idle_after {
-        Use::InUse
+        Use::Working
     } else {
         Use::Idle
     })
@@ -251,7 +252,7 @@ async fn pause_idle_on_plane(
     }
     let idle_after = std::time::Duration::from_secs(config.idle_pause_after_seconds);
     let used = current_use(storage.plane(), activity, idle_after).await?;
-    if used == Use::InUse {
+    if used == Use::Working {
         return Ok(IdlePause::InUse);
     }
     let context = service
@@ -404,7 +405,7 @@ mod tests {
             json!({"turn_running": false, "owed": true}),
             json!({"turn_running": false, "inbox": 1}),
         ] {
-            assert_eq!(used(work.clone(), hour), Some(Use::InUse), "{work}");
+            assert_eq!(used(work.clone(), hour), Some(Use::Working), "{work}");
             assert_eq!(
                 used(work.clone(), STALE_TURN),
                 Some(Use::StaleTurn),
@@ -414,7 +415,7 @@ mod tests {
         let idle = json!({"turn_running": false, "detached": false, "owed": false, "inbox": 0});
         assert_eq!(used(idle.clone(), hour), Some(Use::Idle));
         // A turn that parked, or ended before its summary arrived, a minute ago.
-        assert_eq!(used(idle, Duration::from_secs(60)), Some(Use::InUse));
+        assert_eq!(used(idle, Duration::from_secs(60)), Some(Use::Working));
         // A report that does not say is never a reason to pause.
         assert_eq!(used(json!(null), hour), None);
     }
