@@ -22,16 +22,63 @@ jobs:
       - name: Check the merge against pinned upstream
         run: |
           git switch --detach "$BASE"
-          git -c user.name=validation -c user.email=validation@localhost merge --no-commit --no-ff "$MIRROR" || true
+          git -c user.name=validation -c user.email=validation@localhost merge -Xours --no-commit --no-ff "$MIRROR"
           git rev-parse MERGE_HEAD | grep -Fx "$MIRROR"
+          git restore --source="$MIRROR" --staged --worktree crates/agentd/src/lib.rs
+          cd crates/agentd/src
+          mkdir -p capabilities/capability_catalog
+          git mv capability_catalog_tests.rs capabilities/capability_catalog/tests.rs
+          sed -i '/^#\[path = "capability_catalog_tests.rs"\]/d' capabilities/capability_catalog.rs
+          sed -i 's/pub(crate) mod capability_catalog;/pub mod capability_catalog;/' capabilities/mod.rs
+          sed -i '/pub use capabilities::container;/i pub use capabilities::capability_catalog;' lib.rs
+          sed -i 's/crate::feed_replay_api/crate::stream::feed_replay_api/g' gateway/data_plane.rs
+          sed -i 's/crate::mutable_recovery_api/crate::state::mutable_recovery_api/g' gateway/routes.rs
+          cd ../../..
+          sed -i 's/install_stream\.rs/install\/stream.rs/g' scripts/lib/check-agentd-control-plane-calls.sh
+          sed -i 's@crates/agentd/src/gateway_reads.rs@crates/agentd/src/gateway/reads.rs@g' knowledge/execution/data-plane-v2/design.md
+          sed -i '/^## 2026-12-27$/a \\n- Mirrored the [agentd subsystem layout](execution/data-plane-v2/module-layout.md) and preserved adapter imports.' knowledge/log.md
+          git add -u
+          git diff --cached --check
+          rustup show active-toolchain
+          cargo fmt -p everruns-agentd
+          git add -u
+          python3 crates/agentd/tests/layout.py
+          bash scripts/lib/check-agentd-control-plane-calls.sh
+          bash scripts/lib/check-agentd-runtime-boundary.sh
+      - name: Record exact tree and changes relative to the recovered files
+        if: always()
+        run: |
+          git write-tree
           python3 - <<'PY'
-          import subprocess, re
-          from pathlib import Path
-          for name in subprocess.check_output(["git","diff","--name-only","--diff-filter=U"],text=True).splitlines():
-              print("file>>",name)
-              for c in re.findall(r"^<{7,} [^\n]*\n(.*?)^>{7,} [^\n]*", Path(name).read_text(),re.M|re.S):
-                  print("hunk>>",len(c))
-                  print(c if len(c)<1600 else c[:220]+" ... "+c[-220:])
+          import json, os, subprocess
+          def git(*args):
+              return subprocess.check_output(["git",*args],text=True)
+          def files(ref):
+              return {line.split("\t",1)[1]:line.split()[2] for line in git("ls-tree","-r",ref).splitlines()}
+          base, mirror = os.environ["BASE"], os.environ["MIRROR"]
+          old, branch = files(base), files(mirror)
+          print("TREE-ID",git("write-tree").strip())
+          for line in git("diff","--cached","--no-renames","--no-abbrev","--raw",base).splitlines():
+              info,path = line.split("\t",1)
+              mode,sha = info.split()[1],info.split()[3]
+              if mode == "000000":
+                  print("TREE-DEL",path)
+                  continue
+              print("TREE-PUT",mode,sha,path)
+              if branch.get(path)==sha or sha in old.values() or sha in branch.values():
+                  continue
+              ref = mirror if path in branch else base
+              if path not in old and path not in branch:
+                  print("TREE-NEW",path)
+                  continue
+              for h in git("diff","--cached","-U0",ref,"--",path).splitlines():
+                  if h.startswith("@@ ") or h.startswith("+") and not h.startswith("+++ "):
+                      print("TREE-DIFF",json.dumps(h))
           PY
-          git diff --name-status "$BASE" "$MIRROR" -- crates/agentd/src | grep '^R' | wc -l
-          git diff --stat f3d4b6d878de68c88c33e56ee62ba906f8a767dd "$MIRROR" | tail -28
+      - name: Run repository guards and scoped Clippy
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ripgrep python3-yaml protobuf-compiler
+          bash scripts/lib/pre-push.sh
+      - name: Test the reorganized agentd crate
+        run: cargo test --locked -p everruns-agentd --lib
