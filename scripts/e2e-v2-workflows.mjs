@@ -29,9 +29,8 @@ import { fileURLToPath } from "node:url";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 if (process.argv.includes("--help")) {
   console.log(`Usage: OPENROUTER_API_KEY=... EVERRUNS_TAG=<image tag> node scripts/e2e-v2-workflows.mjs [row ...]
-Rows: moves noagent chat coding threads spawn schedules approvals memory spend scripts mcp slack knowledge console.
+Rows: noagent chat coding threads spawn schedules approvals memory spend scripts mcp slack knowledge console.
 The console row drives Chromium through apps/ui's Playwright (pnpm install; pnpm exec playwright install chromium).
-The moves row waits up to ten minutes for the server's v1 retirement job and always runs first.
 Default: every row.
 Optional: OPENROUTER_MODEL (default openai/gpt-6-luna), E2E_PORT (default 19400),
 E2E_REPORT (JSON report path), KEEP_STACK=1 (leave the stack running),
@@ -363,54 +362,6 @@ async function freshToken() {
 // --- Rows -------------------------------------------------------------------
 
 const rows = {
-  /** A session v1 still holds moves to v2 on its own (the server's v1
-   *  retirement job) and runs its next turn there. The org is set back to v1
-   *  in the database, as the retired `dataplane to-v1` did, so its new
-   *  session starts on v1. Its first message runs on a v1 worker where the
-   *  stack still has one; without one, the job ends that turn as stranded.
-   *  Runs first: only an org that never ran a session on v2 can go back. */
-  async moves() {
-    const org = (await get("/orgs")).data[0].id;
-    // A return before the first Enable reaches the shard misses key reuse bugs.
-    const placement = `org_id = (SELECT org_id FROM organizations WHERE public_id = '${org}')`;
-    for (let i = 0; i < 60; i++) {
-      if ((await sql(`SELECT enabled FROM dp_orgs WHERE ${placement}`)) === "t") break;
-      await delay(1000);
-    }
-    assert.equal(await sql(`SELECT enabled FROM dp_orgs WHERE ${placement}`), "t", "initial Enable not acknowledged");
-    await sql(`UPDATE dp_orgs SET returned_at = now() WHERE ${placement}`);
-    await freshToken();
-    const id = await session(await agent("moves", "You are a helpful assistant. Keep answers short."));
-    const summaries = (session) =>
-      sql(`SELECT count(*) FROM dp_session_summaries WHERE session_id = '${session}'`).then(Number);
-    assert.equal(await summaries(id), 0, "the session started on v2, not v1");
-    const first = await say(id, "Remember the word kestrel. Reply OK.");
-
-    // The job runs every two minutes and ends a turn nothing ran for two.
-    let moved = "";
-    for (let i = 0; i < 120 && moved !== "done"; i++) {
-      await delay(5000);
-      moved = await sql(`SELECT state FROM dp_session_moves WHERE session_id = '${id}'`);
-    }
-    assert.equal(moved, "done", "the v1 retirement job did not move the session");
-    await freshToken();
-    // Its v1 history stays readable: the first message is still there.
-    const history = await events(id);
-    assert(
-      history.some(
-        (e) =>
-          e.data?.input_message_id === first.id ||
-          e.data?.message?.id === first.id ||
-          e.context?.input_message_id === first.id,
-      ),
-      `the v1 message is missing after the move: ${history.map((e) => e.type).join(",").slice(0, 300)}`,
-    );
-    const next = await say(id, "Reply with the word OK.");
-    await turnOf(id, next.id);
-    assert((await summaries(id)) > 0, "the moved session's turn did not run on v2");
-    return { moved: id };
-  },
-
   /** A session created without an agent runs on v2 with the org's defaults (no agent, no prompt). */
   async noagent() {
     // The disposable Compose org only has OpenRouter credentials. Enabling a
@@ -999,10 +950,7 @@ const rows = {
 // --- Run --------------------------------------------------------------------
 
 const wanted = process.argv.slice(2).filter((arg) => !arg.startsWith("-"));
-// `moves` needs an org that never ran a session on v2, so it goes first.
-const selected = (wanted.length ? wanted : Object.keys(rows)).sort(
-  (a, b) => (b === "moves") - (a === "moves"),
-);
+const selected = wanted.length ? wanted : Object.keys(rows);
 for (const name of selected) assert(rows[name], `unknown row ${name}`);
 
 const report = { tag, model: modelSlug, started_at: new Date().toISOString(), rows: [] };

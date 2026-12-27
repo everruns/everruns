@@ -62,10 +62,6 @@ built in, and the shell already hosts a command surface: the `everruns`
 command tree ([command tree](command-tree.md)) with bounded `--help` and
 builtins that call registered tools
 ([`crates/integrations/src/bashkit/cli/`](../../crates/integrations/src/bashkit/cli/)).
-The [Lua code mode](lua-execution.md) proved the pattern (one script, many
-tool calls, a third fewer calls than bash on its eval) but would add a second
-interpreter as the primary path. It stays an experiment and gets no further
-investment; if `shell_code_mode` wins its eval, Lua code mode is removed.
 
 ## Decisions
 
@@ -97,7 +93,7 @@ tool call. Concretely, these stay direct:
 |---|---|
 | Turn-control tools: `ask_user`, `request_approval`/`record_approval`, client-side tools, subagent and handoff tools, `write_todos` | They pause or shape the turn, or run on the client; a shell command cannot. |
 | Tools whose result the model must see as an image (browser, computer use) | Shell output is text. |
-| The execution tools (`bash`, `lua`) and structured file editing | They are the way in, or the hot path where a structured call beats a heredoc. |
+| The execution tools (`bash`) and structured file editing | They are the way in, or the hot path where a structured call beats a heredoc. |
 | Anything in the capability's `keep_visible` config | Per-agent override. |
 
 Eligible operations use the configured CLI route. Client-side, turn-control,
@@ -189,8 +185,7 @@ hybrid mode both routes share the bounded index.
 
 ### D5. Every call is an ordinary tool call
 
-Each command runs its tool through `ToolContext::nested_tool_policy`, as Lua
-code mode and `spawn_background` do: pre-tool hooks, the schema check and
+Each command runs its tool through `ToolContext::nested_tool_policy`, as `spawn_background` does: pre-tool hooks, the schema check and
 post-tool hooks run per call. The shell catalog, search, help and invocation
 are restricted to the current turn's visible-tool allowlist. A loaded MCP
 child retains the scope of its visible server placeholder, and the nested
@@ -340,10 +335,12 @@ unit is the script: the agent asks before running a script with critical
 steps. `tools plan` takes a script and prints the calls analysis can see, with
 each one's risk, without running anything, so the agent can describe the
 script accurately. As built (`shell_code_mode/plan.rs`), it reads the script
-with the same analysis and asks the pre-tool chain the same `preview` question
-as the early stop, so a call it marks `needs_approval` is the call that would
-hold the script; a call whose input is built at run time is judged on the tool
-alone, and `complete: false` flags dynamic commands or `eval`. Soft approval
+against the live shell it runs in, with the same analysis, and asks the
+pre-tool chain the same `preview` question as the early stop, so a call it
+marks `needs_approval` is the call that would hold the script; a call whose
+input is built at run time is judged on the tool alone, and `complete: false`
+flags dynamic commands, `eval`, or a command the running script redefined as a
+function or alias. Soft approval
 never skips a hard approval; the two layers stay separate.
 
 **Saved scripts and unattended runs.** A saved script (D8) follows the same
@@ -456,4 +453,3 @@ calls, not that a 50 to 300 tool slice beats tool search.
 2. The Rust/Mira synthetic qualification is complete; see
    [Large MCP Catalogs](large-mcp-catalogs.md#canonical-rust-mira-study). The
    prior Python prototype is historical evidence only.
-3. Removing Lua code mode remains a separate decision based on evaluation.

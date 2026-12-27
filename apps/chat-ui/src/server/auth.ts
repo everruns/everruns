@@ -161,6 +161,19 @@ export async function tokenFor(request: Request): Promise<string | null> {
   if (!response.ok) return null;
   return (await response.json()).access_token;
 }
+/**
+ * Continue sign-in on the chat's own host from a page, not a redirect.
+ * Chromium applies the provider's `form-action` policy to every redirect after
+ * its password form, and a provider allows only the registered callback on the
+ * broker host, so a redirect from there to the chat's host is blocked.
+ * `target` is built here from a checked host label and an encoded code.
+ */
+function continueTo(target: string): Response {
+  return new Response(
+    `<!doctype html><meta charset="utf-8"><title>Signing in</title><meta http-equiv="refresh" content="0;url=${target}"><p><a href="${target}">Continue to the chat</a></p>`,
+    { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } },
+  );
+}
 export async function authenticate(request: Request, action: string): Promise<Response> {
   const cfg = settings(),
     jar = await cookies(),
@@ -254,9 +267,8 @@ export async function authenticate(request: Request, action: string): Promise<Re
         60,
       );
       if (!publicationLabel(flow.host)) throw new Error("Invalid login destination");
-      return Response.redirect(
+      return continueTo(
         `https://${flow.host}.${cfg.domain}/auth/complete?code=${encodeURIComponent(code)}`,
-        303,
       );
     }
     throw new Error("Unknown login route");

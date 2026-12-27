@@ -4,7 +4,7 @@ description: "Session turns no longer take worker task slots: a worker takes new
 date: 2026-11-06
 kind: improvement
 significance: notable
-products: [platform, cloud]
+products: [platform]
 release: "0.52.0"
 surfaces: [operations]
 links:

@@ -82,6 +82,8 @@ pub const UNDOCUMENTED_ROUTES: &[(&str, &str, RouteAccess)] = &[
     ("GET", "/v1/user/connections/github/callback", Never),
     ("GET", "/v1/connection-callbacks/{provider}", Never),
     ("GET", "/v1/connection-callbacks/github", Never),
+    // Public: Everruns' own OAuth client metadata document (CIMD).
+    ("GET", "/v1/oauth/client-metadata.json", Never),
     ("GET", "/v1/github/app-manifest/callback", Never),
     ("GET", "/v1/github/apps/{app_row_id}/setup", Never),
     (

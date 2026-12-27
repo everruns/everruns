@@ -4,7 +4,7 @@ description: "Settings \u2192 My agent experience lists the AI clients you conne
 date: 2026-10-09
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui, api, agent]
 release: "0.47.0"
 links:

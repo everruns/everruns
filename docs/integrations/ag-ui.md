@@ -1,7 +1,7 @@
 ---
 title: AG-UI support
 description: AG-UI 1.0 streaming, tools, interrupts and state support in Everruns, and how the event protocol relates to the chat component gallery.
-appliesTo: [framework, platform, cloud]
+appliesTo: [framework, platform]
 ---
 
 Everruns supports **AG-UI 1.0**, the event protocol used by CopilotKit and
@@ -30,10 +30,6 @@ as a run. The [channel guide](/features/channels/#ag-ui) covers channel setup an
 client migration. To host AG-UI from a Rust application, see
 [Serve AG-UI](/framework/ag-ui/).
 
-Public Chat uses the same projection with a restricted policy: approval
-interrupts, usage, subagent events and shared state are disabled. An anonymous
-AG-UI channel can explicitly enable those features; choose its disclosure policy
-before exposing it publicly.
 
 ## Chat component support
 

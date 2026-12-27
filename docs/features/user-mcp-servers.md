@@ -3,7 +3,7 @@ title: User MCP Servers
 description: People add MCP servers for themselves, sign in once, and agents that opt in get those tools while that person is chatting. Nobody else can use them.
 sidebar:
   label: User MCP Servers
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 A **user MCP server** belongs to one person. You add it in your settings, sign in

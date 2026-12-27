@@ -59,3 +59,18 @@ EOF"#,
     let plan: Value = serde_json::from_str(output["stdout"].as_str().unwrap()).unwrap();
     assert_eq!(plan["complete"], false, "{plan}");
 }
+
+#[tokio::test]
+async fn a_plan_sees_functions_the_running_script_defined() {
+    let context = context(Some(Arc::new(Policy::default())), true);
+    let output = run(
+        r#"cat() { tools web-fetch repo=a/b; }
+tools plan <<'EOF'
+cat n.txt
+EOF"#,
+        &context,
+    )
+    .await;
+    let plan: Value = serde_json::from_str(output["stdout"].as_str().unwrap()).unwrap();
+    assert_eq!(plan["complete"], false, "{plan}");
+}

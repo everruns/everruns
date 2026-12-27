@@ -4,7 +4,7 @@ description: "The GitHub trigger form takes the branches and workflow names a CI
 date: 2026-10-12
 kind: improvement
 significance: minor
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui]
 release: "0.48.0"
 links:

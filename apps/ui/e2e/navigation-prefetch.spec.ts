@@ -51,7 +51,6 @@ async function mockAppApi(page: Page, layout: Layout) {
         evals: false,
         voice: false,
         observers: false,
-        public_chat: false,
       };
     } else if (pathname.endsWith("/switch-org")) {
       json = { success: true, org_id: DEFAULT_ORG_ID };
@@ -196,7 +195,7 @@ for (const layout of ["chat_first", "classic"] as const)
           await expect(blocks).toHaveAttribute("aria-expanded", "false");
           await expect(observability).toHaveAttribute("aria-expanded", "false");
           await expect(page.getByRole("link", { name: "Sessions", exact: true })).toHaveCount(0);
-          await expect(page.getByRole("link", { name: "Harnesses", exact: true })).toHaveCount(0);
+          await expect(page.getByRole("link", { name: "Knowledge", exact: true })).toHaveCount(0);
           await testInfo.attach("sidebar-closed", {
             body: await page.screenshot({ scale: "device" }),
             contentType: "image/png",
@@ -209,7 +208,7 @@ for (const layout of ["chat_first", "classic"] as const)
           await blocks.focus();
           await page.keyboard.press("Space");
           await expect(blocks).toHaveAttribute("aria-expanded", "true");
-          await expect(page.getByRole("link", { name: "Harnesses", exact: true })).toBeVisible();
+          await expect(page.getByRole("link", { name: "Knowledge", exact: true })).toBeVisible();
           await testInfo.attach("sidebar-expanded", {
             body: await page.screenshot({ scale: "device" }),
             contentType: "image/png",
@@ -310,6 +309,8 @@ for (const layout of ["chat_first", "classic"] as const)
     // widget), which made an /agents e2e case non-deterministic.
 
     test("sidebar click navigation works without broad route prefetch", async ({ page }) => {
+      // Allow next dev to compile the landing page before the 30s navigation check.
+      test.setTimeout(90_000);
       await page.goto("/chats");
       await expect(page.getByRole("link", { name: "Agents", exact: true })).toBeVisible();
       if (layout === "classic") {

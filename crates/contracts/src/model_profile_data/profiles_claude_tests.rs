@@ -47,9 +47,13 @@ fn threshold_server_compaction_is_explicitly_profile_gated() {
     }
 
     for id in [
+        "claude-opus-5-6",
         "claude-opus-5-5",
+        "claude-opus-5-6[1m]",
         "claude-opus-5-5[1m]",
+        "claude-sonnet-5-6",
         "claude-sonnet-5-5",
+        "claude-sonnet-5-6[1m]",
         "claude-sonnet-5-5[1m]",
         "claude-haiku-5-5",
         "claude-haiku-5-5[1m]",
@@ -70,11 +74,15 @@ fn test_clear_at_capability_is_profile_gated() {
     for id in [
         "claude-fable-5-1",
         "claude-fable-5",
+        "claude-opus-5-6",
         "claude-opus-5-5",
         "claude-opus-5",
         "claude-opus-4-8",
+        "claude-sonnet-5-6",
         "claude-sonnet-5-5",
+        "claude-opus-5-6[1m]",
         "claude-opus-5-5[1m]",
+        "claude-sonnet-5-6[1m]",
         "claude-sonnet-5-5[1m]",
         "claude-haiku-5-5",
         "claude-haiku-5-5[1m]",
@@ -180,4 +188,35 @@ fn claude_fable_and_mythos_5_2_profiles() {
         assert_eq!(m1.limits.unwrap().context, 1_000_000);
         assert_eq!(m1.cost.unwrap().input, 8.00);
     }
+}
+
+#[test]
+fn claude_5_6_models_keep_their_predecessors_price_and_limits() {
+    for (new, old, name) in [
+        ("claude-opus-5-6", "claude-opus-5-5", "Claude Opus 5.6"),
+        (
+            "claude-sonnet-5-6",
+            "claude-sonnet-5-5",
+            "Claude Sonnet 5.6",
+        ),
+    ] {
+        let profile = get_model_profile("anthropic", new).unwrap();
+        let previous = get_model_profile("anthropic", old).unwrap();
+        assert_eq!(profile.name, name);
+        assert_eq!(profile.family, new);
+        assert_eq!(profile.cost, previous.cost, "{new}");
+        assert_eq!(profile.limits, previous.limits, "{new}");
+        assert!(!profile.temperature, "{new}");
+        assert!(profile.tool_search, "{new}");
+        assert!(profile.supports_parameter("async_tools"), "{new}");
+        assert!(profile.model_card_url.is_some(), "{new}");
+        let long = get_model_profile("anthropic", &format!("{new}[1m]")).unwrap();
+        assert_eq!(long.limits.unwrap().context, 1_000_000, "{new}");
+    }
+    let cache_read = |id| {
+        let cost = get_model_profile("anthropic", id).unwrap().cost.unwrap();
+        cost.cache_read
+    };
+    assert_eq!(cache_read("claude-opus-5-6"), Some(0.20));
+    assert_eq!(cache_read("claude-sonnet-5-6"), Some(0.10));
 }

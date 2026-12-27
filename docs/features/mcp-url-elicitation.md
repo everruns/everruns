@@ -3,7 +3,7 @@ title: URL mode elicitation
 description: When an MCP server needs a secret, an authorization or a payment, Everruns pauses the turn and a person finishes it in their browser, out of the model's sight.
 sidebar:
   label: URL elicitation
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 Some tool calls cannot be completed by an agent alone. A billing server needs the

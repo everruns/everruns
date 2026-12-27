@@ -12,6 +12,7 @@ import json
 import math
 import os
 import re
+import sys
 
 import checks as K
 from engine import score as S
@@ -128,6 +129,9 @@ class AgentsVerifier(Hooks):
         ap.add_argument("--size", type=float, default=1.0, help="local runs at this share of goal density")
         ap.add_argument("--spend", help="reason for a paid cloud run (needed by cloud-slice and full)")
         ap.add_argument("--image", help="agentd image by digest for a paid cloud run (ghcr.io/everruns/agentd@sha256:...)")
+        ap.add_argument("--require-workload", metavar="JOB", help="fail an import that missed the rendered driver job")
+        ap.add_argument("--fault-groups", type=int, default=0, help="shard groups whose loss and recovery the job requested")
+        ap.add_argument("--fault-executors", type=int, default=0, help="number of executors killed in the same fault")
         ap.add_argument("--require-gate", action="store_true", help="fail if this import cannot extend R10")
         ap.add_argument("--preflight", action="store_true", help="check the full fleet plan offline and exit")
         ap.add_argument("--dry-run", action="store_true", help="print the paid dispatch, start nothing")
@@ -243,6 +247,12 @@ class AgentsVerifier(Hooks):
 
     def command(self, cfg, a, env):
         from checks import cloud
+        job = getattr(a, "require_workload", None)
+        groups, executors = getattr(a, "fault_groups", 0), getattr(a, "fault_executors", 0)
+        if (groups or executors) and (not job or min(groups, executors) < 1):
+            raise SystemExit("fault checks need --require-workload and positive --fault-groups and --fault-executors")
+        if job and not a.import_run:
+            raise SystemExit("--require-workload needs --import-run")
         if getattr(a, "require_gate", False) and not a.import_run:
             raise SystemExit("--require-gate needs --import-run")
         if getattr(a, "preflight", False):
@@ -296,6 +306,14 @@ class AgentsVerifier(Hooks):
             out.add("R10", lvl, streak, note=f"{streak} consecutive full, fault-covered runs with clean streams")
         run = env["make_run"](cfg, [out], [lvl], f"import: saas dataplane-load run {run_id}", env["started"],
                               commit=commit or "", extra=extra)
+        if job:
+            with open(job) as f:
+                problems = cloud.workload_failures(data, json.load(f), groups, cfg.goal["limits"], executors)
+            if problems:
+                run["failed_requirement"] = True
+                run["notes"].extend(problems)
+                for problem in problems:
+                    print(f"Workload failed. {problem}", file=sys.stderr)
         if getattr(a, "require_gate", False) and (streak < 1 or run.get("invalid") or not commit):
             run["failed_requirement"] = True
             run["notes"].append("This import lacks a qualifying full attempt or pinned image revision.")

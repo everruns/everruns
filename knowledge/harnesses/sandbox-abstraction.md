@@ -19,6 +19,12 @@ checkpoint recovery, and Bashkit and Daytona adapters. This proposal keeps that
 machinery while correcting its product vocabulary, ownership boundaries, and
 selection policy.
 
+Update 2026-12-18: the separate Bashkit Worker and Sandbox Worker harnesses were
+retired. Worker runs the managed Bashkit Virtual Workspace unless the Agent's
+sandbox policy names a container or managed provider, and the Coding preset
+requires a full sandbox ([harness types](harness-types.md)). Passages below that
+name the retired harnesses describe the earlier design.
+
 ## Decision
 
 Separate five concepts that the current model partially combines:
@@ -106,7 +112,7 @@ flowchart TB
 The current implementation has the right low-level recovery mechanics but the
 wrong product compression:
 
-- the legacy Worker Base directly contained `session_file_system` and `bashkit_shell`.
+- the retired Worker Base directly contained `session_file_system` and `bashkit_shell`.
 - an Agent embeds a map of named Sandbox Template bindings plus a default;
 - Session creation may choose a named profile or submit a caller-authored inline
   profile even when the Agent did not authorize that override mode;
@@ -169,42 +175,21 @@ unbound foundation instead of overriding a sealed parent.
 The execution split is the last layer of the harness tree
 ([harness types](harness-types.md)):
 
-- Base, Conversation and Worker have no execution requirement. Worker has
-  working files but no compute unless an Agent policy adds one.
-- Bashkit Worker fixes the primary Sandbox to managed Bashkit.
-- Sandbox Worker requires a full (container or managed) Sandbox Template and
+- Base, Conversation and Worker have no execution requirement. Worker runs the
+  managed Bashkit Virtual Workspace unless an Agent policy names a full sandbox.
+- Coding requires a full (container or managed) Sandbox Template and
   rejects Bashkit-only policies; with none available, session creation fails
   instead of falling back.
 
 Custom harnesses inherit the rule of their nearest built-in ancestor.
 
-### Bashkit Worker
+### Bashkit in Worker
 
-Add one managed built-in Harness:
-
-```text
-stable name: bashkit-worker
-display name: Bashkit Worker
-parent: Worker
-execution requirement: required
-execution binding: fixed to the managed Bashkit Sandbox Template revision
-```
-
-Its product description is:
-
-> Full Worker capabilities with a fixed Bashkit virtual filesystem and shell.
-> Fast and recoverable, without native binaries or system package installation.
-
-The provider name is intentional. Bashkit is part of this Harness's behavioral
-and security contract, not an interchangeable implementation detail. The Agent
-and Session cannot select Daytona or submit inline Sandbox Template configuration.
-
-Platform Chat's managed Agent migrates from deprecated Generic to Bashkit
-Worker. This preserves its single Bashkit shell while moving it onto the
-canonical Worker hierarchy. Generic is not aliased to Worker: every
-Generic-only capability Platform Chat still needs is first made explicit on the
-managed Agent or its dedicated child Harness. Generic remains available only
-for existing explicit bindings during its deprecation window.
+Worker's default primary Sandbox is the managed Bashkit template. Bashkit is part
+of the behavioral and security contract of that default, not an interchangeable
+implementation detail. An Agent sandbox policy that names a container or managed
+provider replaces it. Platform Chat's managed Agent runs on Worker with the
+Bashkit default.
 
 ## Sandbox Template resources
 
@@ -226,7 +211,7 @@ Updating a Sandbox Template creates a revision that an Agent must be re-pointed 
 it cannot silently move an existing Agent or Session to different compute.
 
 The platform provisions a managed Bashkit Sandbox Template named **Bashkit Virtual
-Workspace**. Bashkit Worker is fixed to its managed revision.
+Workspace**. Worker uses its managed revision when the Agent names no policy.
 
 Sandbox Template availability is deployment-specific. A stored Daytona template
 does not imply that every deployment has a Daytona provider or Connection. The
@@ -392,7 +377,7 @@ each operation. A subtask may persist that ID in its own task state, but the
 Session's primary binding remains unchanged.
 
 The control plane performs provider API calls outside the primary Bashkit
-runtime. A Bashkit Worker can therefore manage a Daytona fleet without exposing
+runtime. A Worker agent can therefore manage a Daytona fleet without exposing
 the Daytona credential or granting Bashkit network access.
 
 ### Registry and lease roles
@@ -410,11 +395,11 @@ The logical Sandbox row is authoritative product state.
 
 | Use case | Harness | Primary Sandbox policy | Session choice | Resource Sandboxes |
 |---|---|---|---|---|
-| Managed coding agent | Sandbox Worker or coding derivative | Fixed recoverable Daytona | Usually locked | Optional |
-| Platform Support | Bashkit Worker | Fixed by Harness | Rejected | None by default |
+| Managed coding agent | Coding | Fixed recoverable Daytona | Usually locked | Optional |
+| Platform Support | Worker | Bashkit default | Optional | None by default |
 | Agent loop and tools only | Conversation or Base | None | Rejected | Only with explicit fleet capability |
-| Bashkit fleet orchestrator | Bashkit Worker | Fixed by Harness | Rejected | Many, through explicit IDs |
-| Caller-configured Playground | Worker or Sandbox Worker | Selectable or configurable | Playground chooses within policy | Optional |
+| Bashkit fleet orchestrator | Worker | Bashkit default | Optional | Many, through explicit IDs |
+| Caller-configured Playground | Worker or Coding | Selectable or configurable | Playground chooses within policy | Optional |
 | Preconfigured product Agent | Any compatible Harness | Fixed by Agent | Rejected | Independent of primary binding |
 
 ## Security boundaries
@@ -454,7 +439,7 @@ The Agent runtime section offers the common choices first:
 
 Advanced settings enable caller selection or constrained one-off configuration.
 When the Harness is fixed, the control is read-only and says, for example,
-`Bashkit Virtual Workspace · locked by Bashkit Worker`.
+`Bashkit Virtual Workspace · Bashkit default`.
 
 ### Playground
 
@@ -495,10 +480,9 @@ replaced by the provider-neutral fleet surface when that surface reaches parity.
 
 - A single Agent Sandbox Template spec becomes a fixed Agent policy.
 - Multiple profiles become a selectable policy preserving the old default.
-- An Agent without profiles on the legacy Worker moves to Bashkit Worker, which
-  keeps its Bashkit default; one with a full sandbox policy moves to Sandbox
-  Worker.
-- Platform Chat moves to Bashkit Worker.
+- An Agent without profiles on the legacy Worker keeps its Bashkit default; one
+  with a full sandbox policy keeps that policy. Both end on Worker.
+- Platform Chat moves to Worker.
 - Existing Sessions retain their pinned logical state, effective tools,
   Workspace, instances, and checkpoint lineage.
 - The current logical Sandbox row becomes a Sandbox projection without
@@ -520,12 +504,11 @@ and Harness execution binding only.
 - define the primary/resource Sandbox role without duplicating lifecycle state;
 - migrate stored Agent configuration and preserve existing Sessions.
 
-### Phase 2: Bashkit Worker
+### Phase 2: Bashkit default
 
-- provision the managed Bashkit Worker as a child of Worker;
-- bind it to the managed Bashkit Sandbox Template revision;
+- bind Worker's default to the managed Bashkit Sandbox Template revision;
 - audit Generic-only behavior, make Platform Chat's required opt-ins explicit,
-  and then move it to Bashkit Worker;
+  and then move it to Worker;
 - reject Agent and Session overrides under fixed Harnesses;
 - show binding provenance in API and UI.
 
@@ -569,15 +552,14 @@ canonical persisted contract must converge.
 ## Acceptance criteria
 
 - An Agent using Conversation can run with no Sandbox.
-- Bashkit Worker always produces one Bashkit primary Sandbox and rejects every
-  Agent or Session override.
+- A Worker Agent with no policy always produces one Bashkit primary Sandbox.
 - A Worker Agent fixed to Daytona receives one recoverable primary Sandbox with
   one filesystem shared by shell, file tools, and the Workspace UI.
 - A selectable Agent permits only its authored Sandbox Template revisions.
 - A configurable Agent cannot exceed organization or deployment constraints.
 - Physical provider loss replaces the instance and resumes from the last
   committed Workspace revision without changing Session or Sandbox identity.
-- A Bashkit Worker with `sandbox_fleet` can create and operate several Daytona
+- A Worker agent with `sandbox_fleet` can create and operate several Daytona
   resource Sandboxes without seeing provider credentials.
 - Every resource operation rejects a Sandbox owned by another Session.
 - Ordinary `bash` never changes target because a resource Sandbox was created or
@@ -585,7 +567,7 @@ canonical persisted contract must converge.
 - Existing Sessions and Workspaces survive migration without provider state or
   file lineage being duplicated.
 - Platform Chat retains its shell, files, memory, authorization, and permanent
-  conversation behavior after moving from Generic to Bashkit Worker.
+  conversation behavior after moving from Generic to Worker.
 
 ## Sources
 

@@ -4,7 +4,7 @@ description: "sync_provider_models now works from an agent, and provider create 
 date: 2026-10-12
 kind: fix
 significance: minor
-products: [platform, cloud]
+products: [platform]
 surfaces: [agent]
 release: "0.48.0"
 links:

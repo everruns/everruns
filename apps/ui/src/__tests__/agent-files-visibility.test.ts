@@ -35,7 +35,7 @@ function visible(overrides: Partial<Parameters<typeof agentFilesSectionVisible>[
   return agentFilesSectionVisible({
     capabilities: [],
     files: [],
-    harnessId: "harness",
+    harness: "harness",
     harnesses: [harness("harness")],
     catalog: [fileSystem, skills, web],
     ...overrides,
@@ -81,7 +81,7 @@ describe("agentFilesSectionVisible", () => {
 
   it("keeps files when a selected capability or harness cannot be resolved", () => {
     expect(visible({ capabilities: [{ ref: "custom_pack" }] })).toBe(true);
-    expect(visible({ harnessId: "missing" })).toBe(true);
+    expect(visible({ harness: "missing" })).toBe(true);
     expect(visible({ harnesses: [harness("harness", { parent_harness_id: "gone" })] })).toBe(true);
   });
 });

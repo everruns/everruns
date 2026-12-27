@@ -115,6 +115,13 @@ enum Mode {
         /// Named MCP service root: `--service catalog=https://example.com`.
         #[arg(long = "service", value_name = "NAME=URL")]
         services: Vec<String>,
+        /// Serve the install API (namespaces, `/v1/stream`) on this node's
+        /// own listener, behind the fleet token, and be its shard's control
+        /// plane: the feed goes to this node, not to `--control-plane`,
+        /// which then only names the controller whose injected capabilities
+        /// turns call (`install.rs`, "A node as the install").
+        #[arg(long, env = "AGENTD_INSTALL")]
+        install: bool,
     },
     /// Run an executor: pull turns from every shard and run them.
     Executor {
@@ -173,10 +180,18 @@ enum Mode {
     /// back to a moment before a bad release. Stop its nodes first; the
     /// voters are the shard's members in the topology file.
     Restore {
-        #[arg(long, env = "AGENTD_TOPOLOGY")]
-        topology: PathBuf,
-        #[arg(long)]
-        shard: ShardId,
+        /// Recover a stopped single-node install. Pass the agentd data directory
+        /// (the agentd subdirectory of --data for an all-in-one server).
+        #[arg(long, conflicts_with_all = ["topology", "shard", "nodes", "incarnation"])]
+        single_node_data: Option<PathBuf>,
+        #[arg(
+            long,
+            env = "AGENTD_TOPOLOGY",
+            required_unless_present = "single_node_data"
+        )]
+        topology: Option<PathBuf>,
+        #[arg(long, required_unless_present = "single_node_data")]
+        shard: Option<ShardId>,
         #[arg(long, env = "AGENTD_STORE")]
         store: String,
         /// `<node>=<empty data directory>` for each node on this machine.
@@ -238,6 +253,20 @@ enum Mode {
     StoreCheck {
         #[arg(long, env = "AGENTD_STORE")]
         store: String,
+    },
+    /// Join small objects written before batching into larger ones: prompt
+    /// parts and feed archives (`repack.rs`). Safe beside a running shard
+    /// and safe to run again. Prints JSON.
+    Repack {
+        #[arg(long, env = "AGENTD_STORE")]
+        store: String,
+        /// Only list what a run would read and write.
+        #[arg(long)]
+        dry_run: bool,
+        /// Delete each small object once the one that replaces it was read
+        /// back and holds the same bytes. Without this they all stay.
+        #[arg(long, conflicts_with = "dry_run")]
+        delete_originals: bool,
     },
     /// Run a stateless gateway.
     Gateway {
@@ -339,9 +368,6 @@ struct InstallOptions {
     /// (`serve`: `<data>/store` when unset).
     #[arg(long = "install-store", env = "AGENTD_STORE")]
     store: Option<String>,
-    /// The label whose value groups sessions for limits, spend and keys.
-    #[arg(long, env = "AGENTD_GROUP_LABEL")]
-    group_label: Option<String>,
     /// Let pushed secrets come from the executor's environment, and push
     /// provider keys found there. On `serve --dev`, enabled by default;
     /// `--env-secrets=false` disables it.
@@ -368,7 +394,6 @@ impl InstallOptions {
     /// An empty variable (Compose's `${X:-}`) means unset.
     fn normalized(mut self) -> Self {
         self.store = self.store.filter(|s| !s.is_empty());
-        self.group_label = self.group_label.filter(|s| !s.is_empty());
         self.api_keys_file = self.api_keys_file.filter(|p| !p.as_os_str().is_empty());
         self
     }
@@ -542,23 +567,46 @@ where
     let truthy = |name: &str| {
         std::env::var(name).is_ok_and(|v| matches!(v.as_str(), "1" | "true" | "yes" | "on"))
     };
-    if truthy("AGENTD_INSTALL") {
-        crate::install::set_current(crate::install::INSTALL);
-    }
     if truthy("AGENTD_ENV_SECRETS") {
         crate::secret_sources::allow_env(true);
     }
     if truthy("AGENTD_ALLOW_SECRET_RESOLVER") {
         crate::secret_sources::allow_resolver(true);
     }
+    let args: Vec<std::ffi::OsString> = args.into_iter().map(Into::into).collect();
+    // A linked node asks its controller for the runtime catalog before
+    // anything else, `--help` included, so a node never starts (or reports
+    // itself usable) against a catalog it could not read. An operator's local
+    // catalog (`--capability-catalog`, `AGENTD_CAPABILITY_CATALOG`) wins and
+    // is loaded below.
+    let local_catalog = std::env::var_os("AGENTD_CAPABILITY_CATALOG").is_some()
+        || args.iter().any(|arg| {
+            arg == "--capability-catalog"
+                || arg.to_string_lossy().starts_with("--capability-catalog=")
+        });
+    let linked_catalog = match std::env::var("AGENTD_CONTROL_PLANE")
+        .ok()
+        .filter(|root| !root.is_empty())
+    {
+        Some(root) if !local_catalog => {
+            let token = crate::node_control::link_token().ok_or_else(|| {
+                anyhow::anyhow!("linked agentd requires AGENTD_DP_TOKEN for the controller catalog")
+            })?;
+            crate::capability_catalog::fetch_from_controller(&root, &token).await?
+        }
+        _ => None,
+    };
     let cli = Cli::parse_from(args);
-    let host: Arc<dyn Host> = if let Some(path) = cli.capability_catalog {
-        Arc::new(crate::capability_catalog::CatalogHost {
+    let catalog = match cli.capability_catalog {
+        Some(path) => Some(crate::capability_catalog::load(&path)?),
+        None => linked_catalog,
+    };
+    let host: Arc<dyn Host> = match catalog {
+        Some(catalog) => Arc::new(crate::capability_catalog::CatalogHost {
             inner: host,
-            catalog: crate::capability_catalog::load(&path)?,
-        })
-    } else {
-        host
+            catalog,
+        }),
+        None => host,
     };
     match cli.command {
         Mode::Node {
@@ -580,6 +628,7 @@ where
             executor_cap,
             control_plane,
             services,
+            install,
         } => {
             if let Some(url) = control_plane.as_deref() {
                 anyhow::ensure!(
@@ -590,14 +639,17 @@ where
                     crate::node_control::link_token().as_deref(),
                     std::env::var("AGENTD_JWKS_URL").ok().as_deref(),
                     std::env::var("AGENTD_DATA_PLANE").ok().as_deref(),
-                    truthy("AGENTD_INSTALL"),
+                    install,
                 )?;
+            }
+            if install {
+                require_install_link(crate::node_control::link_token().as_deref())?;
             }
             let node = match node {
                 Some(node) => node,
                 None => hostname_ordinal()? + 1,
             };
-            let source = TopologySource { path: topology };
+            let source = TopologySource::File(topology);
             let seeded = source.read()?.shards.get(&shard).cloned();
             let members = match (&seeded, join) {
                 (Some(members), false) => members.clone(),
@@ -628,7 +680,19 @@ where
                         max_running: executor_cap,
                     }
                 },
-                control_plane: control_plane.map(crate::node_control::ControlPlane::new),
+                control_plane: if install {
+                    // The node is its shard's control plane: its feed goes
+                    // to its own listener (`serve::install_on_node`).
+                    let addr: SocketAddr = addr.parse()?;
+                    let mut cp = crate::node_control::ControlPlane::new(format!(
+                        "http://127.0.0.1:{}",
+                        addr.port()
+                    ));
+                    cp.controller = control_plane.clone();
+                    Some(cp)
+                } else {
+                    control_plane.map(crate::node_control::ControlPlane::new)
+                },
                 services: parse_services(&services)?,
             };
             // A node out of memory restarts itself (`pressure`, level 4).
@@ -641,7 +705,18 @@ where
                 () = crate::pressure::restart_requested() => {
                     std::process::exit(crate::memwatch::RESTART_EXIT)
                 }
-                served = serve_node(cfg, host, source, addr.parse()?, join) => served,
+                served = async {
+                    if install {
+                        let store = cfg.store.clone();
+                        let listener = bind_retrying(addr.parse()?).await?;
+                        serve_node_with(cfg, host, source, listener, join, move |gateway| {
+                            crate::serve::install_on_node(gateway, store)
+                        })
+                        .await
+                    } else {
+                        serve_node(cfg, host, source, addr.parse()?, join).await
+                    }
+                } => served,
             }
         }
         Mode::Executor {
@@ -664,7 +739,7 @@ where
             };
             let cfg = crate::executor::ExecutorConfig {
                 id,
-                topology: TopologySource { path: topology },
+                topology: TopologySource::File(topology),
                 store: crate::store::Store::open(&store)?.with_cache(cache_mb << 20),
                 slots,
                 mirror_sessions,
@@ -686,7 +761,7 @@ where
             store,
             listen,
         } => {
-            let gateway = Gateway::new(TopologySource { path: topology });
+            let gateway = Gateway::new(TopologySource::File(topology));
             gateway.set_capability_registry(host.capability_registry());
             gateway.set_capability_catalog(host.capability_catalog());
             let store = crate::store::Store::open(&store)?.with_cache(64 << 20);
@@ -700,6 +775,7 @@ where
             Ok(())
         }
         Mode::Restore {
+            single_node_data,
             topology,
             shard,
             store,
@@ -710,11 +786,24 @@ where
             dry_run,
         } => {
             let store = crate::store::Store::open(&store)?;
+            let (source, shard, local) = match (single_node_data, topology, shard) {
+                (Some(data), None, None) => (
+                    crate::single_node::recovery_seed(&data, dry_run)?,
+                    0,
+                    BTreeMap::from([(1, data.join("node"))]),
+                ),
+                (None, Some(path), Some(shard)) => (
+                    TopologySource::File(path),
+                    shard,
+                    nodes.into_iter().collect(),
+                ),
+                _ => anyhow::bail!("give --single-node-data or both --topology and --shard"),
+            };
             let report = restore(
                 &store,
-                &TopologySource { path: topology },
+                &source,
                 shard,
-                &nodes.into_iter().collect(),
+                &local,
                 RestorePoint {
                     at,
                     survivor,
@@ -733,7 +822,7 @@ where
             at,
         } => {
             let store = crate::store::Store::open(&store)?;
-            let gateway = Gateway::new(TopologySource { path: topology });
+            let gateway = Gateway::new(TopologySource::File(topology));
             gateway.set_capability_registry(host.capability_registry());
             gateway.set_capability_catalog(host.capability_catalog());
             gateway.refresh_registry().await;
@@ -766,6 +855,22 @@ where
             }
             Ok(())
         }
+        Mode::Repack {
+            store,
+            dry_run,
+            delete_originals,
+        } => {
+            let store = crate::store::Store::open(&store)?;
+            let options = crate::repack::Options {
+                dry_run,
+                delete_originals,
+            };
+            let prompts = crate::repack::prompts(&store, options).await?;
+            let feed = crate::repack::feed(&store, options).await?;
+            let report = serde_json::json!({ "prompts": prompts, "feed": feed });
+            println!("{}", serde_json::to_string_pretty(&report)?);
+            Ok(())
+        }
         Mode::Gateway {
             topology,
             listen,
@@ -786,7 +891,7 @@ where
             if install {
                 require_install_link(crate::node_control::link_token().as_deref())?;
             }
-            let gateway = Gateway::new(TopologySource { path: topology });
+            let gateway = Gateway::new(TopologySource::File(topology));
             gateway.set_capability_registry(host.capability_registry());
             gateway.set_capability_catalog(host.capability_catalog());
             let mut app = crate::gateway::router(gateway.clone());
@@ -829,7 +934,6 @@ where
                 data,
                 listen,
                 store: options.store.clone(),
-                group_label: options.group_label.clone(),
                 dev,
                 env_secrets: options.env_secrets(dev),
                 allow_secret_resolver: options.allow_secret_resolver,
@@ -902,13 +1006,8 @@ fn install_gateway(
         .transpose()?;
     crate::secret_sources::allow_env(options.env_secrets(false));
     crate::secret_sources::allow_resolver(options.allow_secret_resolver);
-    let install = crate::install::Install::new(
-        crate::install::INSTALL,
-        options.group_label.clone(),
-        dp_key,
-        store.clone(),
-        auth.clone(),
-    );
+    let install =
+        crate::install::Install::new(crate::install::INSTALL, dp_key, store.clone(), auth.clone());
     gateway.set_install(install.clone());
     if let Some(store) = store.clone() {
         tokio::spawn(crate::install_stream::trim_loop(gateway.clone(), store));
@@ -1299,137 +1398,8 @@ async fn inspect_url(
 }
 
 #[cfg(test)]
-mod tests {
-    use clap::Parser;
-
-    use super::{
-        Cli, InstallOptions, Mode, parse_services, require_data_plane, require_hosted_security,
-        require_install_link, require_shard_listener_token,
-    };
-
-    #[test]
-    fn service_roots_are_named_and_operator_configured() {
-        let parsed = Cli::try_parse_from([
-            "agentd",
-            "serve",
-            "--dev",
-            "--service",
-            "catalog=https://catalog.example/api",
-        ])
-        .unwrap();
-        let Mode::Serve { services, .. } = parsed.command else {
-            panic!("serve command");
-        };
-        assert_eq!(
-            parse_services(&services).unwrap()["catalog"],
-            "https://catalog.example/api"
-        );
-        for spec in [
-            "missing",
-            "bad name=https://example.com",
-            "cp=file:///etc",
-            "cp=https://user:pass@example.com",
-        ] {
-            assert!(parse_services(&[spec.to_owned()]).is_err(), "{spec}");
-        }
-    }
-
-    #[test]
-    fn inspect_accepts_url_without_topology_and_rejects_both() {
-        let parsed = Cli::try_parse_from([
-            "agentd",
-            "inspect",
-            "--url",
-            "https://agentd.example.com",
-            "shards",
-        ])
-        .unwrap();
-        assert!(matches!(parsed.command, Mode::Inspect { url: Some(_), .. }));
-        assert!(
-            Cli::try_parse_from([
-                "agentd",
-                "inspect",
-                "--url",
-                "https://agentd.example.com",
-                "--topology",
-                "cluster.json",
-                "shards",
-            ])
-            .is_err()
-        );
-    }
-
-    #[test]
-    fn hosted_modes_refuse_missing_link_and_org_token_configuration() {
-        assert!(require_hosted_security(None, Some("https://keys"), Some("dp-a"), false).is_err());
-        assert!(require_hosted_security(Some("token"), None, Some("dp-a"), false).is_err());
-        assert!(require_hosted_security(Some("token"), Some("https://keys"), None, false).is_err());
-        assert!(
-            require_hosted_security(Some("token"), Some("https://keys"), Some(", "), false)
-                .is_err()
-        );
-        assert!(
-            require_hosted_security(Some("token"), Some("https://keys"), Some("dp-a,old"), false)
-                .is_ok()
-        );
-        // An HA standalone install authenticates at its install gateway; its
-        // shard still needs the fleet link and data-plane identity.
-        assert!(require_hosted_security(Some("token"), None, Some("agentd"), true).is_ok());
-        assert!(require_hosted_security(None, None, Some("agentd"), true).is_err());
-        assert!(require_hosted_security(Some("token"), None, None, true).is_err());
-        assert!(require_data_plane(None).is_err());
-        assert!(require_data_plane(Some("dp-a")).is_ok());
-        assert!(require_install_link(None).is_err());
-        assert!(require_install_link(Some("token")).is_ok());
-        assert!(require_install_link(Some(" ")).is_err());
-    }
-
-    #[test]
-    fn non_loopback_shard_listener_requires_a_token() {
-        assert!(require_shard_listener_token("127.0.0.1:7001".parse().unwrap(), &None).is_ok());
-        assert!(require_shard_listener_token("0.0.0.0:7001".parse().unwrap(), &None).is_err());
-        assert!(
-            require_shard_listener_token(
-                "0.0.0.0:7001".parse().unwrap(),
-                &Some(std::sync::Arc::from("token")),
-            )
-            .is_ok()
-        );
-    }
-
-    #[test]
-    fn dev_environment_providers_default_on_but_can_be_disabled() {
-        let options = InstallOptions {
-            store: None,
-            group_label: None,
-            env_secrets: None,
-            allow_secret_resolver: false,
-            api_keys_file: None,
-        };
-        assert!(options.env_secrets(true));
-        assert!(!options.env_secrets(false));
-
-        let cli = Cli::try_parse_from(["agentd", "serve", "--dev", "--env-secrets=false"]).unwrap();
-        let Mode::Serve { dev, options, .. } = cli.command else {
-            panic!("expected serve command");
-        };
-        assert!(!options.env_secrets(dev));
-
-        let cli = Cli::try_parse_from(["agentd", "serve", "--env-secrets"]).unwrap();
-        let Mode::Serve { dev, options, .. } = cli.command else {
-            panic!("expected serve command");
-        };
-        assert!(options.env_secrets(dev));
-    }
-
-    #[test]
-    fn a_statefulset_pod_names_its_ordinal() {
-        assert_eq!(super::ordinal("shard0-2"), Some(2));
-        assert_eq!(super::ordinal("executors-17"), Some(17));
-        assert_eq!(super::ordinal("shard0"), None);
-        assert_eq!(super::ordinal("shard0-x"), None);
-    }
-}
+#[path = "cli_tests.rs"]
+mod tests;
 
 #[cfg(test)]
 #[path = "cli_turn_mcp_tests.rs"]

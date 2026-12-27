@@ -4,7 +4,7 @@ description: GPT-6.2 reuses stable history with cheaper cache writes, agents can
 date: 2026-11-23
 kind: improvement
 significance: notable
-products: [platform, cloud, framework]
+products: [platform, framework]
 release: "0.54.0"
 surfaces: [agent, code]
 links:

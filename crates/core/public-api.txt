@@ -376,7 +376,10 @@ everruns_core::session_trace::projection::PROMPT_PREVIEW_CHARS	constant
 everruns_core::session_trace::projection::SUMMARY_CHARS	constant
 everruns_core::session_trace::projection::TRACE_EVENT_TYPES	constant
 everruns_core::session_trace::projection::TraceEvent	struct
+everruns_core::session_trace::projection::TraceSnapshot	struct
 everruns_core::session_trace::projection::TraceWorkingSet	struct
+everruns_core::session_trace::projection::TraceWorkingSet::resume	function
+everruns_core::session_trace::projection::TraceWorkingSet::snapshot	function
 everruns_core::session_trace::projection::kind	module
 everruns_core::session_trace::projection::kind::AGENT	constant
 everruns_core::session_trace::projection::kind::ANSWER	constant

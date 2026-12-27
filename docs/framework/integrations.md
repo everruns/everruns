@@ -31,7 +31,6 @@ everruns = { version = "0.52", features = ["openai", "web-search", "web-fetch"] 
 | Session filesystem | `filesystem` (default) | [File System](/capabilities/file-system/) |
 | Bashkit sandboxed shell | `bashkit` | [Bashkit Shell](/capabilities/bashkit-shell/) |
 | Shell on the host machine | `host-shell` | [Host Shell](/capabilities/host-shell/) |
-| Lua sandbox | `lua` | [Capability integrations](/framework/capability-integrations/#framework-features) |
 
 ## Models, media and judgment
 
@@ -39,6 +38,7 @@ everruns = { version = "0.52", features = ["openai", "web-search", "web-fetch"] 
 |---|---|---|
 | Model providers: OpenAI, Anthropic, Gemini, Bedrock, OpenRouter and more | one feature per provider | [Models and Providers](/framework/models-and-providers/) |
 | Image generation: stills, GIFs and SVGs | `images` | [Image Generation](/capabilities/image-generation/) |
+| Video generation: Muse Video 2 clips | `videos` | [Video Generation](/capabilities/video-generation/) |
 | TypeSafe typed decisions | `typesafe` | [TypeSafe](/integrations/typesafe/#embedding-the-framework) |
 
 ## Tools and other agents

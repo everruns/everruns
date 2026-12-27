@@ -4,7 +4,7 @@ description: Chats show approval requests and recorded consent as clear entries,
 date: 2026-10-03
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui]
 release: "0.37.0"
 links:

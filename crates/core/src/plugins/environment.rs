@@ -5,10 +5,10 @@
 //   plugin's files is unreliable (a skill that only reads docs looks like one
 //   that runs scripts). So it is declared, in the one place the spec leaves
 //   for vendors: `extensions["com.everruns"].environment`.
-// - The four values follow the harness tree: Conversation (no workspace, no
-//   shell), Worker (files and skills), Bashkit Worker (a virtual shell), and
-//   Sandbox Worker (real processes and packages). Each includes the ones
-//   before it, so they are ordered.
+// - The four values are what an agent provides: no workspace and no shell
+//   (Conversation), files and skills, a virtual shell (every Worker carries
+//   Bashkit), and real processes and packages (a sandbox, as Coding
+//   requires). Each includes the ones before it, so they are ordered.
 // - A declaration is checked only for contradictions: a plugin with skills
 //   needs at least `workspace`, a skill that ships scripts at least
 //   `virtual-shell`. Local (stdio) MCP servers are not run, so they set no

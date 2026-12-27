@@ -129,7 +129,7 @@ the boundary.
 
 Environment-backed capability implementations live outside `everruns-core`.
 Core owns the capability, tool, filesystem, egress, and MCP-neutral contracts;
-focused integration crates own filesystem, Bashkit, web fetch, Lua, and
+focused integration crates own filesystem, Bashkit, web fetch, and
 OpenRouter workspace behavior. Core’s `mcp` feature owns the MCP capability
 adapter; its separate `direct-egress` feature owns the concrete HTTP transport.
 Core’s host module accepts injected services. `everruns::batteries` selects

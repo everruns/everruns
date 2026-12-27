@@ -4,7 +4,7 @@ description: "Opt into Chat mode to edit the live Agent form with Platform Chat,
 date: 2026-10-23
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 release: "0.49.0"
 surfaces: [ui, api]
 links:

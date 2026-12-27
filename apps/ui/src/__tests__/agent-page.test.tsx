@@ -637,34 +637,6 @@ describe("AgentPage layout", () => {
     expect(screen.getByRole("button", { name: /Files\s*1 file/ })).toBeInTheDocument();
   });
 
-  it("shows the fixed Bashkit sandbox inherited from the Harness", async () => {
-    mockUseAgent.mockReturnValue({
-      data: { ...mockAgent, harness_id: "harness_bashkit" },
-      isLoading: false,
-    });
-    mockUseHarnesses.mockReturnValue({
-      data: [
-        {
-          id: "harness_bashkit",
-          name: "bashkit-worker",
-          display_name: "Bashkit Worker",
-        },
-      ],
-      isLoading: false,
-    });
-    await renderPage();
-
-    expect(
-      screen.getByRole("button", {
-        name: /Sandbox\s*Bashkit Virtual Workspace/,
-      }),
-    ).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Sandbox/ }));
-    expect(
-      screen.getByText("Locked by the selected Harness.", { exact: false }),
-    ).toBeInTheDocument();
-  });
-
   it("opens Playground setup with the Agent preselected without creating a session", async () => {
     await renderPage();
 

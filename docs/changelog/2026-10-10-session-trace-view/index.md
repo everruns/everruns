@@ -4,7 +4,7 @@ description: "Sessions open on a Trace tab that lays out turns and steps with ti
 date: 2026-10-10
 kind: feature
 significance: major
-products: [platform, cloud, cli]
+products: [platform, cli]
 surfaces: [ui, api, cli]
 release: "0.48.0"
 links:

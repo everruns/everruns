@@ -107,3 +107,8 @@ pub(super) fn encryption_key() -> String {
 pub(super) fn dp_key() -> String {
     base64::engine::general_purpose::STANDARD.encode(random_bytes::<32>())
 }
+
+/// The chat host's session key: 32 bytes in hexadecimal.
+pub(super) fn hex_key() -> String {
+    hex::encode(random_bytes::<32>())
+}

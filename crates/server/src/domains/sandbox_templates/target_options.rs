@@ -104,7 +104,7 @@ pub(super) fn validate_target_options(profile: &SandboxTemplateSpec) -> Result<(
                 }
             }
         }
-        SandboxTargetKind::Machine | SandboxTargetKind::Container => {}
+        SandboxTargetKind::Machine => {}
     }
     Ok(())
 }

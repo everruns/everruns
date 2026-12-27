@@ -4,7 +4,7 @@ description: "Every A2A channel also answers the A2A 1.0 HTTP+JSON binding, and 
 date: 2026-10-07
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [agent, api]
 release: "0.44.0"
 links:

@@ -4,7 +4,7 @@ description: MCP servers gain an org catalog of presets, an actsAs setting for w
 date: 2026-09-19
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui, api, agent]
 release: "0.30.0"
 links:

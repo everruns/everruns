@@ -22,13 +22,7 @@ const MAX_BOOTSTRAP_COMMAND_BYTES: usize = 8 * 1024;
 /// desktop replaces them with `sandbox_desktop`.
 const COMPUTER_USE_CAPABILITY_IDS: &[&str] = &["computer_use", SANDBOX_DESKTOP_CAPABILITY_ID];
 
-const COMPUTE_CAPABILITY_IDS: &[&str] = &[
-    "session_sandbox",
-    "container_sandbox",
-    "daytona",
-    "e2b",
-    "bashkit_shell",
-];
+const COMPUTE_CAPABILITY_IDS: &[&str] = &["session_sandbox", "daytona", "e2b", "bashkit_shell"];
 
 /// Providers a `managed` target may name. Each has its own `target.options`
 /// rules in `validate_target_options`.
@@ -573,9 +567,6 @@ pub fn capability_for_sandbox(profile: &ResolvedSandboxSpec) -> CapabilityRef {
                 }),
             )
         }
-        SandboxTargetKind::Container => {
-            CapabilityRef::with_config("container_sandbox", profile.target.options.clone())
-        }
         // Availability validation rejects these until their control-plane
         // adapters exist, so this branch cannot reach runtime assembly.
         SandboxTargetKind::Host | SandboxTargetKind::Machine => {
@@ -621,7 +612,6 @@ fn validate_target_shape(profile: &SandboxTemplateSpec) -> Result<(), String> {
             }
             None => return Err("managed target requires a provider".to_string()),
         },
-        SandboxTargetKind::Container => require_provider(target.provider.as_deref(), "docker")?,
     }
     Ok(())
 }
@@ -677,12 +667,6 @@ fn validate_target_contract(
                 );
             }
         }
-        SandboxTargetKind::Container => {
-            require_isolated(containment, kind)?;
-            if durability != SandboxDurability::ProviderSnapshot {
-                return Err("container durability must be provider_snapshot".to_string());
-            }
-        }
         SandboxTargetKind::Host | SandboxTargetKind::Machine => {
             if containment.level == SandboxContainmentLevel::Isolated {
                 return Err(format!(
@@ -720,16 +704,14 @@ fn default_containment(kind: SandboxTargetKind) -> SandboxContainmentSpec {
             network: SandboxNetworkPolicy::Allow,
             ..SandboxContainmentSpec::isolated()
         },
-        SandboxTargetKind::Vfs | SandboxTargetKind::Container => SandboxContainmentSpec::isolated(),
+        SandboxTargetKind::Vfs => SandboxContainmentSpec::isolated(),
     }
 }
 
 fn default_durability(kind: SandboxTargetKind) -> SandboxDurability {
     match kind {
         SandboxTargetKind::Vfs => SandboxDurability::Checkpointed,
-        SandboxTargetKind::Managed | SandboxTargetKind::Container => {
-            SandboxDurability::ProviderSnapshot
-        }
+        SandboxTargetKind::Managed => SandboxDurability::ProviderSnapshot,
         SandboxTargetKind::Host | SandboxTargetKind::Machine => SandboxDurability::None,
     }
 }
@@ -772,9 +754,6 @@ fn validate_target_available_for_grade(
         }
         SandboxTargetKind::Machine => {
             Err("registered machine execution is not implemented yet".to_string())
-        }
-        SandboxTargetKind::Container => {
-            Err("container environment profiles are not enabled yet".to_string())
         }
     }
 }

@@ -4,7 +4,7 @@ description: Platform Chat discovers typed platform operations on demand and use
 date: 2026-10-28
 kind: improvement
 significance: notable
-products: [platform, cloud]
+products: [platform]
 release: "0.50.1"
 surfaces: [agent]
 links:

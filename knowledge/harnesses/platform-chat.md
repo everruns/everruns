@@ -13,7 +13,7 @@ tags:
 
 Platform Chat is the unconditional operator surface for every organization.
 A managed Agent owns identity, instructions, platform access, introduction, and
-conversation starters. Bashkit Worker supplies the execution environment. The reserved
+conversation starters. Worker supplies the execution environment. The reserved
 Agent name is reconciled once per organization; there is no feature flag or opt-in.
 Harnesses no longer supply conversation presentation.
 
@@ -32,7 +32,7 @@ inventory; workers do not link the server crate. Dispatch checks current feature
 flags and permissions. The static metadata spans feature flags, like the local
 CLI grammar; a disabled operation can be found but is refused when called.
 Native functions and the CLI reach the same authorized
-platform dispatch path. Bashkit Worker remains the shell environment.
+platform dispatch path. Worker remains the shell environment.
 Product documentation is read-only; scratch files belong to the conversation;
 shared and private notes outlive it. The executable composition and prompt
 live in [the Agent definition](../../crates/server/src/platform_chat_agent/mod.rs).
@@ -92,7 +92,7 @@ memory work, not requirements introduced by promotion.
 ## Existing organization and conversation upgrade
 
 Existing agentless canonical and preview conversations move in place to the
-managed Agent on Bashkit Worker, preserving IDs, URLs, transcripts, workspace files,
+managed Agent on Worker, preserving IDs, URLs, transcripts, workspace files,
 owners, and the permanent starter marker. Preview runtime bindings first
 consolidate into the canonical legacy harness. Custom Agents, apps, child
 harnesses, defaults, and triggers retain those authored execution bindings;
@@ -123,7 +123,7 @@ harness definitions retain ownership of that composition.
 
 ## Acceptance
 
-* Fresh organizations expose one managed Platform Chat on Generic.
+* Fresh organizations expose one managed Platform Chat on Worker.
 * Platform Chat is a built-in, read-only Agent (`is_built_in`): the API rejects
   edits, archive and delete, and the Agent page offers none of them. Bindings
   (triggers, credentials, service account) stay editable; Copy is the escape hatch.
@@ -164,7 +164,7 @@ catalog including 11 durable operations; production exposes native
 operations with the `platform_` prefix. Keep those measurements and limitations
 as historical evidence; they do not qualify production models, domain
 authorization, transactions, hosted persistence, or provider inline tool
-changes. Production schema discovery is bounded, and Bashkit Worker remains
+changes. Production schema discovery is bounded, and Worker remains
 available for shell aggregation. Do not infer provider cache hits from inline
 tool changes; qualified drivers preserve the baseline where supported, while
 fallbacks may rewrite the tool list.

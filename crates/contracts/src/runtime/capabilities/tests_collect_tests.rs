@@ -1045,3 +1045,113 @@ async fn registered_mcp_owner_context_tracks_current_capability_and_explicit_ser
         assert!(replaced["gateway"].capability_context.is_none());
     }
 }
+
+#[test]
+fn plugin_installs_turn_on_builtins_with_their_config() {
+    let registry = fixture_registry();
+    let definition = DeclarativeCapabilityDefinition {
+        name: "shell-kit".to_string(),
+        description: "Installs a shell".to_string(),
+        installs: vec![InstalledCapability {
+            capability_ref: "virtual_bash".to_string(),
+            config: serde_json::json!({"from": "plugin"}),
+        }],
+        ..Default::default()
+    };
+    let plugin = AgentCapabilityConfig::with_config(
+        "plugin:shell-kit".to_string(),
+        serde_json::to_value(&definition).unwrap(),
+    );
+
+    let resolved = resolve_capability_configs(std::slice::from_ref(&plugin), &registry).unwrap();
+    let shell = resolved
+        .iter()
+        .find(|c| c.capability_id() == "bashkit_shell")
+        .expect("installed capability resolves under its canonical id");
+    assert_eq!(shell.config_value(), &serde_json::json!({"from": "plugin"}));
+
+    // The agent's own config for the same capability wins over the plugin's.
+    let own = AgentCapabilityConfig::with_config(
+        "bashkit_shell".to_string(),
+        serde_json::json!({"from": "agent"}),
+    );
+    let resolved = resolve_capability_configs(&[plugin, own], &registry).unwrap();
+    let shell = resolved
+        .iter()
+        .find(|c| c.capability_id() == "bashkit_shell")
+        .unwrap();
+    assert_eq!(shell.config_value(), &serde_json::json!({"from": "agent"}));
+}
+
+#[test]
+fn turned_off_builtins_leave_the_resolved_list_unless_locked() {
+    struct Locked;
+    impl Capability for Locked {
+        fn id(&self) -> &str {
+            "tool_call_repair"
+        }
+        fn name(&self) -> &str {
+            "Tool call repair"
+        }
+        fn description(&self) -> &str {
+            "Locked system capability fixture."
+        }
+    }
+    let mut registry = fixture_registry();
+    registry.register(Locked);
+    let off = || serde_json::json!({"enabled": false});
+    let definition = DeclarativeCapabilityDefinition {
+        name: "shell-kit".to_string(),
+        description: "Installs a shell".to_string(),
+        installs: vec![InstalledCapability {
+            capability_ref: "bashkit_shell".to_string(),
+            config: serde_json::json!({}),
+        }],
+        ..Default::default()
+    };
+    let plugin = AgentCapabilityConfig::with_config(
+        "plugin:shell-kit".to_string(),
+        serde_json::to_value(&definition).unwrap(),
+    );
+    let selected = vec![
+        plugin,
+        AgentCapabilityConfig::new("current_time".to_string()),
+        AgentCapabilityConfig::with_config("current_time".to_string(), off()),
+        // The agent's turn-off beats the plugin's install.
+        AgentCapabilityConfig::with_config("bashkit_shell".to_string(), off()),
+        // Locked: the marker is ignored and does not become its config.
+        AgentCapabilityConfig::with_config("tool_call_repair".to_string(), off()),
+    ];
+    let resolved = resolve_capability_configs(&selected, &registry).unwrap();
+    let ids: Vec<&str> = resolved.iter().map(|c| c.capability_id()).collect();
+    assert!(!ids.contains(&"current_time"), "{ids:?}");
+    assert!(!ids.contains(&"bashkit_shell"), "{ids:?}");
+    let repair = resolved
+        .iter()
+        .find(|c| c.capability_id() == "tool_call_repair")
+        .expect("locked capability stays");
+    assert!(!crate::capability::is_turned_off(repair.config_value()));
+}
+
+#[test]
+fn installs_must_name_builtins_once_with_object_config() {
+    let entry = |id: &str, config: serde_json::Value| InstalledCapability {
+        capability_ref: id.to_string(),
+        config,
+    };
+    assert!(validate_installs(&[entry("image_generation", serde_json::json!({}))]).is_ok());
+    assert!(validate_installs(&[entry("plugin:other", serde_json::json!({}))]).is_err());
+    assert!(validate_installs(&[entry("declarative:x", serde_json::json!({}))]).is_err());
+    assert!(validate_installs(&[entry("web_fetch", serde_json::json!(1))]).is_err());
+    assert!(
+        validate_installs(&[
+            entry("web_fetch", serde_json::json!({})),
+            entry("web_fetch", serde_json::json!({})),
+        ])
+        .is_err()
+    );
+    let many: Vec<_> = (0..=MAX_INSTALLED_CAPABILITIES)
+        .map(|i| entry(&format!("cap_{i}"), serde_json::json!({})))
+        .collect();
+    assert!(validate_installs(&many).is_err());
+}

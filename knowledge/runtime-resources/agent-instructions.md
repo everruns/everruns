@@ -39,37 +39,24 @@ Repository `AGENTS.md` files should stay short enough to be useful as hot prompt
 
 ## Capability Definition
 
-The capability encapsulates all AGENTS.md logic: hierarchical discovery from the session filesystem,
-formatting, size limiting, and XML wrapping. It uses config-aware `conversation_context_contribution()`
-async method (via `SystemPromptContext`) to access the session filesystem. Its `system_prompt_contribution()`
-intentionally returns `None`: untrusted workspace content must stay below harness safety instructions
-in the instruction hierarchy and out of the cache-stable system prefix.
+The capability discovers, formats, limits and wraps workspace instructions.
+Its `conversation_context_contribution(ctx, config)` reads the configured files
+from the session filesystem. Its `system_prompt_contribution(ctx, config)`
+returns `None` even when those files contain instructions.
 
-See `crates/core/src/builtins/agent_instructions.rs` for the `AgentInstructionsCapability` implementation.
+See `crates/core/src/builtins/agent_instructions.rs` for the implementation.
 
 ## SystemPromptContext
 
-Capabilities that need dynamic system prompt content receive a `SystemPromptContext`
-with access to session-specific resources. See `crates/contracts/src/runtime/capabilities/mod.rs` for the `SystemPromptContext` struct.
-
-The context is constructed in `ReasonAtom` and passed through the async builder
-methods (`with_harness_async`, `with_agent_async`, `with_capabilities_async`).
+The capability receives the session ID and filesystem through `SystemPromptContext`.
+See `crates/contracts/src/runtime/capabilities/mod.rs` for the context contract.
 
 ## Integration Flow
 
-```
-execute_llm_call()
-  ├── Load agent + session
-  ├── Create SystemPromptContext { session_id, file_store }
-  ├── Build TurnAgent using async builder methods
-  │   ├── with_harness_async() — resolves harness capabilities (including agent_instructions)
-  │   ├── with_agent_async() — resolves agent capabilities
-  │   └── with_capabilities_async() — resolves session capabilities
-  │       └── For each capability: call system_prompt_contribution(ctx)
-  │           └── agent_instructions: reads configured instruction files from file store
-  ├── Build final TurnAgent
-  └── Execute LLM call
-```
+1. The turn builder resolves capability configurations for the session.
+2. `collect_capabilities_with_configs` passes the context and the attachment's configuration to the capability.
+3. `agent_instructions` contributes the resolved instructions to `TurnAgent.conversation_context`.
+4. The turn loop inserts that context as a user-role message before the conversation history.
 
 ### Turn message order
 

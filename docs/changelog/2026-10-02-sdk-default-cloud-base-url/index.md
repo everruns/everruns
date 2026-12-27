@@ -1,6 +1,6 @@
 ---
-title: "Everruns SDKs default to the Everruns Cloud API URL"
-description: "An Everruns SDK client created with only EVERRUNS_API_KEY now reaches Everruns Cloud instead of a placeholder URL; EVERRUNS_API_URL still overrides it."
+title: "Everruns SDKs default to a real API URL"
+description: "An Everruns SDK client created with only EVERRUNS_API_KEY now reaches a real server instead of a placeholder URL; EVERRUNS_API_URL still overrides it."
 date: 2026-10-02
 kind: fix
 significance: minor
@@ -10,6 +10,7 @@ release: "0.3.0"
 links:
   docs: ["/features/sdk/"]
   prs: [everruns/sdk#114]
+supersededBy: 2026-12-19-sdk-defaults-to-local
 ---
 
 The Python, TypeScript and Rust SDKs defaulted to the placeholder

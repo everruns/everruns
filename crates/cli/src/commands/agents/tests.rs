@@ -15,33 +15,17 @@ fn harness_params(harness: Option<&str>) -> serde_json::Value {
 }
 
 #[test]
-fn test_apply_harness_detects_strict_id() {
-    let id = "harness_00000000000000000000000000000001";
-    let params = harness_params(Some(id));
-    assert_eq!(params["harness_id"], id);
+fn test_apply_harness_sends_the_preset_name() {
+    let params = harness_params(Some("worker"));
+    assert_eq!(params["harness"], "worker");
+    assert!(params.get("harness_id").is_none());
     assert!(params.get("harness_name").is_none());
-}
-
-#[test]
-fn test_apply_harness_treats_bare_name_as_name() {
-    let params = harness_params(Some("generic"));
-    assert_eq!(params["harness_name"], "generic");
-    assert!(params.get("harness_id").is_none());
-}
-
-#[test]
-fn test_apply_harness_keeps_prefix_names_as_name() {
-    // "harness_generic" is not a strict harness id (not 32 hex), so it is a name.
-    let params = harness_params(Some("harness_generic"));
-    assert_eq!(params["harness_name"], "harness_generic");
-    assert!(params.get("harness_id").is_none());
 }
 
 #[test]
 fn test_apply_harness_none_sets_nothing() {
     let params = harness_params(None);
-    assert!(params.get("harness_id").is_none());
-    assert!(params.get("harness_name").is_none());
+    assert!(params.get("harness").is_none());
 }
 
 #[test]

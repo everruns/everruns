@@ -4,7 +4,7 @@ description: "Slack delivery preserves accepted output across interruptions, rec
 date: 2026-11-24
 kind: breaking
 significance: notable
-products: [framework, platform, cloud]
+products: [framework, platform]
 release: "0.54.0"
 surfaces: [code, agent, operations]
 links:

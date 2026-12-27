@@ -4,7 +4,7 @@ description: Navigating between Everruns pages keeps the current content visible
 date: 2026-10-30
 kind: fix
 significance: minor
-products: [platform, cloud]
+products: [platform]
 release: "0.50.1"
 surfaces: [ui]
 ---

@@ -150,7 +150,7 @@ async fn test_voice_end_releases_lease_in_owning_org() {
     let session: Value = server
         .post(
             "/v1/platform/sessions",
-            json!({ "harness_id": server.seed_generic_harness_id, "title": "Voice owner" }),
+            json!({ "harness_id": server.seed_worker_harness_id, "title": "Voice owner" }),
         )
         .await
         .assert_status(StatusCode::CREATED)

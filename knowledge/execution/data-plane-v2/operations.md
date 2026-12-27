@@ -178,7 +178,19 @@ itself resumes from the journal once its claim expires.
 Watch `agentd_shard_slo_ship_lag_p99_seconds` before taking a node down on purpose: with one node
 down, losing a second would leave the third's disk, but losing both would leave only the
 shipped log. `agentd_shard_ship_first_total{path="store"}` rising says writes are waiting on the
-object store because a voter is behind. `agentd_store_puts_total{kind}` counts object writes.
+object store because a voter is behind. `agentd_store_puts_total{kind}` counts object writes;
+`kind="prompt"` is the model-call prompts, about one per call, and `kind="feed"` the feed's
+archive, about one a minute per shard plus one per batch with event pointers.
+
+## Joining old small objects
+
+Prompt parts and feed batches written before 2026-12-22 are one small object each.
+`agentd repack --store <url>` joins them; it runs beside a live shard, can stop anywhere and be run
+again. Count the requests first, since an S3 store charges for them: `--dry-run` lists only, and a
+run makes about two requests per small object it reports (`GET`, and `DELETE` with
+`--delete-originals`) plus three per object written. Originals stay unless `--delete-originals` is
+given: run without it, check a trace and a feed replay, then run with it. The control plane's own
+prompt parts have the same command, `everruns-server dataplane repack-prompt-parts`.
 
 ## A stuck move
 
@@ -239,9 +251,12 @@ logs provider names as it pushes them as install secrets; an explicit
 installs continue to require `--env-secrets` to enable environment keys.
 The public `/metrics` route forwards the node's Prometheus metrics from its
 private listener under the same install authentication; `/health` stays open.
-Standalone installs refuse task push configs with 501 because webhook delivery
-requires a linked control plane; they do not store a config that will never
-send its transitions.
+Installs accept task push configs. agentd stores them and puts each
+transition they ask for on the stream (`TaskTransition`, signing secret sealed
+with the namespace's data key); whoever reads the stream delivers the webhook,
+as Everruns does. An install nobody reads the stream of delivers nothing.
+(Until 2026-12-26 installs refused them with 501, which left task webhooks off
+on every install, Everruns' own included.)
 The public listener starts only after the local shard elects and the install's
 group is enabled. TLS installations limit active connections to 512 and close
 handshakes that take more than 10 s; `gateway --install` supports the same

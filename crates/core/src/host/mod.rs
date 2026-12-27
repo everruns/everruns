@@ -149,11 +149,8 @@ pub use extensions::{
     BashHookDispatcherFactory, DisabledBashHookDispatcher, HostToolAugmentor,
     SubagentDelegateFactory, ToolContextExtensionsFactory,
 };
+pub use file_store_decorators::PolicyFileStore;
 pub(crate) use file_store_decorators::apply_workspace_policy;
-#[allow(deprecated)]
-pub use file_store_decorators::{
-    ApprovalGatingFileStore, FileApprovalGate, PolicyFileStore, WriteBlocklistFileStore,
-};
 #[cfg(feature = "direct-egress")]
 pub use org_egress_allowlist::{
     ORG_EGRESS_ALLOWLIST_CACHE_TTL, install_runtime_org_egress_allowlist,
@@ -203,8 +200,7 @@ pub use session_services::{
     update_session_title_with_event,
 };
 pub use turn_backend::{
-    InProcessBackend, TurnBackend, TurnBackendFactory, TurnInput, TurnRequest, TurnScope,
-    TurnTicket,
+    InProcessBackend, TurnBackend, TurnInput, TurnRequest, TurnScope, TurnTicket,
 };
 pub use turn_loop::{
     PendingInput, TurnDrive, TurnInbox, TurnResult, drive_turn, handed_off, is_handed_off,

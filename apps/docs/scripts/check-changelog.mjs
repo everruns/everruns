@@ -22,7 +22,7 @@ const changelogDir = path.join(docsDir, "changelog");
 
 const KINDS = ["feature", "improvement", "fix", "breaking", "deprecation", "incident", "release"];
 const SIGNIFICANCE = ["major", "notable", "minor"];
-const PRODUCTS = ["cloud", "platform", "framework", "sdk", "cli", "yolop", "mira", "bashkit"];
+const PRODUCTS = ["platform", "framework", "sdk", "cli", "yolop", "mira", "bashkit"];
 const SURFACES = ["ui", "api", "code", "cli", "agent", "operations"];
 // Products whose docs live outside everruns.com/docs; their entries may link
 // their own repository instead of an internal docs page.

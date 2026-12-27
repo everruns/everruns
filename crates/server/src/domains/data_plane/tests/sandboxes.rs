@@ -96,7 +96,7 @@ async fn a_v2_sessions_sandbox_goes_with_the_create_and_its_key_sealed() {
         .unwrap();
     {
         let seen = seen.lock();
-        let (_, body, applied) = seen.sessions.last().expect("created on the data plane");
+        let (_, body, calls) = seen.sessions.last().expect("created on the data plane");
         let sandbox = &body["sandbox"];
         assert_eq!(sandbox["ref"], "session_sandbox", "{body}");
         assert_eq!(sandbox["config"]["provider"], "daytona");
@@ -108,13 +108,10 @@ async fn a_v2_sessions_sandbox_goes_with_the_create_and_its_key_sealed() {
             !body.to_string().contains("dtn-key-1"),
             "the key is not in the create: {body}"
         );
-        // The sealed key reached the data plane before the create.
-        let delivered = seen
-            .updates
+        // The key reached the data plane before the create.
+        let delivered = seen.calls[..*calls]
             .iter()
-            .filter(|(_, u)| u.version <= *applied)
-            .flat_map(|(_, u)| u.changes.iter())
-            .any(|c| c["kind"] == "Secret" && c.to_string().contains(&secret));
+            .any(|c| c.kind() == "Secret" && c.name() == secret);
         assert!(delivered, "the key's secret was delivered first");
     }
     assert_eq!(

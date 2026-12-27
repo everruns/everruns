@@ -1,7 +1,7 @@
 ---
 title: Sandbox Fleet
 description: Create and operate multiple explicitly addressed resource Sandboxes without changing a session's primary Sandbox.
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 | | |

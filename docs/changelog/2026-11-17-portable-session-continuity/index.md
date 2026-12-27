@@ -4,7 +4,7 @@ description: "The compaction capability keeps durable portable continuity, retri
 date: 2026-11-17
 kind: improvement
 significance: major
-products: [framework, platform, cloud]
+products: [framework, platform]
 release: "0.54.0"
 surfaces: [ui, api, code, agent]
 links:

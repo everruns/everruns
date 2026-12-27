@@ -37,7 +37,6 @@ A model provider is: pick one from
 | **Advanced host crates** | Low-level execution-host composition through `everruns-core` (`host` feature) and focused siblings |
 | **SDKs** | Remote clients that call a running Everruns server |
 | **Platform (self-hosted)** | The control plane, server, workers, UI, and durable deployment you run yourself, for example with [Docker Compose](/getting-started/docker-compose/) |
-| **Everruns Demo** | The Platform operated for you at [app.everruns.com](https://app.everruns.com), with a built-in model provider and a starter credit; bring-your-own keys are optional. See the [Everruns demo quickstart](/getting-started/cloud/) |
 
 Normal library users should start with the Framework. Hosts that must replace
 storage or orchestration cross into [custom backends](/framework/custom-backends/).
@@ -66,7 +65,7 @@ storage or orchestration cross into [custom backends](/framework/custom-backends
 
 - [Capabilities](/framework/advanced-capabilities/), configure the optional standard policy bundle and open references, or package typed tools with stable metadata and lifecycle context.
 - [GitHub tools](/framework/github/), read PRs, explore repositories, and explicitly enable writes with application-owned credentials.
-- [Capability integrations](/framework/capability-integrations/), opt into filesystem, shell, web, Lua, and MCP implementation boundaries.
+- [Capability integrations](/framework/capability-integrations/), opt into filesystem, shell, web, and MCP implementation boundaries.
 - [Portable and hosted capabilities](/framework/capability-boundaries/), understand the Framework/Platform implementation boundary.
 - [Agent blueprints](/framework/agent-blueprints/), contribute a code-defined specialist agent from a capability.
 - [Host services](/framework/host-services/), compose a host's own capabilities, provider resolution, retry budgets, MCP credentials and observers into Engine sessions.

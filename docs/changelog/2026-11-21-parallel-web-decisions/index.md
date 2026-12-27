@@ -4,7 +4,7 @@ description: The Parallel capability moved to Parallel's current MCP server, add
 date: 2026-11-21
 kind: improvement
 significance: minor
-products: [platform, cloud]
+products: [platform]
 release: "0.54.0"
 surfaces: [agent]
 links:

@@ -14,12 +14,7 @@ fn agent() -> Agent {
 
 #[tokio::test]
 async fn every_framework_preset_exposes_effective_compaction_and_history_retrieval() {
-    for harness in [
-        Harness::base(),
-        Harness::conversation(),
-        Harness::worker(),
-        Harness::bashkit_worker(),
-    ] {
+    for harness in [Harness::base(), Harness::conversation(), Harness::worker()] {
         let build = AgentBuild::new(harness.name(), "v1");
         let engine = Engine::builder()
             .hosting(MemoryHosting::default())

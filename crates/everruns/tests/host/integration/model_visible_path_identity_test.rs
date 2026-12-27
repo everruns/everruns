@@ -186,7 +186,10 @@ async fn assert_system_prompt_for_store(store: Arc<dyn SessionFileSystem>) {
         file_store: Some(store),
         ..SystemPromptContext::without_file_store(SessionId::from_seed(7503))
     };
-    let prompt = cap.system_prompt_contribution(&ctx).await.unwrap();
+    let prompt = cap
+        .system_prompt_contribution(&ctx, &serde_json::Value::Null)
+        .await
+        .unwrap();
     assert_system_prompt(&prompt, &expectations);
     assert_no_forbidden_prefixes(&json!(prompt), &expectations, "system prompt");
 }

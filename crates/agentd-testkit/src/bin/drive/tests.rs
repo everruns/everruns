@@ -20,6 +20,9 @@ fn steady_and_peak_do_not_drift_with_turn_duration() {
         interval: 360.0,
         phase: 0.5,
     };
+    assert_eq!(pace.deadline(2).duration_since(start).as_secs(), 360);
+    assert_eq!(pace.deadline(12).duration_since(start).as_secs(), 3720);
+    assert_eq!(pace.deadline(16).duration_since(start).as_secs(), 4200);
     assert_eq!(pace.due(2).duration_since(start).as_secs(), 180);
     assert_eq!(pace.due(11).duration_since(start).as_secs(), 3420);
     assert_eq!(pace.due(12).duration_since(start).as_secs(), 3660);
@@ -96,4 +99,35 @@ async fn a_wait_past_the_client_timeout_is_not_yet_and_other_errors_are_errors()
         .await
         .unwrap_err();
     assert!(!is_timeout(&anyhow::Error::new(refused)));
+}
+
+#[test]
+fn pilot_streams_sample_the_whole_mix() {
+    for agent in ["sim", "mix"] {
+        let plans = Plans::new(agent, scenario_list("mix")).unwrap();
+        let all = (0..5000).map(|i| plans.get(i).1).collect::<HashSet<_>>();
+        let sample = stream_sample(5000, 0.2);
+        let selected = (0..5000).filter(|i| sample[*i]).collect::<Vec<_>>();
+        assert_eq!(selected.len(), 1000);
+        assert_eq!(
+            selected
+                .into_iter()
+                .map(|i| plans.get(i).1)
+                .collect::<HashSet<_>>(),
+            all
+        );
+    }
+}
+
+#[test]
+fn stream_diagnostics_do_not_echo_errors() {
+    use reqwest::StatusCode;
+    for (body, kind) in [
+        ("unknown since_id private", "404_cursor"),
+        ("no session private", "404_session"),
+        ("session private not found", "404_placement"),
+        ("private", "404"),
+    ] {
+        assert_eq!(stream_failure(&StatusCode::NOT_FOUND, body), kind);
+    }
 }

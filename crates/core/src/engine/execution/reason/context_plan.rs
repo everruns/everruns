@@ -413,7 +413,17 @@ pub(super) fn continuity_message(continuity: &PortableContinuity) -> RuntimeMess
 
 impl Planner<'_> {
     pub async fn run(&self) -> Result<()> {
-        let result = self.run_inner().await;
+        self.run_with_masking(true).await
+    }
+
+    /// Async epochs keep complete exchanges; their request cannot apply the
+    /// observation masking that ordinary requests use to avoid a summary.
+    pub(super) async fn run_unmasked(&self) -> Result<()> {
+        self.run_with_masking(false).await
+    }
+
+    async fn run_with_masking(&self, request_masks_results: bool) -> Result<()> {
+        let result = self.run_inner(request_masks_results).await;
         if let Err(error) = &result {
             // A rejected summary or failed installation must be visible as a
             // failed reduction, never as successful continuity.
@@ -443,7 +453,7 @@ impl Planner<'_> {
         result
     }
 
-    async fn run_inner(&self) -> Result<()> {
+    async fn run_inner(&self, request_masks_results: bool) -> Result<()> {
         let input = input_message(
             self.retriever,
             self.session_id,
@@ -544,9 +554,13 @@ impl Planner<'_> {
                 _ => "",
             };
             let previous_pinned_tokens = pinned.iter().map(|p| p.len().div_ceil(4)).sum::<usize>();
+            let masking_savings = if request_masks_results {
+                self.masking_savings(&history.messages)
+            } else {
+                0
+            };
             if !has_more
-                && working_tokens(&history.messages)
-                    .saturating_sub(self.masking_savings(&history.messages))
+                && working_tokens(&history.messages).saturating_sub(masking_savings)
                     + previous.len().div_ceil(4)
                     + previous_pinned_tokens
                     <= self.budget

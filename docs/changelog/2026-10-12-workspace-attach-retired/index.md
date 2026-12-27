@@ -4,7 +4,7 @@ description: "Every session now gets its own workspace: create-session refuses w
 date: 2026-10-12
 kind: breaking
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [api, cli]
 links:
   docs: [/reference/cli/workspaces/]

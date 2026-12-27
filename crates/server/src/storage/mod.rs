@@ -35,7 +35,6 @@ mod system_decisions;
 // Server storage updates share durable's `UpdateField`: the server already
 // depends on `everruns-durable` and passes these fields to its schedule store.
 pub use everruns_durable::UpdateField;
-pub mod agentid;
 pub mod background_limits;
 pub mod background_work;
 pub mod behavior_detectors;

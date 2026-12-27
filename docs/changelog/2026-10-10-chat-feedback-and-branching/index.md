@@ -4,7 +4,7 @@ description: "Agent replies in Chat get Good, Bad and Branch into new chat actio
 date: 2026-10-10
 kind: improvement
 significance: notable
-products: [platform, cloud, cli]
+products: [platform, cli]
 surfaces: [ui, api, cli]
 release: "0.48.0"
 links:

@@ -112,7 +112,7 @@ async fn create_test_session(backend: &StorageBackend) -> everruns_contracts::ty
     everruns_server::setup::org_init::initialize_org_harnesses(backend, TEST_ORG_ID)
         .await
         .expect("initialize built-in harnesses");
-    let harness_id = everruns_server::setup::org_init::generic_harness_id(backend, TEST_ORG_ID)
+    let harness_id = everruns_server::setup::org_init::worker_harness_id(backend, TEST_ORG_ID)
         .await
         .expect("generic harness id");
     let agent = backend

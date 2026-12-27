@@ -118,7 +118,7 @@ impl From<&str> for SessionStatus {
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, Hash, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum SessionSource {
-    /// Interactive chat thread (UI chat surface, global chat, public chat).
+    /// Interactive chat thread (UI chat surface, global chat).
     Chat,
     /// Organisation-shared agent testing conversation.
     Playground,

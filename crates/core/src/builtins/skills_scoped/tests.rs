@@ -22,19 +22,15 @@ async fn scoped_and_inspected_inventories_change_without_rewriting_instructions(
     let cap = ScopedSkillsCapability::new(SkillsConfig::default());
     let hosted = super::super::skills::SkillsCapability;
     for config in [json!({}), json!({"report_only_inspection": true})] {
-        let scoped_before = cap
-            .system_prompt_contribution_with_config(&ctx, &config)
-            .await;
-        let hosted_before = hosted
-            .system_prompt_contribution_with_config(&ctx, &config)
-            .await;
+        let scoped_before = cap.system_prompt_contribution(&ctx, &config).await;
+        let hosted_before = hosted.system_prompt_contribution(&ctx, &config).await;
         fs.add_file(
             sid,
             "/.agents/skills/example/SKILL.md",
             &valid_skill_md("example", "First version"),
         );
         let first = cap
-            .conversation_context_update_contribution_with_config(&ctx, &config)
+            .conversation_context_update_contribution(&ctx, &config)
             .await
             .unwrap();
         assert!(first.contains("First version"));
@@ -44,24 +40,21 @@ async fn scoped_and_inspected_inventories_change_without_rewriting_instructions(
             &valid_skill_md("example", "Second version"),
         );
         let second = cap
-            .conversation_context_update_contribution_with_config(&ctx, &config)
+            .conversation_context_update_contribution(&ctx, &config)
             .await
             .unwrap();
         assert!(second.contains("Second version"));
         assert_eq!(
             scoped_before,
-            cap.system_prompt_contribution_with_config(&ctx, &config)
-                .await
+            cap.system_prompt_contribution(&ctx, &config).await
         );
         assert_eq!(
             hosted_before,
-            hosted
-                .system_prompt_contribution_with_config(&ctx, &config)
-                .await
+            hosted.system_prompt_contribution(&ctx, &config).await
         );
         assert!(
             hosted
-                .conversation_context_update_contribution_with_config(&ctx, &config)
+                .conversation_context_update_contribution(&ctx, &config)
                 .await
                 .unwrap()
                 .contains("Second version")
@@ -71,7 +64,7 @@ async fn scoped_and_inspected_inventories_change_without_rewriting_instructions(
             .unwrap()
             .remove(&(sid, "/.agents/skills/example/SKILL.md".to_string()));
         assert_eq!(
-            cap.conversation_context_update_contribution_with_config(&ctx, &config)
+            cap.conversation_context_update_contribution(&ctx, &config)
                 .await
                 .as_deref(),
             Some(EMPTY_SKILL_INVENTORY)
@@ -469,7 +462,7 @@ async fn hosted_skills_config_enables_the_same_inspection_and_prompt() {
         ..SystemPromptContext::without_file_store(sid)
     };
     let prompt = cap
-        .conversation_context_update_contribution_with_config(&prompt_context, &enabled)
+        .conversation_context_update_contribution(&prompt_context, &enabled)
         .await
         .unwrap();
     assert!(prompt.contains("heuristic findings"));

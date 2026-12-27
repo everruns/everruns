@@ -4,7 +4,7 @@ description: Console chat and Work Chat now render the same A2UI 1.0 catalog, wi
 date: 2026-10-29
 kind: improvement
 significance: notable
-products: [platform, cloud]
+products: [platform]
 release: "0.50.1"
 surfaces: [ui]
 links:

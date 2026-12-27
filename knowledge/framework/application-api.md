@@ -159,7 +159,7 @@ The inventory covers the public [repository README](../../README.md),
 [core README](../../crates/core/README.md),
 [Everruns Framework guide](../../skills/everruns/references/framework.md), and
 [custom backends guide](../../docs/framework/custom-backends.md). It also includes
-the in-process, inspection, real-disk, plugin, mount, and Lua examples
+the in-process, inspection, real-disk, plugin and mount examples
 under [the host examples](../../crates/everruns/examples/advanced/in_process_runtime.rs)
 and the provider-facing [OpenAI README](../../crates/drivers/drivers/README.md).
 
@@ -167,7 +167,6 @@ Repository consumers were audited separately because they exercise topologies
 that examples do not: the offline
 [weekend concierge](../../examples/weekend-concierge-host/src/lib.rs), the
 [generic evaluation runner](../../evals/generic/src/subject.rs), the
-[Lua-versus-bash research harness](../../research/lua-vs-bash/src/main.rs), the
 worker host, the
 [local host builder](../../crates/everruns/src/local/runtime_builder.rs), and the
 [live subagent host test](../../crates/llm-tests/tests/subagent_live_test.rs).
@@ -336,7 +335,6 @@ remove. Advanced integrations select core’s `host` feature and declare neutral
 | Wake routing and schedule delivery lifecycle | Host-only | Route ownership, claiming, delivery retries, and daemon shutdown require a host runner. |
 | Raw custom backend/store examples | Host-only | Store topology and identity scope are host implementation choices. |
 | Standalone mount/multi-root/worktree example | Host-only | It demonstrates filesystem implementation and routing rather than application agent composition. |
-| Lua code-mode and Lua-versus-bash research harness | Host-only | These intentionally replace the platform/capability topology to compare execution hosts. |
 | Worker, durable recovery, and phase-adapter tests | Host-only | They verify execution-host contracts below the application boundary. |
 | Local subagent tests with a custom platform store/task registry/session runner | Host-only | The public local profile does not claim to own that specialized topology or its runner lifecycle. |
 

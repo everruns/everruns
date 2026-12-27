@@ -171,6 +171,17 @@ terminal outcome on each wait. A failed or cancelled turn advances the wait
 counter too. On streamed sessions the driver follows durable sequences and
 event IDs through the final completion. Any missing or duplicate sequence,
 incomplete delivery or worst-driver p99 over the goal breaks the streak.
+Use `--require-workload drivers.json` on import to check the rendered driver
+job even on small pilots. For a fault run add `--fault-groups N` and
+`--fault-executors K` for the number of shards and executors hit. A pilot can
+confirm a rapid replacement from pre-kill and post-kill pod identities,
+readiness and a subsequent applied-index sample. That shortcut never proves
+concurrent delivery for fleet credit. Keep six-minute spacing on representative
+pilots. Timed drivers with at least 1,000 streams must show streamed sessions
+in every scenario they completed. Compressing the intervals increases offered load while simulated model
+and tool durations stay fixed. Compare on-time offers with actual completions
+in each phase and the final drain.
+
 Use `--require-gate` with `--import-run` for a failing exit status when an
 attempt cannot extend the streak. This checks one attempt, not the entire
 qualification. It cannot validate transient deltas or detect clock skew

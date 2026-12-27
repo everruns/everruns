@@ -161,6 +161,12 @@ pub(super) fn controller_url(url: &str) -> Option<url::Url> {
         .then_some(parsed)
 }
 
+/// Whether `url` is an injected capability on a trusted controller, the one
+/// place a request counts as the deployment's own (`EgressRequest::own_service`).
+fn is_injected_service(url: &str) -> bool {
+    controller_url(url).is_some_and(|url| url.path().contains("/v1/injected/"))
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn send_raw_bounded(
     egress: &dyn EgressService,
@@ -183,6 +189,7 @@ async fn send_raw_bounded(
 
     let mut request = EgressRequest::new("POST", url, EgressRequestKind::Mcp)
         .pinned_addrs(pin_host, resolved_addrs)
+        .own_service(is_injected_service(url))
         .header("Content-Type", "application/json")
         .header("Accept", "application/json, text/event-stream")
         .timeout_ms(timeout.as_millis() as u64)

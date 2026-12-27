@@ -179,7 +179,7 @@ impl Command for CreateDeclarativeCapability {
         let definition = normalize_definition(self.0.definition)?;
         validate_definition(&definition)?;
         validate_oauth_bindings(ctx, &definition).await?;
-        crate::domains::agents::check_high_risk_dependencies(ctx, &definition.dependencies).await?;
+        crate::domains::agents::check_high_risk_dependencies(ctx, &gated_refs(&definition)).await?;
 
         if ctx
             .db
@@ -308,7 +308,7 @@ impl Command for UpdateDeclarativeCapabilityCmd {
             // THREAT[TM-AGENT-005]: agents already configured with this
             // capability pick up new dependencies on their next turn, so the
             // assignment gate runs here, not only at agent assignment.
-            crate::domains::agents::check_high_risk_dependencies(ctx, &definition.dependencies)
+            crate::domains::agents::check_high_risk_dependencies(ctx, &gated_refs(&definition))
                 .await?;
             if definition.name != existing.name
                 && ctx
@@ -576,6 +576,22 @@ async fn get_declarative_capability_by_public_id(
         .await?
         .filter(|row| row.status != "deleted")
         .ok_or_else(|| CommandError::not_found("Declarative capability"))
+}
+
+/// Built-in refs a definition turns on: its dependencies and the
+/// capabilities it installs. Both pass the high-risk assignment gate.
+fn gated_refs(definition: &everruns_core::DeclarativeCapabilityDefinition) -> Vec<String> {
+    definition
+        .dependencies
+        .iter()
+        .cloned()
+        .chain(
+            definition
+                .installs
+                .iter()
+                .map(|installed| installed.capability_ref.clone()),
+        )
+        .collect()
 }
 
 #[cfg(test)]

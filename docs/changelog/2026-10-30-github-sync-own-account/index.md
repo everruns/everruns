@@ -4,7 +4,7 @@ description: Agent source sync now connects GitHub inline and reads through your
 date: 2026-10-30
 kind: improvement
 significance: notable
-products: [platform, cloud]
+products: [platform]
 release: "0.50.1"
 surfaces: [ui, api]
 links:

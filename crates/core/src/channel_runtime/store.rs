@@ -26,6 +26,7 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
 use super::{ChannelError, DeliveryCheckpoint, DeliveryTarget};
+use everruns_contracts::runtime::channel_conversation::ConversationRecord;
 
 /// A turn that still owes its conversation a reply.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -221,6 +222,28 @@ pub trait ChannelStore: Send + Sync {
     ) -> Result<Option<String>, ChannelError> {
         Ok(None)
     }
+
+    /// A coordinated channel's record of one conversation
+    /// (`channel_conversation`). The default keeps none, so every message
+    /// goes to the coordinator.
+    async fn conversation(
+        &self,
+        _channel: &str,
+        _key: &str,
+    ) -> Result<Option<ConversationRecord>, ChannelError> {
+        Ok(None)
+    }
+
+    /// Save a conversation record whole. Last writer wins: two messages of
+    /// one conversation in the same instant can lose a line of context,
+    /// never a message.
+    async fn save_conversation(
+        &self,
+        _channel: &str,
+        _record: &ConversationRecord,
+    ) -> Result<(), ChannelError> {
+        Ok(())
+    }
 }
 
 /// Record an input the platform delivered: where its answer goes (so the
@@ -275,6 +298,7 @@ struct MemoryState {
     checkpoints: HashMap<(String, String), DeliveryCheckpoint>,
     holders: HashMap<(String, String), (String, web_time::Instant)>,
     links: HashMap<(String, String), LinkedMessage>,
+    conversations: HashMap<(String, String), ConversationRecord>,
 }
 
 impl MemoryChannelStore {
@@ -540,5 +564,27 @@ impl ChannelStore for MemoryChannelStore {
             .iter()
             .find(|((linked_channel, _), linked)| linked_channel == channel && *linked == message)
             .map(|((_, key), _)| key.clone()))
+    }
+    async fn conversation(
+        &self,
+        channel: &str,
+        key: &str,
+    ) -> Result<Option<ConversationRecord>, ChannelError> {
+        Ok(self
+            .state()
+            .conversations
+            .get(&(channel.to_string(), key.to_string()))
+            .cloned())
+    }
+
+    async fn save_conversation(
+        &self,
+        channel: &str,
+        record: &ConversationRecord,
+    ) -> Result<(), ChannelError> {
+        self.state()
+            .conversations
+            .insert((channel.to_string(), record.key.clone()), record.clone());
+        Ok(())
     }
 }

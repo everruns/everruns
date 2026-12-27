@@ -4,7 +4,7 @@ description: LLM provider setup now offers a one-click grid of common providers,
 date: 2026-09-11
 kind: improvement
 significance: notable
-products: [platform, cloud, cli]
+products: [platform, cli]
 surfaces: [ui, api, cli]
 release: "0.26.0"
 links:

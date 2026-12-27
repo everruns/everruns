@@ -4,7 +4,7 @@ description: "Reusable Sandbox Templates with immutable revisions decide where a
 date: 2026-10-05
 kind: feature
 significance: major
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui, api, cli]
 release: "0.42.0"
 links:

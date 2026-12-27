@@ -14,7 +14,7 @@
 // channel's sessions: the user participants a channel records (Slack senders),
 // minus the session owner that every session lists (on a channel that is the
 // channel's own identity), and the actor stamped on each `input.message`
-// (public chat, signed-in AG-UI, PACT A2A callers). Webhook, API, FCP and
+// (signed-in AG-UI, PACT A2A callers). Webhook, API, FCP and
 // anonymous AG-UI or plain A2A traffic carries no person, so those channels
 // report no identified sessions and the page shows sessions only rather than
 // guessing a head count.

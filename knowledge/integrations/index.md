@@ -21,10 +21,9 @@
 * [Integrations](integrations.md) - Integration specs index.
 * [Applications](applications.md) - Published workspaces with Chats, Rooms, memory and a shared audience.
 * [Agent exposure](agent-exposure.md) - Agent-owned channel and trigger boundaries.
-* [Public Chat (Hosted Chat App)](public-chat.md) - Public Chat (hosted, isolated chat app), product spec/proposal.
 * [Channel Invocation](channel-invocation.md) - Channel-owned webhook and scheduled execution.
 * [Channel Authentication](channel-auth.md) - Shared inbound auth framework for Agent-owned channels.
-* [AgentID](agentid.md) - AgentID (OIDC for AI agents): channel preset, consumer sign-in, and agents finishing other apps' AgentID sign-ins.
+* [AgentID](agentid.md) - AgentID (OIDC for AI agents): channel preset and agents finishing other apps' AgentID sign-ins.
 * [Agent Execution API](agent-execution-api.md) - Proposal: expose one agent to code with an API channel, agent keys, customer OAuth, session and run routes, shared with serve; the SDK becomes the agent client.
 * [AG-UI Channel](ag-ui.md) - AG-UI 1.0 channel: wire types, runtime-event projection, the consumer pipeline, and the 1.0 rules each side keeps.
 * [A2A Channel](a2a-channel.md) - A2A inbound channel.
@@ -44,6 +43,8 @@
 * [Slack One-Click Install](slack-one-click-install.md) - What a live PoC established about creating per-agent Slack apps programmatically.
 * [Per-agent GitHub Apps](github-apps.md) - One-click GitHub App per agent identity: one installation for GitHub tools, MCP and events.
 * [GitHub Connection Model](github-model.md) - Design (awaiting approval): three GitHub identities (agent App, shared Everruns app, person), per-use cut-down tokens, triggers for listening and a GitHub channel for talking.
+* [Channel conversations](channel-conversations.md) - One agent, with threads: the coordinated binding, its conversation records and per-message routing.
+* [Helper connections](helper-connections.md) - Whether a helper agent uses the GitHub App, MCP sign-ins and Slack thread of the agent that started it, or its own.
 * [GitHub review and security agent templates](github-agent-templates.md) - PR Reviewer and Security Scanner: guided agent examples, deterministic repeat suppression, settings the tools enforce.
 * [Modal Sandboxes](modal.md) - Modal VM and gVisor sandboxes as the first module of the everruns-integrations crate: gRPC transport, credentials, state and leases, testing.
 * [boxd Sandboxes](boxd.md) - boxd.sh KVM machines as a Sandbox Template target and boxd_* tools: regions, login, lifecycle, egress, tests, what is left out.

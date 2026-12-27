@@ -4,7 +4,7 @@ description: An organization connects its Slack workspaces once in Settings, and
 date: 2026-10-01
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui]
 release: "0.34.0"
 visual: "Settings > Slack workspaces with two connected workspaces, and a Slack channel editor showing Live in Slack with an Open in Slack link; crop to each panel."

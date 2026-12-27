@@ -4,7 +4,7 @@ description: "App management is retired: an agent's endpoints and triggers now l
 date: 2026-09-18
 kind: breaking
 significance: major
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui, api]
 release: "0.30.0"
 links:

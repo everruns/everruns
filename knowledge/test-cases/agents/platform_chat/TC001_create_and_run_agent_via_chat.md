@@ -25,8 +25,8 @@ suppression.
 
 - Control-plane running (`just start-dev` or `just start-all`)
 - An LLM API key configured (OpenAI, Anthropic, or Gemini — Platform Chat works with any frontier chat model)
-- The signed-in user has a fresh Platform Chat thread (or is willing to start one). The old singleton `/chat` page was retired with EVE-855; a Platform Chat conversation is now an ordinary chat thread bound to the managed Platform Chat Agent on Bashkit Worker.
-- Default org has the managed Platform Chat Agent and Bashkit Worker provisioned (handled by org init).
+- The signed-in user has a fresh Platform Chat thread (or is willing to start one). The old singleton `/chat` page was retired with EVE-855; a Platform Chat conversation is now an ordinary chat thread bound to the managed Platform Chat Agent on Worker.
+- Default org has the managed Platform Chat Agent and Worker provisioned (handled by org init).
 
 ## Test Data
 
@@ -91,7 +91,7 @@ suppression.
 
 ### Capability Wiring
 
-- Platform Chat session uses the managed Platform Chat Agent on Bashkit Worker.
+- Platform Chat session uses the managed Platform Chat Agent on Worker.
 - Bounded `tool_search` reveals operation schemas as needed; the trace calls
   individual `platform_<wire_name>` functions with canonical payloads under
   `params`. Change calls carry `reason` and `context_revision` as separate

@@ -90,7 +90,7 @@ pub struct TestServer {
     /// at construction time; no hardcoded UUIDs).
     pub seed_base_harness_id: String,
     /// Public ID of the built-in `generic` harness for the default org.
-    pub seed_generic_harness_id: String,
+    pub seed_worker_harness_id: String,
     /// Public ID of the built-in `bashkit-worker` Harness used by Platform Chat.
     pub seed_chat_harness_id: String,
     /// Public ID of the managed Platform Chat.
@@ -946,15 +946,6 @@ impl TestServer {
             sse_tracker.clone(),
             api::channel_rate_limit::ChannelRateLimiter::in_memory("agui"),
         );
-        let public_chat_state = everruns_server::channels::ag_ui::AgUiState::new(
-            db.clone(),
-            encryption.clone(),
-            runner.clone(),
-            event_delivery.clone(),
-            sse_tracker.clone(),
-            api::channel_rate_limit::ChannelRateLimiter::in_memory("public_chat"),
-        )
-        .with_public_chat_enabled(true);
         let fcp_state = everruns_server::channels::fcp::FcpState::new(
             db.clone(),
             encryption.clone(),
@@ -1070,9 +1061,6 @@ impl TestServer {
             .merge(api::sandbox_templates::routes(environments_state))
             .merge(api::user_connections::routes(user_connections_state))
             .merge(everruns_server::channels::ag_ui::routes(ag_ui_state))
-            .merge(everruns_server::channels::public_chat::routes(
-                public_chat_state,
-            ))
             .merge(everruns_server::channels::fcp::routes(fcp_state))
             .merge(everruns_server::channels::slack::events::routes(
                 slack_state,
@@ -1158,6 +1146,11 @@ impl TestServer {
                     frontend_url: auth_config.frontend_url.clone(),
                     login_origin: auth_config.login_origin.clone(),
                     rate_limiter: auth_backend.rate_limiter.clone(),
+                    client_documents: Arc::new(
+                        auth::mcp_oauth::cimd::SafeClientDocumentFetcher::default(),
+                    ),
+                    client_assertion_replay:
+                        everruns_server::channels::a2a::signing::A2aReplayStore::in_memory(),
                 },
             ));
 
@@ -1179,8 +1172,8 @@ impl TestServer {
         );
 
         let seed_base_harness_id = lookup_built_in_harness(&db, "base").await;
-        let seed_generic_harness_id = lookup_built_in_harness(&db, "generic").await;
-        let seed_chat_harness_id = lookup_built_in_harness(&db, "bashkit-worker").await;
+        let seed_worker_harness_id = lookup_built_in_harness(&db, "worker").await;
+        let seed_chat_harness_id = lookup_built_in_harness(&db, "worker").await;
         let seed_chat_agent_id = db
             .get_agent_by_name(1, "platform-chat")
             .await
@@ -1198,7 +1191,7 @@ impl TestServer {
             runner,
             event_service,
             seed_base_harness_id,
-            seed_generic_harness_id,
+            seed_worker_harness_id,
             seed_chat_harness_id,
             seed_chat_agent_id,
             mcp_events,

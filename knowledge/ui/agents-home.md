@@ -65,7 +65,7 @@ replaced the Exposures page. Definitions (prompt, model, harness) stay on the
   `/agents?view=channels`; the agent view and edit pages are unchanged.
 - **People are counted only where a channel names them.** "People reached" counts distinct
   end-user principals behind a channel's sessions: Slack senders recorded as session participants,
-  and the virtual user stamped on each `input.message` (public chat, signed-in AG-UI, PACT A2A).
+  and the virtual user stamped on each `input.message` (signed-in AG-UI, PACT A2A).
   Webhook, API, FCP, anonymous AG-UI and plain A2A carry no person, so those channels show
   sessions only rather than an estimated head count. The org figure counts each person once.
 - **First reply is the median of each session's first exchange.** The time from a session's first

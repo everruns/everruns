@@ -13,13 +13,11 @@ pub mod background_run;
 pub mod capabilities;
 pub mod channel_message_sender;
 pub mod connector;
-#[cfg(feature = "container-sandbox")]
-pub mod container_sandbox;
 pub mod host_extension;
 #[cfg(feature = "hosted-integration-catalog")]
 pub mod integrations_catalog;
 pub mod knowledge_store;
-#[cfg(feature = "hosted-integration-catalog")]
+#[cfg(feature = "leased-cleanup")]
 pub mod leased_cleanup;
 pub mod platform_commands;
 pub mod platform_store;

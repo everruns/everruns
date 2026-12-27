@@ -3,7 +3,7 @@ title: everruns capabilities
 description: "Capabilities agents can use, including declarative ones you define. CLI reference for everruns capabilities: usage, flags and examples."
 sidebar:
   label: capabilities
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 <!-- Generated from the everruns CLI by `UPDATE_CLI_REFERENCE=1 cargo test -p everruns-cli the_cli_reference`. Edit command descriptions and examples in the code, not here. -->

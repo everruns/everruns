@@ -3,7 +3,7 @@ title: Roles
 description: Decide who may talk to an agent, which tools need a role, and who may approve a held call, using role sets your organization defines.
 sidebar:
   order: 95
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 | | |

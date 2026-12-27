@@ -4,7 +4,7 @@ description: Create an Everruns agent in Python, send a message, and stream the 
 # See features/sdk.mdx: explicit slug needed so links-validator resolves this
 # symlinked .mdx page's route. Keep equal to the file-derived route.
 slug: tutorials/building-agents-using-sdk
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 import { Tabs, TabItem } from "@astrojs/starlight/components";
@@ -21,16 +21,16 @@ A research-assistant agent with web access. You'll send it a topic and watch it 
 
 ## What you need
 
-- An Everruns account. The quickest option is the [Everruns demo instance](https://app.everruns.com),
-  which includes a built-in model provider and starter credit. A
-  [self-hosted Platform](/getting-started/docker-compose/) works too.
+- A running Everruns Platform. The quickest option is
+  [on your machine](/getting-started/run-locally/) with `everruns docker up`; a
+  [Docker Compose](/getting-started/docker-compose/) server works too.
 - A personal access token: **Settings** > **Personal Access Tokens** in the UI.
 - Python 3.10 or newer.
 
 ```bash
 pip install everruns-sdk
 export EVERRUNS_API_KEY=evr_pat_...
-export EVERRUNS_API_URL=https://app.everruns.com/api  # or http://localhost:9300/api when self-hosted
+export EVERRUNS_API_URL=http://localhost:9300/api  # or your deployment's /api URL
 ```
 
 ## Step 1: Connect to the server

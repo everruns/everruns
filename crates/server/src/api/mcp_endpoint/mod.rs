@@ -942,6 +942,21 @@ fn enforce_org_override_auth_scope(
 }
 
 /// Resolve and validate an organization by public ID for the given user.
+/// Fresh memberships from the DB (token orgs may be stale), minus the ones an
+/// OAuth grant or organization policy keeps this client out of.
+async fn usable_orgs(
+    auth_user: &AuthUser,
+    state: &AppState,
+) -> Result<Vec<crate::storage::OrganizationWithRoleRow>, String> {
+    let mut orgs = state
+        .db
+        .list_user_organizations(auth_user.id)
+        .await
+        .map_err(|e| format!("Failed to list user organizations: {e}"))?;
+    orgs.retain(|o| auth_user.may_use_org(o.org_id));
+    Ok(orgs)
+}
+
 async fn resolve_org_by_id(
     org_public_id: &str,
     auth_user: &AuthUser,
@@ -951,12 +966,7 @@ async fn resolve_org_by_id(
         return Err(format!("Invalid organization_id format: {org_public_id}"));
     }
 
-    // Query DB for fresh membership (JWT orgs may be stale)
-    let user_orgs = state
-        .db
-        .list_user_organizations(auth_user.id)
-        .await
-        .map_err(|e| format!("Failed to list user organizations: {e}"))?;
+    let user_orgs = usable_orgs(auth_user, state).await?;
 
     let org_row = user_orgs
         .iter()
@@ -994,12 +1004,7 @@ async fn tool_me(
     org: &ResolvedOrg,
     state: &AppState,
 ) -> Result<String, String> {
-    // Get fresh org memberships from DB
-    let user_orgs = state
-        .db
-        .list_user_organizations(auth_user.id)
-        .await
-        .map_err(|e| format!("Failed to list user organizations: {e}"))?;
+    let user_orgs = usable_orgs(auth_user, state).await?;
 
     let orgs: Vec<Value> = user_orgs
         .iter()
@@ -1035,11 +1040,7 @@ async fn tool_me(
 // ============================================================================
 
 async fn tool_list_organizations(auth_user: &AuthUser, state: &AppState) -> Result<String, String> {
-    let user_orgs = state
-        .db
-        .list_user_organizations(auth_user.id)
-        .await
-        .map_err(|e| format!("Failed to list user organizations: {e}"))?;
+    let user_orgs = usable_orgs(auth_user, state).await?;
 
     let orgs: Vec<Value> = user_orgs
         .iter()
@@ -1093,7 +1094,7 @@ async fn tool_agent_run(
 
     let mut session_params = json!({
         "agent_id": args.get("agent_id"),
-        "harness_id": args.get("harness_id"),
+        "harness": args.get("harness"),
         "title": args.get("title"),
         "model_id": args.get("model_id"),
     });
@@ -1449,12 +1450,7 @@ mod resources_read_policy_tests {
     #[tokio::test]
     async fn list_harnesses_blocked_when_resolver_denies() {
         let ctx = deny_all_ctx();
-        let result = crate::domains::harnesses::ListHarnesses {
-            search: None,
-            include_archived: false,
-        }
-        .run(&ctx)
-        .await;
+        let result = crate::domains::harnesses::ListHarnesses {}.run(&ctx).await;
 
         let err = result.expect_err("denying resolver must block list_harnesses");
         assert!(

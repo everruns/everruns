@@ -145,7 +145,6 @@ const mockFeatureFlags = {
   skills: true,
   voice: true,
   observers: true,
-  public_chat: true,
 };
 jest.mock("@/providers/feature-flags-provider", () => ({
   useFeatureFlags: () => mockFeatureFlags,
@@ -183,7 +182,6 @@ describe("Sidebar", () => {
       skills: true,
       voice: true,
       observers: true,
-      public_chat: true,
     });
     mockPush.mockClear();
     mockPrefetch.mockClear();
@@ -205,7 +203,7 @@ describe("Sidebar", () => {
   });
 
   it.each([
-    ["Blocks", "Harnesses", "/harnesses"],
+    ["Blocks", "Knowledge", "/knowledge"],
     ["Observability", "Sessions", "/sessions/session-1/trace"],
   ])("starts %s closed on its own routes and lets the user toggle it", (label, item, path) => {
     mockPathname.mockReturnValue(path);
@@ -500,16 +498,16 @@ describe("Sidebar", () => {
   );
 
   it("snaps the active item instead of transitioning it after the page commits", () => {
-    mockPathname.mockReturnValue("/harnesses");
+    mockPathname.mockReturnValue("/knowledge");
     render(<Sidebar />);
 
     fireEvent.click(screen.getByRole("button", { name: "Blocks" }));
     fireEvent.click(screen.getByRole("button", { name: "Observability" }));
-    const harnesses = screen.getByRole("link", { name: "Harnesses" });
+    const knowledge = screen.getByRole("link", { name: "Knowledge" });
     const sessions = screen.getByRole("link", { name: "Sessions" });
-    expect(harnesses.className).not.toMatch(/transition/);
+    expect(knowledge.className).not.toMatch(/transition/);
     expect(sessions.className).not.toMatch(/transition/);
-    expect(harnesses.className).toContain("border-l-primary");
+    expect(knowledge.className).toContain("border-l-primary");
     expect(sessions.className).not.toContain("border-l-primary");
   });
 
@@ -521,7 +519,7 @@ describe("Sidebar", () => {
     expect(screen.getAllByRole("status")[0]).toHaveTextContent("Loading page");
     expect(screen.getByRole("link", { name: /^Agents/ })).toHaveAttribute("aria-current", "page");
     fireEvent.click(screen.getByRole("button", { name: "Blocks" }));
-    expect(screen.getByRole("link", { name: /^Harnesses/ })).not.toHaveAttribute("aria-current");
+    expect(screen.getByRole("link", { name: /^Knowledge/ })).not.toHaveAttribute("aria-current");
   });
 
   it("does not show navigation feedback when links are idle", () => {

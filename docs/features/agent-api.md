@@ -1,7 +1,7 @@
 ---
 title: Agent API
 description: Call one agent from your own code with an agent key. Reference for its base URL, keys, routes, auth, channel settings, streaming, retries, errors and SDKs.
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 The **Agent API** exposes one Agent to your own code. An Agent API channel (`channel_type: "api"`) gives the Agent its own **base URL**, and callers use an **agent key** (`evr_ak_…`) to start sessions, send messages, follow events, answer questions and approve tool calls on that Agent. A key reaches only this one channel's routes. It cannot read or change agents, harnesses, other sessions or anything else in the management API, so you can hand it to an application without handing over your account.
@@ -14,7 +14,6 @@ Every route on this page is relative to the agent base URL. The channel's page i
 
 | Host | Agent base URL |
 |---|---|
-| The Everruns demo instance | `https://app.everruns.com/api/v1/channels/{channel_id}` |
 | Self-hosted Platform | `https://your-everruns-host/api/v1/channels/{channel_id}` |
 | A [serve](/framework/serve/) app | `http://localhost:3000/v1/channels/{agent}` |
 

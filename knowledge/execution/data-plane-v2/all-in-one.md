@@ -36,9 +36,16 @@ Code: `crates/server/src/all_in_one/`, `crates/agentd/src/linked.rs`,
   Next.js standalone files and `node` are present; without them the API still
   serves.
 
+- **Hosted chat pages and Applications** (`apps/chat-ui`), as a second Node.js
+  child process, when `CHAT_DOMAIN` is set and the app's files are present. The
+  image carries them; `everruns serve` does not download them.
+
 The public port routes the way the Compose Caddyfile does: API paths and
-`/v1/fsd` go to the edge, which sends a data plane session's calls to the shard
-and every other call to the API. All other paths go to the console.
+`/v1/fsd` go to the edge, which sends a data plane session's calls to the node's
+session API over loopback (with the caller's namespace token, as any agentd
+client) and every other call to the API. All other paths go to the console.
+A hostname below `CHAT_DOMAIN` is decided first: all its paths go to the chat
+process, never to the console or the API.
 
 ## What it leaves out
 
@@ -46,7 +53,10 @@ and every other call to the API. All other paths go to the console.
   background job, including agent triggers, scheduled channels and the lease
   sweep (`background/worker_jobs.rs`). The gRPC port for workers is bound to
   loopback only.
-- **NATS and Valkey.** One process needs no fan-out between replicas.
+- **Bundled NATS and Valkey.** With `NATS_URL` unset, live event delivery stays
+  in memory and PostgreSQL handles task notifications. Use this configuration
+  with one server. An external Valkey can preserve rate limits and replay
+  protection across restarts.
 - **Separate processes for the data plane.** The node, executor and edge read
   the same hosted link settings their own deployments do (`AGENTD_*`). The mode
   writes those settings before the runtime starts, so there is no second way to
@@ -54,6 +64,29 @@ and every other call to the API. All other paths go to the console.
 
 ## Decisions
 
+- **Share one-node startup with standalone agentd.** `single_node.rs` owns the
+  loopback listener, shard, pull executor, gateway seed and drain. Linked mode
+  keeps the platform controller and authenticated catalog. Standalone mode
+  keeps its own credentials and listener policy. Both reuse `internal.addr`
+  and keep the seed in memory under the live registry. Split fleets still
+  reload their topology file. The embedded `topology.json` is a recovery
+  record. `agentd restore --single-node-data` reconstructs the same layout.
+- **Check the executor independently of protocol upgrades.** On the private
+  shard API, `GET /shard/runtime-capabilities` requires the leader.
+  `executor_ready` reports an in-node executor or a fresh capable pull
+  executor in this term. `injected_runtime` also requires active protocol 5
+  or higher. Leave the normal protocol finalization delay in place.
+- **Bundle the mount client.** The all-in-one image serves the matching Linux
+  `fsdmount` binary for its own CPU architecture. In split Compose and Helm
+  installations the dedicated file service owns the store connection for
+  mounts. The edge has no default store credentials.
+
+- **The app's own services are not tenant traffic.** The API and the data plane
+  share one process, so a deployment's outbound policy and tenant proxy also see
+  the data plane's calls to the API's injected services (memory files, saved
+  scripts, connected-account tokens). Those calls are exempt, but only for the
+  configured controller origin and the injected-services path; every other MCP
+  server URL stays under the policy.
 - **Single instance.** A lock on `<data>/everruns.lock` refuses a second process
   on the same data directory. To scale out, use Compose or Helm. A background
   job claim is still exclusive in Postgres, so two processes on one external
@@ -63,6 +96,15 @@ and every other call to the API. All other paths go to the console.
   `StandardHost` that deployment's own agentd binary uses, so a product built
   on the server (the hosted SaaS) runs the same composition in one process as
   in its separate deployments. `all_in_one::run` is the OSS composition.
+- **The chat pages get their own access and nothing else.** They serve the
+  public, so their process starts with an empty environment plus its own
+  settings, and a database login limited to `hosted_chat_credentials`. The mode
+  makes that login in the bundled PostgreSQL. With `DATABASE_URL` the operator
+  makes it and sets `CHAT_DATABASE_URL`: the mode does not create roles in a
+  database it does not own.
+- **Chat settings never stop the server.** The chat pages need a wildcard
+  domain, HTTPS in front and an identity provider, so they are off by default,
+  and a partial configuration turns off only them, naming what is missing.
 - **Generated secrets are kept in one file.** `<data>/secrets.env` (mode 0600)
   holds the encryption key, the data plane link's token and key, the JWT
   secret, and the admin and database passwords. They are made once. A variable

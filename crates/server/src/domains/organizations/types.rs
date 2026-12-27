@@ -55,12 +55,6 @@ pub struct OrganizationResponse {
     pub coding_model_request_defaults: everruns_contracts::ModelRequestDefaults,
     /// Low-precedence request defaults for the research model job.
     pub research_model_request_defaults: everruns_contracts::ModelRequestDefaults,
-    /// Default harness to preselect in the UI.
-    #[schema(value_type = Option<String>, example = "harness_01933b5a00007000800000000000001")]
-    pub default_harness_id: Option<everruns_contracts::typed_id::HarnessId>,
-    /// Base harness used when session creation omits harness_id.
-    #[schema(value_type = Option<String>, example = "harness_01933b5a00007000800000000000001")]
-    pub base_harness_id: Option<everruns_contracts::typed_id::HarnessId>,
     /// Org-level default provider per service (EVE-569), keyed by service kind.
     /// Empty when no org defaults are configured.
     #[schema(value_type = std::collections::HashMap<String, String>)]
@@ -71,10 +65,6 @@ pub struct OrganizationResponse {
     /// Who answers deployment-owned decision checks: `deployment` (default)
     /// or `organization` (the org's default decision model).
     pub system_decisions: crate::storage::SystemDecisions,
-    /// How many agents one AgentID owner may sign in; null means the platform
-    /// default.
-    #[schema(example = 5)]
-    pub agentid_agents_per_owner: Option<i32>,
     /// Web search defaults: the provider agents on "Organization default"
     /// use, the Automatic order, whether model provider search is allowed,
     /// the fallback, results per search and blocked domains. Built-in
@@ -181,22 +171,6 @@ pub struct UpdateOrganizationRequest {
     /// Request defaults for the research model job. Omit to preserve; null clears.
     #[serde(default, deserialize_with = "double_option")]
     pub research_model_request_defaults: Option<Option<everruns_contracts::ModelRequestDefaults>>,
-    /// Default harness to preselect in the UI for new sessions.
-    /// Mutually exclusive with `default_harness_name`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[schema(value_type = Option<String>, example = "harness_01933b5a000070008000000000000602")]
-    #[serde(default, deserialize_with = "double_option")]
-    pub default_harness_id: Option<Option<everruns_contracts::typed_id::HarnessId>>,
-    /// Alternative to `default_harness_id` — looked up by stable name within the org.
-    /// Mutually exclusive with `default_harness_id`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[schema(example = "conversation")]
-    pub default_harness_name: Option<String>,
-    /// Base harness to use when a session is started without an explicit harness_id.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[schema(value_type = Option<String>, example = "harness_01933b5a000070008000000000000601")]
-    #[serde(default, deserialize_with = "double_option")]
-    pub base_harness_id: Option<Option<everruns_contracts::typed_id::HarnessId>>,
     /// Org-level default provider per service (EVE-569). Maps a service kind
     /// (`chat`, `embeddings`, `realtime`, `images`, `rerank`) to the provider id
     /// used as that service's default, consulted after an explicit binding and
@@ -217,11 +191,6 @@ pub struct UpdateOrganizationRequest {
     /// open and Slack stays silent, never falling back to the deployment.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub system_decisions: Option<crate::storage::SystemDecisions>,
-    /// How many agents one AgentID owner may sign in to this organization's
-    /// Public Chat channels. Pass null to use the platform default (5).
-    #[serde(default, deserialize_with = "double_option")]
-    #[schema(value_type = Option<i32>, example = 5, minimum = 0)]
-    pub agentid_agents_per_owner: Option<Option<i32>>,
     /// Web search defaults; replaces the stored defaults as a whole. Omitted
     /// fields take their built-in default. `provider` cannot be
     /// `org_default`, `account_id` and `automatic_order` entries must name

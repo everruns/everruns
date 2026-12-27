@@ -4,7 +4,7 @@ description: The File System capability adds read_many_files, which reads 2 to 1
 date: 2026-08-24
 kind: feature
 significance: notable
-products: [platform, cloud, framework]
+products: [platform, framework]
 surfaces: [agent]
 release: "0.22.0"
 links:

@@ -41,7 +41,9 @@ use everruns_contracts::driver_registry::{
     LlmResponse, LlmResponseStream, Message,
 };
 use everruns_contracts::error::Result;
-use everruns_contracts::model::{Modality, ModelLimits, ModelModalities, ModelProfile};
+use everruns_contracts::model::{
+    Modality, ModelLimits, ModelModalities, ModelProfile, ReasoningEffort,
+};
 use everruns_contracts::openai_protocol::{models_url_for_api_url, url_host_eq};
 use everruns_contracts::{BearerAuth, Provider, ProviderEndpoint};
 
@@ -112,8 +114,10 @@ impl MistralChatDriver {
 }
 
 /// `config` with a reasoning grade the model does not offer snapped to the
-/// highest grade it does. Unprofiled models pass through untouched: there is
-/// nothing to check the grade against.
+/// nearest grade it does at or above the one asked for, else its highest
+/// (Mistral 5 takes low/high/max, so medium becomes high, not max).
+/// Unprofiled models pass through untouched: there is nothing to check the
+/// grade against.
 pub(crate) fn supported_effort(config: &LlmCallConfig) -> std::borrow::Cow<'_, LlmCallConfig> {
     let Some(requested) = config.reasoning_effort.filter(|e| e.requests_reasoning()) else {
         return std::borrow::Cow::Borrowed(config);
@@ -128,8 +132,14 @@ pub(crate) fn supported_effort(config: &LlmCallConfig) -> std::borrow::Cow<'_, L
     if offered.iter().any(|value| value.value == requested) {
         return std::borrow::Cow::Borrowed(config);
     }
+    let rank = |effort: ReasoningEffort| effort as u8;
     let mut snapped = config.clone();
-    snapped.reasoning_effort = offered.last().map(|value| value.value);
+    snapped.reasoning_effort = offered
+        .iter()
+        .map(|value| value.value)
+        .filter(|value| value.requests_reasoning() && rank(*value) >= rank(requested))
+        .min_by_key(|value| rank(*value))
+        .or_else(|| offered.last().map(|value| value.value));
     std::borrow::Cow::Owned(snapped)
 }
 
@@ -389,6 +399,8 @@ pub const MISTRAL_RECOMMENDED: everruns_contracts::recommended_models::ProviderR
         provider: "mistral",
         recommended_models: &[
             "mistral-large-4",
+            "mistral-5-flash",
+            "mistral-5-nano",
             "magistral-medium-latest",
             "mistral-medium-latest",
             "devstral-medium-latest",
@@ -468,7 +480,7 @@ pub fn from_env(
 mod tests {
     use super::*;
     use everruns_contracts::driver_registry::{LlmStreamEvent, MessageRole, ProviderConfig};
-    use everruns_contracts::model::ReasoningEffort;
+
     use futures::StreamExt;
     use serde_json::{Value, json};
     use wiremock::matchers::{header, method, path};
@@ -661,6 +673,26 @@ mod tests {
                 "magistral-medium-latest",
                 ReasoningEffort::Medium,
                 Some(ReasoningEffort::Medium),
+            ),
+            (
+                "mistral-5-flash",
+                ReasoningEffort::Medium,
+                Some(ReasoningEffort::High),
+            ),
+            (
+                "mistral-5-0-nano",
+                ReasoningEffort::Minimal,
+                Some(ReasoningEffort::Low),
+            ),
+            (
+                "mistral-5-nano",
+                ReasoningEffort::Xhigh,
+                Some(ReasoningEffort::Max),
+            ),
+            (
+                "mistral-5-nano",
+                ReasoningEffort::Max,
+                Some(ReasoningEffort::Max),
             ),
         ] {
             let mut config = LlmCallConfig::new(model);

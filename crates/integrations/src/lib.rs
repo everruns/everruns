@@ -31,8 +31,6 @@ pub mod github;
 pub mod image_generation;
 #[cfg(feature = "kubernetes-sandbox")]
 pub mod kubernetes_sandbox;
-#[cfg(feature = "lua")]
-pub mod lua;
 #[cfg(feature = "modal")]
 pub mod modal;
 #[cfg(feature = "openai-decisions")]
@@ -47,6 +45,8 @@ pub mod sandbox_guest;
 pub mod slack_channel;
 #[cfg(feature = "typesafe")]
 pub mod typesafe;
+#[cfg(feature = "video-generation")]
+pub mod video_generation;
 #[cfg(feature = "web-fetch")]
 pub mod web_fetch;
 #[cfg(feature = "web-search")]

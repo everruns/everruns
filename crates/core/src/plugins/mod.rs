@@ -14,6 +14,7 @@ mod environment;
 pub mod file_set;
 mod hooks;
 mod icon;
+mod installs;
 pub mod manifest;
 
 pub use compiler::{CompiledPlugin, compile_plugin};

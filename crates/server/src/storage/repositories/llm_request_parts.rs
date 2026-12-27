@@ -5,9 +5,9 @@
 // - One row per distinct part of a session's prompts, keyed by
 //   (session, SHA-256 of the part's JSON). A part that repeats in every call
 //   of a turn is written once; the next call only adds its new messages.
-// - With object storage configured, the bytes go to
-//   `llm-request-parts/{session}/{digest}` and the row keeps the key; the
-//   object is written before its row, so a row never names a missing object.
+// - With object storage configured, a call's new parts go to one object and
+//   each row keeps its part's place in it (`llm_request_packs.rs`); the
+//   object is written before its rows, so a row never names a missing object.
 //   Without it, the bytes are inline in `body` (PostgreSQL compresses them).
 //   The blob GC scans only `workspaces/` and `images/`, so it never sees
 //   these objects.
@@ -21,14 +21,13 @@ use std::collections::{HashMap, HashSet};
 
 use anyhow::Result;
 use everruns_core::events::RequestPartBytes;
-use futures::{StreamExt, TryStreamExt};
 use uuid::Uuid;
 
 use super::Database;
-use crate::storage::blob_store::BlobMetadata;
+use super::llm_request_packs::{put_pack, read_parts};
 
 /// Object puts or gets one call runs at once.
-const BLOB_CONCURRENCY: usize = 16;
+pub(super) const BLOB_CONCURRENCY: usize = 16;
 
 /// Bytes of object-stored parts kept in process.
 const CACHE_BYTES: u64 = 64 * 1024 * 1024;
@@ -44,10 +43,6 @@ fn cache() -> &'static moka::sync::Cache<String, std::sync::Arc<Vec<u8>>> {
             })
             .build()
     })
-}
-
-fn blob_key(session_id: Uuid, digest: &str) -> String {
-    format!("llm-request-parts/{session_id}/{digest}")
 }
 
 impl Database {
@@ -84,24 +79,7 @@ impl Database {
             .collect();
         let (bodies, keys): (Vec<Option<Vec<u8>>>, Vec<Option<String>>) = match self.blob_store() {
             Some(store) => {
-                let keys: Vec<String> = digests.iter().map(|d| blob_key(session_id, d)).collect();
-                futures::stream::iter(new.into_iter().zip(keys.iter().cloned()))
-                    .map(|(part, key)| {
-                        let store = store.clone();
-                        async move {
-                            let metadata = BlobMetadata::new(
-                                "llm_request_part",
-                                serde_json::json!({
-                                    "session_id": session_id,
-                                    "digest": part.digest,
-                                }),
-                            );
-                            store.put(&key, part.bytes, &metadata).await
-                        }
-                    })
-                    .buffer_unordered(BLOB_CONCURRENCY)
-                    .try_collect::<Vec<()>>()
-                    .await?;
+                let keys = put_pack(store, session_id, &new).await?;
                 (vec![None; keys.len()], keys.into_iter().map(Some).collect())
             }
             None => (
@@ -170,21 +148,10 @@ impl Database {
             );
             return Ok(out);
         };
-        let fetched: Vec<(String, Option<Vec<u8>>)> = futures::stream::iter(remote)
-            .map(|(digest, key)| {
-                let store = store.clone();
-                async move {
-                    let bytes = store.get(&key).await?;
-                    if let Some(bytes) = &bytes {
-                        cache().insert(key, std::sync::Arc::new(bytes.clone()));
-                    }
-                    anyhow::Ok((digest, bytes))
-                }
-            })
-            .buffer_unordered(BLOB_CONCURRENCY)
-            .try_collect()
-            .await?;
-        out.extend(fetched.into_iter().filter_map(|(d, b)| b.map(|b| (d, b))));
+        for (digest, key, bytes) in read_parts(store, remote).await? {
+            cache().insert(key, std::sync::Arc::new(bytes.clone()));
+            out.insert(digest, bytes);
+        }
         Ok(out)
     }
 }

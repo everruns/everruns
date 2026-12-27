@@ -4,7 +4,7 @@ description: "Sessions that use a ChatGPT plan connection no longer fail with HT
 date: 2026-10-09
 kind: fix
 significance: minor
-products: [platform, cloud, framework]
+products: [platform, framework]
 surfaces: [api]
 release: "0.47.0"
 links:

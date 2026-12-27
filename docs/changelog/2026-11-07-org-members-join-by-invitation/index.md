@@ -4,7 +4,7 @@ description: Org admins can no longer add an existing user by ID, and callers th
 date: 2026-11-07
 kind: breaking
 significance: notable
-products: [platform, cloud]
+products: [platform]
 release: "0.52.0"
 surfaces: [api, agent]
 links:

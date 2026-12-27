@@ -86,9 +86,7 @@ pub async fn present(ctx: &Ctx, row: HealthIssueRow) -> Result<HealthIssue, Comm
             .is_none_or(|e| Some(e.updated_at) != row.channel_revision),
         None => false,
     };
-    let stale = revision_changed
-        || Utc::now() - row.last_checked_at > chrono::Duration::minutes(15)
-        || row.error_code.as_deref() == Some("verification_unavailable");
+    let stale = is_stale(&row, revision_changed, Utc::now());
     let fixers = super::fixers::fixers_for(ctx, &row).await?;
     let investigation = match row.subject_id {
         Some(_) => ctx
@@ -138,6 +136,25 @@ pub async fn present(ctx: &Ctx, row: HealthIssueRow) -> Result<HealthIssue, Comm
         investigation,
         fixers,
     })
+}
+
+/// Whether the issue's last result is too old to trust.
+///
+/// An agent's own report is never re-observed: nothing can tell when it is
+/// fixed, so it stays open until a person resolves it (see `agent_reports`).
+/// Judging it by its last check would flag every report "Verification stale"
+/// fifteen minutes after it was filed.
+pub(super) fn is_stale(
+    row: &HealthIssueRow,
+    revision_changed: bool,
+    now: chrono::DateTime<Utc>,
+) -> bool {
+    if super::agent_reports::owns(&row.code) {
+        return false;
+    }
+    revision_changed
+        || now - row.last_checked_at > chrono::Duration::minutes(15)
+        || row.error_code.as_deref() == Some("verification_unavailable")
 }
 
 async fn require_access(ctx: &Ctx) -> Result<(), CommandError> {

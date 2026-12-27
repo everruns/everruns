@@ -2,14 +2,13 @@
 
 import { useUiTranslations } from "@/providers/locale-provider";
 import Link from "next/link";
-import { ChevronRight, Copy, ExternalLink, MoreHorizontal } from "lucide-react";
+import { ChevronRight, MoreHorizontal } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuPositioner,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { EntityStatus, type EntityStatusTone } from "@/components/ui/entity-status";
@@ -21,7 +20,6 @@ import {
   channelFacts,
   channelStatus,
   lastUsedLabel,
-  publicChatUrl,
   type ChannelStatus,
 } from "./channel-summary";
 
@@ -86,8 +84,7 @@ function ChannelListRow({
   const status = channelStatus(channel);
   const name = channelDisplayName(channel);
   const live = channel.enabled && channel.status === "live";
-  const link = channel.channel_type === "public_chat" ? publicChatUrl(channel.id) : null;
-  const hasMenu = !!link || !!onPublishChange;
+  const hasMenu = !!onPublishChange;
   return (
     <div
       role="row"
@@ -148,21 +145,6 @@ function ChannelListRow({
             </DropdownMenuTrigger>
             <DropdownMenuPositioner align="end">
               <DropdownMenuContent>
-                {link && (
-                  <>
-                    <DropdownMenuItem onClick={() => void navigator.clipboard?.writeText(link)}>
-                      <Copy className="size-4" />
-                      {ui("Copy link")}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      onClick={() => window.open(link, "_blank", "noopener,noreferrer")}
-                    >
-                      <ExternalLink className="size-4" />
-                      {ui("Open chat page")}
-                    </DropdownMenuItem>
-                  </>
-                )}
-                {link && onPublishChange && <DropdownMenuSeparator />}
                 {onPublishChange && (
                   <DropdownMenuItem
                     disabled={publishPending}

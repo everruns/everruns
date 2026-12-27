@@ -4,7 +4,7 @@ description: Each turn gets one report of its plan, steps, what it waits on and 
 date: 2026-10-24
 kind: feature
 significance: major
-products: [platform, cloud]
+products: [platform]
 release: "0.49.0"
 surfaces: [ui, api]
 links:

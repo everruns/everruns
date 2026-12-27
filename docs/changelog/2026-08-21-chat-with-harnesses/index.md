@@ -4,12 +4,12 @@ description: The New chat picker lists active harnesses, including Generic, Base
 date: 2026-08-21
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui]
 release: "0.21.0"
 visual: "New chat picker at /chats/new showing the Harnesses and Agents groups; crop to the picker"
 links:
-  docs: [/features/harnesses/, /built-ins/harnesses/generic/]
+  docs: [/features/harnesses/]
   prs: [everruns/everruns#3262]
 ---
 
@@ -17,4 +17,4 @@ links:
 
 The thread names the harness as its counterpart and appears in the Chats list like any other chat.
 
-See [Harnesses](/features/harnesses/), [Generic harness](/built-ins/harnesses/generic/) and [#3262](https://github.com/everruns/everruns/pull/3262).
+See [Harnesses](/features/harnesses/) and [#3262](https://github.com/everruns/everruns/pull/3262).

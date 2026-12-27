@@ -1,4 +1,5 @@
 export type {} from "./resource-localization-types";
+export type {} from "./capability-tier-types";
 export * from "./schema-types";
 export * from "./legacy-api-types";
 export * from "./observer-types";

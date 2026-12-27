@@ -22,6 +22,9 @@ pub(super) fn model_card_url(canonical: &str) -> Option<&'static str> {
             "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html"
         }
         "claude-haiku-5-5" => "https://www.anthropic.com/claude-haiku-5-5-system-card",
+        "claude-opus-5-6" | "claude-sonnet-5-6" => {
+            "https://www.anthropic.com/document/claude-opus-5-6-sonnet-5-6-system-card"
+        }
         "claude-sonnet-5-5" => "https://www.anthropic.com/claude-sonnet-5-5-system-card",
         "claude-opus-5-5" => "https://www.anthropic.com/claude-opus-5-5-system-card",
         "claude-fable-5-2" | "claude-mythos-5-2" => {

@@ -82,7 +82,7 @@ Key decisions:
 
 ## Capability config mechanism
 
-`WebFetchCapability` implements `tools_with_config` and `system_prompt_contribution_with_config` on the `Capability` trait. These methods read the per-capability config JSON during capability collection, enabling file download when `enable_file_download: true` is set. Generic and Chat harnesses set this config alongside `session_file_system`.
+`WebFetchCapability` implements `tools_with_config` and `system_prompt_contribution` on the `Capability` trait. These methods read the per-capability config JSON during capability collection, enabling file download when `enable_file_download: true` is set. Generic and Chat harnesses set this config alongside `session_file_system`.
 
 ## Request signing
 

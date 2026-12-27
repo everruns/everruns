@@ -6,8 +6,10 @@ impl ReasonAtom {
     pub(crate) fn with_async_result_sink(
         mut self,
         sink: Arc<dyn crate::engine::async_results::AsyncToolResponseSink>,
+        summary_driver: Arc<dyn crate::engine::driver_registry::ChatDriver>,
     ) -> Self {
         self.async_results = Some(sink);
+        self.async_summary_driver = Some(summary_driver);
         self
     }
 
@@ -22,6 +24,7 @@ impl ReasonAtom {
             causal_context: Default::default(),
             native_async: None,
             async_results: None,
+            async_summary_driver: None,
             context_resolver: Arc::new(context_resolver),
             message_retriever: Arc::new(message_retriever),
             capability_registry,

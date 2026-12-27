@@ -5,7 +5,7 @@ date: 2026-11-04
 release: "0.51.0"
 kind: fix
 significance: minor
-products: [framework, platform, cloud]
+products: [framework, platform]
 surfaces: [code, ui, agent]
 ---
 

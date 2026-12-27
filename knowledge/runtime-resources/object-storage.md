@@ -244,7 +244,8 @@ counters; each pass also logs a summary (listed, deleted, bytes, live pointers).
 
 | Variable | Default | Description |
 |---|---|---|
-| `STORAGE_BLOB_BACKEND` | `db` | `db` keeps bytes inline (current behavior); `s3` offloads to object storage. |
+| `STORAGE_BLOB_BACKEND` | `db` | `db` keeps bytes inline (current behavior); `s3` offloads to object storage; `fs` writes to a local directory. |
+| `STORAGE_FS_ROOT` |, | Required for `fs`. Directory holding the same keys `s3` would (`STORAGE_S3_PREFIX` included), so a bucket copied down serves unchanged. The local backend keeps no object attributes (content type, metadata); readers take those from the database row. |
 | `STORAGE_S3_BUCKET` |, | Required for `s3`. Target bucket. |
 | `STORAGE_S3_REGION` |, | Bucket region (or compatible region label). |
 | `STORAGE_S3_ENDPOINT` |, | Custom endpoint for S3-compatible stores (SeaweedFS, R2). Unset for AWS. |

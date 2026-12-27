@@ -155,3 +155,34 @@ it("offers Retry on a send that was not delivered", () => {
   fireEvent.click(screen.getByRole("button", { name: /turn_retry_send/ }));
   expect(onRetrySend).toHaveBeenCalledWith("client-1");
 });
+
+it("shows the server rejection and request ID beside Retry", () => {
+  render(
+    <List
+      events={[]}
+      pendingSends={[
+        pending({
+          phase: "failed",
+          failureKind: "rejected",
+          error: "Attached image not found",
+          requestId: "req_123",
+        }),
+      ]}
+      onRetrySend={jest.fn()}
+    />,
+  );
+  expect(screen.getByText("Attached image not found")).toBeInTheDocument();
+  expect(screen.getByText(/req_123/)).toBeInTheDocument();
+});
+
+it("calls a timed-out send unconfirmed rather than not delivered", () => {
+  render(
+    <List
+      events={[]}
+      pendingSends={[pending({ phase: "failed", failureKind: "unconfirmed" })]}
+      onRetrySend={jest.fn()}
+    />,
+  );
+  expect(screen.getByText("turn_delivery_unconfirmed")).toBeInTheDocument();
+  expect(screen.queryByText("turn_not_delivered")).not.toBeInTheDocument();
+});

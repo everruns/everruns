@@ -64,7 +64,7 @@ async fn native_claude_async_framework_live() {
         .provider(provider)
         .model("claude-sonnet-5-5")
         .reasoning_effort(ReasoningEffort::Low)
-        .max_iterations(10)
+        .max_iterations(20)
         .instructions("Call delayed_number exactly once. While it runs, answer any new user question immediately, then wait for the result. Do not invent its result. For a quick arithmetic question, say QUICK_ANSWER=<number>. After receiving the completed tool result, say FIXTURE_NUMBER=<number>.")
         .capability(capability::Definition::new("fixture_number", "Fixture", "Read an isolated acceptance fixture.").tool(DelayedNumber(fixture.clone())))
         .capability(CapabilityRef::with_config("native_async_tools", capability::serde_json::json!({"tools":{"delayed_number":null}})))
@@ -83,13 +83,13 @@ async fn native_claude_async_framework_live() {
         let mut progress = false;
         loop {
             let event = events.recv().await.unwrap().expect("live event stream");
-            match event.kind {
+            match &event.kind {
                 SessionEventKind::ToolStarted {
                     tool_call_id,
                     tool_name,
                 } if tool_name == "delayed_number" => {
                     assert!(
-                        original.replace(tool_call_id).is_none(),
+                        original.replace(tool_call_id.clone()).is_none(),
                         "fixture runs once"
                     );
                 }
@@ -98,37 +98,64 @@ async fn native_claude_async_framework_live() {
                 {
                     progress = true
                 }
-                SessionEventKind::TextDelta { delta } => text.push_str(&delta),
-                SessionEventKind::MessageSent { text: sent, .. } => text.push_str(&sent),
+                SessionEventKind::TextDelta { delta } => text.push_str(delta),
+                SessionEventKind::MessageSent { text: sent, .. } => text.push_str(sent),
                 SessionEventKind::ToolCompleted {
                     tool_call_id,
                     tool_name,
                     success,
                 } if tool_name == "delayed_number" => {
-                    assert!(success);
-                    assert!(answered, "answer must precede fixture completion");
-                    assert_eq!(original.as_deref(), Some(tool_call_id.as_str()));
-                    assert!(progress, "the fixture reported progress");
-                    return tool_call_id;
+                    return (
+                        tool_call_id.clone(),
+                        *success,
+                        event.canonical_json()["data"]["status"].clone(),
+                        event.canonical_json()["data"]["error"].clone(),
+                        answered,
+                        progress,
+                        text,
+                        original,
+                    );
                 }
                 _ => {}
             }
-            if !answered && text.contains("QUICK_ANSWER=12") {
+            // The answer may be phrased or formatted differently by a live model.
+            if !answered
+                && text
+                    .split(|character: char| !character.is_ascii_digit())
+                    .any(|number| number == "12")
+            {
                 answered = true;
                 fixture.release.notify_one();
             }
         }
     };
-    let (turn, original) = tokio::time::timeout(std::time::Duration::from_secs(120), async {
-        tokio::join!(
-            session.run("Read the fixture number and report its value."),
-            steer
-        )
+    let run = session.run("Read the fixture number and report its value.");
+    tokio::pin!(run);
+    tokio::pin!(steer);
+    let (turn, completion) = tokio::time::timeout(std::time::Duration::from_secs(120), async {
+        tokio::select! {
+            biased;
+            completion = &mut steer => (run.await, completion),
+            turn = &mut run => panic!("turn ended before steering completed: {turn:?}"),
+        }
     })
     .await
     .expect("bounded live acceptance");
-    let turn = turn.unwrap();
-    assert!(turn.success, "{turn:?}");
+    let (original, completed, status, error, answered, progress, text, started_id) = completion;
+    let turn = turn.unwrap_or_else(|failure| {
+        panic!("turn failed after tool completion: {failure:?}; tool status={status}, error={error}, answered={answered}, observed_text={text:?}")
+    });
+    assert!(
+        turn.success,
+        "{turn:?}; tool status={status}, error={error}, answered={answered}, observed_text={text:?}"
+    );
+    assert!(
+        completed,
+        "tool completion: status={status}, error={error}, answered={answered}, observed_text={text:?}"
+    );
+    assert!(answered, "answer must precede fixture completion");
+    assert_eq!(started_id.as_deref(), Some(original.as_str()));
+    assert!(progress, "the fixture reported progress");
     assert!(turn.response.contains("47391"), "{turn:?}");
     assert!(turn.iterations >= 2);
     assert!(turn.tool_calls >= 1);

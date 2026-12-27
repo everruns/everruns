@@ -4,7 +4,7 @@ description: "An agent's Communication setting can be Explicit, so assistant tex
 date: 2026-10-10
 kind: feature
 significance: notable
-products: [platform, cloud, framework, cli]
+products: [platform, framework, cli]
 surfaces: [ui, api, code, agent]
 release: "0.48.0"
 links:

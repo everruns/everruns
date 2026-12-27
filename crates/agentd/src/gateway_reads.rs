@@ -24,7 +24,7 @@ use axum::http::StatusCode;
 use everruns_contracts::dataplane::{SessionEventPage, SessionEventRow, SessionTraceRows};
 use everruns_contracts::typed_id::SessionId;
 use everruns_core::events::Event;
-use everruns_core::session_trace::{TraceWorkingSet, trace_event};
+use everruns_core::session_trace::{TraceSnapshot, TraceWorkingSet, trace_event};
 use serde_json::Value;
 
 use crate::gateway::Gateway;
@@ -59,34 +59,76 @@ pub async fn read(
         // Whole-log folds read the log a byte-bounded page at a time and
         // keep only their narrow rows (2026-12-04: loading a long session's
         // whole log with its payloads can run a shard node out of memory).
-        "cost" => {
-            let mut fold = everruns_contracts::runtime::session_cost::CostFold::default();
-            fold_log(gateway, session, |event| fold.push(event)).await?;
-            json(serde_json::to_value(fold.finish()))
-        }
-        "trace" => {
-            let mut fold = TraceFold::default();
-            fold_log(gateway, session, |event| fold.push(event)).await?;
-            json(serde_json::to_value(fold.finish()))
-        }
+        "cost" => match crate::gateway_v1::read_cost(gateway, session).await {
+            // Checkpoints on the shard (`spend_index.rs`); a shard without
+            // the route (mid-rollout) is walked, its other events skipped.
+            Ok(inputs) => json(serde_json::to_value(inputs)),
+            Err(error) => {
+                tracing::debug!(%session, ?error, "cost checkpoints unavailable, walking the log");
+                let mut fold = everruns_contracts::runtime::session_cost::CostFold::default();
+                crate::gateway_v1::each_event_page_of(
+                    gateway,
+                    session,
+                    0,
+                    i32::MAX,
+                    &crate::spend_index::COST_TYPES,
+                    |page| {
+                        page.iter().for_each(|event| fold.push(event));
+                        true
+                    },
+                )
+                .await?;
+                json(serde_json::to_value(fold.finish()))
+            }
+        },
+        "trace" => match crate::gateway_v1::read_trace(gateway, session).await {
+            // The shard goes on from its latest trace checkpoint
+            // (`trace_index.rs`); a shard without the route (mid-rollout)
+            // is walked.
+            Ok(rows) => json(serde_json::to_value(rows)),
+            Err(error) => {
+                tracing::debug!(%session, ?error, "trace checkpoints unavailable, walking the log");
+                let mut fold = TraceFold::default();
+                fold_log(gateway, session, |event| fold.push(event)).await?;
+                json(serde_json::to_value(fold.finish()))
+            }
+        },
         // Spend inputs: model calls, failed turns, image results and the
         // children the session started; the control plane prices them.
         "spend" => {
-            let mut inputs = everruns_contracts::runtime::session_spend::SpendInputs::default();
-            let mut trace = TraceFold::default();
-            crate::gateway_v1::each_event_page(gateway, session, 0, i32::MAX, |page| {
-                let part = everruns_contracts::runtime::session_spend::spend_inputs(&page);
-                inputs.calls.extend(part.calls);
-                inputs.turns.extend(part.turns);
-                inputs.image_results.extend(part.image_results);
-                for event in &page {
-                    trace.push_child(event);
+            // The shard keeps each stored segment's part, so this reads the
+            // resident tail only (`spend_index.rs`). A shard without the
+            // route (mid-rollout) is walked, its other events skipped.
+            match crate::gateway_v1::read_spend(gateway, session).await {
+                Ok(inputs) => json(serde_json::to_value(inputs)),
+                Err(error) => {
+                    tracing::debug!(%session, ?error, "spend index unavailable, walking the log");
+                    let mut inputs =
+                        everruns_contracts::runtime::session_spend::SpendInputs::default();
+                    let mut trace = TraceFold::default();
+                    crate::gateway_v1::each_event_page_of(
+                        gateway,
+                        session,
+                        0,
+                        i32::MAX,
+                        &crate::spend_index::SPEND_TYPES,
+                        |page| {
+                            let part =
+                                everruns_contracts::runtime::session_spend::spend_inputs(&page);
+                            inputs.calls.extend(part.calls);
+                            inputs.turns.extend(part.turns);
+                            inputs.image_results.extend(part.image_results);
+                            for event in &page {
+                                trace.push_child(event);
+                            }
+                            true
+                        },
+                    )
+                    .await?;
+                    inputs.children = trace.children.into_iter().map(|(_, child)| child).collect();
+                    json(serde_json::to_value(inputs))
                 }
-                true
-            })
-            .await?;
-            inputs.children = trace.children.into_iter().map(|(_, child)| child).collect();
-            json(serde_json::to_value(inputs))
+            }
         }
         "events" | "canonical-inputs" => {
             // THREAT[TM-SLACK-005]: only this link-authenticated, org-owned
@@ -285,6 +327,13 @@ async fn fold_log(
     .await
 }
 
+/// A [`TraceFold`] as it stands after part of a log (`trace_index.rs`).
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+pub(crate) struct TraceFoldSnapshot {
+    set: TraceSnapshot,
+    children: Vec<(String, String)>,
+}
+
 /// The trace rows of a session, an event at a time in sequence order.
 #[derive(Default)]
 pub struct TraceFold {
@@ -305,6 +354,21 @@ impl TraceFold {
             && let Some(child) = child_session(event)
         {
             self.children.push(child);
+        }
+    }
+
+    /// What the fold holds, to go on from later ([`resume`](Self::resume)).
+    pub(crate) fn snapshot(&self) -> TraceFoldSnapshot {
+        TraceFoldSnapshot {
+            set: self.set.snapshot(),
+            children: self.children.clone(),
+        }
+    }
+
+    pub(crate) fn resume(snapshot: TraceFoldSnapshot) -> Self {
+        Self {
+            set: TraceWorkingSet::resume(snapshot.set),
+            children: snapshot.children,
         }
     }
 
@@ -334,7 +398,7 @@ pub fn trace_rows(events: &[Event]) -> SessionTraceRows {
 /// `(tool call id, child session id)` of a finished call that started a
 /// subagent: its result names the child (`delegation_result.rs`). The
 /// control plane links a v1 call through its spawn handles instead.
-fn child_session(event: &Event) -> Option<(String, String)> {
+pub(crate) fn child_session(event: &Event) -> Option<(String, String)> {
     let data = serde_json::to_value(&event.data).ok()?;
     let call = data["tool_call"]["id"]
         .as_str()
@@ -451,10 +515,22 @@ impl Range {
 
 /// Sequences one newest-first window reads before checking whether it has
 /// what it was asked for.
-const NEWEST_FIRST_WINDOW: i32 = 2_000;
+pub(crate) const NEWEST_FIRST_WINDOW: i32 = 2_000;
+
+/// The first newest-first window. Decision (2026-12-18): a read wanting the
+/// newest few rows started with a full 2,000-event window, so on a session
+/// whose recent events sit in one large stored segment it paged that
+/// segment several times (every 4 MiB page reloads it) before answering;
+/// Housekeeping's `events?limit=3` took over two minutes after a cell
+/// restart. Windows now start here and grow fourfold up to the full size,
+/// so a newest read touches only the tail it needs.
+pub(crate) const NEWEST_FIRST_START: i32 = 32;
 
 /// The session's last committed sequence (`SessionView::last_sequence`).
-async fn last_sequence(gateway: &Arc<Gateway>, session: SessionId) -> Result<i32, ApiError> {
+pub(crate) async fn last_sequence(
+    gateway: &Arc<Gateway>,
+    session: SessionId,
+) -> Result<i32, ApiError> {
     use crate::api::{Lookup, SessionView};
     let gw = gateway.clone();
     let view = gateway
@@ -519,12 +595,13 @@ where
     let keep = range.last.map_or(MAX_EVENTS, |last| last.min(MAX_EVENTS));
     let wants_all_messages = range.last.is_none() && !range.messages.is_empty();
     let mut hi = range.to.min(head);
+    let mut size = NEWEST_FIRST_START.min(window);
     // Newest first while collecting; reversed at the end.
     let mut rows: Vec<SessionEventRow> = Vec::new();
     let mut bytes = 0usize;
     let mut found = std::collections::HashSet::new();
     'windows: while hi >= range.from && keep > 0 {
-        let lo = hi.saturating_sub(window - 1).max(range.from);
+        let lo = hi.saturating_sub(size - 1).max(range.from);
         let events = read(lo, hi).await?;
         for event in events.iter().rev() {
             if !range.matching(std::slice::from_ref(event)).any(|_| true) {
@@ -550,6 +627,7 @@ where
             break;
         }
         hi = lo - 1;
+        size = size.saturating_mul(4).min(window);
     }
     rows.reverse();
     Ok(rows)
@@ -734,6 +812,62 @@ mod tests {
         let (rows, reads) = walk(&log, "messages=message_missing&from=9981").await;
         assert!(rows.is_empty());
         assert_eq!(reads.last(), Some(&(9_981, 9_990)));
+    }
+
+    #[tokio::test]
+    async fn a_newest_read_starts_small_and_grows_its_window() {
+        // 2026-12-18: `limit=3` on Housekeeping read a 2,000-event window
+        // first. Now it reads 32, then 128, 512, 2,000 at most.
+        let session = SessionId::new();
+        let id = TurnId::new();
+        let log: Vec<Event> = (1..=10_000)
+            .map(|seq| {
+                if seq == 9_000 {
+                    input(session, seq)
+                } else {
+                    turn(session, id, "turn.started", seq)
+                }
+            })
+            .collect();
+        let range = Range::parse(Some("last=3")).unwrap();
+        let mut reads = Vec::new();
+        let rows = newest_first_from(&range, false, 10_000, NEWEST_FIRST_WINDOW, |lo, hi| {
+            reads.push((lo, hi));
+            let window: Vec<Event> = log
+                .iter()
+                .filter(|e| e.sequence.is_some_and(|s| (lo..=hi).contains(&s)))
+                .cloned()
+                .collect();
+            async move { Ok(window) }
+        })
+        .await
+        .unwrap();
+        assert_eq!(rows.len(), 3);
+        assert_eq!(reads, vec![(9_969, 10_000)]);
+
+        let range = Range::parse(Some("types=input.message&last=1")).unwrap();
+        let mut reads = Vec::new();
+        let rows = newest_first_from(&range, true, 10_000, NEWEST_FIRST_WINDOW, |lo, hi| {
+            reads.push((lo, hi));
+            let window: Vec<Event> = log
+                .iter()
+                .filter(|e| e.sequence.is_some_and(|s| (lo..=hi).contains(&s)))
+                .cloned()
+                .collect();
+            async move { Ok(window) }
+        })
+        .await
+        .unwrap();
+        assert_eq!(rows[0].sequence, 9_000);
+        assert_eq!(
+            reads,
+            vec![
+                (9_969, 10_000),
+                (9_841, 9_968),
+                (9_329, 9_840),
+                (7_329, 9_328)
+            ]
+        );
     }
 
     #[test]

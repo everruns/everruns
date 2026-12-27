@@ -93,8 +93,14 @@ impl PgSandboxCheckpointStore {
                 profile_name = EXCLUDED.profile_name,
                 profile_snapshot = EXCLUDED.profile_snapshot,
                 environment_revision_id = EXCLUDED.environment_revision_id,
+                desired_state = CASE WHEN sandboxes.released_at IS NULL
+                    THEN sandboxes.desired_state ELSE 'ready' END,
+                released_at = NULL,
                 updated_at = NOW()
             WHERE sandboxes.profile_snapshot IS NULL
+               -- A sandbox the session's agent dropped is pinned anew
+               -- when the agent sets one again.
+               OR sandboxes.released_at IS NOT NULL
                OR (sandboxes.profile_name = EXCLUDED.profile_name
                    AND sandboxes.profile_snapshot = EXCLUDED.profile_snapshot
                    AND sandboxes.provider = EXCLUDED.provider)
@@ -123,6 +129,47 @@ impl PgSandboxCheckpointStore {
         self.get_primary_sandbox(session_id)
             .await?
             .ok_or_else(|| SandboxStateError::Storage("pinned Sandbox disappeared".to_string()))
+    }
+
+    /// Release `session_id`'s primary sandbox: its agent dropped it or
+    /// changed it to another kind, so the session no longer runs this one.
+    /// The row stays as history; the provider resource is reclaimed by its
+    /// lease cleanup and the orphan scan, as for a deleted session.
+    ///
+    /// Decision: its instances are retired and the row forgets its current
+    /// one in the same statement. A later pin reuses this row (one per
+    /// session), and a kept instance would make the session resume the old
+    /// provider's box under the new specification.
+    /// Whether a pinned sandbox was released.
+    pub async fn release_primary_sandbox(
+        &self,
+        session_id: SessionId,
+    ) -> Result<bool, SandboxStateError> {
+        let released: i64 = sqlx::query_scalar(
+            r#"
+            WITH released AS (
+                UPDATE sandboxes
+                SET released_at = NOW(), desired_state = 'deleted',
+                    observed_state = 'absent', current_instance_id = NULL,
+                    updated_at = NOW()
+                WHERE session_id = $1
+                  AND profile_snapshot IS NOT NULL
+                  AND released_at IS NULL
+                RETURNING id
+            ), retired AS (
+                UPDATE sandbox_instances i
+                SET retired_at = NOW(), updated_at = NOW()
+                FROM released r
+                WHERE i.sandbox_id = r.id AND i.retired_at IS NULL
+            )
+            SELECT COUNT(*) FROM released
+            "#,
+        )
+        .bind(session_id)
+        .fetch_one(&self.tx_pool)
+        .await
+        .map_err(state_storage_error)?;
+        Ok(released > 0)
     }
 
     pub async fn get_primary_sandbox(
@@ -154,6 +201,7 @@ impl PgSandboxCheckpointStore {
             FROM sandboxes
             WHERE session_id = $1
               AND profile_snapshot IS NOT NULL
+              AND released_at IS NULL
             "#,
         )
         .bind(session_id)

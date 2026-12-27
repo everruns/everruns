@@ -1,7 +1,7 @@
 ---
 title: Publish an Agent to Slack
 description: Add a Slack channel to an Agent, publish it, connect a Slack workspace, and verify the first message.
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 This guide deploys an Agent as a Slack bot through an Agent-owned channel. For Slack scopes, manual setup, and troubleshooting, see [Slack Integration](/capabilities/slack/).
@@ -25,7 +25,8 @@ This guide deploys an Agent as a Slack bot through an Agent-owned channel. For S
 
 | Strategy | Behaviour | Use when |
 |---|---|---|
-| `per_channel` (default) | One session per channel | A teammate in the room, context shared across the channel |
+| `coordinated` (default) | One coordinator per channel; work runs in threads that answer where people asked | A teammate in the room that takes on several pieces of work at once |
+| `per_channel` | One session per channel | A teammate in the room, context shared across the channel |
 | `per_thread` | Each Slack thread is its own session | Support bots, Q&A, each thread is a separate conversation |
 | `per_user` | One session per user | Personal assistant, each user has their own ongoing chat |
 

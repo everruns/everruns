@@ -18,7 +18,6 @@ mod test_harness;
 mod agent_activity_test;
 mod agent_avatar_storage_test;
 mod api_integration_test;
-mod harness_levels_test;
 mod mcp_catalog_integration_test;
 mod organization_connections_test;
 mod platform_chat_starter_test;

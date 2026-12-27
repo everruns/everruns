@@ -4,7 +4,7 @@ description: "People who use agents are called actors: the API moves to /v1/plat
 date: 2026-12-09
 kind: breaking
 significance: minor
-products: [platform, cloud, cli]
+products: [platform, cli]
 surfaces: [api, cli]
 links:
   docs: [/getting-started/concepts/]

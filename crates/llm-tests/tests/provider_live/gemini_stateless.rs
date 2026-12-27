@@ -11,7 +11,8 @@ async fn gemini_stateless_replays_without_a_stored_interaction() {
         .expect("Gemini API key required");
     let provider = provider("gemini", key);
     let mut config = LlmCallConfig::new("gemini-4-hydrogen");
-    config.max_tokens = Some(128);
+    // Gemini's reasoning can consume the output budget before a short answer.
+    config.max_tokens = Some(2048);
     config.reasoning_effort = Some(ReasoningEffort::Low);
     config.prefer_non_streaming = true;
     config.capture_request = true;
@@ -37,7 +38,11 @@ async fn gemini_stateless_replays_without_a_stored_interaction() {
         .chat_completion(messages, &config)
         .await
         .expect("stateless replay");
-    assert!(second.text.to_lowercase().contains("cobalt"));
+    assert!(
+        second.text.to_lowercase().contains("cobalt"),
+        "stateless replay answer: {:?}",
+        second.text
+    );
     let body = second.metadata.request_body.expect("captured request");
     assert_eq!(body["store"], false);
     assert_eq!(body["stream"], false);

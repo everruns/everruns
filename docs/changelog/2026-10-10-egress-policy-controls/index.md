@@ -4,7 +4,7 @@ description: "Operators choose open or curated outbound access, every outbound r
 date: 2026-10-10
 kind: feature
 significance: notable
-products: [platform, cloud, cli]
+products: [platform, cli]
 surfaces: [operations, cli]
 release: "0.48.0"
 links:

@@ -361,7 +361,8 @@ clients.
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `STORAGE_BLOB_BACKEND` | No | `db` | `db` keeps bytes inline in PostgreSQL (current behavior); `s3` offloads to object storage. |
+| `STORAGE_BLOB_BACKEND` | No | `db` | `db` keeps bytes inline in PostgreSQL (current behavior); `s3` offloads to object storage; `fs` keeps them in a local directory (one server). |
+| `STORAGE_FS_ROOT` | When `fs` |, | Directory for `fs`. Keys match the `s3` layout (with `STORAGE_S3_PREFIX`), so a copied bucket serves as is. |
 | `STORAGE_S3_BUCKET` | When `s3` |, | Target bucket name. |
 | `STORAGE_S3_REGION` | No |, | Bucket region / region label. |
 | `STORAGE_S3_ENDPOINT` | No |, | Custom endpoint for S3-compatible stores (SeaweedFS, R2). Unset for AWS S3. |
@@ -661,13 +662,17 @@ set these; the Compose guide's `.env` needs the first two.
 |---|---|
 | `EVERRUNS_DP_TOKEN` | Bearer token the data plane and the API use with each other. Shards get the same value as `AGENTD_DP_TOKEN`. Generate with `openssl rand -hex 32`. |
 | `EVERRUNS_DP_KEY` | 32 random bytes in base64 that wrap each organization's data key. Shards get the same value as `AGENTD_DP_KEY`. Generate with `openssl rand -base64 32`. Keep it: a new key cannot open what the old one wrapped. |
-| `EVERRUNS_DEFAULT_DATA_PLANE_URL` | The data plane's gateway: a node of its directory shard, or a Service over its ready nodes, such as `http://shard:7000`. Any node forwards to the shard that holds an organization or session, so one address covers every shard. The API registers it, puts every new organization on it at once, and moves organizations still on data plane v1 there with their sessions ([Moving from data plane v1](/agentd/operations/#moving-from-data-plane-v1)). |
+| `EVERRUNS_DEFAULT_DATA_PLANE_URL` | The data plane's gateway: a node of its directory shard, or a Service over its ready nodes, such as `http://shard:7000`. Any node forwards to the shard that holds an organization or session, so one address covers every shard. The API registers it, and puts every new organization on it at once. Installs still on data plane v1 upgrade through 0.55 first ([Moving from data plane v1](/agentd/operations/#moving-from-data-plane-v1)). |
 | `EVERRUNS_DEFAULT_DATA_PLANE` | That data plane's id. Default `local`. |
+| `AGENTD_FSD_SANDBOX_URL` | On executors: the public origin sandboxes reach the file service at (`/v1/fsd/`), such as `https://everruns.example.com`. New Daytona sandboxes then mount the session's files at `/workspace` ([Session files in sandboxes](/explanation/architecture/#session-files-in-sandboxes)). Compose sets it from `PUBLIC_APP_URL`, the Helm chart from `publicUrl`. Unset: sandboxes get one-way copies. |
 
 When running the roles separately, a shard node with `AGENTD_CONTROL_PLANE`
 also needs nonempty `AGENTD_DP_TOKEN`, `AGENTD_JWKS_URL` and
 `AGENTD_DATA_PLANE`; the platform edge (`everruns-server agentd edge`) also needs
-`AGENTD_DATA_PLANE` and retains the existing `AGENTD_EDGE_*` settings. An install gateway
+`AGENTD_DATA_PLANE` and `AGENTD_EDGE_AGENTD`, the agentd address it sends session
+calls to (a node, or a Service over the ready nodes, such as `http://shard:7000`),
+and retains the existing `AGENTD_EDGE_*` settings. A node with `AGENTD_JWKS_URL`
+accepts the edge's namespace tokens on session routes only. An install gateway
 needs `AGENTD_DP_TOKEN` for its shard requests even when TLS client-certificate
 authentication protects its inbound API. Missing
 settings now stop startup rather than leaving the link or org-token scope open.
@@ -710,7 +715,7 @@ The UI makes all REST API requests (including SSE) to `/api/*` paths. The backen
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `AUTH_MODE` and `AUTH_*` | Depends on `DEPLOYMENT_GRADE` | Authentication mode and its settings (`AUTH_BASE_URL`, `AUTH_JWT_SECRET`, `AUTH_LOGIN_ORIGIN`, and others). See [Authentication](/sre/runbooks/authentication/). |
-| `RATE_LIMIT_API_REQUESTS_PER_MINUTE` | `1200` | API request rate limit per minute. Uses Valkey when `VALKEY_URL` is set, otherwise a per-instance in-memory limiter. |
+| `RATE_LIMIT_API_REQUESTS_PER_MINUTE` | `1200` | API request rate limit per minute. Uses Valkey when `VALKEY_URL` is set, otherwise a per-instance in-memory limiter. A data plane's own calls to the server are counted apart, at 20 times this limit. |
 | `TRUSTED_PROXY_HOPS` | `1` | Number of trusted reverse proxies in front of the server. The client IP is taken from `X-Forwarded-For` counting this many entries from the right. Raise it if a CDN or load balancer sits in front of your reverse proxy. |
 | `EVENT_RETENTION_DAYS` | `0` (disabled) | Archive session events older than this many days. A background task runs hourly. |
 | `DATABASE_POOL_MAX` | Derived | Maximum PostgreSQL connections in the request pool. See [Database pool sizing](#database-pool-sizing). |

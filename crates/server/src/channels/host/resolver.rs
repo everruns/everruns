@@ -105,7 +105,6 @@ impl ServerChannelResolver {
             }
             // The kind is the routing namespace the channel's sessions had.
             ChannelType::AgUi => Kind::Streaming("ag_ui"),
-            ChannelType::PublicChat => Kind::Streaming("public_chat"),
             ChannelType::Fcp => Kind::Streaming("fcp"),
             ChannelType::A2a => {
                 binding = scope.channel.a2a_config()?.session_mode;

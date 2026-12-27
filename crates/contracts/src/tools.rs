@@ -196,6 +196,13 @@ impl ToolExecutionResult {
         ToolExecutionResult::InternalError(ToolInternalError::from_message(message))
     }
 
+    /// A call that failed because `service` could not be reached from
+    /// Everruns: a platform outage, not a missing connection
+    /// ([`crate::dependency_outage`]).
+    pub fn service_unreachable(service: &str) -> Self {
+        ToolExecutionResult::ToolError(crate::dependency_outage::unreachable_message(service))
+    }
+
     /// Signal a provider-only connection requirement.
     pub fn connection_required(provider: impl Into<String>) -> Self {
         ToolExecutionResult::ConnectionRequired {
@@ -311,8 +318,16 @@ impl ToolExecutionResult {
                     "Tool internal error (details hidden from LLM)"
                 );
 
-                // Return generic error message to LLM, packaged as {"error": "..."}
-                let generic_msg = "An internal error occurred while executing the tool";
+                // A service that could not be reached is a platform outage, not
+                // a bug: say so, so the model does not keep working around it
+                // (`crate::dependency_outage`). Anything else stays generic.
+                let generic_msg =
+                    if crate::dependency_outage::is_unreachable_chain(&err.chain_string()) {
+                        crate::dependency_outage::unreachable_message("A service this tool needs")
+                    } else {
+                        "An internal error occurred while executing the tool".to_string()
+                    };
+                let generic_msg = generic_msg.as_str();
                 ToolResult {
                     details: None,
                     tool_call_id: tool_call_id.to_string(),

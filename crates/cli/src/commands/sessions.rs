@@ -13,8 +13,8 @@ use std::collections::HashMap;
 pub enum SessionsCommand {
     /// Create a new session
     Create {
-        /// Harness ID or name (e.g. harness_xxx or "generic"). Omit to derive
-        /// from the agent (when given), else the org default.
+        /// Harness preset: base, conversation, worker or coding. Omit to use
+        /// the agent's harness (when given), else Base.
         #[arg(long, short = 'H')]
         harness: Option<String>,
 
@@ -385,11 +385,7 @@ fn build_create_session_body(args: CreateSessionArgs) -> Result<serde_json::Valu
     let mut body = serde_json::Map::new();
 
     if let Some(h) = args.harness {
-        if is_prefixed_id(&h, "harness") {
-            body.insert("harness_id".to_string(), serde_json::json!(h));
-        } else {
-            body.insert("harness_name".to_string(), serde_json::json!(h));
-        }
+        body.insert("harness".to_string(), serde_json::json!(h));
     }
     // Accept an agent id or name; a bare name resolves server-side and the
     // session inherits the agent's harness when no harness is supplied.
@@ -1245,7 +1241,7 @@ mod tests {
         })
         .unwrap();
 
-        assert_eq!(body["harness_name"], "generic");
+        assert_eq!(body["harness"], "generic");
         assert_eq!(body["agent_id"], "agent_00000000000000000000000000000001");
         assert_eq!(body["identity_id"], "identity_abc");
         assert_eq!(body["locale"], "uk-UA");
@@ -1285,33 +1281,6 @@ mod tests {
         })
         .unwrap();
         assert_eq!(body["tags"], serde_json::json!(["company", "ci"]));
-    }
-
-    #[test]
-    fn test_build_create_session_body_detects_harness_id_strictly() {
-        let body = build_create_session_body(CreateSessionArgs {
-            harness: Some("harness_00000000000000000000000000000001".into()),
-            agent_id: None,
-            title: None,
-            locale: None,
-            model_id: None,
-            actor_id: None,
-            system_prompt: None,
-            tags: vec![],
-            raw_capabilities: vec![],
-            raw_hints: vec![],
-            raw_hints_json: None,
-            network_allow: vec![],
-            network_block: vec![],
-            max_iterations: None,
-        })
-        .unwrap();
-
-        assert_eq!(
-            body["harness_id"],
-            "harness_00000000000000000000000000000001"
-        );
-        assert!(body.get("harness_name").is_none());
     }
 
     #[test]
@@ -1356,30 +1325,6 @@ mod tests {
         .unwrap();
         assert_eq!(by_name["agent_name"], "support");
         assert!(by_name.get("agent_id").is_none());
-    }
-
-    #[test]
-    fn test_build_create_session_body_keeps_harness_prefix_names() {
-        let body = build_create_session_body(CreateSessionArgs {
-            harness: Some("harness_generic".into()),
-            agent_id: None,
-            title: None,
-            locale: None,
-            model_id: None,
-            actor_id: None,
-            system_prompt: None,
-            tags: vec![],
-            raw_capabilities: vec![],
-            raw_hints: vec![],
-            raw_hints_json: None,
-            network_allow: vec![],
-            network_block: vec![],
-            max_iterations: None,
-        })
-        .unwrap();
-
-        assert_eq!(body["harness_name"], "harness_generic");
-        assert!(body.get("harness_id").is_none());
     }
 
     #[test]

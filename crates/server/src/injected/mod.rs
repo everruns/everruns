@@ -31,6 +31,7 @@
 pub mod dreaming_metadata;
 pub mod hosted;
 pub mod knowledge_base;
+mod openrouter;
 pub mod platform_chat;
 mod runtime_authority;
 mod runtime_catalog;
@@ -217,6 +218,7 @@ fn trusted_from_env() -> Option<SessionTokenVerifier> {
 /// and never opens unauthenticated access.
 pub async fn from_env(
     db: Arc<crate::storage::StorageBackend>,
+    encryption: Option<Arc<crate::storage::EncryptionService>>,
     base_url: &str,
 ) -> InjectedCapabilities {
     let configured = std::env::var(BASE_URL_ENV)
@@ -241,8 +243,12 @@ pub async fn from_env(
         ))
         .await;
     let calls = capabilities.calls();
+    let [model_scout, openrouter_workspace] =
+        openrouter::services(base_url, configs.clone(), db.clone(), encryption);
     capabilities
         .register(Arc::new(knowledge))
+        .register(Arc::new(model_scout))
+        .register(Arc::new(openrouter_workspace))
         .register(Arc::new(crate::channels::email::tools::EmailTools::new(
             db.clone(),
             base_url,
@@ -499,7 +505,7 @@ async fn serve(
         return unauthorized();
     };
     // Authenticate before buffering. Only an operator-owned sender declaration
-    // may carry the existing eight-MiB file allowance as bounded base64.
+    // may carry the message file allowance (25 MiB) as bounded base64.
     let limit = if service
         .definition()
         .capability
@@ -563,6 +569,28 @@ pub async fn attach_for_data_plane(
         crate::domains::data_plane::org_settings::ensure_runtime_policy(cp, org_id).await?;
     }
     attach_for_runtime(package, &served(), supported)
+}
+
+/// Bring a stored agent package up to what this control plane serves now,
+/// as it is delivered to a data plane with runtime services.
+///
+/// Decision: at delivery, not only at publish. A publish first delivers what
+/// its org still owes, so one stored package from before runtime services,
+/// which the data plane refuses as a downgrade, kept every agent of the org
+/// from publishing again. Before the served set is known (startup) the package
+/// is left as stored.
+pub fn refresh_for_delivery(package: &mut Value) -> anyhow::Result<()> {
+    refresh_against(package, &served())
+}
+
+fn refresh_against(
+    package: &mut Value,
+    served: &[InjectedCapabilityDefinition],
+) -> anyhow::Result<()> {
+    if served.is_empty() {
+        return Ok(());
+    }
+    attach_for_runtime(package, served, true)
 }
 
 fn attach_for_runtime(

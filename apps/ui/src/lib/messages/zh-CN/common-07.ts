@@ -139,6 +139,7 @@ export const messages: Readonly<Record<string, string>> = {
   "Sign-in only": "仅限登录",
   "Signed in": "已登录",
   "Signed up with Google or GitHub?": "已通过 Google 或 GitHub 注册？",
+  "Signed up without a password?": "注册时没有设置密码？",
   "Signing out...": "正在退出...",
   "Signups are closed": "报名已结束",
   "Sinhala (Sri Lanka)": "僧伽罗语（斯里兰卡）",

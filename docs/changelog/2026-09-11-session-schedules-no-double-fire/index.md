@@ -4,7 +4,7 @@ description: Everruns servers running more than one replica now claim each due s
 date: 2026-09-11
 kind: fix
 significance: minor
-products: [platform, cloud]
+products: [platform]
 surfaces: [operations]
 release: "0.26.0"
 links:

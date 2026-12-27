@@ -1,7 +1,7 @@
 ---
 title: Package and publish an agent skill
 description: Author a SKILL.md, bundle scripts and references, use it from the session workspace, and publish it to the organization-wide Skills Registry so any agent can use it.
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 Skills are portable instruction packages following the [Agent Skills](https://agentskills.io/) open spec. They use progressive disclosure: the agent sees only names and descriptions until it activates a skill, at which point the full instructions load.

@@ -105,6 +105,13 @@ pub struct EgressRequest {
     /// outbound audit log and per-org policy.
     #[serde(skip)]
     pub scope: Option<EgressScope>,
+    /// The request goes to one of this deployment's own services (an injected
+    /// capability on the linked control plane), not to an outside host: the
+    /// egress policy and the tenant proxy, both about what leaves the
+    /// deployment, do not apply. Runtime-only, set by the MCP client for the
+    /// operator's trusted controller origin alone.
+    #[serde(skip)]
+    pub own_service: bool,
 }
 
 /// Tenant context an outbound request is made for.
@@ -128,7 +135,14 @@ impl EgressRequest {
             dns_pinning_required: false,
             pinned_addrs: None,
             scope: None,
+            own_service: false,
         }
+    }
+
+    /// Mark a request to one of this deployment's own services.
+    pub fn own_service(mut self, own_service: bool) -> Self {
+        self.own_service = own_service;
+        self
     }
 
     /// Require the egress boundary to perform DNS-pinned SSRF validation after

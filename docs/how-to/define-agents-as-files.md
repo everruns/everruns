@@ -1,7 +1,7 @@
 ---
 title: Define agents as files
 description: Load, validate, compare, import, export and serve portable agents with instructions, files, skills, MCP servers and channel descriptions.
-appliesTo: [framework, platform, cloud]
+appliesTo: [framework, platform]
 ---
 
 An agent package describes authored behavior and assets. The same definition
@@ -472,7 +472,7 @@ bundled agents with the same provider as the lead. Add each agent listed in
 `members` with `.spawns(agent)` (or `.threads_with(agent)`) before `build`; a missing one fails the build.
 
 `package.create` resolves the standard `base`, `conversation`, `worker` and
-`bashkit-worker` harnesses. For custom harnesses, use `Engine::create(agent).harness(...)`.
+`coding` harnesses. For custom harnesses, use `Engine::create(agent).harness(...)`.
 
 ## Serve a file or folder
 

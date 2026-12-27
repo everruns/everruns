@@ -3,7 +3,7 @@ title: Work Reports
 description: See what an agent's turn is doing right now and what it got done, as one record built from the session's events and shown in chat, the sessions list and the API.
 sidebar:
   label: Work Reports
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 A **work report** answers two questions about a session: what is the agent

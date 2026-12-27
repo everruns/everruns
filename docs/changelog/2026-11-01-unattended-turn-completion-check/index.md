@@ -5,7 +5,7 @@ date: 2026-11-01
 release: "0.51.0"
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [api, cli]
 links:
   docs: [/features/agent-triggers/#completion-check, /event-reference/#turncompletion_checked]

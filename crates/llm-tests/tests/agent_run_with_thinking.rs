@@ -31,18 +31,18 @@ use everruns_test_support::in_memory_loop::{InMemoryAgenticLoop, TurnResult};
 // ============================================================================
 
 #[rstest]
-// Current Anthropic models only: Fable 5.1, Opus 5.5 and Sonnet 5 surface
+// Current Anthropic models only: Fable 5.2, Opus 5.6 and Sonnet 5 surface
 // reasoning on the private `thinking` field, which is what this assertion
 // checks. The superseded `claude-opus-4-7` alias returned its reasoning as
 // public response text with an empty private field (observed 6/6 on main).
 #[case::anthropic_fable_5_2(ANTHROPIC_FABLE_5_2)]
-#[case::anthropic_opus5_5(ANTHROPIC_OPUS55)]
+#[case::anthropic_opus5_6(ANTHROPIC_OPUS56)]
 #[case::anthropic_sonnet5(ANTHROPIC_SONNET5)]
-#[case::anthropic_sonnet5_5(ANTHROPIC_SONNET55)]
+#[case::anthropic_sonnet5_6(ANTHROPIC_SONNET56)]
 #[case::anthropic_haiku5_5(ANTHROPIC_HAIKU55)]
 #[case::openai_gpt52(OPENAI_GPT52)]
 #[case::openai_gpt54(OPENAI_GPT54)]
-#[case::meta_muse_spark_contributor(META_MUSE_SPARK_CONTRIBUTOR)]
+#[case::meta_muse_spark(META_MUSE_SPARK)]
 #[tokio::test]
 async fn test_extended_thinking(#[case] config: ProviderModelConfig) {
     if config.model().is_none() {
@@ -228,9 +228,9 @@ async fn test_extended_thinking(#[case] config: ProviderModelConfig) {
 
 #[rstest]
 #[case::anthropic_fable_5_2(ANTHROPIC_FABLE_5_2)]
-#[case::anthropic_opus5_5(ANTHROPIC_OPUS55)]
+#[case::anthropic_opus5_6(ANTHROPIC_OPUS56)]
 #[case::anthropic_sonnet5(ANTHROPIC_SONNET5)]
-#[case::anthropic_sonnet5_5(ANTHROPIC_SONNET55)]
+#[case::anthropic_sonnet5_6(ANTHROPIC_SONNET56)]
 #[case::anthropic_haiku5_5(ANTHROPIC_HAIKU55)]
 #[case::openai_gpt52(OPENAI_GPT52)]
 #[case::openai_gpt54(OPENAI_GPT54)]
@@ -239,7 +239,7 @@ async fn test_extended_thinking(#[case] config: ProviderModelConfig) {
 #[case::openai_gpt62_astra(OPENAI_GPT62_ASTRA)]
 #[case::openai_gpt62_sol(OPENAI_GPT62_SOL)]
 #[case::openai_gpt6_luna(OPENAI_GPT6_LUNA)]
-#[case::meta_muse_spark_contributor(META_MUSE_SPARK_CONTRIBUTOR)]
+#[case::meta_muse_spark(META_MUSE_SPARK)]
 // Gemini binds a thoughtSignature to the function-call part it belongs to;
 // that binding only happens on a reasoning turn that calls a tool.
 #[case::gemini_flash(GEMINI_FLASH)]

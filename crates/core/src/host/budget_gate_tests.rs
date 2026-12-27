@@ -25,6 +25,7 @@ use crate::tool_execution::BudgetChecker;
 struct CountingModel {
     calls: Arc<AtomicUsize>,
     tool_first: bool,
+    seen: Arc<Mutex<Vec<String>>>,
 }
 
 #[async_trait]
@@ -32,9 +33,10 @@ impl ChatDriver for CountingModel {
     async fn chat_completion_stream(
         &self,
         _endpoint: &ProviderEndpoint,
-        _messages: Vec<Message>,
+        messages: Vec<Message>,
         _config: &LlmCallConfig,
     ) -> Result<LlmResponseStream> {
+        self.seen.lock().unwrap().push(format!("{messages:?}"));
         let call = self.calls.fetch_add(1, Ordering::SeqCst);
         let event = if self.tool_first && call == 0 {
             // A tool no capability provides: the act records a failed
@@ -84,6 +86,7 @@ impl BudgetChecker for ScriptedChecker {
 
 fn reading(status: &str, balance: f64) -> Result<BudgetToolResponse> {
     Ok(BudgetToolResponse {
+        steer: None,
         status: status.into(),
         budgets: vec![BudgetSummary {
             budget_id: Some("bdgt_test".into()),
@@ -106,7 +109,16 @@ async fn runtime(
     checker: Arc<ScriptedChecker>,
     tool_first: bool,
 ) -> (InProcessRuntime, Arc<AtomicUsize>) {
+    let (runtime, calls, _) = spied_runtime(checker, tool_first).await;
+    (runtime, calls)
+}
+
+async fn spied_runtime(
+    checker: Arc<ScriptedChecker>,
+    tool_first: bool,
+) -> (InProcessRuntime, Arc<AtomicUsize>, Arc<Mutex<Vec<String>>>) {
     let calls = Arc::new(AtomicUsize::new(0));
+    let seen = Arc::new(Mutex::new(Vec::new()));
     let runtime = InProcessRuntime::builder()
         .provider_with_default_model(
             Provider::new(
@@ -114,6 +126,7 @@ async fn runtime(
                 CountingModel {
                     calls: calls.clone(),
                     tool_first,
+                    seen: seen.clone(),
                 },
             ),
             "counting-model",
@@ -127,7 +140,7 @@ async fn runtime(
         .build()
         .await
         .expect("runtime builds");
-    (runtime, calls)
+    (runtime, calls, seen)
 }
 
 async fn run(runtime: &InProcessRuntime) -> crate::host::TurnResult {
@@ -287,4 +300,39 @@ async fn low_budget_warns_once_per_turn_and_keeps_running() {
         .filter(|event| matches!(event, EventData::BudgetWarning(_)))
         .count();
     assert_eq!(warnings, 1, "one budget.warning per turn");
+}
+
+#[tokio::test]
+async fn a_rate_note_reaches_only_the_next_model_call_and_is_recorded() {
+    let note = "Usage check: this work spent $1.20 in the last hour";
+    let mut steered = reading("active", 90.0).unwrap();
+    steered.steer = Some(note.into());
+    // First call: nothing. Second call (after the tool): the note.
+    let checker = ScriptedChecker::new(vec![
+        reading("active", 90.0),
+        Ok(steered),
+        reading("active", 90.0),
+    ]);
+    let (runtime, model_calls, seen) = spied_runtime(checker, true).await;
+
+    let result = run(&runtime).await;
+
+    assert!(result.success, "a note never stops the turn");
+    assert_eq!(model_calls.load(Ordering::SeqCst), 2);
+    let seen = seen.lock().unwrap().clone();
+    assert!(!seen[0].contains("usage_check"));
+    assert!(seen[1].contains("<usage_check>") && seen[1].contains(note));
+    let warnings: Vec<_> = events(&runtime)
+        .await
+        .into_iter()
+        .filter_map(|event| match event {
+            EventData::BudgetWarning(data) => data.message,
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        warnings,
+        vec![note.to_string()],
+        "the note is recorded once"
+    );
 }

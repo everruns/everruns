@@ -88,6 +88,52 @@ pub struct OAuthClientRow {
     pub client_name: String,
     pub redirect_uris: serde_json::Value,
     pub created_at: DateTime<Utc>,
+    /// `registered` (dynamic registration) or `metadata_document` (CIMD:
+    /// `client_id` is the document URL and this row caches the document).
+    pub source: String,
+    pub client_uri: Option<String>,
+    pub logo_uri: Option<String>,
+    pub tos_uri: Option<String>,
+    pub policy_uri: Option<String>,
+    /// The fetched logo as a `data:` URL, served from our own origin.
+    pub logo_data_url: Option<String>,
+    /// `none`, `client_secret_post` or `private_key_jwt`.
+    pub token_endpoint_auth_method: String,
+    pub jwks_uri: Option<String>,
+    pub jwks: Option<serde_json::Value>,
+    /// When a metadata document was last fetched and checked.
+    pub metadata_fetched_at: Option<DateTime<Utc>>,
+}
+
+impl OAuthClientRow {
+    /// Whether the client is identified by a Client ID Metadata Document.
+    pub fn is_metadata_document(&self) -> bool {
+        self.source == OAUTH_CLIENT_SOURCE_METADATA_DOCUMENT
+    }
+}
+
+/// `oauth_clients.source` for a Client ID Metadata Document client.
+pub const OAUTH_CLIENT_SOURCE_METADATA_DOCUMENT: &str = "metadata_document";
+
+/// Display links a client declares (RFC 7591 client metadata).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OAuthClientDisplay {
+    pub client_uri: Option<String>,
+    pub logo_uri: Option<String>,
+    pub tos_uri: Option<String>,
+    pub policy_uri: Option<String>,
+}
+
+/// A checked Client ID Metadata Document to cache as a client row.
+#[derive(Debug, Clone)]
+pub struct UpsertOAuthMetadataClientRow {
+    pub client_id: String,
+    pub client_name: String,
+    pub redirect_uris: serde_json::Value,
+    pub display: OAuthClientDisplay,
+    pub token_endpoint_auth_method: String,
+    pub jwks_uri: Option<String>,
+    pub jwks: Option<serde_json::Value>,
 }
 
 /// Input for creating an OAuth client

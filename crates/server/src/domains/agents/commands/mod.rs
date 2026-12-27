@@ -87,7 +87,7 @@ impl CommandSchema for CreateAgent {
     method = "POST",
     path = "/v1/platform/agents",
     policy = AGENT_MANAGE,
-    cli = CliRoute::new(&["agents"], "create").with_args(&[CliArg::new("harness_name").short('H').long("harness"), CliArg::new("tag").short('t'),]).with_examples(&[CliExample::new("Create an agent on the organization's default harness", "everruns agents create --name triage --system-prompt 'Triage incoming issues' --harness conversation --reason 'Set up issue triage for support'",)]),
+    cli = CliRoute::new(&["agents"], "create").with_args(&[CliArg::new("harness").short('H').long("harness"), CliArg::new("tag").short('t'),]).with_examples(&[CliExample::new("Create an agent on the Conversation harness", "everruns agents create --name triage --system-prompt 'Triage incoming issues' --harness conversation --reason 'Set up issue triage for support'",)]),
 )]
 impl Command for CreateAgent {
     type Output = Agent;
@@ -135,11 +135,7 @@ impl Command for CreateAgent {
             req.model_preset.as_deref(),
         )
         .await?;
-        let harness_source = if req.harness_id.is_some() || req.harness_name.is_some() {
-            "explicit"
-        } else {
-            "organization_default"
-        };
+        let harness_source = "explicit";
         let harness_id =
             resolve_create_harness_id(ctx, req.harness_id, req.harness_name.as_deref()).await?;
         validate_sandbox_policy_for_harness(ctx, harness_id, req.sandbox_policy.as_ref()).await?;
@@ -378,7 +374,7 @@ pub struct UpdateAgentCmd {
     path = "/v1/platform/agents/{id}",
     policy = AGENT_MANAGE,
     positional = "id",
-    cli = CliRoute::new(&["agents"], "update").with_args(&[CliArg::new("id").at(1), CliArg::new("harness_name").short('H').long("harness"), CliArg::new("tag").short('t'),]).with_examples(&[CliExample::new("Rename an agent, leaving the rest of it alone", "everruns agents update agent_01h9 --name triage-v2 --reason 'Rename after the triage split'",), CliExample::new("Cap each model response so calls fit a low provider balance", "everruns agents update agent_01h9 --max-output-tokens 4096 --reason 'Provider said it can only afford fewer tokens'",)]),
+    cli = CliRoute::new(&["agents"], "update").with_args(&[CliArg::new("id").at(1), CliArg::new("harness").short('H').long("harness"), CliArg::new("tag").short('t'),]).with_examples(&[CliExample::new("Rename an agent, leaving the rest of it alone", "everruns agents update agent_01h9 --name triage-v2 --reason 'Rename after the triage split'",), CliExample::new("Cap each model response so calls fit a low provider balance", "everruns agents update agent_01h9 --max-output-tokens 4096 --reason 'Provider said it can only afford fewer tokens'",)]),
 )]
 impl Command for UpdateAgentCmd {
     type Output = Agent;
@@ -688,7 +684,7 @@ pub struct UpsertResult {
     path = "/v1/platform/agents/{id}",
     policy = AGENT_MANAGE,
     positional = "id",
-    cli = CliRoute::new(&["agents"], "upsert").with_args(&[CliArg::new("id").at(1), CliArg::new("harness_name").short('H').long("harness"), CliArg::new("tag").short('t'),]).with_examples(&[CliExample::new("Create or replace an agent at a known id, for a scripted deploy", "everruns agents upsert agent_01h9 --name triage --system-prompt 'Triage incoming issues' --reason 'Deploy release 42'",)]),
+    cli = CliRoute::new(&["agents"], "upsert").with_args(&[CliArg::new("id").at(1), CliArg::new("harness").short('H').long("harness"), CliArg::new("tag").short('t'),]).with_examples(&[CliExample::new("Create or replace an agent at a known id, for a scripted deploy", "everruns agents upsert agent_01h9 --name triage --system-prompt 'Triage incoming issues' --reason 'Deploy release 42'",)]),
 )]
 impl Command for UpsertAgent {
     type Output = UpsertResult;
@@ -744,11 +740,7 @@ impl Command for UpsertAgent {
             req.model_preset.as_deref(),
         )
         .await?;
-        let harness_source = if req.harness_id.is_some() || req.harness_name.is_some() {
-            "explicit"
-        } else {
-            "organization_default"
-        };
+        let harness_source = "explicit";
         let harness_id =
             resolve_create_harness_id(ctx, req.harness_id, req.harness_name.as_deref()).await?;
         let existing = ctx
@@ -1034,8 +1026,13 @@ async fn set_exposures_suspended(
 /// Run advisory checks (built-in rules + LLM analysis) against an agent shape.
 #[derive(Debug, Deserialize, ToSchema, serde::Serialize)]
 pub struct AnalyzeAgent {
-    #[serde(default)]
+    #[serde(skip)]
+    #[schema(ignore)]
     pub harness_id: Option<HarnessId>,
+    /// Harness preset beneath the agent (`base`, `conversation`, `worker` or
+    /// `coding`).
+    #[serde(default, alias = "harness_name")]
+    pub harness: Option<String>,
     #[serde(default)]
     pub initial_files: Vec<InitialFile>,
     pub system_prompt: Option<String>,
@@ -1100,6 +1097,7 @@ impl Command for AnalyzeAgent {
         let authored_prompt = self.system_prompt.clone().unwrap_or_default();
         let preview = PreviewAgent {
             harness_id: self.harness_id,
+            harness: self.harness,
             initial_files: self.initial_files,
             system_prompt: self.system_prompt,
             capabilities: self.capabilities,

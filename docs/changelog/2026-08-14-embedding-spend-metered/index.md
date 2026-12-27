@@ -4,7 +4,7 @@ description: Query embeddings made by search_index now count toward session cost
 date: 2026-08-14
 kind: improvement
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [api, operations]
 release: "0.18.0"
 links:

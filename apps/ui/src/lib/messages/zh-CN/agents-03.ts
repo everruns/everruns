@@ -25,8 +25,6 @@ export const messages: Readonly<Record<string, string>> = {
     "每行一个电子邮件。每个人使用自己的帐户登录。",
   "Enter this person's email.": "输入此人的电子邮件。",
   "Use email addresses, one per line, up to 50.": "请输入电子邮件地址，每行一个，最多 50 个。",
-  "Require visitors to sign in with Google. When on, every request must present a valid Google account; signed-in visitors skip the Turnstile challenge.":
-    "要求访问者使用 Google 登录。启用后，每个请求都必须提供有效的 Google 帐户；已登录的访客可跳过十字转门挑战。",
   Required: "必填",
   "Required by:": "要求者：",
   Requires: "需要",
@@ -116,11 +114,9 @@ export const messages: Readonly<Record<string, string>> = {
   settings: "设置",
   "Settings → Slack workspaces": "设置 → Slack 工作区",
   "Shared session": "共享会话",
-  "Shared token (optional)": "共享代币（可选）",
   "shared-secret": "共享秘密",
   "Shown as an intro box on a fresh thread. Images are allowed. Hidden once the user types.":
     "显示为新线程上的介绍框。允许使用图像。用户键入后隐藏。",
-  "Shown before the visitor's first message.": "显示在访客的第一条消息之前。",
   "Shown in logs": "日志中显示",
   "Sign-in required": "需要登录",
   "Signing secret": "签名秘籍",
@@ -194,8 +190,6 @@ export const messages: Readonly<Record<string, string>> = {
     "明文密钥在创建/旋转时显示一次。仅存储前缀用于显示；完整的值在静态时被散列。",
   "The saved agent changed while you were editing. Your unsaved draft is kept. Discard it to review the latest definition before saving.":
     "保存的智能体在您编辑时发生了更改。您未保存的草稿将被保留。放弃它以在保存之前查看最新的定义。",
-  "The secret key is write-only and never shown after saving.":
-    "密钥是只写的，保存后永远不会显示。",
   "The selection is smaller than 64×64 pixels. Zoom out.": "选区小于 64×64 像素。缩小。",
   "The server's tools are listed at the start of every turn.":
     "服务器的工具会在每个回合开始时列出。",
@@ -250,8 +244,6 @@ export const messages: Readonly<Record<string, string>> = {
   "Triggered runs have no user account; they use the organization account.":
     "触发运行没有用户帐户；他们使用组织帐户。",
   Triggers: "触发器",
-  "Turnstile secret key": "旋转门秘钥",
-  "Turnstile site key": "闸机站点钥匙",
   "Two-way sync. Edit here or in GitHub; conflicting changes pause sync.":
     "双向同步。在这里或在 GitHub 中编辑；冲突的更改会暂停同步。",
   "Unable to load collections.": "无法加载集合。",
@@ -304,7 +296,6 @@ export const messages: Readonly<Record<string, string>> = {
   "Ways in": "方法",
   Webhook: "Webhook",
   "Webhook token": "Webhook 令牌",
-  "Welcome message": "欢迎留言",
   "What callers see": "来电者看到的内容",
   "What should this agent do?": "这个智能体应该做什么？",
   "When idle": "空闲时",

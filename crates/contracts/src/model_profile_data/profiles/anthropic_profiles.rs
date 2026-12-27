@@ -177,7 +177,22 @@ pub(super) fn anthropic_profile_data_inner(model_id: &str) -> Option<ModelProfil
             deprecation: None,
         }),
 
-        // Claude Opus 5.5 (current Opus; successor to Opus 5 at a lower price)
+        // Claude Opus 5.6 (current Opus; successor to Opus 5.5 at the same price)
+        // Source: platform.claude.com "What's new in Claude Opus 5.6" and pricing
+        // (2026-12-21). Same limits, prices, effort levels and request rules as
+        // Opus 5.5, so it shares that payload; `anthropic_capabilities` holds the
+        // differences (no first-party fast mode). Needs 30-day data retention:
+        // organizations on zero data retention get a 400 unless Anthropic
+        // authorized them.
+        "claude-opus-5-6" => {
+            anthropic_profile_data_inner("claude-opus-5-5").map(|p| ModelProfile {
+                name: "Claude Opus 5.6".into(),
+                family: "claude-opus-5-6".into(),
+                ..p
+            })
+        }
+
+        // Claude Opus 5.5 (previous Opus; successor to Opus 5 at a lower price)
         // Source: Anthropic model card (claude-api skill). Same 200K/1M-twin context,
         // 128K output, and tokenizer as Opus 5 at $4/$20 (cache-read $0.20).
         // Thinking cannot be disabled (adaptive only; omitting `thinking` still
@@ -436,6 +451,9 @@ pub(super) fn anthropic_profile_data_inner(model_id: &str) -> Option<ModelProfil
             anthropic_profile_data("claude-fable-5-1").map(anthropic_1m_variant)
         }
         "claude-fable-5[1m]" => anthropic_profile_data("claude-fable-5").map(anthropic_1m_variant),
+        "claude-opus-5-6[1m]" => {
+            anthropic_profile_data("claude-opus-5-6").map(anthropic_1m_variant)
+        }
         "claude-opus-5-5[1m]" => {
             anthropic_profile_data("claude-opus-5-5").map(anthropic_1m_variant)
         }
@@ -449,6 +467,9 @@ pub(super) fn anthropic_profile_data_inner(model_id: &str) -> Option<ModelProfil
         "claude-opus-4-6[1m]" => {
             anthropic_profile_data("claude-opus-4-6").map(anthropic_1m_variant)
         }
+        "claude-sonnet-5-6[1m]" => {
+            anthropic_profile_data("claude-sonnet-5-6").map(anthropic_1m_variant)
+        }
         "claude-sonnet-5-5[1m]" => {
             anthropic_profile_data("claude-sonnet-5-5").map(anthropic_1m_variant)
         }
@@ -459,9 +480,22 @@ pub(super) fn anthropic_profile_data_inner(model_id: &str) -> Option<ModelProfil
             anthropic_profile_data("claude-haiku-5-5").map(anthropic_1m_variant)
         }
 
-        // Claude Sonnet 5.5 (current Sonnet; successor to Sonnet 5 at the same price)
+        // Claude Sonnet 5.6 (current Sonnet; successor to Sonnet 5.5 at the same price)
+        // Source: platform.claude.com "What's new in Claude Sonnet 5.6" and
+        // pricing (2026-12-21). Same limits and prices as Sonnet 5.5. Thinking has
+        // no off mode at all (`between_tools` returns 400 too) and the API default
+        // effort drops to `medium`; the driver always sends an explicit effort.
+        "claude-sonnet-5-6" => {
+            anthropic_profile_data_inner("claude-sonnet-5-5").map(|p| ModelProfile {
+                name: "Claude Sonnet 5.6".into(),
+                family: "claude-sonnet-5-6".into(),
+                ..p
+            })
+        }
+
+        // Claude Sonnet 5.5 (previous Sonnet; successor to Sonnet 5 at the same price)
         // Source: Anthropic model card (claude-api skill). Same tokenizer, 200K/1M-twin
-        // context, and 128K output as Sonnet 5 at $2/$10 (cache-read $0.20).
+        // context, and 128K output as Sonnet 5 at $2/$10 (cache-read $0.10).
         // `thinking: disabled` returns 400 (the thinking-off mode is `between_tools`,
         // which the driver does not send), so the driver treats thinking as always
         // on. Non-default sampling parameters are rejected (`temperature: false`),
@@ -484,7 +518,7 @@ pub(super) fn anthropic_profile_data_inner(model_id: &str) -> Option<ModelProfil
             cost: Some(ModelCost {
                 input: 2.00,
                 output: 10.00,
-                cache_read: Some(0.20),
+                cache_read: Some(0.10),
                 cache_write: None,
                 cost_tiers: vec![],
             }),

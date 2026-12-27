@@ -92,22 +92,13 @@ test.describe("channel budget refusal", () => {
         },
       }),
     );
-    const harness = await jsonResponse<{ id: string }>(
-      await request.post(`${apiBaseUrl}/api/v1/platform/harnesses`, {
-        data: {
-          name: `budget-e2e-${suffix}`,
-          display_name: "Channel budget E2E",
-          system_prompt: "",
-        },
-      }),
-    );
     const agent = await jsonResponse<{ id: string }>(
       await request.post(`${apiBaseUrl}/api/v1/platform/agents`, {
         data: {
           name: `budget-e2e-${suffix}`,
           display_name: "Channel budget refusal",
           system_prompt: agentPrompt,
-          harness_id: harness.id,
+          harness: "base",
           default_model_id: model.id,
         },
       }),

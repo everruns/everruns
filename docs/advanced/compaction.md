@@ -428,7 +428,7 @@ independent checkpoint reducer.
 
 ## Defaults, configuration and inspection
 
-Base enables `compaction`; Conversation, Worker, Bashkit Worker, Sandbox Worker
+Base enables `compaction`; Conversation, Worker, Coding
 and Platform Chat inherit it. The Framework uses the same presets. A Framework
 session with no explicit harness also enables compaction when the `builtins`
 feature is compiled in. A custom harness owns its capability list: add

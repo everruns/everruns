@@ -4,7 +4,7 @@ description: An agent that hands work to other agents now shows whole-run totals
 date: 2026-11-29
 kind: improvement
 significance: minor
-products: [platform, cloud]
+products: [platform]
 release: "0.54.0"
 surfaces: [ui, api]
 links:

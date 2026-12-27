@@ -1,7 +1,7 @@
 ---
 title: Sibling communication
 description: Let the agents one run started message each other while they work.
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 | | |

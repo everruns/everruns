@@ -1,10 +1,7 @@
 "use client";
 
-// Cloudflare Turnstile widget (shared by Public Chat and the auth forms).
-// Loads the Turnstile
-// script once and renders an explicit widget, reporting the solved token (or
-// an expiry/error) to the parent. Only mounted when the channel enforces a
-// captcha; signed-in visitors never see it.
+// Cloudflare Turnstile widget for the auth forms.
+// Load the script once and report the solved token, expiry or error to the form.
 
 import { useEffect, useRef } from "react";
 

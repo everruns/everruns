@@ -1,10 +1,4 @@
-// Cloudflare Turnstile verification for the Public Chat channel.
-//
-// Turnstile is the bot-mitigation challenge enforced on anonymous Public Chat
-// access (see `knowledge/integrations/public-chat.md`). The client widget produces a token that
-// is verified server-side here before any session is created or any turn runs.
-// Signed-in visitors bypass the challenge and never reach this verifier.
-//
+// Cloudflare Turnstile verification for account authentication.
 // The siteverify URL is a fixed, trusted Cloudflare endpoint and is not
 // operator-configurable in production, so there is no SSRF surface to pin. The
 // pure `interpret` step is unit-tested; the network call is a thin wrapper.

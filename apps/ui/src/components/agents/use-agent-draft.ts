@@ -43,7 +43,8 @@ export interface AgentDraftFields {
   short_description: string;
   system_prompt: string;
   tags: string;
-  harness_id: string;
+  /** Harness preset name. */
+  harness: string;
   default_model_id: string;
   /** Model preset id; empty = organization defaults. */
   model_preset: string;
@@ -61,7 +62,7 @@ const EMPTY_FIELDS: AgentDraftFields = {
   short_description: "",
   system_prompt: "",
   tags: "",
-  harness_id: "",
+  harness: "",
   default_model_id: "",
   model_preset: "",
   communication: DEFAULT_COMMUNICATION,
@@ -88,7 +89,7 @@ function fieldsFromAgent(agent: Agent | undefined): AgentDraftFields {
     short_description: agent.short_description || "",
     system_prompt: agent.system_prompt,
     tags: joinTags(agent.tags),
-    harness_id: agent.effective_harness?.id || agent.harness_id || "",
+    harness: agent.effective_harness?.name || "",
     default_model_id: agentModelValue(agent),
     model_preset: agent.model_preset || "",
     communication: normalizeCommunication(agent.communication),
@@ -160,7 +161,7 @@ export function useAgentDraft(agent: Agent | undefined) {
     fields.max_output_tokens.trim() !== initialFields.max_output_tokens;
   const modelPresetChanged = fields.model_preset !== initialFields.model_preset;
   const harnessChanged =
-    fieldChanges.harness_id !== undefined && fieldChanges.harness_id !== initialFields.harness_id;
+    fieldChanges.harness !== undefined && fieldChanges.harness !== initialFields.harness;
 
   const localizationsChanged =
     localizations !== null && !same(localizations, agent?.localizations ?? {});
@@ -207,7 +208,7 @@ export function useAgentDraft(agent: Agent | undefined) {
         ...(startersChanged && { starters: values.starters }),
         system_prompt: data.system_prompt,
         tags: parseTagList(data.tags),
-        ...(harnessChanged && { harness_id: data.harness_id }),
+        ...(harnessChanged && { harness: data.harness }),
         ...agentModelRequest(data.default_model_id, initialFields.default_model_id),
         ...(modelPresetChanged && { model_preset: fields.model_preset || null }),
         ...(communicationChanged && {

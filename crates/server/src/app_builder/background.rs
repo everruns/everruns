@@ -393,6 +393,7 @@ pub(super) async fn start_maintenance(
         ),
         crate::background::session_trace_backfill::backfill_job(deps.background_db.clone()),
         crate::background::stranded_actor_sweep::sweep_job(deps.background_db.clone()),
+        crate::domains::data_plane::spend_holds::sweep_job(deps.background_db.clone()),
         crate::background::sandbox_time_meter::meter_job(Arc::new(
             crate::domains::budgets::BudgetService::new(deps.background_db.clone()),
         )),
@@ -409,21 +410,6 @@ pub(super) async fn start_maintenance(
         }),
         tool_result_timeouts.backstop_job(),
         crate::domains::agent_definitions::sweep_job(deps.background_db.clone()),
-        // Data plane v1 is retired: what it still holds moves to v2 on its own.
-        crate::domains::data_plane::retire_v1::job(
-            match crate::domains::data_plane::Link::from_env() {
-                Ok(link) => Some(crate::domains::data_plane::ControlPlane::new(
-                    deps.background_db.clone(),
-                    deps.encryption.clone(),
-                    link,
-                )),
-                Err(error) => {
-                    tracing::error!(%error, "data plane link misconfigured; v1 orgs are not moved");
-                    None
-                }
-            },
-            deps.background_event_service.clone(),
-        ),
     ];
     if let Some(store) = cluster_jobs_store {
         let mut tasks = vec![tool_result_timeouts.deadline_task(store.clone())];
@@ -627,6 +613,18 @@ pub(super) fn spawn_data_plane_feed(
     };
     let cp =
         crate::domains::data_plane::ControlPlane::new(db, encryption, link).with_egress(egress);
+    let pull = cp.clone();
+    supervisor.spawn(
+        "data_plane_stream",
+        RestartPolicy::always_after(Duration::from_secs(5)),
+        move || crate::domains::data_plane::stream_pull::run(pull.clone()),
+    );
+    let gate_cp = cp.clone();
+    supervisor.spawn(
+        "data_plane_spend_gate",
+        RestartPolicy::always_after(Duration::from_secs(5)),
+        move || crate::domains::data_plane::spend_gate::run(gate_cp.clone()),
+    );
     // `db` is the background storage: the gate keeps half its pool free.
     let gate = crate::domains::data_plane::feed_worker::FeedGate::for_pool(cp.db.pool());
     let health = (cp.clone(), gate.clone());

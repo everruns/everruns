@@ -66,6 +66,7 @@ pub use channel_host::{
     WorkChatShareEventRow,
 };
 mod agent_avatars;
+mod agent_helper_connections;
 mod agent_trigger_mcp_subscriptions;
 mod command_idempotency;
 mod declarative_capabilities;
@@ -80,6 +81,7 @@ mod data_plane_feed_health;
 mod data_plane_mutable;
 pub use data_plane_feed_health::DpFeedHealthRecord;
 mod data_plane_feed_inbox;
+mod data_plane_stream;
 pub use data_plane_feed_inbox::{DpFeedInboxClaim, DpFeedInboxRecord};
 mod data_plane;
 pub use data_plane::*;
@@ -98,8 +100,10 @@ pub use events::ActorLeaseFenceRejected;
 pub(crate) use events::feed;
 pub use events::rows::*;
 mod files;
+mod llm_request_packs;
 mod llm_request_parts;
 pub use files::rows::*;
+pub use llm_request_packs::PromptRepack;
 pub use llm_request_parts::PromptMoveBatch;
 mod github_apps;
 pub use github_apps::rows::*;
@@ -128,8 +132,10 @@ pub use monitoring::*;
 pub use notifications::rows::*;
 mod oauth_grants;
 mod rooms;
-pub use oauth_grants::OAUTH_GRANT_ACCESS_READ_AND_RUN;
 pub use oauth_grants::rows::*;
+pub use oauth_grants::{
+    OAUTH_GRANT_ACCESS_READ_AND_RUN, OAUTH_GRANT_ACCESS_READ_ONLY, ORG_MCP_CLIENT_MODES,
+};
 pub use rooms::memory::*;
 pub use rooms::rows::*;
 mod observers;

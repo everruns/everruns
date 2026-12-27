@@ -128,20 +128,20 @@ fi
 
 log_test "get seed harness"
 HARNESSES_OUTPUT=""
-HARNESS_ID=""
+HARNESS_NAME=""
 for _ in {1..30}; do
   HARNESSES_OUTPUT=$(curl -s "$API_URL/v1/platform/harnesses" -H "Authorization: ${EVERRUNS_API_KEY:-test}") || {
     sleep 1
     continue
   }
-  HARNESS_ID=$(echo "$HARNESSES_OUTPUT" | jq -r '.data[0].id')
-  if [ -n "$HARNESS_ID" ] && [ "$HARNESS_ID" != "null" ]; then
+  HARNESS_NAME=$(echo "$HARNESSES_OUTPUT" | jq -r '.data[0].name')
+  if [ -n "$HARNESS_NAME" ] && [ "$HARNESS_NAME" != "null" ]; then
     break
   fi
   sleep 1
 done
-if [ -n "$HARNESS_ID" ] && [ "$HARNESS_ID" != "null" ]; then
-  log_pass "found seed harness: $HARNESS_ID"
+if [ -n "$HARNESS_NAME" ] && [ "$HARNESS_NAME" != "null" ]; then
+  log_pass "found seed harness: $HARNESS_NAME"
 else
   log_fail "no harness found (required for agent and session creation)"
   echo "$HARNESSES_OUTPUT"
@@ -215,10 +215,10 @@ fi
 # Test: Sessions CRUD
 # ========================================
 
-# Create session (uses prefixed harness + agent IDs)
+# Create session (uses a harness name and a prefixed agent ID)
 log_test "sessions create"
 SESSION_OUTPUT=$("$CLI" --api-url "$API_URL" sessions create \
-  --harness "$HARNESS_ID" \
+  --harness "$HARNESS_NAME" \
   --agent "$AGENT_ID" \
   --title "CLI E2E Test Session" \
   --output json 2>&1) || {

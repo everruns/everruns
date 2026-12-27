@@ -4,7 +4,7 @@ description: Agents with the ask_user capability pause a run to ask one to four 
 date: 2026-09-24
 kind: feature
 significance: major
-products: [platform, cloud, framework]
+products: [platform, framework]
 surfaces: [ui, api, code]
 release: "0.31.0"
 links:

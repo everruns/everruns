@@ -18,7 +18,7 @@ async fn test_execute_btw_returns_ephemeral_response() {
         .post(
             "/v1/platform/sessions",
             json!({
-                "harness_id": server.seed_generic_harness_id,
+                "harness_id": server.seed_worker_harness_id,
                 "agent_id": agent.public_id,
                 "title": "BTW execute session"
             }),

@@ -1,7 +1,7 @@
 ---
 title: Agent folders and agent.toml
 description: Complete reference for portable agent directories, TOML fields, defaults, asset mappings and validation.
-appliesTo: [framework, platform, cloud]
+appliesTo: [framework, platform]
 ---
 
 Use an `agent.toml` directory as the primary portable agent format. It holds
@@ -127,7 +127,7 @@ table, rather than to the agent.
 Platform resolves its default model and harness when omitted. Framework code
 binds a model explicitly. Serve uses its simulator when a model is omitted.
 Framework file creation recognizes `base`, `conversation`, `worker` and
-`bashkit-worker` (the deprecated `worker-base` binds Bashkit Worker); custom harnesses require a host binding. Defaults that belong to the
+`coding` (the retired `bashkit-worker`, `sandbox-worker`, `worker-base` and `generic` bind Worker); custom harnesses require a host binding. Defaults that belong to the
 host are not frozen into portable exports.
 
 ## Localized display names
@@ -348,12 +348,12 @@ rate_limit_per_minute = 30
 | Channel key | Type | Default and rules |
 | --- | --- | --- |
 | Table name | Stable name | Lookup/upsert name at the destination; no channel ID. |
-| `type` | String | Required known transport: `ag_ui`, `public_chat`, `slack`, `fcp`, `a2a`, `api`, `schedule`, `webhook`. |
+| `type` | String | Required known transport: `ag_ui`, `slack`, `fcp`, `a2a`, `api`, `schedule`, `webhook`. |
 | `enabled` | Boolean | `false`; true requests an enabled draft, not automatic publication. |
 | `config` | Table | `{}`; transport-specific declarative settings without credentials or resource IDs. |
 
-Platform imports create `ag_ui`, `public_chat`, `fcp` and `slack` channels.
-Public Chat also requires its feature flag. Other known types require their
+Platform imports create `ag_ui`, `fcp` and `slack` channels.
+Other known types require their
 host/dedicated APIs; Platform validation rejects unsupported bindings. Schedules
 remain trigger resources. Framework and serve bind transports separately.
 See [Channels](/features/channels/) for transport-specific settings.

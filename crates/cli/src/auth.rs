@@ -139,7 +139,7 @@ pub fn resolve_credentials(
     cli_api_url: Option<&str>,
     profile_name: Option<&str>,
 ) -> Result<ResolvedCredentials> {
-    let default_url = "https://app.everruns.com/api";
+    let default_url = "http://localhost:9300/api";
 
     let env_key = cli_api_key
         .map(|s| s.to_string())

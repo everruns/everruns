@@ -15,8 +15,6 @@ function channelLabel(channel: AgentChannelSummary) {
       return "A2A";
     case "fcp":
       return "FCP";
-    case "public_chat":
-      return "Public chat";
     case "api":
       return "Agent API";
     default:

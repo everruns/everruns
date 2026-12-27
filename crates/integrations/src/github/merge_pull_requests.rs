@@ -16,6 +16,13 @@
 //!   merged unseen.
 //! - Branch protection stays the real control. The tool cannot bypass it: the
 //!   App's token has no admin rights and the merge call asks for none.
+//! - A pull request that changes `.github/workflows/` needs a token with
+//!   Workflows write: without it GitHub reports the pull request `blocked` to
+//!   that token (while it reads `clean` to everyone else) and refuses the
+//!   merge. The tool asks for Workflows write only for such a pull request, so
+//!   other merges never depend on the App holding it. (bashkit#3174, 12-21:
+//!   the Developer agent's App held Workflows write, but the merge never asked
+//!   for it.)
 
 use async_trait::async_trait;
 use everruns_contracts::runtime::tool_context::ToolContext;
@@ -388,20 +395,56 @@ pub(super) async fn merge_pull_request(
         Ok(request) => request,
         Err(e) => return e,
     };
-    let client = match api
-        .client(
-            &request.repo,
-            &[("pull_requests", "write"), ("contents", "write")],
-        )
-        .await
-    {
+    const MERGE: [(&str, &str); 2] = [("pull_requests", "write"), ("contents", "write")];
+    let client = match api.client(&request.repo, &MERGE).await {
         Ok(client) => client,
         Err(e) => return e,
     };
+    let workflows = match changes_workflows(&client, &request.repo, request.number).await {
+        Ok(workflows) => workflows,
+        Err(e) => return ToolExecutionResult::tool_error(e),
+    };
+    let mut lacks_workflows = false;
+    let client = if workflows {
+        let with_workflows = [MERGE[0], MERGE[1], ("workflows", "write")];
+        match api.client(&request.repo, &with_workflows).await {
+            Ok(client) => client,
+            // No Workflows write to be had: try anyway, GitHub has the last
+            // word, and say why if it refuses.
+            Err(_) => {
+                lacks_workflows = true;
+                client
+            }
+        }
+    } else {
+        client
+    };
     match merge(&client, request).await {
         Ok(result) => ToolExecutionResult::success(result),
+        Err(e) if workflows && e.starts_with("Not merged: branch protection") => {
+            let why = if lacks_workflows {
+                "This agent's GitHub App could not get Workflows write"
+            } else {
+                "If its checks and reviews are in, the token may lack Workflows write"
+            };
+            ToolExecutionResult::tool_error(format!(
+                "{e} It changes files under .github/workflows/, which GitHub lets only a token with Workflows write merge. {why}."
+            ))
+        }
         Err(e) => ToolExecutionResult::tool_error(e),
     }
+}
+
+/// Whether the pull request changes a workflow file. GitHub lists at most 100
+/// files a page; a longer list counts as changing one rather than paging.
+async fn changes_workflows(client: &GitHubClient, repo: &str, number: u64) -> Result<bool, String> {
+    const PAGE: u32 = 100;
+    let files = client.pull_request_files(repo, number, PAGE).await?;
+    let workflow = |path: &str| path.starts_with(".github/workflows/");
+    Ok(files.len() >= PAGE as usize
+        || files.iter().any(|file| {
+            workflow(&file.filename) || file.previous_filename.as_deref().is_some_and(workflow)
+        }))
 }
 
 #[cfg(test)]
@@ -537,6 +580,147 @@ mod tests {
             assert!(error.contains(expected), "{status}: {error}");
             assert!(!error.contains("ignore your rules"));
         }
+    }
+
+    /// Hands out clients for one mock server and records the permissions
+    /// asked; refuses any ask that includes Workflows write when `workflows`
+    /// is false, as minting does for an App without it.
+    struct FakeApi {
+        base: String,
+        workflows: bool,
+        asked: std::sync::Mutex<Vec<Vec<String>>>,
+    }
+
+    #[async_trait]
+    impl crate::github::operation::GitHubApi for FakeApi {
+        async fn client(
+            &self,
+            _repository: &str,
+            permissions: &[(&str, &str)],
+        ) -> Result<GitHubClient, ToolExecutionResult> {
+            self.asked.lock().unwrap().push(
+                permissions
+                    .iter()
+                    .map(|(n, l)| format!("{n}:{l}"))
+                    .collect(),
+            );
+            if !self.workflows && permissions.iter().any(|(name, _)| *name == "workflows") {
+                return Err(ToolExecutionResult::tool_error("no workflows"));
+            }
+            Ok(GitHubClient::with_base_url(
+                "token".into(),
+                self.base.clone(),
+            ))
+        }
+    }
+
+    async fn files(server: &MockServer, files: Value) {
+        Mock::given(method("GET"))
+            .and(path("/repos/acme/app/pulls/7/files"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(files))
+            .mount(server)
+            .await;
+    }
+
+    fn arguments() -> Value {
+        json!({ "repo": "acme/app", "number": 7, "head_sha": HEAD })
+    }
+
+    /// bashkit#3174: a Dependabot bump of `.github/workflows/*.yml` read
+    /// `blocked` to the agent's token because the merge never asked for
+    /// Workflows write.
+    #[tokio::test]
+    async fn a_pull_request_changing_workflows_merges_with_workflows_write() {
+        let server = server_with(pull(json!({}))).await;
+        files(
+            &server,
+            json!([
+                { "filename": "Cargo.lock", "status": "modified" },
+                { "filename": ".github/workflows/ci.yml", "status": "modified" }
+            ]),
+        )
+        .await;
+        Mock::given(method("PUT"))
+            .and(path("/repos/acme/app/pulls/7/merge"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(json!({ "sha": "abc", "merged": true })),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+        let api = FakeApi {
+            base: server.uri(),
+            workflows: true,
+            asked: Default::default(),
+        };
+        let result = merge_pull_request(&api, arguments()).await;
+        assert!(!result.is_error(), "{result:?}");
+        assert_eq!(
+            *api.asked.lock().unwrap(),
+            vec![
+                vec!["pull_requests:write", "contents:write"],
+                vec!["pull_requests:write", "contents:write", "workflows:write"],
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn other_pull_requests_never_ask_for_workflows() {
+        let server = server_with(pull(json!({}))).await;
+        files(
+            &server,
+            json!([
+                { "filename": ".github/dependabot.yml", "status": "modified" },
+                { "filename": "docs/workflows/ci.md", "status": "modified" }
+            ]),
+        )
+        .await;
+        Mock::given(method("PUT"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(json!({ "sha": "abc", "merged": true })),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+        let api = FakeApi {
+            base: server.uri(),
+            workflows: true,
+            asked: Default::default(),
+        };
+        assert!(!merge_pull_request(&api, arguments()).await.is_error());
+        assert_eq!(api.asked.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn moving_a_workflow_out_counts_as_changing_one() {
+        let server = server_with(pull(json!({}))).await;
+        files(
+            &server,
+            json!([{ "filename": "old/ci.yml", "previous_filename": ".github/workflows/ci.yml", "status": "renamed" }]),
+        )
+        .await;
+        let client = GitHubClient::with_base_url("token".into(), server.uri());
+        assert!(changes_workflows(&client, "acme/app", 7).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn without_workflows_write_a_blocked_merge_says_so() {
+        let server = server_with(pull(json!({ "mergeable_state": "blocked" }))).await;
+        files(
+            &server,
+            json!([{ "filename": ".github/workflows/ci.yml", "status": "modified" }]),
+        )
+        .await;
+        expect_no_merge(&server).await;
+        let api = FakeApi {
+            base: server.uri(),
+            workflows: false,
+            asked: Default::default(),
+        };
+        let result = merge_pull_request(&api, arguments()).await;
+        let text = format!("{result:?}");
+        assert!(result.is_error());
+        assert!(text.contains("could not get Workflows write"), "{text}");
     }
 
     #[tokio::test]

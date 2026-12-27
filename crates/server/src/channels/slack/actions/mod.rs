@@ -13,7 +13,7 @@
 
 use std::sync::Arc;
 
-use crate::domains::agent_channels::record::{AgentChannel, ChannelType};
+use crate::domains::agent_channels::record::{AgentChannel, ChannelType, SessionBinding};
 use async_trait::async_trait;
 use everruns_contracts::slack_action::{
     SlackAction, SlackActionError, SlackActionInvoker, SlackActionOutcome,
@@ -33,6 +33,7 @@ use everruns_integrations::slack_channel::actions::{
 use everruns_integrations::slack_channel::web_api::SLACK_API_BASE;
 
 mod canonical_inputs;
+mod conversations;
 mod post_message;
 pub(crate) use post_message::slack_target as signed_slack_target;
 
@@ -98,6 +99,15 @@ impl DbSlackActionInvoker {
             .map_err(|e| SlackActionError::Transient(e.to_string()))?
             .ok_or(SlackActionError::NoSlackSession)?;
 
+        if session.channel_id.is_none() {
+            if let Some(context) = self
+                .work_thread_context(&session, input_message_id, reply_to)
+                .await?
+            {
+                return Ok(context);
+            }
+            return self.lent_context(&session).await;
+        }
         let (app_public_id, bound_channel) = self.resolve_action_channel(&session).await?;
 
         if !bound_channel.enabled || !bound_channel.status.is_live() {
@@ -115,7 +125,9 @@ impl DbSlackActionInvoker {
         }
 
         if let Some(input_message_id) = input_message_id {
-            return self
+            let coordinated = (config.session_strategy == SessionBinding::Coordinated)
+                .then(|| conversations::Speaker::coordinator(bound_channel.internal_id));
+            let mut context = self
                 .resolve_post_context(
                     input_message_id,
                     reply_to,
@@ -123,7 +135,9 @@ impl DbSlackActionInvoker {
                     &bound_channel,
                     config,
                 )
-                .await;
+                .await?;
+            context.speaker = coordinated;
+            return Ok(context);
         }
 
         let thread_context = self
@@ -166,7 +180,49 @@ impl DbSlackActionInvoker {
             thread_ts: thread_context.thread_ref,
             channel_id: bound_channel.internal_id,
             channel_revision: bound_channel.updated_at,
+            lent_to: None,
+            speaker: None,
         })
+    }
+
+    /// The Slack conversation a helper with no Slack of its own borrows: the
+    /// current thread of the nearest starter that has one, when the helper's
+    /// agent inherits Slack (`helper_connections`, default `own`).
+    ///
+    /// THREAT[TM-SLACK-005]: the helper names no destination. It gets the
+    /// starter's own trusted conversation (its thread context), never a reply
+    /// target or another channel, and only posts and uploads there.
+    async fn lent_context(
+        &self,
+        session: &crate::storage::SessionRow,
+    ) -> Result<SlackActionContext, SlackActionError> {
+        use crate::domains::agents::helper_connections::{HelperConnectionKind, lenders};
+        let chain = lenders(&self.db, session, HelperConnectionKind::Slack)
+            .await
+            .map_err(|e| SlackActionError::Transient(e.to_string()))?;
+        let Some(lender) = chain.into_iter().find(|s| s.channel_id.is_some()) else {
+            return Err(SlackActionError::NoSlackSession);
+        };
+        let helper = match session.agent_id {
+            Some(agent) => self
+                .db
+                .get_agent_config(self.org_id, agent)
+                .await
+                .map_err(|e| SlackActionError::Transient(e.to_string()))?
+                .map(|agent| agent.display_name.unwrap_or(agent.name)),
+            None => None,
+        };
+        let lent = Self {
+            db: self.db.clone(),
+            encryption: self.encryption.clone(),
+            org_id: self.org_id,
+            session_id: lender.id,
+            api_base: self.api_base.clone(),
+            egress: self.egress.clone(),
+        };
+        let mut context = Box::pin(lent.resolve_context(None, None)).await?;
+        context.lent_to = Some(helper.unwrap_or_else(|| "Helper".to_string()));
+        Ok(context)
     }
 }
 
@@ -178,6 +234,12 @@ struct SlackActionContext {
     bot_token: String,
     channel: String,
     thread_ts: String,
+    /// The helper's name, when this is a starter's conversation lent to a
+    /// helper: posts are labelled with it, and only posts and uploads are
+    /// allowed.
+    lent_to: Option<String>,
+    /// Who posts, in a coordinated channel (`conversations`).
+    speaker: Option<conversations::Speaker>,
 }
 
 impl SlackActionContext {
@@ -240,6 +302,17 @@ impl SlackActionInvoker for DbSlackActionInvoker {
             _ => (None, None),
         };
         let context = self.resolve_context(input_id, reply_to).await?;
+        if context.lent_to.is_some()
+            && !matches!(
+                action,
+                SlackAction::PostMessage { reply_to: None, .. } | SlackAction::UploadFile { .. }
+            )
+        {
+            return Err(SlackActionError::InvalidArgument(
+                "A helper posts only to the current Slack thread of the agent that started it"
+                    .into(),
+            ));
+        }
         let provider_context = context.delivery_context(self.egress.clone());
 
         let outcome = match action {
@@ -250,6 +323,12 @@ impl SlackActionInvoker for DbSlackActionInvoker {
                 files,
                 reply_to: _,
             } => {
+                let said = text.clone();
+                let text = match (&context.lent_to, self.work_label(&context).await) {
+                    (Some(helper), _) => format!("*{helper}:* {text}"),
+                    (None, Some(label)) => format!("{label}\n{text}"),
+                    (None, None) => text,
+                };
                 let outcome = post_message::post_message(
                     &self.api_base,
                     self.session_id,
@@ -260,6 +339,7 @@ impl SlackActionInvoker for DbSlackActionInvoker {
                     text,
                 )
                 .await?;
+                self.record_post(&context, &said).await;
                 if !files.is_empty() {
                     // Same trusted conversation the text just went to.
                     share_message_files_scoped(&self.api_base, &provider_context, files)
@@ -1272,7 +1352,57 @@ mod tests {
 
         assert!(matches!(error, SlackActionError::Rejected(_)));
     }
+
+    /// A helper with no Slack of its own posts into its starter's current
+    /// thread only when its agent inherits Slack (default `own`), labelled
+    /// with its name, and may not do anything else there.
+    #[tokio::test]
+    async fn a_helper_borrows_its_starters_thread_only_when_it_inherits_slack() {
+        let fixture = Fixture::new();
+        let (starter_agent, channel_id, _) =
+            fixture.seed_channel(ORG, "slack", "xoxb-secret").await;
+        let starter = fixture
+            .seed_session(ORG, Some(starter_agent), Some(channel_id), vec![])
+            .await;
+        let harness = fixture.seed_harness().await;
+        let helper_agent = fixture.seed_agent(ORG, harness).await;
+        let helper = fixture
+            .seed_session_for_agent(ORG, None, None, vec![], Some(helper_agent))
+            .await;
+        sqlx::query("UPDATE sessions SET parent_session_id = $1 WHERE id = $2")
+            .bind(starter.uuid())
+            .bind(helper.uuid())
+            .execute(fixture.db.pool())
+            .await
+            .expect("record the starter");
+        let invoker = fixture.invoker(ORG, helper);
+
+        let Err(error) = invoker.resolve_context(None, None).await else {
+            panic!("a helper keeps to its own Slack by default");
+        };
+        assert!(matches!(error, SlackActionError::NoSlackSession));
+
+        fixture
+            .db
+            .set_agent_helper_connection_mode(ORG, helper_agent.uuid(), "slack", "inherit")
+            .await
+            .expect("inherit slack");
+        let Ok(context) = invoker.resolve_context(None, None).await else {
+            panic!("the starter's conversation is lent");
+        };
+        assert_eq!(context.channel, "C1");
+        assert_eq!(context.thread_ts, "1.2");
+        assert!(context.lent_to.is_some());
+
+        let error = invoker
+            .invoke(add_reaction_action())
+            .await
+            .expect_err("a lent conversation takes posts and uploads only");
+        assert!(matches!(error, SlackActionError::InvalidArgument(_)));
+    }
 }
 
+#[cfg(test)]
+mod conversations_tests;
 #[cfg(test)]
 mod post_message_tests;

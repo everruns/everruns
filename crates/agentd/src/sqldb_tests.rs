@@ -146,7 +146,7 @@ async fn shard() -> Shard {
         .unwrap(),
     )
     .unwrap();
-    let gateway = Gateway::new(TopologySource { path });
+    let gateway = Gateway::new(TopologySource::File(path));
     let session = SessionId::new();
     gateway
         .create(

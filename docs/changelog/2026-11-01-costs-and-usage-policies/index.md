@@ -6,7 +6,7 @@ cloud: 2026-11-03
 release: "0.51.0"
 kind: feature
 significance: major
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui, api]
 links:
   docs: [/features/costs/]

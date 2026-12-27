@@ -16,6 +16,7 @@ One container image (`ghcr.io/everruns/agentd`) runs every role:
 | Cell node (`shard`) | Owns a slice of sessions: messages, events, workspace files, and SQLite databases. Each cell is 1 node locally, or 3 nodes replicating via Raft in HA. *(Called `shard` in CLI flags and Prometheus metrics.)* | Its local data directory (`/data`) and object storage (S3) |
 | Executor | Runs turns: calls models and tools, committing each step back to the session's cell. | None; another executor picks up the turn if it stops |
 | Gateway / Edge | Serves the HTTP API and `/v1/stream` (standalone `--install`) or routes Platform requests to each session's cell (`edge`). | None |
+| File service (`fsd`) | Serves `/v1/fsd/`, which sandboxes mount session files from (see [File service (fsd)](/agentd/fsd/)). `agentd serve` and install gateways run it in process. | None; contents go to the object store and the cell records each change |
 
 For standalone setup, see [Quickstart](/agentd/quickstart/) and
 [Production & HA](/agentd/production/). For running `agentd` inside the
@@ -120,6 +121,23 @@ What `agentd` does **not** promise:
   `store-check` exercises the exact object-store semantics restores rely on
   under a temporary prefix it removes afterward, prints JSON, and exits
   non-zero on any failure.
+- **Join small objects left by older versions.** Versions before 0.56 stored
+  each part of a model call's prompt, and each feed batch, as its own object.
+  New ones are stored together: one object per model call, and one a minute per
+  shard for the feed (`AGENTD_FEED_ARCHIVE_SECS`; `0` stores each batch at
+  once), plus one per batch that points to session events. A namespace's
+  `stream_events` says which events those are. To join the old ones, look
+  first and then run:
+
+  ```bash
+  agentd repack --store s3://bucket/prefix --dry-run
+  agentd repack --store s3://bucket/prefix
+  ```
+
+  It runs beside a live shard and can be stopped and run again. A run makes
+  about one `GET` per small object, which S3 charges for. The small objects
+  stay until you run it with `--delete-originals`, which deletes each one only
+  after its bytes were read back from the object that replaces it.
 
 ## Watch it
 
@@ -159,6 +177,20 @@ before the rebuild are rejected.
 
 Stop the shard's nodes and executors first. Always inspect with `--dry-run`
 before writing.
+
+**All-in-one server**. Restore the store, database, session files and original
+keys first. With the server stopped and no existing `/data/agentd/node`, use
+the store URL from your installation. For a store at `/data/store`, run
+
+```bash
+everruns-server agentd restore --single-node-data /data/agentd --store file:///data/store --dry-run
+everruns-server agentd restore --single-node-data /data/agentd --store file:///data/store
+```
+
+For standalone `agentd serve`, pass its own data directory to
+`agentd restore --single-node-data`. If a stopped node survived, move its
+directory aside and pass that path with `--survivor` to both commands.
+The rebuild saves the local address that startup will reuse.
 
 **One-node shard after disk loss** (into a fresh empty `/data` volume):
 
@@ -202,29 +234,16 @@ supply `AGENTD_TOPOLOGY` and `AGENTD_STORE`, which restore commands also read.
 
 ## Moving from data plane v1
 
-Data plane v1, where the Platform's workers ran every agent, is retired. A
-Platform server with a data plane (`EVERRUNS_DEFAULT_DATA_PLANE_URL`,
-`EVERRUNS_DP_TOKEN` and `EVERRUNS_DP_KEY`, which Docker Compose, the Helm
-chart, `everruns docker up` and `everruns k8s up` set) moves what v1 still
-holds on its own, every two minutes, with no step from you:
+Data plane v1, where the Platform's workers ran every agent, is retired.
+Everruns 0.55 moves what v1 still holds onto the data plane on its own, every
+two minutes: every organization still on v1, and each of its sessions that is
+not archived, with its conversation, values, secrets, workspace files and SQL
+databases.
 
-- Every organization still on v1 is put on the data plane.
-- Each of its sessions that is not archived moves with its conversation,
-  values, secrets, workspace files and SQL databases, and keeps its id. Its
-  next message runs on the data plane, and its history from before the move
-  stays readable.
-- A turn a worker is still running is waited for. A turn nothing will finish
-  (no worker has touched it for two minutes) is cancelled first, as if
-  someone pressed Stop: send that message again after the move.
-- Archived sessions stay where they are and stay readable. One you unarchive
-  moves on the next run.
-- A session the data plane refuses stays on v1, and the server logs why
-  (`v1 session not moved`). Moved sessions are logged as `v1 session moved`.
-
-Without a data plane, nothing moves them and the server logs an error at
-start. To watch a move as it happens, or to move organizations to a data
-plane other than the default one, run `dataplane move-orgs <data_plane_id>
-all-v1` from the [admin container](/sre/admin-container/).
+Later versions no longer carry that move. If your install still has
+organizations on v1, upgrade to 0.55 first, let it move them (the server logs
+`v1 session moved` for each), then upgrade further. Archived sessions stay
+readable either way.
 
 ## How it is tested
 

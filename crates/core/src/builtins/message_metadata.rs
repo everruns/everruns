@@ -4,7 +4,8 @@
 //! Annotations are applied via [`ModelInputTransform`] at LLM message
 //! construction time; stored messages are never modified. Timestamps come from
 //! `RuntimeMessage::created_at`, which is immutable, so annotations are stable across
-//! turns and do not invalidate provider prompt caches.
+//! turns and do not invalidate provider prompt caches. The continuity summary is
+//! the exception: it is rebuilt per request, so it is never annotated.
 
 use std::sync::Arc;
 
@@ -225,7 +226,8 @@ impl ModelInputTransform for MessageMetadataModelInputTransform {
             if matches!(
                 msg.role,
                 RuntimeMessageRole::User | RuntimeMessageRole::Agent
-            ) {
+            ) && !is_continuity_summary(msg)
+            {
                 annotate_message(msg, &config.fields);
             }
         }
@@ -365,6 +367,16 @@ pub fn render_annotation(msg: &RuntimeMessage, fields: &[MessageMetadataField]) 
     }
 }
 
+/// The portable continuity summary is rebuilt for every request, so its
+/// `created_at` is the request time. Annotating it would change the first
+/// history item on every call and end the provider prompt cache right there,
+/// in front of the whole history.
+fn is_continuity_summary(msg: &RuntimeMessage) -> bool {
+    msg.metadata
+        .as_ref()
+        .is_some_and(|m| m.contains_key(crate::message::PORTABLE_CONTINUITY_METADATA_KEY))
+}
+
 fn annotate_message(msg: &mut RuntimeMessage, fields: &[MessageMetadataField]) {
     let Some(annotation) = render_annotation(msg, fields) else {
         return;
@@ -478,6 +490,30 @@ mod tests {
         let expected = time_annotation(&user);
         let out = apply(vec![user], serde_json::json!({"fields": ["timestamp"]}));
         assert_eq!(out[0].text().unwrap(), format!("{expected} hello"));
+    }
+
+    #[test]
+    fn test_continuity_summary_is_not_annotated() {
+        // The continuity summary is rebuilt for every request, so its
+        // `created_at` is "now": a timestamp on it changed the first history
+        // item on every call and broke the provider prompt cache there.
+        let mut summary =
+            RuntimeMessage::user("[CONVERSATION_SUMMARY]\nnotes\n[/CONVERSATION_SUMMARY]");
+        summary.metadata = Some(std::collections::HashMap::from([(
+            crate::message::PORTABLE_CONTINUITY_METADATA_KEY.into(),
+            serde_json::json!(true),
+        )]));
+        let user = RuntimeMessage::user("hello");
+        let expected = time_annotation(&user);
+
+        let out = apply(vec![summary, user], serde_json::json!({}));
+
+        assert!(
+            out[0].text().unwrap().starts_with("[CONVERSATION_SUMMARY]"),
+            "got: {}",
+            out[0].text().unwrap()
+        );
+        assert_eq!(out[1].text().unwrap(), format!("{expected} hello"));
     }
 
     #[test]

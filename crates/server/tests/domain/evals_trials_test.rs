@@ -18,18 +18,12 @@ use everruns_server::domains::evals::record::{Eval, EvalCase};
 const TEST_ORG_ID: i64 = 1;
 
 async fn seed_eval(server: &TestServer, cases: usize, timeout_seconds: u32) -> Eval {
-    let harness: Value = server
-        .post("/v1/platform/harnesses", json!({"name": "trials-harness"}))
-        .await
-        .assert_success()
-        .json();
-    let harness_id = harness["id"].as_str().expect("harness id");
     let eval: Eval = server
         .post(
             "/v1/platform/evals",
             json!({
                 "name": "trials eval",
-                "target": {"type": "session", "harness_id": harness_id},
+                "target": {"type": "session", "harness": "base"},
             }),
         )
         .await

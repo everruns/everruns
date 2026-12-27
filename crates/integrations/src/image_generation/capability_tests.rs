@@ -162,7 +162,7 @@ async fn gpt_image_falls_back_to_muse_on_meta() {
     let ctx = context(vec![("meta", credentials("meta"))]);
     let resolved = resolve(&ctx, json!({}), "png").await.unwrap();
     assert_eq!(resolved.provider_type, "meta");
-    assert_eq!(resolved.api_model, "muse-image-1.0");
+    assert_eq!(resolved.api_model, "muse-image-2.0");
 
     let error = resolve(&ctx, json!({ "fallback": "off" }), "png")
         .await
@@ -233,6 +233,33 @@ fn api_model_ids_follow_openrouter_namespaces() {
     assert_eq!(
         api_model_id("openrouter", "muse-image-1.0"),
         "meta/muse-image"
+    );
+    assert_eq!(
+        api_model_id("openrouter", "muse-image-2.0"),
+        "meta/muse-image-2"
+    );
+}
+
+#[tokio::test]
+async fn muse_image_2_resolves_on_meta_and_openrouter() {
+    let ctx = context(vec![("meta", credentials("meta"))]);
+    let resolved = resolve(&ctx, json!({ "model": "muse-image-2.0" }), "webp")
+        .await
+        .unwrap();
+    assert_eq!(resolved.api_model, "muse-image-2.0");
+    let profile = resolved.profile.unwrap();
+    assert_eq!(profile.max_count, 10);
+    assert!(profile.edits);
+
+    let ctx = context(vec![("openrouter", credentials("or"))]);
+    let resolved = resolve(&ctx, json!({ "model": "muse-image-2.0" }), "png")
+        .await
+        .unwrap();
+    assert_eq!(resolved.api_model, "meta/muse-image-2");
+    assert!(
+        resolve(&ctx, json!({ "model": "muse-image-2.0" }), "gif")
+            .await
+            .is_err()
     );
 }
 
@@ -397,6 +424,23 @@ fn requests_are_checked_against_the_model() {
     .unwrap();
     assert_eq!(request.quality, None);
     assert!(reject(json!({ "count": 2 }), &muse, Animation::default()).contains("between 1 and 1"));
+
+    // Muse Image 2 takes any WxH and up to 10 images.
+    let muse2 = resolved("meta", "muse-image-2.0");
+    let request = build_request(
+        "p",
+        &args(json!({ "size": "1280x720", "count": 4, "format": "webp" })),
+        &defaults,
+        &muse2,
+        Animation::default(),
+    )
+    .unwrap();
+    assert_eq!(request.size.as_deref(), Some("1280x720"));
+    assert_eq!(request.count, 4);
+    assert_eq!(request.quality, None);
+    assert!(
+        reject(json!({ "size": "16:9" }), &muse2, Animation::default()).contains("WIDTHxHEIGHT")
+    );
 }
 
 #[test]
@@ -511,7 +555,7 @@ async fn system_prompt_within_budget() {
         SessionId::new(),
     );
     let prompt = ImageGenerationCapability::new()
-        .system_prompt_contribution(&ctx)
+        .system_prompt_contribution(&ctx, &serde_json::Value::Null)
         .await
         .unwrap();
     assert!(prompt.len() <= 850, "prompt is {} bytes", prompt.len());

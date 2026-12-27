@@ -22,7 +22,7 @@ pub enum EgressRoute {
         namespace: Option<String>,
     },
     /// Straight to the internet, private and link-local ranges excluded.
-    /// Opt-in for deployments without an egress proxy; never on hosted demo.
+    /// Opt-in for deployments without an egress proxy; never on a shared hosted deployment.
     Direct,
     /// No route: templates with open egress fail to start.
     None,

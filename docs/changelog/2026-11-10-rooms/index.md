@@ -4,7 +4,7 @@ description: Put people, agents and your own users in one room. An @mention wake
 date: 2026-11-10
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 release: "0.52.0"
 surfaces: [api]
 links:

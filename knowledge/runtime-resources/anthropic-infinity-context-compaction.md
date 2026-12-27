@@ -110,7 +110,8 @@ Native mode requires all of these conditions:
 - Dated aliases and `[1m]` variants inherit the normalized family's explicit
   profile value. `claude-opus-5-5`, Haiku 4.5, and an unknown future family remain
   false until Anthropic documents support and a profile test enables it.
-  `claude-sonnet-5-5` and `claude-haiku-5-5` are documented for threshold
+  `claude-opus-5-6`, `claude-sonnet-5-6`, `claude-sonnet-5-5` and
+  `claude-haiku-5-5` are documented for threshold
   compaction but stay false until compaction is live-verified with their
   preserved-thinking binding.
 - No active `user_prompt_submit` hook or other configuration requires rebuilding

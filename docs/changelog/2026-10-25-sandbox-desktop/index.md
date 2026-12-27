@@ -4,7 +4,7 @@ description: A Sandbox Template option starts the Session's Sandbox with a Linux
 date: 2026-10-25
 kind: feature
 significance: minor
-products: [platform, cloud]
+products: [platform]
 release: "0.49.0"
 surfaces: [ui, api]
 links:

@@ -670,7 +670,7 @@ impl Capability for DaytonaCapability {
         vec![MountPoint::readonly("/daytona", daytona_dir, self.id())]
     }
 
-    async fn system_prompt_contribution_with_config(
+    async fn system_prompt_contribution(
         &self,
         _ctx: &SystemPromptContext,
         config: &serde_json::Value,
@@ -909,7 +909,10 @@ mod tests {
         let cap = DaytonaCapability;
         let ctx =
             SystemPromptContext::without_file_store(everruns_contracts::typed_id::SessionId::new());
-        let prompt = cap.system_prompt_contribution(&ctx).await.unwrap();
+        let prompt = cap
+            .system_prompt_contribution(&ctx, &serde_json::Value::Null)
+            .await
+            .unwrap();
         // Bumped 1300 → 1600: EVE-778 grew the shared EXEC_OUTPUT_HINT with the
         // single-read/contextual-search policy (+438 bytes), taking this
         // contribution to 1567 bytes.
@@ -978,7 +981,7 @@ mod tests {
         let ctx =
             SystemPromptContext::without_file_store(everruns_contracts::typed_id::SessionId::new());
         let prompt = cap
-            .system_prompt_contribution_with_config(&ctx, &json!({"enable_api_calling": true}))
+            .system_prompt_contribution(&ctx, &json!({"enable_api_calling": true}))
             .await
             .unwrap();
         assert!(prompt.contains(DAYTONA_OPENAPI_MOUNT_PATH));
@@ -991,7 +994,7 @@ mod tests {
         let ctx =
             SystemPromptContext::without_file_store(everruns_contracts::typed_id::SessionId::new());
         let prompt = cap
-            .system_prompt_contribution_with_config(&ctx, &json!({}))
+            .system_prompt_contribution(&ctx, &json!({}))
             .await
             .unwrap();
         assert!(!prompt.contains("Direct Daytona API access"));

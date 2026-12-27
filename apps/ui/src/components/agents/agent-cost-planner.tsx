@@ -57,7 +57,7 @@ function Planner(props: Props) {
   const harnesses = useHarnesses();
   const resolution = resolveEstimateModel(
     props.modelId,
-    props.previewRequest.harness_id,
+    props.previewRequest.harness,
     harnesses.data ?? [],
   );
   const model = resolution?.modelId
@@ -67,7 +67,7 @@ function Planner(props: Props) {
       : undefined;
   const modelQuery = resolution?.modelId ? models : defaults;
   const pricing = useAgentCostPricing(model);
-  const needsHarness = !props.modelId && !!props.previewRequest.harness_id;
+  const needsHarness = !props.modelId && !!props.previewRequest.harness;
   const preview = useQuery({
     queryKey: ["agent-cost-preview", currentOrg?.public_id, props.previewRequest],
     queryFn: () => previewAgent(props.previewRequest),

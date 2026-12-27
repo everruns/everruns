@@ -16,7 +16,8 @@ Decisions:
 - Raft on the node's port plus one, on its own threads, so client load
   cannot hold up replication.
 - Every node and executor is told it is part of the install
-  (AGENTD_INSTALL), so executors find install-wide secrets.
+  (AGENTD_INSTALL), so nodes take the install's gateway as their control
+  plane.
 */}}
 {{- if not .Values.store }}
 {{- fail "ha.enabled needs store: an object store all pods share, such as s3://bucket/agentd" }}
@@ -282,9 +283,6 @@ spec:
             {{- end }}
             {{- with .Values.jwksUrl }}
             - { name: AGENTD_JWKS_URL, value: {{ . | quote }} }
-            {{- end }}
-            {{- with .Values.groupLabel }}
-            - { name: AGENTD_GROUP_LABEL, value: {{ . | quote }} }
             {{- end }}
           {{- include "agentd.envFrom" . | nindent 10 }}
           readinessProbe:

@@ -1,3 +1,4 @@
+import { messages as harnessRuntime } from "./uk/harness-runtime";
 import { messages as agentSetup } from "./uk/agent-setup";
 import { messages as agentCost } from "./uk/agent-cost";
 import { messages as agentStats } from "./uk/agent-stats";
@@ -52,6 +53,7 @@ import { messages as chatCrash } from "./uk/chat-crash";
 /** Product catalogs use null-prototype maps so hostile lookup keys fall back safely. */
 import { messages as roles } from "./uk/roles";
 import { messages as linking } from "./uk/linking";
+import { messages as aiClients } from "./uk/ai-clients";
 export const messages: Readonly<Record<string, string>> = Object.assign(
   Object.create(null) as Record<string, string>,
   {
@@ -91,6 +93,7 @@ export const messages: Readonly<Record<string, string>> = Object.assign(
     "Workload activity": "Активність робочого навантаження",
   },
   linking,
+  aiClients,
   onboardingModels,
   modelDefaults,
   qualityMonitoring,
@@ -141,4 +144,5 @@ export const messages: Readonly<Record<string, string>> = Object.assign(
   rooms,
   mcpApps,
   email,
+  harnessRuntime,
 );

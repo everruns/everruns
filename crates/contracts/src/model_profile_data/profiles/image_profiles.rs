@@ -178,6 +178,36 @@ pub(super) fn image_profile_data(model_id: &str) -> Option<ModelProfile> {
             None,
             gpt_image_classic(),
         ),
+        // Meta Model API docs (dev.meta.ai/docs/muse-image, read
+        // 2026-12-18) and live probes the same day: any `WxH` from 262,144 to
+        // 4,608,000 pixels at 1:4 to 4:1, so `sizes` lists common shapes, not
+        // limits. $0.01 per image has no token bucket in `ModelCost`; the
+        // capability prices results itself.
+        "muse-image-2.0" => image_profile(
+            "Muse Image 2",
+            "muse-image",
+            "Meta's Muse Image 2: photoreal detail, clean lettering and consistent people and products, editing and combining up to 10 images. $0.01 per image.",
+            Some("2026-12-16"),
+            None,
+            ImageModelProfile {
+                formats: strings(&["webp", "png", "jpeg"]),
+                qualities: Vec::new(),
+                sizes: strings(&[
+                    "auto",
+                    "1024x1024",
+                    "1536x1024",
+                    "1024x1536",
+                    "2048x1152",
+                    "1152x2048",
+                    "1600x1600",
+                ]),
+                edits: true,
+                markup: false,
+                complexity: false,
+                max_count: 10,
+                gif: None,
+            },
+        ),
         "muse-image-1.0" => image_profile(
             "Muse Image",
             "muse-image",

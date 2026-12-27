@@ -45,7 +45,7 @@ decisions; this concept owns the contract.
   (worker name and description) and the coordinator prompt points there. Either way the
   thread runs on the worker agent's current harness, never the coordinator
   session's: a long-lived coordinator can predate a harness move (old Platform
-  Chats stayed on `generic` after the agent moved to Bashkit Worker), and
+  Chats stayed on `generic` after the agent moved to a different harness), and
   session creation validates against the agent's binding.
 - Threads do not nest and do not message each other. Every route goes through
   the coordinator, so routing has one owner and one record.

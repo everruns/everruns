@@ -4,7 +4,7 @@ description: Archiving hides a chat thread from the Chats list without deleting 
 date: 2026-08-22
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui, api]
 release: "0.21.0"
 links:

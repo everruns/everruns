@@ -42,13 +42,10 @@ export const messages: Readonly<Record<string, string>> = {
   "{value0} trigger · {value1}": "{value0} 触发器 · {value1}",
   "{value0}, {value1} default harness": "{value0}、{value1} 默认执行框架",
   "{value0}, {value1}, {value2}": "{value0}、{value1}、{value2}",
-  "0 = never expire a visitor session.": "0 = 访客会话永不过期。",
   "0 = never expire the fcp_session cookie.": "0 = fcp_session cookie 永不过期。",
   "0 to": "0 至\n所有元素的",
-  "0x4AAAAAAA...": "0x4AAAAAAAA...",
   "1 agent setting needs": "1个智能体设置需求",
   "1. Channel type": "1.通道类型",
-  "1234-abc.apps.googleusercontent.com": "1234-abc.apps.googleusercontent.com",
   "2. Configure": "2.配置",
   "A missing sign-in fails the call with a link to settings. For channels that cannot show cards.":
     "缺少登录会导致通话失败，并显示设置链接。对于无法显示卡片的频道。",
@@ -116,7 +113,6 @@ export const messages: Readonly<Record<string, string>> = {
   "All repositories": "所有存储库",
   "All sessions": "所有课程",
   "Allowed domains": "允许的域",
-  "Allowed domains (optional)": "允许的域（可选）",
   "Already attached": "已附",
   "already has connected.": "已连接。",
   "Also needs a": "还需要一个",
@@ -160,7 +156,6 @@ export const messages: Readonly<Record<string, string>> = {
   "Block any tool call that deletes customer records.": "阻止任何删除客户记录的工具调用。",
   Blocked: "已封锁",
   "Bootstrap commands": "引导命令",
-  "Bot mitigation (Cloudflare Turnstile)": "机器人缓解（Cloudflare Turnstile）",
   "Bot token": "机器人代币",
   "Both its current and previous secrets stop working at once. A revoked key cannot be restored.":
     "当前和之前的秘密都立即停止工作。已撤销的密钥无法恢复。",
@@ -180,8 +175,6 @@ export const messages: Readonly<Record<string, string>> = {
   "Case results (": "案例结果（",
   "Case sensitive": "区分大小写",
   Categories: "分类",
-  "Challenge anonymous visitors before they can chat. Signed-in visitors are exempt.":
-    "在匿名访客聊天之前对其进行挑战。已登录的访客可获豁免。",
   "Change Agent source": "更改智能体源",
   "Change model": "更改模型",
   "Change source": "更改来源",
@@ -211,8 +204,6 @@ export const messages: Readonly<Record<string, string>> = {
   "Clear search": "清除搜索",
   CLI: "CLI",
   Collapse: "崩溃",
-  "Comma-separated. Leave blank to allow any Google account.":
-    "以逗号分隔。留空以允许任何 Google 帐户。",
   "Comments and reviews appear under the agent's own name. You create the App in your personal GitHub account or in a GitHub organization, and it can only work on that account's repositories.":
     "评论和评论显示在智能体商本人的姓名下。您在个人 GitHub 帐户或 GitHub 组织中创建应用程序，并且它只能在该帐户的存储库上运行。",
   Communication: "通讯",

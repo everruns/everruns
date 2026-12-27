@@ -4,7 +4,7 @@ description: Two guided agent templates use the agent's GitHub App to review pul
 date: 2026-10-01
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui]
 release: "0.34.0"
 links:

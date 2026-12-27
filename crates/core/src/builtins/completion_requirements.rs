@@ -28,7 +28,7 @@ impl Capability for CompletionRequirementsCapability {
     fn validate_config(&self, config: &Value) -> Result<(), String> {
         CompletionRequirements::parse(config).map(|_| ())
     }
-    async fn system_prompt_contribution_with_config(
+    async fn system_prompt_contribution(
         &self,
         _ctx: &SystemPromptContext,
         config: &Value,

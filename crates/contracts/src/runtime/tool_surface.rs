@@ -10,7 +10,6 @@ use std::collections::BTreeMap;
 /// further exceptions with `ToolHints::stays_direct`.
 pub const NATIVE_ONLY_TOOL_NAMES: &[&str] = &[
     "bash",
-    "lua",
     "python",
     "tools",
     "tool_search",

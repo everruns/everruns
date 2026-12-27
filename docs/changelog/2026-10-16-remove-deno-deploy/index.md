@@ -5,7 +5,7 @@ date: 2026-10-16
 cloud: 2026-10-17
 kind: breaking
 significance: minor
-products: [platform, cloud]
+products: [platform]
 release: "0.49.0"
 surfaces: [api]
 links:
@@ -18,8 +18,7 @@ for Deno sandboxes, and the `deno-coder` demo agent are gone, along with the
 Deno rows in the capability catalog and docs.
 
 Existing Deno connections and sessions that reference
-`deno_*` tools will no longer resolve; use Daytona, E2B, Modal, or
-the container sandbox instead.
+`deno_*` tools will no longer resolve; use Daytona, E2B or Modal instead.
 
 See the [capabilities overview](/capabilities/) for the supported sandbox
 providers.
@@ -32,4 +31,4 @@ everruns connections list
 
 ## Update 2026-11-12
 
-Sprites is also removed. Use Daytona, E2B, Modal or the container sandbox.
+Sprites is also removed. Use Daytona, E2B or Modal.

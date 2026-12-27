@@ -158,7 +158,6 @@ interface AgentSettingsSheetProps {
   agent: Agent;
   draft: AgentDraft;
   readOnly: boolean;
-  fixedSandbox?: string;
   viewSettings?: ReturnType<typeof useAgentViewSettings>;
   viewSettingsReadOnly?: boolean;
   /** Wraps a draft change so the page enters edit mode. */
@@ -182,7 +181,6 @@ export function AgentSettingsSheet({
   agent,
   draft,
   readOnly,
-  fixedSandbox,
   onDraftChange,
   viewSettings,
   viewSettingsReadOnly = readOnly,
@@ -287,24 +285,14 @@ export function AgentSettingsSheet({
                   )}
                 />
               )}
-              {active === "sandbox" &&
-                (fixedSandbox ? (
-                  <div className="border bg-muted/40 p-4 text-sm">
-                    <p className="font-medium">{fixedSandbox}</p>
-                    <p className="text-muted-foreground">
-                      {ui(
-                        "Locked by the selected Harness. Agent and Session overrides are disabled.",
-                      )}
-                    </p>
-                  </div>
-                ) : (
-                  <AgentSandboxPolicyEditor
-                    agentId={agent.id}
-                    value={draft.sandboxPolicy}
-                    onChange={onDraftChange(draft.setSandboxPolicy)}
-                    disabled={readOnly}
-                  />
-                ))}
+              {active === "sandbox" && (
+                <AgentSandboxPolicyEditor
+                  agentId={agent.id}
+                  value={draft.sandboxPolicy}
+                  onChange={onDraftChange(draft.setSandboxPolicy)}
+                  disabled={readOnly}
+                />
+              )}
               {active === "max_output_tokens" && (
                 <MaxOutputTokensSection
                   draft={draft}

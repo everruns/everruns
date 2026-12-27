@@ -95,7 +95,7 @@ pub(super) async fn complete_mcp_oauth_callback(
         StatusCode::BAD_REQUEST,
         "OAuth token endpoint missing".to_string(),
     ))?;
-    let redirect_uri = mcp_oauth_redirect_uri(&state.auth_config, provider);
+    let redirect_uri = mcp_oauth_redirect_uri_for(&state.auth_config, provider, Some(&client_id));
 
     let egress = org_scoped_egress(state.mcp_service.egress_service(), authority.org_id);
     let token = exchange_oauth_code(

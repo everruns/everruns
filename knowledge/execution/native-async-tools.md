@@ -184,11 +184,25 @@ blocking later responses. Replay-safe jobs are reauthorized after interruption; 
 commands become terminal interrupted results. File-saving and non-read-only HTTP
 arguments cannot inherit the generic web-fetch read-only replay hint.
 
-Current composition limits are deliberate: approval/client tools, finalized
-output hooks, tool search, message threads, hosted toolsets, compaction and Wasm
-execution are excluded. Native async suppresses the Framework's implicit
-compaction default; explicitly requesting the incompatible combination fails.
-See the [public capability guide](../../docs/capabilities/native-async-tools.md).
+Messages hosts can explicitly enable local `auto` or `summarization` compaction
+between completed turns. The fenced protocol journal persists permission to
+prepare a new epoch, consumes it before the main stream opens, and replaces its
+transcript only after installing a portable checkpoint. A failed epoch save can
+reuse that checkpoint on recovery. Canonical metadata retains journal lineage
+when the assembly floor hides earlier markers; terminal call tombstones survive
+reduction. Summary requests use the ordinary bound driver, without async tool
+selection. Its budget counts unmasked history rather than discounting masking
+that the async request cannot apply. Active-turn masking and reduction stay disabled, including during
+held waits and staged final responses. The [mocked host regressions](../../crates/everruns/tests/host/integration/native_async_http/claude/compaction.rs)
+cover these cuts, recovery, wire results and bounded transcript history; they do
+not establish live-provider or signed-thinking compatibility.
+
+Current composition limits remain: approval/client tools, finalized output
+hooks, tool search, message threads, hosted toolsets, other history reducers and
+Wasm execution are excluded. Native/provider-managed compaction and
+observation-masking-only strategies remain excluded for Messages; Responses
+retains its existing compaction restriction. Native async still suppresses the
+Framework's implicit compaction default. See the [public capability guide](../../docs/capabilities/native-async-tools.md).
 
 Native host qualification includes a funded canonical v2 stack smoke: new user
 input interrupted a held wait while an effectful Bash call kept running. Executor

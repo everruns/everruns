@@ -4,7 +4,7 @@ description: "The Sessions list now finds runs by full public session ID and tru
 date: 2026-11-18
 kind: improvement
 significance: minor
-products: [platform, cloud]
+products: [platform]
 release: "0.54.0"
 surfaces: [ui, api]
 links:

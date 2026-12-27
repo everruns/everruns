@@ -4,7 +4,7 @@ description: "A preset names a model for every job, from coding to research to t
 date: 2026-11-19
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 release: "0.54.0"
 surfaces: [ui, api, cli]
 links:

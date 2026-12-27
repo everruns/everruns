@@ -1,7 +1,6 @@
 //! Foreign harness bindings must preserve tenant isolation.
 use super::tests_support::*;
 use super::*;
-use crate::domains::common::Command;
 use crate::domains::harnesses::types::CreateHarnessRequest;
 use crate::kernel_imports::{Caller, DEFAULT_ORG_ID};
 use crate::storage::StorageBackend;

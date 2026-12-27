@@ -77,6 +77,7 @@ pub fn owns(code: &str) -> bool {
         || super::classifiers::owns(code)
         || super::quality::owns(code)
         || super::model_health::owns(code)
+        || super::agent_reports::owns(code)
 }
 
 /// The final answer's text, normalized and hashed: equal for answers that

@@ -56,7 +56,11 @@ impl Capability for ChannelContextCapability {
 
     // No static system_prompt_addition: the content is per-session state.
 
-    async fn conversation_context_contribution(&self, ctx: &SystemPromptContext) -> Option<String> {
+    async fn conversation_context_contribution(
+        &self,
+        ctx: &SystemPromptContext,
+        _config: &serde_json::Value,
+    ) -> Option<String> {
         let store = ctx.session_storage.as_ref()?;
         let thread = load_thread_context(store.as_ref(), ctx.session_id).await?;
 
@@ -144,9 +148,10 @@ mod tests {
         });
 
         let out = ChannelContextCapability
-            .conversation_context_contribution(&ctx_with(Some(
-                encode_thread_context(&thread).unwrap(),
-            )))
+            .conversation_context_contribution(
+                &ctx_with(Some(encode_thread_context(&thread).unwrap())),
+                &serde_json::Value::Null,
+            )
             .await
             .expect("context should be contributed");
 
@@ -164,7 +169,7 @@ mod tests {
     async fn contributes_nothing_without_a_record() {
         assert!(
             ChannelContextCapability
-                .conversation_context_contribution(&ctx_with(None))
+                .conversation_context_contribution(&ctx_with(None), &serde_json::Value::Null)
                 .await
                 .is_none()
         );
@@ -176,7 +181,7 @@ mod tests {
         let ctx = SystemPromptContext::without_file_store(SessionId::new());
         assert!(
             ChannelContextCapability
-                .conversation_context_contribution(&ctx)
+                .conversation_context_contribution(&ctx, &serde_json::Value::Null)
                 .await
                 .is_none()
         );
@@ -189,9 +194,10 @@ mod tests {
         let thread = ThreadContext::new("1700.1", "slack");
         assert!(
             ChannelContextCapability
-                .conversation_context_contribution(&ctx_with(Some(
-                    encode_thread_context(&thread).unwrap()
-                )))
+                .conversation_context_contribution(
+                    &ctx_with(Some(encode_thread_context(&thread).unwrap())),
+                    &serde_json::Value::Null
+                )
                 .await
                 .is_none()
         );
@@ -202,7 +208,10 @@ mod tests {
     async fn malformed_record_contributes_nothing() {
         assert!(
             ChannelContextCapability
-                .conversation_context_contribution(&ctx_with(Some("not json".to_string())))
+                .conversation_context_contribution(
+                    &ctx_with(Some("not json".to_string())),
+                    &serde_json::Value::Null
+                )
                 .await
                 .is_none()
         );

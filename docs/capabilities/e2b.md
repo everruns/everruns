@@ -3,7 +3,7 @@ title: E2B Sandboxes
 description: Run agent code in isolated E2B cloud sandboxes with your own API key, command execution, file access, and session-scoped lifecycle management.
 sidebar:
   label: E2B
-appliesTo: [framework, platform, cloud]
+appliesTo: [framework, platform]
 ---
 
 ## Framework

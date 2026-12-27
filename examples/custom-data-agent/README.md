@@ -112,8 +112,7 @@ Use a reachable HTTPS CP URL in containers; container loopback is not the host.
 Mount the server CA read-only and set `CUSTOM_WORKER_CA_CERT` for HTTPS. Restrict
 network access to the custom listener and the model endpoint in your deployment.
 These flags are an example of operator hardening, not a claim that arbitrary
-customer images are safe to run next to the CP. No image hosting is added to
-Everruns Cloud.
+customer images are safe to run next to the CP.
 
 ## Rotate or revoke
 

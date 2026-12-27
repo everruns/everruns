@@ -75,7 +75,7 @@ describe("SettingsLayout", () => {
       </SettingsLayout>,
     );
 
-    expect(screen.getAllByRole("link")).toHaveLength(19);
+    expect(screen.getAllByRole("link")).toHaveLength(20);
     for (const link of screen.getAllByRole("link")) {
       expect(link).toHaveAttribute("data-prefetch", "false");
     }
@@ -90,7 +90,8 @@ describe("SettingsLayout", () => {
     ["/settings/user-profile", "Profile"],
     ["/settings/connections", "Connections"],
     ["/settings/mcp-servers", "MCP servers"],
-    ["/settings/ai-clients", "AI clients"],
+    ["/settings/ai-clients", "My AI clients"],
+    ["/settings/organization-ai-clients", "AI clients"],
   ])("highlights the active navigation item for %s", (pathname, linkName) => {
     mockPathname.mockReturnValue(pathname);
     render(

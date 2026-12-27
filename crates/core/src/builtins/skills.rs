@@ -118,21 +118,6 @@ impl Capability for SkillsCapability {
         }
     }
 
-    async fn conversation_context_update_contribution_with_config(
-        &self,
-        ctx: &SystemPromptContext,
-        config: &Value,
-    ) -> Option<String> {
-        if super::artifact_inspection::enabled(config) {
-            super::ScopedSkillsCapability::new(super::SkillsConfig::default())
-                .with_report_only_inspection()
-                .conversation_context_update_contribution(ctx)
-                .await
-        } else {
-            self.conversation_context_update_contribution(ctx).await
-        }
-    }
-
     fn id(&self) -> &str {
         SKILLS_CAPABILITY_ID
     }
@@ -184,7 +169,14 @@ Skills are instruction packages (SKILL.md files) that teach the agent new abilit
     async fn conversation_context_update_contribution(
         &self,
         ctx: &SystemPromptContext,
+        config: &Value,
     ) -> Option<String> {
+        if super::artifact_inspection::enabled(config) {
+            return super::ScopedSkillsCapability::new(super::SkillsConfig::default())
+                .with_report_only_inspection()
+                .conversation_context_update_contribution(ctx, &Value::Null)
+                .await;
+        }
         let file_store = ctx.file_store.as_ref()?;
         let entries = file_store
             .list_directory(ctx.session_id, SKILLS_PATH)
@@ -1600,7 +1592,7 @@ mod tests {
         };
 
         let result = cap
-            .conversation_context_update_contribution(&ctx)
+            .conversation_context_update_contribution(&ctx, &serde_json::Value::Null)
             .await
             .unwrap();
         assert!(result.contains("pdf-processor"));
@@ -1613,7 +1605,10 @@ mod tests {
         let cap = SkillsCapability;
         let ctx = SystemPromptContext::without_file_store(SessionId::new());
 
-        let result = cap.system_prompt_contribution(&ctx).await.unwrap();
+        let result = cap
+            .system_prompt_contribution(&ctx, &serde_json::Value::Null)
+            .await
+            .unwrap();
         assert!(result.contains("<capability id=\"skills\">"));
         assert!(result.contains("/workspace/.agents/skills/"));
         // No "Available skills:" section
@@ -1630,7 +1625,10 @@ mod tests {
             ..SystemPromptContext::without_file_store(SessionId::new())
         };
 
-        let result = cap.system_prompt_contribution(&ctx).await.unwrap();
+        let result = cap
+            .system_prompt_contribution(&ctx, &serde_json::Value::Null)
+            .await
+            .unwrap();
         assert!(result.contains("<capability id=\"skills\">"));
         assert!(result.contains("/workspace/.agents/skills/"));
         // No "Available skills:" section (dir doesn't exist)
@@ -1695,7 +1693,7 @@ mod tests {
         };
 
         let result = cap
-            .conversation_context_update_contribution(&ctx)
+            .conversation_context_update_contribution(&ctx, &serde_json::Value::Null)
             .await
             .unwrap();
 
@@ -1736,7 +1734,7 @@ mod tests {
         };
 
         let result = cap
-            .conversation_context_update_contribution(&ctx)
+            .conversation_context_update_contribution(&ctx, &serde_json::Value::Null)
             .await
             .unwrap();
 
@@ -1771,7 +1769,7 @@ mod tests {
         };
 
         let result = cap
-            .conversation_context_update_contribution(&ctx)
+            .conversation_context_update_contribution(&ctx, &serde_json::Value::Null)
             .await
             .unwrap();
 
@@ -1966,7 +1964,7 @@ mod tests {
             ..SystemPromptContext::without_file_store(session_id)
         };
         let result = skills_cap
-            .conversation_context_update_contribution(&ctx)
+            .conversation_context_update_contribution(&ctx, &serde_json::Value::Null)
             .await
             .unwrap();
         assert!(result.contains("pdf-tool"));
@@ -2053,7 +2051,7 @@ mod tests {
         };
 
         let result = cap
-            .conversation_context_update_contribution(&ctx)
+            .conversation_context_update_contribution(&ctx, &serde_json::Value::Null)
             .await
             .unwrap();
         assert!(
@@ -2085,7 +2083,7 @@ mod tests {
         };
 
         let result = cap
-            .conversation_context_update_contribution(&ctx)
+            .conversation_context_update_contribution(&ctx, &serde_json::Value::Null)
             .await
             .unwrap();
 

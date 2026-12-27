@@ -66,3 +66,6 @@ pub mod decisions;
 /// The OpenAI-compatible Images API (GPT Image, Muse Image, OpenRouter images).
 #[cfg(not(target_arch = "wasm32"))]
 pub mod images;
+/// Video generation APIs (Muse Video on Meta and OpenRouter).
+#[cfg(not(target_arch = "wasm32"))]
+pub mod videos;

@@ -4,7 +4,7 @@ description: The shared channel budget and the per-person daily limit sit togeth
 date: 2026-10-30
 kind: improvement
 significance: minor
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui]
 visual: Channel page Spending section with the shared pool and the per-person daily limit
 links:

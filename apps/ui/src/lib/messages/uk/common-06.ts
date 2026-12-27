@@ -84,6 +84,8 @@ export const messages: Readonly<Record<string, string>> = {
   "Portuguese (Portugal)": "португальська (Португалія)",
   "Prefer Google or GitHub? Go back; it's one click and skips email verification.":
     "Віддаєте перевагу Google чи GitHub? Повернутися назад; це один клік і пропускає перевірку електронної пошти.",
+  "Prefer single sign-on? Go back; it's one click and skips email verification.":
+    "Віддаєте перевагу єдиному входу? Поверніться назад; це один клік без перевірки електронної пошти.",
   "Preset unavailable": "Попереднє налаштування недоступне",
   "Pretty-printed JSON with Shiki syntax highlighting":
     "Гарно надрукований JSON із підсвічуванням синтаксису Shiki",
@@ -123,7 +125,6 @@ export const messages: Readonly<Record<string, string>> = {
     "Вхід постачальника та облікові дані, які агенти використовують від вашого імені",
   "Provider-reported cost": "Вартість, яку повідомляє постачальник",
   Providers: "Постачальники",
-  "Public chat": "Публічний чат",
   "Public Git repository": "Публічне сховище Git",
   "Public repositories sync without a GitHub connection.":
     "Загальнодоступні репозиторії синхронізуються без підключення до GitHub.",
@@ -348,4 +349,5 @@ export const messages: Readonly<Record<string, string>> = {
   Scheduled: "Заплановано",
   "Scheduled runs, last 24h": "Заплановані рейси, останні 24 години",
   Schedules: "Розклади",
+  "Verified by": "Підтверджено",
 };

@@ -22,7 +22,6 @@ const TARGET_LABELS: Record<string, string> = {
   host: "This machine",
   machine: "Registered machine",
   vfs: "Virtual filesystem",
-  container: "Container",
   managed: "Managed sandbox",
 };
 

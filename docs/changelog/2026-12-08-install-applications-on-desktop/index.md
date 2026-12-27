@@ -4,7 +4,7 @@ description: "Install an Application from its URL, read recent chats and write d
 date: 2026-12-08
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui]
 links:
   docs: [/features/applications/]

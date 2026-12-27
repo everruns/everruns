@@ -5,7 +5,7 @@ date: 2026-11-01
 release: "0.51.0"
 kind: feature
 significance: minor
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui, api]
 links:
   docs: [/features/ui/#sessions, /features/agent-api/, /features/channels/, /features/a2a/#reactions, /capabilities/slack/#reactions, /capabilities/slack/#acknowledging-messages]

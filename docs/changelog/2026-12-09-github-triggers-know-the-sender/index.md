@@ -4,7 +4,7 @@ description: "GitHub events carry the sender's id and their association with the
 date: 2026-12-09
 kind: improvement
 significance: minor
-products: [platform, cloud]
+products: [platform]
 surfaces: [api]
 links:
   docs: [/features/agent-triggers/]

@@ -67,11 +67,6 @@ if [ ! -e crates/server/src/session_sqldb/mod.rs ]; then
   FAILED=1
 fi
 
-if [ -e crates/container-sandbox/Cargo.toml ] || [ ! -e crates/capabilities/src/container_sandbox/mod.rs ]; then
-  echo "The container sandbox must remain an opt-in everruns-capabilities module"
-  FAILED=1
-fi
-
 CORE_TREE=$(guard_cargo_tree -p everruns-core --edges normal,build --prefix none)
 if echo "$CORE_TREE" | grep -qE '^(a2a-lf|a2a-client-lf) '; then
   echo "everruns-core default build must not ship the outbound A2A implementation subtree:"

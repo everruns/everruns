@@ -48,6 +48,7 @@ enum OAuthScope {
 mod dp_grants;
 mod github;
 pub mod grant_health;
+mod helper_lending;
 pub use dp_grants::DataPlaneGrant;
 pub(crate) use github::{AsHelper, GitHubIdentityKind};
 pub use grant_health::GrantHealth;
@@ -218,14 +219,20 @@ impl DbConnectionResolver {
         session: SessionId,
         provider: &str,
     ) -> Result<Option<ActorConnectionRow>> {
-        let Some((_, _, id)) = self.service_actor(session).await? else {
+        let Some((row, _, id)) = self.service_actor(session).await? else {
             return Ok(None);
         };
-        self.db
+        let own = self
+            .db
             .get_actor_connection(id, provider)
             .await
-            .map_err(|e| AgentLoopError::store(e.to_string()))
+            .map_err(|e| AgentLoopError::store(e.to_string()))?;
+        if own.is_some() || Self::parse_mcp_oauth_provider(provider).is_none() {
+            return Ok(own);
+        }
+        self.lent_mcp_connection(&row, provider).await
     }
+
     /// The agent answering this input and its active service account, with
     /// the session it answers in.
     async fn service_actor(
@@ -776,6 +783,37 @@ impl DbConnectionResolver {
     /// The provider still owns identity selection and token minting. This adapter
     /// adds the common lifecycle/grant check at the point of each use.
     async fn authorize_connection(
+        &self,
+        scope: OAuthScope,
+        row: &ActorConnectionRow,
+        github: Option<&everruns_contracts::runtime::GitHubAccess>,
+    ) -> Result<bool> {
+        if self.authorize_own_connection(scope, row, github).await? {
+            return Ok(true);
+        }
+        // An MCP sign-in lent by a starting agent (`lent_mcp_connection`) is
+        // authorized as the lender's session, with no input of its own: the
+        // helper's turn proves itself in `mcp_lender_of`. GitHub handles its
+        // lender in `scoped_github_credential`.
+        let OAuthScope::Session(session) = scope else {
+            return Ok(false);
+        };
+        if github.is_some() || Self::parse_mcp_oauth_provider(&row.provider).is_none() {
+            return Ok(false);
+        }
+        let Some(lender) = self.mcp_lender_of(session, row).await? else {
+            return Ok(false);
+        };
+        let as_lender = Self {
+            input_message_id: None,
+            ..self.clone()
+        };
+        as_lender
+            .authorize_own_connection(OAuthScope::Session(lender), row, None)
+            .await
+    }
+
+    async fn authorize_own_connection(
         &self,
         scope: OAuthScope,
         row: &ActorConnectionRow,

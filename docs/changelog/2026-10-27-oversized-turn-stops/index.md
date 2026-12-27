@@ -4,7 +4,7 @@ description: A turn whose stored history grew past the worker link's message lim
 date: 2026-10-27
 kind: fix
 significance: minor
-products: [platform, cloud]
+products: [platform]
 release: "0.50.1"
 surfaces: [api, ui]
 links:

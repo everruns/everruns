@@ -1,10 +1,10 @@
 ---
 title: "ChatGPT plan connections no longer need a feature flag"
-description: "The ChatGPT provider now shows in Connect provider on every deployment, including Everruns Cloud, because signing in is already personal to each user."
+description: "The ChatGPT provider now shows in Connect provider on every deployment, because signing in is already personal to each user."
 date: 2026-10-10
 kind: improvement
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui]
 release: "0.48.0"
 links:

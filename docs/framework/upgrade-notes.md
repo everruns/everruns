@@ -11,6 +11,38 @@ that need no code changes are not listed. For every release, see the
 
 ## Unreleased
 
+### Four harness presets
+
+The built-in harnesses are now four code presets: Base, Conversation, Worker
+and Coding (Base, then Conversation or Worker, then Coding on Worker). A harness
+names the kind of work; where the shell runs is a property of the Environment
+or Agent sandbox policy. This supersedes the "Harness tree" and "Harness
+levels" notes below. See [Harnesses](/features/harnesses/).
+
+- `Harness::base()`, `Harness::conversation()`, `Harness::worker()` and
+  `Harness::coding()` are the constructors. `Harness::coding()` requires an
+  Environment with native processes.
+- `Harness::by_name(name)` resolves a preset by name. It also resolves the
+  retired names (`bashkit-worker`, `sandbox-worker`, `worker-base`, `generic`)
+  to Worker.
+- `Harness::bashkit_worker()` is deprecated and returns `Harness::worker()`.
+- `Harness::worker_base()` and `Harness::generic()` are removed. Use
+  `Harness::worker()` or `Harness::conversation()`, or build a custom harness
+  with `Harness::builder`.
+- `Harness::worker()` now includes the shell, agent memory, Dreaming, web fetch
+  and image generation. Without a sandbox it uses the Bashkit virtual workspace.
+- Agent packages resolve the `harness` field of `agent.toml` through
+  `Harness::by_name`.
+
+Hosted organizations are reconciled once on upgrade. Agents, sessions,
+triggers and custom child harnesses bound to Bashkit Worker, Sandbox Worker,
+Worker Base or Generic move to Worker. A capability the old harness had that
+Worker lacks, or configures differently, is written into each moved agent; an
+agent's own setting wins. The retired rows are archived and marked deprecated,
+not deleted. An org default that pointed at one becomes Conversation, and agents
+that followed it are pinned to Worker. Coding is built in, so the Coding
+harness example is gone, and so is the Data Analyst example.
+
 ### Framework extension names
 
 Update custom implementations and their registration methods on
@@ -37,12 +69,18 @@ use `StreamGuardrailContext` and `StreamGuardrailRun`. Buffered checks use
 Duplicate `*_with_config` / `*_with_context` methods on `Capability` are
 collapsed into their primary methods: `supersedes(config)`, `mcp_servers(config)`,
 `before_tool_hooks(config)`, `after_tool_hooks(config)`,
-`tool_definition_hooks(ctx, config)`, and `user_hooks(config)`.
+`tool_definition_hooks(ctx, config)`, `user_hooks(config)`,
+`system_prompt_contribution(ctx, config)`,
+`conversation_context_contribution(ctx, config)`, and
+`conversation_context_update_contribution(ctx, config)`.
 
 Low-level hosts pass one `ToolContextServices` value to
 `ActAtom::with_context_services`. `TurnPolicies::session_gate` is an optional
 additive `ToolPolicyGate` factory that runs alongside the built-in email
-restrictions. Hosts supporting dreaming register
+restrictions. Unused `TurnBackendFactory`, `WriteBlocklistFileStore`,
+`ApprovalGatingFileStore`, and `FileApprovalGate` were removed (use `Hosting`,
+`PolicyFileStore` with `WorkspacePolicy`, and `BeforeToolHook` policy gates).
+Hosts supporting dreaming register
 `everruns_core::host::dreaming::turn_end_listener(self)` on `BackgroundServices`.
 
 ## 0.54
@@ -533,7 +571,7 @@ extensions.insert(Arc::new(SessionMutatorExt(mutator)));
 | `everruns_openui::{PromptOptions, default_library, generate_prompt}` | `everruns_builtins::openui::{PromptOptions, default_library, generate_prompt}` |
 | `everruns_a2ui::{PromptOptions, default_catalog, generate_prompt}` | `everruns_builtins::a2ui::{PromptOptions, default_catalog, generate_prompt}` |
 | OpenRouter workspace, model scout, and provider-executed server tools | `everruns_integrations_openrouter::` |
-| Filesystem, shell, web fetch, Lua | `everruns_integrations_*` |
+| Filesystem, shell, web fetch | `everruns_integrations_*` |
 | MCP adapter | `everruns_mcp::` |
 | In-process HTTP egress transport | `everruns_host::DirectEgressService` |
 | Telemetry init, exporter event listeners, `CompositeEventListener` | `everruns_host::observability::` (feature `observability`) |

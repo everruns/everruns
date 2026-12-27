@@ -102,14 +102,6 @@ describe("anonymous configuration versus live reachability", () => {
 });
 
 describe("publicly reachable detection", () => {
-  it("counts an anonymous public chat endpoint", () => {
-    expect(
-      isAnonymousExposure(
-        channel({ channel_type: "public_chat", channel_config: { anonymous: true } }),
-      ),
-    ).toBe(true);
-  });
-
   it("counts an AG-UI endpoint with no token and no sign-in", () => {
     expect(isAnonymousExposure(channel({ channel_type: "ag_ui", channel_config: {} }))).toBe(true);
   });
@@ -126,7 +118,7 @@ describe("publicly reachable detection", () => {
     expect(
       isAnonymousExposure(
         channel({
-          channel_type: "public_chat",
+          channel_type: "ag_ui",
           auth: { mode: "google_oidc" },
           channel_config: { anonymous: true, auth: { mode: "anonymous" } },
         }),
@@ -135,7 +127,7 @@ describe("publicly reachable detection", () => {
     expect(
       isAnonymousExposure(
         channel({
-          channel_type: "public_chat",
+          channel_type: "ag_ui",
           auth: { mode: "anonymous" },
           channel_config: { anonymous: true, auth: { mode: "google_oidc" } },
         }),
@@ -147,7 +139,7 @@ describe("publicly reachable detection", () => {
     expect(
       isAnonymousExposure(
         channel({
-          channel_type: "public_chat",
+          channel_type: "ag_ui",
           channel_config: { anonymous: true, auth: { mode: "google_oidc" } },
         }),
       ),
@@ -156,9 +148,7 @@ describe("publicly reachable detection", () => {
 
   it("does not count one with anonymous access explicitly off", () => {
     expect(
-      isAnonymousExposure(
-        channel({ channel_type: "public_chat", channel_config: { anonymous: false } }),
-      ),
+      isAnonymousExposure(channel({ channel_type: "ag_ui", channel_config: { anonymous: false } })),
     ).toBe(false);
   });
 

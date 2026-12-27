@@ -4,7 +4,7 @@ description: "claude-fable-5-2 is seeded as a favorite and becomes the Anthropic
 date: 2026-11-09
 kind: feature
 significance: minor
-products: [platform, cloud, framework]
+products: [platform, framework]
 release: "0.52.0"
 surfaces: [api, ui]
 links:

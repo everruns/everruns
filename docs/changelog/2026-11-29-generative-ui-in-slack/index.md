@@ -4,7 +4,7 @@ description: An Agent with A2UI that answers in Slack now sends its card as Bloc
 date: 2026-11-29
 kind: improvement
 significance: minor
-products: [platform, cloud]
+products: [platform]
 release: "0.54.0"
 surfaces: [ui]
 links:

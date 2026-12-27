@@ -4,7 +4,7 @@ description: A new report_problem tool turns "my token is refused" into a Health
 date: 2026-12-09
 kind: improvement
 significance: notable
-products: [platform, cloud, framework]
+products: [platform, framework]
 surfaces: [agent]
 links:
   docs: [/capabilities/task-management/#report_problem, /event-reference/#agentproblem_reported]

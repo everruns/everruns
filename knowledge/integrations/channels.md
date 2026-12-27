@@ -146,7 +146,7 @@ credentials: the driver re-derives them.
 
 The server's channels are database rows with per-row secrets, owners and
 tenants, and its intake grew per platform: Slack, webhook, `api`, the frozen
-`api_endpoint`, AG-UI, public chat, FCP and A2A each find or create sessions
+`api_endpoint`, AG-UI, FCP and A2A each find or create sessions
 on their own (session tags, oldest match wins, no unique key, so two first
 messages can race), dedup their own way or not at all, and recover by scanning.
 The target is one intake: every server channel that carries a conversation
@@ -230,7 +230,7 @@ message services.
 | Slack | Server driver per channel row: signature check, pane events as controls (stop, rename, where the user looks), display names, `admit` (relevance policy), `backfill` (thread history), and a planner per turn. Dedup key is the message ts, which also folds the mention and message pair Slack sends for one post. Binding keys are the routing tags Slack sessions already carried (`slack:thread:{ts}` and so on), so the backfill copies them unchanged; bindings are per channel row, so they cannot cross apps. Approval clicks post through `host.send` | App install and manifest provisioning, onboarding evidence, interactivity verification |
 | webhook | Driver with token check and message template; shared or per-message binding; no reply | Trigger webhooks (`agent_triggers`) |
 | `api`, `api_endpoint` | Not on the host (see above) | Explicit sessions, agent keys, visibility projection, the frozen `api_endpoint` shape |
-| AG-UI, public chat | Streaming: `conversation` keyed by thread and end user (visitor hash for public chat), `stream_turn` and `follow` | Frontend tools, interrupts, snapshot, expiry, Turnstile |
+| AG-UI | Streaming: `conversation` keyed by thread and end user, `stream_turn` and `follow` | Frontend tools, interrupts, snapshot, expiry, Turnstile |
 | FCP | Streaming: `conversation` keyed by its cookie token, `stream_turn` | Markdown reply shape |
 | A2A | Streaming: `conversation` for shared mode, one-off sessions otherwise; `stream_turn` and `follow` | Tasks, push configs, PACT, templates |
 | Poppy | Port only: sessions are created and messages sent through `ServerChannelPort` (send knows steer from start), with the caller's tag on the session | Its conversation table: the binding is a protocol object with owner, context and close |
@@ -268,7 +268,7 @@ message services.
    `ThreadStore`: it reopens a thread's session after a restart and scopes
    thread ids per caller, which the channel store does not model.
 5. Server on the host (see [Server on the host](#server-on-the-host)):
-   done for webhook, AG-UI, public chat, FCP and A2A, then Slack intake and
+   done for webhook, AG-UI, FCP and A2A, then Slack intake and
    delivery, then Poppy on the port. Voice stays on the user's own session
    commands (see the table). Each step deleted the server code it replaced.
 

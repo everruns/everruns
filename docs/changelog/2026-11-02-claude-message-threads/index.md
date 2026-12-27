@@ -5,7 +5,7 @@ date: 2026-11-02
 release: "0.51.0"
 kind: feature
 significance: notable
-products: [platform, cloud, framework]
+products: [platform, framework]
 surfaces: [api, code]
 links:
   docs: [/providers/anthropic/]

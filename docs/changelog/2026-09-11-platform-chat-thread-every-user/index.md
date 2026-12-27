@@ -4,7 +4,7 @@ description: New users now land in a precreated, pinned Platform Chat thread ins
 date: 2026-09-11
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui]
 release: "0.25.0"
 links:

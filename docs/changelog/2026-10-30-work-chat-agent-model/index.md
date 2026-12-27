@@ -4,7 +4,7 @@ description: Work Chat no longer lists models people can pick. Messages use the 
 date: 2026-10-30
 kind: fix
 significance: minor
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui, api]
 links:
   docs: [/features/channels/#work-chat]

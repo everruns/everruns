@@ -111,3 +111,37 @@ async fn pending_check_reads_one_execution_however_many_were_skipped() {
         buffers(root)
     );
 }
+
+/// A `running` execution row on an activity schedule is a leftover of the
+/// pre-dispatch path: it never finishes, so it must not count against
+/// `max_concurrent`. Three such rows stopped the Agent source sync job for
+/// seven weeks in prod.
+pub(super) async fn leftover_running_execution_does_not_block<H: Harness>(h: H) {
+    let ty = activity_type();
+    let id = activity_schedule(&h, &ty).await;
+    h.store()
+        .create_schedule_execution(id, chrono::Utc::now() - chrono::Duration::days(50))
+        .await
+        .unwrap();
+    assert!(
+        fire(&h, id, &ty).await.is_some(),
+        "an abandoned running row must not skip the occurrence"
+    );
+}
+
+/// `max_concurrent` counts the schedule's tasks a worker still runs: a
+/// claimed task skips the next occurrence, and once it completes the
+/// schedule enqueues again.
+pub(super) async fn claimed_task_holds_the_concurrency_slot<H: Harness>(h: H) {
+    let ty = activity_type();
+    let id = activity_schedule(&h, &ty).await;
+    let first = fire(&h, id, &ty).await.expect("first occurrence enqueues");
+    let w = worker(&h, &ty).await;
+    assert_eq!(claim(&h, &w, &ty, 1).await, vec![first]);
+    assert_eq!(fire(&h, id, &ty).await, None, "first task still running");
+    h.store().complete_task(first, &w, json!(1)).await.unwrap();
+    assert!(fire(&h, id, &ty).await.is_some(), "enqueues once done");
+    let stats = h.store().get_schedule_stats(id).await.unwrap();
+    assert_eq!(stats.successful_executions, 2);
+    assert_eq!(stats.skipped_executions, 1);
+}

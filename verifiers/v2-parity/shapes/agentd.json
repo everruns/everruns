@@ -83,7 +83,7 @@
       "outcome": "runs"
     },
     "capability:knowledge": {
-      "outcome": "runs"
+      "outcome": "refused: capabilities: knowledge requires a host implementation or a Cargo feature"
     },
     "capability:loop_detection": {
       "outcome": "runs"
@@ -101,10 +101,10 @@
       "outcome": "runs"
     },
     "capability:platform": {
-      "outcome": "runs"
+      "outcome": "refused: capabilities: platform requires a host implementation or a Cargo feature"
     },
     "capability:poppy_client": {
-      "outcome": "runs"
+      "outcome": "refused: capabilities: poppy_client requires a host implementation or a Cargo feature"
     },
     "capability:prompt_caching": {
       "outcome": "runs"
@@ -140,7 +140,7 @@
       "outcome": "runs"
     },
     "capability:slack": {
-      "outcome": "runs"
+      "outcome": "refused: capabilities: slack requires a host implementation or a Cargo feature"
     },
     "capability:soft_approval": {
       "outcome": "runs"
@@ -170,7 +170,7 @@
       "outcome": "runs"
     },
     "capability:user_mcp": {
-      "outcome": "runs"
+      "outcome": "refused: capabilities: user_mcp requires a host implementation or a Cargo feature"
     },
     "capability:web_fetch": {
       "outcome": "runs"

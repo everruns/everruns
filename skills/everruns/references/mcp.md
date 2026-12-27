@@ -12,10 +12,8 @@ identity and transport rules below still apply.
 
 Reuse an existing host connection when it targets the requested deployment.
 Otherwise connect to `/mcp` on the user's own Everruns origin, such as
-`http://localhost:9300/mcp` for `everruns docker up`. Use
-`https://app.everruns.com/mcp`, the demo instance, only when the user asks for
-the demo; it is a demo, not a hosted service. Never fall back to the demo when
-the user's own server is unreachable. Preserve the deployment the user selected.
+`http://localhost:9300/mcp` for `everruns docker up`. Never fall back to
+another deployment when the user's own server is unreachable. Preserve the deployment the user selected.
 
 Use the host's OAuth connection flow. Discover the authorization server from
 `/.well-known/oauth-protected-resource/mcp` on that deployment, then read its
@@ -23,8 +21,7 @@ authorization-server metadata for current endpoints. Where supported, register
 through the advertised `registration_endpoint`, request the `mcp` scope, and
 use authorization code with PKCE `S256`. A human approves access in a browser.
 Refresh expired access tokens through the host; keep credentials out of chat.
-Each deployment serves its own authentication guidance at `/auth.md`
-([the demo instance's](https://everruns.com/auth.md)); the target deployment's
+Each deployment serves its own authentication guidance at `/auth.md`; the target deployment's
 discovery and guidance take precedence. A local install started with
 `--auth none` needs no credentials.
 
@@ -65,14 +62,13 @@ Keep output targeted. Read-only resource catalogs at `everruns://agents`,
 summaries; use the discovered get/list commands when you need details or more
 than the catalog's bounded listing. Do not guess IDs, fields, or flags.
 
-Examples are ready-made agents and harnesses that are not in the organization
-until adopted, so the catalogs above and `agents list`/`harnesses list` do not
-show them. Before building an agent or concluding a harness (such as Coding)
-does not exist, run `everruns agents examples list` and `everruns harnesses
-examples list` through `query` (operations `list_agent_examples` and
-`list_harness_examples`), then adopt the closest through `execute` with
-`everruns harnesses examples adopt <name> --reason '...'` or the `agents`
-equivalent. See [agent-authoring.md](agent-authoring.md).
+Agent examples are ready-made agents that are not in the organization
+until adopted, so the catalogs above and `agents list` do not show them.
+Before building an agent, run `everruns agents examples list` through `query`
+(operation `list_agent_examples`), then adopt the closest through `execute`
+with `everruns agents examples adopt <name> --reason '...'`. Harnesses are
+built-in presets picked by name with `harness` (`base`, `conversation`,
+`worker`, `coding`). See [agent-authoring.md](agent-authoring.md).
 
 When offered, `agent_get_card`, `harness_get_card`, `capability_get_card` and
 `knowledge_get_card` show the shared entity cards. `everruns_home` opens the full

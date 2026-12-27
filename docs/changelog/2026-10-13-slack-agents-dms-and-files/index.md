@@ -4,7 +4,7 @@ description: "One-click Slack apps open a Messages tab, answer a direct message 
 date: 2026-10-13
 kind: improvement
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [agent, ui]
 release: "0.48.0"
 links:

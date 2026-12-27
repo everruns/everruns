@@ -42,12 +42,11 @@ use std::time::Duration;
 
 use everruns_contracts::dataplane_seal as seal;
 
-use crate::cluster::TopologySource;
 use crate::host::Host;
 use crate::install::{Bind, INSTALL, Install, SecretBody};
 use crate::install_auth::Auth;
-use crate::node::{ExecutorMode, NodeConfig};
 use crate::node_control::{ControlPlane, DpKey};
+use crate::single_node::SingleNode;
 
 #[path = "serve_runtime.rs"]
 mod lifetime;
@@ -57,7 +56,6 @@ pub struct ServeConfig {
     pub listen: SocketAddr,
     /// `None`: `file://<data>/store`.
     pub store: Option<String>,
-    pub group_label: Option<String>,
     pub dev: bool,
     pub env_secrets: bool,
     pub allow_secret_resolver: bool,
@@ -102,11 +100,7 @@ impl Served {
 
     /// Let running turns hand off before stopping the listeners and node.
     pub async fn shutdown(&mut self) {
-        self.executor.drain();
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
-        while self.executor.running() > 0 && tokio::time::Instant::now() < deadline {
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
+        crate::single_node::drain(&self.executor).await;
         self.stop();
         for task in &mut self.tasks {
             let _ = task.await;
@@ -163,24 +157,6 @@ fn write_private(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
         .open(path)?;
     file.write_all(bytes)?;
     Ok(())
-}
-
-/// Reuse the node's saved loopback address when available. If another
-/// process took its ephemeral port, choose and persist a new one.
-async fn internal_listener(data: &Path) -> anyhow::Result<tokio::net::TcpListener> {
-    let path = data.join("internal.addr");
-    if let Ok(addr) = std::fs::read_to_string(&path) {
-        match tokio::net::TcpListener::bind(addr.trim()).await {
-            Ok(listener) => return Ok(listener),
-            Err(error) if error.kind() == std::io::ErrorKind::AddrInUse => {
-                tracing::warn!(address = %addr.trim(), "saved internal listener port is occupied; selecting another");
-            }
-            Err(error) => return Err(error.into()),
-        }
-    }
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
-    std::fs::write(&path, listener.local_addr()?.to_string())?;
-    Ok(listener)
 }
 
 /// The public metrics route is behind the install's normal API auth. Only
@@ -254,85 +230,51 @@ async fn start_on_runtime(cfg: ServeConfig, host: Arc<dyn Host>) -> anyhow::Resu
     crate::secret_sources::allow_env(cfg.env_secrets);
     crate::secret_sources::allow_resolver(cfg.allow_secret_resolver);
 
-    let internal = internal_listener(&cfg.data).await?;
+    let internal = crate::single_node::node_listener(&cfg.data)?;
+    internal.set_nonblocking(true)?;
+    let internal = tokio::net::TcpListener::from_std(internal)?;
     let internal_addr = internal.local_addr()?;
     // Reserve the public port before starting background work. The listener
     // is not served until bootstrap finishes below.
     let public = tokio::net::TcpListener::bind(cfg.listen).await?;
     let addr = public.local_addr()?;
-    let topology_path = cfg.data.join("topology.json");
-    let topology = crate::cluster::Topology {
-        directory_shard: 0,
-        shards: [(0, [(1, internal_addr.to_string())].into())].into(),
-    };
-    std::fs::write(&topology_path, serde_json::to_vec_pretty(&topology)?)?;
-    let source = TopologySource {
-        path: topology_path,
-    };
-
     let link_token = crate::controller::serve_fleet_token(&cfg.data)?;
     let auth = cfg.auth.clone();
-    let install = Install::new(
-        INSTALL,
-        cfg.group_label.clone(),
-        dp_key,
-        Some(store.clone()),
-        auth.clone(),
-    );
-    let gateway = crate::gateway::Gateway::new(source.clone());
+    let install = Install::new(INSTALL, dp_key, Some(store.clone()), auth.clone());
+    let cp = ControlPlane {
+        url: format!("http://{internal_addr}"),
+        data_plane: "agentd".into(),
+        want_micros: 1_000_000,
+        per_call_micros: 10_000,
+        token: Some(link_token.clone()),
+        jwks_url: None,
+        dp_key: Some(DpKey(dp_key)),
+        controller: None,
+        feed_archive: crate::feed_hold::window(),
+    };
+    let SingleNode {
+        node: node_cfg,
+        executor: mut executor_cfg,
+        gateway,
+    } = SingleNode::new(
+        &cfg.data,
+        internal_addr,
+        &store,
+        cfg.slots,
+        cfg.memory_budget_mb,
+        cp,
+        cfg.services,
+    )?;
+    executor_cfg.turn_mcp = cfg.turn_mcp;
+    executor_cfg.credential_mcp = cfg.credential_mcp;
     gateway.set_capability_registry(host.capability_registry());
     gateway.set_capability_catalog(host.capability_catalog());
     gateway.set_link_token(Some(link_token.clone()));
     gateway.set_dp_key(Some(dp_key));
     gateway.set_install(install.clone());
-    let node_cfg = NodeConfig {
-        shard: 0,
-        node_id: 1,
-        members: topology.shards[&0].clone(),
-        data_dir: cfg.data.join("node"),
-        store: store.clone(),
-        memory_budget: cfg.memory_budget_mb << 20,
-        memory_limit: 0,
-        raft_port_offset: 0,
-        unload_idle: Some(Duration::from_secs(600)),
-        max_turns_per_node: cfg.slots,
-        pressure_turns: cfg.slots,
-        snapshot_every: 20_000,
-        keep_log: 256,
-        executors: ExecutorMode::Pull {
-            max_running: cfg.slots,
-        },
-        control_plane: Some(ControlPlane {
-            url: format!("http://{internal_addr}"),
-            data_plane: "agentd".into(),
-            want_micros: 1_000_000,
-            per_call_micros: 10_000,
-            token: Some(link_token.clone()),
-            jwks_url: None,
-            dp_key: Some(DpKey(dp_key)),
-        }),
-        services: cfg.services.clone(),
-    };
     let node_host = host.clone();
-    let executor = crate::executor::Executor::start_with_gateway(
-        crate::executor::ExecutorConfig {
-            id: crate::remote::EXECUTOR_IDS,
-            topology: source.clone(),
-            store: store.clone().with_cache(64 << 20),
-            slots: cfg.slots,
-            mirror_sessions: 1024,
-            pull_wait: Duration::from_secs(1),
-            memory_limit: 0,
-            control_plane: None,
-            services: cfg.services.clone(),
-            turn_mcp: cfg.turn_mcp.clone(),
-            credential_mcp: cfg.credential_mcp.clone(),
-            link_token: Some(link_token.clone()),
-            quarantine: false,
-        },
-        host,
-        gateway.clone(),
-    )?;
+    let executor =
+        crate::executor::Executor::start_with_gateway(executor_cfg, host, gateway.clone())?;
     executor.set_dp_key(dp_key);
     executor.spawn();
     let mut tasks = Vec::new();
@@ -453,4 +395,64 @@ async fn bootstrap_once(
         }
     }
     Ok(())
+}
+
+/// The install a node serves itself (`node --install`): the push API and
+/// `/v1/stream` beside the node's own routes, and its shard's control plane.
+///
+/// Decision: no separate gateway process. A hosted fleet's controller
+/// already reaches every node with the fleet token, so the install's routes
+/// sit behind the same token on the node listener, and its caller is the
+/// fleet's controller. Turning a fleet into an install is then one
+/// environment flag, with no new pods, Services or credentials.
+pub(crate) fn install_on_node(
+    gateway: Arc<crate::gateway::Gateway>,
+    store: crate::store::Store,
+) -> axum::Router {
+    let dp_key = match crate::executor::data_plane_key() {
+        Ok(Some(key)) => key,
+        _ => {
+            tracing::error!("node --install needs AGENTD_DP_KEY; serving no install");
+            return axum::Router::new();
+        }
+    };
+    install_on_node_with(gateway, store, dp_key)
+}
+
+/// [`install_on_node`], the plane's key given by the caller rather than
+/// read from `AGENTD_DP_KEY`: for a fleet that holds one key per plane.
+pub fn install_on_node_with(
+    gateway: Arc<crate::gateway::Gateway>,
+    store: crate::store::Store,
+    dp_key: seal::Key,
+) -> axum::Router {
+    let install = crate::install::Install::new(
+        crate::install::INSTALL,
+        dp_key,
+        Some(store.clone()),
+        Auth::default(),
+    );
+    gateway.set_install(install.clone());
+    tokio::spawn(crate::serve::bootstrap(gateway.clone(), install, false));
+    tokio::spawn(crate::install_stream::trim_loop(
+        gateway.clone(),
+        store.clone(),
+    ));
+    let api = crate::install::routes()
+        .merge(crate::install_stream::routes(store))
+        .layer(axum::Extension(crate::install::Caller(
+            crate::install::FLEET_CALLER.into(),
+        )))
+        .with_state(gateway.clone());
+    // THREAT[TM-AUTH-043]: the shared listener only authenticates shard and
+    // peer routes. Authenticate the merged install and control-plane routes
+    // before granting the fleet caller identity. Do not allow the optional
+    // peer-token mode here; it exists only for rolling Raft upgrades.
+    let token = gateway.link_token();
+    crate::install_stream::control_plane(gateway)
+        .merge(api)
+        .layer(axum::middleware::from_fn_with_state(
+            token,
+            crate::node_control::require_link_token,
+        ))
 }

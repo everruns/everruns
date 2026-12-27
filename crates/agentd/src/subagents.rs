@@ -645,8 +645,20 @@ impl PlatformStore for ShardPlatformStore {
         // record under that id, as a v1 subagent has; nothing waits on the
         // control plane. A session no org owns (standalone) reports nothing,
         // but still records its parent, which its parent tools need.
+        // A detached peer is recorded with no parent: its lineage is unused.
+        let parent_ancestors = if detached(&request) {
+            None
+        } else {
+            self.port
+                .read(self.parent, crate::hosting::lineage)
+                .await
+                .ok()
+                .flatten()
+                .map(|ids| ids.iter().map(ToString::to_string).collect())
+        };
         let subagent = Some(SubagentOrigin {
             parent_session_id: self.parent.to_string(),
+            parent_ancestors,
             detached: detached(&request),
             harness_id: request.harness_id.to_string(),
             agent_id: request.agent_id.map(|id| id.to_string()),

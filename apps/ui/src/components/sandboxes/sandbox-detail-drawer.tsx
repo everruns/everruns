@@ -43,7 +43,6 @@ const ISOLATED_SIZES: Record<string, string> = {
 
 const TARGET_LABELS: Record<string, string> = {
   managed: "Managed sandbox",
-  container: "Container",
   machine: "Registered machine",
   vfs: "Virtual filesystem",
   host: "This machine",

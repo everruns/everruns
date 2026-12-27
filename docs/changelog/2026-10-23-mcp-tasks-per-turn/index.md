@@ -4,7 +4,7 @@ description: Agent runs over /mcp follow the published MCP Tasks extension, with
 date: 2026-10-23
 kind: improvement
 significance: notable
-products: [platform, cloud]
+products: [platform]
 release: "0.49.0"
 surfaces: [agent]
 links:

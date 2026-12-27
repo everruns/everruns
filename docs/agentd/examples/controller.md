@@ -1,6 +1,6 @@
 ---
 title: Multi-tenant Controller
-description: Drive agentd from a Python backend with per-customer groups, spend caps, labeled sessions, and usage tracking from /v1/stream.
+description: Drive agentd from a Python backend with a namespace per customer, labeled sessions, usage from /v1/stream, and spend limits the controller enforces.
 sidebar:
   label: Multi-tenant Controller
 ---
@@ -9,30 +9,31 @@ Source: [`examples/agentd-standalone`](https://github.com/everruns/everruns/tree
 
 This example uses `agentd` as a standalone backend for a multi-tenant app.
 `controller.py` uses only the Python standard library. It owns customers, keys,
-and spend caps, while `agentd` stores sessions and runs every turn.
+and spend limits, while `agentd` stores sessions and runs every turn.
 
 ## What it does
 
-1. Pushes an OpenAI key bound to the `openai` provider (`PUT /v1/secrets/openai`).
-2. Pushes two agent definitions (`triage` and `support`) from `agents/*.json`.
-3. Creates a group per customer (`acme` and `globex`) with a `$0.50` spend cap.
-4. Runs each customer's question through `triage` to classify the topic, then
-   starts a `support` session labeled with both `customer` and `topic`.
-5. Reads `GET /v1/stream?type=Usage` with a cursor and prints each customer's
-   turn cost and cumulative spend.
+1. Makes a namespace per customer (`acme` and `globex`) with `PUT /v1/namespaces/{ns}`.
+2. Pushes each namespace an OpenAI key bound to the `openai` provider and two
+   agent definitions (`triage` and `support`) from `agents/*.json`.
+3. Runs each customer's question through `triage` to classify the topic, then
+   starts a `support` session labeled with the `topic`.
+4. Reads `GET /v1/stream?type=Usage` with a cursor, sums each customer's cost
+   by the record's `namespace`, and closes the namespace of a customer over its
+   `$0.50` limit.
 
 ## Run it
 
-Start `agentd` with `--group-label customer`:
+Start `agentd`:
 
 ```bash
-agentd serve --dev --group-label customer --data ./agentd-data
+agentd serve --dev --data ./agentd-data
 ```
 
 Or from the repository:
 
 ```bash
-cargo run -p everruns-agentd -- serve --dev --group-label customer
+cargo run -p everruns-agentd -- serve --dev
 ```
 
 In another terminal, export an OpenAI key and run the controller:
@@ -47,8 +48,10 @@ Against a protected install, also set `AGENTD_URL` and `AGENTD_API_KEY`.
 Expected output:
 
 ```text
-agent support: revision 1
-agent triage: revision 1
+acme agent support: revision 1
+acme agent triage: revision 1
+globex agent support: revision 1
+globex agent triage: revision 1
 
 [acme] (repair) My rear brake squeaks. How long would a repair take?
   -> Repairs take two working days. ...
@@ -56,61 +59,58 @@ agent triage: revision 1
 [globex] (opening-hours) Are you open on Mondays?
   -> We're closed on Mondays; we're open Tuesday to Saturday, 10:00 to 18:00.
 
-acme: $0.0007 this run, $0.0007 of $0.50 spent
-globex: $0.0006 this run, $0.0006 of $0.50 spent
+acme: $0.0007 spent of $0.50 (open)
+globex: $0.0006 spent of $0.50 (open)
 ```
 
 Running it a second time pushes the same agents (their revisions stay unchanged)
-and adds to each customer's tracked spend.
+and adds to each customer's spend.
 
 ## Key snippets
 
-### 1. Push keys, agents, and per-customer spend limits
+### 1. A namespace per customer, with its own key and agents
 
 ```python
-call("PUT", "/v1/secrets/openai", {"value": openai_key, "bind": {"model": "openai"}})
-
-for agent_id, definition in agents():
-    pushed = call("PUT", f"/v1/agents/{agent_id}", definition)
-    print(f"agent {agent_id}: revision {pushed['revision']}")
-
 for customer in customers:
-    call("PUT", f"/v1/groups/{customer}", {"spend_usd": 0.50})
+    ns = f"/v1/namespaces/{customer}"
+    call("PUT", ns, {"open": True})
+    call("PUT", f"{ns}/secrets/openai", {"value": openai_key, "bind": {"model": "openai"}})
+    for agent_id, definition in agents():
+        call("PUT", f"{ns}/agents/{agent_id}", definition)
 ```
 
 ### 2. Chain agents with immutable session labels
 
 ```python
-triage = call("POST", "/v1/sessions", {"agent_id": "triage", "labels": {"customer": customer}})
+sessions = f"/v1/namespaces/{customer}/sessions"
+triage = call("POST", sessions, {"agent_id": "triage"})
 kind = call("POST", f"/v1/sessions/{triage['id']}/messages?wait=true", {"text": question})
 
-session = call(
-    "POST",
-    "/v1/sessions",
-    {"agent_id": "support", "labels": {"customer": customer, "topic": reply(kind).strip()}},
-)
+session = call("POST", sessions, {"agent_id": "support", "labels": {"topic": reply(kind).strip()}})
 answer = call("POST", f"/v1/sessions/{session['id']}/messages?wait=true", {"text": question})
 ```
 
-### 3. Read one ordered usage stream for billing
+### 3. Bill from one ordered stream, and enforce your own limits
 
-Every stream record carries its session's labels, so you can group spend by
-customer without querying each session individually:
+Every stream record carries its namespace and its session's labels. `agentd`
+keeps no balances: the controller decides, and closes a namespace to stop it.
 
 ```python
 cost, cursor = {}, ""
 while True:
     page = call("GET", f"/v1/stream?type=Usage&after={cursor}")
     for record in page["data"]:
-        customer = record["labels"].get("customer", "?")
-        cost[customer] = cost.get(customer, 0) + record["cost_micros"]
+        cost[record["namespace"]] = cost.get(record["namespace"], 0) + record["cost_micros"]
     cursor = page["cursor"]
     if not page["data"]:
         break
+for customer, micros in cost.items():
+    if micros > LIMIT_MICROS:
+        call("PUT", f"/v1/namespaces/{customer}", {"open": False})
 ```
 
 ## Related guides
 
 - [Quickstart](/agentd/quickstart/)
-- [Production & HA](/agentd/production/) (groups, spend limits, and scoped secrets)
+- [Production & HA](/agentd/production/) (namespaces and scoped secrets)
 - [HTTP API](/agentd/api/)

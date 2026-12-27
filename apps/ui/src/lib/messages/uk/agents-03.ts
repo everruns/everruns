@@ -26,8 +26,6 @@ export const messages: Readonly<Record<string, string>> = {
   "Enter this person's email.": "Введіть адресу електронної пошти цієї особи.",
   "Use email addresses, one per line, up to 50.":
     "Укажіть адреси електронної пошти, по одній на рядок, не більше ніж 50.",
-  "Require visitors to sign in with Google. When on, every request must present a valid Google account; signed-in visitors skip the Turnstile challenge.":
-    "Вимагати від відвідувачів входити в обліковий запис Google. Коли ввімкнено, кожен запит має містити дійсний обліковий запис Google; відвідувачі, які ввійшли в систему, пропускають завдання Турнікет.",
   Required: "Обов’язково",
   "Required by:": "Потрібно:",
   Requires: "Вимагає",
@@ -119,12 +117,9 @@ export const messages: Readonly<Record<string, string>> = {
   settings: "налаштування",
   "Settings → Slack workspaces": "Налаштування → Робочі області Slack",
   "Shared session": "Спільний сеанс",
-  "Shared token (optional)": "Спільний маркер (необов’язково)",
   "shared-secret": "спільний секрет",
   "Shown as an intro box on a fresh thread. Images are allowed. Hidden once the user types.":
     "Показано як вступний блок у новій темі. Зображення дозволені. Приховано, коли користувач вводить текст.",
-  "Shown before the visitor's first message.":
-    "Відображається перед першим повідомленням відвідувача.",
   "Shown in logs": "Відображається в журналах",
   "Sign-in required": "Потрібен вхід",
   "Signing secret": "Секрет підпису",
@@ -200,8 +195,6 @@ export const messages: Readonly<Record<string, string>> = {
     "Ключ відкритого тексту відображається один раз під час створення/обертання. Для відображення зберігається лише префікс; повне значення хешується в стані спокою.",
   "The saved agent changed while you were editing. Your unsaved draft is kept. Discard it to review the latest definition before saving.":
     "Збережений агент змінився під час редагування. Ваша незбережена чернетка зберігається. Скасуйте його, щоб переглянути останнє визначення перед збереженням.",
-  "The secret key is write-only and never shown after saving.":
-    "Секретний ключ призначений лише для запису та ніколи не відображається після збереження.",
   "The selection is smaller than 64×64 pixels. Zoom out.":
     "Розмір виділення менше 64×64 пікселів. Зменшити масштаб.",
   "The server's tools are listed at the start of every turn.":
@@ -261,8 +254,6 @@ export const messages: Readonly<Record<string, string>> = {
   "Triggered runs have no user account; they use the organization account.":
     "Запущені прогони не мають облікового запису користувача; вони використовують обліковий запис організації.",
   Triggers: "Тригери",
-  "Turnstile secret key": "Секретний ключ від турнікета",
-  "Turnstile site key": "Ключ від турнікету",
   "Two-way sync. Edit here or in GitHub; conflicting changes pause sync.":
     "Двостороння синхронізація. Редагувати тут або на GitHub; конфліктні зміни призупинити синхронізацію.",
   "Unable to load collections.": "Не вдалося завантажити колекції.",
@@ -315,7 +306,6 @@ export const messages: Readonly<Record<string, string>> = {
   "Ways in": "Шляхи в",
   Webhook: "Вебхук",
   "Webhook token": "Маркер вебхука",
-  "Welcome message": "Вітальне повідомлення",
   "What callers see": "Що бачать абоненти",
   "What should this agent do?": "Що має робити цей агент?",
   "When idle": "Під час простою",

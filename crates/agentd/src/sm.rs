@@ -476,6 +476,9 @@ impl Shared {
             // old events with a branch installed while the read was pending.
             match pack.add(&events, branch) {
                 Ok(seg) => {
+                    // Checkpoint the segment's spend while its events are
+                    // in hand, so no reader decodes it for that later.
+                    crate::spend_index::record(session, seg, &events);
                     let compact = !replaced.is_empty();
                     pending.push(Flushed {
                         session,

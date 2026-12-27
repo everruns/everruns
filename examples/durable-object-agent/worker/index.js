@@ -4,11 +4,11 @@ import { initSync, run, request as sessionRequest, session_command, session_comm
 import worker, {
   SessionAuthority as Base,
   authenticate, address, readJson, failure,
-} from "../../../crates/durable-object/worker/src/service.js";
-import { runActivation } from "../../../crates/durable-object/worker/src/activation.js";
-import { objectPort } from "../../../crates/durable-object/worker/src/isolate.js";
-import { sessionApi } from "../../../crates/durable-object/worker/src/session-api.js";
-import { installSessionCommands } from "../../../crates/durable-object/worker/src/session-command.js";
+} from "../../durable-object/worker/src/service.js";
+import { runActivation } from "../../durable-object/worker/src/activation.js";
+import { objectPort } from "../../durable-object/worker/src/isolate.js";
+import { sessionApi } from "../../durable-object/worker/src/session-api.js";
+import { installSessionCommands } from "../../durable-object/worker/src/session-command.js";
 initSync({ module: wasm });
 installSessionCommands(session_command, session_command_key);
 

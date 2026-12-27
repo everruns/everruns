@@ -14,6 +14,7 @@ fn faulted(spec: &str) -> (Store, Arc<Slow>, Arc<object_store::memory::InMemory>
         inner: faults.clone(),
         prefix: Path::from(""),
         cache: None,
+        sorted_listing: true,
     };
     (store, faults, backend)
 }

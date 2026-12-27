@@ -289,6 +289,7 @@ pub async fn sandbox(
         agent_id: params["agent_id"].as_str().map(str::to_owned),
         title: params["title"].as_str().map(str::to_owned),
         locale: params["locale"].as_str().map(str::to_owned),
+        parent_ancestors: None,
     };
     record(
         cp,

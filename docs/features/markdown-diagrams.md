@@ -1,7 +1,7 @@
 ---
 title: Markdown diagrams
 description: Render Mermaid diagrams in agent messages and Markdown file previews.
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 Everruns renders fenced `mermaid` code blocks as diagrams in agent messages, descriptions, prompts, and Markdown file previews. Write a Mermaid diagram in a Markdown field or file:

@@ -67,7 +67,7 @@ impl Serialize for StreamRecord {
             .ok_or_else(|| serde::ser::Error::custom("feed record is not an object"))?;
         fields.insert("shard".into(), self.shard.clone().into());
         fields.insert("incarnation".into(), self.incarnation.into());
-        fields.insert("group".into(), self.group.clone().into());
+        fields.insert("namespace".into(), self.namespace.clone().into());
         if let Some(events) = &self.events {
             fields.insert(
                 "events".into(),
@@ -91,7 +91,7 @@ impl<'de> Deserialize<'de> for StreamRecord {
         struct Wire {
             shard: String,
             incarnation: u64,
-            group: String,
+            namespace: String,
             #[serde(flatten)]
             record: FeedRecord,
             #[serde(default)]
@@ -124,7 +124,7 @@ impl<'de> Deserialize<'de> for StreamRecord {
         Ok(StreamRecord {
             shard: wire.shard,
             incarnation: wire.incarnation,
-            group: wire.group,
+            namespace: wire.namespace,
             record: wire.record,
             events: wire.events,
             population: wire.population,
@@ -296,9 +296,17 @@ mod tests {
             cursor.0.is_empty(),
             "default refusal advanced the caller cursor"
         );
-        let (records, next) = read_mode(&store, &sources, &cursor, &Filter::default(), 500, true)
-            .await
-            .unwrap();
+        let (records, next) = read_mode(
+            &store,
+            &sources,
+            &cursor,
+            &Filter::default(),
+            500,
+            true,
+            &Tails::default(),
+        )
+        .await
+        .unwrap();
         assert_eq!(records.len(), 1);
         assert_eq!(next.0["shard-0"], (1, 100, 9));
         let value = serde_json::to_value(&records[0]).unwrap();
@@ -313,11 +321,19 @@ mod tests {
         let restored: StreamRecord = serde_json::from_value(value.clone()).unwrap();
         assert_eq!(serde_json::to_value(restored).unwrap(), value);
         assert!(
-            read_mode(&store, &sources, &next, &Filter::default(), 500, true)
-                .await
-                .unwrap()
-                .0
-                .is_empty()
+            read_mode(
+                &store,
+                &sources,
+                &next,
+                &Filter::default(),
+                500,
+                true,
+                &Tails::default()
+            )
+            .await
+            .unwrap()
+            .0
+            .is_empty()
         );
     }
 
@@ -339,21 +355,21 @@ mod tests {
             &Filter::default(),
             1,
             true,
+            &Tails::default(),
         )
         .await
         .unwrap();
         let descriptor = records[0].population.clone().unwrap();
         let url = descriptor.population_url.clone();
         assert!(!url.contains("token") && !url.contains("secret"));
-        let gateway = Gateway::new(crate::cluster::TopologySource {
-            path: std::path::PathBuf::from("/unused-population-test-topology"),
-        });
+        let gateway = Gateway::new(crate::cluster::TopologySource::File(
+            std::path::PathBuf::from("/unused-population-test-topology"),
+        ));
         let auth = crate::install_auth::Auth::default()
             .with_keys("test:0123456789abcdef0123456789")
             .unwrap();
         gateway.set_install(crate::install::Install::new(
             crate::install::INSTALL,
-            None,
             everruns_contracts::dataplane_seal::random_key(),
             Some(store.clone()),
             auth.clone(),
@@ -477,10 +493,9 @@ mod sse_tests {
         let directory = tempfile::tempdir().unwrap();
         let topology = directory.path().join("topology.json");
         std::fs::write(&topology, br#"{"shards":{"0":{}}}"#).unwrap();
-        let gateway = Gateway::new(crate::cluster::TopologySource { path: topology });
+        let gateway = Gateway::new(crate::cluster::TopologySource::File(topology));
         gateway.set_install(crate::install::Install::new(
             crate::install::INSTALL,
-            None,
             everruns_contracts::dataplane_seal::random_key(),
             Some(store.clone()),
             crate::install_auth::Auth::open(),

@@ -10,8 +10,7 @@ mod support;
 use std::sync::Arc;
 use std::time::Duration;
 
-use everruns_agentd::dp::{ConfigAck, ConfigUpdate};
-use everruns_agentd::gateway::Gateway;
+use everruns_agentd::dp::ConfigUpdate;
 use everruns_agentd::node_control::ControlPlane;
 use everruns_agentd::org_token::OrgTokens;
 use everruns_agentd_testkit::fake_cp::FakeCp;
@@ -38,8 +37,14 @@ async fn setup() -> Setup {
     let mut link = ControlPlane::new(cp.url.clone());
     link.token = Some(LINK.into());
     link.jwks_url = Some(cp.jwks_url());
-    let mut fleet = Fleet::start_with_cp(Some(link)).await;
-    fleet.executor(1);
+    let dp_key = everruns_contracts::dataplane_seal::random_key();
+    link.dp_key = Some(everruns_agentd::node_control::DpKey(dp_key));
+    let mut fleet = Fleet::start_with_install(Some(link)).await;
+    fleet.executor(1).set_dp_key(dp_key);
+    let data_key = everruns_contracts::dataplane_seal::random_key();
+    cp.ensure_namespace(&fleet.base(), ORG, &data_key)
+        .await
+        .unwrap();
     let mut package = everruns_agentd_testkit::definition("echo").unwrap();
     package["name"] = json!("helper");
     let update = ConfigUpdate {
@@ -50,30 +55,29 @@ async fn setup() -> Setup {
             json!({ "kind": "Agent", "agent_id": "helper", "revision": 1, "package": package }),
         ],
     };
-    let ack = cp.push_config(&fleet.base(), ORG, &update).await.unwrap();
-    assert_eq!(ack, ConfigAck::Ok { applied_version: 1 });
+    cp.push(&fleet.base(), ORG, &data_key, &update)
+        .await
+        .unwrap();
 
     let tokens = Arc::new(OrgTokens::new(Some(cp.jwks_url()), Some("dp-local".into())));
-    let gateway = Gateway::new(fleet.topology());
-    gateway.set_link_token(Some(LINK.into()));
-    let edge = Edge::new(gateway, &cp.url, tokens);
+    // The edge is a client of the fleet's session API, as any other is.
+    let edge = Edge::new(&fleet.base(), &cp.url, tokens);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let app = edge.router();
     tokio::spawn(async move { axum::serve(listener, app).await });
 
-    let token = cp.org_token(ORG, "sessions:write").unwrap();
-    let created: Value = fleet
-        .http
-        .post(format!("{}/v1/sessions", fleet.base()))
-        .bearer_auth(token)
-        .json(&json!({ "org": ORG, "agent_ref": "helper" }))
-        .send()
-        .await
-        .unwrap()
-        .json()
+    // The control plane creates the org's session in its namespace.
+    let (status, created) = cp
+        .call(
+            &fleet.base(),
+            Method::POST,
+            &format!("/v1/namespaces/{ORG}/sessions"),
+            &json!({ "agent_id": "helper" }),
+        )
         .await
         .unwrap();
+    assert!(status.is_success(), "{created}");
     let session = created["id"].as_str().unwrap().to_owned();
     Setup {
         fleet,
@@ -273,6 +277,34 @@ async fn the_clis_commands_for_a_v2_session_reach_the_data_plane() {
         .await;
     assert_eq!(again["output"]["id"], first["output"]["id"]);
 
+    // Uploaded parts are org records. The control plane must copy them to
+    // the shard before admitting the command's message.
+    for (index, part) in [
+        json!({ "type": "image_file", "image_id": everruns_contracts::typed_id::ImageId::new().to_string() }),
+        json!({ "type": "file", "file_id": everruns_contracts::typed_id::FileId::new().to_string() }),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let key = format!("upload-{index}");
+        let (status, body) = s
+            .call(
+                Method::POST,
+                "/v1/platform/commands/create_message",
+                &[
+                    ("authorization", "Bearer user-org-a"),
+                    ("idempotency-key", &key),
+                ],
+                Some(json!({ "params": {
+                    "session_id": s.session,
+                    "message": { "role": "user", "content": [part] },
+                } })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert!(from_control_plane(&body), "{body}");
+    }
+
     let list = json!({ "params": { "session_id": s.session, "limit": 1, "order_desc": true } });
     let (status, listed) = s
         .call(
@@ -312,9 +344,11 @@ async fn the_clis_commands_for_a_v2_session_reach_the_data_plane() {
 #[tokio::test(flavor = "multi_thread")]
 async fn no_token_reaches_another_orgs_session() {
     let s = setup().await;
-    // A member of another org on the data plane.
-    let (status, body) = s.events("Bearer user-org-b").await;
-    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    // A member of another org on the data plane: agentd shows its token
+    // no such session, so the call is the control plane's to refuse, as for
+    // any session the caller's org does not hold.
+    let (_, body) = s.events("Bearer user-org-b").await;
+    assert!(from_control_plane(&body), "{body}");
     // An org token sent outright: expired, or signed by someone else.
     let expired =
         s.cp.signer
@@ -415,13 +449,23 @@ async fn with_the_control_plane_down_a_session_keeps_working() {
 /// token serves the whole run.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_load_driver_signs_in_as_an_org_of_the_control_plane() {
-    let s = setup().await;
+    // A fleet without an install, whose nodes take org tokens (an
+    // install's nodes take only the fleet's token). The driver runs the
+    // host's own agent, so the org needs no namespace.
+    let cp = FakeCp::start().await.unwrap();
+    cp.set_link_token(LINK);
+    cp.set_balance(ORG, 10_000_000);
+    let mut link = ControlPlane::new(cp.url.clone());
+    link.token = Some(LINK.into());
+    link.jwks_url = Some(cp.jwks_url());
+    let mut fleet = Fleet::start_with_cp(Some(link)).await;
+    fleet.executor(1);
     let drive = |join: bool| {
         let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_agentd-drive"));
         command.args([
             "load",
             "--gateways",
-            &s.fleet.bases().join(","),
+            &fleet.bases().join(","),
             "--agent",
             "echo",
             "--sessions",
@@ -431,7 +475,7 @@ async fn the_load_driver_signs_in_as_an_org_of_the_control_plane() {
         ]);
         if join {
             command
-                .args(["--control-plane", &s.cp.url, "--org", ORG])
+                .args(["--control-plane", &cp.url, "--org", ORG])
                 .env("EVERRUNS_API_KEY", "user-org-a");
         }
         command.output()
@@ -443,7 +487,7 @@ async fn the_load_driver_signs_in_as_an_org_of_the_control_plane() {
     let report: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(report["errors"], 0, "{report}");
     assert_eq!(report["turns_completed"], 12, "{report}");
-    assert_eq!(s.cp.exchanges(), 1, "one token for the whole run");
+    assert_eq!(cp.exchanges(), 1, "one token for the whole run");
 
     // Without a token the joined fleet turns the driver away.
     let output = drive(false).await.unwrap();
@@ -451,4 +495,36 @@ async fn the_load_driver_signs_in_as_an_org_of_the_control_plane() {
         || serde_json::from_slice::<Value>(&output.stdout)
             .is_ok_and(|report| report["turns_completed"] == 0);
     assert!(refused, "{}", String::from_utf8_lossy(&output.stdout));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_namespace_token_reaches_only_its_sessions_on_an_install_node() {
+    let s = setup().await;
+    let node = s.fleet.base();
+    let get = |path: String, token: String| {
+        let http = s.fleet.http.clone();
+        let node = node.clone();
+        async move {
+            http.get(format!("{node}{path}"))
+                .bearer_auth(token)
+                .send()
+                .await
+                .unwrap()
+                .status()
+        }
+    };
+    let mine = s.cp.org_token(ORG, "sessions:write").unwrap();
+    let session = format!("/v1/sessions/{}", s.session);
+    assert_eq!(get(session.clone(), mine.clone()).await, StatusCode::OK);
+    // Another namespace's token: no such session.
+    let theirs = s.cp.org_token("org-b", "sessions:write").unwrap();
+    assert_eq!(get(session.clone(), theirs).await, StatusCode::NOT_FOUND);
+    // Nothing but session routes: the rest of a node is the fleet's.
+    assert_eq!(
+        get("/v1/shards".into(), mine).await,
+        StatusCode::UNAUTHORIZED
+    );
+    // A controller's admin token is no substitute for the fleet token.
+    let admin = s.cp.org_token(ORG, "admin").unwrap();
+    assert_eq!(get(session, admin).await, StatusCode::UNAUTHORIZED);
 }

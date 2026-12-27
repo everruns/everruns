@@ -9,7 +9,6 @@
 import { getCollection, type CollectionEntry } from "astro:content";
 
 export const PRODUCTS = [
-  { id: "cloud", label: "Cloud" },
   { id: "platform", label: "Platform" },
   { id: "framework", label: "Framework" },
   { id: "sdk", label: "SDK" },
@@ -19,9 +18,9 @@ export const PRODUCTS = [
   { id: "bashkit", label: "Bashkit" },
 ] as const;
 
-/** Full product name for page titles, matching everruns.com: "Everruns Cloud", "Yolop". */
+/** Full product name for page titles: "Everruns Platform", "Yolop". */
 export const productName = (id: string) =>
-  ["cloud", "platform", "framework"].includes(id) ? `Everruns ${productLabel(id)}` : productLabel(id);
+  ["platform", "framework"].includes(id) ? `Everruns ${productLabel(id)}` : productLabel(id);
 
 export const SURFACES = [
   { id: "ui", label: "UI" },
@@ -88,7 +87,7 @@ const RELEASE_REPO: Record<string, string> = {
 
 /** Where a reader can use the change today, in the order a feature reaches them. */
 export function availability(doc: Entry): { label: string; href?: string }[] {
-  const { products = [], release, cloud, kind } = doc.data;
+  const { products = [], release, kind } = doc.data;
   if (kind === "release" || kind === "incident") return [];
   const out: { label: string; href?: string }[] = [];
   const own = products.find((p: string) => p in RELEASE_REPO);
@@ -101,9 +100,6 @@ export function availability(doc: Entry): { label: string; href?: string }[] {
       label: `In ${name}${release}`,
       href: `https://github.com/${repo}/releases/tag/v${release}`,
     });
-  }
-  if (cloud) {
-    out.push({ label: `Live on Cloud since ${formatDate(cloud)}`, href: "https://app.everruns.com" });
   }
   return out;
 }

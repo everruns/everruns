@@ -4,7 +4,7 @@ description: Find product concepts, CLI examples, agent-authoring workflows, and
 date: 2026-10-16
 kind: improvement
 significance: notable
-products: [platform, cloud]
+products: [platform]
 release: "0.49.0"
 surfaces: [agent]
 links:

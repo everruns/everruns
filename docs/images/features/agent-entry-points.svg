@@ -33,8 +33,8 @@
   <text x="218" y="196" text-anchor="end" class="mono">fcp</text>
 
   <rect x="30" y="216" width="200" height="32" fill="#F5F5F5" stroke="#0A0A0A" stroke-width="1"/>
-  <text x="42" y="236" class="label">Public Chat</text>
-  <text x="218" y="236" text-anchor="end" class="mono">public_chat</text>
+  <text x="42" y="236" class="label">Work Chat</text>
+  <text x="218" y="236" text-anchor="end" class="mono">work_chat</text>
 
   <!-- Channel bus -->
   <line x1="230" y1="72" x2="270" y2="72" stroke="#0A1636" stroke-width="1.5"/>

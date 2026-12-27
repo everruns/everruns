@@ -748,7 +748,7 @@ async fn capability_contract() {
     let provider = cap.delegation_target_with_config(&config).unwrap();
     assert_eq!(provider.target_type, AG_UI_TARGET_TYPE);
     let prompt = cap
-        .system_prompt_contribution_with_config(
+        .system_prompt_contribution(
             &SystemPromptContext::without_file_store(SessionId::new()),
             &config,
         )

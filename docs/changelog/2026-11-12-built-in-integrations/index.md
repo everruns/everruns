@@ -4,7 +4,7 @@ description: "Browserless, Modal and MCP Events no longer need feature flags. Ob
 date: 2026-11-12
 kind: breaking
 significance: minor
-products: [platform, cloud]
+products: [platform]
 release: "0.53.0"
 surfaces: [ui, api]
 links:

@@ -4,7 +4,7 @@ description: "Prompt caching now writes cache points on Bedrock Claude and Nova,
 date: 2026-10-12
 kind: improvement
 significance: notable
-products: [platform, cloud, framework]
+products: [platform, framework]
 surfaces: [agent, code]
 release: "0.48.0"
 links:

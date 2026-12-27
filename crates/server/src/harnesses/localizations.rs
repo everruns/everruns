@@ -6,24 +6,11 @@ pub(crate) fn for_builtin(name: &str) -> EntityLocalizations {
         "base" => ("Основа", "Порожня основа без додаткових можливостей."),
         "conversation" => (
             "Розмова",
-            "Спілкування з агентом і базові можливості розмови.",
+            "Спілкування з агентом, структуровані запитання та пам’ять.",
         ),
         "worker" => (
             "Виконавець",
-            "Основа для агентів, які виконують завдання та працюють з інструментами.",
-        ),
-        "bashkit-worker" => (
-            "Виконавець Bashkit",
-            "Виконання завдань у віртуальному робочому просторі Bashkit.",
-        ),
-        "sandbox-worker" => (
-            "Виконавець у пісочниці",
-            "Виконання завдань у повноцінному ізольованому середовищі.",
-        ),
-        "worker-base" => ("Базовий виконавець", "Застаріла базова обв’язка виконавця."),
-        "generic" => (
-            "Універсальна",
-            "Універсальна базова обв’язка з файловою системою та сховищем секретів.",
+            "Файли, пам’ять, завдання, веб і оболонка Bashkit для агентів, які працюють з інструментами.",
         ),
         "coding" => (
             "Програмування",
@@ -32,10 +19,6 @@ pub(crate) fn for_builtin(name: &str) -> EntityLocalizations {
         "coding-session-sandbox" => (
             "Програмування в пісочниці",
             "Робота з кодом в ізольованому середовищі сесії.",
-        ),
-        "data-analyst" => (
-            "Аналітик даних",
-            "Дослідження даних, обчислення та підготовка звітів.",
         ),
         "platform-chat" => ("Чат платформи", "Керування вашою організацією Everruns."),
         "dad-jokes-agent" => ("Агент жартів", "Розповідає короткі доброзичливі жарти."),
@@ -76,19 +59,6 @@ pub(crate) fn for_builtin(name: &str) -> EntityLocalizations {
             "Worker",
             "A foundation for agents that perform tasks and use tools.",
         ),
-        "bashkit-worker" => (
-            "Bashkit Worker",
-            "Run tasks in a virtual Bashkit workspace.",
-        ),
-        "sandbox-worker" => (
-            "Sandbox Worker",
-            "Run tasks in a fully isolated environment.",
-        ),
-        "worker-base" => ("Base Worker", "Legacy base worker harness."),
-        "generic" => (
-            "Generic",
-            "A general-purpose base harness with a file system and secret store.",
-        ),
         "coding" => (
             "Coding",
             "A harness for working with code in an isolated environment.",
@@ -96,10 +66,6 @@ pub(crate) fn for_builtin(name: &str) -> EntityLocalizations {
         "coding-session-sandbox" => (
             "Sandbox Coding",
             "Work with code in an isolated session environment.",
-        ),
-        "data-analyst" => (
-            "Data Analyst",
-            "Explore data, perform calculations and prepare reports.",
         ),
         "platform-chat" => ("Platform Chat", "Manage your Everruns organization."),
         "dad-jokes-agent" => ("Dad Jokes Agent", "Tells short, friendly jokes."),

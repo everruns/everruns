@@ -3,6 +3,7 @@
 use super::capability::{
     COMPLEXITIES, FORMATS, ImageGenerationConfig, QUALITIES, check_one_of, parse_capability_config,
 };
+use super::outputs::background_outcome;
 use super::outputs::{
     MaterializeInput, add_workspace_prefix, infer_image_content_type, materialize_outputs,
     normalize_workspace_path,
@@ -10,6 +11,9 @@ use super::outputs::{
 use super::resolve::{ResolvedImageModel, build_driver, resolve_image_model};
 use async_trait::async_trait;
 use everruns_contracts::images::{ImageInput, ImageProgress, ImageRequest, ImagesDriver};
+use everruns_contracts::runtime::background::{
+    BackgroundEventSink, BackgroundExecutableTool, BackgroundOutcome,
+};
 use everruns_contracts::runtime::connection_services::ProviderCredentialStore;
 use everruns_contracts::runtime::session_file::SessionFile;
 use everruns_contracts::runtime::tool_context::ToolContext;
@@ -26,6 +30,8 @@ use std::sync::Arc;
 const DEFAULT_GENERATE_PREFIX: &str = "generated-image";
 const DEFAULT_EDIT_PREFIX: &str = "edited-image";
 const MAX_EDIT_SOURCE_BYTES: usize = 50 * 1024 * 1024;
+/// Most images one edit takes (Muse Image 2 and GPT Image both allow 10).
+const MAX_EDIT_SOURCES: usize = 10;
 
 pub struct GenerateImageTool {
     config: Value,
@@ -77,8 +83,7 @@ fn common_properties() -> Value {
     json!({
         "size": {
             "type": "string",
-            "enum": ["1024x1024", "1536x1024", "1024x1536", "auto"],
-            "description": "Output size. Defaults to auto. Ignored for GIF, where the frame count sets the size."
+            "description": "Output size as WIDTHxHEIGHT, such as 1024x1024, 1536x1024 or 1024x1536, or auto (default). Muse Image 2 takes any shape from 1:4 to 4:1. Ignored for GIF, where the frame count sets the size."
         },
         "quality": {
             "type": "string",
@@ -211,7 +216,11 @@ impl Tool for GenerateImageTool {
     }
 
     fn hints(&self) -> ToolHints {
-        ToolHints::default()
+        ToolHints::default().with_supports_background(true)
+    }
+
+    fn as_background_executable(&self) -> Option<&dyn BackgroundExecutableTool> {
+        Some(self)
     }
 
     async fn execute(&self, _arguments: Value) -> ToolExecutionResult {
@@ -318,6 +327,12 @@ impl Tool for EditImageTool {
                         "type": "string",
                         "description": "Session file path of an image to edit."
                     },
+                    "paths": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "maxItems": MAX_EDIT_SOURCES,
+                        "description": "More session images to edit or combine, after image_id and path. Name them in the prompt as @Image1, @Image2 and so on, in order (image_id first, then path, then these)."
+                    },
                     "markup_path": {
                         "type": "string",
                         "description": "GPT Image 2.5+: session path of a transparent PNG with arrows, circles or notes drawn over the source, marking what to change."
@@ -328,6 +343,14 @@ impl Tool for EditImageTool {
             "required": ["prompt"],
             "additionalProperties": false
         })
+    }
+
+    fn hints(&self) -> ToolHints {
+        ToolHints::default().with_supports_background(true)
+    }
+
+    fn as_background_executable(&self) -> Option<&dyn BackgroundExecutableTool> {
+        Some(self)
     }
 
     async fn execute(&self, _arguments: Value) -> ToolExecutionResult {
@@ -343,10 +366,18 @@ impl Tool for EditImageTool {
             Ok(args) => args,
             Err(result) => return result,
         };
-        if args.image_id.is_none() && args.path.is_none() {
+        if args.image_id.is_none() && args.path.is_none() && args.paths.is_empty() {
             return ToolExecutionResult::tool_error(
-                "edit_image requires at least one source: image_id and/or path",
+                "edit_image requires at least one source: image_id, path or paths",
             );
+        }
+        let source_count = usize::from(args.image_id.is_some())
+            + usize::from(args.path.is_some())
+            + args.paths.len();
+        if source_count > MAX_EDIT_SOURCES {
+            return ToolExecutionResult::tool_error(format!(
+                "edit_image takes at most {MAX_EDIT_SOURCES} images"
+            ));
         }
         let config = match parse_capability_config(&self.config) {
             Ok(config) => config,
@@ -407,6 +438,7 @@ impl Tool for EditImageTool {
             Some(json!({
                 "image_id": args.image_id.map(|id| id.to_string()),
                 "path": args.path,
+                "paths": (!args.paths.is_empty()).then_some(&args.paths),
                 "markup_path": args.markup_path,
             })),
             &args.common,
@@ -436,6 +468,8 @@ pub(crate) struct EditImageArgs {
     pub prompt: String,
     pub image_id: Option<ImageId>,
     pub path: Option<String>,
+    #[serde(default)]
+    pub paths: Vec<String>,
     pub markup_path: Option<String>,
     #[serde(flatten)]
     pub common: CommonImageArgs,
@@ -483,6 +517,13 @@ pub(crate) fn build_request(
 ) -> Result<ImageRequest, String> {
     let format = args.format(config);
     check_one_of("format", Some(format), FORMATS)?;
+    if let Some(size) = args.size.as_deref()
+        && !is_size(size)
+    {
+        return Err(format!(
+            "size must be WIDTHxHEIGHT in pixels (for example 1024x1024) or auto, not {size}"
+        ));
+    }
     check_one_of("quality", args.quality.as_deref(), QUALITIES)?;
     check_one_of("complexity", args.complexity.as_deref(), COMPLEXITIES)?;
     let count = args.count();
@@ -611,6 +652,17 @@ pub(crate) fn build_request(
         sources: Vec::new(),
         markup: None,
     })
+}
+
+/// `auto` or `WIDTHxHEIGHT` in pixels. The model checks its own limits and
+/// its error names the closest size it takes.
+fn is_size(size: &str) -> bool {
+    size == "auto"
+        || size.split_once('x').is_some_and(|(width, height)| {
+            [width, height].iter().all(|side| {
+                !side.is_empty() && side.len() <= 5 && side.bytes().all(|b| b.is_ascii_digit())
+            })
+        })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -762,6 +814,9 @@ async fn collect_edit_sources(
     if let Some(path) = args.path.as_deref() {
         sources.push(read_session_image(context, path).await?);
     }
+    for path in &args.paths {
+        sources.push(read_session_image(context, path).await?);
+    }
 
     Ok(sources)
 }
@@ -819,4 +874,32 @@ async fn read_session_image(
         media_type: media_type.to_string(),
         data: bytes,
     })
+}
+
+/// Image calls run detached through `spawn_background` exactly as they run
+/// in the foreground; the outcome carries the same result JSON.
+#[async_trait]
+impl BackgroundExecutableTool for GenerateImageTool {
+    async fn execute_background(
+        &self,
+        arguments: Value,
+        context: ToolContext,
+        sink: Arc<dyn BackgroundEventSink>,
+    ) -> Result<BackgroundOutcome, ToolExecutionResult> {
+        let _ = sink.status("Generating image...").await;
+        background_outcome(self.execute_with_context(arguments, &context).await)
+    }
+}
+
+#[async_trait]
+impl BackgroundExecutableTool for EditImageTool {
+    async fn execute_background(
+        &self,
+        arguments: Value,
+        context: ToolContext,
+        sink: Arc<dyn BackgroundEventSink>,
+    ) -> Result<BackgroundOutcome, ToolExecutionResult> {
+        let _ = sink.status("Editing image...").await;
+        background_outcome(self.execute_with_context(arguments, &context).await)
+    }
 }

@@ -1,7 +1,7 @@
 ---
 title: Browserless
 description: Headless browser automation through Browserless for screenshots, DOM reading, scraping, page interaction, and persistent sessions for login-protected pages.
-appliesTo: [framework, platform, cloud]
+appliesTo: [framework, platform]
 ---
 
 ## Framework

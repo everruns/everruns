@@ -399,6 +399,22 @@ section also makes writable. Keys come from the environment:
 `OPENAI_API_KEY` (GIF and SVG need OpenAI or Azure OpenAI), or
 `OPENROUTER_API_KEY` for stills. Without the section agents get no image tools.
 
+## Videos
+
+A `[videos]` section gives every agent the
+[Video Generation](/capabilities/video-generation/) tool, which renders clips
+with sound on Muse Video 2:
+
+```toml
+[videos]
+ratio = "16:9"   # when a call picks none
+duration = 8     # seconds, 4 to 30; the model default is 10
+```
+
+Clips are saved under `/workspace/videos`, which the section makes writable.
+Keys come from the environment: `META_API_KEY` (or `LLAMA_API_KEY`), or
+`OPENROUTER_API_KEY`. Clips cost $0.08 per second of video in and out.
+
 ## Agents that use other agents
 
 An agent can hand work to other agents of the same app:

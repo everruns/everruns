@@ -13,7 +13,6 @@ pub mod email;
 pub mod fcp;
 pub mod host;
 pub mod poppy;
-pub mod public_chat;
 pub mod slack;
 pub(crate) mod socket_transport;
 pub mod voice;

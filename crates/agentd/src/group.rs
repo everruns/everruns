@@ -1,16 +1,15 @@
-//! What agentd keeps per group (`install.rs`): a group is the sessions that
-//! share one value of the install's group label (`--group-label org`), or
-//! the whole install when it names none. It lives in the directory shard,
-//! beside the group's agents and secrets, as one more field of its
-//! [`OrgConfig`](crate::control::OrgConfig), so every gateway sees the same
-//! and a leader change loses nothing.
+//! What agentd keeps per namespace (`install.rs`) for running turns: its
+//! turn cap and its shards' allowance ledger. It lives in the directory
+//! shard, beside the namespace's agents and secrets, as one more field of
+//! its [`OrgConfig`](crate::control::OrgConfig), so every gateway sees the
+//! same and a leader change loses nothing.
 //!
 //! Decisions:
-//! - Spend is a ledger of allowances, the same contract the hosted control
-//!   plane answers (`/dp/v1/tenants/{t}/allowances`, cp-dp-protocol.md):
-//!   shards ask for money, spend it locally and settle what each grant
-//!   used. A group with no spend limit is granted whatever a shard asks
-//!   for, so an install that sets none never waits on money.
+//! - Shards meter spend through allowances (`/dp/v1/tenants/{t}/allowances`
+//!   on the install's internal link): they ask for money, spend it locally
+//!   and settle what each grant used. A namespace has no spend limit on the
+//!   public API (money is the controller's, which closes a namespace to
+//!   stop it), so a shard is granted whatever it asks for and never waits.
 //! - A grant counts against the limit at its full amount until its shard
 //!   closes it; then only what it used. So the limit is a strict cap on
 //!   what the group can spend, however many shards hold its money.

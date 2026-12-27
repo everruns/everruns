@@ -510,7 +510,7 @@ export function HomeGetStarted({
     {
       done: hasChannel,
       title: ui("Publish a channel"),
-      body: ui("Slack, a public chat page, the Agent API or a schedule."),
+      body: ui("Slack, the Agent API or a schedule."),
       action: (
         <Link
           href="/agents?view=channels"

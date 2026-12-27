@@ -46,13 +46,10 @@ export const messages: Readonly<Record<string, string>> = {
   "{value0} trigger · {value1}": "{value0} · {value1}",
   "{value0}, {value1} default harness": "{value0}, {value1} стандартна обв’язка",
   "{value0}, {value1}, {value2}": "{value0}, {value1}, {value2}",
-  "0 = never expire a visitor session.": "0 = сесія відвідувача не закінчується.",
   "0 = never expire the fcp_session cookie.": "0 = ніколи не закінчується файл cookie fcp_session.",
   "0 to": "0 до",
-  "0x4AAAAAAA...": "0x4AAAAAAA...",
   "1 agent setting needs": "Потреба в налаштуваннях 1 агента",
   "1. Channel type": "1. Тип каналу",
-  "1234-abc.apps.googleusercontent.com": "1234-abc.apps.googleusercontent.com",
   "2. Configure": "2. Налаштувати",
   "A missing sign-in fails the call with a link to settings. For channels that cannot show cards.":
     "Відсутність входу в обліковий запис перешкоджає виклику з посиланням на налаштування. Для каналів, які не можуть показувати картки.",
@@ -124,7 +121,6 @@ export const messages: Readonly<Record<string, string>> = {
   "All repositories": "Усі репозиторії",
   "All sessions": "Усі сесії",
   "Allowed domains": "Дозволені домени",
-  "Allowed domains (optional)": "Дозволені домени (необов'язково)",
   "Already attached": "Вже додано",
   "already has connected.": "вже підключився.",
   "Also needs a": "Також потрібен a",
@@ -171,7 +167,6 @@ export const messages: Readonly<Record<string, string>> = {
     "Блокуйте будь-які виклики інструментів, які видаляють записи клієнтів.",
   Blocked: "Заблоковано",
   "Bootstrap commands": "Команди Bootstrap",
-  "Bot mitigation (Cloudflare Turnstile)": "Захист від ботів (турнікет Cloudflare)",
   "Bot token": "Токен бота",
   "Both its current and previous secrets stop working at once. A revoked key cannot be restored.":
     "І поточний, і попередні секрети відразу перестають працювати. Відкликаний ключ не можна відновити.",
@@ -193,8 +188,6 @@ export const messages: Readonly<Record<string, string>> = {
   "Case results (": "Результати справи (",
   "Case sensitive": "Чутливий до регістру",
   Categories: "Категорії",
-  "Challenge anonymous visitors before they can chat. Signed-in visitors are exempt.":
-    "Киньте виклик анонімним відвідувачам, перш ніж вони зможуть спілкуватися. Відвідувачі, які ввійшли в систему, звільнені.",
   "Change Agent source": "Змінити джерело агента",
   "Change model": "Змінити модель",
   "Change source": "Змінити джерело",
@@ -224,8 +217,6 @@ export const messages: Readonly<Record<string, string>> = {
   "Clear search": "Очистити пошук",
   CLI: "CLI",
   Collapse: "Згорнути",
-  "Comma-separated. Leave blank to allow any Google account.":
-    "Розділені комами. Залиште поле пустим, щоб дозволити будь-який обліковий запис Google.",
   "Comments and reviews appear under the agent's own name. You create the App in your personal GitHub account or in a GitHub organization, and it can only work on that account's repositories.":
     "Коментарі та відгуки відображаються під іменем агента. Ви створюєте додаток у своєму особистому обліковому записі GitHub або в організації GitHub, і він може працювати лише в репозиторіях цього облікового запису.",
   Communication: "Спілкування",

@@ -4,7 +4,7 @@ description: Stored files now download as inert binary attachments while agents 
 date: 2026-10-13
 kind: fix
 significance: notable
-products: [platform, cloud]
+products: [platform]
 release: "0.49.0"
 surfaces: [api, agent]
 links:

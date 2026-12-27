@@ -3,7 +3,7 @@ title: everruns k8s
 description: "Run Everruns in a Kubernetes cluster with the Helm chart. CLI reference for everruns k8s: usage, flags and examples."
 sidebar:
   label: k8s
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 <!-- Generated from the everruns CLI by `UPDATE_CLI_REFERENCE=1 cargo test -p everruns-cli the_cli_reference`. Edit command descriptions and examples in the code, not here. -->

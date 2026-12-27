@@ -5,7 +5,7 @@ date: 2026-11-01
 release: "0.51.0"
 kind: improvement
 significance: minor
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui, api, cli]
 links:
   docs: [/features/ui/#cost-tab]

@@ -4,7 +4,7 @@ description: Give an agent all approved plugins in one switch, let it load anoth
 date: 2026-11-25
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 release: "0.54.0"
 surfaces: [ui, api]
 links:

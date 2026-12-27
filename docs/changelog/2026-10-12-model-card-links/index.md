@@ -4,7 +4,7 @@ description: Models with a published vendor model card or system card now link t
 date: 2026-10-12
 kind: feature
 significance: minor
-products: [platform, cloud, framework]
+products: [platform, framework]
 surfaces: [ui, api, code]
 release: "0.48.0"
 links:

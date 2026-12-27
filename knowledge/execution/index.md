@@ -20,11 +20,13 @@
 * [Injected Capabilities](injected-capabilities.md) - Hosted capabilities a controller serves over MCP to any data plane: definition, session tokens, Everruns MCP extensions.
 * [Ask User](ask-user.md) - Structured choice questions that pause through the client-side tool-results lifecycle.
 * [Image Generation](image-generation.md) - Provider-neutral image capability: model resolution, GIF and SVG outputs, egress.
+* [Video Generation](video-generation.md) - Muse Video 2 capability: jobs, continuation, background waits, sandbox delivery.
 * [Session Spend](session-spend.md) - What a session spent in dollars, for the session itself (`get_session_info`): sources, pricing basis, privacy, hosts.
 * [Soft Approval](soft-approval.md) - Spoken-consent confirmation before critical actions, as prompt guidance rather than a permission gate.
 * [Tool Approval](tool-approval.md) - The hard per-call approval gate, and how hosted sessions park a turn on it durably until a person answers.
 * [Turn Completion Check](turn-completion-check.md) - Review of a finishing unattended turn and bounded, durable automatic continuation.
 * [Credit Shortfall](credit-shortfall.md) - Smaller retry or a durable, bounded wait for credits when a provider refuses a request it cannot bill.
+* [Dependency Outage](dependency-outage.md) - Platform-outage tool errors, a per-org breaker per dependency, and durable wake checks for parked sessions.
 * [Browser Use](browser-use.md) - Provider-neutral `browser` tool: accessibility tree with element refs, form filling and tabs on a Browserless browser.
 * [Computer Use](computer-use.md) - Provider-neutral computer use: screenshots plus pointer and keyboard actions on a display.
 * [Guardrails Specification](guardrails.md) - Guardrails (capability-based output/tool-call checks).
@@ -42,7 +44,6 @@
 * [Command Tree Specification](command-tree.md) - The `everruns <noun> <verb>` surface shared by scripted MCP, session shells, and Framework hosts.
 * [Change Reasons and Manager Context](change-reasons-and-manager-context.md) - Every entity change records who, through what and why in a generic history with revisions and restore, which replaced agent versions, and each managed entity carries manager-only notes its own runtime never sees.
 * [Bashkit Requirements for Custom FileSystem Adapters](bashkit-requirements.md) - Bash sandbox capabilities and requirements.
-* [Lua Execution Capability (experimental)](lua-execution.md) - Experimental Lua execution capability (sandboxed VFS scripting; aims to supersede bashkit_shell).
 * [OpenAI Steering Prototype](openai-steering-prototype.md) - Owned WebSocket experiment, durable updates, and recovery tradeoffs.
 * [Detached tool calls](detached-tool-calls.md) - Long server-side tool calls leave their turn, so the turn parks and frees its worker slot, lease and memory while the tool works.
 * [Worker history cache](worker-history-cache.md) - Retired with data plane v1. A gRPC worker kept each session's message history and reads only the messages after the last sequence it holds.

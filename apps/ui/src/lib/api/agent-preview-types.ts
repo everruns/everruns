@@ -8,8 +8,8 @@ import type { ScopedMcpServers } from "./agent-mcp-types";
 
 /** Request to preview the final agent shape with capabilities applied */
 export interface PreviewAgentRequest {
-  /** Harness whose effective configuration is layered beneath this draft */
-  harness_id?: string;
+  /** Harness preset whose configuration is layered beneath this draft */
+  harness?: string;
   initial_files?: InitialFile[];
   mcpServers?: ScopedMcpServers;
   /** The base system prompt (before capability additions) */
@@ -33,4 +33,6 @@ export interface AgentPreviewResponse {
   tools: ToolDefinition[];
   /** Advisory findings from built-in checks (absent on harness preview) */
   findings?: AgentFinding[];
+  /** The harness layer beneath the draft, parents folded in (absent without a harness). */
+  harness_capabilities?: AgentCapabilityConfig[];
 }

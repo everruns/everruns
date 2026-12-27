@@ -13,9 +13,9 @@ const mockRows = [
     can_manage: true,
   },
   {
-    name: "public_chat",
-    label: "Public Chat",
-    description: "Publish a chat",
+    name: "extractions",
+    label: "Extractions",
+    description: "Extract data",
     grade: "prod",
     effective: true,
     can_manage: true,
@@ -51,13 +51,13 @@ describe("Feature grade settings", () => {
       "aria-checked",
       "false",
     );
-    expect(screen.getByRole("switch", { name: "Enable Public Chat" })).toHaveAttribute(
+    expect(screen.getByRole("switch", { name: "Enable Extractions" })).toHaveAttribute(
       "aria-checked",
       "true",
     );
     expect(screen.queryByText("Voice")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("switch", { name: "Enable Public Chat" }));
-    expect(mockMutate).toHaveBeenCalledWith({ public_chat: false });
+    fireEvent.click(screen.getByRole("switch", { name: "Enable Extractions" }));
+    expect(mockMutate).toHaveBeenCalledWith({ extractions: false });
   });
 
   it("lets an org admin opt into adoption", () => {
@@ -70,8 +70,8 @@ describe("Feature grade settings", () => {
   it("keeps member controls read only", () => {
     mockRole = "member";
     render(<FeaturesSettingsPage />);
-    expect(screen.getByRole("switch", { name: "Enable Public Chat" })).toBeDisabled();
-    fireEvent.click(screen.getByRole("switch", { name: "Enable Public Chat" }));
+    expect(screen.getByRole("switch", { name: "Enable Extractions" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("switch", { name: "Enable Extractions" }));
     expect(mockMutate).not.toHaveBeenCalled();
   });
 });

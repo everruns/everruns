@@ -223,16 +223,16 @@ impl SessionPlane {
         }
     }
 
-    /// The stored parts of the session's model-call prompts named by
-    /// `digests`, as JSON by digest (`prompt-parts`). A part the shard does
+    /// The stored parts of the session's model-call prompts `wanted`
+    /// (`LlmRequestRef::locators`), as JSON by digest (`prompt-parts`). A part the shard does
     /// not hold is absent.
     pub async fn request_parts(
         &self,
-        digests: &[String],
+        wanted: &[String],
     ) -> anyhow::Result<std::collections::HashMap<String, Value>> {
-        let mut out = std::collections::HashMap::with_capacity(digests.len());
-        // Digests are 64 characters: a hundred keep the query short.
-        for chunk in digests.chunks(100) {
+        let mut out = std::collections::HashMap::with_capacity(wanted.len());
+        // A locator is about 100 characters: sixty keep the query short.
+        for chunk in wanted.chunks(60) {
             let value = self
                 .plane
                 .session_read(

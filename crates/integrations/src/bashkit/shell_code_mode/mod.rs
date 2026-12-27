@@ -210,26 +210,26 @@ one turn instead of a chain of tool calls.
         Some(SYSTEM_PROMPT)
     }
 
-    async fn system_prompt_contribution_with_config(
+    async fn system_prompt_contribution(
         &self,
-        ctx: &SystemPromptContext,
+        _ctx: &SystemPromptContext,
         config: &Value,
     ) -> Option<String> {
-        if surface_mode(config) == ToolSurfaceMode::Hybrid {
-            Some(format!(
-                "<capability id=\"{SHELL_CODE_MODE_CAPABILITY_ID}\">\n\
-                 Native tool calls and the shell `tools` command can reach the same operations. \
-                 Use native calls for one-off structured work; use `tools` inside `bash` to batch \
-                 calls, filter results with `jq`, and return only what you need. Search shell \
-                 operations first with `tools search <words>`; use bounded `tools --help` output to \
-                 browse, and `tools <server> <tool> --help` for one input schema. Native \
-                 `tool_search` is a separate discovery route when exposed. \
-                 A call that needs approval stops the script; after the answer, write a new script \
-                 for what is left and never rerun the stopped one.\n</capability>"
-            ))
+        let body = if surface_mode(config) == ToolSurfaceMode::Hybrid {
+            "Native tool calls and the shell `tools` command can reach the same operations. \
+             Use native calls for one-off structured work; use `tools` inside `bash` to batch \
+             calls, filter results with `jq`, and return only what you need. Search shell \
+             operations first with `tools search <words>`; use bounded `tools --help` output to \
+             browse, and `tools <server> <tool> --help` for one input schema. Native \
+             `tool_search` is a separate discovery route when exposed. \
+             A call that needs approval stops the script; after the answer, write a new script \
+             for what is left and never rerun the stopped one."
         } else {
-            self.system_prompt_contribution(ctx).await
-        }
+            SYSTEM_PROMPT
+        };
+        Some(format!(
+            "<capability id=\"{SHELL_CODE_MODE_CAPABILITY_ID}\">\n{body}\n</capability>"
+        ))
     }
 
     fn dependencies(&self) -> Vec<&'static str> {

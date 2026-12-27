@@ -21,7 +21,7 @@ import { getEventData } from "@/lib/api/types";
 export const CLIENT_MESSAGE_ID_METADATA_KEY = "everruns_client_message_id";
 /** No ack after this long: the row reads "Still connecting…". */
 export const STILL_CONNECTING_MS = 3_000;
-/** No ack after this long: the send is reported as not delivered. */
+/** No ack after this long: the send's delivery is unconfirmed. */
 export const NOT_DELIVERED_MS = 10_000;
 
 /** Conservative margin inside the server command's 24-hour idempotency retention. */
@@ -52,6 +52,10 @@ export interface PendingSend {
   messageId?: string;
   delivery?: MessageDelivery;
   error?: string;
+  /** A response can be absent even when the server accepted the message. */
+  failureKind?: "rejected" | "unconfirmed";
+  /** Public API correlation ID, useful when a server rejects the send. */
+  requestId?: string;
 }
 
 export type TurnRowPhase =

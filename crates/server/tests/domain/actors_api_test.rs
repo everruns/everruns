@@ -54,7 +54,7 @@ async fn runtime_token_is_self_only_and_revocation_is_live() {
     let agent: Value = server
         .post(
             "/v1/platform/agents",
-            json!({"name":"consumer-api", "system_prompt":"Helpful", "harness_id":server.seed_generic_harness_id}),
+            json!({"name":"consumer-api", "system_prompt":"Helpful", "harness_id":server.seed_worker_harness_id}),
         )
         .await
         .assert_status(StatusCode::CREATED)

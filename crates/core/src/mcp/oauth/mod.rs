@@ -35,7 +35,8 @@ pub mod protocol;
 pub use protocol::wag;
 
 pub use protocol::{
-    AuthorizationServerMetadata, AuthorizeParams, ClientRegistration, DEFAULT_REFRESH_SKEW_SECONDS,
+    AuthorizationServerMetadata, AuthorizeParams, ClientMetadataAuthMethod, ClientMetadataDocument,
+    ClientRegistration, DEFAULT_REFRESH_SKEW_SECONDS, MAX_CLIENT_METADATA_DOCUMENT_BYTES,
     OAuthClient, OAuthError, PkcePair, ProtectedResourceMetadata, RegisteredClient, TokenSet,
     authorize_url, random_state, validate_callback_issuer, validate_callback_state,
     validate_client_metadata_url,

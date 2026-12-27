@@ -4,7 +4,7 @@ description: Agents can run models through Cloudflare AI Gateway or Vercel AI Ga
 date: 2026-10-02
 kind: feature
 significance: notable
-products: [platform, cloud, framework]
+products: [platform, framework]
 surfaces: [ui, api, code]
 release: "0.34.2"
 links:

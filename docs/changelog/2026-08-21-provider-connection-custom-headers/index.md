@@ -4,7 +4,7 @@ description: An organization can set extra HTTP headers and a prompt cache diagn
 date: 2026-08-21
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui, api]
 release: "0.21.0"
 links:

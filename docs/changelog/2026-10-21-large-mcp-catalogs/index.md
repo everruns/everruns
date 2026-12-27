@@ -4,7 +4,7 @@ description: MCP catalogs load across pages, search server and schema text withi
 date: 2026-10-21
 kind: feature
 significance: major
-products: [platform, framework, cloud]
+products: [platform, framework]
 release: "0.49.0"
 surfaces: [agent]
 links:

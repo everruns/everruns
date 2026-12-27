@@ -4,7 +4,7 @@ description: Agent and endpoint budgets can be managed on the agent's Integratio
 date: 2026-09-19
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui, operations]
 release: "0.30.0"
 links:

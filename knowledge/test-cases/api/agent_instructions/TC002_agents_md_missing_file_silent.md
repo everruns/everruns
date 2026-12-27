@@ -22,13 +22,13 @@ Verify that when no AGENTS.md file exists in the session filesystem, the agent o
 
 | Field | Value |
 |-------|-------|
-| Harness | Generic (`harness_01933b5a000070008000000000000602`) |
+| Harness | Worker (`worker`) |
 | AGENTS.md | Not created |
 | User Message | `Say hello` |
 
 ## Steps
 
-1. Create session with Generic harness:
+1. Create session with Worker harness:
    ```bash
    curl -s -X POST "http://localhost:9000/v1/platform/sessions" \
      -H "Content-Type: application/json" \

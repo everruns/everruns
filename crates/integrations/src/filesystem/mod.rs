@@ -871,7 +871,11 @@ impl Capability for FileSystemCapability {
         Some("File Operations")
     }
 
-    async fn system_prompt_contribution(&self, ctx: &SystemPromptContext) -> Option<String> {
+    async fn system_prompt_contribution(
+        &self,
+        ctx: &SystemPromptContext,
+        _config: &serde_json::Value,
+    ) -> Option<String> {
         use self::tool_output_sanitizer::READ_ECONOMY_HINT;
         let presentation = FilePathPresentation::from_context(ctx);
         Some(format!(

@@ -125,8 +125,11 @@ impl ReasonAtom {
                 // above; the call is not dispatched until it is stored, so
                 // an executor killed during the call leaves its record.
                 self.event_emitter.wait_stored(context.session_id).await?;
-                let (policy, retry, started, cause) =
-                    durable_retry::restore(retry_operation, &self.provider_retry_config).await?;
+                let (policy, retry, started, cause) = durable_retry::restore_for_dispatch(
+                    retry_operation,
+                    &self.provider_retry_config,
+                )
+                .await?;
                 // Heap-allocate the large fallback future so nested foreground
                 // child turns fit Tokio's default worker stack.
                 let call = durable_retry::attempt_numbered(
@@ -168,6 +171,7 @@ impl ReasonAtom {
                     Some(remaining) => everruns_contracts::rt::timeout(remaining, call)
                         .await
                         .unwrap_or_else(|_| exhausted()),
+                    None if started.is_some() => exhausted(),
                     None => call.await,
                 };
                 (

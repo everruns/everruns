@@ -4,7 +4,7 @@ description: Agent definitions now carry saved scripts, so a trigger that runs o
 date: 2026-12-08
 kind: feature
 significance: minor
-products: [platform, cloud]
+products: [platform]
 surfaces: [agent]
 links:
   docs: [/how-to/define-agents-as-files/#saved-scripts]

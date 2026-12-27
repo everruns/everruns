@@ -4,7 +4,7 @@ description: The MCP connection check and sign-in now find OAuth metadata at eve
 date: 2026-10-17
 kind: fix
 significance: minor
-products: [platform, cloud]
+products: [platform]
 release: "0.49.0"
 surfaces: [ui, agent]
 links:

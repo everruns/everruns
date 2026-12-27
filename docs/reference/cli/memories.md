@@ -3,7 +3,7 @@ title: everruns memories
 description: "Workspace memories in the organization. CLI reference for everruns memories: usage, flags and examples."
 sidebar:
   label: memories
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 <!-- Generated from the everruns CLI by `UPDATE_CLI_REFERENCE=1 cargo test -p everruns-cli the_cli_reference`. Edit command descriptions and examples in the code, not here. -->

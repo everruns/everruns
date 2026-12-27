@@ -4,7 +4,7 @@ description: "A personal access token can now be read-only: it reads every organ
 date: 2026-10-12
 kind: feature
 significance: notable
-products: [platform, cloud, cli]
+products: [platform, cli]
 surfaces: [ui, api, cli]
 release: "0.48.0"
 links:

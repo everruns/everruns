@@ -141,6 +141,7 @@ fn server_compaction_requires_direct_eligible_anthropic_models() {
             .is_none()
     );
     for model in [
+        "claude-opus-5-6",
         "claude-opus-5-5",
         "claude-opus-4-5",
         "claude-haiku-4-5",
@@ -433,8 +434,10 @@ async fn small_caps_lower_effort_where_thinking_cannot_be_disabled() {
     for model in [
         "claude-fable-5",
         "claude-fable-5-1",
+        "claude-opus-5-6",
         "claude-opus-5-5",
         "claude-opus-5-5-20260901",
+        "claude-sonnet-5-6",
         "claude-sonnet-5-5",
         "claude-haiku-5-5",
     ] {

@@ -1,6 +1,82 @@
 # Everruns Knowledge Update Log
 
+## 2026-12-26
+
+- [Operations](execution/data-plane-v2/operations.md): installs accept task push configs again;
+  the controller opens their secrets by the org key, not the key's id.
+- [Testing](execution/data-plane-v2/testing.md): the data plane image starts plain `agentd`; `agentd edge`
+  hands over to the server binary beside it, so Compose and Helm keep naming roles.
+- [Namespaces](execution/data-plane-v2/namespaces.md): the edge calls a node's session API over
+  HTTP with the caller's namespace token instead of embedding agentd's gateway; fleet nodes take
+  namespace tokens on session routes only. MCP OAuth refresh stays in agentd (reverses the
+  November plan to move it to the control plane).
+- [Control plane and data plane protocol](execution/data-plane-v2/cp-dp-protocol.md) and
+  [all-in-one mode](execution/data-plane-v2/all-in-one.md) say the same.
+
+## 2026-12-25
+
+- [Retiring data plane v1](execution/data-plane-v2/v1-retirement.md): the automatic v1 move is
+  removed after 0.55; an install still on v1 upgrades through 0.55. The v2 parity verifier drops
+  its move points and the production `check-orgs` gate ([verifiers](operations/verifiers.md)).
+- [Control plane and data plane protocol](execution/data-plane-v2/cp-dp-protocol.md): the private
+  `/dp/v1/orgs/...` routes on agentd are gone; the namespace API carries config, sessions and
+  session commands, and a namespace create can pin its shard. The link keeps capabilities, feed,
+  allowances and feed replay.
+- [Injected capabilities](execution/injected-capabilities.md): the `agentd-hosted` companion is
+  folded into plain `everruns-agentd`. A linked agentd loads the controller's runtime catalog
+  itself, before argument parsing, and needs its link token for that; a local catalog wins.
+
+## 2026-12-23
+
+- [All-in-one mode](execution/data-plane-v2/all-in-one.md) shares single-node
+  startup and recovery with standalone agentd. The image carries `fsdmount`,
+  and the split edge leaves the store connection to the file service.
+- [Models](foundations/models.md): direct-provider role recommendations follow the provider's
+  active catalog independently of aggregator availability.
+- [Chat experience](ui/chat-experience.md): uncertain delivery is labeled separately from an
+  explicit rejection, and safe API errors carry their request ID into the retry row.
+- [Control plane and data plane protocol](execution/data-plane-v2/cp-dp-protocol.md): command-based
+  messages with uploaded images or files route through the control plane for attachment staging.
+- Retired Public Chat from [channels](integrations/ag-ui.md), removed Lua and the self-hosted Docker sandbox from [capabilities](execution/capabilities.md), and moved the Durable Object reference to `examples/durable-object`.
+
+## 2026-12-21
+
+- [LLM drivers](foundations/llm-drivers.md) and [models](foundations/models.md): Claude Opus 5.6
+  and Sonnet 5.6 join the always-thinking, append-only Claude families. The Claude API rejects
+  `speed` on Opus 5.6, so its profile offers no fast mode; threshold compaction stays off until
+  it is live-verified.
+
+## 2026-12-19
+
+- [Documentation](ui/documentation.md) and [public skills](project/public-skills.md): the public demo instance is gone from the docs, README and skill. Everruns runs three ways (Framework, agentd, self-hosted Platform); the CLI and the OpenAPI server default to a local Platform at `http://localhost:9300/api`.
+
+## 2026-12-18
+
+- [Session sandbox](runtime-resources/session-sandbox.md#following-the-agent): sessions follow
+  their agent's harness and a dropped Sandbox unless they chose their own; older sessions catch up
+  with `dataplane follow-agents`.
+
+- Data plane v2 reads: a newest-first events read (`limit`, `messages`) starts with a 32-event window and grows fourfold to 2,000, so a newest read of a long session touches only its tail instead of paging a large stored segment.
+
+- [Slack integration](integrations/slack-integration.md): an explicit post no longer jumps to the newest Slack thread: a turn holding messages from two threads must name the one it answers, and thread results, continuations and reactions in channel-bound sessions answer in the newest thread instead of top-level.
+
+- [Slack integration](integrations/slack-integration.md): the Slack capability contributes a `slack-cards` skill, so any Slack agent can write reports and decisions as native cards without that guidance in its own instructions.
+
+- [Slack integration](integrations/slack-integration.md): `send_message` accepts `reply_to: "channel"` to post at the top of a channel-bound conversation, so a report that comes due mid-thread still starts new talk.
+
 ## 2026-12-17
+
+- [Segment packs](execution/data-plane-v2/segment-packs.md): a new turn reads whole only the
+  open turn's events, not everything since the last finished turn; a 40,000-event test
+  session bounds what a turn decodes from the store.
+
+- [Decisions service](operations/decisions-service.md): Jev 1.16, TypeSafe's first long-term
+  support model, joins the decision catalog with explicit OpenRouter wire aliases; catalog cost
+  uses the standard rate rather than the December introductory price.
+
+- [Native async tools](execution/native-async-tools.md) can use local Messages
+  compaction between completed turns. Fenced epoch admission, tool-free summary
+  requests and terminal tombstones preserve pending-work and replay boundaries.
 
 - [Plugins](integrations/plugins.md) accept Agent Plugins 1.1.0 manifests, per-server
   `mcp.json` extensions and `hooks.json`. [User hooks](runtime-resources/user-hooks.md#portable-plugin-hooks-agent-plugins-11)
@@ -2609,7 +2685,7 @@
 * **Lua code-mode calls pass the target tool's policy.** `tools.<name>(...)`
   runs the act phase's pre-tool chain and the target's schema as the nested
   tool before running it, and the post-tool hooks on its result, and refuses
-  without the turn's policy. See [Lua Execution](execution/lua-execution.md) and
+  without the turn's policy. See Lua Execution (retired) and
   [Threat Model](security/threat-model.md) TM-LUA-009.
 
 * **Proposed: change reasons and manager context.** Every mutating command
@@ -2785,7 +2861,7 @@
   `sprites_sprite:`) are reserved from user-facing `secret_store`, and
   container-sandbox tools re-inspect Docker `managed-by`/`session` labels
   before every op that uses a stored ID (EVE-1151). See
-  [Container Sandbox](runtime-resources/container-sandbox.md) and
+  Container Sandbox (retired) and
   TM-SANDBOX-004.
 
 * **Time-annotation echo cleanup.** `message_metadata` also strips echoed

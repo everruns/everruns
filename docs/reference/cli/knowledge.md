@@ -3,7 +3,7 @@ title: everruns knowledge
 description: "File collections with optional indexed retrieval. CLI reference for everruns knowledge: usage, flags and examples."
 sidebar:
   label: knowledge
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 <!-- Generated from the everruns CLI by `UPDATE_CLI_REFERENCE=1 cargo test -p everruns-cli the_cli_reference`. Edit command descriptions and examples in the code, not here. -->

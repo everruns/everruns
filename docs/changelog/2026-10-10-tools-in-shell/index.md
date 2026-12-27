@@ -4,7 +4,7 @@ description: "The tools_in_shell capability moves most tools into one tools shel
 date: 2026-10-10
 kind: feature
 significance: major
-products: [platform, cloud]
+products: [platform]
 surfaces: [agent, ui]
 release: "0.48.0"
 links:

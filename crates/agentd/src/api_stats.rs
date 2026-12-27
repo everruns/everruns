@@ -75,7 +75,10 @@ pub(super) async fn stats(State(node): State<Arc<Node>>) -> Result<Json<Stats>, 
                 .values()
                 .filter(|s| s.events.is_empty() && s.offloaded > 0)
                 .count(),
-            (state.feed.records.len(), state.feed.held_bytes() >> 20),
+            (
+                node.feed_undelivered(state.feed.records.len()),
+                state.feed.held_bytes() >> 20,
+            ),
             crate::state_memory::StateMemory::of(&state),
         )
     };

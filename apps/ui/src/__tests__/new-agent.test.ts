@@ -50,7 +50,7 @@ describe("new agent page", () => {
   it("creates ways in as draft channels, the schedule as a trigger, and leaves Slack to its own form", () => {
     const requests = draftChannelRequests(
       draft({
-        channels: ["public_chat", "slack", "webhook"],
+        channels: ["ag_ui", "slack", "webhook"],
         schedule: {
           cron: "0 9 * * 1-5",
           timezone: "Europe/Kyiv",
@@ -58,7 +58,7 @@ describe("new agent page", () => {
         },
       }),
     );
-    expect(requests.map((r) => r.channel_type)).toEqual(["public_chat", "webhook"]);
+    expect(requests.map((r) => r.channel_type)).toEqual(["ag_ui", "webhook"]);
     expect(requests[1].channel_config).toMatchObject({
       message: DEFAULT_WEBHOOK_MESSAGE,
     });

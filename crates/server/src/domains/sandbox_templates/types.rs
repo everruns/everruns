@@ -10,7 +10,7 @@ use utoipa::ToSchema;
 /// Where a session's commands run.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct SandboxTarget {
-    /// Shape of the target: `host`, `machine`, `vfs`, `container`, `managed`.
+    /// Shape of the target: `host`, `machine`, `vfs`, `managed`.
     #[schema(example = "managed")]
     pub kind: String,
     /// Concrete provider, when the kind has one (`bashkit`, `daytona`, ...).

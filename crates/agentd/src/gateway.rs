@@ -280,6 +280,12 @@ impl Gateway {
         Ok(topology)
     }
 
+    /// Take the directory's registry as read locally by a directory node,
+    /// whose own entry may be the stale one a remote read would go through.
+    pub(crate) fn set_registry(&self, registry: crate::api::Registry) {
+        *self.registry.lock() = registry;
+    }
+
     pub async fn refresh_registry(&self) {
         let _ = self.try_refresh_registry().await;
     }
@@ -290,7 +296,18 @@ impl Gateway {
         let Ok(topology) = self.topology() else {
             return false;
         };
-        for addr in topology.nodes(topology.directory_shard) {
+        // The cached registry may name the directory's old addresses (its
+        // shard was rebuilt elsewhere): try the seed file's as well, or a
+        // gateway could never learn the new ones (prod 2026-12-18).
+        let mut addrs = topology.nodes(topology.directory_shard);
+        if let Ok(seed) = self.topology.read() {
+            for addr in seed.nodes(topology.directory_shard) {
+                if !addrs.contains(&addr) {
+                    addrs.push(addr);
+                }
+            }
+        }
+        for addr in addrs {
             let response = self
                 .http
                 .get(format!("http://{addr}/shard/registry"))

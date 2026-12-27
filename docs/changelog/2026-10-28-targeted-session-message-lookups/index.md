@@ -4,7 +4,7 @@ description: Individual message reads now use a session-scoped index, reducing t
 date: 2026-10-28
 kind: fix
 significance: minor
-products: [platform, cloud]
+products: [platform]
 release: "0.50.1"
 surfaces: [api, operations]
 ---

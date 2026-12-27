@@ -18,15 +18,15 @@ selection from organization-default inheritance.
 ## Preconditions
 
 - DB-backed stack is running with authentication disabled for local testing
-- The organization has active Base and Generic harnesses
-- One agent pins Generic, one agent inherits the organization default, and one agent has an
+- The organization has active Base and Worker harnesses
+- One agent pins Worker, one agent inherits the organization default, and one agent has an
   unavailable harness reference
 
 ## Test Data
 
 | Agent | Effective harness | Source | Expected card state |
 |-------|-------------------|--------|---------------------|
-| Explicit agent | Generic | Explicit | Linked `Generic` value with quiet `Explicit` label |
+| Explicit agent | Worker | Explicit | Linked `Worker` value with quiet `Explicit` label |
 | Inherited agent | Organization default | Organization default | Linked effective name with quiet `Org default` label |
 | Unavailable agent | Unresolvable | Explicit | Honest unavailable text without a link |
 

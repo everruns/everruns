@@ -400,7 +400,10 @@ mod tests {
             everruns_contracts::runtime::capabilities::SystemPromptContext::without_file_store(
                 everruns_contracts::typed_id::SessionId::new(),
             );
-        let prompt = cap.system_prompt_contribution(&ctx).await.unwrap();
+        let prompt = cap
+            .system_prompt_contribution(&ctx, &serde_json::Value::Null)
+            .await
+            .unwrap();
         assert!(prompt.len() <= 400, "prompt is {} bytes", prompt.len());
     }
 }

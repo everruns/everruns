@@ -334,7 +334,7 @@ async fn operator_gateway(
         ),
         _ => anyhow::bail!("give --data or --topology"),
     };
-    let gateway = Gateway::new(TopologySource { path: topology });
+    let gateway = Gateway::new(TopologySource::File(topology));
     gateway.set_link_token(Some(token));
     gateway.refresh_registry().await;
     Ok(gateway)

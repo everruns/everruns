@@ -191,6 +191,9 @@ fn decision_4_routes_are_never() {
         ("GET", "/v1/platform/providers/{id}/oauth/authorize"),
         ("GET", "/v1/platform/slack/install"),
         ("DELETE", "/v1/platform/user/connected-clients/{grant_id}"),
+        ("PATCH", "/v1/platform/user/connected-clients/{grant_id}"),
+        ("PUT", "/v1/platform/orgs/{org}/ai-clients/mode"),
+        ("PUT", "/v1/platform/orgs/{org}/ai-clients/rules"),
         ("PUT", "/v1/platform/sessions/{session_id}/storage/secrets"),
     ];
     for (method, path) in never {

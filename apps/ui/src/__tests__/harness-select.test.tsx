@@ -69,7 +69,7 @@ describe("HarnessSelect", () => {
   });
 
   it("shows the selected harness purpose and keeps the trigger to the name", () => {
-    render(<HarnessSelect id="harness" value={generic.id} onValueChange={() => {}} />);
+    render(<HarnessSelect id="harness" value={generic.name} onValueChange={() => {}} />);
 
     const trigger = screen.getByRole("combobox");
     expect(trigger).toHaveTextContent("Generic");
@@ -81,7 +81,7 @@ describe("HarnessSelect", () => {
   });
 
   it("lists a purpose under each harness that has one", () => {
-    render(<HarnessSelect value={generic.id} onValueChange={() => {}} />);
+    render(<HarnessSelect value={generic.name} onValueChange={() => {}} />);
 
     fireEvent.click(screen.getByRole("combobox"));
 

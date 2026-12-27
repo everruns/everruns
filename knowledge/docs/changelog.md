@@ -17,7 +17,7 @@ August 2026 are built; the process changes are in the skills named below.
 
 `everruns.com/docs/changelog/` lists what changed for people who use Everruns,
 one short entry per finished user-facing feature or significant incident. It
-covers every product: Everruns Cloud, the self-hosted Platform, the Framework
+covers every product: the self-hosted Platform, the Framework
 crates, the SDKs, the `everruns` CLI, Yolop, Mira and Bashkit.
 
 An entry is written when a feature is **complete**, not when a PR merges and not
@@ -96,7 +96,7 @@ it changes what that entry says, it updates that entry.
 | `fix` | A bug users hit is fixed, and it was visible enough that people may have worked around it | Codex sessions no longer fail with HTTP 400 |
 | `breaking` | Code or configuration has to change on upgrade | Flag removed, API field renamed |
 | `deprecation` | Something will be removed; the entry says by when and what replaces it | |
-| `incident` | A significant Cloud incident: what users saw, the window, the fix | |
+| `incident` | A significant incident: what users saw, the window, the fix | |
 | `release` | A versioned release of any product (see [Releases](#releases)) | Everruns 0.48.0 |
 
 **Complete** means the feature is usable end to end on at least one product
@@ -109,13 +109,14 @@ finishes it. A design PR never gets an entry.
 Every entry carries three filterable fields. They answer different questions,
 so they stay separate.
 
-**Product: which thing I run.** `cloud` (app.everruns.com), `platform` (the
-self-hosted open source server, worker and UI), `framework` (the Rust crates),
-`sdk` (Python, TypeScript, Rust clients), `cli` (the `everruns` CLI), `yolop`,
-`mira`, `bashkit`. An entry may list several: a server feature that reaches
-Cloud through the next deploy is `[platform, cloud]`. The first three match the
-existing `appliesTo` badges on docs pages, so the same badge component renders
-both.
+**Product: which thing I run.** `platform` (the self-hosted open source
+server, data plane and UI), `framework` (the Rust crates), `sdk` (Python,
+TypeScript, Rust clients), `cli` (the `everruns` CLI), `yolop`, `mira`,
+`bashkit`. An entry may list several. The first two match the `appliesTo`
+badges on docs pages, so the same badge component renders both. The public demo
+instance (app.everruns.com) was retired from the docs on 2026-12-19: the `cloud`
+product and badge are gone, its own entries were removed, and app.everruns.com
+is not a product the changelog describes.
 
 **Surface: how I touch it.** `ui`, `api`, `code` (library or SDK calls),
 `cli`, `agent` (MCP, A2A, AG-UI and other agent-facing endpoints), `operations`
@@ -162,13 +163,12 @@ description: An Agent API channel gives an application a key to one agent, with 
 date: 2026-10-11
 kind: feature
 significance: major
-products: [platform, cloud, sdk]
+products: [platform, sdk]
 surfaces: [api, code]
 links:
   docs: /how-to/call-your-agent-from-code/
   prs: [everruns/everruns#4527, everruns/everruns#4559]
 release: 0.48.0          # filled in by /prepare-release, not by the author
-cloud: 2026-10-12        # filled in by /release-to-saas, not by the author
 ---
 
 Add an **Agent API** channel to an agent and create a key in its **Agent keys**
@@ -235,11 +235,11 @@ publication date, a canonical URL and their own Open Graph card.
 `apps/docs/scripts/check-changelog.mjs` enforces every rule in this section
 before the docs build.
 
-The `release` and `cloud` fields are what make the changelog honest without
-waiting on releases: an entry goes up as soon as the feature is complete, and
-its header shows where it is available. After `/prepare-release` it reads
-**In 0.48.0** with a link to that release; on Cloud it reads **Live on Cloud**
-with the deploy date. Before a release it shows nothing: "on main" tells a
+The `release` field is what makes the changelog honest without waiting on
+releases: an entry goes up as soon as the feature is complete, and its header
+shows where it is available. After `/prepare-release` it reads **In 0.48.0**
+with a link to that release. The older `cloud:` date (stamped by
+`/release-to-saas`) is kept on entries for the record but no longer rendered. Before a release it shows nothing: "on main" tells a
 reader nothing they can act on, so only a known version is shown.
 
 ## Rendering, search, Markdown and RSS
@@ -283,13 +283,8 @@ repository that PR lives:
    repository (`saas`, `yolop`, `sdk`, `mira`, `bashkit`) opens a companion PR
    adding the entry in `everruns/everruns`, merged right after its own. The
    ship skills do this, so it costs the author nothing.
-4. **Cloud-only features** from `saas` are an exception to "merged right after":
-   Cloud runs the tip of main but production deploys happen on the owner's
-   schedule, so the entry should not appear before the feature is live. The
-   saas ship skill writes the entry draft into the PR body under
-   "Changelog entry"; `/release-to-saas` collects the drafts from every PR in
-   the deploy, publishes them with `cloud:` set, and stamps `cloud:` on the
-   platform entries the deploy carried.
+4. **saas-only changes** (app.everruns.com) get no public changelog entry: the
+   instance is not a public product.
 5. **A PR that changes or removes behavior an earlier entry describes** updates
    that entry in the same PR (see [Keeping entries current](#keeping-entries-current)).
 
@@ -337,9 +332,8 @@ versioned `CHANGELOG.md` links to the public entries it carries.
 with the release entry. A release card is optional for these; when the product
 has none, the entry has no image.
 
-**Cloud**: Cloud has no versions. `/release-to-saas` adds no release entry; it
-stamps `cloud:` on the entries the deploy made live, and adds an entry only for
-Cloud-only features (step 4 above).
+**app.everruns.com** has no versions and no public entries. `/release-to-saas`
+may still stamp `cloud:` dates; they are not rendered.
 
 ## Keeping entries current
 

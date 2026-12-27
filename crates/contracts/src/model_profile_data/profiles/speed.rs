@@ -37,7 +37,8 @@ pub(super) fn priced_speed(value: Speed, name: &str, multiplier: f64) -> SpeedVa
 /// ($8/$40 against $4/$20) and Claude Fable 5.2 / Mythos 5.2 ($16/$80 against
 /// $8/$40). Both are a flat 2x of every token bucket. Opus 5 and Opus 4.8 are
 /// left out: research preview behind `fast-mode-2026-02-01`, Opus 5 needs an
-/// access grant, and Opus 4.8 loses it on 2026-11-30.
+/// access grant, and Opus 4.8 lost it on 2026-11-30. Opus 5.6 has it only on
+/// Google Cloud: the Claude API answers `speed` with a 400 (checked 2026-12-21).
 pub(super) fn speed_anthropic_fast() -> SpeedConfig {
     SpeedConfig {
         values: vec![
@@ -151,7 +152,13 @@ mod tests {
             assert!(offers_fast("anthropic", model), "{model}");
         }
         // Beta-only or retiring fast mode, and models without it.
-        for model in ["claude-opus-5", "claude-opus-4-8", "claude-sonnet-5-5"] {
+        for model in [
+            "claude-opus-5-6",
+            "claude-sonnet-5-6",
+            "claude-opus-5",
+            "claude-opus-4-8",
+            "claude-sonnet-5-5",
+        ] {
             assert!(!offers_fast("anthropic", model), "{model}");
         }
         // Bedrock and gateways do not offer Anthropic fast mode.

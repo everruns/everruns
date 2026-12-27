@@ -18,6 +18,22 @@ pub(crate) fn router_without_install(gateway: Arc<Gateway>) -> Router {
                 // listener. The public install auth layer is only on the
                 // public listener, so its node-side gateway routes require
                 // the private fleet token even after install is set later.
+                // A namespace token (`install_auth.rs`) is the exception: on a
+                // session route it is what a controller hands an edge, so the
+                // edge reaches the session API as any client does, scoped to
+                // the token's namespace by `check_org_token`.
+                let mut request = request;
+                if gateway.install().is_some()
+                    && let Some(claims) = namespace_claims(
+                        &gateway,
+                        request.uri().path().to_owned(),
+                        request.headers().clone(),
+                    )
+                    .await
+                {
+                    request.extensions_mut().insert(claims);
+                    return next.run(request).await;
+                }
                 if gateway.install().is_some() {
                     crate::node_control::require_link_token(
                         State(gateway.link_token()),
@@ -31,6 +47,33 @@ pub(crate) fn router_without_install(gateway: Arc<Gateway>) -> Router {
             }
         },
     ))
+}
+
+/// The claims of a verified namespace token (`sessions:write`, never
+/// `admin`: a controller uses the fleet token) on a session or workspace
+/// route; None for anything else.
+// THREAT[TM-TENANT]: an admin JWT or a non-session route still needs the
+// fleet token, so a namespace token reaches only its namespace's sessions.
+async fn namespace_claims(
+    gateway: &Gateway,
+    path: String,
+    headers: axum::http::HeaderMap,
+) -> Option<crate::org_token::OrgTokenClaims> {
+    use crate::org_token::{ADMIN, OrgTokenClaimsExt, SESSIONS, bearer};
+    let session_route = matches!(
+        path.trim_matches('/')
+            .split('/')
+            .collect::<Vec<_>>()
+            .as_slice(),
+        ["v1", "sessions", _, ..] | ["v1", "workspaces", _, "fs", ..]
+    );
+    if !session_route {
+        return None;
+    }
+    let tokens = gateway.org_tokens.get()?;
+    let token = bearer(&headers)?.to_owned();
+    let claims = tokens.verify(&token).await.ok()?;
+    (claims.has(SESSIONS) && !claims.has(ADMIN)).then_some(claims)
 }
 
 fn router_with_install(gateway: Arc<Gateway>, include_install: bool) -> Router {
@@ -93,8 +136,7 @@ fn router_with_install(gateway: Arc<Gateway>, include_install: bool) -> Router {
         ))
         .layer(axum::middleware::from_fn(retry_after))
         .with_state(gateway.clone())
-        .merge(crate::mutable_recovery_api::gateway_router(gateway.clone()))
-        .merge(crate::gateway_dp::router(gateway))
+        .merge(crate::mutable_recovery_api::gateway_router(gateway))
 }
 
 /// With org tokens required: a session call needs a token that may drive
@@ -117,15 +159,25 @@ async fn check_org_token(
     {
         return next.run(request).await;
     }
-    let Some(tokens) = gateway.org_tokens.get().cloned() else {
-        return next.run(request).await;
-    };
-    let Some(token) = bearer(request.headers()).map(str::to_owned) else {
-        return (StatusCode::UNAUTHORIZED, "org token: none sent").into_response();
-    };
-    let claims = match tokens.verify(&token).await {
-        Ok(claims) => claims,
-        Err(error) => return error.into_response(),
+    // A namespace token the install's auth layer already verified.
+    let admitted = request
+        .extensions()
+        .get::<crate::org_token::OrgTokenClaims>()
+        .cloned();
+    let claims = match admitted {
+        Some(claims) => claims,
+        None => {
+            let Some(tokens) = gateway.org_tokens.get().cloned() else {
+                return next.run(request).await;
+            };
+            let Some(token) = bearer(request.headers()).map(str::to_owned) else {
+                return (StatusCode::UNAUTHORIZED, "org token: none sent").into_response();
+            };
+            match tokens.verify(&token).await {
+                Ok(claims) => claims,
+                Err(error) => return error.into_response(),
+            }
+        }
     };
     let path: Vec<String> = request
         .uri()
@@ -140,6 +192,10 @@ async fn check_org_token(
         .collect::<Vec<_>>()
         .as_slice()
     {
+        // A namespace token drives its own namespace's sessions; the rest
+        // of a namespace (agents, secrets, settings) is the controller's.
+        ["v1", "namespaces", namespace, "sessions", ..] => (!claims.may_drive(Some(namespace)))
+            .then(|| (StatusCode::NOT_FOUND, format!("no namespace {namespace}"))),
         ["v1", "sessions"] => (!claims.has(SESSIONS) && !claims.has(ADMIN)).then(|| {
             (
                 StatusCode::FORBIDDEN,
@@ -226,8 +282,20 @@ async fn create(
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     use crate::org_token::{ADMIN, OrgTokenClaimsExt};
     if let Some(install) = gateway.install() {
-        let body =
+        let mut body: crate::install::CreateBody =
             serde_json::from_value(body).map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+        // A namespace token creates in its own namespace only.
+        if let Some(axum::Extension(claims)) = &claims
+            && !claims.has(ADMIN)
+        {
+            if body.namespace.as_ref().is_some_and(|ns| *ns != claims.org) {
+                return Err((
+                    StatusCode::FORBIDDEN,
+                    "namespace token: a session of another namespace".into(),
+                ));
+            }
+            body.namespace = Some(claims.org.clone());
+        }
         return Ok((
             StatusCode::CREATED,
             Json(install.create(&gateway, body).await?),

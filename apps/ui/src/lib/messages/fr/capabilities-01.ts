@@ -146,4 +146,6 @@ export const messages: Readonly<Record<string, string>> = {
   Pause: "Pause",
   Download: "Télécharger",
   "Generated image": "Image générée",
+  "Generated video": "Vidéo générée",
+  "Generated video {value0}": "Vidéo générée {value0}",
 };

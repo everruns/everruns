@@ -34,7 +34,7 @@ use std::sync::Arc;
 /// Used when neither the capability nor the organization names a model.
 pub const PLATFORM_DEFAULT_IMAGE_MODEL: &str = "gpt-image-2.6-flare";
 /// Fallback when no provider serves the chosen GPT image model.
-const MUSE_IMAGE_MODEL: &str = "muse-image-1.0";
+pub(crate) const MUSE_IMAGE_MODEL: &str = "muse-image-2.0";
 
 const NOT_CONFIGURED: &str = "Image credentials are not configured. Configure an OpenAI, Azure OpenAI or OpenRouter provider (GPT Image models), a Meta provider (Muse Image), or choose a default image model for the organization.";
 
@@ -69,7 +69,9 @@ pub(crate) fn api_model_id(provider_type: &str, model: &str) -> String {
     if provider_type != "openrouter" || model.contains('/') {
         return model.to_string();
     }
-    if model.starts_with("muse-image") {
+    if model.starts_with("muse-image-2") {
+        "meta/muse-image-2".to_string()
+    } else if model.starts_with("muse-image") {
         "meta/muse-image".to_string()
     } else if model.starts_with("gemini-") {
         format!("google/{model}")
@@ -288,11 +290,14 @@ impl ImagesTransport for EgressImagesTransport {
         &self,
         request: ImagesHttpRequest,
     ) -> Result<ImagesHttpResponse, ImagesDriverError> {
-        let mut egress_request =
-            EgressRequest::new("POST", request.url.as_str(), EgressRequestKind::Capability)
-                .network_access(self.network_access.clone())
-                .require_dns_pinning()
-                .timeout_ms(request.timeout_ms);
+        let mut egress_request = EgressRequest::new(
+            request.method.as_str(),
+            request.url.as_str(),
+            EgressRequestKind::Capability,
+        )
+        .network_access(self.network_access.clone())
+        .require_dns_pinning()
+        .timeout_ms(request.timeout_ms);
         for (name, value) in request.headers {
             egress_request = egress_request.header(name, value);
         }

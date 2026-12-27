@@ -133,7 +133,7 @@ Optional per-message overrides for model selection, reasoning configuration, spe
 
 **Speed (Service Tier):**
 
-When `controls.speed` is set (`flex`, `default`, `priority`, `fast`, or `ultrafast`), OpenAI requests carry the matching `service_tier`; see [LLM Drivers spec](llm-drivers.md). First-party Anthropic requests carry `speed: "fast"` for `fast` or `priority` on the models whose profile offers fast mode (Opus 5.5, Fable 5.2, Mythos 5.2); the speed Anthropic reports in `usage.speed` prices the call. Only the first-party OpenAI and Anthropic surfaces keep the speed selector; other provider types strip it.
+When `controls.speed` is set (`flex`, `default`, `priority`, `fast`, or `ultrafast`), OpenAI requests carry the matching `service_tier`; see [LLM Drivers spec](llm-drivers.md). First-party Anthropic requests carry `speed: "fast"` for `fast` or `priority` on the models whose profile offers fast mode (Opus 5.5, Fable 5.2, Mythos 5.2; not Opus 5.6); the speed Anthropic reports in `usage.speed` prices the call. Only the first-party OpenAI and Anthropic surfaces keep the speed selector; other provider types strip it.
 
 **Verbosity:**
 
@@ -275,6 +275,7 @@ Key design points:
 - Organization Small model: independent shared chat selection for lightweight consumers. Unset inherits the consumer's session model; unavailable selections never auto-elect another account. See [Session titles](../runtime-resources/session-titles.md).
 - Stale model detection: `last_seen_at < provider.last_synced_at` means model no longer returned by provider API. Stale models kept (not deleted) to preserve customizations.
 - First-run intelligence bootstrap: a provider gaining a credential discovers its models. When the org has no enabled chat model on a ready provider, bootstrap enables a shortlist of known tool-calling models and stars the top few. It elects a default when the org has no usable selection. Automatic defaults prefer agent-oriented families such as Sol, Muse Spark, Opus, Gemini Neon and Grok, with newer releases first within the preferred family. Astra remains available for explicit selection. Calibrated decision models on unreviewed providers are also made selectable. See [`ModelService::bootstrap_intelligence`](../../crates/server/src/domains/models/service/mod.rs) and [`provision_provider_models`](../../crates/server/src/domains/providers/commands.rs).
+- Driver role recommendations must track the direct provider's current catalog. A model still offered through an aggregator does not establish that the direct provider serves it; live compatibility checks cover those paths separately.
 
 ### Execution Model Specification
 

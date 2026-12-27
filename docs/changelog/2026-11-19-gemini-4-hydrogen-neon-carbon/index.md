@@ -4,7 +4,7 @@ description: "Google's three new Gemini 4 models have built-in profiles, pricing
 date: 2026-11-19
 kind: improvement
 significance: notable
-products: [platform, cloud, framework]
+products: [platform, framework]
 release: "0.54.0"
 surfaces: [ui, api, code]
 links:

@@ -4,7 +4,7 @@ description: A session waiting on ask_user now shows its question to MCP clients
 date: 2026-09-25
 kind: improvement
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [agent]
 release: "0.32.0"
 links:

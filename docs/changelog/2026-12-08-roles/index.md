@@ -4,7 +4,7 @@ description: Organizations define role sets; each agent picks one and names the 
 date: 2026-12-08
 kind: feature
 significance: major
-products: [platform, cloud]
+products: [platform]
 surfaces: [agent, api, cli, ui]
 links:
   docs: [/capabilities/roles/]

@@ -203,7 +203,7 @@ Capability implementations are composed explicitly by the selected host:
 ┌─────────────────────────────────────────────────────────┐
 │ Focused integrations + host/platform composition         │
 │  ┌─────────────────────────────────────────────────┐   │
-│  │ policy + filesystem/bashkit/web/lua/MCP/HTTP    │   │
+│  │ policy + filesystem/bashkit/web/MCP/HTTP    │   │
 │  │ runtime/hosted registries + API DTO conversion  │   │
 │  └─────────────────────────────────────────────────┘   │
 └───────────────────────────┬─────────────────────────────┘
@@ -319,8 +319,7 @@ event contract.
 
 #### Deployment Availability (session creation)
 
-Some built-in capabilities are feature-gated (e.g. `container_sandbox` behind
-`FEATURE_CONTAINER_SANDBOX`). When a gate is off the capability is absent from
+Some built-in capabilities are feature-gated. When a gate is off the capability is absent from
 the registry and its tools never register. Session creation therefore rejects
 requests whose effective capability set (harness chain + agent + session) names
 a **built-in** capability that is not available in this deployment, rather than
@@ -463,9 +462,11 @@ owns the continuation authorization boundary; prompt text is not that boundary.
 
 ##### System Prompt Methods
 
-- **`system_prompt_addition()`**: Sync, returns static `&str`. Used by sync collection path.
-- **`system_prompt_contribution(ctx)`**: Async, receives `SystemPromptContext` with session filesystem access. Default wraps `system_prompt_addition()` in XML tags. Capabilities needing dynamic content (e.g., `agent_instructions`, `skills`) override to read from session filesystem.
-- **`system_prompt_contribution_with_config(ctx, config)`**: Async, receives per-capability config JSON. Default delegates to `system_prompt_contribution(ctx)`. Used by `collect_capabilities_with_configs()`.
+Each asynchronous contribution receives the session context and the capability's configuration.
+
+- `system_prompt_contribution(ctx, config)` supplies trusted system instructions. Its default wraps the static text from `system_prompt_addition()` in a `<capability>` element.
+- `conversation_context_contribution(ctx, config)` supplies the leading user-role message on each turn. Workspace instruction files belong here so they stay below harness instructions and outside the cached system prompt.
+- `conversation_context_update_contribution(ctx, config)` supplies user-role updates when reference data such as the skills inventory changes.
 
 ##### Facts (Cache-Friendly Dynamic Context)
 
@@ -512,8 +513,7 @@ the smallest stable behavior contract:
   mounted files, previews, or a tool result.
 
 Prompt-size tests should measure the **actual assembled contribution** using
-`system_prompt_contribution(ctx)` or
-`system_prompt_contribution_with_config(ctx, config)`, including the
+`system_prompt_contribution(ctx, config)`, including the
 `<capability id="…">` wrapper and config-specific branches. Any capability that
 adds or materially changes a runtime prompt should add or update a byte-budget
 ratchet test in the same PR. Lowering a budget is always acceptable; raising a
@@ -581,10 +581,9 @@ See [egress.md](../operations/egress.md) and [network-access.md](../operations/n
 
 ##### Collection Functions
 
-- **`collect_capabilities()`**: Sync. Collects tools, mounts, static prompts.
-- **`collect_capabilities_async(ctx)`**: Async. Calls `system_prompt_contribution()` for dynamic prompts.
-- **`collect_capabilities_with_configs(ctx, configs)`**: Async. Calls config-aware methods (`tools_with_config`, `system_prompt_contribution_with_config`) for capabilities with per-agent config.
-- **`TurnAgentBuilder::with_capabilities_async(ctx)`**: Async builder method.
+- `collect_capabilities(ids, registry, ctx)` resolves dependencies and supplies empty configurations.
+- `collect_capabilities_with_configs(configs, registry, ctx)` passes each attachment's configuration to its tools and prompt contributions.
+- `TurnAgentBuilder::with_capabilities` accepts IDs. Use `with_capability_configs` to preserve per-capability settings.
 
 **Note**: `message_filter_provider()` returns an optional filter that modifies message retrieval. See [Message Filters](#message-filters).
 
@@ -1047,7 +1046,7 @@ Following the agentskills.io specification:
 
 - **ID**: `soft_approval`
 - **Purpose**: Asks the agent to pause for spoken consent before critical actions, batching safe work without interruption
-- **Status**: Registered and included in Base (so every built-in harness), deprecated Generic and the Platform Chat at level `normal`
+- **Status**: Registered and included in Base (so every built-in harness) and the Platform Chat at level `normal`
 - **Tools**: `request_approval` (the pause), `record_approval` (audit), `set_approval_mode` (level)
 - **Config**: `{"mode": "off" | "auto" | "normal" | "protective"}` (default `normal`)
 - **Source**: `crates/core/src/builtins/soft_approval.rs`
@@ -1177,22 +1176,10 @@ When a session executes:
 1. **Load Agent**: Fetch agent configuration from database
 2. **Load Session**: Fetch session configuration including session-level capabilities
 3. **Fetch Agent Capabilities**: Get agent's enabled capabilities via `get_agent_capabilities(agent_id)`
-4. **Resolve Capabilities**: For each capability (ordered by `position`):
-   - Look up `InternalCapability` from registry by string ID
-   - Call `system_prompt_contribution(ctx)` (async) for dynamic prompt content
-   - Collect `tools` definitions
-5. **Apply Session Capabilities**: Session-level capabilities are applied **after** agent capabilities (additive):
-   - Session capabilities extend the agent's tools
-   - Session capability system prompts are prepended after agent capability prompts
-   - This allows temporarily extending capabilities without modifying the agent
-6. **Build TurnAgent**:
-   - System prompt = session cap additions + agent cap additions + agent's base prompt
-   - Each section is wrapped in XML tags for clear boundaries (see `knowledge/project/xml-prompt-formatting.md`):
-     - Instruction file content: `<agent-instructions source="{path}">`
-     - Each capability's addition: `<capability id="{cap_id}">`
-     - Base prompt: `<system-prompt>` (only when capabilities contribute prompt additions)
-   - Tools = merged tool list from agent capabilities + session capabilities
-7. **Execute**: Run Agent Loop with fully configured TurnAgent
+4. Resolve the enabled capabilities and their dependencies through the registry. Collect tool definitions and pass the session context and configuration to each contribution method.
+5. Apply session capabilities alongside the agent's capabilities for the session.
+6. Build the `TurnAgent`. The builder appends trusted capability additions to the base system prompt. It carries workspace instructions and inventory updates separately as conversation context.
+7. Run the agent loop with the configured `TurnAgent`.
 
 ### Session Capabilities
 
@@ -1372,9 +1359,9 @@ carries mounts in product registries.
   displace the requested management workflow.
 
 The [managed Platform Chat](../../crates/server/src/platform_chat_agent/mod.rs) runs on
-Generic. Its platform capability exposes the authoritative command catalog through the
+Worker. Its platform capability exposes the authoritative command catalog through the
 session shell; product docs and durable operator memory share that namespace. The Agent
-owns its domain instructions, identity, introduction, and starters. Generic supplies the
+owns its domain instructions, identity, introduction, and starters. Worker supplies the
 runtime safeguards and tools. Recurring autonomous work belongs to an Agent Trigger.
 
 The surface deliberately provides commands, not a persisted provisioning plan.
@@ -1436,18 +1423,6 @@ command surface; entity CRUD belongs in the command catalog.
 ### Experimental Capabilities
 
 Experimental capabilities are available in development environments only (`DeploymentGrade::Dev`). They may change significantly or be removed.
-
-#### Lua execution (`lua`) and code-mode routing (`lua_code_mode`)
-
-- `lua`, sandboxed Lua 5.4 interpreter over the session workspace. High risk,
-  admin-gated, `FEATURE_LUA` + `lua` cargo feature. See
-  [lua-execution.md](lua-execution.md).
-- `lua_code_mode`, depends on `lua`; hides code-mode-eligible tools from the
-  model's direct tool list (via a `ToolDefinitionHook`) so the agent
-  orchestrates them inside a `lua` script through `tools.<name>(args)`. This is
-  the canonical example of using the tool-filtering extension point to reshape
-  the agent's action surface. See
-  [lua-execution.md](lua-execution.md#code-mode-routing-capability-lua_code_mode).
 
 ### Message Filters
 

@@ -8,7 +8,7 @@ description: Official client libraries for Rust, Python, and TypeScript — type
 slug: features/sdk
 sidebar:
   label: SDK
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 import { Tabs, TabItem } from '@astrojs/starlight/components';
@@ -29,7 +29,7 @@ To call one agent from an application without a personal access token, use the S
 
 The `Everruns` platform client uses `/api/v1/platform/` for its REST calls.
 Keep the configured base URL at the API root, such as
-`https://app.everruns.com/api`; the SDK adds `/v1/platform` itself.
+`https://everruns.example.com/api`; the SDK adds `/v1/platform` itself.
 `AgentClient` continues using the published agent URL directly.
 
 
@@ -62,9 +62,9 @@ Keep the configured base URL at the API root, such as
 ## Authenticate
 
 All SDKs read `EVERRUNS_API_KEY` (a personal access token, `evr_pat_...`) and
-`EVERRUNS_API_URL` from the environment. Always set the URL: use
-`https://app.everruns.com/api` for the [Everruns demo instance](https://app.everruns.com), or
-`http://<your-host>/api` for a self-hosted Platform. Create the token under
+`EVERRUNS_API_URL` from the environment. Always set the URL to your Platform's
+API root: `http://localhost:9300/api` for a local install, or
+`https://<your-host>/api` for a server. Create the token under
 **Settings** > **Personal Access Tokens**.
 
 <Tabs syncKey="lang">
@@ -73,7 +73,7 @@ All SDKs read `EVERRUNS_API_KEY` (a personal access token, `evr_pat_...`) and
     use everruns_sdk::Everruns;
 
     let client = Everruns::from_env()?; // EVERRUNS_API_KEY + EVERRUNS_API_URL
-    let client = Everruns::with_base_url("evr_pat_...", "https://app.everruns.com/api")?;
+    let client = Everruns::with_base_url("evr_pat_...", "https://everruns.example.com/api")?;
     ```
   </TabItem>
   <TabItem label="Python">
@@ -81,7 +81,7 @@ All SDKs read `EVERRUNS_API_KEY` (a personal access token, `evr_pat_...`) and
     from everruns_sdk import Everruns
 
     client = Everruns()  # EVERRUNS_API_KEY + EVERRUNS_API_URL
-    client = Everruns(api_key="evr_pat_...", base_url="https://app.everruns.com/api")
+    client = Everruns(api_key="evr_pat_...", base_url="https://everruns.example.com/api")
     ```
   </TabItem>
   <TabItem label="TypeScript">
@@ -89,7 +89,7 @@ All SDKs read `EVERRUNS_API_KEY` (a personal access token, `evr_pat_...`) and
     import { Everruns } from "@everruns/sdk";
 
     const client = new Everruns(); // EVERRUNS_API_KEY + EVERRUNS_API_URL
-    const client = new Everruns({ apiKey: "evr_pat_...", baseUrl: "https://app.everruns.com/api" });
+    const client = new Everruns({ apiKey: "evr_pat_...", baseUrl: "https://everruns.example.com/api" });
     ```
   </TabItem>
 </Tabs>

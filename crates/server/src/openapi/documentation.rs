@@ -30,7 +30,6 @@ const GROUPS: &[(&str, &str, &str, &[&str])] = &[
             "agent_views",
             "agent-triggers",
             "agent-examples",
-            "harness-examples",
             "history",
             "voice",
         ],
@@ -276,7 +275,7 @@ fn apply(spec: &mut Value) {
                 "availability": if tag == "email" { "Self-hosted Platform; automatic processing requires data plane v2 and a configured decision service" }
                     else if tag == "evals" { "Requires the evals feature flag" }
                     else if tag == "extractions" { "Requires an organization-owned provider and an enabled extraction model" }
-                    else { "Everruns Cloud and self-hosted Platform" },
+                    else { "Self-hosted Platform" },
             });
             if let Some(summary) = agent_summary(&id) {
                 operation["summary"] = json!(summary);
@@ -565,7 +564,7 @@ mod tests {
             "Every endpoint needs its own operation ID and documentation URL"
         );
         for (path, method, id) in [
-            ("/v1/platform/harness-examples", "get", "list_examples"),
+            ("/v1/platform/agent-examples", "get", "list_examples"),
             (
                 "/v1/platform/sessions/{session_id}/tasks",
                 "get",

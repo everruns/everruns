@@ -75,6 +75,10 @@ pub struct BuiltinAuthBackend {
     personal_access_token_cache: Cache<String, AuthUser>,
     /// Rejects MCP tokens whose grant was revoked (connected AI clients).
     mcp_grant_guard: McpGrantGuard,
+    /// Fetches MCP clients' metadata documents, keys and logos (CIMD).
+    client_documents: Arc<dyn super::mcp_oauth::cimd::ClientDocumentFetcher>,
+    /// Single use of MCP clients' `private_key_jwt` assertions.
+    client_assertion_replay: crate::channels::a2a::signing::A2aReplayStore,
 }
 
 fn build_personal_access_token_cache() -> Cache<String, AuthUser> {
@@ -122,6 +126,8 @@ impl BuiltinAuthBackend {
             built_in_harnesses: Arc::new(crate::platform::oss_built_in_harnesses()),
             personal_access_token_cache: build_personal_access_token_cache(),
             mcp_grant_guard: McpGrantGuard::new(db.clone()),
+            client_documents: Arc::new(super::mcp_oauth::cimd::SafeClientDocumentFetcher::default()),
+            client_assertion_replay: crate::channels::a2a::signing::A2aReplayStore::in_memory(),
             db,
         }
     }
@@ -146,6 +152,16 @@ impl BuiltinAuthBackend {
         self
     }
 
+    /// Replace how MCP client metadata documents, keys and logos are fetched.
+    /// Tests use this to serve documents without network access.
+    pub fn with_client_document_fetcher(
+        mut self,
+        fetcher: Arc<dyn super::mcp_oauth::cimd::ClientDocumentFetcher>,
+    ) -> Self {
+        self.client_documents = fetcher;
+        self
+    }
+
     /// Create with Valkey-backed distributed rate limiting.
     pub fn with_valkey(
         config: AuthConfig,
@@ -157,12 +173,16 @@ impl BuiltinAuthBackend {
         Self {
             config,
             jwt_service,
-            rate_limiter: AuthRateLimiter::with_valkey(valkey),
+            rate_limiter: AuthRateLimiter::with_valkey(valkey.clone()),
             host_composition,
             email_sender: crate::platform::system_email_sender(),
             built_in_harnesses: Arc::new(crate::platform::oss_built_in_harnesses()),
             personal_access_token_cache: build_personal_access_token_cache(),
             mcp_grant_guard: McpGrantGuard::new(db.clone()),
+            client_documents: Arc::new(super::mcp_oauth::cimd::SafeClientDocumentFetcher::default()),
+            client_assertion_replay: crate::channels::a2a::signing::A2aReplayStore::with_valkey(
+                valkey,
+            ),
             db,
         }
     }
@@ -277,6 +297,43 @@ impl BuiltinAuthBackend {
     /// tokens) and [`validate_mcp_token`](AuthBackend::validate_mcp_token)
     /// (MCP-scoped tokens). `auth_method` distinguishes the two so downstream
     /// extractors and audit can tell an MCP-resource caller apart.
+    /// Narrow an MCP caller to what its grant and its organizations allow:
+    /// read-only grants act as a read-only token, and organizations the
+    /// person did not select, or whose admins refuse the client, drop out of
+    /// the memberships every `/mcp` org lookup reads
+    /// (knowledge/integrations/mcp-connected-clients.md).
+    async fn limit_to_grant(
+        &self,
+        user: &mut AuthUser,
+        client: &super::mcp_attribution::McpClientAttribution,
+        client_source: &str,
+        access: super::mcp_grant_guard::GrantAccess,
+    ) -> Result<(), AuthError> {
+        if access.read_only {
+            user.pat_scope = Some(super::pat_scope::PatScope::Read);
+        }
+        if let Some(allowed) = &access.allowed_org_ids {
+            user.organizations
+                .retain(|org| allowed.contains(&org.org_id));
+        }
+        let org_ids: Vec<i64> = user.organizations.iter().map(|org| org.org_id).collect();
+        let refusals = self
+            .mcp_grant_guard
+            .org_refusals(
+                client.grant_id,
+                user.id,
+                &client.client_id,
+                client_source,
+                &org_ids,
+            )
+            .await?;
+        if !refusals.is_empty() {
+            user.organizations
+                .retain(|org| !refusals.iter().any(|(id, _)| *id == org.org_id));
+        }
+        Ok(())
+    }
+
     async fn auth_user_from_claims(
         &self,
         claims: super::jwt::AccessTokenClaims,
@@ -357,7 +414,7 @@ impl AuthBackend for BuiltinAuthBackend {
             })?;
         // A token minted under a grant stops working once the user revokes
         // that client (cached ~30s; fails closed on lookup errors).
-        self.mcp_grant_guard.check(&claims).await?;
+        let access = self.mcp_grant_guard.check(&claims).await?;
 
         let client = match (&claims.client_id, claims.grant_id) {
             (Some(client_id), Some(grant_id)) => {
@@ -367,16 +424,30 @@ impl AuthBackend for BuiltinAuthBackend {
                     .await
                     .map_err(|_| AuthError::unavailable("Could not load MCP client"))?
                     .ok_or_else(|| AuthError::unauthorized("Invalid MCP client"))?;
-                Some(super::mcp_attribution::McpClientAttribution {
-                    client_id: client_id.clone(),
-                    grant_id,
-                    client_name: row.client_name,
-                })
+                // The operator's policy applies to clients approved before it
+                // was tightened, too.
+                if super::mcp_client_policy::instance().refusal(&row).is_some() {
+                    return Err(AuthError::unauthorized(
+                        "This AI client is not allowed on this server",
+                    ));
+                }
+                Some((
+                    super::mcp_attribution::McpClientAttribution {
+                        client_id: client_id.clone(),
+                        grant_id,
+                        client_name: row.client_name.clone(),
+                    },
+                    row.source,
+                ))
             }
             _ => None,
         };
         let mut user = self.auth_user_from_claims(claims, AuthMethod::Mcp).await?;
-        user.mcp_client = client;
+        if let (Some((attribution, source)), Some(access)) = (&client, access) {
+            self.limit_to_grant(&mut user, attribution, source, access)
+                .await?;
+        }
+        user.mcp_client = client.map(|(attribution, _)| attribution);
         Ok(user)
     }
 
@@ -427,6 +498,10 @@ impl AuthBackend for BuiltinAuthBackend {
         self.mcp_grant_guard.forget(grant_id).await;
     }
 
+    async fn on_mcp_client_policy_changed(&self) {
+        self.mcp_grant_guard.forget_org_refusals();
+    }
+
     fn public_routes(&self) -> Option<Router> {
         let auth_state =
             super::middleware::AuthState::new(self.config.clone(), Arc::new(self.clone()));
@@ -446,6 +521,8 @@ impl AuthBackend for BuiltinAuthBackend {
             frontend_url: self.config.frontend_url.clone(),
             login_origin: self.config.login_origin.clone(),
             rate_limiter: self.rate_limiter.clone(),
+            client_documents: self.client_documents.clone(),
+            client_assertion_replay: self.client_assertion_replay.clone(),
         };
         Some(
             super::cli_auth::cli_auth_public_routes(cli_state)
@@ -454,20 +531,12 @@ impl AuthBackend for BuiltinAuthBackend {
     }
 
     fn auth_config_response(&self) -> AuthConfigResponse {
-        let mut oauth_providers = Vec::new();
-
-        if self.config.google.is_some() {
-            oauth_providers.push("google".to_string());
-        }
-        if self.config.github.is_some() {
-            oauth_providers.push("github".to_string());
-        }
-
         AuthConfigResponse {
             mode: self.config.mode.as_str().to_string(),
             login_origin: self.config.login_origin.clone(),
             password_auth_enabled: self.config.password_auth_enabled(),
-            oauth_providers,
+            oauth_providers: super::routes::oauth_providers(&self.config),
+            oidc_name: super::routes::oidc_name(&self.config),
             signup_enabled: self.config.signup_enabled(),
             signup_email_confirm: self.config.signup_email_confirm,
             captcha: None,

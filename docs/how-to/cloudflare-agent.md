@@ -94,7 +94,7 @@ tools, so the Agent page hides those settings while the endpoint is connected an
 shows the endpoint's status in place of the system prompt.
 
 Set `EVERRUNS_URL` to the CP origin (for example,
-`https://app.everruns.com`), without `/api`. `EVERRUNS_TOKEN` is your ordinary
+`https://everruns.example.com`), without `/api`. `EVERRUNS_TOKEN` is your ordinary
 user PAT, used only by your terminal; never install it in the Worker.
 If you belong to multiple organizations, include `X-Org-Id: org_YOUR_ID` on
 API requests to select the organization that owns the Agent.

@@ -1,6 +1,6 @@
 use super::*;
 use crate::storage::UpdateField;
-use crate::storage::{CreateHarnessRow, StorageBackend, UpdateOrganizationSettings};
+use crate::storage::{CreateHarnessRow, StorageBackend};
 use everruns_contracts::typed_id::{HarnessId, SessionId};
 
 const TEST_HARNESS_ID: &str = "harness_550e8400e29b41d4a716446655440000";
@@ -123,24 +123,24 @@ fn test_update_session_request_sets_actor_when_present() {
 }
 
 #[tokio::test]
-async fn test_resolve_session_harness_id_defaults_to_generic() {
+async fn test_resolve_session_harness_id_defaults_to_base() {
     let db = StorageBackend::test_database();
     let row = db
         .create_harness(
             42,
             CreateHarnessRow {
                 localizations: Default::default(),
-                name: "generic".to_string(),
-                display_name: Some("Generic".to_string()),
+                name: "base".to_string(),
+                display_name: Some("Base".to_string()),
                 icon: None,
-                description: Some("Generic".to_string()),
+                description: Some("Base".to_string()),
                 intro_markdown: None,
                 short_description: None,
                 starters: serde_json::json!([]),
                 system_prompt: Some("You are helpful.".to_string()),
                 parent_harness_id: None,
                 default_model_id: None,
-                tags: vec!["generic".to_string()],
+                tags: vec![],
                 initial_files: serde_json::json!([]),
                 mcp_servers: serde_json::json!({}),
                 is_built_in: true,
@@ -164,52 +164,11 @@ async fn test_resolve_session_harness_id_defaults_to_generic() {
 }
 
 #[tokio::test]
-async fn test_resolve_session_harness_id_uses_org_default_harness() {
+async fn test_resolve_session_harness_id_prefers_agent_over_base() {
+    // With no harness on the request, the agent's harness wins; Base is last.
     let db = StorageBackend::test_database();
-    let default_harness_id: HarnessId = TEST_HARNESS_ID.parse().unwrap();
-    db.create_test_harness(42, default_harness_id.uuid()).await;
-
-    db.patch_organization_settings(
-        42,
-        UpdateOrganizationSettings {
-            default_harness_id: UpdateField::Set(default_harness_id),
-            ..Default::default()
-        },
-    )
-    .await
-    .unwrap();
-
-    let harness_id = crate::domains::sessions::queries::resolve_session_harness_id(
-        &db,
-        42,
-        None,
-        None,
-        Some("generic"),
-    )
-    .await
-    .unwrap();
-    assert_eq!(harness_id, default_harness_id);
-}
-
-#[tokio::test]
-async fn test_resolve_session_harness_id_prefers_agent_over_org_default() {
-    // Agent-first (D4): with no explicit request harness, the agent's harness
-    // wins over the org default.
-    let db = StorageBackend::test_database();
-    let default_harness_id: HarnessId = TEST_HARNESS_ID.parse().unwrap();
-    db.create_test_harness(42, default_harness_id.uuid()).await;
     let agent_harness_id: HarnessId = "harness_550e8400e29b41d4a716446655440009".parse().unwrap();
     db.create_test_harness(42, agent_harness_id.uuid()).await;
-
-    db.patch_organization_settings(
-        42,
-        UpdateOrganizationSettings {
-            default_harness_id: UpdateField::Set(default_harness_id),
-            ..Default::default()
-        },
-    )
-    .await
-    .unwrap();
 
     let harness_id = crate::domains::sessions::queries::resolve_session_harness_id(
         &db,

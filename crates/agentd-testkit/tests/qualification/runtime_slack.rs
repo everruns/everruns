@@ -89,7 +89,6 @@ impl Drop for AbortGateway {
     }
 }
 pub(super) struct Input<'a> {
-    pub harness: &'a Value,
     pub model: &'a Value,
     pub capture: &'a ProviderCapture,
     pub evidence: &'a Path,
@@ -99,14 +98,13 @@ pub(super) struct Input<'a> {
 
 pub(super) async fn prove(fleet: &Fleet, http: &Client, base: &str, input: Input<'_>) {
     let Input {
-        harness,
         model,
         capture,
         evidence,
         link_token,
         org,
     } = input;
-    let agent=cp_post(http,base,"/agents",json!({"name":"runtime-slack-proof","harness_id":harness["id"],"default_model_id":model["id"],"system_prompt":"Use send_message only when asked.","communication":"explicit","completion_check":"off","capabilities":[{"ref":"slack"}]})).await;
+    let agent=cp_post(http,base,"/agents",json!({"name":"runtime-slack-proof","harness":"base","default_model_id":model["id"],"system_prompt":"Use send_message only when asked.","communication":"explicit","completion_check":"off","capabilities":[{"ref":"slack"}]})).await;
     let channel=cp_post(http,base,&format!("/agents/{}/channels",agent["id"].as_str().unwrap()),json!({"channel_type":"slack","enabled":true,"channel_config":{"signing_secret":"runtime-fixture-signing-secret","bot_token":"xoxb-runtime-fixture-only","team_id":"T0RUNTIME","channel_id":"C0RUNTIME","session_strategy":"per_user","response_policy":"all_messages"}})).await;
     let channel = channel["id"].as_str().expect("channel public id");
     // The fixture owns a fresh private DB. Channel credentials still enter by
@@ -182,8 +180,8 @@ pub(super) async fn prove(fleet: &Fleet, http: &Client, base: &str, input: Input
         evidence,
         "runtime5-real-cp-send-message-earlier-thread-local-provider",
     );
-    // Admit an authentic internal producer wake. No Slack-shaped input is
-    // invented: existing canonical handler selects its trusted conversation.
+    // A task result continues the latest signed Slack thread. The explicit
+    // reply to the earlier thread above must not change the wake's target.
     let text = "runtime-automatic-wake-proof";
     let shard = placed(fleet, &session).await["shard"].as_u64().unwrap() as u32;
     let (status,reply)=request(&fleet.http,Method::POST,format!("{}/shard/sessions/{session}/messages",leader_url(fleet,shard).await),Some(json!({"id":everruns_contracts::typed_id::MessageId::new(),"text":format!("call send_message {}",json!({"text":text})),"metadata":{"everruns_origin":{"kind":"task_wake"}}}))).await;
@@ -192,11 +190,9 @@ pub(super) async fn prove(fleet: &Fleet, http: &Client, base: &str, input: Input
     let posts = capture.posts(text);
     assert_eq!(posts.len(), 1, "{posts:#?}");
     assert_eq!(posts[0]["payload"]["channel"], "C0RUNTIME");
-    assert!(
-        posts[0]["payload"]["thread_ts"]
-            .as_str()
-            .is_none_or(str::is_empty),
-        "requester wakes post top-level, never to the last thread: {posts:#?}"
+    assert_eq!(
+        posts[0]["payload"]["thread_ts"], "1800000001.000002",
+        "task wake must follow the newest trusted Slack input: {posts:#?}"
     );
     checkpoint(
         evidence,
@@ -451,7 +447,7 @@ pub(super) async fn prove(fleet: &Fleet, http: &Client, base: &str, input: Input
         base,
         "/agents",
         json!({
-            "name":"runtime-first-durable-channel", "harness_id":harness["id"],
+            "name":"runtime-first-durable-channel", "harness":"base",
             "default_model_id":model["id"], "communication":"explicit", "completion_check":"off",
             "system_prompt":"Use send_message only when asked.", "capabilities":[{"ref":"slack"}]
         }),

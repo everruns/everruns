@@ -1,3 +1,4 @@
+import { messages as harnessRuntime } from "./es/harness-runtime";
 import { messages as agentSetup } from "./es/agent-setup";
 import { messages as discord } from "./es/discord";
 import { messages as modelDefaults } from "./es/model-defaults";
@@ -51,6 +52,7 @@ import { messages as catalog20 } from "./es/semantic";
 import { messages as externalWorker } from "./es/external-agent";
 import { messages as roles } from "./es/roles";
 import { messages as linking } from "./es/linking";
+import { messages as aiClients } from "./es/ai-clients";
 export const messages: Readonly<Record<string, string>> = Object.assign(
   Object.create(null),
   {
@@ -90,6 +92,7 @@ export const messages: Readonly<Record<string, string>> = Object.assign(
     "Workload activity": "Actividad de la carga de trabajo",
   },
   linking,
+  aiClients,
   roles,
   agentSetup,
   onboardingModels,
@@ -143,4 +146,5 @@ export const messages: Readonly<Record<string, string>> = Object.assign(
   rooms,
   mcpApps,
   email,
+  harnessRuntime,
 );

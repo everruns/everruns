@@ -269,6 +269,24 @@ test.describe("Unified auth door", () => {
     await expect(page.getByRole("button", { name: "Continue with Google" })).toBeVisible();
   });
 
+  test("an OpenID Connect provider shows under its configured name", async ({ page }) => {
+    await mockAuthConfig(page, {
+      ...AUTH_CONFIG,
+      oauth_providers: ["oidc"],
+      oidc_name: "Example ID",
+      password_auth_enabled: false,
+    });
+    await page.route("**/v1/platform/auth/oauth/oidc", (route) =>
+      route.fulfill({ contentType: "text/html", body: "provider" }),
+    );
+    await page.goto("/signup");
+    await expect(page.getByRole("button", { name: "Continue with Example ID" })).toBeVisible();
+    await page.goto("/login");
+    await expect(page.getByLabel("Email")).toHaveCount(0);
+    await page.getByRole("button", { name: "Continue with Example ID" }).click();
+    await expect(page).toHaveURL(/\/v1\/platform\/auth\/oauth\/oidc$/);
+  });
+
   test("signup hides the password form when password auth is disabled", async ({ page }) => {
     await mockAuthConfig(page, { ...AUTH_CONFIG, password_auth_enabled: false });
     await page.goto("/signup");

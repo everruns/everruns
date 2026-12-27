@@ -38,7 +38,13 @@ pub(crate) async fn get_github_token(
                 return Ok(credential.token);
             }
             Ok(_) => {}
-            Err(e) => debug!("GitHub connection resolver failed: {e}"),
+            // The lookup failed, so whether GitHub is connected is unknown.
+            // Saying "connect GitHub" here sent agents working around a
+            // platform outage on 2026-12-22; report the outage instead.
+            Err(e) => {
+                debug!("GitHub connection resolver failed: {e}");
+                return Err(ToolExecutionResult::service_unreachable("GitHub"));
+            }
         }
     }
 
@@ -755,6 +761,43 @@ mod tests {
                 assert_eq!(provider, GITHUB_CONNECTION_PROVIDER)
             }
             other => panic!("expected connection required, got {other:?}"),
+        }
+    }
+
+    struct UnreachableResolver;
+
+    #[async_trait]
+    impl UserConnectionResolver for UnreachableResolver {
+        async fn get_connection_token(&self, _: SessionId, _: &str) -> Result<Option<String>> {
+            panic!("GitHub tools resolve through get_github_token");
+        }
+
+        async fn get_github_token(
+            &self,
+            _: SessionId,
+            _: &GitHubAccess,
+        ) -> Result<Option<everruns_contracts::runtime::McpResolvedCredential>> {
+            Err(everruns_contracts::error::AgentLoopError::store(
+                "the credential service could not be reached for this lookup",
+            ))
+        }
+    }
+
+    /// Dec 22: the lookup itself failed (egress blocked), and the tool said
+    /// "connect GitHub". A failed lookup is an outage, not a missing connection.
+    #[tokio::test]
+    async fn failed_lookup_reports_an_outage_not_a_missing_connection() {
+        let context = ToolContext::new(SessionId::new())
+            .with_connection_resolver(Arc::new(UnreachableResolver));
+        match get_github_token(&context, &scout_access()).await {
+            Err(ToolExecutionResult::ToolError(message)) => {
+                assert!(
+                    everruns_contracts::dependency_outage::is_outage_error(&message),
+                    "{message}"
+                );
+                assert!(message.contains("GitHub could not be reached"), "{message}");
+            }
+            other => panic!("expected an outage error, got {other:?}"),
         }
     }
 

@@ -1399,6 +1399,7 @@ impl SessionEpoch for Ports {
 
 #[path = "hosting_ports.rs"]
 mod ports;
+pub(crate) use ports::lineage;
 
 #[path = "hosting_batches.rs"]
 mod batches;

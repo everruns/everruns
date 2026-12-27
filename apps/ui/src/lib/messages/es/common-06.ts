@@ -85,6 +85,8 @@ export const messages: Readonly<Record<string, string>> = {
   "Portuguese (Portugal)": "Portugués (Portugal)",
   "Prefer Google or GitHub? Go back; it's one click and skips email verification.":
     "¿Prefieres Google o GitHub? Volver; es un clic y omite la verificación por correo electrónico.",
+  "Prefer single sign-on? Go back; it's one click and skips email verification.":
+    "¿Prefieres el inicio de sesión único? Vuelve atrás; es un clic y omite la verificación por correo electrónico.",
   "Preset unavailable": "Preestablecido no disponible",
   "Pretty-printed JSON with Shiki syntax highlighting":
     "JSON bonito impreso con resaltado de sintaxis Shiki",
@@ -124,7 +126,6 @@ export const messages: Readonly<Record<string, string>> = {
     "Los inicios de sesión de proveedores y las credenciales que los agentes utilizan como usted",
   "Provider-reported cost": "Costo informado por el proveedor",
   Providers: "Proveedores",
-  "Public chat": "Chat público",
   "Public Git repository": "Repositorio público de Git",
   "Public repositories sync without a GitHub connection.":
     "Los repositorios públicos se sincronizan sin conexión a GitHub.",
@@ -352,4 +353,5 @@ export const messages: Readonly<Record<string, string>> = {
   Scheduled: "Programado",
   "Scheduled runs, last 24h": "Ejecuciones programadas, últimas 24h",
   Schedules: "Horarios",
+  "Verified by": "Verificado por",
 };

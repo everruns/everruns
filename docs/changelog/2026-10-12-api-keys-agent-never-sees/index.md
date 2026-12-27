@@ -4,7 +4,7 @@ description: "Bind an API key to one URL and the Bashkit shell can call that API
 date: 2026-10-12
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui, api]
 release: "0.48.0"
 links:

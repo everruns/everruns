@@ -68,6 +68,32 @@ The same mode ships as one image, with one volume:
 docker run -p 9300:9300 -v everruns:/data ghcr.io/everruns/everruns
 ```
 
+The image also carries the [chat pages](/features/channels/#work-chat) that people open
+outside the console, and [Applications](/sre/runbooks/applications/). They are off until you give them a
+domain:
+
+```bash
+docker run -p 9300:9300 -v everruns:/data \
+  -e PUBLIC_APP_URL=https://everruns.example.com \
+  -e CHAT_DOMAIN=chat.example.com \
+  -e CHAT_OIDC_ISSUER=https://id.example.com \
+  -e CHAT_OIDC_CLIENT_ID=everruns-chat \
+  -e CHAT_OIDC_CLIENT_SECRET=your-client-secret \
+  ghcr.io/everruns/everruns
+```
+
+- Put a proxy with HTTPS in front, and send it both `everruns.example.com` and
+  `*.chat.example.com` for the same port. It must keep the `Host` header, set
+  `X-Forwarded-For` itself and allow streaming.
+- Register `https://login.chat.example.com/auth/callback` as the redirect URI at
+  your identity provider.
+- With your own `DATABASE_URL`, also set `CHAT_DATABASE_URL` to a
+  [login limited to the chat pages' table](/sre/runbooks/applications/#configure-the-host).
+  With the bundled database this is done for you.
+
+If a setting is missing, the server starts without the chat pages and its log
+says which one.
+
 ## Limits
 
 - **One process per data directory.** A second `everruns serve` on the same

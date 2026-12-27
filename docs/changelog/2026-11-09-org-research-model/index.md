@@ -4,7 +4,7 @@ description: "A Research model default picks Fable 5.2, else GPT-6 Astra, on its
 date: 2026-11-09
 kind: feature
 significance: minor
-products: [platform, cloud]
+products: [platform]
 release: "0.52.0"
 surfaces: [api, ui, cli]
 links:

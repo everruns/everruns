@@ -291,6 +291,8 @@ pub use everruns_integrations::filesystem::FileSystem;
 pub use everruns_integrations::typesafe::{Jev, TypeSafeAI};
 #[cfg(feature = "images")]
 pub mod images;
+#[cfg(feature = "videos")]
+pub mod videos;
 #[cfg(feature = "web-fetch")]
 pub use everruns_integrations::web_fetch::WebFetch;
 #[cfg(feature = "web-search")]
@@ -327,6 +329,8 @@ pub use session_environment::SessionEnvironmentError;
 pub use tool::{
     FunctionTool, IntoTool, IntoToolResult, Tool, ToolAnswer, ToolCallContext, ToolResponse,
 };
+#[cfg(feature = "videos")]
+pub use videos::VideoGeneration;
 
 #[cfg(feature = "local")]
 pub mod local;

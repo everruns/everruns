@@ -32,7 +32,6 @@ pub mod plugins;
 pub mod poppy_client;
 pub mod published_views;
 pub mod reactions;
-pub mod research;
 pub mod sandbox_desktop;
 mod sandbox_workspace;
 pub mod session_sandbox;
@@ -55,8 +54,7 @@ pub use everruns_core::capabilities::{
     DelegationTargetProvider, SPAWN_AGENT_CONCURRENCY_CLASS,
 };
 pub(crate) use everruns_core::capabilities::{
-    Capability, CapabilityLocalization, CapabilityStatus, MountDirectoryBuilder, MountPoint,
-    RiskLevel, SpawnMode, SystemPromptContext,
+    Capability, CapabilityLocalization, CapabilityStatus, RiskLevel, SpawnMode, SystemPromptContext,
 };
 pub use sandbox_workspace::{ManagedSandboxWorkspace, install_sandbox_workspace};
 
@@ -119,7 +117,6 @@ pub use poppy_client::{
 pub use poppy_client::{
     POPPY_CLIENT_CAPABILITY_ID, PoppyCall, PoppyClientCapability, PoppyInvoker, PoppyInvokerExt,
 };
-pub use research::{RESEARCH_CAPABILITY_ID, ResearchCapability};
 pub use sandbox_desktop::{SANDBOX_DESKTOP_CAPABILITY_ID, SandboxDesktopCapability};
 pub use session_sandbox::{
     SESSION_SANDBOX_CAPABILITY_ID, SandboxExecTool, SandboxManageTool, SandboxReadFileTool,
@@ -157,20 +154,11 @@ pub use user_mcp::{
     user_mcp_use_enabled,
 };
 
-/// Register the hosted platform-management capabilities on a registry.
-pub fn register_platform_capabilities(
-    registry: &mut everruns_core::capabilities::CapabilityRegistry,
-) {
-    registry.register(PlatformCapability);
-    registry.register(PlatformManagementCapability);
-    registry.register(published_views::PublishedViews);
-}
-
 /// Register environment-backed capabilities compiled into the hosted product.
 #[cfg(feature = "environment-capabilities")]
 pub fn register_environment_capabilities(
     registry: &mut everruns_core::capabilities::CapabilityRegistry,
-    grade: everruns_core::DeploymentGrade,
+    _grade: everruns_core::DeploymentGrade,
 ) {
     registry.register(everruns_integrations::filesystem::FileSystemCapability);
     registry.register(everruns_integrations::bashkit::BashkitShellCapability);
@@ -182,16 +170,6 @@ pub fn register_environment_capabilities(
     registry.register(everruns_integrations::web_search::WebSearchCapability::default());
     registry.register(everruns_integrations::openrouter::OpenRouterServerToolsCapability);
     registry.register(everruns_core::builtins::OpenAiServerToolsCapability);
-    registry.register(everruns_integrations::openrouter::ModelScoutCapability);
-    registry.register(everruns_integrations::openrouter::OpenRouterWorkspaceCapability);
-
-    #[cfg(not(feature = "lua"))]
-    let _ = grade;
-    #[cfg(feature = "lua")]
-    if everruns_core::InternalFeatureFlags::for_deployment(grade).lua {
-        registry.register(everruns_integrations::lua::LuaCapability);
-        registry.register(everruns_integrations::lua::LuaCodeModeCapability);
-    }
 }
 
 #[cfg(not(feature = "environment-capabilities"))]
@@ -224,8 +202,26 @@ pub fn register_agent_delegation_capabilities(
 }
 
 /// Register every hosted product capability while preserving stable IDs,
-/// configuration schemas, feature gates, and task-executor registrations.
+/// configuration schemas, feature gates, and task-executor registrations:
+/// [`register_node_capabilities`] plus [`register_served_capabilities`].
 pub fn register_hosted_capabilities(
+    registry: &mut everruns_core::capabilities::CapabilityRegistry,
+    grade: everruns_core::DeploymentGrade,
+) {
+    register_node_capabilities(registry, grade);
+    register_served_capabilities(registry);
+}
+
+/// Register the capabilities that run on a data plane node alone: each needs
+/// only the session's own services (store, key/value and secrets, SQL
+/// database, sandbox provider), the node's egress, or a key the session
+/// holds. Plain agentd registers these too.
+///
+/// Decision (2026-12-21, agentd placement cleanup): the split between this
+/// set and [`register_served_capabilities`] decides what the generic
+/// agentd binary can serve. A capability that reads control-plane data
+/// belongs in the other set, where the control plane injects it.
+pub fn register_node_capabilities(
     registry: &mut everruns_core::capabilities::CapabilityRegistry,
     grade: everruns_core::DeploymentGrade,
 ) {
@@ -234,6 +230,9 @@ pub fn register_hosted_capabilities(
     // sandbox provider — so they are composed here rather than shipped by the
     // kernel.
     registry.register(SessionCapability);
+    // Slack's model view renders the session's own Slack history for the
+    // model: node-local, unlike Slack's actions, which the server serves.
+    registry.register(SlackModelViewCapability);
     registry.register(automatic_session_titles::AutomaticSessionTitlesCapability);
     // No flag: adding the capability is the opt-in (react tool + setting).
     registry.register(reactions::ReactionsCapability);
@@ -245,7 +244,6 @@ pub fn register_hosted_capabilities(
     // failure. Concrete providers remain deployment-owned plugins.
     registry.register(SessionSandboxCapability);
     registry.register(sandbox_desktop::SandboxDesktopCapability);
-    registry.register(ResearchCapability);
     registry.register(BackgroundExecutionCapability);
     registry.register(SessionScheduleCapability);
     registry.register(SessionTasksCapability);
@@ -253,13 +251,6 @@ pub fn register_hosted_capabilities(
     // capability to an agent is the opt-in. Platform Chat (main and side
     // chats) always has Threads and Coordinator.
     register_agent_delegation_capabilities(registry);
-    // First channel adapter to implement `Capability::tools()` (EVE-1024). It
-    // is inert outside a Slack-originated session: the invoker seam resolves
-    // the session's Slack endpoint and fails closed when there is none, so
-    // registering it unconditionally costs an agent nothing until a Slack
-    // endpoint creates its session.
-    registry.register(SlackCapability);
-    registry.register(SlackModelViewCapability);
     // The hard approval gate (EVE-1140). Opt-in per agent like every guardrail;
     // decisions live in session storage, so a parked turn resumes on whichever
     // worker picks it up after a person answers.
@@ -276,34 +267,52 @@ pub fn register_hosted_capabilities(
         )),
     );
     registry.register(UserHooksCapability);
-    // Inert outside the hosted control plane, which resolves the chatting
-    // person's servers per turn.
-    registry.register(UserMcpCapability);
-    // Inert without the control plane's Poppy client, which holds the keys
-    // and runs the protocol (knowledge/integrations/poppy-personal-agent.md).
-    registry.register(PoppyClientCapability);
-    // Inert without the control plane, which holds the organization's
-    // approved plugins (knowledge/integrations/plugins.md).
-    registry.register(PluginsCapability);
-    registry.register(DataKnowledgeCapability);
-    registry.register(knowledge::KnowledgeCapability);
+    // Citations annotate the turn's own answer from the turn's own messages
+    // (retrieval and web results); verification asks the utility model when
+    // the node has one and falls back to a heuristic otherwise.
     registry.register(CitationRetrievalCapability);
     registry.register(CitationWebCapability);
     registry.register(CitationVerificationCapability);
+    // `publish_view` only stages the view in the session's events; the
+    // controller applies it from the stream when the turn succeeds.
+    registry.register(published_views::PublishedViews);
+    // Retired shells: they contribute nothing, and stay registered so agents
+    // that still name them resolve on every node.
+    registry.register(DataKnowledgeCapability);
+    registry.register(PlatformManagementCapability);
     // Inert unless the org flag lets it through to the worker snapshot.
     register_environment_capabilities(registry, grade);
-    register_platform_capabilities(registry);
-    #[cfg(feature = "container-sandbox")]
+}
+
+/// The control-plane capabilities the server serves whole over MCP
+/// (`injected:{id}`, native tool names). The server rewrites every agent it
+/// sends a data plane to the served copy, and its runtime catalog does the
+/// same for anything a node builds itself, so a data plane never runs this
+/// code. Decision (2026-12-22): kept out of the data-plane registry so a
+/// node needs no Everruns product code for them.
+pub fn register_served_capabilities(
+    registry: &mut everruns_core::capabilities::CapabilityRegistry,
+) {
+    // First channel adapter to implement `Capability::tools()` (EVE-1024). It
+    // is inert outside a Slack-originated session: the invoker seam resolves
+    // the session's Slack endpoint and fails closed when there is none.
+    registry.register(SlackCapability);
+    // The control plane resolves the chatting person's servers per turn.
+    registry.register(UserMcpCapability);
+    // The control plane's Poppy client holds the keys and runs the protocol
+    // (knowledge/integrations/poppy-personal-agent.md).
+    registry.register(PoppyClientCapability);
+    // The control plane holds the organization's approved plugins
+    // (knowledge/integrations/plugins.md).
+    registry.register(PluginsCapability);
+    registry.register(knowledge::KnowledgeCapability);
+    registry.register(PlatformCapability);
+    // The model catalog and the org's OpenRouter workspace call OpenRouter
+    // with the org's provider key, which only the control plane holds.
+    #[cfg(feature = "environment-capabilities")]
     {
-        let decisions = everruns_core::ExecutionFeatureDecisions::from_env(grade);
-        registry.register_plugins(
-            crate::container_sandbox::CAPABILITY_PLUGINS.iter(),
-            |plugin| {
-                plugin
-                    .feature_flag
-                    .is_none_or(|flag| decisions.is_enabled(flag))
-            },
-        );
+        registry.register(everruns_integrations::openrouter::ModelScoutCapability);
+        registry.register(everruns_integrations::openrouter::OpenRouterWorkspaceCapability);
     }
 }
 
@@ -346,37 +355,6 @@ pub use knowledge::{KNOWLEDGE_PROMPT, KnowledgeCapability};
 mod tests {
     use super::*;
 
-    #[cfg(all(feature = "environment-capabilities", feature = "lua"))]
-    #[test]
-    fn lua_registration_uses_the_requested_deployment_grade() {
-        const CHILD: &str = "EVERRUNS_LUA_REGISTRATION_GRADE_TEST";
-        if std::env::var_os(CHILD).is_some() {
-            for (deployment, expected) in [
-                (everruns_core::DeploymentGrade::Dev, true),
-                (everruns_core::DeploymentGrade::Prod, false),
-            ] {
-                let registry = hosted_capability_registry_for_grade(deployment);
-                assert_eq!(registry.has("lua"), expected);
-                assert_eq!(registry.has("lua_code_mode"), expected);
-            }
-            return;
-        }
-        assert!(
-            std::process::Command::new(std::env::current_exe().unwrap())
-                .args([
-                    "--exact",
-                    "capabilities::tests::lua_registration_uses_the_requested_deployment_grade",
-                    "--nocapture"
-                ])
-                .env(CHILD, "1")
-                .env("FEATURE_LUA", "dev")
-                .env("DEPLOYMENT_GRADE", "prod")
-                .status()
-                .unwrap()
-                .success()
-        );
-    }
-
     #[cfg(feature = "portable-builtins")]
     #[test]
     fn hosted_registry_has_the_hard_tool_approval_gate() {
@@ -389,6 +367,22 @@ mod tests {
                 .before_tool_hooks(&serde_json::Value::Null)
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn retired_execution_capabilities_are_absent_at_every_grade() {
+        use everruns_core::DeploymentGrade;
+        for grade in [
+            DeploymentGrade::Dev,
+            DeploymentGrade::Poc,
+            DeploymentGrade::Preview,
+            DeploymentGrade::Prod,
+        ] {
+            let registry = hosted_capability_registry_for_grade(grade);
+            for id in ["lua", "lua_code_mode", "container_sandbox"] {
+                assert!(!registry.has(id), "{id}");
+            }
+        }
     }
 
     // The `a2a` and `ag-ui` Cargo features are the only things that put outbound

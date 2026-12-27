@@ -16,7 +16,6 @@ import {
   CircuitBreakerIcon,
   DurableIcon,
   EvalsIcon,
-  HarnessDomainIcon,
   HealthIcon,
   KnowledgeIcon,
   MemoryIcon,
@@ -184,13 +183,6 @@ function registryItem(href: keyof typeof registryNavigationByHref): NavigationIt
 // comes first; the provider-backed pages (Models, Web search, Sandboxes), each
 // with its own accounts tab, close the group.
 export const defaultBlocksNavigation: NavigationItem[] = [
-  {
-    name: "Harnesses",
-    description: "Reusable instructions and tools for agents.",
-    href: "/harnesses",
-    icon: HarnessDomainIcon,
-    keywords: ["template", "config"],
-  },
   registryItem("/capabilities"),
   registryItem("/skills"),
   {

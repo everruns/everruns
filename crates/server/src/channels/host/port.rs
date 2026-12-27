@@ -5,7 +5,7 @@
 //!   channel's tenant, agent and owner from the host scope, so they carry the
 //!   same provenance (`sessions.channel_id`, owner, source) as before the host.
 //! - A request's identified end user (`runtime_owner`) owns the sessions
-//!   it creates and is the subject its turns run as, as AG-UI and Public Chat
+//!   it creates and is the subject its turns run as, as AG-UI
 //!   visitors were before the host.
 //! - Errors are the services' own, wrapped as `ChannelError::Other`, so a
 //!   handler classifies a budget refusal or a missing session as before
@@ -131,7 +131,7 @@ fn session_source(channel_type: &ChannelType) -> SessionSource {
         ChannelType::Slack => SessionSource::Slack,
         ChannelType::Discord => SessionSource::Discord,
         ChannelType::Email => SessionSource::Email,
-        ChannelType::AgUi | ChannelType::PublicChat => SessionSource::AgUi,
+        ChannelType::AgUi => SessionSource::AgUi,
         ChannelType::Fcp => SessionSource::Fcp,
         // Poppy kept the A2A origin it had before the port.
         ChannelType::A2a | ChannelType::Poppy => SessionSource::A2a,

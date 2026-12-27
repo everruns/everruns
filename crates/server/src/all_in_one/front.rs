@@ -10,9 +10,12 @@
 //!   of the public one read the API's status and version.
 //! - Everything else goes to the console, when it runs; without it, a 404
 //!   that says so. The edge's own routes (`/metrics`) are never public.
+//! - Every path on a chat hostname (`*.<CHAT_DOMAIN>`) goes to the chat host,
+//!   when it runs: those origins never reach the console or the API directly.
 //! - `/` asked for as Markdown is the API's `/llms.txt`, as in Compose.
 
 use std::path::Path;
+use std::time::Duration;
 
 use anyhow::{Context, Result};
 use axum::Router;
@@ -21,6 +24,10 @@ use axum::extract::{Request, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use tower::ServiceExt as _;
+
+/// The largest request a chat hostname takes, as the chat host's own
+/// deployments set at their edge (`apps/chat-ui/README.md`).
+const CHAT_BODY_LIMIT: usize = 6 * 1024 * 1024;
 
 /// Paths the API (through the edge) serves, by prefix.
 const API_PREFIXES: &[&str] = &["/api/", "/oauth/", "/.well-known/", "/api-doc/", "/v1/fsd/"];
@@ -36,6 +43,9 @@ const API_PATHS: &[&str] = &[
     "/sitemap.xml",
 ];
 
+/// The wait before a stopped Node.js app starts again.
+const RESTART_DELAY: Duration = Duration::from_secs(1);
+
 /// Whether the API, not the console, answers `path`.
 pub(super) fn is_api(path: &str) -> bool {
     HEALTH_PATHS.contains(&path)
@@ -48,16 +58,24 @@ struct Front {
     edge: Router,
     api: String,
     console: Option<String>,
+    /// The chat domain and the chat host's address.
+    chat: Option<(String, String)>,
     http: reqwest::Client,
 }
 
 /// The public router over the edge's, the API at `api` (its health checks)
-/// and the console on `console_port`.
-pub(super) fn router(edge: Router, api: &str, console_port: Option<u16>) -> Router {
+/// the console on `console_port` and the chat host (its domain and port).
+pub(super) fn router(
+    edge: Router,
+    api: &str,
+    console_port: Option<u16>,
+    chat: Option<(String, u16)>,
+) -> Router {
     let front = Front {
         edge,
         api: api.trim_end_matches('/').to_owned(),
         console: console_port.map(|port| format!("http://127.0.0.1:{port}")),
+        chat: chat.map(|(domain, port)| (domain, format!("http://127.0.0.1:{port}"))),
         http: reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .build()
@@ -67,6 +85,11 @@ pub(super) fn router(edge: Router, api: &str, console_port: Option<u16>) -> Rout
 }
 
 async fn route(State(front): State<Front>, mut request: Request) -> Response {
+    if let Some((domain, chat)) = &front.chat
+        && host(&request).is_some_and(|host| super::chat::is_chat_host(host, domain))
+    {
+        return to_chat(&front.http, chat, request).await;
+    }
     let path = request.uri().path().to_owned();
     if path == "/" && wants_markdown(request.headers()) {
         let uri = match request.uri().query() {
@@ -94,6 +117,30 @@ async fn route(State(front): State<Front>, mut request: Request) -> Response {
         )
             .into_response(),
     }
+}
+
+/// The host asked for: the Host header, or HTTP/2's authority.
+fn host(request: &Request) -> Option<&str> {
+    match request.headers().get(header::HOST) {
+        Some(host) => host.to_str().ok(),
+        None => request.uri().authority().map(|a| a.as_str()),
+    }
+}
+
+async fn to_chat(http: &reqwest::Client, chat: &str, mut request: Request) -> Response {
+    // The name asked for picks the chat, so the caller cannot add another.
+    request.headers_mut().remove("x-forwarded-host");
+    let declared = request
+        .headers()
+        .get(header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok()?.parse::<usize>().ok());
+    if declared.is_some_and(|length| length > CHAT_BODY_LIMIT) {
+        return StatusCode::PAYLOAD_TOO_LARGE.into_response();
+    }
+    // A body without a declared length is cut off at the limit.
+    let request =
+        request.map(|body| Body::new(http_body_util::Limited::new(body, CHAT_BODY_LIMIT)));
+    forward(http, chat, request).await
 }
 
 async fn to_edge(edge: Router, request: Request) -> Response {
@@ -166,31 +213,72 @@ fn hop_by_hop(name: &str) -> bool {
     )
 }
 
-/// The console (Next.js standalone `server.js`), run with `node` on a
-/// loopback port and stopped with the process.
-pub(super) struct Console {
-    _child: tokio::process::Child,
+/// A Next.js standalone server (`server.js`), run with `node` on a loopback
+/// port, started again when it dies, and stopped with the process.
+pub(super) struct NodeApp {
+    supervisor: tokio::task::JoinHandle<()>,
 }
 
-impl Console {
-    /// `None` when `node` is not installed: the API still serves.
-    pub fn start(dir: &Path, port: u16, api: &str) -> Result<Option<Self>> {
+impl NodeApp {
+    /// The console. `None` when `node` is not installed: the API still serves.
+    pub fn console(dir: &Path, port: u16, api: &str) -> Result<Option<Self>> {
+        let api = api.to_owned();
+        Self::start("console", dir, move |command| {
+            command
+                .env("NODE_ENV", "production")
+                .env("PORT", port.to_string())
+                .env("HOSTNAME", "127.0.0.1")
+                .env("UI_SERVER_API_URL", &api);
+        })
+    }
+
+    /// The chat host, with `env` as its whole environment.
+    pub fn chat(dir: &Path, env: Vec<(String, String)>) -> Result<Option<Self>> {
+        Self::start("chat pages", dir, move |command| {
+            command.env_clear().envs(env.iter().cloned());
+        })
+    }
+
+    fn start(
+        what: &'static str,
+        dir: &Path,
+        configure: impl Fn(&mut tokio::process::Command) + Send + 'static,
+    ) -> Result<Option<Self>> {
         let Some(node) = find_node() else {
-            tracing::warn!("the console needs Node.js (`node` on PATH); serving the API only");
+            tracing::warn!("the {what} needs Node.js (`node` on PATH); serving without it");
             return Ok(None);
         };
-        let child = tokio::process::Command::new(node)
-            .arg("server.js")
-            .current_dir(dir)
-            .env("NODE_ENV", "production")
-            .env("PORT", port.to_string())
-            .env("HOSTNAME", "127.0.0.1")
-            .env("UI_SERVER_API_URL", api)
-            .kill_on_drop(true)
+        let mut command = tokio::process::Command::new(node);
+        command.arg("server.js").current_dir(dir).kill_on_drop(true);
+        configure(&mut command);
+        let mut child = command
             .spawn()
-            .with_context(|| format!("start the console in {}", dir.display()))?;
-        tracing::info!(port, dir = %dir.display(), "console started");
-        Ok(Some(Self { _child: child }))
+            .with_context(|| format!("start the {what} in {}", dir.display()))?;
+        tracing::info!(dir = %dir.display(), "{what} started");
+        let supervisor = tokio::spawn(async move {
+            loop {
+                let status = child.wait().await;
+                tracing::warn!(?status, "the {what} stopped; starting it again");
+                loop {
+                    tokio::time::sleep(RESTART_DELAY).await;
+                    match command.spawn() {
+                        Ok(next) => {
+                            child = next;
+                            break;
+                        }
+                        Err(error) => tracing::warn!(%error, "the {what} did not start"),
+                    }
+                }
+            }
+        });
+        Ok(Some(Self { supervisor }))
+    }
+}
+
+impl Drop for NodeApp {
+    fn drop(&mut self) {
+        // Dropping the task's child kills it (`kill_on_drop`).
+        self.supervisor.abort();
     }
 }
 

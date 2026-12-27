@@ -41,10 +41,6 @@ storeEnvSecret: ""
 # empty: they get one-way pushes instead.
 publicUrl: ""
 
-# The label whose value groups sessions for limits, spend and keys (e.g.
-# `org`). Empty: one group, the install.
-groupLabel: ""
-
 # Turns that run at once, and the memory sessions may use before idle ones
 # are unloaded. Keep the memory limit about 1.5 times the budget.
 slots: 64

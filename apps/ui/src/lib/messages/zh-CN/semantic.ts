@@ -63,6 +63,10 @@ export const messages: Readonly<Record<string, string>> = {
   Thinking: "思考",
   "Stopped after {duration}": "{duration} 后停止",
   "Not delivered": "未交付",
+  "Delivery unconfirmed": "发送结果未确认",
+  "The server did not confirm this send. Retry uses the same message ID.":
+    "服务器未确认此次发送。重试会使用同一消息 ID。",
+  "Request ID:": "请求 ID：",
   Retry: "重试",
   Today: "今天",
   Yesterday: "昨天",

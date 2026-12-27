@@ -4,7 +4,7 @@ description: "When a connected MCP server ships an interactive view with a tool,
 date: 2026-11-20
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 release: "0.54.0"
 surfaces: [ui, agent]
 visual: "Session chat with a connected server's chart view open under its tool call, server label, Expand and Show data visible; crop to the tool row and the view"

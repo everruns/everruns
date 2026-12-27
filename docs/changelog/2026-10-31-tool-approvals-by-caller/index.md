@@ -5,7 +5,7 @@ date: 2026-10-31
 release: "0.51.0"
 kind: improvement
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui, api]
 links:
   docs: [/features/agent-api/]

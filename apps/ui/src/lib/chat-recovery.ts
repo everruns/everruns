@@ -51,7 +51,9 @@ export function readPendingSends(key?: string): PendingSend[] {
       ...item,
       createdAtMs: item.createdAtMs ?? item.sentAtMs,
       phase: "failed",
+      failureKind: "unconfirmed",
       error: undefined,
+      requestId: undefined,
       retryWhenOnline: false,
       retryExpired: isChatRetryExpired(item),
     };

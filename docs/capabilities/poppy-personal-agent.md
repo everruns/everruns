@@ -3,7 +3,7 @@ title: Poppy Personal Agent
 description: Let an agent talk to companies' agents for the person it works for, over the Personal Agent Protocol (Poppy).
 sidebar:
   order: 98
-appliesTo: [framework, platform, cloud]
+appliesTo: [framework, platform]
 ---
 
 | | |

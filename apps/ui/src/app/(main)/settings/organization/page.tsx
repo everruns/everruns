@@ -35,7 +35,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { HarnessSelect } from "@/components/harnesses/harness-select";
 import { EgressAllowlistSettings } from "@/components/organizations/egress-allowlist-settings";
 import { AdminWorkloadSettings } from "@/components/organizations/workload-settings";
 import { QualityMonitoringSettings } from "@/components/organizations/quality-monitoring-settings";
@@ -45,7 +44,7 @@ import {
   useOrganization,
   useUpdateOrganization,
 } from "@/hooks/use-organizations";
-import { useHarnesses, usePageTitle } from "@/hooks";
+import { usePageTitle } from "@/hooks";
 import { useOrg } from "@/providers/org-provider";
 import { cn } from "@/lib/utils";
 import { ApiError } from "@/lib/api/client";
@@ -57,7 +56,7 @@ const ROLE_LABELS: Record<OrgRole, string> = {
   member: "Member",
 };
 
-type SettingsGroupKey = "identity" | "models" | "harnesses";
+type SettingsGroupKey = "identity" | "models";
 type AutoSaveState = "idle" | "dirty" | "saving" | "saved" | "error";
 
 interface GroupSaveState {
@@ -68,8 +67,6 @@ interface GroupSaveState {
 interface OrganizationDraft {
   name: string;
   defaultModelId: string;
-  defaultHarnessId: string;
-  baseHarnessId: string;
 }
 
 const CONTROL_CLASS_NAME = "w-full";
@@ -77,13 +74,10 @@ const AUTOSAVE_DELAY_MS = 700;
 const settingsSchema = z.strictObject({
   name: z.string(),
   default_model_id: z.string(),
-  default_harness_id: z.string(),
-  base_harness_id: z.string(),
 });
 const INITIAL_SAVE_STATES: Record<SettingsGroupKey, GroupSaveState> = {
   identity: { state: "idle", error: null },
   models: { state: "idle", error: null },
-  harnesses: { state: "idle", error: null },
 };
 
 export default function OrganizationPage() {
@@ -92,7 +86,6 @@ export default function OrganizationPage() {
   const router = useRouter();
   const { currentOrg, organizations, setCurrentOrg, hasRole } = useOrg();
   const { data: organization, isLoading, error } = useOrganization();
-  const { data: harnesses = [] } = useHarnesses();
   const updateOrganization = useUpdateOrganization();
   const createOrganization = useCreateOrganization();
   // Backend gate: PATCH /v1/platform/orgs/:org is admin-only
@@ -100,18 +93,12 @@ export default function OrganizationPage() {
   // used to get editable controls that always failed with 403, so the UI mirrors
   // that check and renders read-only instead.
   const canManage = hasRole("admin");
-  const genericHarnessId = harnesses.find((h) => h.name === "Generic")?.id || "";
-  const baseHarnessFallbackId = harnesses.find((h) => h.name === "Base")?.id || "";
   const organizationId = organization?.id;
   const organizationName = organization?.name;
   const organizationDefaultModelId = organization?.default_model_id || "";
-  const organizationDefaultHarnessId = organization?.default_harness_id || genericHarnessId;
-  const organizationBaseHarnessId = organization?.base_harness_id || baseHarnessFallbackId;
 
   const [legacyName, setName] = useState("");
   const [legacyDefaultModelId, setDefaultModelId] = useState("");
-  const [legacyDefaultHarnessId, setDefaultHarnessId] = useState("");
-  const [legacyBaseHarnessId, setBaseHarnessId] = useState("");
   const [saveStates, setSaveStates] = useState(INITIAL_SAVE_STATES);
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [newOrgName, setNewOrgName] = useState("");
@@ -121,8 +108,6 @@ export default function OrganizationPage() {
     values: {
       name: organizationName ?? "",
       default_model_id: organizationDefaultModelId,
-      default_harness_id: organizationDefaultHarnessId,
-      base_harness_id: organizationBaseHarnessId,
     },
     entityType: "organization",
     entityId: organizationId,
@@ -130,30 +115,18 @@ export default function OrganizationPage() {
     enabled: !!organizationId,
     writable: canManage && !!organizationId && !updateOrganization.isPending,
     save: async (values) => {
-      if (!values.name.trim() || !values.default_harness_id || !values.base_harness_id)
-        throw new Error("Name and harness defaults are required.");
-      // Displayed harness fallbacks are not explicit settings. A name-only
-      // Save must leave those implicit defaults and other untouched fields alone.
+      if (!values.name.trim()) throw new Error("Name is required.");
+      // A name-only Save must leave other untouched fields alone.
       await updateOrganization.mutateAsync({
         ...(values.name.trim() !== organizationName ? { name: values.name.trim() } : {}),
         ...(values.default_model_id !== organizationDefaultModelId
           ? { default_model_id: values.default_model_id || null }
-          : {}),
-        ...(values.default_harness_id !== organizationDefaultHarnessId
-          ? { default_harness_id: values.default_harness_id }
-          : {}),
-        ...(values.base_harness_id !== organizationBaseHarnessId
-          ? { base_harness_id: values.base_harness_id }
           : {}),
       });
     },
   });
   const name = settings.adopted ? settings.values.name : legacyName;
   const defaultModelId = settings.adopted ? settings.values.default_model_id : legacyDefaultModelId;
-  const defaultHarnessId = settings.adopted
-    ? settings.values.default_harness_id
-    : legacyDefaultHarnessId;
-  const baseHarnessId = settings.adopted ? settings.values.base_harness_id : legacyBaseHarnessId;
   const createDraft = useTextPageFormDraft({
     fields: ["name"],
     values: { name: newOrgName },
@@ -171,8 +144,6 @@ export default function OrganizationPage() {
   const draftRef = useRef<OrganizationDraft>({
     name: "",
     defaultModelId: "",
-    defaultHarnessId: "",
-    baseHarnessId: "",
   });
   const saveTimersRef = useRef<Partial<Record<SettingsGroupKey, ReturnType<typeof setTimeout>>>>(
     {},
@@ -180,7 +151,6 @@ export default function OrganizationPage() {
   const saveVersionsRef = useRef<Record<SettingsGroupKey, number>>({
     identity: 0,
     models: 0,
-    harnesses: 0,
   });
   useEffect(() => {
     if (!settings.adopted) return;
@@ -212,24 +182,14 @@ export default function OrganizationPage() {
 
     setName(organizationName);
     setDefaultModelId(organizationDefaultModelId);
-    setDefaultHarnessId(organizationDefaultHarnessId);
-    setBaseHarnessId(organizationBaseHarnessId);
     const draft = {
       name: organizationName,
       defaultModelId: organizationDefaultModelId,
-      defaultHarnessId: organizationDefaultHarnessId,
-      baseHarnessId: organizationBaseHarnessId,
     };
 
     draftRef.current = draft;
     setSaveStates(INITIAL_SAVE_STATES);
-  }, [
-    organizationId,
-    organizationName,
-    organizationDefaultModelId,
-    organizationDefaultHarnessId,
-    organizationBaseHarnessId,
-  ]);
+  }, [organizationId, organizationName, organizationDefaultModelId]);
 
   useEffect(() => {
     const saveTimers = saveTimersRef.current;
@@ -246,8 +206,6 @@ export default function OrganizationPage() {
     draftRef.current = nextDraft;
     setName(nextDraft.name);
     setDefaultModelId(nextDraft.defaultModelId);
-    setDefaultHarnessId(nextDraft.defaultHarnessId);
-    setBaseHarnessId(nextDraft.baseHarnessId);
   };
 
   const scheduleAutoSave = (group: SettingsGroupKey, nextDraft: OrganizationDraft) => {
@@ -265,10 +223,7 @@ export default function OrganizationPage() {
       clearTimeout(saveTimersRef.current[group]);
     }
 
-    if (
-      (group === "identity" && !nextDraft.name.trim()) ||
-      (group === "harnesses" && (!nextDraft.defaultHarnessId || !nextDraft.baseHarnessId))
-    ) {
+    if (group === "identity" && !nextDraft.name.trim()) {
       return;
     }
 
@@ -282,12 +237,7 @@ export default function OrganizationPage() {
       const payload =
         group === "identity"
           ? { name: nextDraft.name.trim() }
-          : group === "models"
-            ? { default_model_id: nextDraft.defaultModelId || null }
-            : {
-                default_harness_id: nextDraft.defaultHarnessId,
-                base_harness_id: nextDraft.baseHarnessId,
-              };
+          : { default_model_id: nextDraft.defaultModelId || null };
 
       try {
         await updateOrganization.mutateAsync(payload);
@@ -477,71 +427,6 @@ export default function OrganizationPage() {
                   className={CONTROL_CLASS_NAME}
                 />
               </SettingsRow>
-            </SettingsGroup>
-
-            <SettingsGroup
-              title={ui("Harnesses")}
-              description={ui(
-                "Harness fallbacks applied when Sessions do not set their own runtime Sandbox.",
-              )}
-              status={canManage ? <AutoSaveBadge saveState={saveStates.harnesses} /> : null}
-              error={saveStates.harnesses.error}
-            >
-              <SettingsRow
-                label={ui("Default harness")}
-                description={ui(
-                  "Used as the normal starting harness in the UI. New orgs default this to Generic.",
-                )}
-                htmlFor="default-harness"
-              >
-                <HarnessSelect
-                  id="default-harness"
-                  value={defaultHarnessId}
-                  onValueChange={(value) => {
-                    if (settings.adopted) {
-                      settings.setValues({ ...settings.values, default_harness_id: value });
-                      return;
-                    }
-                    const nextDraft = { ...draftRef.current, defaultHarnessId: value };
-                    setDefaultHarnessId(value);
-                    scheduleAutoSave("harnesses", nextDraft);
-                  }}
-                  placeholder={ui("Select default harness")}
-                  disabled={!canManage || settings.pending}
-                  className={CONTROL_CLASS_NAME}
-                />
-              </SettingsRow>
-
-              <SettingsRow
-                label={ui("Base harness")}
-                description={ui(
-                  "Used only when a session starts without an explicit harness. New orgs default this to Base.",
-                )}
-                htmlFor="base-harness"
-              >
-                <HarnessSelect
-                  id="base-harness"
-                  value={baseHarnessId}
-                  onValueChange={(value) => {
-                    if (settings.adopted) {
-                      settings.setValues({ ...settings.values, base_harness_id: value });
-                      return;
-                    }
-                    const nextDraft = { ...draftRef.current, baseHarnessId: value };
-                    setBaseHarnessId(value);
-                    scheduleAutoSave("harnesses", nextDraft);
-                  }}
-                  placeholder={ui("Select base harness")}
-                  disabled={!canManage || settings.pending}
-                  className={CONTROL_CLASS_NAME}
-                />
-              </SettingsRow>
-
-              {harnesses.length === 0 && (
-                <div className="px-5 pb-4 text-xs text-muted-foreground">
-                  {ui("Harnesses will appear after org init.")}
-                </div>
-              )}
             </SettingsGroup>
 
             <EgressAllowlistSettings />

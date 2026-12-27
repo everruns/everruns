@@ -3,7 +3,7 @@ use everruns_contracts::runtime::session_file::InitialFile;
 use everruns_contracts::typed_id::SessionId;
 use everruns_core::{ContentPart, message::FileContentPart};
 
-use crate::domains::data_plane::{attachments as staging, moves::FileSeeder};
+use crate::domains::data_plane::{attachments as staging, seed_files::FileSeeder};
 use crate::storage::CreateFileRow;
 
 fn seeds(seen: &Stub) -> Vec<Value> {

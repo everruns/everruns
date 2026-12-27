@@ -4,7 +4,7 @@ description: The session Events table bounds JSON previews for screenshot-heavy 
 date: 2026-10-26
 kind: fix
 significance: minor
-products: [platform, cloud]
+products: [platform]
 release: "0.50.1"
 surfaces: [ui]
 links:

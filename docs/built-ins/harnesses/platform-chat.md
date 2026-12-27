@@ -1,11 +1,11 @@
 ---
 title: Platform Chat
-description: The managed Agent for Everruns platform conversations, running on Bashkit Worker.
+description: The managed Agent for Everruns platform conversations, running on Worker.
 ---
 
 **Platform Chat** is a managed Agent that helps you operate your Everruns organization.
-It runs on [Bashkit Worker](/built-ins/harnesses/bashkit-worker/), which supplies a sealed,
-recoverable Bashkit virtual workspace. The Agent supplies its identity, instructions, platform
+It runs on [Worker](/built-ins/harnesses/worker/), which supplies a recoverable Bashkit virtual
+workspace. The Agent supplies its identity, instructions, platform
 access, introduction, conversation starters, and durable operator memory.
 
 Platform Chat is built in and read-only: you cannot edit, archive, or delete it from the UI
@@ -135,7 +135,7 @@ See [Change history](/features/change-history/).
 ## Bundled Capabilities
 
 The Agent configures these capabilities in addition to the execution environment
-inherited from [Bashkit Worker](/built-ins/harnesses/bashkit-worker/).
+inherited from [Worker](/built-ins/harnesses/worker/).
 
 | Capability | Purpose |
 |---|---|
@@ -164,7 +164,7 @@ inherited from [Bashkit Worker](/built-ins/harnesses/bashkit-worker/).
 ## Existing conversations
 
 The dedicated Platform Chat harness and its interim Generic binding are retired. Existing platform
-conversations move to the managed Agent on Bashkit Worker while keeping their IDs, history, workspace files,
+conversations move to the managed Agent on Worker while keeping their IDs, history, workspace files,
 owners, and memory. Older custom agents, apps, triggers, and child harnesses retain
 their original execution bindings so their authored behavior is preserved; the retired
 harness remains stored for those bindings and historical accounting.

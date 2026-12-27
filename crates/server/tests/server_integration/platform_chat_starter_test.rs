@@ -48,7 +48,7 @@ async fn platform_chat_starter_is_unique_per_owner_even_after_archive() {
         .await
         .expect("initialize built-in harnesses");
     let platform_chat = backend
-        .get_harness_by_name(TEST_ORG_ID, "generic")
+        .get_harness_by_name(TEST_ORG_ID, "worker")
         .await
         .expect("load Platform Chat harness")
         .expect("Platform Chat harness is seeded");

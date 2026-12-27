@@ -4,7 +4,7 @@ description: Messages can now carry PDF attachments, uploaded through a new file
 date: 2026-09-12
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui, api]
 release: "0.26.0"
 links:

@@ -4,7 +4,7 @@ description: "Connect a Cloudflare account as a search account and the web_searc
 date: 2026-10-12
 kind: feature
 significance: minor
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui, api]
 release: "0.48.0"
 links:

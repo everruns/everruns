@@ -19,7 +19,7 @@ use everruns_framework_cli_host::{Fleet, FleetCommands};
 use everruns_integrations::bashkit::BashkitShellCapability;
 
 const OPENAI_MODEL: &str = "gpt-6.2-sol";
-const ANTHROPIC_MODEL: &str = "claude-sonnet-5-5";
+const ANTHROPIC_MODEL: &str = "claude-sonnet-5-6";
 
 const INSTRUCTIONS: &str = "\
 You administer this deployment. Its operations are available in your shell as \

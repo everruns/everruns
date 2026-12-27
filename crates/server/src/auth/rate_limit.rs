@@ -393,8 +393,30 @@ pub struct ApiRateLimiter {
 
 #[derive(Clone)]
 enum ApiBackend {
-    InMemory(Arc<KeyedLimiter>),
-    Valkey { client: ValkeyClient, limit: u32 },
+    InMemory {
+        clients: Arc<KeyedLimiter>,
+        planes: Arc<KeyedLimiter>,
+    },
+    Valkey {
+        client: ValkeyClient,
+        limit: u32,
+    },
+}
+
+/// A data plane's calls get this many times the per-address limit, counted
+/// apart from everything else.
+///
+/// Decision: one address there is not one person. A node calls for every
+/// session it runs (credentials, memory, connected accounts), and in the
+/// all-in-one mode the node, the executor and the console all call from
+/// loopback. Under the shared limit a burst after a restart refused an agent
+/// its credentials. The calls still have a ceiling, because the paths can be
+/// reached from outside in some deployments; each also checks its own token.
+const PLANE_LIMIT_FACTOR: u32 = 20;
+
+/// Whether `path` (below the API prefix) is one only data planes call.
+fn is_plane_path(path: &str) -> bool {
+    path.starts_with("/v1/injected/") || path.starts_with("/dp/v1/")
 }
 
 impl ApiRateLimiter {
@@ -405,9 +427,19 @@ impl ApiRateLimiter {
 
     pub fn from_env() -> Self {
         Self {
-            backend: ApiBackend::InMemory(Arc::new(RateLimiter::keyed(Quota::per_minute(
-                NonZeroU32::new(Self::api_rpm()).unwrap(),
-            )))),
+            backend: Self::in_memory(Self::api_rpm()),
+        }
+    }
+
+    fn in_memory(limit: u32) -> ApiBackend {
+        let limiter = |limit: u32| {
+            Arc::new(RateLimiter::keyed(Quota::per_minute(
+                NonZeroU32::new(limit).unwrap_or(NonZeroU32::MIN),
+            )))
+        };
+        ApiBackend::InMemory {
+            clients: limiter(limit),
+            planes: limiter(limit.saturating_mul(PLANE_LIMIT_FACTOR)),
         }
     }
 
@@ -432,15 +464,21 @@ impl ApiRateLimiter {
             == Some(0)
     }
 
-    pub async fn check(&self, ip: IpAddr) -> Result<(), RateLimitError> {
+    pub async fn check(&self, ip: IpAddr, path: &str) -> Result<(), RateLimitError> {
+        let plane = is_plane_path(path);
         match &self.backend {
-            ApiBackend::InMemory(limiter) => match limiter.check_key(&ip) {
-                Ok(_) => Ok(()),
-                Err(_) => Err(RateLimitError),
-            },
+            ApiBackend::InMemory { clients, planes } => {
+                let limiter = if plane { planes } else { clients };
+                limiter.check_key(&ip).map_err(|_| RateLimitError)
+            }
             ApiBackend::Valkey { client, limit } => {
-                let key = format!("rl:api:global:{ip}");
-                match client.check_rate_limit(&key, *limit, WINDOW_SECS).await {
+                let (key, limit) = if plane {
+                    let limit = limit.saturating_mul(PLANE_LIMIT_FACTOR);
+                    (format!("rl:api:planes:{ip}"), limit)
+                } else {
+                    (format!("rl:api:global:{ip}"), *limit)
+                };
+                match client.check_rate_limit(&key, limit, WINDOW_SECS).await {
                     Ok(_) => Ok(()),
                     Err(RateLimitCheckError::Exceeded) => {
                         tracing::debug!(ip = %ip, "API rate limit exceeded (valkey)");
@@ -461,7 +499,7 @@ pub async fn api_rate_limit_middleware(
     next: axum::middleware::Next,
 ) -> Response {
     let ip = extract_client_ip(&req);
-    if limiter.check(ip).await.is_err() {
+    if limiter.check(ip, req.uri().path()).await.is_err() {
         tracing::debug!(ip = %ip, "API rate limit exceeded");
         return RateLimitError.into();
     }
@@ -938,22 +976,20 @@ mod tests {
     async fn test_api_rate_limiter_allows_initial_requests() {
         let limiter = ApiRateLimiter::from_env();
         let ip = IpAddr::V4(Ipv4Addr::new(192, 168, 1, 100));
-        assert!(limiter.check(ip).await.is_ok());
+        assert!(limiter.check(ip, "/v1/agents").await.is_ok());
     }
 
     #[tokio::test]
     async fn test_api_rate_limiter_blocks_after_burst() {
         let limiter = ApiRateLimiter {
-            backend: ApiBackend::InMemory(Arc::new(RateLimiter::keyed(Quota::per_minute(
-                NonZeroU32::new(5).unwrap(),
-            )))),
+            backend: ApiRateLimiter::in_memory(5),
         };
         let ip = IpAddr::V4(Ipv4Addr::new(192, 168, 1, 101));
         for _ in 0..5 {
-            let _ = limiter.check(ip).await;
+            let _ = limiter.check(ip, "/v1/agents").await;
         }
         assert!(
-            limiter.check(ip).await.is_err(),
+            limiter.check(ip, "/v1/agents").await.is_err(),
             "Should block after exceeding limit"
         );
     }
@@ -961,17 +997,15 @@ mod tests {
     #[tokio::test]
     async fn test_api_rate_limiter_separate_ips() {
         let limiter = ApiRateLimiter {
-            backend: ApiBackend::InMemory(Arc::new(RateLimiter::keyed(Quota::per_minute(
-                NonZeroU32::new(2).unwrap(),
-            )))),
+            backend: ApiRateLimiter::in_memory(2),
         };
         let ip1 = IpAddr::V4(Ipv4Addr::new(10, 0, 0, 10));
         let ip2 = IpAddr::V4(Ipv4Addr::new(10, 0, 0, 11));
         for _ in 0..2 {
-            let _ = limiter.check(ip1).await;
+            let _ = limiter.check(ip1, "/v1/agents").await;
         }
-        assert!(limiter.check(ip1).await.is_err());
-        assert!(limiter.check(ip2).await.is_ok());
+        assert!(limiter.check(ip1, "/v1/agents").await.is_err());
+        assert!(limiter.check(ip2, "/v1/agents").await.is_ok());
     }
 
     // ============================================
@@ -1076,5 +1110,25 @@ mod tests {
                 .await
                 .is_ok()
         );
+    }
+
+    #[tokio::test]
+    async fn data_plane_calls_do_not_share_the_client_limit() {
+        // The all-in-one mode: every call comes from loopback.
+        let limiter = ApiRateLimiter {
+            backend: ApiRateLimiter::in_memory(2),
+        };
+        let ip = IpAddr::V4(Ipv4Addr::LOCALHOST);
+        let plane = "/v1/injected/connections/mcp";
+        for _ in 0..2 {
+            assert!(limiter.check(ip, "/v1/agents").await.is_ok());
+        }
+        assert!(limiter.check(ip, "/v1/agents").await.is_err());
+        for _ in 0..2 * PLANE_LIMIT_FACTOR {
+            assert!(limiter.check(ip, plane).await.is_ok());
+        }
+        assert!(limiter.check(ip, "/dp/v1/feed").await.is_err());
+        // A client cannot name a file or a tool to reach the larger limit.
+        assert!(!is_plane_path("/v1/files/v1/injected/x"));
     }
 }

@@ -1,7 +1,7 @@
 ---
 title: Slack
 description: Deploy an Everruns agent as a Slack bot through an Agent-owned channel, and let it react, update messages, upload files, and look up users with the slack capability.
-appliesTo: [framework, platform, cloud]
+appliesTo: [framework, platform]
 ---
 
 ## Framework
@@ -166,7 +166,7 @@ Use the channel Request URL shown in Everruns, under `/v1/channels/{channel_id}/
 | `bot_token` | Before use | Bot User OAuth Token (`xoxb-...`) for sending responses. It can be empty while you create the channel. |
 | `channel_id` | No | Restrict the channel to one channel, such as `C0123456789`. |
 | `team_id` | No | Slack workspace ID. |
-| `session_strategy` | No | `per_channel` for new channels, `per_thread`, or `per_user`. A stored channel that never set it reads as `per_thread`. |
+| `session_strategy` | No | `coordinated` for new channels, `per_channel`, `per_thread`, or `per_user`. A stored channel that never set it reads as `per_thread`. |
 | `response_policy` | No | `relevant_messages` for new channels, `mentions_only`, or `all_messages`. A stored channel that never set it reads as `all_messages`. |
 | `agent_surface_enabled` | No | `false` by default. Also serve Slack's agent pane; see [Agent Surface](#agent-surface). |
 
@@ -203,9 +203,12 @@ the turn, as this channel's bot, at most once per call. The Agent cannot choose
 another channel. To answer an earlier message from a later turn, it passes that
 message's `timestamp` (shown on each Slack message it reads) as `reply_to`, and
 the post goes to that message's thread. Only a timestamp one of the session's
-own Slack messages carried is accepted. Messages can be up to 12,000 characters of Markdown.
+own Slack messages carried is accepted. If a message from another thread
+arrives while a turn runs, a post without `reply_to` is refused with both
+threads named, so the Agent picks the thread it is answering instead of
+guessing. Messages can be up to 12,000 characters of Markdown.
 To share files the Agent made, it lists their session paths in `send_message`'s
-`files` (up to 10 files, 8 MiB combined). Slack shows them in the same thread,
+`files` (up to 10 files, 25 MiB combined). Slack shows them in the same thread,
 right under the text. The bot needs the `files:write` scope.
 Success means Slack accepted the post; the `conversation.message` event carries
 `platform`, `channel` and `message_ref`. For Slack, `message_ref` is the message
@@ -213,12 +216,28 @@ timestamp: use it as `timestamp` with `slack_update_message` when the Slack
 actions capability is enabled. If delivery is uncertain, the error says so;
 the Agent should not resend blindly because the message may already be visible.
 
-A turn started by a session schedule (the Agent's `create_schedule`), a
-wake-up after a thread or task finished, or another automatic input has no
-Slack message of its own. Its `send_message` goes to the conversation of the
-session's latest Slack message: inline in a direct message, top-level in a
+A turn with no Slack message of its own posts by what started it. A wake-up
+after a thread or task finished, a continuation or a reaction carries on
+earlier talk, so its `send_message` goes to the thread of the session's latest
+Slack message. A session schedule (the Agent's `create_schedule`) or another
+automatic input starts new talk: inline in a direct message, top-level in a
 `per_channel` channel, and in the thread for a `per_thread` session. A session
 that has never received a Slack message cannot post.
+
+To start new talk at the top of the channel from any turn, for example a
+daily report that comes due while the Agent is answering in a thread, the Agent
+passes `reply_to: "channel"`. That works for a session bound to the whole
+channel (`per_channel`, or a direct message); a `per_thread` session is refused,
+because a new top-level message there would start a thread no session follows.
+
+An agent started by another agent, as a subagent or thread, has no Slack
+conversation of its own. If its starter came from Slack, it can post into the
+starter's current thread instead, as the starter's bot, with its own name in
+bold in front of the message, after you allow it:
+`everruns agents helper-connections set --agent-id <helper> --kind slack --mode inherit`.
+It can only post and share files there: no other channel, no reply to an
+earlier message, no reactions. This is off by default, so a helper's messages
+stay with its starter, which posts the result.
 
 To run on a clock in a conversation from the start, before anyone has written,
 give a schedule trigger a Slack target instead: see
@@ -250,15 +269,48 @@ that does not exist, Everruns posts the same reply once more as plain text so
 it still arrives. Agents with the [Slack actions](#slack-actions) capability
 get these rules in their instructions.
 
+### Cards
+
+A reply can carry one card: an `a2ui` code block that Everruns draws as
+native Slack blocks, with lists of facts, tables, status badges and buttons.
+A chart is shown as a table of its data. Every Agent with Slack gets a
+`slack-cards` [skill](/features/skills/) that shows the shape, so reports,
+counts and decisions arrive as cards without card rules in the Agent's own
+instructions. Ask for it in plain words, for example "for any report, use
+the slack-cards skill".
+
+````markdown
+**Weekly report · Dec 14-18**
+Shipped 17, one blocked.
+
+```a2ui
+{"version":"1.0","createSurface":{"surfaceId":"report","components":[...]}}
+```
+````
+
 ## Session Strategies
 
 | Strategy | Behavior | Tag Pattern |
 |----------|----------|-------------|
+| `coordinated` | One coordinator session serves the channel; work runs in threads. | `slack:channel:{channel}` (the coordinator) |
 | `per_thread` | Each Slack thread is a separate session. | `slack:thread:{thread_ts}` |
 | `per_channel` | One session serves the channel. | `slack:channel:{channel}` |
 | `per_user` | One session serves each Slack user. | `slack:user:{user}` |
 
-New channels start with `per_channel`, so the agent keeps one conversation per Slack channel. Use `per_thread` when every thread is a separate request, such as a support queue.
+New channels start with `coordinated`: one agent in the channel that hands real work to threads. Use `per_thread` when every thread is a separate request, such as a support queue.
+
+### One agent, with threads
+
+In a `coordinated` channel one coordinator session hears the whole Slack channel, the way `per_channel` does. When someone asks for real work, the coordinator starts a [thread](/capabilities/threads/) for it, and the thread answers the person in the Slack conversation where they asked. Later messages in that Slack thread go straight to the thread doing the work.
+
+- **Routing.** A Slack conversation with no work in it goes to the coordinator. Once work has spoken there, the organization's decision model picks which thread a new message continues, or the coordinator when it starts something new or nobody is sure. One Slack thread can carry several pieces of work, and one piece of work can answer in several Slack threads.
+- **Context.** A routed message carries the lines of its Slack conversation the receiving session did not see (up to 20), and names the other work in that conversation. Sessions share memory, not history.
+- **Awareness.** Each message a thread takes leaves a one-line note for the coordinator, shown with its next message. Notes never start a turn.
+- **Labels.** When more than one thread has spoken in a Slack conversation, each thread's post starts with `↳ <thread title>`.
+- **Direct messages.** Each DM has its own coordinator, so work started in a DM stays with that person.
+- **Schedules** run in the coordinator, as they do in a `per_channel` channel.
+
+Choosing `coordinated` turns on the agent's Threads and Agent memory capabilities when they are missing. An agent without them still works; every message then goes to the coordinator.
 
 ## How It Works
 
@@ -474,7 +526,7 @@ arrive with its message. This tool is for Agents that reply directly.
 | `session_path` | string | conditional | Existing text or binary file in the session workspace |
 | `initial_comment` | string | no | Message posted alongside the file |
 
-Content is capped at 8 MiB.
+Content is capped at 25 MiB.
 
 ### Notes
 

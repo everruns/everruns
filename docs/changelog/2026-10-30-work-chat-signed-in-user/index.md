@@ -4,7 +4,7 @@ description: The Work Chat sidebar shows the signed-in person's name, plus email
 date: 2026-10-30
 kind: improvement
 significance: minor
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui]
 links:
   docs: [/features/channels/#work-chat]

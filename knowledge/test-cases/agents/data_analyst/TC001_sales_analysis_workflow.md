@@ -1,7 +1,7 @@
 ---
 type: Test Case
 title: "TC001: Sales Analysis Workflow"
-description: "Verify that an agent on the **Data Analyst** harness can load CSV data into a SQL database, analyze it, render a chart, and persist a correction to cross-session memory."
+description: "Verify that a data analysis agent (the Worker harness plus `session_sql_database`, `openui` and `data_knowledge`) can load CSV data into a SQL database, analyze it, render a chart, and persist a correction to cross-session memory."
 tags:
   - everruns
   - test-case
@@ -12,21 +12,22 @@ tags:
 
 ## Description
 
-Verify that an agent on the **Data Analyst** harness can load CSV data into a SQL database, analyze it, render a chart, and persist a correction to cross-session memory.
+Verify that a data analysis agent (the Worker harness plus `session_sql_database`, `openui` and `data_knowledge`) can load CSV data into a SQL database, analyze it, render a chart, and persist a correction to cross-session memory.
 
-Exercises the 6-step analysis pipeline (recall → inspect → plan → execute → visualize → learn) and validates that bundled capabilities wire together: `session_sql_database`, `openui`, `stateless_todo_list`, `data_knowledge`.
+Exercises a recall → inspect → plan → execute → visualize → learn analysis flow and validates that the agent's capabilities wire together: `session_sql_database`, `openui`, `stateless_todo_list`, `data_knowledge`.
 
 ## Preconditions
 
 - Control-plane running (`just start-dev` or `just start-all`)
 - LLM API key configured
-- Built-in `data-analyst` harness provisioned (automatic on org init)
+- Built-in `worker` harness provisioned (automatic on org init)
 
 ## Test Data
 
 | Field | Value |
 |-------|-------|
-| Harness | `data-analyst` |
+| Harness | `worker` |
+| Added capabilities | `session_sql_database`, `openui`, `data_knowledge` |
 | Agent name | Sales Analyst |
 | Database | `sales` |
 | Table | `orders(id, product, category, amount, order_date)` |
@@ -54,7 +55,7 @@ id,product,category,amount,order_date
 
 ## Steps
 
-1. **Create an agent** named "Sales Analyst" with the `data-analyst` harness.
+1. **Create an agent** named "Sales Analyst" with the `worker` harness and the capabilities above.
 
 2. **Start a session** on that agent.
 
@@ -70,7 +71,7 @@ id,product,category,amount,order_date
 
 ### Harness & Capabilities
 
-- The `data-analyst` harness exists and inherits from `generic`.
+- The `worker` harness exists and inherits from `base`.
 - Agent has access to `sql_execute`, `sql_query`, `sql_schema`, the file tools, and OpenUI rendering.
 - `/memory/agent/` is mounted in the session.
 - Session workspace contains the `/knowledge/` scaffold (`tables/`, `business/`, `queries/`).

@@ -12,10 +12,9 @@ export type AgentStatus = "active" | "archived" | "deleted";
 
 export interface AgentHarnessSummary {
   localizations?: EntityLocalizations;
-  id: string | null;
+  /** Preset name: `base`, `conversation`, `worker` or `coding`. */
   name: string | null;
   display_name: string | null;
-  source: "explicit" | "organization_default";
   status: "active" | "archived" | "deleted" | "unresolved";
 }
 
@@ -75,7 +74,7 @@ export interface Agent {
   /** Avatar shown in the UI, the A2A Agent Card and the agent's Slack app. */
   avatar?: AgentAvatar | null;
   system_prompt: string;
-  /** Base execution harness this agent runs on. Required; defaults to the organization default (Conversation for new organizations). */
+  /** Internal id of the harness preset row; use `effective_harness.name`. */
   harness_id: string;
   default_model_id: string | null;
   /** Organization model the agent follows instead of `default_model_id`. */

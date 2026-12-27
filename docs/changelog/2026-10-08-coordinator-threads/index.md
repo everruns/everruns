@@ -4,7 +4,7 @@ description: "Platform Chat and Framework agents can hand focused work to child 
 date: 2026-10-08
 kind: feature
 significance: notable
-products: [platform, cloud, framework]
+products: [platform, framework]
 surfaces: [ui, agent, code]
 release: "0.45.0"
 links:

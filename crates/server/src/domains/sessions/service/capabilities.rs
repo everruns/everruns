@@ -121,9 +121,8 @@ impl SessionService {
     /// available in this deployment.
     ///
     /// The effective capability set (harness chain + agent + session) may name
-    /// built-in capabilities that are feature-gated (e.g. `container_sandbox`
-    /// behind `FEATURE_CONTAINER_SANDBOX`). When such a capability is disabled it
-    /// is absent from the registry, its tools never register, and the session
+    /// built-in capabilities that have been retired. A retired capability
+    /// is absent from the registry. Its tools never register, and the session
     /// silently runs without them — degrading into a different execution
     /// environment. Rather than degrade silently, fail with a clear error naming
     /// the unavailable capabilities.
@@ -235,7 +234,11 @@ impl SessionService {
                         "declarative capability {cap_ref} has malformed definition: {error}"
                     )
                 })?;
-            for dep in definition.dependencies {
+            let installed = definition
+                .installs
+                .into_iter()
+                .map(|installed| installed.capability_ref);
+            for dep in definition.dependencies.into_iter().chain(installed) {
                 if !capability_ids.contains(&dep) {
                     capability_ids.push(dep);
                 }

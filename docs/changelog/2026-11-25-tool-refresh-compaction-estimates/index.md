@@ -4,7 +4,7 @@ description: "Provider-owned request projections exclude unused tool declaration
 date: 2026-11-25
 kind: fix
 significance: minor
-products: [platform, framework, cloud]
+products: [platform, framework]
 release: "0.54.0"
 surfaces: [agent, ui]
 links:

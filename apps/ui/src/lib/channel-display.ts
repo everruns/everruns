@@ -68,8 +68,6 @@ export function getChannelTypeDisplayName(channelType: ChannelType): string {
       return "Work Chat";
     case "api":
       return "Agent API";
-    case "public_chat":
-      return "Public Chat";
     case "voice":
       return "Voice";
     case "poppy":
@@ -94,6 +92,8 @@ export function getSessionStrategyDisplayName(strategy: SessionStrategy): string
       return "Per Channel";
     case "per_user":
       return "Per User";
+    case "coordinated":
+      return "One Agent, With Threads";
   }
 }
 

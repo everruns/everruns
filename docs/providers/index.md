@@ -128,7 +128,8 @@ every agent uses; a preset is an alternative set an agent can pick under
 - **One preset per connected provider**, such as **OpenAI** or **Gemini**,
   filled from that provider's recommended models. These are read only and
   follow new recommendations. If a recommended model is not enabled in your
-  organization, the provider's next recommended model is used and marked.
+  organization, the previous model of the same family is used if you have it,
+  otherwise the provider's next recommended model, and the job is marked.
 - **Your own presets**: start blank or duplicate any preset, then change jobs
   one at a time. A job left as **Organization default** follows the Defaults
   tab.

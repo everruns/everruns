@@ -1,7 +1,6 @@
 import { hasSlackCredentials } from "@/components/agents/integrations/slack-setup-guidance";
 import type {
   AgentChannel,
-  PublicChatChannelConfig,
   ScheduleChannelConfig,
   SlackChannelConfig,
   VoiceChannelConfig,
@@ -18,10 +17,6 @@ export function channelDisplayName(channel: AgentChannel): string {
     const config = channel.channel_config as ScheduleChannelConfig;
     return config.message?.trim() || "Scheduled invocation";
   }
-  if (channel.channel_type === "public_chat") {
-    const config = channel.channel_config as PublicChatChannelConfig;
-    return config.branding?.display_name?.trim() || "Public Chat";
-  }
   if (channel.channel_type === "slack") {
     const config = channel.channel_config as SlackChannelConfig;
     return config.channel_id ? `Slack · ${config.channel_id}` : "Slack";
@@ -29,26 +24,10 @@ export function channelDisplayName(channel: AgentChannel): string {
   return getChannelTypeDisplayName(channel.channel_type);
 }
 
-/** Who can reach a Public Chat, in words. */
-export function publicChatAccess(channel: AgentChannel): string {
-  const config = channel.channel_config as PublicChatChannelConfig;
-  const auth = channel.auth ?? config.auth;
-  if (auth && auth.mode !== "anonymous") return "Only people who sign in";
-  if (config.anonymous === false) return "Nobody yet: turn on a sign-in";
-  if (config.token_configured || config.token) return "People with the link and token";
-  return "Anyone with the link";
-}
-
 /** One short line of what matters about this channel's setup. */
 export function channelFacts(channel: AgentChannel): string[] {
   const facts = [getChannelTypeDisplayName(channel.channel_type)];
   switch (channel.channel_type) {
-    case "public_chat": {
-      const config = channel.channel_config as PublicChatChannelConfig;
-      facts.push(publicChatAccess(channel));
-      if (config.captcha?.enabled) facts.push("Bot check on");
-      break;
-    }
     case "work_chat": {
       const config = channel.channel_config as { interface_mode?: string };
       facts.push(
@@ -118,12 +97,6 @@ export const CHANNEL_STATUS_LABEL: Record<ChannelStatus, string> = {
   draft: "Draft",
   needs_setup: "Needs setup",
 };
-
-/** The hosted page a Public Chat serves, on this deployment's own origin. */
-export function publicChatUrl(channelId: string): string {
-  const origin = typeof window === "undefined" ? "" : window.location.origin;
-  return `${origin}/public-chat/${channelId}`;
-}
 
 /** "2 hours ago", or "Never" for a channel nobody has used. */
 export function lastUsedLabel(value?: string | null): string {

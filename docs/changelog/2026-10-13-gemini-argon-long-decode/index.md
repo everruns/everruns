@@ -4,7 +4,7 @@ description: "Gemini 4 Argon can continue beyond a single stream, preserving the
 date: 2026-10-13
 kind: feature
 significance: notable
-products: [framework, platform, cloud]
+products: [framework, platform]
 release: "0.49.0"
 surfaces: [api, ui]
 links:

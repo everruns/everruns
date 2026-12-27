@@ -259,6 +259,11 @@ pub struct ObjectStoreBlobStore {
     inner: Arc<dyn ObjectStore>,
     prefix: String,
     backend_name: &'static str,
+    /// Whether the backend keeps object attributes (Content-Type and the
+    /// recovery metadata). object_store's local filesystem refuses puts that
+    /// carry any, so the `fs` backend writes the bytes alone; PostgreSQL still
+    /// holds every row the recovery record would rebuild.
+    attributes: bool,
 }
 
 impl ObjectStoreBlobStore {
@@ -268,6 +273,30 @@ impl ObjectStoreBlobStore {
             inner,
             prefix: prefix.trim_matches('/').to_string(),
             backend_name,
+            attributes: true,
+        }
+    }
+
+    /// A directory on the local disk (`STORAGE_BLOB_BACKEND=fs`): one machine
+    /// installs that keep bytes beside PostgreSQL instead of in a bucket.
+    /// Keys map to files under `root`, so a bucket copied down with the same
+    /// keys (`aws s3 sync s3://bucket/<prefix> <root>/<prefix>`) serves as is.
+    pub fn local(root: &std::path::Path, prefix: &str) -> Result<Self> {
+        std::fs::create_dir_all(root)
+            .with_context(|| format!("create blob directory {}", root.display()))?;
+        let store = object_store::local::LocalFileSystem::new_with_prefix(root)
+            .with_context(|| format!("open blob directory {}", root.display()))?
+            .with_automatic_cleanup(true);
+        let mut this = Self::new(Arc::new(store), prefix, "fs");
+        this.attributes = false;
+        Ok(this)
+    }
+
+    fn put_attributes(&self, metadata: &BlobMetadata) -> Attributes {
+        if self.attributes {
+            metadata.to_attributes()
+        } else {
+            Attributes::new()
         }
     }
 
@@ -346,7 +375,7 @@ impl BlobStore for ObjectStoreBlobStore {
     async fn put(&self, key: &str, bytes: Vec<u8>, metadata: &BlobMetadata) -> Result<()> {
         let path = self.object_path(key);
         let opts = PutOptions {
-            attributes: metadata.to_attributes(),
+            attributes: self.put_attributes(metadata),
             ..Default::default()
         };
         self.inner
@@ -367,7 +396,7 @@ impl BlobStore for ObjectStoreBlobStore {
 
         let path = self.object_path(key);
         let opts = object_store::PutMultipartOptions {
-            attributes: metadata.to_attributes(),
+            attributes: self.put_attributes(metadata),
             ..Default::default()
         };
         let upload = self
@@ -541,10 +570,19 @@ impl BlobStoreConfig {
 /// - `STORAGE_BLOB_BACKEND=db` (default) → `Ok(None)`: bytes stay inline in
 ///   PostgreSQL (current behavior).
 /// - `STORAGE_BLOB_BACKEND=s3` → `Ok(Some(..))`: bytes offload to S3.
+/// - `STORAGE_BLOB_BACKEND=fs` → `Ok(Some(..))`: bytes go to `STORAGE_FS_ROOT`
+///   on the local disk, under the same keys (and `STORAGE_S3_PREFIX`, so a
+///   bucket copied down keeps working).
 pub fn blob_store_from_env() -> Result<Option<SharedBlobStore>> {
     let backend = env_string("STORAGE_BLOB_BACKEND", "db");
     match backend.as_str() {
         "db" | "" => Ok(None),
+        "fs" => {
+            let (root, prefix) = local_root_from_env()?;
+            let store = ObjectStoreBlobStore::local(&root, &prefix)?;
+            tracing::info!(root = %root.display(), prefix = %prefix, "Object-storage blob backend enabled (local directory)");
+            Ok(Some(Arc::new(store)))
+        }
         "s3" => {
             let config = BlobStoreConfig::from_env()?;
             let store = ObjectStoreBlobStore::s3_from_config(&config)?;
@@ -557,15 +595,25 @@ pub fn blob_store_from_env() -> Result<Option<SharedBlobStore>> {
             Ok(Some(Arc::new(store)))
         }
         other => {
-            anyhow::bail!("unknown STORAGE_BLOB_BACKEND={other:?} (expected \"db\" or \"s3\")")
+            anyhow::bail!(
+                "unknown STORAGE_BLOB_BACKEND={other:?} (expected \"db\", \"s3\" or \"fs\")"
+            )
         }
     }
+}
+
+/// `STORAGE_FS_ROOT` and the key prefix for the `fs` backend.
+fn local_root_from_env() -> Result<(std::path::PathBuf, String)> {
+    let root = env_opt_string("STORAGE_FS_ROOT")
+        .context("STORAGE_BLOB_BACKEND=fs requires STORAGE_FS_ROOT to be set")?;
+    Ok((root.into(), env_string("STORAGE_S3_PREFIX", "")))
 }
 
 #[derive(Debug, PartialEq, Eq)]
 enum KnowledgeBlobBackend {
     Inherit,
     S3,
+    Fs,
 }
 
 impl KnowledgeBlobBackend {
@@ -573,7 +621,8 @@ impl KnowledgeBlobBackend {
         match value {
             "inherit" => Ok(Self::Inherit),
             "s3" => Ok(Self::S3),
-            _ => anyhow::bail!("unknown KNOWLEDGE_STORAGE_BACKEND (expected inherit or s3)"),
+            "fs" => Ok(Self::Fs),
+            _ => anyhow::bail!("unknown KNOWLEDGE_STORAGE_BACKEND (expected inherit, s3 or fs)"),
         }
     }
 }
@@ -586,6 +635,10 @@ pub fn knowledge_blob_store_from_env() -> Result<Option<SharedBlobStore>> {
         KnowledgeBlobBackend::S3 => Ok(Some(Arc::new(ObjectStoreBlobStore::s3_from_config(
             &BlobStoreConfig::from_env()?,
         )?))),
+        KnowledgeBlobBackend::Fs => {
+            let (root, prefix) = local_root_from_env()?;
+            Ok(Some(Arc::new(ObjectStoreBlobStore::local(&root, &prefix)?)))
+        }
     }
 }
 
@@ -602,6 +655,10 @@ mod tests {
         assert_eq!(
             KnowledgeBlobBackend::parse("s3").unwrap(),
             KnowledgeBlobBackend::S3
+        );
+        assert_eq!(
+            KnowledgeBlobBackend::parse("fs").unwrap(),
+            KnowledgeBlobBackend::Fs
         );
         assert!(KnowledgeBlobBackend::parse("db").is_err());
         let error = KnowledgeBlobBackend::parse("invalid-sensitive-input").unwrap_err();
@@ -621,6 +678,63 @@ mod tests {
             .unwrap();
         let got = store.get("workspaces/a/files/b").await.unwrap();
         assert_eq!(got.as_deref(), Some(b"hello".as_slice()));
+    }
+
+    #[tokio::test]
+    async fn local_directory_serves_keys_copied_from_a_bucket() {
+        // A bucket synced down keeps its keys as file paths; the fs backend
+        // must read them and write new ones the same way, despite object
+        // attributes the local filesystem cannot keep.
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(root.path().join("prod/workspaces/a/files")).unwrap();
+        std::fs::write(root.path().join("prod/workspaces/a/files/old"), b"copied").unwrap();
+
+        let store = ObjectStoreBlobStore::local(root.path(), "prod").unwrap();
+        assert_eq!(store.backend_name(), "fs");
+        let got = store.get("workspaces/a/files/old").await.unwrap();
+        assert_eq!(got.as_deref(), Some(b"copied".as_slice()));
+
+        let m = meta().with_content_type(Some("text/plain".into()));
+        store
+            .put("workspaces/a/files/new", b"hello".to_vec(), &m)
+            .await
+            .unwrap();
+        assert_eq!(
+            std::fs::read(root.path().join("prod/workspaces/a/files/new")).unwrap(),
+            b"hello"
+        );
+        let body: BlobByteStream = Box::pin(futures::stream::iter(vec![Ok(Bytes::from_static(
+            b"streamed",
+        ))]));
+        store
+            .put_stream("workspaces/a/files/s", body, 1024, &m)
+            .await
+            .unwrap();
+        assert_eq!(
+            store.get("workspaces/a/files/s").await.unwrap().as_deref(),
+            Some(b"streamed".as_slice())
+        );
+
+        let mut keys: Vec<String> = store
+            .list_with_prefix("workspaces/a/", None)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|o| o.key)
+            .collect();
+        keys.sort();
+        assert_eq!(
+            keys,
+            [
+                "workspaces/a/files/new",
+                "workspaces/a/files/old",
+                "workspaces/a/files/s"
+            ]
+        );
+
+        store.delete("workspaces/a/files/old").await.unwrap();
+        store.delete("workspaces/a/files/old").await.unwrap();
+        assert!(store.get("workspaces/a/files/old").await.unwrap().is_none());
     }
 
     #[tokio::test]

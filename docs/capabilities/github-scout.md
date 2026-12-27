@@ -1,7 +1,7 @@
 ---
 title: GitHub Scout
 description: Blueprint-only GitHub repository exploration capability that spawns read-only scout subagents.
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 | | |
@@ -53,7 +53,7 @@ GitHub Scout uses the existing GitHub user connection. In local and compatibilit
 
 ## Included Examples
 
-The adoptable **Coding (Daytona)** and **Coding (Container)** harness examples include `github_scout`, so coding agents based on those examples can delegate GitHub repository lookup work to Scout.
+The built-in [Coding](/built-ins/harnesses/coding/) harness includes `github_scout`, so coding agents can delegate GitHub repository lookup work to Scout.
 
 ## See Also
 

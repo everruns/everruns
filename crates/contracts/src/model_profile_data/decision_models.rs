@@ -6,6 +6,7 @@
 /// Provider selection remains explicit.
 pub fn openrouter_decision_model_id(model: &str) -> &str {
     match model {
+        "jev-1.16.0" => "typesafe/jev-1.16",
         "jev-1.14.0" => "typesafe/jev-1.14",
         "jev-1.13.0" => "typesafe/jev-1.13",
         "jev-latest" | "typesafe/jev-latest" => "~typesafe/jev-latest",
@@ -33,6 +34,7 @@ mod tests {
             .iter()
             .map(|entry| openrouter_decision_model_id(&entry.model_id))
             .collect();
+        assert!(wire_ids.contains(&"typesafe/jev-1.16"));
         assert!(wire_ids.contains(&"typesafe/jev-1.14"));
         assert!(wire_ids.contains(&"typesafe/jev-1.13"));
         assert!(wire_ids.contains(&"~typesafe/jev-latest"));
@@ -50,6 +52,7 @@ mod tests {
             "jev-preview",
             "other/jev-1.14.0",
             "typesafe/jev-1.14-20261014",
+            "typesafe/jev-1.16-20261216",
         ] {
             assert_eq!(openrouter_decision_model_id(opaque), opaque);
         }

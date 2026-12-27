@@ -81,6 +81,7 @@ async fn analyze_maps_provider_quota_failure_to_safe_actionable_error() {
 
     let error = AnalyzeAgent {
         harness_id: None,
+        harness: None,
         initial_files: vec![],
         system_prompt: Some("Be helpful.".to_string()),
         capabilities: Vec::new(),
@@ -200,14 +201,15 @@ async fn create_test_harness(db: &StorageBackend, name: &str) -> HarnessId {
 }
 
 #[tokio::test]
-async fn create_agent_defaults_to_conversation_harness() {
+async fn create_agent_defaults_to_base_harness() {
+    // No org default harness: an agent that names none runs on Base.
     let db = Arc::new(StorageBackend::test_database());
     let ctx = ctx_with_role(db.clone(), OrgRole::Owner).await;
     crate::setup::org_init::initialize_org_harnesses(&db, DEFAULT_ORG_ID)
         .await
         .unwrap();
-    let conversation_id = db
-        .get_harness_by_name(DEFAULT_ORG_ID, "conversation")
+    let base_id = db
+        .get_harness_by_name(DEFAULT_ORG_ID, "base")
         .await
         .unwrap()
         .unwrap()
@@ -218,18 +220,31 @@ async fn create_agent_defaults_to_conversation_harness() {
         .await
         .expect("agent is created");
 
-    assert_eq!(created.harness_id, conversation_id);
+    assert_eq!(created.harness_id, base_id);
 }
 
 #[tokio::test]
-async fn create_and_update_agent_resolve_harness_name_and_id() {
+async fn create_and_update_agent_resolve_harness_presets_by_name() {
     let db = Arc::new(StorageBackend::test_database());
     let ctx = ctx_with_role(db.clone(), OrgRole::Owner).await;
-    let first_harness_id = create_test_harness(&db, "agent-harness-one").await;
-    let second_harness_id = create_test_harness(&db, "agent-harness-two").await;
+    crate::setup::org_init::initialize_org_harnesses(&db, DEFAULT_ORG_ID)
+        .await
+        .unwrap();
+    let preset = |name: &'static str| {
+        let db = db.clone();
+        async move {
+            db.get_harness_by_name(DEFAULT_ORG_ID, name)
+                .await
+                .unwrap()
+                .unwrap()
+                .id
+        }
+    };
+    let first_harness_id = preset("worker").await;
+    let second_harness_id = preset("conversation").await;
 
     let mut req = basic_agent_request("named-harness-agent");
-    req.harness_name = Some("agent-harness-one".to_string());
+    req.harness_name = Some("worker".to_string());
     let created = CreateAgent(req).run(&ctx).await.expect("agent is created");
     assert_eq!(created.harness_id, first_harness_id);
 
@@ -276,13 +291,13 @@ async fn create_and_update_agent_resolve_harness_name_and_id() {
         req: UpdateAgentRequest {
             service_actor_id: crate::storage::UpdateField::Unchanged,
 
-            harness_id: Some(second_harness_id),
+            harness_name: Some("conversation".to_string()),
             ..update_prompt_request("changed harness")
         },
     }
     .run(&ctx)
     .await
-    .expect("agent harness changes by id");
+    .expect("agent harness changes by name");
     assert_eq!(changed.harness_id, second_harness_id);
 }
 

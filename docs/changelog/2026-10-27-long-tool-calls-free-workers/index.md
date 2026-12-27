@@ -4,7 +4,7 @@ description: A server-side tool call running past 5 minutes keeps running on the
 date: 2026-10-27
 kind: improvement
 significance: minor
-products: [platform, cloud]
+products: [platform]
 release: "0.50.1"
 surfaces: [api]
 links:

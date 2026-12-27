@@ -14,7 +14,7 @@
 // always fine.
 
 use everruns_capabilities::capabilities::SessionSandboxCapability;
-use everruns_capabilities::capabilities::{DataKnowledgeCapability, SubagentCapability};
+use everruns_capabilities::capabilities::SubagentCapability;
 use everruns_contracts::typed_id::SessionId;
 use everruns_core::builtins::{AgentMemoryCapability, InfinityContextCapability, SkillsCapability};
 use everruns_core::capabilities::{Capability, SystemPromptContext};
@@ -22,7 +22,7 @@ use everruns_core::capabilities::{Capability, SystemPromptContext};
 async fn assert_contribution_under(cap: &dyn Capability, max_bytes: usize) {
     let ctx = SystemPromptContext::without_file_store(SessionId::new());
     let prompt = cap
-        .system_prompt_contribution(&ctx)
+        .system_prompt_contribution(&ctx, &serde_json::Value::Null)
         .await
         .unwrap_or_else(|| panic!("{} did not contribute a prompt", cap.id()));
     assert!(
@@ -86,5 +86,4 @@ async fn mounted_data_prompts_within_budget() {
     // index.md navigation) to the system-prompt contribution, taking it to 342
     // bytes. The content is intentional first-turn guidance, so ratchet the cap up
     // per this file's policy rather than trimming it.
-    assert_contribution_under(&DataKnowledgeCapability, 350).await;
 }

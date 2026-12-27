@@ -4,7 +4,7 @@ description: The hosted chat no longer closes the live session stream after half
 date: 2026-10-30
 kind: fix
 significance: minor
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui]
 links:
   docs: [/features/channels/#work-chat]

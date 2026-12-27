@@ -1,7 +1,7 @@
 ---
 title: Agent Skills
 description: Discover and activate portable skill packages from the session workspace at runtime.
-appliesTo: [framework, platform, cloud]
+appliesTo: [framework, platform]
 # The feature page shares this title; keep the <title> distinct for search results.
 head:
   - tag: title

@@ -135,6 +135,10 @@ durable 9.1m to 2-3m.
   runner. Its image build retries at one slot after a two-slot attempt while
   retaining the production optimization and LTO settings. Other packages
   retain their existing parallelism; this is not an alternate release profile.
+- **Release binaries build on free standard runners.** Decision (2026-12-24):
+  the paid 8-core runner tried from 2026-12-17 built the amd64 server in 21-33
+  minutes against 43-58 on `ubuntu-latest`, at about $0.65 a build. That buys
+  speed only, so it is gone; the CI policy check rejects bringing it back.
 - **Server and tools image completion have bounded headroom and progress evidence.** The
   [amd64 server job](https://github.com/everruns/everruns/actions/runs/48357756934/job/148495794584)
   reached its 120-minute deadline after about 85 minutes without a Cargo progress

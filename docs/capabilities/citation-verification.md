@@ -1,7 +1,7 @@
 ---
 title: Citation Verification
 description: Verify that each cited source actually supports the claim it is attached to, stamping a faithfulness verdict on every citation produced by any feed.
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 | | |
@@ -45,7 +45,7 @@ Each citation gets one of three verdicts, shown as a badge on the chip preview a
 ## Notes
 
 - **Feed-agnostic**: verifies citations from any feed via the shared render contract, so evals can hold the feed fixed and vary only the verifier.
-- **Opt-in**: add `citation_verification` in `heuristic` mode to a canonical harness to verify citations with no model cost. Deprecated Generic includes it.
+- **Opt-in**: add `citation_verification` in `heuristic` mode to a canonical harness to verify citations with no model cost.
 - **`llm` mode needs a utility model**: with none configured it degrades gracefully to the heuristic rather than failing.
 - **No new data egress**: the verifier reasons only over text the feed already retrieved.
 

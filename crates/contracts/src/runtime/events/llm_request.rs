@@ -69,6 +69,12 @@ pub struct LlmRequestPart {
     /// are not messages.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message_id: Option<String>,
+    /// Where the data plane stored the part, `<pack>.<offset>`: the object
+    /// that holds a call's new parts and the byte the part starts at.
+    /// Absent for a part stored on its own or by the control plane.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(example = "4be1c0a9d2f35e78.18204"))]
+    pub at: Option<String>,
 }
 
 /// A captured provider body, split into parts.
@@ -110,6 +116,7 @@ impl Parts {
             bytes: bytes.len() as u64,
             role: None,
             message_id: None,
+            at: None,
         };
         if self.seen.insert(digest.clone()) {
             self.out.push(RequestPartBytes { digest, bytes });
@@ -119,8 +126,8 @@ impl Parts {
 }
 
 impl LlmRequestRef {
-    /// Every digest the request names, each once, in first-use order.
-    pub fn digests(&self) -> Vec<&str> {
+    /// Every distinct part the request names, in first-use order.
+    fn distinct_parts(&self) -> impl Iterator<Item = &LlmRequestPart> {
         let mut seen = std::collections::HashSet::new();
         let body = self
             .body
@@ -130,9 +137,41 @@ impl LlmRequestRef {
             .iter()
             .chain(self.tools.iter())
             .chain(body)
+            .filter(move |part| seen.insert(part.digest.as_str()))
+    }
+
+    /// Every digest the request names, each once, in first-use order.
+    pub fn digests(&self) -> Vec<&str> {
+        self.distinct_parts()
             .map(|part| part.digest.as_str())
-            .filter(|digest| seen.insert(*digest))
             .collect()
+    }
+
+    /// [`Self::digests`] with each part's place, as the data plane's
+    /// `prompt-parts` read takes them: `<digest>@<pack>.<offset>.<bytes>`,
+    /// or the bare digest of a part with no place.
+    pub fn locators(&self) -> Vec<String> {
+        self.distinct_parts()
+            .map(|part| match &part.at {
+                Some(at) => format!("{}@{at}.{}", part.digest, part.bytes),
+                None => part.digest.clone(),
+            })
+            .collect()
+    }
+
+    /// Record where each part is stored, as `at` answers for its digest.
+    pub fn place(&mut self, at: impl Fn(&str) -> Option<String>) {
+        let body = self.body.iter_mut().flat_map(|body| {
+            std::iter::once(&mut body.envelope).chain(body.arrays.values_mut().flatten())
+        });
+        for part in self
+            .messages
+            .iter_mut()
+            .chain(self.tools.iter_mut())
+            .chain(body)
+        {
+            part.at = at(&part.digest);
+        }
     }
 
     /// The request recorded in a stored `llm.generation` payload, when its
@@ -414,6 +453,24 @@ mod tests {
             serde_json::to_value(&original.tools).unwrap()
         );
         assert_eq!(data.request_body, original.request_body);
+    }
+
+    #[test]
+    fn a_placed_part_is_asked_for_by_its_place() {
+        let mut data = call(vec![RuntimeMessage::user("hi")]);
+        data.detach_request();
+        let mut request = *data.request.unwrap();
+        let first = request.messages[0].clone();
+        // Unplaced, the event reads as it did before places existed.
+        assert_eq!(request.locators(), request.digests());
+        assert!(!serde_json::to_string(&request).unwrap().contains("\"at\""));
+
+        request.place(|digest| (digest == first.digest).then(|| "00ff.12".into()));
+        assert_eq!(
+            request.locators()[0],
+            format!("{}@00ff.12.{}", first.digest, first.bytes)
+        );
+        assert_eq!(request.locators()[1], request.digests()[1]);
     }
 
     #[test]

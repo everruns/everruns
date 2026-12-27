@@ -11,6 +11,9 @@ pub use everruns_core::mcp::oauth::McpTokenStore as TokenStore;
 pub use everruns_core::mcp::oauth::RegisteredClient as ClientRegistration;
 /// An OAuth grant. Serialize only into an application-owned secret store.
 pub use everruns_core::mcp::oauth::TokenSet as OAuthTokens;
+/// A Client ID Metadata Document: publish one to sign in as a URL-identified
+/// client, or check one an authorization server fetched.
+pub use everruns_core::mcp::oauth::{ClientMetadataAuthMethod, ClientMetadataDocument};
 
 /// MCP authentication failed without exposing credentials or upstream bodies.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -210,6 +213,38 @@ impl OAuthLogin {
             client_name,
             client,
             scope,
+        )
+        .await
+        .map(|prepared| Self { prepared })
+        .map_err(|_| AuthError("could not prepare OAuth login"))
+    }
+    /// Prepare login identifying the application by its Client ID Metadata
+    /// Document (CIMD): `client_metadata_url` is the HTTPS URL where the
+    /// application publishes a public-client document (build one with
+    /// [`ClientMetadataDocument::public_client`]) listing `redirect_uri`.
+    ///
+    /// Used when the authorization server advertises
+    /// `client_id_metadata_document_supported`; otherwise the login falls back
+    /// to dynamic registration under `client_name`. A supplied `client` wins
+    /// over both.
+    pub async fn begin_with_metadata_document(
+        server_url: &str,
+        redirect_uri: &str,
+        client_name: &str,
+        client_metadata_url: &str,
+        client: Option<ClientRegistration>,
+        scope: Option<&str>,
+    ) -> Result<Self, AuthError> {
+        oauth::prepare_login_with_options(
+            crate::batteries::runtime_egress_service().as_ref(),
+            server_url,
+            redirect_uri,
+            oauth::LoginOptions {
+                client_name,
+                client,
+                client_metadata_url: Some(client_metadata_url),
+                scope,
+            },
         )
         .await
         .map(|prepared| Self { prepared })

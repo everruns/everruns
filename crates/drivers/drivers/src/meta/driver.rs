@@ -178,13 +178,12 @@ pub const META_RECOMMENDED: everruns_contracts::recommended_models::ProviderReco
     everruns_contracts::recommended_models::ProviderRecommendedModels {
         provider: "meta",
         recommended_models: &[
-            "muse-spark-1.3-contributor",
             "muse-spark-1.3",
             "muse-wonder-1.0",
             "muse-ember-1.1",
             "muse-spark-1.2",
         ],
-        coding_model: "muse-spark-1.3-contributor",
+        coding_model: "muse-spark-1.3",
         research_model: "muse-wonder-1.0",
         chat_model: "muse-spark-1.3",
         small_model: "muse-ember-1.1",

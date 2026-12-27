@@ -5,7 +5,7 @@ date: 2026-11-30
 cloud: 2026-11-30
 kind: improvement
 significance: minor
-products: [platform, cloud, framework]
+products: [platform, framework]
 release: "0.54.0"
 surfaces: [ui, api, code]
 links:

@@ -178,6 +178,18 @@ pub struct AuthUser {
 }
 
 impl AuthUser {
+    /// False for an organization a connected AI client may not act in: one
+    /// its grant leaves out, or one whose admins refuse the client. Its
+    /// memberships were narrowed when the token was validated
+    /// (`BuiltinAuthBackend::limit_to_grant`), so lookups that read fresh
+    /// memberships from the database check here too. Always true for every
+    /// other caller.
+    pub fn may_use_org(&self, org_id: i64) -> bool {
+        self.auth_method != AuthMethod::Mcp
+            || self.mcp_client.is_none()
+            || self.organizations.iter().any(|org| org.org_id == org_id)
+    }
+
     /// Create an anonymous user for no-auth mode.
     /// Uses a well-known UUID that corresponds to a real database user,
     /// so all code paths (org membership, API keys, etc.) work uniformly.
@@ -932,7 +944,9 @@ pub(crate) async fn resolve_org_for_user(
                 if let Some(db) = &auth_state.db
                     && let Ok(user_orgs) = db.list_user_organizations(user.id).await
                 {
-                    if let Some(org_row) = user_orgs.iter().find(|o| o.public_id == org_public_id) {
+                    if let Some(org_row) = user_orgs.iter().find(|o| o.public_id == org_public_id)
+                        && user.may_use_org(org_row.org_id)
+                    {
                         let role = org_row.role.parse::<OrgRole>().unwrap_or(OrgRole::Member);
                         return Ok(ResolvedOrg {
                             org_id: org_row.org_id,

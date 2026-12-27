@@ -145,11 +145,32 @@ export interface PolicyStep {
   action: PolicyStepAction;
 }
 
+export type RateAction = "steer" | "ask" | "stop";
+
+/** Spend over an amount (or a percent of the limit) within a sliding window. */
+export interface RateRule {
+  window_minutes: number;
+  at_amount?: number | null;
+  at_percent?: number | null;
+  action?: RateAction;
+}
+
 /** What a usage policy does as spend grows. Stored on the budget row. */
 export interface UsagePolicy {
   name?: string;
   steps?: PolicyStep[];
   source?: "all" | "managed" | "own_keys";
+  rate_rules?: RateRule[];
+}
+
+/** "1 hour", "15 minutes", "1 day": the shortest exact wording. */
+export function windowLabel(minutes: number): {
+  count: number;
+  unit: "minute" | "hour" | "day";
+} {
+  if (minutes % 1440 === 0) return { count: minutes / 1440, unit: "day" };
+  if (minutes % 60 === 0) return { count: minutes / 60, unit: "hour" };
+  return { count: minutes, unit: "minute" };
 }
 
 /** The steps a policy runs; without explicit steps, the long-standing defaults. */
@@ -161,7 +182,10 @@ export function effectiveSteps(
   if (policy?.steps?.length) return [...policy.steps].sort((a, b) => a.at_percent - b.at_percent);
   const steps: PolicyStep[] = [{ at_percent: 80, action: "notify" }];
   if (softLimit != null && limit > 0) {
-    steps.push({ at_percent: Math.min(100, (softLimit / limit) * 100), action: "ask" });
+    steps.push({
+      at_percent: Math.min(100, (softLimit / limit) * 100),
+      action: "ask",
+    });
   }
   steps.push({ at_percent: 100, action: "stop" });
   return steps.sort((a, b) => a.at_percent - b.at_percent);

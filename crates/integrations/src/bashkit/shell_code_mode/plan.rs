@@ -23,9 +23,16 @@ use super::TOOLS_COMMAND;
 use super::catalog::Catalog;
 use super::preflight::visible_call;
 
-/// The plan for `script`, as the JSON `tools plan` prints.
-pub(super) async fn plan(context: &ToolContext, catalog: &Catalog, script: &str) -> Value {
-    let analysis = match bashkit::Bash::new().analyze(script) {
+/// The plan for a script, as the JSON `tools plan` prints. `analysis` is the
+/// calling shell's own reading (`BuiltinContext::analyze`), so functions,
+/// aliases and traps the running script defined count as code the plan cannot
+/// see.
+pub(super) async fn plan(
+    context: &ToolContext,
+    catalog: &Catalog,
+    analysis: bashkit::Result<ScriptAnalysis>,
+) -> Value {
+    let analysis = match analysis {
         Ok(analysis) => analysis,
         Err(failure) => {
             return json!({"error": format!("the script does not parse: {failure}")});

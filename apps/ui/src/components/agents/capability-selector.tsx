@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback } from "react";
+import { useCallback, useMemo } from "react";
+import { isSystemCapability } from "@/lib/agent-runtime";
 import type { Capability, CapabilityId, AgentCapabilityConfig } from "@/lib/api/types";
 import { useCapabilityDependencies } from "./use-capability-dependencies";
 import { CapabilityDialog } from "./capability-dialog";
@@ -19,6 +20,11 @@ interface CapabilitySelectorProps {
   label?: string;
   /** Tighter rows for the agent page's narrow column. */
   compact?: boolean;
+  /**
+   * Leave system capabilities out of the picker and the list (the agent page
+   * edits them in Advanced · Runtime). Their entries stay in `selected`.
+   */
+  hideSystem?: boolean;
 }
 
 /**
@@ -27,13 +33,39 @@ interface CapabilitySelectorProps {
  * Automatically handles capability dependencies.
  */
 export function CapabilitySelector({
-  capabilities,
-  selected,
-  onChange,
+  capabilities: allCapabilities,
+  selected: allSelected,
+  onChange: onAllChange,
   disabled,
   label = "Capabilities",
   compact = false,
+  hideSystem = false,
 }: CapabilitySelectorProps) {
+  const systemIds = useMemo(
+    () =>
+      new Set(
+        hideSystem
+          ? allCapabilities.filter((cap) => isSystemCapability(cap)).map((cap) => cap.id as string)
+          : [],
+      ),
+    [allCapabilities, hideSystem],
+  );
+  const capabilities = useMemo(
+    () =>
+      systemIds.size ? allCapabilities.filter((cap) => !systemIds.has(cap.id)) : allCapabilities,
+    [allCapabilities, systemIds],
+  );
+  const selected = useMemo(
+    () => (systemIds.size ? allSelected.filter((cap) => !systemIds.has(cap.ref)) : allSelected),
+    [allSelected, systemIds],
+  );
+  const onChange = useCallback(
+    (next: AgentCapabilityConfig[]) =>
+      onAllChange(
+        systemIds.size ? [...next, ...allSelected.filter((cap) => systemIds.has(cap.ref))] : next,
+      ),
+    [onAllChange, allSelected, systemIds],
+  );
   const { selectedIds, getCapability, getAllDependencies, getDependents, canRemove } =
     useCapabilityDependencies({ capabilities, selected });
 

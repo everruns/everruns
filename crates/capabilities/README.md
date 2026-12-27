@@ -11,7 +11,7 @@ let _registry = hosted_capability_registry();
 
 ## Features
 
-Hosted execution services and optional container sandbox, A2A, AG-UI and environment capabilities.
+Hosted execution services and optional A2A, AG-UI and environment capabilities.
 
 Enable `hosted-integration-catalog` for the Platform's shared capability and
 connector registration through `everruns_capabilities::integrations_catalog`.

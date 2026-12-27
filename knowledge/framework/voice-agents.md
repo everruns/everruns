@@ -121,7 +121,7 @@ skip Everruns policy.
 
 ### Voice is a channel
 
-Voice is a channel type, like Slack, AG-UI or a public chat page. The same
+Voice is a channel type, like Slack or AG-UI. The same
 agent can be exposed on a text channel and a voice channel at once, and each
 channel carries its own settings, entry-point rules and budgets.
 
@@ -330,7 +330,7 @@ wire contract in `crates/serve/docs/wire-api.md`.
 ## Platform server
 
 - A new `voice` value in `ChannelType` (`domains/agent_channels/record/mod.rs`) with a
-  config struct next to the AG-UI and public chat ones. It is created and
+  config struct next to the AG-UI config. It is created and
   edited on the agent's Channels tab like other channels, with a "Talk to
   this channel" test button.
 - Built: the call route sits under the agent's channel

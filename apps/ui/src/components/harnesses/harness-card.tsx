@@ -7,11 +7,9 @@ import {
   useLocale,
 } from "@/providers/locale-provider";
 
-import Link from "next/link";
 import { isHarnessDeprecated } from "@/lib/harness-deprecation";
 import { Badge } from "@/components/ui/badge";
 import { EntityStatus } from "@/components/ui/entity-status";
-import { LinkButton } from "@/components/ui/button";
 import {
   EntityCard,
   EntityCardFooter,
@@ -20,7 +18,7 @@ import {
   EntityCardCapabilities,
 } from "@/components/ui/entity-card";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import { GitBranch, Pencil } from "lucide-react";
+import { GitBranch } from "lucide-react";
 import { IconTile } from "@/components/layout/page-layout";
 import type { Harness, Capability, CapabilityId } from "@/lib/api/types";
 import { CapabilityIcon } from "@/lib/capability-icons";
@@ -39,7 +37,6 @@ import type { HarnessInheritance } from "@/lib/harness-inheritance";
 interface HarnessCardProps {
   harness: Harness;
   allCapabilities?: Capability[];
-  showEditButton?: boolean;
   compact?: boolean;
   inheritance?: HarnessInheritance;
 }
@@ -47,7 +44,6 @@ interface HarnessCardProps {
 export function HarnessCard({
   harness,
   allCapabilities,
-  showEditButton = false,
   compact = false,
   inheritance,
 }: HarnessCardProps) {
@@ -77,7 +73,6 @@ export function HarnessCard({
     <EntityCard
       icon={<IconTile size="md" icon={<HarnessIcon icon={harness.icon} />} />}
       title={getDisplayName(harness, displayLocale)}
-      href={`/harnesses/${harness.id}`}
       titleClassName={getEntityNameClassName(harness.status)}
       headerActions={
         <>
@@ -96,21 +91,6 @@ export function HarnessCard({
             <>
               <span>{formatCountLabel(sessionCount, "session", undefined, displayLocale)}</span>
             </>
-          }
-          actions={
-            showEditButton &&
-            !harness.is_built_in &&
-            harness.status === "active" && (
-              <LinkButton
-                variant="ghost"
-                size="icon"
-                className="h-8 w-8"
-                aria-label={ui("Edit {value0}", { value0: getDisplayName(harness, displayLocale) })}
-                href={`/harnesses/${harness.id}?mode=edit`}
-              >
-                <Pencil className="icon-sharp h-4 w-4" />
-              </LinkButton>
-            )
           }
         />
       }
@@ -142,13 +122,12 @@ export function HarnessCard({
           </TooltipProvider>
           <span className="shrink-0">{ui("Inherits from")}</span>
           {directParent && directParent.status !== "deleted" ? (
-            <Link
-              href={`/harnesses/${directParent.id}`}
-              className="min-w-0 truncate font-medium text-foreground hover:underline"
+            <span
+              className="min-w-0 truncate font-medium text-foreground"
               title={directParentName ?? undefined}
             >
               {directParentName}
-            </Link>
+            </span>
           ) : (
             <span className="min-w-0 truncate italic" title={harness.parent_harness_id}>
               {ui("unavailable harness")}

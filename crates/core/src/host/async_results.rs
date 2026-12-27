@@ -30,6 +30,8 @@ use std::{
 };
 use tokio::sync::Mutex;
 
+mod compaction;
+
 const TURN_MARKER: &str = "everruns.async_tools_turn";
 const WAIT_DESCRIPTION: &str = "Wait for a running asynchronous tool result.";
 const MAX_PENDING: usize = 64;
@@ -103,6 +105,10 @@ struct Protocol {
     staged_message: Option<RuntimeMessage>,
     hold: bool,
     waits: Vec<ToolCall>,
+    #[serde(default)]
+    compaction_ready: bool,
+    #[serde(default)]
+    compacted_through: Option<i64>,
 }
 
 pub(crate) struct AsyncTurn {
@@ -167,9 +173,13 @@ impl AsyncTurn {
         let store = adapter.recovery().native_async_store.ok_or_else(|| {
             AgentLoopError::config("async tool results require a fenced session journal")
         })?;
-        // One lineage checkpoint avoids copying the full transcript for each turn.
-        let prior_anchor = assembled
-            .messages
+        // Checkpoint assembly can hide every old marker. Discover lineage from
+        // canonical history so a compacted session keeps its fenced journal.
+        let canonical = adapter
+            .message_store()
+            .load(input.context.session_id)
+            .await?;
+        let prior_anchor = canonical
             .iter()
             .rev()
             .filter_map(|message| message.metadata.as_ref().and_then(|m| m.get(TURN_MARKER)))
@@ -185,6 +195,7 @@ impl AsyncTurn {
         let cleanup = journal.clone();
         let opened = async {
         let mut envelope = journal.load().await?;
+        let quiescent = envelope.can_complete();
         if prior_anchor.is_some() && envelope.tool_results.is_none() {
             return Err(AgentLoopError::config(
                 "Async history has no matching journal; forks must start with fresh context",
@@ -198,8 +209,12 @@ impl AsyncTurn {
                 owner_turn: Some(input.context.turn_id),
                 route: route.clone(),
                 definitions: assembled.turn_agent.tools.clone(),
-                transcript: assembled.messages.clone(),
-                inputs: assembled.messages.iter().map(|m| m.id).collect(),
+                transcript: canonical.iter().map(|message| {
+                    assembled.messages.iter().find(|m| m.id == message.id)
+                        .unwrap_or(message).clone()
+                }).collect(),
+                inputs: canonical.iter().map(|m| m.id).collect(),
+                compaction_ready: true,
                 ..Default::default()
             },
         };
@@ -262,7 +277,7 @@ impl AsyncTurn {
                 matches!(
                     message.role,
                     RuntimeMessageRole::Agent | RuntimeMessageRole::User
-                )
+                ) && !is_continuity(message)
             })
             .any(|message| !visible.contains(&message.id))
         {
@@ -310,6 +325,8 @@ impl AsyncTurn {
                 }
         }
         if inherited {
+            // Failed preparation has not opened a main stream either.
+            protocol.compaction_ready |= quiescent;
             // A fresh logical turn never adopts unfinished effects from an
             // ended/cancelled turn, even if its last response was staged.
             for call in protocol.calls.values_mut().filter(|call| !call.terminal) {
@@ -921,9 +938,25 @@ impl crate::engine::async_results::AsyncToolResponseSink for ResponseSink {
     fn journal_turn(&self) -> everruns_contracts::typed_id::TurnId {
         self.turn.anchor
     }
+    async fn compaction_ready(&self) -> bool {
+        self.turn.state.lock().await.1.compaction_ready
+    }
+    async fn begin_response(
+        &self,
+        replacement: Option<(i64, Vec<RuntimeMessage>)>,
+    ) -> Result<Vec<RuntimeMessage>> {
+        self.turn.begin_response(replacement).await
+    }
     async fn stage(&self, message: &RuntimeMessage, result: &ReasonResult) -> Result<()> {
         let mut state = self.turn.state.lock().await;
         validate_new_calls(&state.1.transcript, message)?;
+        if message
+            .tool_calls()
+            .iter()
+            .any(|call| state.1.calls.contains_key(&call.id))
+        {
+            return Err(AgentLoopError::config("provider reused a tool call ID"));
+        }
         state
             .1
             .sources
@@ -963,6 +996,21 @@ pub(super) async fn reason<A: RuntimeHostAdapter>(
             .as_ref()
             .is_some_and(|m| m.contains_key(TURN_MARKER))
     });
+    let history = if !history && assembled.message_floor.is_some() {
+        adapter
+            .message_store()
+            .load(input.context.session_id)
+            .await?
+            .iter()
+            .any(|message| {
+                message
+                    .metadata
+                    .as_ref()
+                    .is_some_and(|m| m.contains_key(TURN_MARKER))
+            })
+    } else {
+        history
+    };
     if selected.is_empty() {
         if history {
             return Err(AgentLoopError::config(
@@ -989,9 +1037,21 @@ pub(super) async fn reason<A: RuntimeHostAdapter>(
             "Messages async tool execution is currently qualified for native hosts only",
         ));
     }
-    if assembled.compaction_policy.is_some() || selected.values().any(Option::is_some) {
+    if selected.values().any(Option::is_some) {
         return Err(AgentLoopError::config(
-            "async tool results require direct functions without compaction",
+            "async tool results require direct functions",
+        ));
+    }
+    if assembled.compaction_policy.as_ref().is_some_and(|policy| {
+        !matches!(
+            policy.settings().strategy,
+            crate::compaction_policy::CompactionStrategy::Auto
+                | crate::compaction_policy::CompactionStrategy::Summarization
+        )
+    }) || assembled.model.provider_managed_reduction_option.is_some()
+    {
+        return Err(AgentLoopError::config(
+            "async tools support only local summarization between completed turns",
         ));
     }
     // Host-injected approval gates may be absent from the local registry;
@@ -1016,7 +1076,7 @@ pub(super) async fn reason<A: RuntimeHostAdapter>(
     for config in &assembled.resolved_capability_configs {
         if config.id() == "tool_approval"
             || registry.get(config.id()).is_some_and(|capability| {
-                capability.model_input_transform().is_some()
+                (capability.model_input_transform().is_some() && config.id() != "compaction")
                     || !capability.stream_guardrails().is_empty()
                     || !capability
                         .output_guardrails_with_config(config.config_value())
@@ -1042,6 +1102,7 @@ pub(super) async fn reason<A: RuntimeHostAdapter>(
             Ok::<_, AgentLoopError>(turn)
         })
         .await?;
+    let summary_driver = assembled.model.driver.clone();
     assembled.model.driver = driver;
     assembled.turn_agent.tools.push(wait_definition());
     let recovering: Vec<_> = {
@@ -1155,10 +1216,13 @@ pub(super) async fn reason<A: RuntimeHostAdapter>(
     let mut result = match cached {
         Some(value) => serde_json::from_value(value).map_err(fault)?,
         None => {
-            atom.with_async_result_sink(Arc::new(ResponseSink {
-                turn: turn.clone(),
-                count: step.count,
-            }))
+            atom.with_async_result_sink(
+                Arc::new(ResponseSink {
+                    turn: turn.clone(),
+                    count: step.count,
+                }),
+                summary_driver,
+            )
             .execute_with_assembled_context(input.clone(), assembled.clone())
             .await?
         }
@@ -1174,6 +1238,14 @@ pub(super) async fn reason<A: RuntimeHostAdapter>(
     )
     .await?;
     Ok(result)
+}
+
+fn is_continuity(message: &RuntimeMessage) -> bool {
+    message
+        .metadata
+        .as_ref()
+        .and_then(|m| m.get(crate::message::PORTABLE_CONTINUITY_METADATA_KEY))
+        == Some(&json!(true))
 }
 
 fn mark_result_status(message: &mut RuntimeMessage) {

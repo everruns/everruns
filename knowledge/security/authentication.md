@@ -228,6 +228,18 @@ When configured, supports OAuth2 with:
 
 - **Google**: OpenID Connect with email profile
 - **GitHub**: OAuth2 with user:email and read:user scopes
+- **OpenID Connect**: any provider with a discovery document (`AUTH_OIDC_*`)
+
+The OpenID Connect provider proves identity only: organizations, roles and
+grants stay in Everruns. Authorization code with PKCE, state, nonce, exact
+issuer and audience, and a public-key signature are mandatory, with no setting
+to relax them. Its sign-in URLs always use `oidc`, while accounts are linked
+under the configurable `AUTH_OIDC_PROVIDER_ID`, so a deployment moving off its
+own auth backend keeps its existing links. Because a company provider usually
+knows more people than should get in, `AUTH_DISABLE_SIGNUP` also stops new
+accounts here; Google and GitHub sign-in do not consult it.
+`AUTH_OIDC_*` is read in full mode only: an external backend may use the same
+names. Implementation: `crates/server/src/auth/oidc/mod.rs`.
 
 Account linking by email is supported (same verified email = same account),
 including across configured OAuth providers. Provider identities are additive:
@@ -343,7 +355,7 @@ handled the same way rather than failing query extraction.
 | Category | When | Copy intent |
 |----------|------|-------------|
 | `oauth_cancelled` | user declined at the provider | transient, try again |
-| `oauth_not_permitted` | 403 identity gate (Google `email_verified=false`, domain allow-list) | permanent for this account, use a different one |
+| `oauth_not_permitted` | 403 identity gate (`email_verified=false`, domain allow-list, OpenID Connect with signup disabled) | permanent for this account, use a different one |
 | `oauth_account_exists` | 409: the verified email matches an unverified local twin that must not be auto-linked per TM-AUTH-012, or the provider identity conflicts with an existing binding | permanent, **sign in with your original method**, not "try again" |
 | `oauth_failed` | anything else | transient, try again |
 
@@ -487,7 +499,7 @@ None reveals account existence to an unauthenticated party.
 | `AUTH_JWT_ACCESS_TOKEN_LIFETIME` | Access token lifetime in seconds | `900` (15 min) |
 | `AUTH_JWT_REFRESH_TOKEN_LIFETIME` | Refresh token lifetime in seconds | `2592000` (30 days) |
 | `AUTH_DISABLE_PASSWORD` | Disable password authentication | `false` |
-| `AUTH_DISABLE_SIGNUP` | Disable user registration | `false` |
+| `AUTH_DISABLE_SIGNUP` | Disable password registration and new OpenID Connect accounts | `false` |
 | `AUTH_SIGNUP_EMAIL_CONFIRM` | Email signup requires clicking the emailed confirmation link before a session exists (see above) | `false` |
 | `AUTH_GOOGLE_CLIENT_ID` | Google OAuth client ID | - |
 | `AUTH_GOOGLE_CLIENT_SECRET` | Google OAuth client secret | - |
@@ -496,6 +508,10 @@ None reveals account existence to an unauthenticated party.
 | `AUTH_GITHUB_CLIENT_ID` | GitHub OAuth client ID | - |
 | `AUTH_GITHUB_CLIENT_SECRET` | GitHub OAuth client secret | - |
 | `AUTH_GITHUB_REDIRECT_URI` | GitHub OAuth redirect URI | `{AUTH_BASE_URL}/v1/auth/callback/github` |
+| `AUTH_OIDC_ISSUER` / `AUTH_OIDC_CLIENT_ID` / `AUTH_OIDC_CLIENT_SECRET` | OpenID Connect provider; set together | - |
+| `AUTH_OIDC_NAME` | Name on the sign-in button | `SSO` |
+| `AUTH_OIDC_PROVIDER_ID` | Key accounts are linked under | `oidc` |
+| `AUTH_OIDC_REDIRECT_URI` | OpenID Connect redirect URI | `{AUTH_BASE_URL}/v1/auth/callback/oidc` |
 | `GITHUB_CONNECTION_CLIENT_ID` | GitHub OAuth App client ID (for connections, NOT login) | - |
 | `GITHUB_CONNECTION_CLIENT_SECRET` | GitHub OAuth App client secret (for connections) | - |
 | `GITHUB_CONNECTION_REDIRECT_URI` | Callback URL for connections OAuth | `{AUTH_BASE_URL}/v1/user/connections/github/callback` |

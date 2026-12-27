@@ -54,11 +54,15 @@ class ProofControls(unittest.TestCase):
         validate = load("prove_cp_history_custody").validate_report
         delivery = dict(cp_fleet="real", provider="owned_local_tls_capture", earlier_reply_thread=True,
                         first_durable_trigger=True, forged_reference_refused=True, persisted_schedule=True,
-                        requester_wake_top_level=True)
+                        task_wake_latest_thread=True)
         report = dict(ok=True, executed_cases=1, runtime5=True, platform_cli=True, saved_scripts=True,
                       personal_management=True, helper_model=True, external_dreaming=True,
                       conversation_delivery=delivery)
         validate("runtime5", report)
+        legacy = dict(delivery, requester_wake_top_level=True)
+        del legacy["task_wake_latest_thread"]
+        with self.assertRaisesRegex(RuntimeError, "task_wake_latest_thread"):
+            validate("runtime5", dict(report, conversation_delivery=legacy))
         for key in report:
             with self.subTest(key=key), self.assertRaises(RuntimeError):
                 validate("runtime5", {k: v for k, v in report.items() if key != k})

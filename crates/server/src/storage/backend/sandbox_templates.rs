@@ -269,6 +269,15 @@ impl StorageBackend {
         }
     }
 
+    /// Release the Session's primary Sandbox (its agent dropped it).
+    pub async fn release_primary_sandbox(&self, session_id: SessionId) -> Result<bool> {
+        let db = self.database();
+        PgSandboxCheckpointStore::new(db.pool().clone())
+            .release_primary_sandbox(session_id)
+            .await
+            .map_err(Into::into)
+    }
+
     /// Load the Session-owned logical primary Sandbox, when present.
     pub async fn get_primary_sandbox(
         &self,

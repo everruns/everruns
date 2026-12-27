@@ -4,7 +4,7 @@ description: "After a worker crash, calls that never started, read-only and idem
 date: 2026-10-13
 kind: improvement
 significance: minor
-products: [platform, cloud, framework]
+products: [platform, framework]
 release: "0.49.0"
 surfaces: [api]
 links:

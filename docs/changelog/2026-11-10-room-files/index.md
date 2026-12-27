@@ -4,7 +4,7 @@ description: Every room gets a folder of notes and plans that agents edit in pla
 date: 2026-11-10
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 release: "0.52.0"
 surfaces: [api, cli, agent]
 links:

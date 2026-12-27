@@ -1,7 +1,7 @@
 ---
 title: Migrate between LLM providers
 description: Switch agents from OpenAI to Anthropic to Gemini (or any OpenAI-compatible provider) without rewriting prompts or capabilities.
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 Everruns abstracts the LLM behind a uniform interface, so the same agent can run on OpenAI, Anthropic, Gemini, or any OpenAI-compatible provider. This guide swaps providers cleanly without losing sessions or rewriting agents.
@@ -11,7 +11,7 @@ Everruns abstracts the LLM behind a uniform interface, so the same agent can run
 Two pieces decide which model runs:
 
 - **LLM Provider**: a configured API provider with encrypted credentials (e.g., `openai`, `openrouter`, `anthropic`, `gemini`, `openai_completions`).
-- **LLM Model**: a specific model on a provider (e.g., `gpt-6.2-sol`, `claude-sonnet-5-5`, `gemini-3.8-flash`).
+- **LLM Model**: a specific model on a provider (e.g., `gpt-6.2-sol`, `claude-sonnet-5-6`, `gemini-3.8-flash`).
 
 Model resolution priority on each turn:
 

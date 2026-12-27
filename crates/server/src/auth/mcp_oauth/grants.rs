@@ -44,6 +44,28 @@ pub(super) async fn approve(
         })
 }
 
+/// Record the user's approval with the access and organizations they chose.
+pub(super) async fn approve_with(
+    state: &McpOAuthState,
+    client_id: &str,
+    user_id: Uuid,
+    decision: &super::permissions::ConsentDecision,
+) -> Result<OAuthGrantRow, AuthError> {
+    state
+        .db
+        .approve_oauth_grant_with(
+            client_id,
+            user_id,
+            decision.access,
+            decision.allowed_org_ids.as_deref(),
+        )
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, "Failed to record MCP OAuth grant");
+            AuthError::internal("Failed to record authorization")
+        })
+}
+
 /// The live grant a token request is made under.
 ///
 /// `grant_id` comes from the refresh token. `None` (an authorization code, or a

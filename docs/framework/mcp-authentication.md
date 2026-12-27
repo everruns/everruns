@@ -25,7 +25,7 @@ Names and endpoints must match at build time and again when credentials are requ
 
 ## OAuth
 
-`OAuthLogin::begin` discovers metadata and prepares a PKCE login. Use `begin_with_client` when the authorization server requires a pre-registered public client. Its redirect URI must be permitted by that server.
+`OAuthLogin::begin` discovers metadata and prepares a PKCE login. Use `begin_with_client` when the authorization server requires a pre-registered public client. Its redirect URI must be permitted by that server. Use `begin_with_metadata_document` when your application publishes a [Client ID Metadata Document](https://datatracker.ietf.org/doc/draft-ietf-oauth-client-id-metadata-document/): pass the document's HTTPS URL, which becomes the client ID. `ClientMetadataDocument::public_client` builds a matching document to serve; the redirect URI must be one of the URIs it lists.
 
 Open `authorization_url()` in the user's browser, retain the login in the same trusted application, and give `complete(code, state, issuer)` the callback's values. `parse_callback_query` rejects duplicate parameters and OAuth error callbacks. Completion consumes the prepared login and validates state, issuer, PKCE and resource binding.
 

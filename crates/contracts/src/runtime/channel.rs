@@ -941,7 +941,9 @@ pub fn build_session_routing_tag(
         SessionBinding::Thread => metadata
             .get("thread_ref")
             .map(|t| format!("{}:thread:{}", platform, t)),
-        SessionBinding::Conversation => metadata
+        // A coordinated channel's coordinator is keyed like a channel-bound
+        // session, so switching a channel to `coordinated` keeps its session.
+        SessionBinding::Conversation | SessionBinding::Coordinated => metadata
             .get("channel_id")
             .map(|c| format!("{}:channel:{}", platform, c)),
         SessionBinding::Requester => metadata
@@ -984,9 +986,9 @@ pub fn resolve_session_binding(
 /// Moving the wire vocabulary is a separate, migration-bearing change.
 ///
 /// `Requester` keys on the **transport's own external actor id** — the Slack
-/// user id, the Public Chat visitor id — never on an Everruns principal. Those
-/// actors are unrelated to Everruns accounts (a Public Chat visitor is anonymous
-/// or Google-signed-in), so there is one consistent answer rather than a split
+/// user id, for example — never on an Everruns principal. Those
+/// actors are unrelated to Everruns accounts. The caller may be anonymous
+/// or signed in, so there is one consistent answer rather than a split
 /// variant: whatever the transport calls the requester, scoped by the
 /// `{platform}:` tag prefix that already namespaces it.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -1010,14 +1012,22 @@ pub enum SessionBinding {
     /// A fresh session per invocation. Was `session_per_invocation`.
     #[serde(rename = "session_per_invocation", alias = "ephemeral")]
     Ephemeral,
+    /// One agent, with threads: one coordinator session for the whole
+    /// channel, and each piece of work in a thread (a child session) that
+    /// answers in the conversations it took on. Every message is routed to
+    /// the coordinator or to the thread that owns its conversation
+    /// (`channel_conversation`).
+    #[serde(rename = "coordinated")]
+    Coordinated,
 }
 
 impl SessionBinding {
     /// Bindings keyed off an inbound message's metadata.
-    pub const MESSAGE_KEYED: [SessionBinding; 3] = [
+    pub const MESSAGE_KEYED: [SessionBinding; 4] = [
         SessionBinding::Thread,
         SessionBinding::Conversation,
         SessionBinding::Requester,
+        SessionBinding::Coordinated,
     ];
 
     /// Bindings available where nothing is listening on a thread — triggers and

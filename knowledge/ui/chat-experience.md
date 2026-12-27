@@ -100,7 +100,8 @@ its label, status text, lead glyph and sheen change. States:
 |---|---|---|
 | Sending | "Sending…" | Enter, same frame, before any network |
 | Still connecting | "Still connecting…" | no server ack after 3 s |
-| Not delivered | row removed; "Not delivered · Retry" under the message | POST failed, or no ack after 10 s |
+| Not delivered | row removed; "Not delivered · Retry" with the server's safe reason and request ID | server explicitly rejected the message |
+| Delivery unconfirmed | "Delivery unconfirmed · Retry" under the message | network failed, server failed, idempotency claim is still running, or no ack after 10 s |
 | Queued | pulsing dot, "Queued · Joins the current turn" | acked while another turn of this session runs |
 | Starting | "Working for 0s · Starting" | acked, and the turn for this message has begun |
 | Thinking | "Working for Ns · Thinking", or the latest reasoning line | `reason.started` for that turn, no step yet |
@@ -130,6 +131,10 @@ see [Chat Recovery and Live Transport](chat-recovery.md).
   `{clientId, content, attachments, phase, sentAt, ackAt?, messageId?, error?}`, clears the
   composer and fires the POST with an `AbortController`. The pending entry, not a fake event,
   renders the optimistic turn.
+- **An absent response is uncertain, not a rejection.** A timeout, transport/server failure, or
+  an in-progress idempotency claim says "Delivery unconfirmed"; Retry uses the same client
+  id. An explicit client-error response says "Not delivered" and shows the safe API reason and
+  request ID so the person can act or report it.
 - **Reconcile by id, never by text.** The POST response carries the stored message id, and
   the stored `input.message` echoes `client_message_id`; whichever arrives first marks the
   entry acked and hands rendering over to the real event. Identical texts no longer collide.
@@ -219,8 +224,8 @@ before/after screenshots on a local stack.
 - The status row is in the DOM in the frame after Enter (asserted in a component test with
   fake timers), and never unmounts until the reply renders.
 - Sending the same text twice shows two turns immediately.
-- With the network blocked, the message shows "Still connecting…" at 3 s and "Not delivered ·
-  Retry" by 10 s; Retry after the server stored the first attempt creates no duplicate.
+- With the network blocked, the message shows "Still connecting…" at 3 s and "Delivery
+  unconfirmed · Retry" by 10 s; Retry after the server stored the first attempt creates no duplicate.
 - A message sent mid-turn shows Queued, then joins the running turn's log when the turn's next
   reason step starts.
 - Stop during Sending restores the draft; Stop during a turn shows "Stopped after Ns" on that

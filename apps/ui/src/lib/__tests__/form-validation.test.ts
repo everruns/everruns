@@ -3,7 +3,6 @@ import {
   virtualUserFormSchema,
   apiKeySecretSchema,
   createConnectionFormSchema,
-  harnessFormSchema,
   mcpServerFormSchema,
   parseTagList,
 } from "@/lib/form-validation";
@@ -16,7 +15,7 @@ describe("form validation schemas", () => {
       description: " Handles tickets ",
       system_prompt: " Be concise ",
       default_model_id: " gpt-5.4 ",
-      harness_id: " harness_generic ",
+      harness: " worker ",
     });
 
     expect(parsed).toEqual({
@@ -25,7 +24,7 @@ describe("form validation schemas", () => {
       description: "Handles tickets",
       system_prompt: "Be concise",
       default_model_id: "gpt-5.4",
-      harness_id: "harness_generic",
+      harness: "worker",
       tags: "",
     });
   });
@@ -47,34 +46,13 @@ describe("form validation schemas", () => {
     expect(messages).toContain("Instructions is required");
   });
 
-  it("parses harness tags into a clean list", () => {
-    const parsed = harnessFormSchema.parse({
-      name: "ops-harness",
-      display_name: "Ops Harness",
-      description: "",
-      system_prompt: "Do the work",
-      parent_harness_id: "",
-      default_model_id: "",
-      tags: "ops,  alerts , , incident-response ",
-    });
-
-    expect(parseTagList(parsed.tags)).toEqual(["ops", "alerts", "incident-response"]);
+  it("parses tags into a clean list", () => {
+    expect(parseTagList("ops,  alerts , , incident-response ")).toEqual([
+      "ops",
+      "alerts",
+      "incident-response",
+    ]);
     expect(parseTagList('["company", "ci"]')).toEqual(["company", "ci"]);
-  });
-
-  it("allows a harness with no base system prompt", () => {
-    const parsed = harnessFormSchema.parse({
-      name: "tools-only",
-      display_name: "Tools Only",
-      description: "",
-      system_prompt: "  ",
-      parent_harness_id: "harness_abc",
-      default_model_id: "",
-      tags: "",
-    });
-
-    // Empty/whitespace prompt normalizes to undefined so the request omits it.
-    expect(parsed.system_prompt).toBeUndefined();
   });
 
   it("rejects invalid actor locale and timezone values", () => {

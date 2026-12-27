@@ -225,7 +225,11 @@ async fn real_cp_history_custody_survives_lifecycle() {
     cp.token = Some(token.clone());
     cp.dp_key = Some(DpKey(key));
     cp.jwks_url = None;
-    let mut fleet = Fleet::start_with_cp(Some(cp)).await;
+    // The control plane drives agentd only through the public namespace
+    // API (`PUT /v1/namespaces/{org}`, `POST .../sessions`), which a node
+    // serves only when it runs an install, as production does
+    // (`AGENTD_INSTALL`, `node --install`).
+    let mut fleet = Fleet::start_with_install(Some(cp)).await;
     // This executor runs the CP-created provider connection, whose empty
     // LlmSim key is still sealed with this fixture's plane key.
     fleet.executor(1).set_dp_key(key);
@@ -322,14 +326,7 @@ async fn real_cp_history_custody_survives_lifecycle() {
         json!({"model_id":"custody","display_name":"Custody simulator","enabled":true}),
     )
     .await;
-    let harness = cp_post(
-        &http,
-        &base,
-        "/harnesses",
-        json!({"name":"custody-e2e","display_name":"Custody qualification","system_prompt":""}),
-    )
-    .await;
-    let agent=cp_post(&http,&base,"/agents",json!({"name":"custody-e2e","display_name":"Custody qualification","system_prompt":"Answer.","harness_id":harness["id"],"default_model_id":model["id"]})).await;
+    let agent=cp_post(&http,&base,"/agents",json!({"name":"custody-e2e","display_name":"Custody qualification","system_prompt":"Answer.","harness":"base","default_model_id":model["id"]})).await;
     let observer=cp_post(&http,&base,"/observers",json!({"name":"custody-e2e","sampling_rate":1.0,"scorers":[{"key":"original-turn","scope":"turn","method":"rule","rule":{"type":"contains","text":"done","weight":1.0}}]})).await;
     let created = cp_post(
         &http,
@@ -634,7 +631,7 @@ async fn real_cp_history_custody_survives_lifecycle() {
             .collect::<Vec<_>>()
             .join(",")
     );
-    let private = format!("{gateway}/dp/v1/orgs/{org}/sessions/{session}/feed-events?{query}");
+    let private = format!("{gateway}/v1/namespaces/{org}/sessions/{session}/history?{query}");
     let org_token = cp_post(&http, &base, "/auth/token", json!({})).await["token"]
         .as_str()
         .unwrap()
@@ -647,8 +644,8 @@ async fn real_cp_history_custody_survives_lifecycle() {
         assert_eq!(call.send().await.unwrap().status().as_u16(), 401);
     }
     let wrong_org = private.replace(
-        &format!("/orgs/{org}/"),
-        "/orgs/org_ffffffffffffffffffffffffffffffff/",
+        &format!("/namespaces/{org}/"),
+        "/namespaces/org_ffffffffffffffffffffffffffffffff/",
     );
     assert_eq!(
         request(&fleet.http, Method::GET, wrong_org, None).await.0,

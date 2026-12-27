@@ -5,9 +5,10 @@
 //! - The stream is the feed. Every shard leader already sends its feed to a
 //!   control plane and, once stored, archives it in the object store
 //!   (`node_control.rs`). An install is that control plane for its own
-//!   shards: it stores nothing and answers every batch as stored, so the
-//!   archive is the stream, and a consumer reads it with its own cursor.
-//!   agentd tracks no consumer; two can read at once.
+//!   shards: it stores nothing and answers every batch as stored. The stream
+//!   is that archive and then what the leader has yet to archive
+//!   (`install_stream_tail.rs`), and a consumer reads it with its own
+//!   cursor. agentd tracks no consumer; two can read at once.
 //! - The same built-in control plane answers allowance requests from the
 //!   group's spend ledger (`group.rs`), so shards meter spend exactly as
 //!   they do on the hosted service.
@@ -47,12 +48,15 @@ type ApiError = (StatusCode, String);
 mod health;
 #[path = "install_stream_health_custody.rs"]
 mod health_custody;
+#[path = "install_stream_tail.rs"]
+pub(crate) mod tail;
 use crate::store::feed_replay::FeedItem;
 pub use health::PopulationReference;
+use tail::Tails;
 
 /// How long the stream keeps records.
 pub const RETENTION: Duration = Duration::from_secs(30 * 24 * 3600);
-/// How often a long poll looks at the archive again.
+/// How often a long poll looks again.
 const POLL: Duration = Duration::from_millis(500);
 /// The most a long poll waits.
 const MAX_WAIT: Duration = Duration::from_secs(30);
@@ -88,6 +92,12 @@ async fn consumer_capabilities(
 /// nodes' internal address with the link's token.
 pub fn control_plane(gateway: Arc<Gateway>) -> Router {
     Router::new()
+        // What this controller consumes, read by its nodes before they
+        // send (`node_control.rs`, `node_health_transport.rs`).
+        .route(
+            "/dp/v1/capabilities",
+            axum::routing::get(crate::gateway_dp::capabilities),
+        )
         .route("/dp/v1/feed", post(feed))
         .route(
             "/dp/v1/feed/health",
@@ -106,8 +116,8 @@ pub fn control_plane(gateway: Arc<Gateway>) -> Router {
         .with_state(gateway)
 }
 
-/// Every batch is stored as sent: the shard archives it next, which is
-/// what the stream reads.
+/// Every batch is stored as sent: the shard keeps it readable for the stream
+/// and archives it with others.
 async fn feed(Json(batch): Json<FeedBatch>) -> Json<FeedAck> {
     let through = batch
         .records
@@ -147,10 +157,23 @@ pub fn routes(store: Store) -> Router<Arc<Gateway>> {
             "/v1/stream",
             get(move |state, query, headers| stream(state, query, headers, store.clone())),
         )
+        .route("/v1/stream/shards", get(stream_shards))
         .route(
             "/v1/stream/health-population",
             get(move |state, query| health::population(state, query, population_store.clone())),
         )
+}
+
+/// `GET /v1/stream/shards`: the shards a reader can split the stream by
+/// (`?shard=N`), so each of a controller's instances reads its own.
+async fn stream_shards(State(gateway): State<Arc<Gateway>>) -> Result<Json<Value>, ApiError> {
+    let shards: Vec<u64> = gateway
+        .topology()?
+        .shards
+        .keys()
+        .map(|shard| u64::from(*shard))
+        .collect();
+    Ok(Json(json!({ "shards": shards })))
 }
 
 /// Each shard's position: `source` → (incarnation, index, ordinal).
@@ -179,6 +202,9 @@ impl Cursor {
 /// What a read asks for.
 #[derive(Debug, Clone, Default)]
 pub struct Filter {
+    /// Only this namespace's records (and fleet-wide ones, such as health,
+    /// never: those carry no namespace).
+    pub namespace: Option<String>,
     pub labels: BTreeMap<String, String>,
     /// Record types (`Usage`, `Session`, ...) or a session event's own type
     /// (`turn.completed`, ...), which an `Events` pointer names among its
@@ -188,6 +214,13 @@ pub struct Filter {
 
 impl Filter {
     fn wants(&self, record: &FeedRecord) -> bool {
+        if self
+            .namespace
+            .as_ref()
+            .is_some_and(|ns| *ns != record.org_id)
+        {
+            return false;
+        }
         if !self
             .labels
             .iter()
@@ -223,7 +256,8 @@ impl Filter {
 pub struct StreamRecord {
     pub shard: String,
     pub incarnation: u64,
-    pub group: String,
+    /// The namespace the record belongs to.
+    pub namespace: String,
     pub record: FeedRecord,
     /// An `Events` pointer's events, read from the session when served
     /// ([`expand`]): the stream gives every tapped event, as it did when
@@ -347,12 +381,15 @@ struct Head {
     incarnation: u64,
     position: (u64, u32),
     time: i64,
+    /// Read from the shard's leader: the archive does not have it yet.
+    held: bool,
 }
 
 struct CachedRun {
     source: String,
     incarnation: u64,
     rows: std::collections::VecDeque<FeedItem>,
+    held: bool,
 }
 impl CachedRun {
     fn head(&self) -> Option<Head> {
@@ -361,12 +398,21 @@ impl CachedRun {
             incarnation: self.incarnation,
             position: record.position(),
             time: record.header().at_unix_ms,
+            held: self.held,
         })
     }
 }
 
-async fn next_head(store: &Store, source: &str, cursor: &Cursor) -> Result<Option<Head>, ApiError> {
+async fn next_head(
+    store: &Store,
+    source: &str,
+    cursor: &Cursor,
+    tails: &Tails,
+) -> Result<Option<Head>, ApiError> {
     let position = cursor.0.get(source).copied();
+    if tails.has_all_after(source, position) {
+        return Ok(tails.head(source, position));
+    }
     let mut incarnation = match position {
         Some((incarnation, _, _)) => Some(incarnation),
         None => store
@@ -389,6 +435,7 @@ async fn next_head(store: &Store, source: &str, cursor: &Cursor) -> Result<Optio
                 incarnation: inc,
                 position: record.position(),
                 time: record.header().at_unix_ms,
+                held: false,
             }));
         }
         incarnation = store
@@ -396,10 +443,10 @@ async fn next_head(store: &Store, source: &str, cursor: &Cursor) -> Result<Optio
             .await
             .map_err(unavailable)?;
     }
-    Ok(None)
+    Ok(tails.head(source, position))
 }
 
-/// A count/byte-bounded page. A short/empty filtered page can still advance its
+/// A page of the archive alone. A short/empty filtered page can still advance its
 /// cursor; consumers continue from that cursor instead of rescanning history.
 pub async fn read(
     store: &Store,
@@ -408,7 +455,42 @@ pub async fn read(
     filter: &Filter,
     limit: usize,
 ) -> Result<(Vec<StreamRecord>, Cursor), ApiError> {
-    read_mode(store, sources, cursor, filter, limit, false).await
+    read_mode(
+        store,
+        sources,
+        cursor,
+        filter,
+        limit,
+        false,
+        &Tails::default(),
+    )
+    .await
+}
+
+/// A count/byte-bounded page of the stream as it is now: the archive, then
+/// what each shard's leader has yet to archive.
+async fn read_live(
+    gateway: &Arc<Gateway>,
+    store: &Store,
+    sources: &[String],
+    cursor: &Cursor,
+    filter: &Filter,
+    limit: usize,
+    health_references: bool,
+) -> Result<(Vec<StreamRecord>, Cursor), ApiError> {
+    // Before the archive is read, so that a record archived in between is
+    // in one or the other.
+    let tails = tail::fetch(gateway, sources, cursor).await;
+    read_mode(
+        store,
+        sources,
+        cursor,
+        filter,
+        limit,
+        health_references,
+        &tails,
+    )
+    .await
 }
 
 async fn read_mode(
@@ -418,6 +500,7 @@ async fn read_mode(
     filter: &Filter,
     limit: usize,
     health_references: bool,
+    tails: &Tails,
 ) -> Result<(Vec<StreamRecord>, Cursor), ApiError> {
     let mut scanned = cursor.clone();
     if limit == 0 {
@@ -425,20 +508,20 @@ async fn read_mode(
     }
     let mut heads = BTreeMap::new();
     for source in sources {
-        if let Some((incarnation, index, _)) = cursor.0.get(source).copied()
+        let position = cursor.0.get(source).copied();
+        if let Some((incarnation, index, _)) = position
+            && !tails.has_all_after(source, position)
             && trimmed(store, source, incarnation)
                 .await
                 .is_some_and(|trimmed| index.saturating_add(1) < trimmed)
         {
             return Err((
                 StatusCode::GONE,
-                format!(
-                    "the stream keeps {} days; this cursor is older (start again without one)",
-                    RETENTION.as_secs() / 86_400
-                ),
+                "the stream no longer keeps this cursor's records (start again without one)"
+                    .to_owned(),
             ));
         }
-        if let Some(head) = next_head(store, source, cursor).await? {
+        if let Some(head) = next_head(store, source, cursor, tails).await? {
             heads.insert(source.clone(), head);
         }
     }
@@ -471,10 +554,10 @@ async fn read_mode(
                     .head()
                     .is_none_or(|next| next.position != head.position)
         }) {
-            cached = Some(CachedRun {
-                source: source.clone(),
-                incarnation: head.incarnation,
-                rows: store
+            let rows = if head.held {
+                tails.after(&source, after)
+            } else {
+                store
                     .feed_page(
                         &source,
                         head.incarnation,
@@ -483,7 +566,12 @@ async fn read_mode(
                     )
                     .await
                     .map_err(unavailable)?
-                    .into(),
+            };
+            cached = Some(CachedRun {
+                source: source.clone(),
+                incarnation: head.incarnation,
+                rows: rows.into(),
+                held: head.held,
             });
         }
         let record = cached
@@ -499,7 +587,7 @@ async fn read_mode(
             let item = StreamRecord {
                 shard: source.clone(),
                 incarnation: head.incarnation,
-                group: record.org_id.clone(),
+                namespace: record.org_id.clone(),
                 record,
                 events: None,
                 population,
@@ -534,7 +622,7 @@ async fn read_mode(
             .and_then(CachedRun::head);
         if let Some(head) = next {
             heads.insert(source, head);
-        } else if let Some(head) = next_head(store, &source, &scanned).await? {
+        } else if let Some(head) = next_head(store, &source, &scanned, tails).await? {
             heads.insert(source, head);
         }
     }
@@ -611,18 +699,51 @@ pub async fn trim_loop_task(gateway: Arc<Gateway>, store: Store) -> anyhow::Resu
     Ok(())
 }
 
-/// Trim every shard's archive once an hour.
+/// How long the archive is kept: `AGENTD_STREAM_RETENTION_DAYS`, default
+/// [`RETENTION`]; `0` keeps it for good.
+///
+/// Decision: the archive is also what a restored control plane replays its
+/// feed from, so an operator whose controller keeps its own history (the
+/// hosted fleet, 2026-12-18) keeps the archive instead of trimming it.
+pub fn retention() -> Option<Duration> {
+    match std::env::var("AGENTD_STREAM_RETENTION_DAYS") {
+        Err(_) => Some(RETENTION),
+        Ok(days) => match days.trim().parse::<u64>() {
+            Ok(0) => None,
+            Ok(days) => Some(Duration::from_secs(days.saturating_mul(86_400))),
+            Err(_) => {
+                tracing::warn!(%days, "AGENTD_STREAM_RETENTION_DAYS is not a number of days; keeping the default");
+                Some(RETENTION)
+            }
+        },
+    }
+}
+
+/// Trim every shard's archive once an hour (never with no [`retention`]).
 pub async fn trim_loop(gateway: Arc<Gateway>, store: Store) {
+    let Some(retention) = retention() else {
+        tracing::info!("the stream archive is kept for good (AGENTD_STREAM_RETENTION_DAYS=0)");
+        return;
+    };
     loop {
         if let Ok(topology) = gateway.topology() {
             for shard in topology.shards.keys() {
                 let source = format!("shard-{shard}");
-                if let Err(error) = trim(&store, &source, RETENTION).await {
+                if let Err(error) = trim(&store, &source, retention).await {
                     tracing::warn!(%source, %error, "stream archive not trimmed");
                 }
             }
         }
         tokio::time::sleep(Duration::from_secs(3600)).await;
+    }
+}
+
+/// `all` sources, or only those a reader asked for.
+fn pick(only: &[String], all: Vec<String>) -> Vec<String> {
+    if only.is_empty() {
+        all
+    } else {
+        all.into_iter().filter(|s| only.contains(s)).collect()
     }
 }
 
@@ -660,7 +781,21 @@ async fn stream_inner(
             ));
         }
     };
+    // `events=pointers`: leave each `Events` record as the pointer it is,
+    // for a reader that reads a session's history itself (`.../history`),
+    // instead of reading every tapped event for it here.
+    let expand_events = match param("events").as_deref() {
+        None | Some("inline") => true,
+        Some("pointers") => false,
+        Some(_) => {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                "events must be inline or pointers".into(),
+            ));
+        }
+    };
     let filter = Filter {
+        namespace: param("namespace"),
         labels: crate::install::label_filter(&query)?,
         types: query
             .iter()
@@ -682,13 +817,24 @@ async fn stream_inner(
         .and_then(|v| v.parse::<u64>().ok())
         .map_or(Duration::ZERO, Duration::from_secs)
         .min(MAX_WAIT);
+    // `shard=N` (repeatable): read only those shards, so a controller
+    // can split the stream between its instances, one reader per shard.
+    let only: Vec<String> = query
+        .iter()
+        .filter(|(k, _)| k == "shard")
+        .map(|(_, v)| format!("shard-{v}"))
+        .collect();
+    let only = Arc::new(only);
     let sources = || -> Result<Vec<String>, ApiError> {
-        Ok(gateway
-            .topology()?
-            .shards
-            .keys()
-            .map(|s| format!("shard-{s}"))
-            .collect())
+        Ok(pick(
+            &only,
+            gateway
+                .topology()?
+                .shards
+                .keys()
+                .map(|s| format!("shard-{s}"))
+                .collect(),
+        ))
     };
     let sse = headers
         .get(axum::http::header::ACCEPT)
@@ -696,7 +842,8 @@ async fn stream_inner(
         .is_some_and(|a| a.contains("text/event-stream"));
     if sse {
         // First read here, so a bad cursor answers with its status.
-        let (mut first, next) = read_mode(
+        let (mut first, next) = read_live(
+            &gateway,
             &store,
             &sources()?,
             &cursor,
@@ -705,62 +852,81 @@ async fn stream_inner(
             health_references,
         )
         .await?;
-        expand(&gateway, &mut first, &filter).await;
+        if expand_events {
+            expand(&gateway, &mut first, &filter).await;
+        }
         // Each event's id is the cursor just past it, so a client that
         // reconnects with `Last-Event-ID` resumes there. Records filtered out
         // after the last one sent are read again then, and skipped again.
         let events = futures::stream::unfold(
             (first, cursor, next, gateway, store, filter, false),
-            move |(mut pending, mut sent, mut next, gateway, store, filter, stopped)| async move {
-                if stopped {
-                    return None;
-                }
-                loop {
-                    if !pending.is_empty() {
-                        let record = pending.remove(0);
-                        sent.0.insert(
-                            record.shard.clone(),
-                            (
-                                record.incarnation,
-                                record.record.index,
-                                record.record.ordinal,
-                            ),
-                        );
-                        let id = if pending.is_empty() { &next } else { &sent };
-                        let event = axum::response::sse::Event::default()
-                            .id(id.encode())
-                            .json_data(&record)
-                            .unwrap_or_default();
-                        return Some((
-                            Ok::<_, std::convert::Infallible>(event),
-                            (pending, sent, next, gateway, store, filter, false),
-                        ));
+            move |(mut pending, mut sent, mut next, gateway, store, filter, stopped)| {
+                let only = only.clone();
+                async move {
+                    if stopped {
+                        return None;
                     }
-                    sent = next.clone();
-                    tokio::time::sleep(POLL).await;
-                    let sources: Vec<String> = match gateway.topology() {
-                        Ok(t) => t.shards.keys().map(|s| format!("shard-{s}")).collect(),
-                        Err(_) => continue,
-                    };
-                    match read_mode(&store, &sources, &next, &filter, 500, health_references).await
-                    {
-                        Ok((mut page, after)) => {
-                            expand(&gateway, &mut page, &filter).await;
-                            pending = page;
-                            next = after;
-                        }
-                        Err((StatusCode::PAYLOAD_TOO_LARGE, message)) => {
-                            let Ok(event) = axum::response::sse::Event::default().event("error").json_data(json!({
-                                "code": "health_population_reference_required", "status": 413, "message": message,
-                            })) else { return None; };
-                            // No event id: the last successfully delivered cursor
-                            // stays before the oversized primary record.
+                    loop {
+                        if !pending.is_empty() {
+                            let record = pending.remove(0);
+                            sent.0.insert(
+                                record.shard.clone(),
+                                (
+                                    record.incarnation,
+                                    record.record.index,
+                                    record.record.ordinal,
+                                ),
+                            );
+                            let id = if pending.is_empty() { &next } else { &sent };
+                            let event = axum::response::sse::Event::default()
+                                .id(id.encode())
+                                .json_data(&record)
+                                .unwrap_or_default();
                             return Some((
-                                Ok(event),
-                                (pending, sent, next, gateway, store, filter, true),
+                                Ok::<_, std::convert::Infallible>(event),
+                                (pending, sent, next, gateway, store, filter, false),
                             ));
                         }
-                        Err(_) => return None,
+                        sent = next.clone();
+                        tokio::time::sleep(POLL).await;
+                        let sources: Vec<String> = match gateway.topology() {
+                            Ok(t) => pick(
+                                &only,
+                                t.shards.keys().map(|s| format!("shard-{s}")).collect(),
+                            ),
+                            Err(_) => continue,
+                        };
+                        match read_live(
+                            &gateway,
+                            &store,
+                            &sources,
+                            &next,
+                            &filter,
+                            500,
+                            health_references,
+                        )
+                        .await
+                        {
+                            Ok((mut page, after)) => {
+                                if expand_events {
+                                    expand(&gateway, &mut page, &filter).await;
+                                }
+                                pending = page;
+                                next = after;
+                            }
+                            Err((StatusCode::PAYLOAD_TOO_LARGE, message)) => {
+                                let Ok(event) = axum::response::sse::Event::default().event("error").json_data(json!({
+                                "code": "health_population_reference_required", "status": 413, "message": message,
+                            })) else { return None; };
+                                // No event id: the last successfully delivered cursor
+                                // stays before the oversized primary record.
+                                return Some((
+                                    Ok(event),
+                                    (pending, sent, next, gateway, store, filter, true),
+                                ));
+                            }
+                            Err(_) => return None,
+                        }
                     }
                 }
             },
@@ -771,7 +937,8 @@ async fn stream_inner(
     }
     let deadline = tokio::time::Instant::now() + wait;
     loop {
-        let (mut records, next) = read_mode(
+        let (mut records, next) = read_live(
+            &gateway,
             &store,
             &sources()?,
             &cursor,
@@ -781,7 +948,9 @@ async fn stream_inner(
         )
         .await?;
         if !records.is_empty() || tokio::time::Instant::now() >= deadline {
-            expand(&gateway, &mut records, &filter).await;
+            if expand_events {
+                expand(&gateway, &mut records, &filter).await;
+            }
             return Ok(Json(json!({ "data": records, "cursor": next.encode() })).into_response());
         }
         // Nothing yet: what was scanned past (filtered out) stays skipped.
@@ -853,7 +1022,7 @@ mod tests {
         let sources = vec!["shard-0".to_owned()];
         let only_a = Filter {
             labels: [("org".to_owned(), "a".to_owned())].into(),
-            types: vec![],
+            ..Default::default()
         };
         let (page, cursor) = read(&store, &sources, &Cursor::default(), &only_a, 10)
             .await

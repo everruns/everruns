@@ -297,16 +297,12 @@ file:///store
 {{- if hasPrefix "file://" (include "everruns.shardStore" .) }}true{{ end -}}
 {{- end -}}
 
-{{/*
-Env entries every data plane pod shares: the topology, the store and its
-S3 settings (from storage.s3 when the store is there), the data plane it
-is and the link to the server.
-*/}}
-{{- define "everruns.shardEnv" -}}
+{{/* The edge shares routing and authentication, but setting AGENTD_STORE
+also starts fsd there. File traffic belongs to the dedicated fsd pods. */}}
+{{- define "everruns.shardLinkEnv" -}}
 {{- $internal := include "everruns.internalSecretName" . -}}
 {{- $server := include "everruns.name" (list . "server") -}}
 - { name: AGENTD_TOPOLOGY, value: /etc/agentd/topology.json }
-- { name: AGENTD_STORE, value: {{ include "everruns.shardStore" . | quote }} }
 - { name: AGENTD_DATA_PLANE, value: local }
 - { name: AGENTD_JWKS_URL, value: {{ printf "http://%s:9000/api/.well-known/jwks.json" $server | quote }} }
 {{- /* Nodes deliver the feed there; nodes and executors call its injected
@@ -317,6 +313,14 @@ capabilities and Memory there (INJECTED_CAPABILITIES_BASE_URL). */}}
 - name: AGENTD_DP_KEY
   valueFrom: { secretKeyRef: { name: {{ $internal }}, key: EVERRUNS_DP_KEY } }
 - { name: RUST_LOG, value: "info,openraft=warn" }
+{{- with .Values.otel.endpoint }}
+- { name: OTEL_EXPORTER_OTLP_ENDPOINT, value: {{ . | quote }} }
+{{- end }}
+{{- end -}}
+
+{{- define "everruns.shardEnv" -}}
+{{ include "everruns.shardLinkEnv" . }}
+- { name: AGENTD_STORE, value: {{ include "everruns.shardStore" . | quote }} }
 {{- if and .Values.storage.s3.enabled (not .Values.dataPlane.store) }}
 {{- with .Values.storage.s3 }}
 {{- with .region }}
@@ -335,9 +339,6 @@ capabilities and Memory there (INJECTED_CAPABILITIES_BASE_URL). */}}
   valueFrom: { secretKeyRef: { name: {{ . }}, key: STORAGE_S3_SECRET_ACCESS_KEY } }
 {{- end }}
 {{- end }}
-{{- end }}
-{{- with .Values.otel.endpoint }}
-- { name: OTEL_EXPORTER_OTLP_ENDPOINT, value: {{ . | quote }} }
 {{- end }}
 {{ include "everruns.utilityLlmEnv" . }}
 {{- with .Values.dataPlane.extraEnv }}{{ toYaml . | nindent 0 }}{{ end }}

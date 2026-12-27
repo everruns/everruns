@@ -3,7 +3,7 @@ title: everruns applications
 description: "Published workspaces with Chats, Rooms, shared Memory and one audience. CLI reference for everruns applications: usage, flags and examples."
 sidebar:
   label: applications
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 <!-- Generated from the everruns CLI by `UPDATE_CLI_REFERENCE=1 cargo test -p everruns-cli the_cli_reference`. Edit command descriptions and examples in the code, not here. -->

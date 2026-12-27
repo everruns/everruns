@@ -82,6 +82,8 @@ export const messages: Readonly<Record<string, string>> = {
   "Portuguese (Portugal)": "葡萄牙语（葡萄牙）",
   "Prefer Google or GitHub? Go back; it's one click and skips email verification.":
     "更喜欢 Google 还是 GitHub？回去;只需单击一下即可跳过电子邮件验证。",
+  "Prefer single sign-on? Go back; it's one click and skips email verification.":
+    "更喜欢单点登录？返回即可；只需单击一下，无需验证电子邮件。",
   "Preset unavailable": "预设不可用",
   "Pretty-printed JSON with Shiki syntax highlighting": "带有 Shiki 语法高亮显示的漂亮打印 JSON",
   Preview: "预览",
@@ -118,7 +120,6 @@ export const messages: Readonly<Record<string, string>> = {
   "Provider sign-ins and credentials agents use as you": "提供商登录和智能体使用的凭证",
   "Provider-reported cost": "提供商报告的成本",
   Providers: "提供商",
-  "Public chat": "公共聊天",
   "Public Git repository": "公共 Git 存储库",
   "Public repositories sync without a GitHub connection.": "公共存储库无需 GitHub 连接即可同步。",
   Published: "已发布",
@@ -336,4 +337,5 @@ export const messages: Readonly<Record<string, string>> = {
   Scheduled: "预定",
   "Scheduled runs, last 24h": "过去 24 小时的预定运行次数",
   Schedules: "时间表",
+  "Verified by": "验证来源",
 };

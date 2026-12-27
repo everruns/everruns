@@ -86,6 +86,8 @@ fn supports_one_hour(model: &str) -> bool {
     matches!(
         model,
         "anthropic.claude-haiku-5-5"
+            | "anthropic.claude-sonnet-5-6"
+            | "anthropic.claude-opus-5-6"
             | "anthropic.claude-sonnet-5-5"
             | "anthropic.claude-opus-5-5"
             | "anthropic.claude-fable-5-2"

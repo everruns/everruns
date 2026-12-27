@@ -622,7 +622,7 @@ struct PromptPartsQuery {
     digests: String,
 }
 
-/// Stored parts of a session's model-call prompts, by digest
+/// Stored parts of a session's model-call prompts, by digest or locator
 /// (`prompt_parts.rs`), for a session this shard holds.
 async fn prompt_parts(
     State(node): State<Arc<Node>>,

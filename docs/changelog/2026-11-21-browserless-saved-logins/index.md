@@ -4,7 +4,7 @@ description: Save a Browserless sign-in by name, or make one yourself in the das
 date: 2026-11-21
 kind: feature
 significance: notable
-products: [framework, platform, cloud]
+products: [framework, platform]
 release: "0.54.0"
 surfaces: [agent]
 links:

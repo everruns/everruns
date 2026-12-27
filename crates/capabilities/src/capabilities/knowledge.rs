@@ -64,7 +64,7 @@ impl Capability for KnowledgeCapability {
             .map_err(|e| e.to_string())?
             .validate()
     }
-    async fn system_prompt_contribution_with_config(
+    async fn system_prompt_contribution(
         &self,
         ctx: &SystemPromptContext,
         _: &Value,

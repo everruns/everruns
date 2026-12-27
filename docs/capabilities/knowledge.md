@@ -1,7 +1,7 @@
 ---
 title: Knowledge
 description: Attach versioned file collections to agents, browse originals and extracted text, and optionally index them for keyword or hybrid retrieval.
-appliesTo: [framework, platform, cloud]
+appliesTo: [framework, platform]
 ---
 
 ## Framework
@@ -99,7 +99,8 @@ Management APIs are under `/v1/platform/knowledge` and `/v1/platform/knowledge-i
 ## Deployment storage
 
 Knowledge originals and extracted text need shared, persistent content storage on
-hosted replicas. `KNOWLEDGE_STORAGE_BACKEND=s3` uses the existing `STORAGE_S3_*`
+hosted replicas. `KNOWLEDGE_STORAGE_BACKEND=s3` (or `fs` with `STORAGE_FS_ROOT` on a
+single server) uses the existing `STORAGE_S3_*`
 configuration for Knowledge alone, even while `STORAGE_BLOB_BACKEND=db` keeps
 workspace files and image bytes inline in PostgreSQL. It does not backfill or
 move existing files. The default `inherit` uses the existing shared blob backend

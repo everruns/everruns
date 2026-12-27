@@ -266,6 +266,7 @@ fn a_subagent_is_reported_once_with_its_create() {
         agent_id: None,
         title: Some("Researcher".into()),
         locale: None,
+        parent_ancestors: None,
     };
     for _ in 0..2 {
         let mut changes = Vec::new();
@@ -708,4 +709,33 @@ fn external_maintenance_boundary_has_no_native_runner_or_store_adapter() {
     assert!(!executor.contains("maintain_dreaming"));
     assert!(!records.contains("impl DreamingStore for"));
     assert!(!records.contains("everruns_core::dreaming"));
+}
+
+/// A helper's lineage comes from its create, since its shard cannot read
+/// its parent: a root has none, a child its parent and the parent's own.
+#[test]
+fn lineage_is_read_from_what_the_create_recorded() {
+    use crate::hosting::lineage;
+    use everruns_contracts::dataplane::SubagentOrigin;
+    let mut root = crate::state::SessionState::default();
+    assert_eq!(lineage(&root), Some(Vec::new()));
+
+    let (parent, grandparent) = (SessionId::new(), SessionId::new());
+    let origin = |ancestors: Option<Vec<String>>, detached| SubagentOrigin {
+        parent_session_id: parent.to_string(),
+        detached,
+        harness_id: "harness".into(),
+        agent_id: None,
+        title: None,
+        locale: None,
+        parent_ancestors: ancestors,
+    };
+    root.platform.origin = Some(origin(Some(vec![grandparent.to_string()]), false));
+    assert_eq!(lineage(&root), Some(vec![parent, grandparent]));
+    // Created before lineage was recorded: callers fall back to walking.
+    root.platform.origin = Some(origin(None, false));
+    assert_eq!(lineage(&root), None);
+    // A detached peer is recorded with no parent.
+    root.platform.origin = Some(origin(None, true));
+    assert_eq!(lineage(&root), Some(Vec::new()));
 }

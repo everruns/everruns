@@ -173,7 +173,7 @@ function readEntry(filePath) {
 async function generateFallback() {
   const { svg } = titleBlock(
     "Build, run and operate durable agents",
-    "Tutorials, how-to guides, reference and explanation for the Everruns Framework, the self-hosted Platform and Everruns Cloud.",
+    "Tutorials, how-to guides, reference and explanation for the Everruns Framework, agentd and the self-hosted Platform.",
     { y: 250 },
   );
   await svgToPng(frame(svg, { eyebrow: "Documentation" }), path.join(root, "public/og-image.png"));
@@ -199,7 +199,7 @@ function apiOperationSvg(method, apiPath, description, hasBody) {
   const pathSize = apiPath.length > 44 ? 26 : 32;
   const descLines = wrapText(desc, W - PAD * 2, 26, 2);
   const curl = [
-    `curl -X ${method} "https://app.everruns.com/api${apiPath.replace(/\{(\w+)\}/g, ":$1")}"`,
+    `curl -X ${method} "http://localhost:9300/api${apiPath.replace(/\{(\w+)\}/g, ":$1")}"`,
     `  -H "Authorization: Bearer $EVERRUNS_API_KEY"`,
     ...(hasBody ? [`  -H "Content-Type: application/json" -d '{…}'`] : []),
   ].map((line, i, all) => (i < all.length - 1 ? `${line} \\` : line));

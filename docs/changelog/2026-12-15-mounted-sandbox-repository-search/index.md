@@ -4,7 +4,7 @@ description: "Agents can list and search local checkouts under /repos, and grep 
 date: 2026-12-15
 kind: fix
 significance: minor
-products: [platform, cloud]
+products: [platform]
 surfaces: [agent]
 links:
   docs: [/features/sandbox-templates/]

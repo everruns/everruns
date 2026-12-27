@@ -1,6 +1,6 @@
 ---
 title: Meta
-description: Run Everruns agents on Muse Wonder, Muse Spark 1.3 and Muse Ember through Meta Model API, including the discounted Contributor tier.
+description: Run Everruns agents on Muse Wonder, Muse Spark 1.3 and Muse Ember through Meta Model API.
 sidebar:
   label: Meta
 ---
@@ -58,25 +58,23 @@ over 200K input tokens is billed entirely at the higher rates. Both versions
 are Standard only: prompts and completions are not used to train Meta models.
 They default to Max reasoning; select a lower effort for quick routing.
 
-## Muse Spark 1.3 tiers
+## Muse Spark 1.3
 
 Muse Spark 1.3 is built for long-horizon coding and multi-step agentic work,
-with native tool calling and MCP support. Both 1.3 model IDs have a
-1,048,576-token context window and accept text, images, audio, video, and PDFs
+with native tool calling and MCP support. It has a
+1,048,576-token context window and accepts text, images, audio, video, and PDFs
 while producing text.
 
 | Model | Data use | Input / cached input / output per million tokens |
 |---|---|---|
 | `muse-spark-1.3` | Prompts and completions are not used to train Meta models | $1.25 / $0.15 / $4.25 |
-| `muse-spark-1.3-contributor` | Prompts and completions are used to train and improve Meta models; rate-limited by tokens | $0.10 / $0.002 / $0.20 |
 
-Choose the Contributor model only when the organization accepts its data-use
-terms. The distinction is part of the model ID, so changing tiers is an explicit
-model selection rather than a hidden provider setting.
+Meta no longer lists the Contributor tier on its direct Model API. The direct
+driver recommends Standard Spark 1.3 for coding. If an aggregator still offers
+the Contributor model, connect that provider and sync its current catalog;
+the model's data-use terms remain a separate choice.
 
-The previous `muse-spark-1.2` and `muse-spark-1.2-contributor` IDs remain
-available with the same tiers and pricing, and so does the original
-`muse-spark-1.1` (Standard tier only).
+The previous Standard `muse-spark-1.2` and `muse-spark-1.1` IDs remain available.
 
 ## Through OpenRouter and open weights
 

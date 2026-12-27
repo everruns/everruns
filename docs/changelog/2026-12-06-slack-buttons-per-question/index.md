@@ -4,7 +4,7 @@ description: When an agent's Slack message asks several questions, clicking a bu
 date: 2026-12-06
 kind: fix
 significance: minor
-products: [platform, cloud]
+products: [platform]
 release: "0.54.0"
 surfaces: [agent]
 links:

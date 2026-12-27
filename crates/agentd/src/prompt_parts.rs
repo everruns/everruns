@@ -4,98 +4,100 @@
 //! Decisions:
 //! - The session's epoch splits an appended `llm.generation` before it is
 //!   proposed ([`detach`], from `hosting.rs`): the event keeps its
-//!   output, metadata and a list of part digests; each part (one message,
-//!   the tool list, one element of the provider body) goes to the object
-//!   store at `sessions/{session}/prompt/{digest}`, written before the entry
-//!   that names it. This replaces dropping the prompt (`elide_prompt`), so a
-//!   v2 session's Trace shows what each call was sent, at no cost to the log
-//!   or to node memory.
+//!   output, metadata and a list of parts (one message, the tool list, one
+//!   element of the provider body), each with its digest and its place. The
+//!   parts go to the object store before the entry that names them. This
+//!   replaces dropping the prompt (`elide_prompt`), so a v2 session's Trace
+//!   shows what each call was sent, at no cost to the log or to node memory.
 //! - A part repeats in every later call of a turn, so the process
-//!   remembers which parts it wrote recently ([`KNOWN`]) and writes only new
-//!   ones: about one object per call, not one per message.
-//! - Best effort: if a part cannot be written, the event goes on without
+//!   remembers where it wrote recent parts ([`KNOWN`]), writes only new
+//!   ones, and writes a call's new parts as one object (`prompt_packs.rs`):
+//!   at most one object per call. A process that starts over writes a
+//!   session's parts once more.
+//! - Best effort: if the parts cannot be written, the event goes on without
 //!   its prompt, as before this store existed.
 //! - Parts sit under the session's key prefix, so a move keeps them, and
 //!   [`read`] serves only the session's own parts.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use everruns_contracts::typed_id::SessionId;
 use everruns_core::events::{EventData, EventRequest};
-use futures::StreamExt;
 use parking_lot::Mutex;
 use serde_json::Value;
 
+use crate::prompt_packs::{Digest, Locator, Place, parse_digest};
 use crate::store::Store;
 
-/// Parts written recently, by session and digest; cleared when full.
-static KNOWN: Mutex<Option<HashSet<(SessionId, String)>>> = Mutex::new(None);
+/// Where parts were written recently, by session and digest; cleared when
+/// full.
+static KNOWN: Mutex<Option<HashMap<(SessionId, Digest), Place>>> = Mutex::new(None);
 /// Entries [`KNOWN`] holds before it starts over (about 10 MB).
 const KNOWN_MAX: usize = 100_000;
-/// Object writes or reads one call runs at once.
-const CONCURRENCY: usize = 16;
 
-fn known(session: SessionId, digest: &str) -> bool {
-    KNOWN
-        .lock()
-        .as_ref()
-        .is_some_and(|set| set.contains(&(session, digest.to_string())))
+fn known(session: SessionId, digest: &Digest) -> Option<Place> {
+    KNOWN.lock().as_ref()?.get(&(session, *digest)).copied()
 }
 
-fn remember(session: SessionId, digests: impl IntoIterator<Item = String>) {
+fn remember(session: SessionId, places: &HashMap<Digest, Place>) {
     let mut guard = KNOWN.lock();
-    let set = guard.get_or_insert_with(HashSet::new);
-    if set.len() >= KNOWN_MAX {
-        set.clear();
+    let map = guard.get_or_insert_with(HashMap::new);
+    if map.len() >= KNOWN_MAX {
+        map.clear();
     }
-    set.extend(digests.into_iter().map(|digest| (session, digest)));
+    map.extend(places.iter().map(|(digest, at)| ((session, *digest), *at)));
 }
 
-/// Move an `llm.generation`'s prompt to `store` and leave its digests in the
-/// event. Any other event is left as it is.
+/// Move an `llm.generation`'s prompt to `store` and leave its parts' digests
+/// and places in the event. Any other event is left as it is.
 pub async fn detach(store: &Store, session: SessionId, request: &mut EventRequest) {
     let EventData::LlmGeneration(data) = &mut request.data else {
         return;
     };
-    let parts = data.detach_request();
-    let new: Vec<_> = parts
-        .into_iter()
-        .filter(|part| !known(session, &part.digest))
-        .collect();
-    if new.is_empty() {
-        return;
+    let mut places = HashMap::new();
+    let mut new = Vec::new();
+    for part in data.detach_request() {
+        match parse_digest(&part.digest).and_then(|d| Some((d, known(session, &d)?))) {
+            Some((digest, place)) => {
+                places.insert(digest, place);
+            }
+            None => new.push(part),
+        }
     }
-    let digests: Vec<String> = new.iter().map(|p| p.digest.clone()).collect();
-    let written = futures::stream::iter(new)
-        .map(|part| async move {
-            store
-                .put_prompt_part(session, &part.digest, part.bytes)
-                .await
-        })
-        .buffer_unordered(CONCURRENCY)
-        .collect::<Vec<_>>()
-        .await;
-    if let Some(Err(error)) = written.into_iter().find(Result::is_err) {
-        tracing::warn!(session = %session, error = %error, "prompt parts not stored; event kept without its prompt");
-        data.request = None;
-        return;
+    if !new.is_empty() {
+        match store.put_prompt_pack(session, &new).await {
+            Ok(written) => {
+                remember(session, &written);
+                places.extend(written);
+            }
+            Err(error) => {
+                tracing::warn!(session = %session, error = %error, "prompt parts not stored; event kept without its prompt");
+                data.request = None;
+                return;
+            }
+        }
     }
-    remember(session, digests);
+    if let Some(request) = &mut data.request
+        && !places.is_empty()
+    {
+        request.place(|digest| Some(places.get(&parse_digest(digest)?)?.at()));
+    }
 }
 
-/// The stored parts of `session`'s prompts named by `digests`, as JSON by
-/// digest. A part that is missing or does not parse is left out.
-pub async fn read(store: &Store, session: SessionId, digests: &[String]) -> HashMap<String, Value> {
-    futures::stream::iter(digests.iter().cloned())
-        .map(|digest| async move {
-            let bytes = store.get_prompt_part(session, &digest).await.ok()?;
-            let value = serde_json::from_slice::<Value>(&bytes).ok()?;
-            Some((digest, value))
-        })
-        .buffer_unordered(CONCURRENCY)
-        .filter_map(|found| async move { found })
-        .collect()
+/// The stored parts of `session`'s prompts named by `wanted` (digests, or
+/// locators: `LlmRequestRef::locators`), as JSON by digest. A part that is
+/// missing or does not parse is left out.
+pub async fn read(store: &Store, session: SessionId, wanted: &[String]) -> HashMap<String, Value> {
+    let wanted: Vec<Locator> = wanted.iter().filter_map(|w| Locator::parse(w)).collect();
+    store
+        .prompt_parts(session, &wanted)
         .await
+        .into_iter()
+        .filter_map(|(digest, bytes)| {
+            let value = serde_json::from_slice(&bytes).ok()?;
+            Some((hex::encode(digest), value))
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -142,7 +144,8 @@ mod tests {
         let slim = data(&request);
         assert!(slim.messages.is_empty());
         let refs = slim.request.clone().expect("digests on the event");
-        let digests: Vec<String> = refs.digests().into_iter().map(String::from).collect();
+        let digests = refs.locators();
+        assert!(digests.iter().all(|d| d.contains('@')), "every part placed");
 
         let parts = read(&store, session, &digests).await;
         assert_eq!(parts.len(), digests.len());
@@ -154,5 +157,49 @@ mod tests {
         );
 
         assert!(read(&store, SessionId::new(), &digests).await.is_empty());
+    }
+
+    /// A turn of ten calls writes ten objects, whatever the calls hold, and
+    /// each call reads back whole: a part of an earlier call from its pack.
+    #[tokio::test]
+    async fn each_call_writes_one_object_and_reads_back_from_several() {
+        let store = Store::open("memory://").unwrap();
+        let session = SessionId::new();
+        let mut history = vec![RuntimeMessage::system("be brief")];
+        let mut calls = Vec::new();
+        for turn in 0..10 {
+            history.push(RuntimeMessage::user(format!("question {turn}")));
+            history.push(RuntimeMessage::assistant(format!("answer {turn}")));
+            let mut request = generation(history.clone());
+            detach(&store, session, &mut request).await;
+            calls.push((history.clone(), request));
+        }
+        let listed = store.names().await;
+        assert_eq!(listed.len(), 10, "{listed:?}");
+
+        for (sent, request) in calls {
+            let mut whole = data(&request).clone();
+            let refs = whole.request.clone().unwrap();
+            let parts = read(&store, session, &refs.locators()).await;
+            assert!(whole.attach_request(&parts));
+            assert_eq!(
+                serde_json::to_value(&whole.messages).unwrap(),
+                serde_json::to_value(&sent).unwrap()
+            );
+        }
+    }
+
+    /// The same call again is nothing new: no object, same places.
+    #[tokio::test]
+    async fn a_repeated_call_writes_nothing() {
+        let store = Store::open("memory://").unwrap();
+        let session = SessionId::new();
+        let messages = vec![RuntimeMessage::user("hi")];
+        let mut first = generation(messages.clone());
+        let mut second = generation(messages);
+        detach(&store, session, &mut first).await;
+        detach(&store, session, &mut second).await;
+        assert_eq!(data(&first).request, data(&second).request);
+        assert_eq!(store.names().await.len(), 1);
     }
 }

@@ -613,7 +613,7 @@ Each store is a switch: the agent's own memory, the person's private memory, the
             .map_err(|error| error.to_string())
     }
 
-    async fn conversation_context_update_contribution_with_config(
+    async fn conversation_context_update_contribution(
         &self,
         ctx: &SystemPromptContext,
         config: &Value,

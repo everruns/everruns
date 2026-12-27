@@ -19,7 +19,6 @@ import type {
   ChannelActivity,
   ChannelType,
   HealthIssue,
-  PublicChatChannelConfig,
   SlackChannelConfig,
 } from "@/lib/api/types";
 import { getDisplayName, isArchivedStatus } from "@/lib/entity-lifecycle";
@@ -79,8 +78,6 @@ export function channelShortName(kind: ChannelType): string {
       return "AG-UI";
     case "api":
       return "Agent API";
-    case "public_chat":
-      return "Public Chat";
     case "work_chat":
       return "Work Chat";
     case "discord":
@@ -103,10 +100,6 @@ export function channelContext(channel: AgentChannel): string | null {
   if (channel.channel_type === "slack") {
     const config = channel.channel_config as SlackChannelConfig;
     return config.channel_id ?? null;
-  }
-  if (channel.channel_type === "public_chat") {
-    const config = channel.channel_config as PublicChatChannelConfig;
-    return config.branding?.display_name?.trim() || null;
   }
   return null;
 }

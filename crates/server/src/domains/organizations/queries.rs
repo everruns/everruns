@@ -70,8 +70,6 @@ pub async fn build_organization_response(
             crate::domains::organizations::types::DEFAULT_MONTHLY_AGENT_LIMIT,
             |s| s.monthly_agent_limit,
         ),
-        default_harness_id: settings.as_ref().and_then(|s| s.default_harness_id),
-        base_harness_id: settings.as_ref().and_then(|s| s.base_harness_id),
         default_provider_per_service: settings
             .as_ref()
             .map(|s| s.default_provider_per_service.0.clone())
@@ -80,7 +78,6 @@ pub async fn build_organization_response(
             .as_ref()
             .map(|s| crate::storage::SystemDecisions::from_db(&s.system_decisions))
             .unwrap_or_default(),
-        agentid_agents_per_owner: db.agentid_agents_per_owner_setting(org_id).await?,
         web_search_defaults: db.org_web_search_defaults(org_id).await?,
         background_limits: db.org_background_limits(org_id).await?,
         self_healing: crate::domains::health_issues::self_healing::policy(db, org_id).await,

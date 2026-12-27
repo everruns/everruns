@@ -3,7 +3,7 @@ title: everruns rooms
 description: "Conversations where people and agents talk; addressed agents wake. CLI reference for everruns rooms: usage, flags and examples."
 sidebar:
   label: rooms
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 <!-- Generated from the everruns CLI by `UPDATE_CLI_REFERENCE=1 cargo test -p everruns-cli the_cli_reference`. Edit command descriptions and examples in the code, not here. -->

@@ -4,7 +4,7 @@ description: "Give an agent an avatar from 25 curated presets or a cropped uploa
 date: 2026-10-05
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui, api]
 release: "0.42.0"
 links:

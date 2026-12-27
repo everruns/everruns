@@ -416,6 +416,12 @@ jobs:
               - 'apps/docs/scripts/render-notebooks.mjs'
               - 'apps/docs/scripts/check-python-snippets.py'
               - 'docs/tutorials/**'
+              # The notebooks run against all-in-one: its data plane wiring
+              # broke them unseen once (#6116), so changes there run them too.
+              - 'crates/server/src/all_in_one/**'
+              - 'crates/agentd/src/linked.rs'
+              - 'crates/agentd/src/install_stream.rs'
+              - 'crates/server/src/domains/data_plane/namespace_sync.rs'
             # Framework pages whose Rust blocks crates/docs-snippets compiles.
             # A change under crates/ already sets `rust`, which runs it too.
             docs_snippets:
@@ -673,7 +679,7 @@ jobs:
           python3 scripts/check_okf.py knowledge
           okf-lint knowledge --max-line-length 10000
 
-  # Architecture guard (EVE-883): filesystem, shell, web, Lua, concrete HTTP,
+  # Architecture guard (EVE-883): filesystem, shell, web, concrete HTTP,
   # and MCP adapters live in focused integration crates. Core remains the
   # neutral contract/kernel boundary and the default Framework avoids those
   # opt-in execution stacks.
@@ -1100,7 +1106,7 @@ jobs:
             -p serve-example-hello -p serve-example-revenue-analyst \
             -p serve-example-ag-ui -p serve-example-a2a -p serve-example-agentcore \
             -p serve-example-agentcore-workspace \
-            -p everruns-agentd -p everruns-agentd-hosted -p everruns-agentd-testkit -p everruns-edge --message-format=json \
+            -p everruns-agentd -p everruns-agentd-testkit -p everruns-edge --message-format=json \
             -- --test-threads=1 \
             | tee "$RUNNER_TEMP/agentd-custody-build.jsonl"
           for example in support-agent everruns-support-agent coding-review-agent research-agent incident-commander-agent bashkit-repo-agent code-mode-mcp-agent foreman-agent; do
@@ -1131,7 +1137,7 @@ jobs:
           # while CI stayed green, because nothing executed it. Run the whole
           # suite, not --lib: the point is the integration tests.
           cargo test -p everruns-contracts --all-features
-          cargo test -p everruns-integrations --features bashkit,brave-search,brave-search-hosted,browserless,cursor,daytona,daytona-test-util,duckduckgo,e2b,filesystem,github,lua,openai-decisions,image-generation,openrouter,parallel,typesafe,typesafe-hosted,web-fetch,modal,modal-test-util,boxd,boxd-test-util,kubernetes-sandbox,discord-channel -- --test-threads=1
+          cargo test -p everruns-integrations --features bashkit,brave-search,brave-search-hosted,browserless,cursor,daytona,daytona-test-util,duckduckgo,e2b,filesystem,github,openai-decisions,image-generation,openrouter,parallel,typesafe,typesafe-hosted,web-fetch,modal,modal-test-util,boxd,boxd-test-util,kubernetes-sandbox,discord-channel -- --test-threads=1
           # Experimental integrations stay on their own support track; unit and
           # deterministic coverage runs here.
           cargo test -p everruns-integrations-experimental --features agentid -- --test-threads=1
@@ -1185,8 +1191,6 @@ jobs:
           # Dynamically inventories every crates/everruns/examples/*.rs target,
           # rejects internal-crate imports, and compiles the complete set offline.
           bash scripts/lib/check-everruns-examples.sh
-          # lua_code_mode_agent drives a real model; it runs in the weekly
-          # Integration Live Sweep (scripts/run-live-examples.sh).
           # Runnable demonstration of the EVE-660 mount resolver (/workspace mount + cwd).
           cargo run -p everruns --example mount_fs_workspace
           # --bins runs the unit tests inside src/main.rs, contract_golden among
@@ -3079,7 +3083,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.run_ci == 'true' && needs.changes.outputs.docs == 'true'
     # Notebook Rust builds must leave time for the site and release-card checks.
-    timeout-minutes: 30
+    # Without a cache (a new Cargo.lock) the server build alone takes 25 minutes.
+    timeout-minutes: 45
 
     defaults:
       run:
@@ -3153,7 +3158,9 @@ jobs:
           ./target/debug/everruns-server all-in-one --listen 127.0.0.1:9301 \
             --data .everruns-docs > /tmp/everruns-server.log 2>&1 &
           SERVER_PID=$!
-          trap 'kill $SERVER_PID 2>/dev/null || true; wait $SERVER_PID 2>/dev/null || true' EXIT
+          # On a failure, the server's warnings say why (a refused session
+          # names the data plane's answer only there).
+          trap 'status=$?; kill $SERVER_PID 2>/dev/null || true; wait $SERVER_PID 2>/dev/null || true; if [ "$status" -ne 0 ]; then grep -E "WARN|ERROR" /tmp/everruns-server.log | tail -n 80 || true; fi' EXIT
 
           for i in {1..120}; do
             if curl -fsS http://127.0.0.1:9301/health > /dev/null; then

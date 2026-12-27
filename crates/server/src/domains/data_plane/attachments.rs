@@ -24,7 +24,7 @@ use everruns_core::ContentPart;
 use everruns_core::host::attachment_zip::unpack_zip;
 
 use super::DataPlane;
-use super::moves::FileSeeder;
+use super::seed_files::FileSeeder;
 use crate::errors::BadRequestError;
 use crate::storage::StorageBackend;
 

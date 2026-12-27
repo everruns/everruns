@@ -19,7 +19,7 @@ pub enum PluginEnvironment {
     Conversation,
     /// Files and skills (the Worker level).
     Workspace,
-    /// A virtual shell, for skills that run scripts (Bashkit Worker).
+    /// A virtual shell, for skills that run scripts (Worker's Bashkit shell).
     VirtualShell,
     /// A full sandbox: real processes, packages, local MCP servers.
     #[default]
@@ -51,8 +51,10 @@ impl PluginEnvironment {
         match self {
             Self::Conversation => "Conversation",
             Self::Workspace => "Worker",
-            Self::VirtualShell => "Bashkit Worker",
-            Self::Sandbox => "Sandbox Worker",
+            // Every Worker carries the Bashkit shell.
+            Self::VirtualShell => "Worker",
+            // Coding needs a sandbox; a Worker with a sandbox policy also has one.
+            Self::Sandbox => "Coding",
         }
     }
 

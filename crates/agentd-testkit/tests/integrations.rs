@@ -1,7 +1,7 @@
 //! An org's integrations on the data plane (data plane v2, step 11.5).
 //!
 //! A channel (Slack and the others) reaches a v2 session through the
-//! control plane's `/dp/v1/orgs/{org}/sessions/{id}/...` routes: it admits
+//! namespace API (`/v1/namespaces/{ns}/sessions/{id}/...`): it admits
 //! a message with its thread and sender, seeds history, cancels a turn and
 //! follows the session's events. Observers, trace exports and reports take
 //! the session events the org's policy names, which the shard copies onto
@@ -30,7 +30,7 @@ use support::org::{ORG, command, org_fleet, session};
 /// one of type `until`.
 async fn follow(fleet: &Fleet, session: &str, after: i64, until: &str) -> Vec<Value> {
     let url = format!(
-        "{}/dp/v1/orgs/{ORG}/sessions/{session}/sse?after_sequence={after}",
+        "{}/v1/namespaces/{ORG}/sessions/{session}/sse?after_sequence={after}",
         fleet.base()
     );
     let response = fleet.http.get(url).send().await.unwrap();
@@ -98,7 +98,7 @@ async fn a_channel_reaches_a_v2_session_and_its_events_reach_the_control_plane()
         .call(
             &fleet.base(),
             reqwest::Method::GET,
-            &format!("/dp/v1/orgs/{ORG}/sessions/{session}/canonical-inputs?paged=1"),
+            &format!("/v1/namespaces/{ORG}/sessions/{session}/reads/canonical-inputs?paged=1"),
             &Value::Null,
         )
         .await
@@ -366,7 +366,7 @@ async fn an_edited_agent_runs_from_the_sessions_next_turn() {
     let mut edited = everruns_agentd_testkit::definition("echo").unwrap();
     edited["name"] = json!("helper");
     edited["model"] = json!({ "provider": "llmsim", "model": "slow-chat" });
-    let redefine = |definition: Value| json!({ "agent_ref": "helper", "definition": definition });
+    let redefine = |definition: Value| json!({ "agent_id": "helper", "agent": definition });
     let (status, sent) = command(
         &fleet,
         &cp,

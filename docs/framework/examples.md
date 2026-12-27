@@ -19,7 +19,7 @@ behavior and recording logic; it does not establish the quality of a live model'
 | Example | Provider and model | What it does |
 | --- | --- | --- |
 | [Support Agent](/framework/examples/support-agent/) | OpenAI `gpt-6.2-sol` | Chooses between MFA recovery, lockout, and browser troubleshooting from facts and policy. |
-| [Everruns Support Agent](/framework/examples/everruns-support-agent/) | Anthropic `claude-opus-5-5` | Searches and reads citable official documentation snapshots. |
+| [Everruns Support Agent](/framework/examples/everruns-support-agent/) | Anthropic `claude-opus-5-6` | Searches and reads citable official documentation snapshots. |
 | [Coding Review Agent](/framework/examples/coding-review-agent/) | Anthropic `claude-sonnet-5` | Reads a refund contract and executes a fixed regression before reporting a defect. |
 | [Research Agent](/framework/examples/research-agent/) | OpenRouter `z-ai/glm-5.2` | Searches and fetches primary sources before writing a cited brief. |
 | [Incident Commander Agent](/framework/examples/incident-commander-agent/) | Meta Model API `muse-spark-1.3` | Investigates fixture telemetry and persists an evidence-backed incident update. |
@@ -81,6 +81,7 @@ an experimental advanced host example.
 | [`ask_user.rs`](https://github.com/everruns/everruns/blob/main/crates/everruns/examples/ask_user.rs) | Structured questions answered by a host responder, and the unattended defaults path, fully offline | `cargo run -p everruns --example ask_user` |
 | [`ag_ui_axum.rs`](https://github.com/everruns/everruns/blob/main/crates/everruns/examples/ag_ui_axum.rs) | An AG-UI 1.0 run served over axum | `cargo run -p everruns --features ag-ui-axum --example ag_ui_axum` |
 | [`image_generation.rs`](https://github.com/everruns/everruns/blob/main/crates/everruns/examples/image_generation.rs) | An agent on GPT-6.2 Sol that draws an animated GIF with GPT Image 2.6 Flare and saves it next to you | `OPENAI_API_KEY=… cargo run -p everruns --features openai,images,local --example image_generation` |
+| [`video_generation.rs`](https://github.com/everruns/everruns/blob/main/crates/everruns/examples/video_generation.rs) | An agent on GPT-6.2 Sol that directs a two-shot noir film: a Muse Image 2 character sheet, then two Muse Video 2 clips, the second continuing the first | `OPENAI_API_KEY=… META_API_KEY=… cargo run -p everruns --features openai,videos,local --example video_generation` |
 | [`workspace_policy.rs`](https://github.com/everruns/everruns/blob/main/crates/everruns/examples/workspace_policy.rs) | Safe workspace scopes and trusted starter files, fully offline | `cargo run -p everruns --example workspace_policy` |
 | [`direct_llm.rs`](https://github.com/everruns/everruns/blob/main/crates/everruns/examples/direct_llm.rs) | One-shot, builder, and streamed model calls with no agent, fully offline | `cargo run -p everruns --example direct_llm` |
 | [`direct_decisions.rs`](https://github.com/everruns/everruns/blob/main/crates/everruns/examples/direct_decisions.rs) | Typed questions and calibrated answers with no agent, fully offline | `cargo run -p everruns --example direct_decisions` |

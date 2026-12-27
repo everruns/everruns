@@ -4,7 +4,7 @@ description: "Experimental capabilities run the computer tool on a full Linux de
 date: 2026-10-08
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [agent]
 links:
   docs: [/capabilities/computer-use/]

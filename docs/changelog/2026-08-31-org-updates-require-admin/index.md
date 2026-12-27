@@ -4,7 +4,7 @@ description: Every PATCH /v1/orgs/{org} request now requires an organization adm
 date: 2026-08-31
 kind: fix
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [api, operations]
 release: "0.24.0"
 links:

@@ -6,6 +6,7 @@
 //! setup, URL/form elicitation, hard approvals, client-side tools), sets
 //! `waiting_for_tool_results`, and emits `tool.call_requested` events.
 
+use crate::engine::dependency_outage;
 use crate::engine::events::{EventContext, EventRequest, ToolCallRequestedData};
 use crate::engine::tool_types::{
     ASK_USER_TOOL_NAME, CONFIRM_URL_ELICITATION_TOOL, FORM_ELICITATION_CALL_ID_PREFIX,
@@ -75,6 +76,9 @@ impl ToolPipeline {
         tool_def: &ToolDefinition,
         context: &ToolContext,
     ) -> (ToolCall, Option<ToolResult>) {
+        if let Some(refused) = outage_refusal(&tool_call, tool_def, context).await {
+            return (tool_call, Some(refused));
+        }
         if self.before.is_empty() {
             return (tool_call, None);
         }
@@ -143,9 +147,90 @@ impl ToolPipeline {
         for hook in &self.infrastructure {
             hook.after_exec(tool_call, tool_def, result, context).await;
         }
+        record_outage(tool_call, tool_def, result, context);
         OutputHardLimitHook
             .after_exec(tool_call, tool_def, result, context)
             .await;
+    }
+}
+
+// ============================================================================
+// Dependency outage breaker (crate::engine::dependency_outage)
+// ============================================================================
+
+fn outage_key(tool_call: &ToolCall, tool_def: &ToolDefinition) -> (String, String) {
+    let attribution = tool_def.capability_attribution();
+    let key = dependency_outage::dependency_key(attribution.map(|(id, _)| id), &tool_call.name);
+    let label = attribution
+        .and_then(|(_, name)| name)
+        .map(str::to_string)
+        .unwrap_or_else(|| key.clone());
+    (key, label)
+}
+
+fn outage_org(context: &ToolContext) -> String {
+    // Same key as the reason step's internal org id (`organization.rs`).
+    context
+        .org_id
+        .map(|org| {
+            everruns_contracts::runtime::organization::org_internal_id_from_public(org).to_string()
+        })
+        .unwrap_or_else(|| "0".to_string())
+}
+
+/// The answer of a call whose dependency's breaker is open, instead of
+/// running it. Queues the session's wake check on the way.
+async fn outage_refusal(
+    tool_call: &ToolCall,
+    tool_def: &ToolDefinition,
+    context: &ToolContext,
+) -> Option<ToolResult> {
+    let (key, label) = outage_key(tool_call, tool_def);
+    let org = outage_org(context);
+    let now = chrono::Utc::now();
+    let dependency_outage::Gate::Refuse(outage) =
+        dependency_outage::breakers().gate(&org, &key, now)
+    else {
+        return None;
+    };
+    let wakes = match context.schedule_store.as_deref() {
+        Some(store) => matches!(
+            dependency_outage::schedule_check(store, context.session_id, &key, None, now).await,
+            dependency_outage::Wait::Scheduled { .. } | dependency_outage::Wait::Queued
+        ),
+        None => false,
+    };
+    tracing::info!(
+        session_id = %context.session_id,
+        tool_name = %tool_call.name,
+        dependency = %key,
+        wakes,
+        "ActAtom: dependency outage breaker refused the call"
+    );
+    let message = dependency_outage::refusal_message(&label, outage, wakes);
+    Some(ToolResult {
+        tool_call_id: tool_call.id.clone(),
+        result: Some(json!({ "error": &message })),
+        error: Some(message),
+        ..ToolResult::default()
+    })
+}
+
+/// Count the call's outcome on its dependency's breaker.
+fn record_outage(
+    tool_call: &ToolCall,
+    tool_def: &ToolDefinition,
+    result: &ToolResult,
+    context: &ToolContext,
+) {
+    let (key, _) = outage_key(tool_call, tool_def);
+    let org = outage_org(context);
+    match result.error.as_deref() {
+        None => dependency_outage::breakers().success(&org, &key),
+        Some(error) if dependency_outage::counts_as_failure(error) => {
+            dependency_outage::breakers().failure(&org, &key, chrono::Utc::now())
+        }
+        Some(_) => {}
     }
 }
 

@@ -1,7 +1,7 @@
 ---
 title: Retrieval Citations
 description: Attach claim-level citations to an agent's answer from its knowledge retrieval results, so each grounded sentence links back to the source that supports it.
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 | | |
@@ -46,7 +46,7 @@ Raise `min_overlap` for stricter, higher-precision attachment (fewer chips, each
 
 - **No answer rewrite**: the streamed answer is never changed; annotations attach to sentence spans after generation.
 - **Alignment is lexical**: a sentence that paraphrases a source heavily enough to fall below `min_overlap` will not be cited. This favors precision over recall.
-- **Opt-in**: add `citation_retrieval` to a canonical harness to emit citations from a retrieval feed. Deprecated Generic includes it.
+- **Opt-in**: add `citation_retrieval` to a canonical harness to emit citations from a retrieval feed.
 - **Persistence**: annotations ride the message in the event log, so they survive reload, forking, and session export, no separate store.
 - **Org scoping**: sources are derived only from already-authorized retrieval results, so a citation can never reference a document the requesting org cannot read.
 

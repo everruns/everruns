@@ -90,7 +90,7 @@ The original investigation compared an app-level canonical snapshot/request
 journal with a separate Rust Reason/Act step machine. Both were superseded by
 [Engine-owned sessions](engine-durable-sessions.md). The celld adapter
 (`everruns-serve-celld`) and celld examples were later removed; Cloudflare
-Durable Objects (`crates/durable-object` and
+Durable Objects (`examples/durable-object` and
 [durable-object-agent](../../examples/durable-object-agent/README.md)) remain
 the source-only DO reference.
 

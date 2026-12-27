@@ -390,11 +390,10 @@ the agent settings, citations, and the yolop and Framework setup.
 Web search is part of the worker branch of the built-in harness tree, so every
 new worker agent can search without adding anything. It sits on **Worker** in
 [the shared preset definition](../../crates/contracts/src/capability/presets.rs),
-with config `{"provider": "org_default"}`; Bashkit Worker and Sandbox Worker
-inherit it. **Conversation** leaves it out (owner decision, 2026-10-12): plain
+with config `{"provider": "org_default"}`; Coding
+inherits it. **Conversation** leaves it out (owner decision, 2026-10-12): plain
 chat stays plain, and an assistant that should search adds the capability on
-the agent. The deprecated Worker Base, which hangs off Conversation, keeps it as
-its own entry so nothing bound to it loses the tool. Base stays limited to what
+the agent. Base stays limited to what
 every agent needs to run reliably. With a fresh organization's defaults
 (Automatic, fallback on), an agent searches with its model's own search when
 the model has it and with free search otherwise, with no key and no setup.
@@ -420,7 +419,7 @@ replacing them (user decision, 2026-10-11):
 
 Using one of them together with `web_search` is what the duplicate-search
 warning below is for. The seeded "web-researcher" agent drops `brave_search` and
-uses the `web_search` its Bashkit Worker harness already carries.
+uses the `web_search` its Worker harness already carries.
 
 ## Overlap with other search capabilities
 

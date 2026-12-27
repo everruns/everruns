@@ -502,9 +502,13 @@ impl E2BClient {
             }
 
             Ok::<Arc<rustls::ClientConfig>, String>(Arc::new(
-                rustls::ClientConfig::builder()
-                    .with_root_certificates(roots)
-                    .with_no_client_auth(),
+                rustls::ClientConfig::builder_with_provider(
+                    rustls::crypto::aws_lc_rs::default_provider().into(),
+                )
+                .with_safe_default_protocol_versions()
+                .map_err(|e| format!("Failed to build TLS config: {e}"))?
+                .with_root_certificates(roots)
+                .with_no_client_auth(),
             ))
         });
         let http = HttpClient::with_tls(tls_config.clone()?);

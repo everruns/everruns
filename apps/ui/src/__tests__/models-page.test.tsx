@@ -101,8 +101,6 @@ const mockBaseOrg: Organization = {
   id: "org_1",
   name: "Test Org",
   default_model_id: "model-1",
-  default_harness_id: null,
-  base_harness_id: null,
   default_provider_per_service: {},
   system_decisions: "deployment",
   created_at: "2024-01-01",

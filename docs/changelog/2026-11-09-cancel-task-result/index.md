@@ -4,7 +4,7 @@ description: The cancel_task tool now returns the task's state after the cancel 
 date: 2026-11-09
 kind: fix
 significance: minor
-products: [framework, platform, cloud]
+products: [framework, platform]
 release: "0.52.0"
 surfaces: [agent]
 ---

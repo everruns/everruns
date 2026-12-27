@@ -4,7 +4,7 @@ description: The Everruns MCP endpoint serves two workflow skills for running se
 date: 2026-10-11
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [agent]
 release: "0.48.0"
 links:

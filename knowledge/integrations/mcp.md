@@ -500,15 +500,28 @@ The `issuer` is the backend root URL (e.g. `https://app.example.com`). OAuth end
   "response_types_supported": ["code"],
   "grant_types_supported": ["authorization_code", "refresh_token"],
   "code_challenge_methods_supported": ["S256"],
-  "token_endpoint_auth_methods_supported": ["client_secret_post"],
+  "token_endpoint_auth_methods_supported": ["none", "client_secret_post", "private_key_jwt"],
   "scopes_supported": ["mcp"],
+  "token_endpoint_auth_signing_alg_values_supported": ["ES256", "ES384", "RS256", "PS256", "EdDSA"],
+  "client_id_metadata_document_supported": true,
   "authorization_response_iss_parameter_supported": true
 }
 ```
 
 `authorization_response_iss_parameter_supported` declares RFC 9207 support: every authorization response, success *and* error, carries an `iss` parameter naming the issuer, so a client talking to several authorization servers can detect a mix-up attack before it sends the code to a token endpoint. Advertising the capability obliges the server to always send it; a client that sees the flag and no `iss` must reject the response.
 
-`registration_endpoint` stays advertised: DCR is deprecated as of `2026-07-28` in favor of Client ID Metadata Documents, but it is how every MCP client in the field registers today and the deprecation window is at least 12 months. CIMD (`client_id_metadata_document_supported`) is **not** implemented and deliberately not advertised, see [Not yet adopted](#not-yet-adopted-from-2026-07-28).
+`registration_endpoint` stays advertised: DCR is deprecated as of `2026-07-28` in favor of Client ID Metadata Documents, but many MCP clients in the field still register and the deprecation window is at least 12 months. Both work; see [Client ID Metadata Documents](#client-id-metadata-documents-cimd).
+
+#### Client ID Metadata Documents (CIMD)
+
+A client may skip registration and send the HTTPS URL of its metadata document as `client_id` (Claude: `https://claude.ai/oauth/mcp-oauth-client-metadata`, ChatGPT: `https://chatgpt.com/oauth/client.json`). Code: `crates/server/src/auth/mcp_oauth/cimd.rs`; document checks shared with the client side: `ClientMetadataDocument::parse` in `crates/core/src/mcp/oauth/protocol/client_metadata.rs`.
+
+- **Any HTTPS client URL is accepted**, as DCR accepts any registration. CIMD proves control of a URL, not trustworthiness, so the consent page shows the document's host ("Identified by its metadata document at claude.ai") next to the self-declared name, and Settings > AI clients shows it as "Verified by".
+- **Fetch** (THREAT[TM-MCP-018]): the core SSRF-safe pinned client. HTTPS only, public addresses only (checked after DNS and pinned for the connection), no redirects, 5 kB cap, 5 s timeout.
+- **Checks**: the document names itself byte for byte, lists redirect URIs (matched exactly, loopback ports per RFC 8252 as for DCR), declares `none` or `private_key_jwt` (shared secrets refused), and `private_key_jwt` has exactly one HTTPS `jwks_uri` or inline `jwks`. Non-HTTPS display links are dropped.
+- **Cache**: the document becomes the client's `oauth_clients` row (`source = metadata_document`), re-fetched on authorization when older than one hour. Grants, codes and refresh tokens key on `client_id` exactly as for DCR clients. The token endpoint uses the row consent was given under and never re-fetches the document. A document can never take over a registered client: DCR ids are never URLs, and the upsert refuses a non-CIMD row.
+- **Client authentication**: `none` relies on PKCE. `private_key_jwt` (ChatGPT) must send an RFC 7523 assertion signed by a key from the client's JWKS, `iss`/`sub` the `client_id`, `aud` the token endpoint or issuer, lifetime at most 5 minutes, `jti` single use (Valkey when configured, else per replica). A CIMD client sending `client_secret` is refused.
+- **Logos and links**: `logo_uri`, `client_uri`, `tos_uri` and `policy_uri` from the document, or from a DCR registration (RFC 7591 fields, HTTPS only), are stored. The logo is fetched once per URL (128 kB, PNG/JPEG/GIF/WebP/ICO by magic bytes, or SVG declared as such) and served as a `data:` URL, so the consent page and the console never load third-party images and the client never learns who looked.
 
 #### GET /.well-known/oauth-protected-resource/mcp
 
@@ -805,7 +818,6 @@ known to be transient still ships `retryable: true`.
 
 Deliberate gaps, recorded so the next pass does not have to re-derive them:
 
-- **Client ID Metadata Documents (CIMD).** The replacement for DCR. Implementing it means the authorization server fetches an arbitrary client-supplied HTTPS URL during `/oauth/authorize`, which is a new SSRF surface on an unauthenticated-ish path and needs a decision on whether any HTTPS origin may act as a client or only an allowlisted set. DCR keeps working throughout the deprecation window, so this is a scoped follow-up rather than a blocker.
 - **MRTR beyond elicitation.** `/mcp` answers `tools/call` with `resultType: "input_required"` only to carry an elicitation — [URL mode](#url-mode-elicitation-2026-07-28) for a credential, [form mode](#form-mode-elicitation-2026-07-28) for an `ask_user` question set; long-running work is expressed through the Tasks extension instead, and `prompts/get`/`resources/read` never elicit. (The *client* side is in [mcp-servers.md](mcp-servers.md). Everruns answering a form-mode elicitation *from* an attached server is the inverse direction and is not implemented.)
 - **`subscriptions/listen`.** The consolidated notification stream. Task progress is polled through `tasks/get`, so nothing currently needs server push.
 - **Roots, Sampling, Logging.** Deprecated in `2026-07-28` with a 12-month window. Everruns implements none of them, so there is nothing to remove.

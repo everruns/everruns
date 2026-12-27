@@ -37,21 +37,23 @@ pub struct SandboxFleetItem {
     /// Lifecycle intent the control plane is moving the Sandbox toward: `ready`, `paused` or `deleted`.
     #[schema(example = "ready")]
     pub desired_state: String,
-    /// Provider id, such as `daytona`, `modal` or `docker`.
+    /// Provider id, such as `daytona`, `modal` or `e2b`.
     #[schema(example = "daytona")]
     pub provider: String,
-    /// Target kind from the pinned specification: `managed`, `container`, `machine`, `vfs` or `host`.
+    /// Target kind from the pinned specification: `managed`, `machine`, `vfs` or `host`.
     #[schema(example = "managed")]
     pub target_kind: Option<String>,
     /// `primary` (addressed implicitly by shell and file tools) or `resource`.
     #[schema(example = "primary")]
     pub role: String,
     /// Owning Session; absent once the Session is deleted.
+    #[schema(example = "session_01933b5a000070008000000000000001")]
     pub session_id: Option<String>,
     /// Session title, kept after the Session is deleted.
     #[schema(example = "Fix flaky CI")]
     pub session_title: Option<String>,
     /// Agent the Session ran.
+    #[schema(example = "agent_01933b5a000070008000000000000002")]
     pub agent_id: Option<String>,
     /// Agent display name.
     #[schema(example = "Coder")]

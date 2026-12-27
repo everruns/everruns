@@ -177,9 +177,6 @@ function SetupForm({ agentId, orgId }: { agentId: string; orgId: string }) {
           <Link href={`/agents/${agentId}?tab=integrations`} className="block underline">
             {ui("Channels and triggers")}
           </Link>
-          <Link href="/harnesses" className="block underline">
-            {ui("Harnesses")}
-          </Link>
           {canManage && data.requirements.some((r) => r.kind === "github_app") && (
             <GitHubSetup agentId={agentId} returnTo={`/agents/${agentId}/setup`} />
           )}

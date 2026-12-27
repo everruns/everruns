@@ -1,9 +1,10 @@
 //! Request layout rules that keep an Anthropic conversation append-only.
 //!
-//! Claude Opus 5.5 and Fable 5.1 bind every thinking block to the conversation
+//! Claude Opus 5.5, Fable 5.1 and later models bind every thinking block to the conversation
 //! prefix that produced it: the top-level `system`, the tools, and every earlier
 //! message. When a later request changes that prefix, the API drops the block,
-//! or rejects the request for organizations created on or after 2026-08-31. The
+//! or rejects the request: for organizations created on or after 2026-08-31, and
+//! for every account on the 5.6 models and Fable 5.2. The
 //! same edits also restart the prompt cache on every model. Two rules here keep
 //! the prefix stable:
 //!
@@ -36,7 +37,9 @@ const PRESERVED_THINKING_FAMILIES: &[&str] = &[
     "claude-fable-5-2",
     "claude-mythos-5-2",
     "claude-fable-5-1",
+    "claude-opus-5-6",
     "claude-opus-5-5",
+    "claude-sonnet-5-6",
     "claude-sonnet-5-5",
     "claude-haiku-5-5",
 ];
@@ -512,6 +515,7 @@ mod tests {
     fn user_text_cannot_claim_in_place_system_provenance() {
         use MessageRole::*;
         for model in [
+            "claude-opus-5-6",
             "claude-opus-5-5",
             "claude-fable-5-1",
             "claude-sonnet-5",

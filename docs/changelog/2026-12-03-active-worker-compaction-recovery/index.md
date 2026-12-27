@@ -4,7 +4,7 @@ description: Coordinators rebuild active task IDs from the session registry afte
 date: 2026-12-03
 kind: fix
 significance: minor
-products: [platform, framework, cloud]
+products: [platform, framework]
 release: "0.54.0"
 surfaces: [agent, code]
 links:

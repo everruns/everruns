@@ -78,6 +78,10 @@ const messages = {
     turn_thinking: "Thinking",
     turn_stopped_after: "Stopped after {duration}",
     turn_not_delivered: "Not delivered",
+    turn_delivery_unconfirmed: "Delivery unconfirmed",
+    turn_delivery_unconfirmed_detail:
+      "The server did not confirm this send. Retry uses the same message ID.",
+    turn_send_request_id: "Request ID:",
     turn_retry_send: "Retry",
     day_today: "Today",
     day_yesterday: "Yesterday",
@@ -394,6 +398,10 @@ const messages = {
     turn_thinking: "Думаю",
     turn_stopped_after: "Зупинено через {duration}",
     turn_not_delivered: "Не доставлено",
+    turn_delivery_unconfirmed: "Доставку не підтверджено",
+    turn_delivery_unconfirmed_detail:
+      "Сервер не підтвердив надсилання. Повторення використовує той самий ID повідомлення.",
+    turn_send_request_id: "ID запиту:",
     turn_retry_send: "Повторити",
     day_today: "Сьогодні",
     day_yesterday: "Учора",

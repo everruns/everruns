@@ -4,7 +4,7 @@ description: "A session page now offers three full-width views of a run: a read-
 date: 2026-08-10
 kind: improvement
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui]
 release: "0.18.0"
 links:

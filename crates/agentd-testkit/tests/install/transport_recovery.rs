@@ -279,7 +279,16 @@ async fn cli_tls_keeps_api_key_and_jwks_auth_and_rejects_wrong_trust_and_scope()
         .unwrap()
         .token("install", "dp-local", "admin", 600)
         .unwrap();
-    for token in [narrow, expired, impostor] {
+    // A namespace token gets in but drives only its namespace's sessions:
+    // the namespace's agents are the controller's.
+    assert_eq!(
+        client(&base, http.clone(), Some(&narrow))
+            .call(Method::GET, "/v1/agents", None)
+            .await
+            .0,
+        403
+    );
+    for token in [expired, impostor] {
         assert_eq!(
             client(&base, http.clone(), Some(&token))
                 .call(Method::GET, "/v1/agents", None)

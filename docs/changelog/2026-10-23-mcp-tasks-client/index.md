@@ -4,7 +4,7 @@ description: Everruns agents now accept MCP Tasks from the servers they call, ch
 date: 2026-10-23
 kind: feature
 significance: notable
-products: [platform, cloud, framework]
+products: [platform, framework]
 release: "0.49.0"
 surfaces: [agent]
 links:

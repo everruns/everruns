@@ -213,8 +213,7 @@ its profile.
 
 With one server, an upgrade stops it before the new one starts, so requests
 wait for a short while. With two or more, servers roll one at a time and the
-API stays up through upgrades and node drains. This is how the managed demo
-runs:
+API stays up through upgrades and node drains:
 
 ```yaml
 server:

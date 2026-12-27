@@ -5,7 +5,8 @@ use everruns_contracts::runtime::channel::DeliveryContext;
 use everruns_contracts::slack_action::{SlackActionError, SlackActionOutcome, SlackFile};
 use serde_json::{Value, json};
 // THREAT[TM-DOS-031]: validate at the vendor seam as well as in model-facing tool arguments.
-const MAX_UPLOAD_BYTES: usize = 8 * 1024 * 1024;
+/// Same as `send_message`'s combined file cap; Slack itself takes far more.
+const MAX_UPLOAD_BYTES: usize = 25 * 1024 * 1024;
 pub fn action_error(error: SlackApiError) -> SlackActionError {
     match error {
         SlackApiError::RateLimited { retry_after } => SlackActionError::RateLimited {
@@ -235,7 +236,7 @@ pub async fn upload_file_scoped(
 ) -> Result<SlackActionOutcome, SlackActionError> {
     if content.is_empty() || content.len() > MAX_UPLOAD_BYTES {
         return Err(SlackActionError::InvalidArgument(
-            "Slack file must contain 1 byte to 8 MiB".into(),
+            "Slack file must contain 1 byte to 25 MiB".into(),
         ));
     }
     let client = client_scoped(api_base, context)

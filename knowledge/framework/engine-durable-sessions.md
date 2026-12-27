@@ -24,7 +24,7 @@ The [Framework hosting implementation](../../crates/everruns/src/hosting/mod.rs)
 owns transactional admission, retained Agent/Harness/Environment references,
 authority epochs and reconstructible outcomes. Default memory, supervised
 single-domain SQLite and `ObjectHosting` share the session actor driver. The
-[shared Agent example](../../crates/durable-object/examples/shared/agent.rs)
+[shared Agent example](../../examples/durable-object/examples/shared/agent.rs)
 imports only `everruns`; native and Wasm bootstraps supply hosting and transport.
 
 SQLite code-registered hosts can isolate transaction domains per session using

@@ -4,7 +4,7 @@ description: Gemini now keeps the conversation on Google's side through the Inte
 date: 2026-11-21
 kind: improvement
 significance: notable
-products: [framework, platform, cloud]
+products: [framework, platform]
 release: "0.54.0"
 surfaces: [api, code]
 links:

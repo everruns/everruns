@@ -61,7 +61,7 @@ export function AgentView({ id }: { id: string }) {
 }
 export function HarnessView({ id }: { id: string }) {
   const harness = useHarness(id);
-  const harnesses = useHarnesses({ includeArchived: true });
+  const harnesses = useHarnesses();
   const capabilities = useCapabilities();
   return (
     <Result query={harness}>

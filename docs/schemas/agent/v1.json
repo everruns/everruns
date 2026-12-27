@@ -67,7 +67,7 @@
         },
         "type": {
           "type": "string",
-          "description": "Ingress transport type, such as ag_ui, public_chat, fcp or slack."
+          "description": "Ingress transport type, such as ag_ui, fcp or slack."
         }
       },
       "additionalProperties": false

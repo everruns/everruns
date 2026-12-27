@@ -130,7 +130,7 @@ next renewal.
 | Variable | Required | Description |
 |----------|----------|-------------|
 | `AUTH_DISABLE_PASSWORD` | No | Set to `true` to disable password login |
-| `AUTH_DISABLE_SIGNUP` | No | Set to `true` to disable user registration |
+| `AUTH_DISABLE_SIGNUP` | No | Set to `true` to disable password registration and new accounts through OpenID Connect |
 
 ### Google OAuth
 
@@ -148,6 +148,43 @@ next renewal.
 | `AUTH_GITHUB_CLIENT_ID` | For GitHub OAuth | GitHub OAuth client ID |
 | `AUTH_GITHUB_CLIENT_SECRET` | For GitHub OAuth | GitHub OAuth client secret |
 | `AUTH_GITHUB_REDIRECT_URI` | No | Custom redirect URI |
+
+### OpenID Connect
+
+Sign in with any provider that publishes an OpenID Connect discovery document,
+such as Keycloak, Okta, Auth0 or your own identity service. Works in full mode, next
+to password, Google and GitHub sign-in or instead of them.
+
+| Variable | Required | Description |
+|----------|----------|-------------|
+| `AUTH_OIDC_ISSUER` | For OpenID Connect | Issuer URL. The server reads `{issuer}/.well-known/openid-configuration`. HTTPS, except on localhost |
+| `AUTH_OIDC_CLIENT_ID` | For OpenID Connect | Client ID registered at the provider |
+| `AUTH_OIDC_CLIENT_SECRET` | For OpenID Connect | Client secret |
+| `AUTH_OIDC_NAME` | No | Name on the sign-in button, "Continue with ..." (default: `SSO`) |
+| `AUTH_OIDC_REDIRECT_URI` | No | Custom redirect URI |
+| `AUTH_OIDC_PROVIDER_ID` | No | Key that accounts are linked under in the database (default: `oidc`). Don't change it once people have signed in |
+
+Register `{AUTH_BASE_URL}/v1/auth/callback/oidc` as the redirect URI, for example
+`https://everruns.example.com/api/v1/auth/callback/oidc`. Then:
+
+```bash
+export AUTH_MODE=full
+export AUTH_OIDC_ISSUER=https://id.example.com
+export AUTH_OIDC_CLIENT_ID=everruns
+export AUTH_OIDC_CLIENT_SECRET=your-client-secret
+export AUTH_OIDC_NAME="Example ID"
+export AUTH_DISABLE_PASSWORD=true   # optional: the provider is the only way in
+export AUTH_DISABLE_SIGNUP=true     # optional: only existing accounts can sign in
+```
+
+- The provider must send the `email` claim with `email_verified: true`. A sign-in
+  without it is refused.
+- A first sign-in creates an account, or links to an existing one with the same
+  verified email. An account that already belongs to another provider is not
+  linked.
+- The provider decides who the person is. Organizations and roles stay in Everruns.
+- ID tokens must be signed with a public key (RS, PS, ES or EdDSA). The flow always
+  uses PKCE.
 
 ## Common Tasks
 
@@ -237,6 +274,7 @@ DELETE FROM refresh_tokens WHERE user_id = 'user-uuid-here';
 - Check that redirect URI in provider matches `{AUTH_BASE_URL}/v1/auth/callback/{provider}` or `{PUBLIC_APP_URL}/api/v1/auth/callback/{provider}`
 - If you set `AUTH_BASE_URL`, ensure it already includes your REST API prefix (default: `/api`)
 - Ensure client ID and secret are correct
+- For OpenID Connect, the server log names the step that failed: discovery, token exchange, or ID token checks. The issuer in the discovery document must match `AUTH_OIDC_ISSUER`
 
 ### Password Login Returns Unauthorized
 

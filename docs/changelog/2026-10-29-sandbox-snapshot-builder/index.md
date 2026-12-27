@@ -4,7 +4,7 @@ description: Build Daytona snapshots from install scripts, verify them in fresh 
 date: 2026-10-29
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 release: "0.50.1"
 surfaces: [ui, api, cli]
 links:

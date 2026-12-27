@@ -4,7 +4,7 @@ description: Profile, Connections, MCP servers, and AI clients each have their o
 date: 2026-10-25
 kind: improvement
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui]
 links:
   docs: [/features/ui/]

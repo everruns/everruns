@@ -4,7 +4,7 @@ description: Daytona and E2B Sandbox Templates can block the network or allow on
 date: 2026-10-25
 kind: feature
 significance: minor
-products: [platform, cloud]
+products: [platform]
 release: "0.49.0"
 surfaces: [ui, api]
 links:

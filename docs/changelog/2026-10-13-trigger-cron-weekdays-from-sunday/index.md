@@ -4,7 +4,7 @@ description: A 5-field cron such as 0 9 * * 1-5 on an Agent trigger or durable s
 date: 2026-10-13
 kind: fix
 significance: minor
-products: [platform, cloud, framework]
+products: [platform, framework]
 release: "0.49.0"
 surfaces: [ui, api, cli]
 links:

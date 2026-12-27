@@ -4,7 +4,7 @@ description: "Require reasons from agents is now on by default, so an agent's ch
 date: 2026-10-10
 kind: breaking
 significance: minor
-products: [platform, cloud]
+products: [platform]
 surfaces: [agent, operations]
 release: "0.48.0"
 links:

@@ -62,8 +62,10 @@ export default defineConfig({
   // Astro adds the base to redirect sources but not to their destinations.
   redirects: Object.fromEntries(Object.entries({
     [`${LEGACY_GALLERY_ROOT}/`]: `${GALLERY_ROOT}/`,
-    // The experimental Docker Container capability was removed; Container sandbox replaces it.
-    "/capabilities/docker/": "/capabilities/container-sandbox/",
+    // Retired Docker execution paths now point to the supported sandbox options.
+    "/capabilities/docker/": "/features/sandbox-templates/",
+    "/capabilities/container-sandbox/": "/features/sandbox-templates/",
+    "/integrations/container-sandbox/": "/features/sandbox-templates/",
     // subagents and agent_handoff folded into spawn_agents (2026-11-25).
     "/capabilities/sub-agents/": "/capabilities/spawn-agents/",
     "/capabilities/agent-handoff/": "/capabilities/spawn-agents/",
@@ -78,9 +80,18 @@ export default defineConfig({
     // Application users now enter through the Framework section. Keep the
     // former runtime, migration, and embedding routes durable for inbound links.
     "/features/runtime/": "/framework/custom-backends/",
+    // The public demo instance was retired (2026-12-19); old links land on the chooser.
+    "/getting-started/cloud/": "/getting-started/introduction/",
     "/framework/runtime-compatibility/": "/framework/custom-backends/",
     "/advanced/embedding-everruns/": "/framework/custom-backends/",
     "/framework/direct-classification/": "/framework/direct-model-calls/",
+    // Built-in harnesses became four code presets (2026-12-18): retired pages
+    // point at the preset that replaced them.
+    "/built-ins/harnesses/bashkit-worker/": "/built-ins/harnesses/worker/",
+    "/built-ins/harnesses/sandbox-worker/": "/built-ins/harnesses/coding/",
+    "/built-ins/harnesses/worker-base/": "/built-ins/harnesses/worker/",
+    "/built-ins/harnesses/generic/": "/built-ins/harnesses/worker/",
+    "/built-ins/harnesses/data-analyst/": "/built-ins/harnesses/worker/",
     // The Bashkit ecosystem overview was folded into the capability page.
     "/ecosystem/bashkit/": "/capabilities/bashkit-shell/",
     // Duplicate pages consolidated: each removed slug points at the page that
@@ -97,7 +108,6 @@ export default defineConfig({
     "/capabilities/claude-tool-search/": "/capabilities/tool-search/",
     "/integrations/daytona/": "/capabilities/daytona/",
     "/integrations/e2b/": "/capabilities/e2b/",
-    "/integrations/container-sandbox/": "/capabilities/container-sandbox/",
     "/integrations/browserless/": "/capabilities/browserless/",
     "/framework/supported-providers/": "/framework/models-and-providers/",
     "/framework/custom-providers/": "/framework/models-and-providers/",
@@ -125,6 +135,50 @@ export default defineConfig({
     "/getting-started/agentd/": "/agentd/quickstart/",
     "/reference/agentd-api/": "/agentd/api/",
     "/sre/agentd/": "/agentd/operations/",
+    // Removed or renamed pages that still draw visits (404s in analytics).
+    "/api/overview/": "/api/",
+    "/features/event-reference/": "/event-reference/",
+    "/tutorials/run-an-agent-from-a-notebook/": "/tutorials/run-an-agent/",
+    "/features/apps/": "/features/applications/",
+    "/features/environments/": "/features/sandbox-templates/",
+    "/reference/cli/knowledge-bases/": "/reference/cli/knowledge/",
+    "/reference/cli/knowledge-indexes/": "/reference/cli/knowledge/",
+    "/reference/cli/virtual-users/": "/reference/cli/actors/",
+    "/changelog/2026-10-30-everruns-0-50-0/": "/changelog/2026-10-31-everruns-0-50-1/",
+    "/changelog/2026-10-12-cancel-targets-its-own-turn/": "/changelog/2026-10-12-sessions-run-as-actors/",
+    "/changelog/2026-10-12-cancelled-turns-no-longer-strand/": "/changelog/2026-10-12-sessions-run-as-actors/",
+    "/changelog/2026-10-12-turns-survive-control-plane-failures/": "/changelog/2026-10-12-sessions-run-as-actors/",
+    // Removed features: send old links to the page that explains the removal,
+    // or to the nearest section, rather than to the 404 page.
+    "/proposals/parallel-execution-1m/": "/explanation/architecture/",
+    "/proposals/subagent-architecture-analysis/": "/explanation/architecture/",
+    "/framework/scalable-engines/": "/framework/custom-backends/",
+    "/framework/serve-celld/": "/framework/serve/",
+    "/capabilities/deno/": "/changelog/2026-10-16-remove-deno-deploy/",
+    "/integrations/deno/": "/changelog/2026-10-16-remove-deno-deploy/",
+    "/integrations/sprites/": "/changelog/2026-11-12-built-in-integrations/",
+    "/capabilities/fake-aws/": "/capabilities/",
+    "/capabilities/fake-crm/": "/capabilities/",
+    "/capabilities/fake-warehouse/": "/capabilities/",
+    "/reference/cli/reports/": "/reference/cli/",
+    "/reference/cli/payments/": "/reference/cli/",
+    "/changelog/2026-10-02-serve-celld-durable-hosting/": "/framework/serve/",
+    "/changelog/2026-10-16-docs-muted-applicability/": "/changelog/",
+    "/changelog/2026-10-16-durable-object-native-execution/": "/changelog/",
+    // The Cloud product tag and its cloud-only entries were removed with the
+    // demo instance (2026-12-19); their URLs were shared and indexed.
+    "/changelog/cloud/": "/changelog/",
+    ...Object.fromEntries([
+      "2026-08-27-everruns-id-sign-up-page",
+      "2026-09-14-cloud-faster-page-navigation",
+      "2026-09-15-cloud-built-in-model-provider",
+      "2026-09-22-cloud-sign-in-failure-recovery",
+      "2026-10-09-cloud-agent-discovery-routes",
+      "2026-10-10-cloud-usage-tab-credit",
+      "2026-10-10-cloud-verify-email-resend-fix",
+      "2026-10-28-passkeys-and-account-hub",
+      "2026-11-02-email-updates-subscription",
+    ].map((slug) => [`/changelog/${slug}/`, "/changelog/"])),
   }).map(([from, to]) => [from, withBase(to)])),
   // Screenshots are mostly text. Astro's default WebP quality (80) smears
   // small type and colored UI text, so encode at 92 with smart chroma
@@ -298,9 +352,9 @@ export default defineConfig({
           },
         ]),
         starlightSidebarTopics(
-          // Tracks: Start here (choose Framework, agentd, self-hosted Platform,
-          // or Everruns Demo), Framework, agentd, Platform (shared by
-          // self-hosted and Demo), Reference (catalogs and API), and Changelog.
+          // Tracks: Start here (choose Framework, agentd, or self-hosted
+          // Platform), Framework, agentd, Platform, Reference (catalogs and
+          // API), and Changelog.
           // Each page belongs to one topic only.
           [
             {
@@ -316,7 +370,6 @@ export default defineConfig({
                     { label: "Self-hosted: one process", slug: "getting-started/everruns-serve" },
                     { label: "Self-hosted: Docker Compose", slug: "getting-started/docker-compose" },
                     { label: "Self-hosted: Kubernetes", slug: "getting-started/kubernetes" },
-                    { label: "Everruns Demo", slug: "getting-started/cloud" },
                     { label: "Concepts", slug: "getting-started/concepts" },
                     { label: "Use in AI Tools", slug: "getting-started/use-in-ai-tools" },
                   ],
@@ -447,6 +500,7 @@ export default defineConfig({
                   items: [
                     { label: "HTTP API", slug: "agentd/api" },
                     { label: "Guarantees & Operations", slug: "agentd/operations" },
+                    { label: "File service (fsd)", slug: "agentd/fsd" },
                   ],
                 },
                 {
@@ -461,7 +515,7 @@ export default defineConfig({
               ],
             },
             {
-              // Everything a self-hosted Platform and Everruns Cloud share,
+              // Everything a self-hosted Platform offers,
               // plus what only a self-hosted operator needs (Operations).
               label: "Platform",
               link: "/explanation/architecture/",
@@ -613,7 +667,6 @@ export default defineConfig({
                         { label: "Sandbox Fleet", slug: "capabilities/sandbox-fleet" },
                         { label: "Daytona", slug: "capabilities/daytona" },
                         { label: "E2B", slug: "capabilities/e2b" },
-                        { label: "Container Sandbox", slug: "capabilities/container-sandbox" },
                       ],
                     },
                     {
@@ -644,6 +697,7 @@ export default defineConfig({
                       collapsed: true,
                       items: [
                         { label: "Image Generation", slug: "capabilities/image-generation" },
+                        { label: "Video Generation", slug: "capabilities/video-generation" },
                       ],
                     },
                     {
@@ -760,7 +814,7 @@ export default defineConfig({
                 {
                   // Capabilities and integrations registered only at the
                   // development deployment grade (`experimental_only: true` in
-                  // their crate's plugin list), so never on Everruns Cloud.
+                  // their crate's plugin list), so never on a production-grade deployment.
                   label: "Experimental (dev grade)",
                   collapsed: true,
                   items: [
@@ -793,7 +847,6 @@ export default defineConfig({
                 {
                   label: "By product",
                   items: [
-                    changelogProduct("Cloud", "cloud"),
                     changelogProduct("Platform", "platform"),
                     changelogProduct("Framework", "framework"),
                     changelogProduct("SDK", "sdk"),
@@ -838,12 +891,11 @@ export default defineConfig({
           // you run Everruns" table in the repository README — keep the two in
           // sync. llmstxt.org allows no headings here, so this is prose only.
           details: [
-            "Everruns is used in four ways, in increasing order of what it operates for you:",
+            "Everruns is used in three ways, in increasing order of what it operates for you:",
             "",
             `- **Framework**: embed Everruns in a Rust application with the \`everruns\` crate. You own the process, deployment, integrations, and data path. Start at <${SITE}${BASE}/framework/quickstart/>.`,
             `- **agentd**: run the standalone durable agent runtime as the backend for your own app (push agents and keys, run labeled sessions, read one stream, scale to Raft shards and S3). Start at <${SITE}${BASE}/agentd/>.`,
             `- **Self-hosted platform**: run the shared runtime in infrastructure you manage when you need a control plane, API server, agentd data plane, PostgreSQL, UI, and durable execution. Start at <${SITE}${BASE}/getting-started/run-locally/> on your machine (\`everruns docker up\`), <${SITE}${BASE}/getting-started/docker-compose/> on a server, or <${SITE}${BASE}/getting-started/kubernetes/> with the Helm chart.`,
-            `- **Everruns Demo**: explore the hosted open-source platform with available promotional credit for built-in models or your own provider keys. Credit purchases and top-ups are unavailable. Start at <${SITE}${BASE}/getting-started/cloud/>.`,
             "",
             "The documentation sets below are organised the same way, so a reader with a narrow question can take one set instead of the complete text. Every page in them carries a `Source:` line with its canonical URL; cite that rather than the text file.",
             "",
@@ -859,7 +911,7 @@ export default defineConfig({
             {
               label: "Start here",
               description:
-                "choose between the Framework, agentd, a self-hosted Platform, and Everruns Demo, then the first steps for each",
+                "choose between the Framework, agentd, and a self-hosted Platform, then the first steps for each",
               paths: [
                 "index",
                 "getting-started/introduction",
@@ -867,7 +919,6 @@ export default defineConfig({
                 "getting-started/everruns-serve",
                 "getting-started/docker-compose",
                 "getting-started/kubernetes",
-                "getting-started/cloud",
                 "getting-started/concepts",
                 "getting-started/use-in-ai-tools",
               ],
@@ -887,7 +938,7 @@ export default defineConfig({
             {
               label: "Platform",
               description:
-                "the feature surface of a running Everruns Platform, self-hosted or Everruns Cloud; architecture is under Explanation",
+                "the feature surface of a running Everruns Platform, self-hosted on your infrastructure; architecture is under Explanation",
               paths: ["features/**", "advanced/**"],
             },
             {

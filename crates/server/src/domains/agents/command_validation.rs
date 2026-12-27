@@ -30,8 +30,8 @@ pub(super) async fn normalize_capability_refs(
 
 /// Check an Agent sandbox policy against its Harness's execution rule.
 ///
-/// Bashkit Worker is sealed, so any policy is rejected. Sandbox Worker needs a
-/// full sandbox, so a policy that can only ever resolve to Bashkit is rejected;
+/// Coding needs a full sandbox, so a policy that can only ever resolve to
+/// Bashkit is rejected;
 /// no policy at all is allowed here and reported when a Session starts.
 pub(super) async fn validate_sandbox_policy_for_harness(
     ctx: &Ctx,
@@ -47,9 +47,6 @@ pub(super) async fn validate_sandbox_policy_for_harness(
         .await?
     {
         HarnessExecution::Unbound => Ok(()),
-        HarnessExecution::FixedBashkit => Err(CommandError::unprocessable(
-            "Bashkit Worker fixes the Sandbox Template to Bashkit Virtual Workspace; remove the Agent sandbox_policy or choose Worker or Sandbox Worker",
-        )),
         HarnessExecution::FullSandbox => {
             if sandbox_policy
                 .templates
@@ -57,7 +54,7 @@ pub(super) async fn validate_sandbox_policy_for_harness(
                 .all(|template| template.target.kind == SandboxTargetKind::Vfs)
             {
                 Err(CommandError::unprocessable(
-                    "Sandbox Worker needs a full sandbox; choose a container or managed Sandbox Template, or use Bashkit Worker for Bashkit",
+                    "Coding needs a full sandbox; choose a container or managed Sandbox Template, or use Worker for Bashkit",
                 ))
             } else {
                 Ok(())

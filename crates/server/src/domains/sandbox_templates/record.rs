@@ -173,7 +173,6 @@ pub enum SandboxTargetKind {
     Host,
     Machine,
     Vfs,
-    Container,
     Managed,
 }
 
@@ -183,7 +182,6 @@ impl SandboxTargetKind {
             Self::Host => "host",
             Self::Machine => "machine",
             Self::Vfs => "vfs",
-            Self::Container => "container",
             Self::Managed => "managed",
         }
     }

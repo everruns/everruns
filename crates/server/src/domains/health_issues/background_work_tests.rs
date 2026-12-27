@@ -601,3 +601,24 @@ async fn withdrawn_sandbox_estimate_resolves_spike_and_disappears_from_its_evide
             .is_empty()
     );
 }
+
+/// An agent's report showed the Slack permissions copy ("Slack needs
+/// additional permissions") on agents with no Slack at all, and "Verification
+/// stale" fifteen minutes after it was filed: nothing re-checks a report.
+#[test]
+fn an_agent_report_reads_as_a_report_and_never_goes_stale() {
+    use super::agent_reports::AGENT_REPORTED_PROBLEM;
+    let mut row = issue_row(AGENT_REPORTED_PROBLEM);
+    row.agent_name = Some("Everruns Developer".into());
+    row.evidence = Some(json!({"kind": "environment", "summary": "disk full", "tool": "bash"}));
+    row.last_checked_at = Utc::now() - chrono::Duration::hours(8);
+    let (title, body) = super::service::issue_copy(&row);
+    assert_eq!(title, "Agent reported a problem");
+    assert!(body.starts_with("Everruns Developer reported"), "{body}");
+    assert!(!super::commands::is_stale(&row, false, Utc::now()));
+
+    // Issues a sweep re-observes still go stale when their last check is old.
+    let mut slack = issue_row("slack.permissions");
+    slack.last_checked_at = row.last_checked_at;
+    assert!(super::commands::is_stale(&slack, false, Utc::now()));
+}

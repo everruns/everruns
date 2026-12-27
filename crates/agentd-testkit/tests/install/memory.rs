@@ -2,7 +2,11 @@
 
 use serde_json::{Value, json};
 
-pub(super) const MEMORY_BUDGET_MB: u64 = 256;
+/// Outside a container a node measures its whole process, and here every test
+/// starts installs in the same one: together they reach 280-330 MB. At a
+/// 256 MB budget the shard refuses sessions from 314 MB, so whichever test
+/// came late in a run could fail with 429.
+pub(super) const MEMORY_BUDGET_MB: u64 = 1024;
 
 pub(super) fn memory_context() -> Value {
     let (measured, detected_limit) = everruns_agentd::memwatch::reading(0);

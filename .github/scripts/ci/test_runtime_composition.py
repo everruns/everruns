@@ -76,12 +76,15 @@ class CompositionPolicy(unittest.TestCase):
     def test_product_image_and_published_compose_roles_cannot_drift(self):
         policy.check_product_image(ROOT)
         mutations = [
-            ('docker/Dockerfile.prebuilt', 'ENTRYPOINT ["/app/everruns-server", "agentd"]', 'ENTRYPOINT ["/app/agentd"]'),
-            ('docker/Dockerfile.prebuilt', 'ENTRYPOINT ["/app/everruns-server", "agentd"]', 'ENTRYPOINT ["/app/everruns-server"]'),
+            ('docker/Dockerfile.prebuilt', 'ENTRYPOINT ["/app/agentd"]', 'ENTRYPOINT ["/app/everruns-server", "agentd"]'),
+            ('docker/Dockerfile.prebuilt', 'ENTRYPOINT ["/app/agentd"]', 'ENTRYPOINT ["/app/everruns-server"]'),
             ('docker/Dockerfile.prebuilt', 'COPY --chmod=0755 bin/${TARGETARCH}/agentd /app/agentd\nCOPY --chmod=0755 bin/${TARGETARCH}/everruns-server /app/everruns-server\n', 'COPY --chmod=0755 bin/${TARGETARCH}/agentd /app/agentd\n'),
             ('docker/Dockerfile.prebuilt', 'COPY --chmod=0755 bin/${TARGETARCH}/agentd /app/agentd', 'COPY --chmod=0755 bin/${TARGETARCH}/everruns-server /app/agentd'),
+            ('docker/Dockerfile.prebuilt', 'COPY --from=shard-dirs /out/fsdmount /app/fsdmount\n', ''),
+            ('docker/Dockerfile.prebuilt', 'COPY --from=shard-dirs /out/fsdmount /app/fsdmount\nCOPY --from=ui-files', 'COPY --from=ui-files'),
             ('infra/docker-compose/docker-compose.yaml', '    command: ["node",', '    entrypoint: ["/app/everruns-server"]\n    command: ["node",'),
             ('infra/docker-compose/docker-compose.yaml', '    command: ["edge",', '    command: ['),
+            ('infra/docker-compose/docker-compose.yaml', '      AGENTD_EDGE_AGENTD: http://agentd:7000', '      AGENTD_EDGE_AGENTD: http://agentd:7000\n      AGENTD_STORE: file:///store'),
             ('crates/cli/assets/docker-compose.yaml', '    command: ["edge",', '    command: ['),
             ('.github/workflows/docker-publish.yml', 'cargo build --locked --release -p everruns-agentd --bin agentd', 'cargo build --locked --release -p everruns-agentd --bin agentd -p everruns-agentd-hosted'),
             ('.github/workflows/docker-publish.yml', 'cp target/release/agentd "out/$ARCH/agentd"', 'true'),
@@ -101,6 +104,7 @@ class CompositionPolicy(unittest.TestCase):
         mutations = [
             ('    timeout-minutes: 180\n', '    timeout-minutes: 120\n'),
             ('    timeout-minutes: 180\n', '    timeout-minutes: 240\n'),
+            ("|| 'ubuntu-latest' }}", "|| 'saas-8core-ubuntu-2404' }}"),
             ('python3 .github/scripts/ci/observe_build.py -- cargo build --locked --release -j 2',
              'cargo build --locked --release -j 2'),
             ('python3 .github/scripts/ci/observe_build.py -- cargo build --locked --release -j 1',

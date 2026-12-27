@@ -387,9 +387,6 @@ pub enum HarnessExecution {
     /// The harness does not choose. An Agent sandbox policy may add one.
     #[default]
     Unbound,
-    /// Sealed to the managed Bashkit Virtual Workspace; Agent and Session
-    /// sandbox input is rejected.
-    FixedBashkit,
     /// Requires a full sandbox (container or managed provider) from the
     /// Agent or Session; Bashkit does not satisfy it.
     FullSandbox,

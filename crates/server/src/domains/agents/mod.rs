@@ -22,6 +22,7 @@ pub mod examples;
 pub mod failures;
 pub mod github;
 pub mod health_check;
+pub mod helper_connections;
 mod lifecycle;
 mod managed;
 pub mod max_output_tokens;

@@ -4,7 +4,7 @@ description: Agent testing moves to a shared Playground where members pick the a
 date: 2026-10-03
 kind: feature
 significance: major
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui]
 release: "0.38.0"
 links:

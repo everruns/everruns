@@ -23,7 +23,6 @@
 import {
   AgentIcon,
   EvalsIcon,
-  HarnessDomainIcon,
   KnowledgeIcon,
   MemoryIcon,
   ObserverIcon,
@@ -37,7 +36,6 @@ import type { IconComponent } from "@/lib/capability-icons";
 import { registryDomainIcons } from "@/lib/registry-navigation";
 import { useAgents } from "@/hooks/use-agents";
 import { useSessions } from "@/hooks/use-sessions";
-import { useHarnesses } from "@/hooks/use-harnesses";
 import { useSkills } from "@/hooks/use-skills";
 import { useMcpServers } from "@/hooks/use-mcp-servers";
 import { useCapabilities, useDeclarativeCapabilities } from "@/hooks/use-capabilities";
@@ -105,7 +103,6 @@ const ID_PREFIX_MAP: Record<
 > = {
   agent_: { category: "agent", label: "Agent", path: "/agents" },
   session_: { category: "session", label: "Session", path: "/sessions" },
-  harness_: { category: "harness", label: "Harness", path: "/harnesses" },
   skill_: { category: "skill", label: "Skill", path: "/skills", flag: "skills" },
   mcp_: {
     category: "mcp_server",
@@ -229,7 +226,6 @@ export function useGlobalSearch(query: string) {
     { limit: 100 },
     { enabled: entitySearchEnabled },
   );
-  const { data: harnessesData } = useHarnesses({ enabled: entitySearchEnabled });
   const { data: skillsData } = useSkills({ enabled: skillsEnabled && entitySearchEnabled });
   const { data: mcpServersData } = useMcpServers({ enabled: entitySearchEnabled });
   const { data: capabilitiesData } = useCapabilities({ enabled: entitySearchEnabled });
@@ -251,7 +247,6 @@ export function useGlobalSearch(query: string) {
 
   const agents = agentsData ?? EMPTY_ARRAY;
   const sessions = sessionsData?.data ?? EMPTY_ARRAY;
-  const harnesses = harnessesData ?? EMPTY_ARRAY;
   const skills = skillsEnabled ? (skillsData ?? EMPTY_ARRAY) : EMPTY_ARRAY;
   const mcpServers = mcpServersData ?? EMPTY_ARRAY;
   const capabilities = capabilitiesData ?? EMPTY_ARRAY;
@@ -301,8 +296,6 @@ export function useGlobalSearch(query: string) {
         } else if (prefix === "session_") {
           const s = sessions.find((s) => s.id === idValue);
           resolvedName = s?.title ?? s?.preview ?? undefined;
-        } else if (prefix === "harness_") {
-          resolvedName = harnesses.find((h) => h.id === idValue)?.name;
         } else if (prefix === "skill_") {
           resolvedName = skills.find((s) => s.id === idValue)?.name;
         } else if (prefix === "mcp_") {
@@ -437,37 +430,6 @@ export function useGlobalSearch(query: string) {
           href: `/sessions/${session.id}/trace`,
         });
         sessionCount++;
-      }
-    }
-
-    // 6. Harnesses
-    let harnessCount = 0;
-    for (const harness of harnesses) {
-      if (harnessCount >= MAX_PER_CATEGORY) break;
-      if (
-        matchesTokens(
-          tokens,
-          harness.name,
-          harness.display_name,
-          harness.description,
-          ...Object.values(harness.localizations ?? {}).flatMap((entry) => [
-            entry.display_name,
-            entry.description,
-          ]),
-          harness.id,
-          "harness",
-        )
-      ) {
-        const harnessDisplayName = getDisplayName(harness, displayLocale);
-        results.push({
-          id: `harness:${harness.id}`,
-          category: "harness",
-          icon: HarnessDomainIcon,
-          title: harnessDisplayName,
-          subtitle: `Harnesses > ${harnessDisplayName}`,
-          href: `/harnesses/${harness.id}`,
-        });
-        harnessCount++;
       }
     }
 
@@ -683,7 +645,6 @@ export function useGlobalSearch(query: string) {
     setCurrentOrg,
     agents,
     sessions,
-    harnesses,
     skills,
     mcpServers,
     capabilities,

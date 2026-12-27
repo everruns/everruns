@@ -4,7 +4,7 @@ description: "The set_agent_avatar command takes a curated preset id or a base64
 date: 2026-10-12
 kind: feature
 significance: minor
-products: [platform, cloud, cli]
+products: [platform, cli]
 surfaces: [cli, agent, api]
 release: "0.48.0"
 links:

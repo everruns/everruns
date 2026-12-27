@@ -4,7 +4,7 @@ description: Meta's Muse Wonder joins the model catalog with pricing, a 1M-token
 date: 2026-10-12
 kind: feature
 significance: major
-products: [platform, cloud, framework]
+products: [platform, framework]
 surfaces: [ui, api, code]
 release: "0.48.0"
 links:

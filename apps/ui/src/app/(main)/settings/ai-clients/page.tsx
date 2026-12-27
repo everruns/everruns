@@ -6,6 +6,6 @@ import { ConnectedClientsPanel } from "@/components/connections/connected-client
 
 export default function AiClientsPage() {
   const ui = useUiTranslations();
-  usePageTitle(ui("AI clients"), ui("Settings"));
+  usePageTitle(ui("My AI clients"), ui("Settings"));
   return <ConnectedClientsPanel />;
 }

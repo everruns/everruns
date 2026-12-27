@@ -5,7 +5,7 @@ date: 2026-11-01
 release: "0.51.0"
 kind: improvement
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [api]
 links:
   docs: [/capabilities/session-schedules/]

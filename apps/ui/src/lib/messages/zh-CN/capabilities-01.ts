@@ -138,4 +138,6 @@ export const messages: Readonly<Record<string, string>> = {
   Pause: "暂停",
   Download: "下载",
   "Generated image": "生成的图像",
+  "Generated video": "生成的视频",
+  "Generated video {value0}": "生成的视频 {value0}",
 };

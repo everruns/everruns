@@ -29,6 +29,8 @@
 //!   and encode the turn's events in their own protocol.
 
 mod admission;
+mod coordinated;
+pub use coordinated::CONVERSATION_PRIVATE;
 mod delivery_task;
 mod recovery;
 
@@ -863,7 +865,7 @@ impl ChannelHost {
     /// channels use: each stored as an attachment or replaced by a note. The
     /// caller adds them to the message it sends.
     /// `policy` replaces the host's for this message when the surface needs a
-    /// stricter one (Public Chat's anonymous visitors).
+    /// stricter one for anonymous visitors.
     pub async fn attachment_parts<'a>(
         &self,
         channel: impl Into<ChannelRef<'a>>,
@@ -1057,14 +1059,15 @@ impl ChannelHost {
             }
         };
 
-        let input = self
-            .input_message(
-                &channel.config,
-                &session_id,
-                &message.event,
-                driver.as_ref(),
-            )
+        // A coordinated channel's message may belong to one of its threads.
+        let coordinator = session_id;
+        let routed = self
+            .route(channel, driver, binding, &coordinator, &message)
             .await;
+        let session_id = routed.session_id.clone();
+        let event = &message.event;
+        let input = self.input_message(&channel.config, &session_id, event, driver.as_ref());
+        let input = routed.with_context(input.await);
         let message_key = message
             .event
             .message_metadata
@@ -1087,6 +1090,7 @@ impl ChannelHost {
         }
         let mut response = ChannelResponse::accepted(&session_id);
         response.body["created"] = json!(created);
+        routed.annotate(&mut response, &coordinator);
         Ok(response)
     }
 

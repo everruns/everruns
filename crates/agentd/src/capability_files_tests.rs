@@ -11,12 +11,42 @@ fn with(capabilities: Value) -> Arc<Value> {
     }))
 }
 
+/// A capability that mounts a small read-only inline tree, the shape skills and
+/// plugin capabilities contribute.
+struct Scaffold;
+
+impl everruns_core::capabilities::Capability for Scaffold {
+    fn id(&self) -> &str {
+        "scaffold"
+    }
+
+    fn name(&self) -> &str {
+        "Scaffold"
+    }
+
+    fn description(&self) -> &str {
+        "Mounts a read-only scaffold."
+    }
+
+    fn mounts(&self) -> Vec<everruns_core::capability_types::MountPoint> {
+        use everruns_core::capability_types::{MountDirectoryBuilder, MountPoint};
+        let tree = MountDirectoryBuilder::new()
+            .file("index.md", "# Index")
+            .dir(
+                "tables",
+                MountDirectoryBuilder::new().file("index.md", "# Tables"),
+            )
+            .build();
+        vec![MountPoint::readonly("/knowledge", tree, self.id())]
+    }
+}
+
 fn registry() -> Arc<everruns_core::capabilities::CapabilityRegistry> {
-    Arc::new(
-        everruns_capabilities::capabilities::hosted_capability_registry_for_grade(
-            everruns_core::DeploymentGrade::Prod,
-        ),
-    )
+    let mut registry = everruns_capabilities::capabilities::hosted_capability_registry_for_grade(
+        everruns_core::DeploymentGrade::Prod,
+    );
+    registry.register(Scaffold);
+    Arc::new(registry)
 }
 
 #[tokio::test]
@@ -33,7 +63,7 @@ async fn an_agent_without_mounting_capabilities_gets_nothing() {
 
 #[test]
 fn inline_capability_files_are_starter_files() {
-    let definition = with(json!([{ "ref": "data_knowledge" }]));
+    let definition = with(json!([{ "ref": "scaffold" }]));
     let files = super::starter_files(&definition, &registry());
     let index = files
         .iter()

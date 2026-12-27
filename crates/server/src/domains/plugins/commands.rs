@@ -473,6 +473,42 @@ async fn resolve_probed_mcp_auth(
 /// time, mirroring declarative capability create/patch (TM-PLUGIN-003).
 /// Without this gate an unsafe URL would only surface at runtime, where
 /// scoped-MCP validation fails the whole server set for the turn.
+/// Keep only the installed capabilities this server can run: a ref must name
+/// a registered built-in capability and its config must validate. Anything
+/// else is dropped with an install warning, like a bad MCP entry.
+fn check_installed_capabilities(
+    registry: &everruns_core::CapabilityRegistry,
+    compiled: &mut everruns_core::plugins::CompiledPlugin,
+) {
+    let installs = std::mem::take(&mut compiled.definition.installs);
+    for entry in installs {
+        let Some(capability) = registry.get(&entry.capability_ref) else {
+            compiled.warnings.push(format!(
+                "com.everruns capabilities: unknown capability '{}'; ignored",
+                entry.capability_ref
+            ));
+            continue;
+        };
+        // THREAT[TM-AGENT-005]: a plugin can be attached by people who may
+        // not assign high-risk capabilities, so a plugin never carries one.
+        if capability.risk_level() == everruns_core::RiskLevel::High {
+            compiled.warnings.push(format!(
+                "com.everruns capabilities: '{}' is high-risk and cannot come from a plugin; ignored",
+                entry.capability_ref
+            ));
+            continue;
+        }
+        if let Err(error) = capability.validate_config(&entry.config) {
+            compiled.warnings.push(format!(
+                "com.everruns capabilities: '{}' config is invalid ({error}); ignored",
+                entry.capability_ref
+            ));
+            continue;
+        }
+        compiled.definition.installs.push(entry);
+    }
+}
+
 fn validate_compiled_mcp_servers(
     definition: &everruns_core::DeclarativeCapabilityDefinition,
 ) -> Result<(), CommandError> {
@@ -975,6 +1011,7 @@ impl Command for InstallPluginCmd {
         resolve_probed_mcp_auth(ctx, &mut compiled, None).await;
         validate_compiled_plugin_identity(&req.plugin_name, &compiled.definition)?;
         validate_compiled_mcp_servers(&compiled.definition)?;
+        check_installed_capabilities(ctx.capability_service.registry(), &mut compiled);
 
         // OAuth MCP servers get an anchor row and a host-assigned provider id
         // (see oauth_anchor.rs).
@@ -1176,6 +1213,7 @@ impl Command for UpdatePlugin {
         resolve_probed_mcp_auth(ctx, &mut compiled, Some(&install.definition)).await;
         validate_compiled_plugin_identity(&install.name, &compiled.definition)?;
         validate_compiled_mcp_servers(&compiled.definition)?;
+        check_installed_capabilities(ctx.capability_service.registry(), &mut compiled);
 
         // Re-sync OAuth anchors: reuse existing anchors (provider ids and
         // user connections survive updates), drop anchors for removed servers.

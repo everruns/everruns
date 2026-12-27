@@ -551,7 +551,8 @@ pub fn restore_command(kind: EntityKind) -> Option<(&'static str, &'static str)>
         EntityKind::TracingDestination => ("update_tracing_destination_metadata", "id"),
         EntityKind::SandboxTemplate => ("update_sandbox_template_metadata", "id"),
         EntityKind::Agent => ("update_agent", "id"),
-        EntityKind::Harness => ("update_harness", "id"),
+        // Harnesses are read-only presets: old revisions are history only.
+        EntityKind::Harness => return None,
         EntityKind::Skill => ("update_skill", "id"),
         EntityKind::Capability => ("update_declarative_capability", "id"),
         EntityKind::AgentChannel => ("update_agent_channel", "channel_id"),

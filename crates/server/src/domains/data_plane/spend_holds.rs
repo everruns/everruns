@@ -18,6 +18,13 @@
 //!   bounded background refresh so a slow shard cannot delay the grant.
 //! - A shard that cannot be reached leaves the record unchanged, so the
 //!   next refresh tries again.
+//! - A cluster-once sweep ([`sweep_job`]) re-checks every held session
+//!   every few minutes. Prod 2026-12-21: since shards ask the agentd
+//!   install's own control plane for money (#6116), the hosted control
+//!   plane's allowance path no longer runs, so a daily budget's new day
+//!   never released its hold. The Developer agent stayed held from Dec 18
+//!   on a $4 ask point that should have reset every day. Reading a held
+//!   session's budgets also rolls their period over.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -82,9 +89,17 @@ pub async fn reading(
         agent_id: None,
     };
     let response = checker.check_budgets(session_id).await?;
-    Ok(matches!(response.status.as_str(), "exhausted" | "paused")
+    let holds = matches!(response.status.as_str(), "exhausted" | "paused");
+    Ok((holds || response.steer.is_some())
         .then(|| serde_json::to_value(response))
         .transpose()?)
+}
+
+/// A reading that only carries a rate rule's note: the shard hands it to
+/// the session's next call once and runs the call as usual.
+fn is_steer(reading: &Value) -> bool {
+    !matches!(reading["status"].as_str(), Some("exhausted" | "paused"))
+        && reading.get("steer").is_some_and(|note| !note.is_null())
 }
 
 /// Check `session_id`'s budgets and hold or release it on its shard when
@@ -109,15 +124,18 @@ pub async fn refresh(cp: &ControlPlane, org_id: i64, session_id: &str) -> anyhow
     plane
         .command(&SPEND_HOLD, &json!({ "hold": wanted }))
         .await?;
-    db.dp_set_spend_hold(org_id, session_id, wanted.as_ref())
-        .await?;
+    // Decision: a note is not a hold. Only real holds are recorded, so the
+    // sweep never re-checks a session for a note, and no release is ever
+    // sent for one: the shard drops a note once it gave it to a call.
+    let record = wanted.as_ref().filter(|reading| !is_steer(reading));
+    db.dp_set_spend_hold(org_id, session_id, record).await?;
     tracing::info!(
         org_id,
         session_id,
         held = wanted.is_some(),
         "data plane session spend hold changed"
     );
-    Ok(wanted.is_some())
+    Ok(record.is_some())
 }
 
 /// [`refresh`] every session of `org_id` held now: after a budget changed,
@@ -149,6 +167,42 @@ pub async fn refresh_org(cp: &ControlPlane, org_id: i64) {
                 );
             }
         }
+    }
+}
+
+/// Durable schedule name of the held-session sweep.
+pub const SPEND_HOLD_SWEEP_SCHEDULE: &str = "dp-spend-hold-sweep";
+/// Activity type the held-session sweep schedule enqueues.
+pub const SPEND_HOLD_SWEEP_ACTIVITY: &str = "dp_spend_hold_sweep";
+/// How often held sessions are re-checked: a held session waits at most
+/// this long past its budget's new period or a raise.
+const SWEEP_PERIOD: Duration = Duration::from_secs(300);
+
+/// [`refresh_org`] for every org with a held session, cluster-once.
+pub fn sweep_job(db: Arc<StorageBackend>) -> crate::background::cluster_jobs::ClusterJob {
+    crate::background::cluster_jobs::ClusterJob::every(
+        SPEND_HOLD_SWEEP_SCHEDULE,
+        SPEND_HOLD_SWEEP_ACTIVITY,
+        "Releases data plane sessions held for their budgets once those budgets let them run again (a new period, a raise).",
+        SWEEP_PERIOD,
+        move || {
+            let db = db.clone();
+            Box::pin(async move { sweep(&ControlPlane::from_env(db)).await })
+        },
+    )
+}
+
+/// One pass of [`sweep_job`].
+pub async fn sweep(cp: &ControlPlane) {
+    let orgs = match cp.db.dp_orgs_with_spend_holds().await {
+        Ok(orgs) => orgs,
+        Err(error) => {
+            tracing::warn!(%error, "orgs with held data plane sessions not read");
+            return;
+        }
+    };
+    for org_id in orgs {
+        refresh_org(cp, org_id).await;
     }
 }
 

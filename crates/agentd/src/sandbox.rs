@@ -719,7 +719,6 @@ impl SandboxWorkspaceSync for ShardSandboxSync {
 /// as the platform's workers apply one (`apply_sandbox_to_capabilities`).
 pub const REPLACED: &[&str] = &[
     "session_sandbox",
-    "container_sandbox",
     "daytona",
     "e2b",
     "bashkit_shell",

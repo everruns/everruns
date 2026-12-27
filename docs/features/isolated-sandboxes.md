@@ -84,7 +84,7 @@ sandboxes only, so paused ones never block new work.
 ## Charging for sandboxes
 
 Self-hosted sandboxes cost nothing beyond your cluster. A deployment that charges organizations
-for them (the managed demo pays from demo credit) asks before every pod starts and records how
+for them asks before every pod starts and records how
 long each one ran. Each pod also gets a hard lifetime that Kubernetes enforces on its own. Set
 `sandboxes.kubernetes.billingNote` to tell template authors what a running sandbox costs.
 

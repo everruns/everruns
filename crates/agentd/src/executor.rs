@@ -26,8 +26,7 @@
 //!   mirrors first (`memwatch::mirror_trim`): they are a cache.
 //! - Capability memory classes (memory design, "Capabilities"): only
 //!   capabilities with a hard memory cap run inside the executor process
-//!   (the virtual shell's `max_memory`, 10 MB, in `integrations::bashkit`;
-//!   Lua's `set_memory_limit`). Browsers, desktops and user code with real
+//!   (the virtual shell's `max_memory`, 10 MB, in `integrations::bashkit`). Browsers, desktops and user code with real
 //!   processes run in sandboxes outside it (`sandbox_*` capabilities), so no
 //!   one turn's tool can take the executor's memory. A large payload a turn
 //!   reads comes back from the blob store (`payload.rs`) and is counted in
@@ -1014,21 +1013,13 @@ impl crate::providers::OrgMaterial for Executor {
         org: &str,
         id: &str,
     ) -> anyhow::Result<Option<everruns_contracts::dataplane::Connection>> {
-        // A group's own connection first, then its install's (`install.rs`).
-        for org in crate::install::lookup_orgs(org) {
-            if let Some(found) = Executor::connection(self, &org, id).await? {
-                return Ok(Some(found));
-            }
-        }
-        Ok(None)
+        // A namespace sees only its own connections (`install.rs`).
+        Executor::connection(self, org, id).await
     }
 
     async fn secret(&self, org: &str, secret_id: &str) -> anyhow::Result<Vec<u8>> {
-        let orgs = crate::install::lookup_orgs(org);
-        for org in &orgs {
-            if let Some(opened) = Executor::open_secret(self, org, secret_id).await? {
-                return Ok(opened.plain);
-            }
+        if let Some(opened) = Executor::open_secret(self, org, secret_id).await? {
+            return Ok(opened.plain);
         }
         anyhow::bail!("org {org} has no secret {secret_id}")
     }

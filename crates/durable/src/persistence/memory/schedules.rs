@@ -193,19 +193,31 @@ impl Schedules for InMemoryWorkflowEventStore {
         }
         let mut executions = self.schedule_executions.write();
         let mut tasks = self.tasks.write();
-        let running = executions
-            .values()
-            .filter(|e| {
-                e.row.schedule_id == schedule_id && e.row.status == ScheduleExecutionStatus::Running
-            })
-            .count();
-        let pending = executions
+        // Newest dispatch first. `max_concurrent` counts claimed tasks among
+        // the last `max` dispatches, never `running` execution rows: activity
+        // dispatch never leaves one, so any it finds is an abandoned leftover
+        // (see `PostgresWorkflowEventStore::DISPATCHED_TASKS_IN_FLIGHT`).
+        let mut dispatched: Vec<_> = executions
             .values()
             .filter(|e| e.row.schedule_id == schedule_id && e.row.task_id.is_some())
-            .max_by_key(|e| e.row.created_at)
-            .and_then(|e| e.row.task_id)
-            .and_then(|id| tasks.get(&id))
-            .is_some_and(|task| task.status == TaskStatus::Pending);
+            .map(|e| (e.row.created_at, e.row.task_id))
+            .collect();
+        dispatched.sort_by_key(|(created_at, _)| std::cmp::Reverse(*created_at));
+        let status_of = |task_id: Option<Uuid>| {
+            task_id
+                .and_then(|id| tasks.get(&id))
+                .map(|task| task.status)
+        };
+        let running = schedule.row.max_concurrent.map_or(0, |max| {
+            dispatched
+                .iter()
+                .take(max as usize)
+                .filter(|(_, id)| status_of(*id) == Some(TaskStatus::Claimed))
+                .count()
+        });
+        let pending = dispatched
+            .first()
+            .is_some_and(|(_, id)| status_of(*id) == Some(TaskStatus::Pending));
         let reason = if schedule
             .row
             .max_concurrent

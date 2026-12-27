@@ -28,8 +28,6 @@ export const messages: Readonly<Record<string, string>> = {
   "Enter this person's email.": "Geben Sie die E-Mail dieser Person ein.",
   "Use email addresses, one per line, up to 50.":
     "Geben Sie E-Mail-Adressen ein, eine pro Zeile, höchstens 50.",
-  "Require visitors to sign in with Google. When on, every request must present a valid Google account; signed-in visitors skip the Turnstile challenge.":
-    "Besucher müssen sich bei Google anmelden. Wenn diese Option aktiviert ist, muss bei jeder Anfrage ein gültiges Google-Konto angegeben werden. Angemeldete Besucher überspringen die Turnstile-Herausforderung.",
   Required: "Erforderlich",
   "Required by:": "Erforderlich für:",
   Requires: "Erforderlich",
@@ -121,12 +119,9 @@ export const messages: Readonly<Record<string, string>> = {
   settings: "Einstellungen",
   "Settings → Slack workspaces": "Einstellungen → Slack-Arbeitsbereiche",
   "Shared session": "Geteilte Sitzung",
-  "Shared token (optional)": "Geteilter Token (optional)",
   "shared-secret": "gemeinsames Geheimnis",
   "Shown as an intro box on a fresh thread. Images are allowed. Hidden once the user types.":
     "Wird als Intro-Box in einem neuen Thread angezeigt. Bilder sind erlaubt. Wird ausgeblendet, sobald der Benutzer etwas eingibt.",
-  "Shown before the visitor's first message.":
-    "Wird vor der ersten Nachricht des Besuchers angezeigt.",
   "Shown in logs": "Wird in Protokollen angezeigt",
   "Sign-in required": "Anmeldung erforderlich",
   "Signing secret": "Signaturgeheimnis",
@@ -204,8 +199,6 @@ export const messages: Readonly<Record<string, string>> = {
     "Der Klartextschlüssel wird einmal beim Erstellen/Rotieren angezeigt. Zur Anzeige wird nur das Präfix gespeichert; Der vollständige Wert wird im Ruhezustand gehasht.",
   "The saved agent changed while you were editing. Your unsaved draft is kept. Discard it to review the latest definition before saving.":
     "Der gespeicherte Agent hat sich während der Bearbeitung geändert. Ihr nicht gespeicherter Entwurf bleibt erhalten. Verwerfen Sie es, um vor dem Speichern die neueste Definition zu überprüfen.",
-  "The secret key is write-only and never shown after saving.":
-    "Der geheime Schlüssel ist schreibgeschützt und wird nach dem Speichern nie angezeigt.",
   "The selection is smaller than 64×64 pixels. Zoom out.":
     "Die Auswahl ist kleiner als 64×64 Pixel. Herauszoomen.",
   "The server's tools are listed at the start of every turn.":
@@ -268,8 +261,6 @@ export const messages: Readonly<Record<string, string>> = {
   "Triggered runs have no user account; they use the organization account.":
     "Ausgelöste Läufe haben kein Benutzerkonto; Sie verwenden das Organisationskonto.",
   Triggers: "Auslöser",
-  "Turnstile secret key": "Geheimschlüssel für Drehkreuze",
-  "Turnstile site key": "Drehkreuz-Standortschlüssel",
   "Two-way sync. Edit here or in GitHub; conflicting changes pause sync.":
     "Zwei-Wege-Synchronisierung. Hier oder in GitHub bearbeiten; Widersprüchliche Änderungen unterbrechen die Synchronisierung.",
   "Unable to load collections.": "Sammlungen können nicht geladen werden.",
@@ -323,7 +314,6 @@ export const messages: Readonly<Record<string, string>> = {
   "Ways in": "Wege hinein",
   Webhook: "Webhook",
   "Webhook token": "Webhook-Token",
-  "Welcome message": "Willkommensnachricht",
   "What callers see": "Was Anrufer sehen",
   "What should this agent do?": "Was soll dieser Agent tun?",
   "When idle": "Im Leerlauf",

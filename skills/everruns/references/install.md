@@ -48,8 +48,7 @@ Check `everruns --version`. If missing:
 | my server, a VM, over SSH | Docker Compose on that host | 3 |
 | my cluster, Kubernetes, k8s, EKS/GKE/AKS | Kubernetes | 4 |
 
-If unclear, ask once. Do not choose the demo instance; it is a demo, not an
-install target.
+If unclear, ask once.
 
 ## 2. This machine (Docker)
 

@@ -841,4 +841,103 @@ async fn spawn_agent_subagent_depth_zero_restores_hard_block() {
     assert!(message.contains("depth 1"), "got: {message}");
 }
 
+/// A store that holds only its own session, as a data-plane shard does: the
+/// parent reads as missing, and only the lineage the child was created with
+/// tells its depth (prod 2026-12-17: every helper's `spawn_agent` failed with
+/// "parent session ... was not found").
+struct OwnSessionOnly {
+    inner: Arc<MockPlatformStore>,
+    own: everruns_contracts::typed_id::SessionId,
+    lineage: Option<Vec<everruns_contracts::typed_id::SessionId>>,
+}
+
+#[async_trait]
+impl everruns_core::execution_loading::SessionStore for OwnSessionOnly {
+    async fn get_session(
+        &self,
+        session_id: everruns_contracts::typed_id::SessionId,
+    ) -> everruns_contracts::error::Result<Option<everruns_core::session::ExecutionSession>> {
+        if session_id != self.own {
+            return Ok(None);
+        }
+        self.inner.get_session_by_id(session_id).await
+    }
+
+    async fn session_lineage(
+        &self,
+        session_id: everruns_contracts::typed_id::SessionId,
+    ) -> everruns_contracts::error::Result<Option<Vec<everruns_contracts::typed_id::SessionId>>>
+    {
+        Ok((session_id == self.own)
+            .then(|| self.lineage.clone())
+            .flatten())
+    }
+}
+
+#[tokio::test]
+async fn a_helper_whose_parent_is_on_another_shard_spawns_by_its_lineage() {
+    let store = Arc::new(MockPlatformStore::new());
+    *store.wait_for_idle_status.lock().unwrap() = "completed".to_string();
+    let registry = Arc::new(InMemorySessionTaskRegistry::default());
+    let root = store.session.id;
+    let first = spawn(
+        &spawn_context(&store, Some(registry.clone())),
+        json!({"name": "B", "instructions": "go", "mode": "background"}),
+    )
+    .await;
+    let ToolExecutionResult::Success(first_value) = first else {
+        panic!("expected first spawn success, got {first:?}");
+    };
+    let b: everruns_contracts::typed_id::SessionId = first_value["subagent_id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let helper = |lineage| {
+        let mut context = spawn_context_for_session(&store, Some(registry.clone()), b);
+        context.session_store = Some(Arc::new(OwnSessionOnly {
+            inner: store.clone(),
+            own: b,
+            lineage,
+        }));
+        context
+    };
+
+    // Without a lineage the walk cannot read the parent and refuses.
+    let unknown = spawn(
+        &helper(None),
+        json!({"name": "C", "instructions": "go", "mode": "background"}),
+    )
+    .await;
+    let ToolExecutionResult::ToolError(message) = unknown else {
+        panic!("expected a refusal, got {unknown:?}");
+    };
+    assert!(message.contains("was not found"), "got: {message}");
+
+    // With it, the helper spawns at depth 2.
+    let known = spawn(
+        &helper(Some(vec![root])),
+        json!({"name": "C", "instructions": "go", "mode": "background"}),
+    )
+    .await;
+    assert!(
+        matches!(known, ToolExecutionResult::Success(_)),
+        "got {known:?}"
+    );
+
+    // The lineage still enforces the depth cap (default 2).
+    let deep = spawn(
+        &helper(Some(vec![
+            everruns_contracts::typed_id::SessionId::new(),
+            root,
+        ])),
+        json!({"name": "D", "instructions": "go", "mode": "background"}),
+    )
+    .await;
+    let ToolExecutionResult::ToolError(message) = deep else {
+        panic!("expected depth cap ToolError, got {deep:?}");
+    };
+    assert!(message.contains("depth 3"), "got: {message}");
+}
+
 mod spawn_tests;

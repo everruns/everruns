@@ -310,9 +310,10 @@ An agent started by another agent (a subagent or thread, recorded as
 This is the default (`as_helper = inherit`), so a helper works on GitHub with
 no App of its own and its work shows under the starting agent's bot. An agent
 set to `own` always uses its own connection, whoever starts it; without one it
-gets no GitHub as a helper. The setting is per agent, in its own table
-(`agent_github_settings`, no row means `inherit`), and set from the agent's
-GitHub card or `set_agent_github_as_helper` (API, CLI, MCP). It lives with
+gets no GitHub as a helper. The setting is per agent, kind `github` of
+[Helper connections](helper-connections.md) (`agent_helper_connections`, no
+row means `inherit`), and set from the agent's GitHub card,
+`set_agent_github_as_helper` or `set_agent_helper_connection` (API, CLI, MCP). It lives with
 the GitHub identity, not in `agent.toml`, like the identity itself.
 
 Inheritance follows the chain: a starting agent that itself inherits passes
@@ -358,7 +359,7 @@ Each step is one PR unless noted, and leaves everything working.
    refused. See [admission](../../crates/contracts/src/runtime/github_credential.rs)
    and [checkout](../../crates/integrations/src/github/checkout.rs).
    Pushing from the sandbox stays with step 6.
-   Without `SandboxWorkspace` but with session files (Bashkit Worker), the
+   Without `SandboxWorkspace` but with session files (Worker without a sandbox policy), the
    tool downloads the head tarball host-side and writes its text files into
    the session files ([checkout_files](../../crates/integrations/src/github/checkout_files.rs)),
    so a Bashkit reviewer can read the code around a change. The token never

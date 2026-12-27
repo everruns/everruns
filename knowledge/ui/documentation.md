@@ -69,23 +69,24 @@ rendered as horizontal tabs below the header on desktop:
 
 | Tab | Content |
 |-----|---------|
-| Start here | The chooser between Framework, agentd, self-hosted Platform, and Everruns Demo; quickstarts; concepts; tutorials |
+| Start here | The chooser between Framework, agentd, and self-hosted Platform; quickstarts; concepts; tutorials |
 | Framework | The in-process Rust Framework |
 | agentd | Standalone and data-plane runtime: overview, quickstart, production & HA, HTTP API, guarantees & operations |
-| Platform | What self-hosted and Everruns Demo share: architecture, features, how-to guides, explanation; plus self-hosted operations |
+| Platform | The self-hosted Platform: architecture, features, how-to guides, explanation; plus self-hosted operations |
 | Reference | Event reference, harness and capability catalog, integrations and providers, dev-grade-only experiments, API reference (OpenAPI) |
 | Changelog | Dated product changes and release feeds |
 
 Why these: the first question a reader has is which Everruns they are
-using. The four ways of running it appear in the same order and with the same
+using. The three ways of running it appear in the same order and with the same
 names everywhere (chooser, docs home, llms.txt): Framework, agentd, Self-hosted
-Platform, Everruns Demo. The demo uses app.everruns.com; the existing `cloud`
-target ID and quickstart URL remain stable for links and metadata.
+Platform. The public demo instance (app.everruns.com) was retired from the docs
+on 2026-12-19: its quickstart URL redirects to the chooser, and the `cloud`
+`appliesTo` value and changelog product stay only so old pages and entries
+validate; the docs no longer render them as a target.
 
 Capabilities and integrations registered only at the development deployment
 grade sit in one "Experimental (dev grade)" group rather than beside the
-supported ones, because the hosted demo runs at production grade and never
-offers them.
+supported ones, because a production-grade deployment never offers them.
 
 The layout replaces Starlight's fixed frame (`PageFrame.astro`): the
 everruns.com site header scrolls away, and a 48px docs bar (`Header.astro`:

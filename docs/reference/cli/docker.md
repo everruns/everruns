@@ -3,7 +3,7 @@ title: everruns docker
 description: "Run Everruns on this machine with Docker. CLI reference for everruns docker: usage, flags and examples."
 sidebar:
   label: docker
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 <!-- Generated from the everruns CLI by `UPDATE_CLI_REFERENCE=1 cargo test -p everruns-cli the_cli_reference`. Edit command descriptions and examples in the code, not here. -->

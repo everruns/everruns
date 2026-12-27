@@ -374,6 +374,13 @@ async fn current_subagent_depth(
     session: &everruns_core::session::ExecutionSession,
     max_subagent_depth: u32,
 ) -> Result<u32, ToolExecutionResult> {
+    if let Some(ancestors) = session_store
+        .session_lineage(session.id)
+        .await
+        .map_err(ToolExecutionResult::internal_error)?
+    {
+        return Ok(u32::try_from(ancestors.len()).unwrap_or(u32::MAX));
+    }
     let mut depth = 0_u32;
     let mut cursor = session.parent_session_id;
 
@@ -402,6 +409,13 @@ async fn root_session_for_subagent_tree(
     session_store: &dyn SessionStore,
     session: &everruns_core::session::ExecutionSession,
 ) -> Result<SessionId, ToolExecutionResult> {
+    if let Some(ancestors) = session_store
+        .session_lineage(session.id)
+        .await
+        .map_err(ToolExecutionResult::internal_error)?
+    {
+        return Ok(ancestors.last().copied().unwrap_or(session.id));
+    }
     let mut root_id = session.id;
     let mut cursor = session.parent_session_id;
     let mut seen = HashSet::new();

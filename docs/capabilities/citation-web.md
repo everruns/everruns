@@ -1,7 +1,7 @@
 ---
 title: Web Citations
 description: Attach claim-level citations to an agent's answer from its web search results, whether the web_search tool or the model's own search found them.
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 | | |

@@ -3,7 +3,7 @@ import { defaultNavigationSections } from "./navigation";
 import { settingsNavigationSections } from "./settings-navigation";
 
 const resources: Record<string, { type: string; roots: string[] }> = {
-  dashboard: { type: "dashboard", roots: ["sessions", "agents", "harnesses"] },
+  dashboard: { type: "dashboard", roots: ["sessions", "agents"] },
   // Home registers its attention rows explicitly; the cache fallback covers its lists.
   home: { type: "home", roots: ["agents", "sessions", "sandboxes"] },
   approvals: { type: "approval", roots: [] },
@@ -18,7 +18,6 @@ const resources: Record<string, { type: string; roots: string[] }> = {
     type: "agent",
     roots: ["agents", "agent", "agent-channels", "agent-triggers", "agent-examples"],
   },
-  harnesses: { type: "harness", roots: ["harnesses", "harness", "harness-examples"] },
   sessions: { type: "session", roots: ["sessions", "session"] },
   playground: { type: "session", roots: ["playground", "sessions", "session", "rooms"] },
   rooms: { type: "room", roots: ["rooms"] },

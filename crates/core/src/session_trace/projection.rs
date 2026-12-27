@@ -102,7 +102,64 @@ pub struct TraceWorkingSet {
     dirty_step_set: HashSet<(i32, i32)>,
 }
 
+/// Every row of a working set, so a reader can stop folding a log and pick
+/// up again later ([`TraceWorkingSet::snapshot`], [`TraceWorkingSet::resume`]).
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct TraceSnapshot {
+    pub turn_count: i32,
+    pub turns: Vec<TraceTurnRow>,
+    pub steps: Vec<TraceStepRow>,
+}
+
 impl TraceWorkingSet {
+    /// Every row held, changed ones first in first-change order.
+    pub fn snapshot(&self) -> TraceSnapshot {
+        let mut turns: Vec<TraceTurnRow> = self
+            .dirty_turns
+            .iter()
+            .filter_map(|id| self.turns.get(id).cloned())
+            .collect();
+        turns.extend(
+            self.turns
+                .iter()
+                .filter(|(id, _)| !self.dirty_turn_set.contains(*id))
+                .map(|(_, t)| t.clone()),
+        );
+        let mut steps: Vec<TraceStepRow> = self
+            .dirty_steps
+            .iter()
+            .filter_map(|key| self.steps.get(key).cloned())
+            .collect();
+        steps.extend(
+            self.steps
+                .iter()
+                .filter(|(key, _)| !self.dirty_step_set.contains(*key))
+                .map(|(_, s)| s.clone()),
+        );
+        TraceSnapshot {
+            turn_count: self.turn_count,
+            turns,
+            steps,
+        }
+    }
+
+    /// A working set that goes on from `snapshot`, every row counted as
+    /// changed: folding the rest of a log onto it gives what folding the
+    /// whole log from an empty set gives.
+    pub fn resume(snapshot: TraceSnapshot) -> Self {
+        let mut set = Self::new(snapshot.turn_count, Vec::new(), Vec::new());
+        for turn in snapshot.turns {
+            set.touch_turn(turn.turn_id);
+            set.turns.insert(turn.turn_id, turn);
+        }
+        for step in snapshot.steps {
+            let key = (step.turn_no, step.step_no);
+            set.touch_step(key);
+            set.steps.insert(key, step);
+        }
+        set
+    }
+
     /// A working set loaded from storage: the turns the next events refer to
     /// and their running steps.
     pub fn new(turn_count: i32, turns: Vec<TraceTurnRow>, steps: Vec<TraceStepRow>) -> Self {

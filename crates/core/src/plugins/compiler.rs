@@ -111,6 +111,9 @@ pub fn compile_plugin(file_set: &PluginFileSet) -> Result<CompiledPlugin, String
 
     let icon = super::icon::compile_icon(file_set, &manifest, &mut warnings);
 
+    // --- built-in capabilities the plugin installs ---
+    let installs = super::installs::compile_installs(&manifest, &mut warnings);
+
     let definition = DeclarativeCapabilityDefinition {
         name: name.clone(),
         display_name,
@@ -124,6 +127,7 @@ pub fn compile_plugin(file_set: &PluginFileSet) -> Result<CompiledPlugin, String
         skills: all_skills,
         files: Vec::<DeclarativeCapabilityFile>::new(),
         dependencies: Vec::new(),
+        installs,
         features: Vec::new(),
         // Owner decision (2026-12-17): plugins with hooks are regular
         // plugins; handlers stay in the sandboxed shell.

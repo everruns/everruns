@@ -4,7 +4,7 @@ description: "When a model call loses the prompt cache the previous call built, 
 date: 2026-10-12
 kind: improvement
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui, api]
 release: "0.48.0"
 links:

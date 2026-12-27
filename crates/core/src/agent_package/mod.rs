@@ -130,7 +130,7 @@ pub(crate) fn error(path: impl Into<String>, message: impl fmt::Display) -> Pack
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct Channel {
-    /// Ingress transport type, such as ag_ui, public_chat, fcp or slack.
+    /// Ingress transport type, such as ag_ui, fcp or slack.
     #[serde(rename = "type")]
     pub channel_type: String,
     /// Request an enabled draft; false by default. Publication remains a host operation.
@@ -854,7 +854,6 @@ impl AgentPackage {
             if !matches!(
                 channel.channel_type.as_str(),
                 "ag_ui"
-                    | "public_chat"
                     | "slack"
                     | "fcp"
                     | "a2a"

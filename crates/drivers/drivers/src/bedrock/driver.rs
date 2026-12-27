@@ -166,14 +166,18 @@ pub const BEDROCK_RECOMMENDED: everruns_contracts::recommended_models::ProviderR
         provider: "bedrock",
         recommended_models: &[
             "global.amazon.ergo-1.0",
+            "claude-opus-5-6",
+            "claude-sonnet-5-6",
+            // Fallbacks until an organization enables the 5.6 models: discovery adds
+            // new models disabled.
             "claude-opus-5-5",
             "claude-sonnet-5-5",
             "claude-fable-5-2",
             "claude-haiku-5-5",
         ],
-        coding_model: "claude-opus-5-5",
+        coding_model: "claude-opus-5-6",
         research_model: "claude-fable-5-2",
-        chat_model: "claude-sonnet-5-5",
+        chat_model: "claude-sonnet-5-6",
         small_model: "claude-haiku-5-5",
         decision_model: "claude-haiku-5-5",
     };

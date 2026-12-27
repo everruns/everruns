@@ -15,7 +15,6 @@ const ICONS = {
     '<rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3"/><path d="M15 1v3"/><path d="M9 20v3"/><path d="M15 20v3"/><path d="M20 9h3"/><path d="M20 14h3"/><path d="M1 9h3"/><path d="M1 14h3"/>',
   server:
     '<rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/>',
-  cloud: '<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>',
   chevron: '<path d="m9 18 6-6-6-6"/>',
   copy: '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
@@ -29,7 +28,7 @@ const popular = [
   { label: "Sessions API", href: "/api/operations/tags/sessions/" },
 ];
 
-// Same order and names as the Start here chooser: Framework, agentd, self-hosted, Demo.
+// Same order and names as the Start here chooser: Framework, agentd, self-hosted.
 const runCards = [
   {
     icon: ICONS.package,
@@ -75,21 +74,6 @@ const runCards = [
     ],
     prompt: "$ ",
     command: "everruns docker up",
-  },
-  {
-    icon: ICONS.cloud,
-    title: "Everruns Demo",
-    href: "/getting-started/cloud/",
-    description:
-      "Use the Platform at app.everruns.com without running it. Explore with available promotional credit for built-in models, or bring your own provider keys.",
-    pages: [
-      { label: "Try the demo", href: "/getting-started/cloud/" },
-      { label: "Personal access tokens", href: "/getting-started/cloud/#3-create-a-personal-access-token" },
-      { label: "Credit and the spend cap", href: "/getting-started/cloud/#credit-and-the-spend-cap" },
-      { label: "Bring your own keys", href: "/getting-started/cloud/#bring-your-own-keys-optional" },
-    ],
-    prompt: "",
-    command: "https://app.everruns.com",
   },
 ];
 
@@ -154,7 +138,7 @@ const svg = (paths: string, size: number) =>
       <div class="er-home-section">
         <div class="er-home-section-head">
           <h2>Choose how you run Everruns</h2>
-          <a href={docsPath("/getting-started/introduction/")}>Start here compares all four →</a>
+          <a href={docsPath("/getting-started/introduction/")}>Start here compares all three →</a>
         </div>
         <div class="er-home-cards">
           {
@@ -409,9 +393,9 @@ const svg = (paths: string, size: number) =>
     gap: 16px;
   }
 
-  @media (min-width: 48em) {
+  @media (min-width: 64em) {
     .er-home-cards {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-columns: repeat(3, minmax(0, 1fr));
     }
   }
 

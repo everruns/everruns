@@ -3,7 +3,7 @@ title: everruns sessions
 description: "Running and archived sessions, their state and participants. CLI reference for everruns sessions: usage, flags and examples."
 sidebar:
   label: sessions
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 <!-- Generated from the everruns CLI by `UPDATE_CLI_REFERENCE=1 cargo test -p everruns-cli the_cli_reference`. Edit command descriptions and examples in the code, not here. -->
@@ -106,7 +106,7 @@ everruns sessions create [OPTIONS]
 
 | Flag | Description |
 |---|---|
-| `-H`, `--harness <HARNESS>` | Harness ID or name (e.g. harness_xxx or "generic"). Omit to derive from the agent (when given), else the org default. |
+| `-H`, `--harness <HARNESS>` | Harness preset: base, conversation, worker or coding. Omit to use the agent's harness (when given), else Base. |
 | `-a`, `--agent <AGENT>` | Agent ID or name (optional, e.g. agent_xxx or "support"). When set without --harness, the session runs on the agent's harness. |
 | `--title <TITLE>` | Session title. |
 | `--locale <LOCALE>` | Session locale (BCP 47, e.g. uk-UA) |

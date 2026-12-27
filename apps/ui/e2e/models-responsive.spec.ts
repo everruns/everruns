@@ -66,8 +66,6 @@ async function mockAppApi(page: Page) {
     small_model_request_defaults: { reasoning_effort: "low" },
     coding_model_request_defaults: { reasoning_effort: "low" },
     research_model_request_defaults: { reasoning_effort: "low" },
-    default_harness_id: null,
-    base_harness_id: null,
   };
   await page.route("**/api/v1/**", async (route) => {
     const pathname = new URL(route.request().url()).pathname;
@@ -96,7 +94,6 @@ async function mockAppApi(page: Page) {
         evals: false,
         voice: false,
         observers: false,
-        public_chat: false,
       };
     } else if (pathname.endsWith("/switch-org")) {
       json = { success: true, org_id: DEFAULT_ORG_ID };

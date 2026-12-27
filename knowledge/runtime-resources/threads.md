@@ -324,7 +324,7 @@ included. It replaces `/team`.
 - **Harness presets:** neither capability in Base, Conversation or Worker.
   The Coding harness gets `spawn_agents {self}` (parallel investigation is
   part of coding). Platform Chat seed: `threads {self, any_agent}` +
-  `coordinator`. Bashkit Worker and Sandbox Worker agents that used subagents
+  `coordinator`. Agents moved from the retired Bashkit Worker and Sandbox Worker that used subagents
   keep them through the migration, which writes `spawn_agents` on the agent
   when its harness gave `subagents` and the agent has no Threads.
 - **Never both.** Validation refuses an agent with both `spawn_agents` and

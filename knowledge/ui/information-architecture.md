@@ -163,7 +163,7 @@ Implementation: [workspace](../../apps/ui/src/components/chat/chat-workspace.tsx
   concurrent tabs and retries; an existing conversation is always adopted.
   Its sidebar entry, **Main chat**, remains a prominent navigation control on every route;
   **New side chat** is the subordinate action for a separate conversation.
-* **Chat has one managed Agent on Generic.** The Agent owns identity, platform access,
+* **Chat has one managed Agent on Worker.** The Agent owns identity, platform access,
   instructions, introduction, and starters. No Agent or harness picker appears in Chat.
   New chat opens an empty draft and creates a fresh side conversation on first send,
   with the same Agent and owner. Durable private/shared memory remains available;

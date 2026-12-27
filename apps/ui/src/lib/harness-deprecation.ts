@@ -10,9 +10,7 @@ export function harnessChoiceLabel(name: string): string {
     base: "Base",
     conversation: "Conversation",
     worker: "Worker",
-    "bashkit-worker": "Bashkit Worker",
-    "sandbox-worker": "Sandbox Worker",
-    "worker-base": "Worker Base",
+    coding: "Coding",
   };
   return labels[name] ?? name;
 }

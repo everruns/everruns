@@ -4,7 +4,7 @@ description: Set an organization Chat model independently of agents and sessions
 date: 2026-10-26
 kind: feature
 significance: minor
-products: [platform, cloud]
+products: [platform]
 release: "0.50.1"
 cloud: 2026-11-03
 surfaces: [ui, api]

@@ -123,6 +123,12 @@ pub struct Fleet {
     /// Set before the test stops a node, so the error its serve returns
     /// as the runtime winds down (a cancelled task) is not a failure.
     stopping: BTreeMap<(u32, u64), Arc<AtomicBool>>,
+    /// The plane key every node serves an install with, when the fleet
+    /// stands up one ([`start_with_install`](Self::start_with_install)); a
+    /// fleet that does not keeps [`serve_node_on`] as before.
+    ///
+    /// [`serve_node_on`]: everruns_agentd::cli::serve_node_on
+    install_key: Option<everruns_contracts::dataplane_seal::Key>,
 }
 
 impl Drop for Fleet {
@@ -149,33 +155,63 @@ impl Fleet {
 
     /// [`start`](Self::start), the shards reporting to `control_plane`.
     pub async fn start_with(control_plane: Option<String>) -> Self {
-        Self::start_with_cp(control_plane.map(everruns_agentd::node_control::ControlPlane::new))
-            .await
+        Self::start_with_cp(control_plane.map(|url| {
+            let mut cp = everruns_agentd::node_control::ControlPlane::new(url);
+            // Tests read the archive too: a second instead of a minute.
+            cp.feed_archive = Duration::from_secs(1);
+            cp
+        }))
+        .await
     }
 
     /// [`start`](Self::start), the shards linked to `control_plane` as given.
     pub async fn start_with_cp(
         control_plane: Option<everruns_agentd::node_control::ControlPlane>,
     ) -> Self {
-        Self::start_opts(control_plane, 0).await
+        Self::start_opts(control_plane, 0, None).await
+    }
+
+    /// [`start_with_cp`](Self::start_with_cp), every node also serving the
+    /// install its control plane drives it through: the push and namespace
+    /// API ([`install::routes`]) and `/v1/stream`. A node serves those only
+    /// when an install runs, which production turns on with
+    /// `AGENTD_INSTALL`/`node --install`; without them the control plane's
+    /// `PUT /v1/namespaces/{org}` and `POST .../sessions` reach nothing.
+    ///
+    /// The plane key comes from `control_plane.dp_key` rather than the
+    /// environment, so a fleet can hold one key per plane (as
+    /// `serve_node_with_gateway` already applies). The install's caller is
+    /// the fleet's controller (`FLEET_CALLER`), so the control plane needs
+    /// only the link token it already sends.
+    ///
+    /// [`install::routes`]: everruns_agentd::install::routes
+    pub async fn start_with_install(
+        control_plane: Option<everruns_agentd::node_control::ControlPlane>,
+    ) -> Self {
+        let key = control_plane
+            .as_ref()
+            .and_then(|cp| cp.dp_key.as_ref())
+            .map(|key| key.0);
+        Self::start_opts(control_plane, 0, key).await
     }
 
     /// [`start`](Self::start), every node serving Raft on its own listener
     /// (its port plus one) and threads.
     pub async fn start_isolated() -> Self {
-        Self::start_opts(None, 1).await
+        Self::start_opts(None, 1, None).await
     }
 
     /// An isolated Raft listener with the same fleet token as its node API.
     pub async fn start_isolated_with_token(token: &str) -> Self {
         let mut cp = everruns_agentd::node_control::ControlPlane::new("http://127.0.0.1:9");
         cp.token = Some(token.into());
-        Self::start_opts(Some(cp), 1).await
+        Self::start_opts(Some(cp), 1, None).await
     }
 
     async fn start_opts(
         control_plane: Option<everruns_agentd::node_control::ControlPlane>,
         raft_port_offset: u16,
+        install_key: Option<everruns_contracts::dataplane_seal::Key>,
     ) -> Self {
         let mut headers = reqwest::header::HeaderMap::new();
         if let Some(token) = control_plane.as_ref().and_then(|cp| cp.token.as_deref()) {
@@ -203,7 +239,7 @@ impl Fleet {
         }
         let path = dir.path().join("topology.json");
         std::fs::write(&path, serde_json::to_vec(&topology).unwrap()).unwrap();
-        let source = TopologySource { path };
+        let source = TopologySource::File(path);
         let mut fleet = Self {
             topology: source.clone(),
             nodes: BTreeMap::new(),
@@ -218,6 +254,7 @@ impl Fleet {
             raft_ports,
             failed: Arc::default(),
             stopping: BTreeMap::new(),
+            install_key,
             dir,
         };
         for (shard, members) in &topology.shards {
@@ -256,6 +293,9 @@ impl Fleet {
     /// (Re)start a node from its data directory, on its reserved port.
     pub fn start_node(&mut self, shard: u32, node: u64) {
         let cfg = self.configs[&(shard, node)].clone();
+        // Read both before `nodes.get_mut` takes its mutable borrow.
+        let install_key = self.install_key;
+        let store = self.store();
         let (addr, slot) = self.nodes.get_mut(&(shard, node)).unwrap();
         let listen: SocketAddr = addr.parse().unwrap();
         let rt = runtime();
@@ -278,8 +318,27 @@ impl Fleet {
         let stopping = Arc::new(AtomicBool::new(false));
         self.stopping.insert((shard, node), stopping.clone());
         rt.spawn(async move {
-            let served =
-                everruns_agentd::cli::serve_node_on(cfg, host, topology, listener, false).await;
+            let served = match install_key {
+                // The node serves the install its control plane drives it
+                // through, as `node --install` does; the public helper
+                // exists because this testkit is its own crate.
+                Some(key) => {
+                    everruns_agentd::cli::serve_node_with(
+                        cfg,
+                        host,
+                        topology,
+                        listener,
+                        false,
+                        move |gateway| {
+                            everruns_agentd::serve::install_on_node_with(gateway, store, key)
+                        },
+                    )
+                    .await
+                }
+                None => {
+                    everruns_agentd::cli::serve_node_on(cfg, host, topology, listener, false).await
+                }
+            };
             if let Err(error) = served
                 && !stopping.load(Ordering::SeqCst)
             {
@@ -451,6 +510,10 @@ impl Fleet {
             executor.spawn();
             executor
         };
+        // An install's executors open what its nodes seal with the plane key.
+        if let Some(key) = self.install_key {
+            executor.set_dp_key(key);
+        }
         self.executors.insert(n, (executor.clone(), Some(rt)));
         executor
     }
@@ -529,6 +592,45 @@ impl Fleet {
         survivor: u64,
     ) -> everruns_agentd::restore::Rebuilt {
         self.rebuild_from(shard, None, Some(survivor)).await
+    }
+
+    /// Move `shard`'s nodes to new ports, as a namespace move renames
+    /// them: stop them, reserve new addresses, and seed the topology file
+    /// and node configs with those. The old ports stay reserved and closed,
+    /// so a call to a stale address fails as a vanished DNS name would.
+    /// Follow with a rebuild. The new addresses, by node.
+    pub fn readdress(&mut self, shard: u32) -> BTreeMap<u64, String> {
+        let nodes: Vec<u64> = self
+            .configs
+            .keys()
+            .filter(|(c, _)| *c == shard)
+            .map(|(_, n)| *n)
+            .collect();
+        for node in &nodes {
+            self.kill_node(shard, *node);
+        }
+        let offset = self.configs[&(shard, nodes[0])].raft_port_offset;
+        let mut moved = BTreeMap::new();
+        for node in &nodes {
+            let (port, raft) = reserve_with(offset);
+            moved.insert(*node, port.local_addr().unwrap().to_string());
+            // Keep the old reservation too: nothing else may take it.
+            let old = self.ports.insert((shard, *node), port);
+            self.ports.insert((u32::MAX - shard, *node), old.unwrap());
+            self.raft_ports.extend(raft);
+            self.nodes.get_mut(&(shard, *node)).unwrap().0 = moved[node].clone();
+        }
+        for node in &nodes {
+            self.configs.get_mut(&(shard, *node)).unwrap().members = moved.clone();
+        }
+        let mut topology = self.topology.read().unwrap();
+        topology.shards.insert(shard, moved.clone());
+        std::fs::write(
+            self.dir.path().join("topology.json"),
+            serde_json::to_vec(&topology).unwrap(),
+        )
+        .unwrap();
+        moved
     }
 
     async fn rebuild_from(
@@ -764,19 +866,21 @@ impl Fleet {
         self.holder(session).await["node"].as_u64().unwrap()
     }
 
-    /// Wait until an executor other than `previous` holds `session`; its id.
-    pub async fn holder_other_than(&self, session: &str, previous: u64) -> u64 {
+    /// Wait until an executor that is none of `previous` holds `session`; its
+    /// id. Pass every earlier holder, not only the last: a read can reach a
+    /// follower that still shows one from two claims ago (see `holder`).
+    pub async fn holder_other_than(&self, session: &str, previous: &[u64]) -> u64 {
         let deadline = Instant::now() + Duration::from_secs(60);
         loop {
             let view = self.get(&format!("/v1/sessions/{session}")).await;
             if let Some(node) = view["active"]["node"].as_u64()
-                && node != previous
+                && !previous.contains(&node)
             {
                 return node;
             }
             assert!(
                 Instant::now() < deadline,
-                "{session} stayed with {previous}: {view}"
+                "{session} stayed with {previous:?}: {view}"
             );
             tokio::time::sleep(Duration::from_millis(50)).await;
         }

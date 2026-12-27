@@ -1,5 +1,6 @@
 //! The channel host's store on PostgreSQL (migration 210; message links in
-//! `channel_message_links`).
+//! `channel_message_links`; coordinated conversations in
+//! `channel_conversations`).
 //!
 //! Decision: the host names a server channel by its row's internal id (see
 //! [`super::resolver`]), so every key here is that id. A name that is not one
@@ -10,6 +11,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use everruns_contracts::runtime::channel::{ChannelError, DeliveryTarget};
+use everruns_contracts::runtime::channel_conversation::ConversationRecord;
 use everruns_core::channel_runtime::{
     ChannelStore, DeliveryCheckpoint, LinkedMessage, PendingDelivery, PendingDeliveryHandoff,
 };
@@ -419,4 +421,46 @@ impl ChannelStore for PgChannelStore {
             )
             .await?)
     }
+
+    async fn conversation(
+        &self,
+        channel: &str,
+        key: &str,
+    ) -> Result<Option<ConversationRecord>, ChannelError> {
+        let Ok(channel_id) = channel_id(channel) else {
+            return Ok(None);
+        };
+        self.db
+            .channel_conversation(channel_id, key)
+            .await?
+            .map(serde_json::from_value)
+            .transpose()
+            .map_err(|_| ChannelError::Session("invalid conversation record".into()))
+    }
+
+    async fn save_conversation(
+        &self,
+        channel: &str,
+        record: &ConversationRecord,
+    ) -> Result<(), ChannelError> {
+        save_conversation(&self.db, channel_id(channel)?, record).await
+    }
+}
+
+/// Save a coordinated channel's conversation record, with its linked work
+/// indexed for lookups by thread.
+pub(crate) async fn save_conversation(
+    db: &StorageBackend,
+    channel_id: Uuid,
+    record: &ConversationRecord,
+) -> Result<(), ChannelError> {
+    let value = serde_json::to_value(record).map_err(anyhow::Error::from)?;
+    let work: Vec<String> = record
+        .work
+        .iter()
+        .map(|work| work.session_id.clone())
+        .collect();
+    Ok(db
+        .save_channel_conversation(channel_id, &record.key, &value, &work)
+        .await?)
 }

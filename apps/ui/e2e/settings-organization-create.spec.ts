@@ -36,7 +36,6 @@ async function mockAppApi(page: Page) {
         evals: false,
         voice: false,
         observers: false,
-        public_chat: false,
       };
     } else if (pathname.endsWith("/switch-org")) {
       json = { success: true, org_id: DEFAULT_ORG_ID };
@@ -69,8 +68,6 @@ async function mockAppApi(page: Page) {
         id: DEFAULT_ORG_ID,
         name: "Default",
         default_model_id: null,
-        default_harness_id: "harness-generic",
-        base_harness_id: "harness-base",
       };
     } else if (pathname.endsWith("/harnesses")) {
       json = {

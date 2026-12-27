@@ -1301,16 +1301,14 @@ async fn test_mcp_execute_missing_commands() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn test_mcp_query_allows_empty_jq_result() {
-    // `list_harnesses` returns a bare array and takes no --limit, so the
-    // original script here produced its empty output by failing outright
-    // rather than by matching no rows. Search for a name that cannot exist
-    // instead, so the emptiness is a real empty result set.
+    // Search for a name that cannot exist, so the empty output comes from an
+    // empty result set rather than from a failing command.
     let server = TestServer::in_memory().await;
     let resp = mcp_tool_call(
         &server,
         "query",
         json!({
-            "commands": "list_harnesses --search 'no-such-harness-xyz' | jq -c '.[] | {id, name, system_prompt}'"
+            "commands": "list_agents --search 'no-such-agent-xyz' | jq -c '.data[] | {id, name}'"
         }),
     )
     .await;
@@ -1439,13 +1437,13 @@ async fn test_mcp_execute_list_harnesses() {
     let harnesses = result.as_array().expect("Expected harnesses array");
     assert!(!harnesses.is_empty(), "Should have seed harnesses");
 
-    // Verify seed harnesses exist (Base and Generic are always seeded)
+    // Verify seed harnesses exist (Base and Worker are always seeded)
     let names: Vec<&str> = harnesses
         .iter()
         .filter_map(|h| h["name"].as_str())
         .collect();
     assert!(names.contains(&"base"), "Should have Base harness");
-    assert!(names.contains(&"generic"), "Should have Generic harness");
+    assert!(names.contains(&"worker"), "Should have Worker harness");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

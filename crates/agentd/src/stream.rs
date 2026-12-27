@@ -545,7 +545,19 @@ async fn cursor_of(
 ) -> Result<i32, (StatusCode, String)> {
     let deadline = tokio::time::Instant::now() + CURSOR_WAIT;
     let mut changes = node.shared.watch(session);
-    let mut cursor = 0;
+    // Five-minute reconnects usually ask for the newest committed event.
+    // Look in a bounded tail before paging from the start, including when
+    // the session was offloaded. Never infer a cursor from the tip itself.
+    let last = node
+        .shared
+        .state
+        .read()
+        .sessions
+        .get(&session)
+        .and_then(|s| s.last_sequence())
+        .unwrap_or(0);
+    let mut cursor = (last - 32).max(0);
+    let mut probing_tail = cursor > 0;
     loop {
         loop {
             let page = tokio::time::timeout_at(
@@ -558,7 +570,12 @@ async fn cursor_of(
                 ),
             )
             .await
-            .map_err(|_| (StatusCode::NOT_FOUND, format!("unknown since_id {since}")))?;
+            .map_err(|_| {
+                (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "cursor lookup timed out".into(),
+                )
+            })?;
             let Some(page) = page else {
                 break;
             };
@@ -578,6 +595,11 @@ async fn cursor_of(
                 .and_then(|event| event.sequence)
                 .unwrap_or(cursor);
             if next <= cursor || !page.more {
+                if probing_tail {
+                    probing_tail = false;
+                    cursor = 0;
+                    continue;
+                }
                 cursor = next;
                 break;
             }

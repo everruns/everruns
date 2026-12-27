@@ -567,6 +567,7 @@ mod tests {
             additions: 0,
             deletions: 0,
             patch: patch.map(String::from),
+            previous_filename: None,
         }
     }
 

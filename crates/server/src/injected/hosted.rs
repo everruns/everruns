@@ -571,13 +571,27 @@ pub mod slack {
         }
     }
 
+    /// Slack's own dependencies plus its model view, which stays native on
+    /// the data plane: a node that meets a bare `slack` (the runtime catalog
+    /// binds it to this server) gets the model view too.
+    pub fn dependencies() -> Vec<String> {
+        SlackCapability
+            .dependencies()
+            .into_iter()
+            .map(str::to_string)
+            .chain([
+                everruns_capabilities::capabilities::SLACK_MODEL_VIEW_CAPABILITY_ID.to_string(),
+            ])
+            .collect()
+    }
+
     pub fn service(
         base_url: &str,
         configs: Arc<dyn SessionCapabilityConfig>,
         calls: Calls,
         db: Arc<crate::storage::StorageBackend>,
     ) -> HostedService {
-        HostedService::new(
+        let mut service = HostedService::new(
             Arc::new(SlackCapability),
             base_url,
             configs,
@@ -592,7 +606,9 @@ pub mod slack {
                     session,
                 }))))
             }),
-        )
+        );
+        service.definition.capability.dependencies = dependencies();
+        service
     }
 }
 

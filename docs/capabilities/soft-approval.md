@@ -1,7 +1,7 @@
 ---
 title: Soft Approval
 description: Prompt-level consent gate. The agent pauses and asks before destructive or outward-facing actions, and runs safe work without interruption.
-appliesTo: [framework, platform, cloud]
+appliesTo: [framework, platform]
 ---
 
 | | |
@@ -21,9 +21,8 @@ When a call must not run without a person's decision, use
 [Tool Approval](/capabilities/tool-approval/) instead. That gate holds the call
 until someone approves it, whatever the model does.
 
-[Base](/built-ins/harnesses/base/) and every harness built on it, the
-deprecated [Generic](/built-ins/harnesses/generic/) and the
-[Platform Chat](/built-ins/harnesses/platform-chat/) include soft approval at
+[Base](/built-ins/harnesses/base/) and every harness built on it, including
+[Platform Chat](/built-ins/harnesses/platform-chat/), include soft approval at
 the `normal` level.
 
 ## Levels

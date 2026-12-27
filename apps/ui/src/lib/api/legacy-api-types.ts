@@ -269,7 +269,7 @@ export type * from "./channel-types";
  * The bindings a messaging transport can offer — it keys off an inbound message.
  * Mirrors `ChannelType::allowed_bindings()` for Slack.
  */
-export type SessionStrategy = Extract<SessionBinding, "per_thread" | "per_channel" | "per_user">;
+export type SessionStrategy = Exclude<SessionBinding, "shared_session" | "session_per_invocation">;
 
 /**
  * The bindings a trigger or request/reply endpoint can offer — nothing is
@@ -393,44 +393,6 @@ export interface A2aChannelConfig {
   signing_secret_configured?: boolean;
 }
 
-/** Branding shown on a Public Chat surface. All fields optional. */
-export interface PublicChatBranding {
-  display_name?: string;
-  logo_url?: string;
-  primary_color?: string;
-  welcome_message?: string;
-}
-
-/**
- * CAPTCHA / bot-mitigation config for a Public Chat channel (Cloudflare
- * Turnstile). `secret_key` is write-only; reads expose only
- * `secret_key_configured`. `site_key` is public.
- */
-export interface PublicChatCaptchaConfig {
-  provider?: "turnstile";
-  enabled?: boolean;
-  site_key: string;
-  secret_key?: string;
-  secret_key_configured?: boolean;
-}
-
-/**
- * Public Chat channel configuration. Reuses AG-UI streaming semantics plus
- * branding and bot-mitigation tailored to a public, link-shareable chat.
- */
-export interface PublicChatChannelConfig {
-  anonymous?: boolean;
-  token?: string;
-  token_configured?: boolean;
-  session_expiration_seconds?: number;
-  rate_limit_per_minute?: number;
-  tool_visibility?: AgUiToolVisibility;
-  generic_tool_text?: string;
-  auth?: ChannelAuthConfig;
-  branding?: PublicChatBranding;
-  captcha?: PublicChatCaptchaConfig;
-}
-
 export interface AgentChannel {
   id: string;
   channel_type: ChannelType;
@@ -442,7 +404,6 @@ export interface AgentChannel {
     | WebhookChannelConfig
     | A2aChannelConfig
     | FcpChannelConfig
-    | PublicChatChannelConfig
     | VoiceChannelConfig
     | Record<string, unknown>;
   enabled: boolean;
@@ -460,27 +421,8 @@ export interface AgentChannel {
 // ============================================
 // Authentication types
 // ============================================
-export type AuthMode = "none" | "admin" | "full" | "external";
-
+export type { AuthCaptchaConfig, AuthConfigResponse, AuthMode } from "./auth-config-types";
 export type { FeatureFlags } from "./feature-flag-types";
-
-export interface AuthConfigResponse {
-  mode: AuthMode;
-  /** Trusted configured origin hosting the login page. */
-  login_origin?: string;
-  password_auth_enabled: boolean;
-  oauth_providers: string[];
-  signup_enabled: boolean;
-  /** True when email signup ends at a "check your email" confirmation. */
-  signup_email_confirm?: boolean;
-  /** Bot-mitigation challenge for abuse-prone auth forms, when configured. */
-  captcha?: AuthCaptchaConfig;
-}
-
-export interface AuthCaptchaConfig {
-  provider: string;
-  site_key: string;
-}
 
 export interface LoginRequest {
   email: string;
@@ -1835,10 +1777,8 @@ export interface CreateSessionRequest {
    *  (the default); every other source is
    *  server-owned. */
   source?: SessionSource;
-  /** Harness ID for this session. If omitted, the harness is derived from the agent (when one is supplied), else the org default harness. */
-  harness_id?: string;
-  /** Harness name, resolved within the org. Mutually exclusive with `harness_id`. */
-  harness_name?: string;
+  /** Harness preset (`base`, `conversation`, `worker`, `coding`). Omit to use the agent's harness, or Base without an agent. */
+  harness?: string;
   /** Agent ID to work in this session (optional). Mutually exclusive with `agent_name`. */
   agent_id?: string;
   /** Agent name to work in this session (optional). Mutually exclusive with `agent_id`. */

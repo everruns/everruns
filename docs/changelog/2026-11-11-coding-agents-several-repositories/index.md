@@ -4,7 +4,7 @@ description: Give an agent a set of repositories, some writable and some read-on
 date: 2026-11-11
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 release: "0.52.0"
 surfaces: [ui, api]
 links:

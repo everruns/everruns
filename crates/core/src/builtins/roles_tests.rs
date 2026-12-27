@@ -305,7 +305,7 @@ async fn the_model_is_told_who_it_works_for_and_what_is_restricted() {
     });
     let ctx = SystemPromptContext::without_file_store(SessionId::new_random());
     let text = RolesCapability
-        .system_prompt_contribution_with_config(&ctx, &config)
+        .system_prompt_contribution(&ctx, &config)
         .await
         .unwrap();
     assert!(text.contains("\"Repository\""));

@@ -4,7 +4,7 @@ description: "Google's new decision model joins Jev, GPT-6 Luna and Microsoft-De
 date: 2026-11-12
 kind: improvement
 significance: notable
-products: [platform, cloud, framework]
+products: [platform, framework]
 release: "0.53.0"
 surfaces: [ui, api, code]
 links:

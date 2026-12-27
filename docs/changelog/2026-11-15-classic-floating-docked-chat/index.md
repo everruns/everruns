@@ -4,7 +4,7 @@ description: "Classic is the default layout again, and Chat in Classic can now f
 date: 2026-11-15
 kind: improvement
 significance: notable
-products: [platform, cloud]
+products: [platform]
 release: "0.53.0"
 surfaces: [ui]
 links:

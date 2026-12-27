@@ -6,8 +6,8 @@
  * - A send exists from Enter. It carries a client-minted id the server stores
  *   with the message, so a retry is safe (the server answers a repeat with the
  *   message it already has) and the stored event reconciles by id, not text.
- * - No ack within NOT_DELIVERED_MS aborts the request and reports the send as
- *   not delivered; Retry resends under the same id.
+ * - No ack within NOT_DELIVERED_MS aborts the request and marks delivery as
+ *   unconfirmed; Retry resends under the same id.
  * - Stop before the ack abandons the request and hands the text back to the
  *   composer. If the server stored it anyway, its turn is cancelled as soon as
  *   it starts. Stop after the ack but before the turn starts waits for that
@@ -17,6 +17,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ChatSendInput, CreatedMessage } from "@/lib/api/messages";
+import { ApiError } from "@/lib/api/client";
 import type { Event } from "@/lib/api/types";
 import { chatRecoveryEpoch, readPendingSends, writeChatRecovery } from "@/lib/chat-recovery";
 import { getEventData } from "@/lib/api/types";
@@ -156,10 +157,19 @@ export function useChatSends({
           // Stopped by the user: the composer already has the text back.
           commit((current) => current.filter((p) => p.clientId !== item.clientId));
         } else {
+          const apiError = error instanceof ApiError ? error : undefined;
           update(item.clientId, {
             phase: "failed",
+            failureKind:
+              !timedOut &&
+              apiError &&
+              apiError.status < 500 &&
+              apiError.code !== "idempotency_key_in_progress"
+                ? "rejected"
+                : "unconfirmed",
             retryWhenOnline: error instanceof TypeError,
-            error: error instanceof Error ? error.message : String(error),
+            error: apiError?.message,
+            requestId: apiError?.requestId ?? apiError?.rayId,
           });
         }
         throw error;
@@ -207,6 +217,8 @@ export function useChatSends({
         createdAtMs: item.createdAtMs ?? item.sentAtMs,
         sentAtMs: Date.now(),
         error: undefined,
+        failureKind: undefined,
+        requestId: undefined,
         retryWhenOnline: false,
       };
       update(clientId, next);
@@ -325,6 +337,8 @@ export function useChatSends({
             retryWhenOnline: false,
             sentAtMs: Date.now(),
             error: undefined,
+            failureKind: undefined,
+            requestId: undefined,
           };
           update(item.clientId, next);
           try {

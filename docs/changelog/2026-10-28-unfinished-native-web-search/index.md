@@ -4,7 +4,7 @@ description: OpenAI Responses searches that stop before completion now show as f
 date: 2026-10-28
 kind: fix
 significance: minor
-products: [platform, framework, cloud]
+products: [platform, framework]
 release: "0.50.1"
 surfaces: [agent, code]
 links:

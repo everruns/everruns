@@ -3,7 +3,7 @@ title: Plugins
 description: Give an agent the plugins your organization approved, all of them or a pick, and let it load another one when a person asks for it.
 sidebar:
   order: 97
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 head:
   - tag: title
     content: "Plugins Capability | Everruns"

@@ -14,6 +14,7 @@ graph LR
         Shards[Raft Shards<br/>Leader + Followers<br/>log · files · SQLite]
         Executors[Stateless Executors<br/>epoch-fenced turns]
         Store[(Object Store — S3<br/>10 s shipping · ship-first · 7 d PITR)]
+        Fsd[File service — fsd<br/>stateless · /v1/fsd]
     end
 
     Providers[LLM Providers<br/>OpenAI · Anthropic · ...]
@@ -30,3 +31,6 @@ graph LR
     Executors --> Providers
     Executors --> Tools
     API -.->|config push / usage feed| Shards
+    Fsd --> Shards
+    Fsd --> Store
+    Tools -.->|sandbox /workspace mounts| Fsd

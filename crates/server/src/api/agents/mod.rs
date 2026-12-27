@@ -4,8 +4,7 @@ use preview::preview_agent;
 mod responses;
 use responses::add_agents_counts;
 pub use responses::{
-    AgentChannelSummary, AgentHarnessSource, AgentHarnessStatus, AgentHarnessSummary,
-    AgentWithCounts,
+    AgentChannelSummary, AgentHarnessStatus, AgentHarnessSummary, AgentWithCounts,
 };
 
 use crate::auth::rate_limit::OrgRateLimiter;
@@ -961,7 +960,8 @@ pub async fn analyze_agent(
     Json(req): Json<PreviewAgentRequest>,
 ) -> ApiResult<AgentAnalysisResponse> {
     let result = crate::domains::agents::AnalyzeAgent {
-        harness_id: req.harness_id,
+        harness_id: None,
+        harness: req.harness,
         initial_files: req.initial_files,
         system_prompt: Some(req.system_prompt),
         capabilities: req.capabilities,

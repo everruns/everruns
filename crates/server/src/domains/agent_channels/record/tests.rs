@@ -12,7 +12,6 @@ fn test_channel_type_mapping() {
         (ChannelType::Webhook, "webhook"),
         (ChannelType::A2a, "a2a"),
         (ChannelType::Fcp, "fcp"),
-        (ChannelType::PublicChat, "public_chat"),
         (ChannelType::Voice, "voice"),
         (ChannelType::Poppy, "poppy"),
     ];
@@ -152,14 +151,4 @@ fn test_a2a_channel_config_omits_optional_fields() {
     assert!(json.get("agent_card_description").is_none());
     assert!(json.get("rate_limit_per_minute").is_none());
     assert!(json.get("signing_secret").is_none());
-}
-
-#[test]
-fn test_public_chat_channel_config_omits_empty_branding_and_defaults() {
-    let config: PublicChatChannelConfig = serde_json::from_str("{}").unwrap();
-    let json = serde_json::to_value(&config).unwrap();
-    assert!(json.get("branding").is_none());
-    assert!(json.get("captcha").is_none());
-    assert!(json.get("generic_tool_text").is_none());
-    assert!(json.get("rate_limit_per_minute").is_none());
 }

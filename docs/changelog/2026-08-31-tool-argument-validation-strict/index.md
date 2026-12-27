@@ -4,7 +4,7 @@ description: Everruns checks every tool call's arguments against the tool's JSON
 date: 2026-08-31
 kind: improvement
 significance: notable
-products: [platform, cloud, framework]
+products: [platform, framework]
 surfaces: [agent]
 release: "0.24.0"
 links:

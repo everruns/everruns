@@ -1403,12 +1403,10 @@ async fn archived_dependencies_cannot_be_assigned_in_dev_mode() {
     .await
     .unwrap();
 
-    crate::domains::harnesses::DeleteHarness {
-        id: harness.id.to_string(),
-    }
-    .execute(&ctx)
-    .await
-    .unwrap();
+    ctx.db
+        .delete_harness(ctx.org_id(), harness.id)
+        .await
+        .unwrap();
     let error = session_service
         .create(
             &caller,

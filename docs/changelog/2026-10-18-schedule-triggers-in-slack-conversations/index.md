@@ -4,7 +4,7 @@ description: A schedule trigger can now run in a direct message or channel of th
 date: 2026-10-18
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 release: "0.49.0"
 surfaces: [api, cli, agent]
 links:

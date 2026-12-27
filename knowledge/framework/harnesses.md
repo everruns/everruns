@@ -20,9 +20,9 @@ A framework Harness carries no hosted presentation, base prompt or starter files
 
 ## Shared presets
 
-Base, Conversation, Worker and Bashkit Worker consume [one preset definition](../../crates/contracts/src/capability/presets.rs). Hosted records inherit the parent live; [framework constructors](../../crates/everruns/src/harness.rs) flatten the same parent chain and retain capability configurations. Tests compare the two effective surfaces and exercise serialized round trips.
+Base, Conversation, Worker and Coding consume [one preset definition](../../crates/contracts/src/capability/presets.rs). Hosted records inherit the parent live; [framework constructors](../../crates/everruns/src/harness.rs) flatten the same parent chain and retain capability configurations. Tests compare the two effective surfaces and exercise serialized round trips.
 
-[Harness Types](../harnesses/harness-types.md) owns the level choices, opt-in features, default and Generic deprecation contract. Do not approximate those presets with a parallel builder list in examples. The deprecated framework Generic constructor preserves its legacy surface; it is not an alias to Worker.
+[Harness Types](../harnesses/harness-types.md) owns the level choices, opt-in features, default and retired-harness contract. Do not approximate those presets with a parallel builder list in examples. `Harness::by_name` resolves retired names to Worker.
 
 A preset names capabilities but does not activate optional compile-time integrations. Applications enable the integrations their host needs. Unregistered references follow the framework's existing inert-reference behavior. An application may add code-defined capabilities and tools on the Agent; the harness is a foundation, not a ceiling.
 

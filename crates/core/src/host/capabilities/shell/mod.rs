@@ -273,7 +273,7 @@ impl Capability for HostShellCapability {
         )
     }
 
-    async fn system_prompt_contribution_with_config(
+    async fn system_prompt_contribution(
         &self,
         _context: &SystemPromptContext,
         config: &Value,
@@ -417,17 +417,14 @@ mod tests {
     async fn the_prompt_states_the_boundary_it_runs_under() {
         let context = SystemPromptContext::without_file_store(SessionId::new());
         let read_only = HostShellCapability
-            .system_prompt_contribution_with_config(&context, &json!({"containment": "read-only"}))
+            .system_prompt_contribution(&context, &json!({"containment": "read-only"}))
             .await
             .expect("a contribution");
         assert!(read_only.contains("read-only"));
         assert!(read_only.contains("Writes to the workspace will fail"));
 
         let open = HostShellCapability
-            .system_prompt_contribution_with_config(
-                &context,
-                &json!({"containment": "danger-full-access"}),
-            )
+            .system_prompt_contribution(&context, &json!({"containment": "danger-full-access"}))
             .await
             .expect("a contribution");
         assert!(open.contains("DANGER") || open.contains("WARNING"));

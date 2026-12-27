@@ -15,6 +15,7 @@ pub async fn oauth_redirect(
     // Generate a random state for CSRF protection
     let oauth_state = generate_oauth_state();
 
+    let mut jar = jar;
     let auth_url = match provider_enum {
         OAuthProvider::Google => {
             let config = state
@@ -24,7 +25,7 @@ pub async fn oauth_redirect(
                 .ok_or_else(|| AuthError::unauthorized("Google OAuth not configured"))?;
             let service = GoogleOAuthService::new(config)
                 .map_err(|_| AuthError::unauthorized("OAuth configuration error"))?;
-            service.authorization_url(&oauth_state)
+            service.authorization_url(&oauth_state).url
         }
         OAuthProvider::GitHub => {
             let config = state
@@ -34,21 +35,56 @@ pub async fn oauth_redirect(
                 .ok_or_else(|| AuthError::unauthorized("GitHub OAuth not configured"))?;
             let service = GitHubOAuthService::new(config)
                 .map_err(|_| AuthError::unauthorized("OAuth configuration error"))?;
-            service.authorization_url(&oauth_state)
+            service.authorization_url(&oauth_state).url
+        }
+        OAuthProvider::Oidc => {
+            let config = oidc_config(&state.config)?;
+            let flow = OidcFlow::generate();
+            let url = OidcService::new(config)
+                .authorization_url(&oauth_state, &flow)
+                .await;
+            let url = match url {
+                Ok(url) => url,
+                Err(error) => {
+                    // A browser navigation: land back on the login page, not on JSON.
+                    tracing::error!(error = format!("{error:#}"), "OIDC sign-in cannot start");
+                    return Ok((jar, oauth_failure_redirect(&state.config, "oauth_failed")));
+                }
+            };
+            jar = jar.add(oauth_cookie(OIDC_FLOW_COOKIE, flow.to_cookie_value()));
+            url
         }
     };
 
     // TM-AUTH-007: Store state in HttpOnly cookie for CSRF validation
-    let state_cookie = Cookie::build((OAUTH_STATE_COOKIE, oauth_state))
+    let jar = jar.add(oauth_cookie(OAUTH_STATE_COOKIE, oauth_state));
+
+    Ok((jar, Redirect::to(&auth_url)))
+}
+
+fn oauth_cookie(name: &'static str, value: String) -> Cookie<'static> {
+    Cookie::build((name, value))
         .path("/")
         .http_only(true)
         .secure(true)
         .same_site(SameSite::Lax)
         .max_age(time::Duration::minutes(10))
-        .build();
-    let jar = jar.add(state_cookie);
+        .build()
+}
 
-    Ok((jar, Redirect::to(&auth_url.url)))
+/// Both cookies are single-use: every callback outcome clears them.
+fn clear_oauth_cookies(jar: CookieJar) -> CookieJar {
+    jar.remove(Cookie::build(OAUTH_STATE_COOKIE).path("/"))
+        .remove(Cookie::build(OIDC_FLOW_COOKIE).path("/"))
+}
+
+fn oidc_config(
+    config: &super::super::config::AuthConfig,
+) -> Result<&super::super::oidc::OidcConfig, AuthError> {
+    config
+        .oidc
+        .as_ref()
+        .ok_or_else(|| AuthError::unauthorized("OpenID Connect not configured"))
 }
 
 /// Build the branded failure redirect for the OAuth callback: back to the
@@ -80,9 +116,7 @@ pub async fn oauth_callback(
     jar: CookieJar,
 ) -> (CookieJar, Redirect) {
     let peer_addr = connect_info.map(|Extension(ConnectInfo(addr))| addr);
-    let cleared_jar = jar
-        .clone()
-        .remove(Cookie::build(OAUTH_STATE_COOKIE).path("/"));
+    let cleared_jar = clear_oauth_cookies(jar.clone());
 
     // Provider bounced back with an explicit error (e.g. the user cancelled).
     if let Some(err) = query.error.as_deref() {
@@ -164,8 +198,10 @@ async fn oauth_callback_inner(
         return Err(AuthError::unauthorized("Invalid OAuth state"));
     }
 
-    // Clear the state cookie (single-use)
-    let jar = jar.remove(Cookie::build(OAUTH_STATE_COOKIE).path("/"));
+    let oidc_flow = jar
+        .get(OIDC_FLOW_COOKIE)
+        .and_then(|cookie| OidcFlow::from_cookie_value(cookie.value()));
+    let jar = clear_oauth_cookies(jar);
 
     let user_info = match provider_enum {
         OAuthProvider::Google => {
@@ -188,9 +224,17 @@ async fn oauth_callback_inner(
                 .map_err(|_| AuthError::unauthorized("OAuth configuration error"))?;
             service.exchange_code(code).await
         }
+        OAuthProvider::Oidc => {
+            let config = oidc_config(&state.config)?;
+            let flow = oidc_flow.ok_or_else(|| {
+                tracing::warn!("OIDC callback missing its flow cookie");
+                AuthError::unauthorized("Invalid OAuth state")
+            })?;
+            OidcService::new(config).exchange_code(code, &flow).await
+        }
     }
     .map_err(|e| {
-        tracing::error!(error = %e, "OAuth exchange failed");
+        tracing::error!(error = format!("{e:#}"), "OAuth exchange failed");
         audit::emit(
             state.db.clone(),
             DEFAULT_ORG_ID,
@@ -225,7 +269,10 @@ async fn oauth_callback_inner(
     }
 
     // Find or create user
-    let provider_str = provider_enum.as_str();
+    let provider_str = match provider_enum {
+        OAuthProvider::Oidc => oidc_config(&state.config)?.provider_id.as_str(),
+        _ => provider_enum.as_str(),
+    };
     let user = state
         .db
         .get_user_by_oauth(provider_str, &user_info.provider_id)
@@ -310,6 +357,21 @@ async fn oauth_callback_inner(
             );
             linked
         } else {
+            // A company identity provider usually knows more people than should
+            // get in, so OIDC honors AUTH_DISABLE_SIGNUP: only existing accounts
+            // sign in.
+            if provider_enum == OAuthProvider::Oidc && !state.config.signup_enabled() {
+                audit::emit(
+                    state.db.clone(),
+                    DEFAULT_ORG_ID,
+                    None,
+                    "auth.oauth.failure",
+                    audit::client_ip(peer_addr, headers),
+                    serde_json::json!({"provider": provider, "reason": "signup_disabled"}),
+                );
+                return Err(AuthError::forbidden("Signup is disabled"));
+            }
+
             // Create new user
             let created_user = state
                 .db

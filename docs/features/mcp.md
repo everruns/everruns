@@ -3,7 +3,7 @@ title: Model Context Protocol (MCP)
 description: Everruns is both an MCP server, exposing its agents and tools to external clients with OAuth 2.1, and an MCP client that registers remote servers as virtual capabilities.
 sidebar:
   label: MCP
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 Everruns speaks the [Model Context Protocol](https://spec.modelcontextprotocol.io) on **both sides**: it exposes its own agents and tools as an MCP server, and it consumes remote MCP servers as agent capabilities.
@@ -24,11 +24,55 @@ Routing is intentionally split: REST under `/api/*`, MCP OAuth under `/oauth/*`,
 
 ### Client trust and attribution
 
-The authorization page shows the selected redirect host and the access you are
-granting. Client names are self-declared; a familiar name or localhost callback
-does not verify an application's publisher. The `mcp` scope permits reading and
-changing data and running agents across your accessible organizations. Runs can
-incur costs. Narrower OAuth scopes are not currently supported.
+The authorization page shows the client's name and logo, the selected redirect
+host and the access you are granting. Everruns accepts two kinds of clients:
+
+- **Client ID Metadata Documents** (CIMD): the client's ID is an HTTPS URL that
+  serves its metadata, as recommended by the MCP authorization specification.
+  Everruns fetches the document, accepts only the redirect URIs it lists, and
+  names the document's host on the authorization page and in **Settings > My AI
+  clients** ("Verified by app.example.com"). Clients that declare `private_key_jwt` must sign each token
+  request with a key from the document's `jwks_uri` or `jwks`.
+- **Dynamic client registration**: the client registers itself first. Its
+  name, logo and links are self-declared and labeled as such.
+
+A familiar name or localhost callback does not verify an application's
+publisher. Logos are fetched once and stored, so the authorization page never
+loads images from a client's server.
+
+On the authorization page you choose what the client may do and where:
+
+- **Read and run** (scope `mcp`) reads and changes data, runs agents and sends
+  messages. Runs can incur costs. **Read only** (scope `mcp:read`) reads agents,
+  sessions, files and history, and the client sees only read tools. A client
+  that asks for `mcp:read` can only get Read only.
+- **All my organizations**, or the ones you select. In any other organization the
+  client is told the organization does not exist.
+
+Change either later with **Manage** in **Settings > My AI clients**. Narrowing
+takes effect within a minute and never needs a new approval.
+
+### Which clients an organization accepts
+
+Organization admins see every AI client members use in the organization, who
+uses it and with which access, in **Settings > AI clients**. There they choose
+which clients may act in the organization: any client (the default), only
+verified clients (Client ID Metadata Documents), or only clients an admin
+allowed. Admins can also allow or block one client for everyone, or remove one
+member's use of it. A refused client stops working in that organization within
+a minute and keeps working in the member's other organizations; the member sees
+"Blocked in ..." next to it. Changes are recorded in the audit log.
+
+Self-hosted operators can refuse self-registered clients for the whole
+instance:
+
+| Variable | Effect |
+|---|---|
+| `MCP_OAUTH_CLIENT_POLICY` | `any` (default) or `verified`. `verified` admits only Client ID Metadata Document clients; any other value is treated as `verified` |
+| `MCP_OAUTH_TRUSTED_CLIENT_HOSTS` | Comma-separated hosts, for example `claude.ai,chatgpt.com`. Admits only documents served from these hosts or their subdomains, and implies `verified` |
+
+A refused client sees an explanation instead of the authorization page, and
+tokens it already holds stop working on `/mcp`.
 
 A session's information tooltip identifies the MCP client that created it.
 Each user input records its own client, visible beside the message and in its
@@ -36,7 +80,7 @@ information tooltip. Change history also identifies the client. A later client
 or web message does not inherit the original client's attribution. Older
 sessions and credentials without a grant have no inferred client identity.
 Names remain labeled as self-declared; client and grant IDs distinguish clients
-with the same name. Manage or revoke connections in **Settings > AI clients**.
+with the same name. Manage or revoke connections in **Settings > My AI clients**.
 
 ### Skills for MCP clients
 
@@ -158,7 +202,7 @@ Register a remote MCP server and its tools appear as a **virtual capability**: a
 
 - **Org-managed servers**: organization-scoped `McpServer` records connect over remote HTTP (Streamable HTTP). `stdio` is rejected by the hosted control plane and is only available to single-tenant runtime/CLI hosts. People who manage MCP servers keep these presets in **Settings > Organization > MCP catalog**; a preset does nothing until an agent or a person adds it. MCP sign-ins you authorized for agent servers that act as you are listed in **Settings > MCP servers**.
 - **Scoped `mcpServers`**: harnesses, agents, and sessions can embed remote MCP config directly (the remote-server subset of `.mcp.json`) for session-local or agent-local wiring without creating an org-global record.
-- **Restricted egress**: on deployments that limit where requests that send data may go (such as the Everruns demo instance), MCP traffic only reaches approved services. Once a platform administrator allows it, org admins can add their own MCP hosts under **Settings > Organization > Outbound allowlist**.
+- **Restricted egress**: on deployments that limit where requests that send data may go MCP traffic only reaches approved services. Once a platform administrator allows it, org admins can add their own MCP hosts under **Settings > Organization > Outbound allowlist**.
 - **Tool naming**: discovered tools are namespaced per server so they never collide with built-in capabilities.
 - **Protocol compatibility**: the client negotiates the MCP protocol era per server. By default (`auto`) it issues a session-less `2026-07-28` request and transparently falls back to the stateful `initialize` handshake (`2025-11-25`, then `2025-06-18` / `2025-03-26`) for servers that require it, caching the verdict per server. Set the protocol mode to `legacy`, `stable`, or `rc` to pin a specific era and skip negotiation. No setting is needed for the common case.
 
@@ -209,8 +253,11 @@ works either way; **Check again** re-runs the check after you change the
 network list.
 
 An OAuth server from the catalog can be attached before anyone has signed in
-to it. The first **Authorize** or **Connect** registers Everruns with the
-server and signs in; until then the attachment shows **Connection required**
+to it. The first **Authorize** or **Connect** identifies Everruns to the
+server and signs in. When the server supports Client ID Metadata Documents,
+Everruns uses its own document at `/v1/oauth/client-metadata.json` (name,
+logo and website) and needs no registration; otherwise it registers
+dynamically; until then the attachment shows **Connection required**
 and its tools are unavailable. If a sign-in fails, you return to the page you
 started from with the reason, for example that the server's host is not on the
 organization's allowed network list.
@@ -231,6 +278,13 @@ authors when a sign-in stops working, and three days before one that cannot
 renew expires. Until someone signs in again, the server lists a single
 `sign_in_required` tool in place of its tools, so the agent can say what is
 missing instead of silently skipping that part of its work.
+
+When another agent starts this one as a subagent or thread, a server that
+acts as the agent and that this agent never signed in to uses the starting
+agent's own sign-in to the same server, so a helper needs no sign-in of its
+own. It still reaches only the servers attached to it. A person's sign-in is
+never lent. To keep the agent to its own sign-ins whoever starts it, run
+`everruns agents helper-connections set --agent-id <agent> --kind mcp --mode own`.
 
 The same states are available outside the console, so a script or Platform
 Chat can check and fix them:

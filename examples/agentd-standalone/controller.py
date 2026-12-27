@@ -2,11 +2,13 @@
 """A controller for agentd on its own: the app that owns customers, keys and
 limits, using agentd as the backend that keeps sessions and runs turns.
 
-It pushes the model key and the agents in ./agents, gives each customer a
-spend limit, runs a conversation per customer, then reads the stream to
-report what each customer's turns cost. Standard library only.
+Each customer gets a namespace: its own model key, agents and sessions. The
+controller runs a conversation per customer, reads the stream for what each
+customer's turns cost, and closes the namespace of a customer over its spend
+limit (agentd keeps no money; limits are the controller's). Standard library
+only.
 
-    agentd serve --dev --group-label customer      # or the Docker setup in README.md
+    agentd serve --dev      # or the Docker setup in README.md
     OPENAI_API_KEY=... python3 controller.py
 """
 import json
@@ -19,6 +21,8 @@ import urllib.request
 URL = os.environ.get("AGENTD_URL", "http://127.0.0.1:7700").rstrip("/")
 KEY = os.environ.get("AGENTD_API_KEY")  # unset against `serve --dev`
 HERE = pathlib.Path(__file__).parent
+# Each customer's spend limit, kept by this controller.
+LIMIT_MICROS = 500_000
 
 
 def call(method, path, body=None):
@@ -48,29 +52,26 @@ def agents():
 def main():
     openai_key = os.environ.get("OPENAI_API_KEY") or sys.exit("set OPENAI_API_KEY")
 
-    # The model key, bound to the provider the agents name. Values go in and
-    # never come back out: GET /v1/secrets lists names only.
-    call("PUT", "/v1/secrets/openai", {"value": openai_key, "bind": {"model": "openai"}})
-    for agent_id, definition in agents():
-        pushed = call("PUT", f"/v1/agents/{agent_id}", definition)
-        print(f"agent {agent_id}: revision {pushed['revision']}")
-
-    # Each customer is a group: its own spend limit, its own sessions.
     customers = {
         "acme": "My rear brake squeaks. How long would a repair take?",
         "globex": "Are you open on Mondays?",
     }
+    # Each customer is a namespace: its own key, agents and sessions. The
+    # model key is bound to the provider the agents name. Values go in and
+    # never come back out: GET .../secrets lists names only.
     for customer in customers:
-        call("PUT", f"/v1/groups/{customer}", {"spend_usd": 0.50})
+        ns = f"/v1/namespaces/{customer}"
+        call("PUT", ns, {"open": True})
+        call("PUT", f"{ns}/secrets/openai", {"value": openai_key, "bind": {"model": "openai"}})
+        for agent_id, definition in agents():
+            pushed = call("PUT", f"{ns}/agents/{agent_id}", definition)
+            print(f"{customer} agent {agent_id}: revision {pushed['revision']}")
 
     for customer, question in customers.items():
-        triage = call("POST", "/v1/sessions", {"agent_id": "triage", "labels": {"customer": customer}})
+        sessions = f"/v1/namespaces/{customer}/sessions"
+        triage = call("POST", sessions, {"agent_id": "triage"})
         kind = call("POST", f"/v1/sessions/{triage['id']}/messages?wait=true", {"text": question})
-        session = call(
-            "POST",
-            "/v1/sessions",
-            {"agent_id": "support", "labels": {"customer": customer, "topic": reply(kind).strip()}},
-        )
+        session = call("POST", sessions, {"agent_id": "support", "labels": {"topic": reply(kind).strip()}})
         answer = call("POST", f"/v1/sessions/{session['id']}/messages?wait=true", {"text": question})
         print(f"\n[{customer}] ({reply(kind).strip()}) {question}\n  -> {reply(answer)}")
 
@@ -79,15 +80,22 @@ def main():
     while True:
         page = call("GET", f"/v1/stream?type=Usage&after={cursor}")
         for record in page["data"]:
-            customer = record["labels"].get("customer", "?")
+            customer = record["namespace"]
             cost[customer] = cost.get(customer, 0) + record["cost_micros"]
         cursor = page["cursor"]
         if not page["data"]:
             break
     print()
     for customer, micros in sorted(cost.items()):
-        group = call("GET", f"/v1/groups/{customer}")
-        print(f"{customer}: ${micros / 1e6:.4f} this run, ${group['spent_usd']:.4f} of ${group['spend_usd']:.2f} spent")
+        if customer not in customers:
+            continue
+        # The controller's own limit: a customer over it gets its namespace
+        # closed, so no new turn starts there.
+        over = micros > LIMIT_MICROS
+        if over:
+            call("PUT", f"/v1/namespaces/{customer}", {"open": False})
+        state = "closed, over its limit" if over else "open"
+        print(f"{customer}: ${micros / 1e6:.4f} spent of ${LIMIT_MICROS / 1e6:.2f} ({state})")
 
 
 def reply(waited):

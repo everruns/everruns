@@ -3,7 +3,7 @@ title: everruns files
 description: "Sync files between a local folder and a session. CLI reference for everruns files: usage, flags and examples."
 sidebar:
   label: files
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 <!-- Generated from the everruns CLI by `UPDATE_CLI_REFERENCE=1 cargo test -p everruns-cli the_cli_reference`. Edit command descriptions and examples in the code, not here. -->

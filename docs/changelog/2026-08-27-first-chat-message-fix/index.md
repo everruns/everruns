@@ -4,7 +4,7 @@ description: A new chat thread now replays from its first event when it subscrib
 date: 2026-08-27
 kind: fix
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui, api]
 release: "0.24.0"
 links:

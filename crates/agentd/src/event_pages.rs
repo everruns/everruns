@@ -32,6 +32,27 @@ impl Shared {
         to: i32,
         max_bytes: usize,
     ) -> Option<anyhow::Result<EventPage>> {
+        self.read_events_page_of(session, after, to, max_bytes, None)
+            .await
+    }
+
+    /// [`Self::read_events_page`] holding only events whose type is in
+    /// `types` (all when `None`). Others are passed over before their
+    /// payloads are put back, so they cost neither blob reads nor page
+    /// bytes.
+    ///
+    /// Decision (2026-12-19): the messages list wants two event types out
+    /// of a whole session; on prod's 4,600-event canary session each turn's
+    /// `llm.generation` carries ~280 KB of prompt references, so resolving
+    /// and shipping them made the list take ~5 s.
+    pub async fn read_events_page_of(
+        self: &Arc<Self>,
+        session: SessionId,
+        after: i32,
+        to: i32,
+        max_bytes: usize,
+        types: Option<Arc<[String]>>,
+    ) -> Option<anyhow::Result<EventPage>> {
         let permit = match crate::read_cpu::operation_permit().await {
             Ok(permit) => permit,
             Err(error) => return Some(Err(error)),
@@ -40,7 +61,13 @@ impl Shared {
         let runtime = tokio::runtime::Handle::current();
         match tokio::task::spawn_blocking(move || {
             let _permit = permit;
-            runtime.block_on(shared.read_events_page_inner(session, after, to, max_bytes))
+            runtime.block_on(shared.read_events_page_inner(
+                session,
+                after,
+                to,
+                max_bytes,
+                types.as_deref(),
+            ))
         })
         .await
         {
@@ -55,6 +82,7 @@ impl Shared {
         after: i32,
         to: i32,
         max_bytes: usize,
+        types: Option<&[String]>,
     ) -> Option<anyhow::Result<EventPage>> {
         let blobs = self.blob_owner(session);
         let mut page = EventPage::default();
@@ -113,6 +141,10 @@ impl Shared {
                 return Some(Ok(page));
             }
             for event in chunk {
+                if types.is_some_and(|types| !types.contains(&event.event_type)) {
+                    cursor = event.sequence.unwrap_or(cursor);
+                    continue;
+                }
                 let mut one = vec![event];
                 if let Some(owner) = &blobs
                     && let Err(error) =
@@ -197,6 +229,9 @@ pub struct PageQuery {
     pub to: i32,
     #[serde(default = "page_bytes")]
     pub max_bytes: usize,
+    /// Comma-separated event types to hold; all when absent.
+    #[serde(default)]
+    pub types: Option<String>,
 }
 
 fn page_to() -> i32 {
@@ -205,6 +240,17 @@ fn page_to() -> i32 {
 
 fn page_bytes() -> usize {
     EVENT_PAGE_BYTES
+}
+
+/// `types=a,b` as a type set; `None` (every type) when absent or empty.
+fn page_types(raw: Option<&str>) -> Option<Arc<[String]>> {
+    let types: Vec<String> = raw?
+        .split(',')
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .map(str::to_owned)
+        .collect();
+    (!types.is_empty()).then(|| types.into())
 }
 
 /// One byte-bounded page of the session's events in `after+1..=to`,
@@ -218,7 +264,7 @@ pub(crate) async fn page(
     let max_bytes = q.max_bytes.clamp(1, EVENT_PAGE_BYTES);
     match node
         .shared
-        .read_events_page(id, q.after, q.to, max_bytes)
+        .read_events_page_of(id, q.after, q.to, max_bytes, page_types(q.types.as_deref()))
         .await
     {
         Some(Ok(page)) => Ok(Json(Lookup::Here(page))),
@@ -317,6 +363,42 @@ mod tests {
                 .read_events_page(SessionId::new(), 0, 9, 1)
                 .await
                 .is_none()
+        );
+
+        // A type filter passes over other events, stored and resident, at
+        // no page cost: none match, so one call walks the whole range.
+        let of = |types: &[&str]| -> Option<std::sync::Arc<[String]>> {
+            Some(types.iter().map(|t| t.to_string()).collect())
+        };
+        let page = shared
+            .read_events_page_of(session, 0, i32::MAX, cap, of(&["input.message"]))
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(page.events.is_empty());
+        assert!(!page.more);
+        // Matching events still page within the byte cap.
+        let page = shared
+            .read_events_page_of(session, 3, i32::MAX, cap, of(&["session.activated"]))
+            .await
+            .unwrap()
+            .unwrap();
+        let got: Vec<_> = page.events.iter().map(|e| e.sequence.unwrap()).collect();
+        assert_eq!(got, vec![4, 5, 6, 7]);
+        assert!(page.more);
+    }
+
+    #[test]
+    fn page_types_reads_a_comma_list() {
+        assert!(super::page_types(None).is_none());
+        assert!(super::page_types(Some(" , ")).is_none());
+        let types = super::page_types(Some("input.message, output.message.completed")).unwrap();
+        assert_eq!(
+            &*types,
+            &[
+                "input.message".to_string(),
+                "output.message.completed".to_string()
+            ]
         );
     }
 }

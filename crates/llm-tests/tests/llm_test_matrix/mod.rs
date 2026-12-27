@@ -293,14 +293,14 @@ pub const ANTHROPIC_HAIKU55: ProviderModelConfig = ProviderModelConfig::new(
 );
 
 // Current Anthropic tiers only; superseded Opus 4.7 / Sonnet 4.6 entries were
-// dropped when Opus 5 / Sonnet 5 took their matrix rows, and Opus 5.5 took the
-// Opus row from Opus 5. `ANTHROPIC_OPUS5` stays for the Opus 5-specific
-// regression in `tool_search_test.rs`. Sonnet 5.5 runs alongside Sonnet 5
+// dropped when Opus 5 / Sonnet 5 took their matrix rows, and Opus 5.6 took the
+// Opus row from Opus 5.5. `ANTHROPIC_OPUS5` stays for the Opus 5-specific
+// regression in `tool_search_test.rs`. Sonnet 5.6 runs alongside Sonnet 5
 // (same $2/$10 tier) so its always-on thinking and preserved-thinking wiring
 // is exercised live.
-pub const ANTHROPIC_OPUS55: ProviderModelConfig = ProviderModelConfig::new(
+pub const ANTHROPIC_OPUS56: ProviderModelConfig = ProviderModelConfig::new(
     DriverId::Anthropic,
-    "claude-opus-5-5",
+    "claude-opus-5-6",
     everruns_drivers::anthropic::descriptor,
 );
 pub const ANTHROPIC_OPUS5: ProviderModelConfig = ProviderModelConfig::new(
@@ -309,9 +309,9 @@ pub const ANTHROPIC_OPUS5: ProviderModelConfig = ProviderModelConfig::new(
     everruns_drivers::anthropic::descriptor,
 );
 
-pub const ANTHROPIC_SONNET55: ProviderModelConfig = ProviderModelConfig::new(
+pub const ANTHROPIC_SONNET56: ProviderModelConfig = ProviderModelConfig::new(
     DriverId::Anthropic,
-    "claude-sonnet-5-5",
+    "claude-sonnet-5-6",
     everruns_drivers::anthropic::descriptor,
 );
 
@@ -384,11 +384,11 @@ pub const GEMINI_FLASH: ProviderModelConfig = ProviderModelConfig::new(
     everruns_drivers::gemini::descriptor,
 );
 
-// Use Meta's lower-cost Contributor tier for the live matrix. Its data-use
-// terms are acceptable for these synthetic test prompts.
-pub const META_MUSE_SPARK_CONTRIBUTOR: ProviderModelConfig = ProviderModelConfig::new(
+// Meta retired the direct Contributor tier; the standard Spark model remains
+// listed by the provider and exercises the same wire contract.
+pub const META_MUSE_SPARK: ProviderModelConfig = ProviderModelConfig::new(
     DriverId::Meta,
-    "muse-spark-1.3-contributor",
+    "muse-spark-1.3",
     everruns_drivers::meta::descriptor,
 )
 .reasoning_as_text();

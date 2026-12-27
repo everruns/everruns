@@ -4,7 +4,7 @@ description: The sessions API can now hold a message request open until the turn
 date: 2026-09-12
 kind: feature
 significance: notable
-products: [platform, cloud, framework]
+products: [platform, framework]
 surfaces: [api, code]
 release: "0.26.0"
 links:

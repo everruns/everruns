@@ -4,7 +4,7 @@ description: A forked Session or a subagent can start from a copy of the source'
 date: 2026-11-21
 kind: feature
 significance: minor
-products: [platform, cloud]
+products: [platform]
 release: "0.54.0"
 surfaces: [api, agent]
 links:

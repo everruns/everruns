@@ -14,7 +14,7 @@ crate-type = ["cdylib", "rlib"]
 everruns = { path = "../../crates/everruns", default-features = false }
 everruns-contracts = { path = "../../crates/contracts", default-features = false, features = ["runtime", "http"] }
 everruns-drivers = { path = "../../crates/drivers/drivers", default-features = false, features = ["openrouter"] }
-everruns-durable-object = { path = "../../crates/durable-object", default-features = false, features = ["wasm"] }
+everruns-durable-object = { path = "../durable-object", default-features = false, features = ["wasm"] }
 async-trait = "0.1"
 futures = "0.3"
 serde_json = "1"

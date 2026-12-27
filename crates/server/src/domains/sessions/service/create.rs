@@ -276,6 +276,13 @@ impl SessionService {
             caller.user_id,
         )
         .await?;
+        // A session follows its agent's harness and sandbox when the agent
+        // changes them, unless it chose its own here
+        // (`data_plane::follow`).
+        let own_setup = match &agent {
+            Some(agent) => agent.harness_id != harness_id || req.sandbox.is_some(),
+            None => false,
+        };
 
         let actor_id = if let Some(identity_id) = req.actor_id {
             let identity = self
@@ -355,8 +362,7 @@ impl SessionService {
         .await?;
 
         // EVE-709: reject sessions whose harness/agent/session require a built-in
-        // capability that is not available in this deployment (e.g. a feature-gated
-        // `container_sandbox` when `FEATURE_CONTAINER_SANDBOX` is off). Without this
+        // capability that is not available in this deployment. Without this
         // gate the missing capability's tools are silently dropped and the session
         // degrades into a different execution target (e.g. Bashkit), so the user
         // believes isolated work ran when it did not. Fail clearly instead.
@@ -466,6 +472,9 @@ impl SessionService {
                 && !crate::domains::data_plane::sessions::runs_on_custom_worker(&self.db, agent_id)
                     .await?;
         let row = self.db.create_session(input).await?;
+        if own_setup {
+            self.db.set_session_own_setup(org_id, row.id, true).await?;
+        }
         let scoped_memory = ScopedMemoryContext {
             agent_id,
             harness_id: Some(harness_id),
@@ -859,27 +868,19 @@ pub(crate) async fn resolve_primary_sandbox(
         HarnessId::from_uuid(harness_id),
     )
     .await?;
-    let harness_fixes_bashkit = execution == HarnessExecution::FixedBashkit;
     let harness_requires_execution = effective_harness.capabilities.iter().any(|capability| {
         matches!(
             capability.capability_id(),
-            "bashkit_shell" | "session_sandbox" | "container_sandbox"
+            "bashkit_shell" | "session_sandbox"
         )
     });
     // A harness with a shell but no chosen sandbox keeps the managed
-    // Bashkit default. Sandbox Worker never takes that default: it needs
-    // a full sandbox, and falling back would hide a missing policy.
-    let use_managed_bashkit = harness_fixes_bashkit
-        || (execution == HarnessExecution::Unbound
-            && agent_sandbox_policy.is_none()
-            && requested.is_none()
-            && harness_requires_execution);
-    if harness_fixes_bashkit && (agent_sandbox_policy.is_some() || requested.is_some()) {
-        return Err(BadRequestError::new(
-            "Bashkit Worker fixes the Sandbox Template to Bashkit Virtual Workspace; Agent and Session overrides are not allowed",
-        )
-        .into());
-    }
+    // Bashkit default. Coding never takes that default: it needs a full
+    // sandbox, and falling back would hide a missing policy.
+    let use_managed_bashkit = execution == HarnessExecution::Unbound
+        && agent_sandbox_policy.is_none()
+        && requested.is_none()
+        && harness_requires_execution;
     let mut resolved_sandbox = if use_managed_bashkit {
         let managed_bashkit = db.ensure_managed_bashkit_sandbox_template(org_id).await?;
         Some(
@@ -901,7 +902,7 @@ pub(crate) async fn resolve_primary_sandbox(
             .is_none_or(|sandbox| sandbox.spec.target.kind == SandboxTargetKind::Vfs)
     {
         return Err(BadRequestError::new(
-            "Sandbox Worker needs a full sandbox; set the Agent sandbox_policy to a container or managed Sandbox Template, or use Bashkit Worker",
+            "Coding needs a full sandbox; set the Agent sandbox_policy to a container or managed Sandbox Template, or use Worker for Bashkit",
         )
         .into());
     }

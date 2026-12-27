@@ -4,7 +4,7 @@ description: MCP App hosts such as ChatGPT and Codex show a live session view, a
 date: 2026-09-29
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [agent]
 release: "0.33.0"
 links:

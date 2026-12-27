@@ -42,9 +42,21 @@ describe("CapabilitySelector", () => {
     render(
       <CapabilitySelector
         capabilities={[
-          capability({ id: "brave_search", name: "Brave Search", category: "Network" }),
-          capability({ id: "duckduckgo", name: "DuckDuckGo", category: "Network" }),
-          capability({ id: "web_search", name: "Web search", category: "Network" }),
+          capability({
+            id: "brave_search",
+            name: "Brave Search",
+            category: "Network",
+          }),
+          capability({
+            id: "duckduckgo",
+            name: "DuckDuckGo",
+            category: "Network",
+          }),
+          capability({
+            id: "web_search",
+            name: "Web search",
+            category: "Network",
+          }),
         ]}
         selected={[]}
         onChange={jest.fn()}
@@ -59,5 +71,30 @@ describe("CapabilitySelector", () => {
     expect(names[0]).toContain("Web search");
     expect(names[0]).toContain("Recommended");
     expect(names.slice(1).join(" ")).toMatch(/Brave Search.*DuckDuckGo/);
+  });
+});
+
+describe("CapabilitySelector hideSystem", () => {
+  it("leaves system capabilities out of the list but keeps them in the selection", () => {
+    const onChange = jest.fn();
+    render(
+      <CapabilitySelector
+        capabilities={[
+          capability(),
+          capability({ id: "compaction", name: "Compaction", tier: "system" }),
+        ]}
+        selected={[
+          { ref: "slack", config: {} },
+          { ref: "compaction", config: { enabled: false } },
+        ]}
+        onChange={onChange}
+        hideSystem
+      />,
+    );
+
+    expect(screen.getByText("Slack")).toBeInTheDocument();
+    expect(screen.queryByText("Compaction")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Remove capability" }));
+    expect(onChange).toHaveBeenCalledWith([{ ref: "compaction", config: { enabled: false } }]);
   });
 });

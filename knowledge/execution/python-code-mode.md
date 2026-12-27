@@ -81,7 +81,7 @@ Native schemas remain visible; this version is not a large-catalog compression
 feature. Discovery and invocation use the same eligibility predicate and current
 allowlist. Execution, client-side and turn-control tools stay direct. Deferred
 MCP tools must first enter the current registry through native discovery.
-Bashkit's CPython WASM selection and allocator are unchanged. Lua and shell
+Bashkit's CPython WASM selection and allocator are unchanged. Shell
 routing must preserve the Python execution entry point.
 
 [Runtime tests](../../crates/integrations/src/monty/tests.rs) cover actual Monty

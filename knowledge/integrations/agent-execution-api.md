@@ -80,7 +80,7 @@ Every request resolves to a **caller** before anything else, the same way ingres
 | Agent key + `End-User` assertion | a customer of that application: end-user virtual user via provider binding (provider `agent_key`, realm = the key's id, subject = asserted id) | sessions tagged with that end user; the backend can list its customers' sessions only by naming them |
 | Customer OAuth token (OIDC JWT or introspected opaque token) | the token's (issuer, `sub`): end-user virtual user via provider binding, exactly as AG-UI does today | sessions tagged with that end user |
 | Runtime token (from `/runtime-auth`) | the end user it was minted for, bound to this channel only | same as above; for browsers and mobile apps |
-| Anonymous (opt-in) | a bounded visitor, as Public Chat does | ephemeral only |
+| Anonymous (opt-in) | a bounded visitor | ephemeral only |
 
 Sessions stay owned by the channel's `owner_principal_id` (an invariant from agent-exposure.md); the caller tag is what confines reads, and lookups keep tag containment keyed on org and owner. A caller can never name a session it did not create: wrong caller and missing session return the same 404.
 

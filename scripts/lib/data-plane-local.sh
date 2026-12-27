@@ -14,8 +14,7 @@
 #   to the API server unchanged.
 # - The API server registers the data plane and puts every org on it
 #   (EVERRUNS_DEFAULT_DATA_PLANE_URL), as a self-hosted install does: new
-#   orgs at once, and orgs with v1 sessions, sessions and all, within a few
-#   minutes (the v1 retirement job).
+#   orgs at once.
 # - The shard runs from the server binary (`everruns-server agentd ...`,
 #   with the product capabilities): an org's providers come through its
 #   sealed connections.
@@ -87,7 +86,7 @@ data_plane_local_start() {
   local node
   for node in 1 2 3; do
     AGENTD_EXECUTOR_CAP=256 \
-      "$bin" agentd node --topology "$dir/topology.json" --shard 0 --node "$node" \
+      "$bin" agentd node --install --topology "$dir/topology.json" --shard 0 --node "$node" \
       --data "$dir/data/n$node" --store "$store" \
       --control-plane "$AGENTD_CONTROL_PLANE" \
       >> "$dir/logs/n$node.log" 2>&1 &
@@ -99,7 +98,7 @@ data_plane_local_start() {
     >> "$dir/logs/executor.log" 2>&1 &
   record_pid shard-executor "$!"
   CHILD_PIDS+=("$!")
-  "$bin" agentd edge --topology "$dir/topology.json" --listen "127.0.0.1:${DP_EDGE_PORT}" \
+  "$bin" agentd edge --agentd "http://127.0.0.1:${PORT_PREFIX}41" --listen "127.0.0.1:${DP_EDGE_PORT}" \
     --control-plane "http://127.0.0.1:${API_PORT}" --api-prefix /api \
     >> "$dir/logs/edge.log" 2>&1 &
   record_pid shard-edge "$!"

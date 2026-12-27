@@ -4,7 +4,7 @@ description: "Browser screenshots now reach the model, Browserless tools no long
 date: 2026-10-12
 kind: fix
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [agent]
 release: "0.48.0"
 links:

@@ -4,7 +4,7 @@ description: "Every chat now hands longer work to threads shown in a panel on it
 date: 2026-11-10
 kind: improvement
 significance: major
-products: [platform, cloud]
+products: [platform]
 release: "0.52.0"
 surfaces: [ui]
 links:

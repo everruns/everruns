@@ -55,12 +55,7 @@ def main():
                 detail = "API request failed"
             raise ApiError(error.code, f"{method} {path}: HTTP {error.code}: {detail}") from None
 
-    # Agent requires an installation-provided harness, just as in the UI.
-    harnesses = api("GET", "/harnesses")
-    harnesses = harnesses.get("data", harnesses) if isinstance(harnesses, dict) else harnesses
-    active_harnesses = [h for h in harnesses if h.get("status", "active") == "active"]
-    harness = next((h for h in active_harnesses if h["name"] == "conversation"), active_harnesses[0])
-    agent = api("POST", "/agents", {"name": "cloudflare-smoke-" + uuid.uuid4().hex[:12], "display_name": "Cloudflare sales agent", "system_prompt": "External worker owns execution", "harness_id": harness["id"], "communication": "direct"})
+    agent = api("POST", "/agents", {"name": "cloudflare-smoke-" + uuid.uuid4().hex[:12], "display_name": "Cloudflare sales agent", "system_prompt": "External worker owns execution", "harness": "conversation", "communication": "direct"})
     agent_id = agent["id"]
     path = "/agents/" + agent_id + "/external-worker"
     def connect():

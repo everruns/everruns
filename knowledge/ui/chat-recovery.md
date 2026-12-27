@@ -39,6 +39,10 @@ explicit Retry, or Discard of the local copy. Reload is not permission to
 execute an old instruction. Discard does not cancel work already accepted by
 the server. Approvals and cancellation are not queued.
 
+The edge sends commands with uploaded images or files through the control plane,
+which stages those uploads in a data-plane session before admitting the message.
+This preserves the command's client identity and idempotency key.
+
 Acceptance retires the persisted send before its event echo. Durable events
 own accepted work. Late results cannot mutate a replacement scope. Logout
 clears recovery, including embedder-provided logout. This is browser-local

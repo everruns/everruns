@@ -4,7 +4,7 @@ description: Run repeated agent tasks with Muse Ember 1.1, lower input and outpu
 date: 2026-12-08
 kind: improvement
 significance: minor
-products: [platform, cloud, framework]
+products: [platform, framework]
 surfaces: [api, code]
 links:
   docs: [/providers/meta/]

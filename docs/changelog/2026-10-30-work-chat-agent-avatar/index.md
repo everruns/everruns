@@ -4,7 +4,7 @@ description: The Work Chat sidebar and an empty conversation show the Agent's av
 date: 2026-10-30
 kind: improvement
 significance: minor
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui]
 links:
   docs: [/features/channels/#work-chat]

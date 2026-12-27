@@ -260,6 +260,18 @@ pub(crate) async fn validate_resolved_capability_refs(
             let Some(capability) = reg.get(cap_id) else {
                 return Err(ResourceNotFoundError::new("Capability").into());
             };
+            // `{"enabled": false}` switches a harness capability off for this
+            // layer; it is not the capability's own config. Locked system
+            // capabilities (tool-call repair, error disclosure) refuse it.
+            if everruns_contracts::capability::is_turned_off(cap.config_value()) {
+                if everruns_contracts::capability::is_locked_capability(capability.id()) {
+                    return Err(BadRequestError::new(format!(
+                        "Capability '{cap_id}' is locked and cannot be switched off"
+                    ))
+                    .into());
+                }
+                continue;
+            }
             capability
                 .validate_config(cap.config_value())
                 .map_err(|message| {

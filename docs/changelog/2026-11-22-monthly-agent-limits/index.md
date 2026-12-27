@@ -4,7 +4,7 @@ description: Organizations can create 500 agents each month instead of keeping 5
 date: 2026-11-22
 kind: improvement
 significance: minor
-products: [platform, cloud]
+products: [platform]
 release: "0.54.0"
 surfaces: [ui, api]
 links:

@@ -157,6 +157,15 @@ esac
             with self.assertRaises(RuntimeError):
                 local.harness(type("Ctx", (), {"evidence": "/tmp"}), "scale.py", [], "test")
 
+    def test_large_timed_sample_must_cover_the_scenarios_it_ran(self):
+        d = dict(sessions=5000, turns_per_session=16, streaming_sessions=1000,
+                 scenarios={"chat": {"count": 64000}, "flaky-429": {"count": 16000}},
+                 stream_scenarios={"chat": 800, "flaky-429": 200})
+        self.assertTrue(local.evidence.sampled_mix(d))
+        for sample in (None, {"chat": 1000}, {"chat": 800, "flaky-429": 199}, {"chat": 800, "other": 200}):
+            self.assertFalse(local.evidence.sampled_mix(dict(d, stream_scenarios=sample)))
+        self.assertFalse(local.evidence.sampled_mix(dict(d, scenarios={})))
+
     def test_do_not_extrapolate_a_short_run_to_an_hour(self):
         s = soak("tip_be9521d3")
         samples = [{"t": t, "nodes": {"3": {"rss_mb": 120}}} for t in range(0, 1801, 60)]
@@ -231,3 +240,68 @@ esac
         self.assertFalse(model.measured(CFG, [run]))
         run["entries"][0]["simultaneous"] = True
         self.assertTrue(model.measured(CFG, [run]))
+
+    def test_pilot_is_scored_against_its_rendered_job_without_fleet_credit(self):
+        args = "load --agent sim --sessions 10 --turns 16 --duration 120 --stream 0.2 --steady-interval 72".split()
+        job = {"spec": {"completions": 1, "template": {"spec": {"containers": [{"args": args}]}}}}
+        delivery = dict(events=800, p99_ms=999, duplicates=0, missing=0, finished_sessions=2)
+        d = dict(sessions=10, agent="sim", ramp_secs=120, wall_secs=960, turns_per_session=16,
+                 steady_interval=72, steady_offered=100, peak_offered=50, stream_delivery=delivery,
+                 turns_completed=160, successful_turns=160, errors=0, shed=0, stream_errors=0,
+                 streamed_events=1000, streaming_sessions=2)
+        with tempfile.TemporaryDirectory() as tmp:
+            def score(report):
+                Path(tmp, "drive-0-test.log").write_text(json.dumps(report, indent=2))
+                run = dict(summary=dict(report, drivers=1, reports=1, turn=[dict(count=160)], restarts={}),
+                           finished=1, driver_totals=local.evidence.driver_totals(tmp))
+                self.assertIsNone(run["driver_totals"].get("p99_ms"))
+                return cloud.workload_failures(run, job, 0, CFG.goal["limits"])
+            self.assertEqual(score(d), [])
+            for change in (dict(steady_offered=99), dict(peak_offered=49), dict(errors=1),
+                           dict(steady_interval=None), dict(successful_turns=159), dict(agent="mix"),
+                           dict(stream_delivery=dict(delivery, p99_ms=1001)), dict(stream_delivery=None),
+                           dict(streaming_sessions=1), dict(wall_secs=400), dict(stream_errors=1)):
+                with self.subTest(change=change):
+                    self.assertTrue(score(dict(d, **change)))
+            job["spec"]["completions"] = 2
+            self.assertTrue(score(d))
+
+    def test_failed_driver_keeps_only_safe_stream_diagnostics(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            report = dict(sessions=5000, turns_per_session=16, turns_completed=74320, successful_turns=77203,
+                          errors=355, shed=0, stream_errors=4357, streamed_events=1160114, streaming_sessions=1000,
+                          stream_error_kinds={"404": 4334, "drain": 22, "private response": 1})
+            Path(tmp, "drive-0-test.log").write_text(json.dumps(report, indent=2))
+            totals = local.evidence.driver_totals(tmp)
+            self.assertEqual(totals["kinds"], {"404": 4334, "drain": 22})
+            self.assertFalse(totals["verified_outcomes"])
+
+    def test_fast_replacement_can_prove_pilot_recovery_only(self):
+        pod = dict(metadata=dict(name="cell0-2", uid="new", creationTimestamp="1970-01-01T00:00:12Z"),
+                   status=dict(conditions=[dict(type="Ready", status="True", lastTransitionTime="1970-01-01T00:00:15Z")]))
+        run = dict(started=1, finished=100, pods=dict(items=[pod]), victims="cell0-2\told\n",
+                   chaos="t=10: killing cell0-2 and a quarter of the executors")
+        rows = [{"t": t, "nodes": [dict(id=f"0/{n}", leader=n == 1, applied=100 * t)
+                                   for n in (1, 2, 3)]} for t in (9, 12, 16)]
+        self.assertFalse(local.evidence.fault_covered(run, rows))
+        self.assertTrue(local.evidence.fault_covered(run, rows, pilot=True))
+        self.assertFalse(local.evidence.fault_covered(run, rows[:2], pilot=True))
+        for changed in (dict(victims="cell0-2\tnew"), dict(victims=""), dict(started=8)):
+            self.assertFalse(local.evidence.fault_covered(dict(run, **changed), rows, pilot=True))
+        rows[-1]["nodes"][-1]["applied"] = 100
+        self.assertFalse(local.evidence.fault_covered(run, rows, pilot=True))
+
+    def test_executor_loss_needs_every_requested_replacement(self):
+        def pod(n):
+            return dict(metadata=dict(name=f"executor-{n}", uid=f"new-{n}", creationTimestamp="1970-01-01T00:00:12Z"),
+                        status=dict(conditions=[dict(type="Ready", status="True", lastTransitionTime="1970-01-01T00:00:15Z")]))
+        run = dict(started=1, finished=100, pods=dict(items=[pod(0), pod(1)]),
+                   victims="executor-0\told-0\nexecutor-1\told-1\n",
+                   chaos="t=10: killing cell0-2 and a quarter of the executors")
+        self.assertTrue(local.evidence.executors_replaced(run, 2))
+        self.assertFalse(local.evidence.executors_replaced(run, 3))
+        self.assertFalse(local.evidence.executors_replaced(dict(run, victims=""), 2))
+        self.assertFalse(local.evidence.executors_replaced(dict(run, finished=14), 2))
+        self.assertFalse(local.evidence.executors_replaced(dict(run, chaos=""), 2))
+        run["pods"]["items"][1]["metadata"]["uid"] = "old-1"
+        self.assertFalse(local.evidence.executors_replaced(run, 2))

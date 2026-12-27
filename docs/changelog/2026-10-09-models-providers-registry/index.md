@@ -4,7 +4,7 @@ description: "Registries \u2192 Models now holds Models, Providers and Defaults 
 date: 2026-10-09
 kind: improvement
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui, operations]
 release: "0.47.0"
 links:

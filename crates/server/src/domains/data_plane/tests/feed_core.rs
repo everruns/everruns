@@ -243,6 +243,7 @@ async fn immutable_child_creation_can_satisfy_an_earlier_mutable_projection_depe
         agent_id: None,
         title: Some("late child".into()),
         locale: None,
+        parent_ancestors: None,
     };
     enqueue(
         &cp,
@@ -302,6 +303,7 @@ async fn old_parent_dependencies_remain_durable_and_deleted_children_are_idempot
         agent_id: None,
         title: None,
         locale: None,
+        parent_ancestors: None,
     };
     let mut old = record(
         1,

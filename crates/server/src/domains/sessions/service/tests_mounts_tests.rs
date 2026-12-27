@@ -185,14 +185,12 @@ async fn get_skips_foreign_harness_and_agent_capability_features() {
 }
 
 // EVE-709: a harness declaring a built-in capability that is not registered in
-// this deployment (e.g. feature-gated `container_sandbox`) must fail session
+// this deployment (e.g. retired `container_sandbox`) must fail session
 // creation with a clear error rather than silently dropping the capability's
 // tools and degrading into a different execution environment.
 #[tokio::test]
 async fn create_rejects_harness_with_unavailable_builtin_capability() {
     let db = Arc::new(StorageBackend::test_database());
-    // Empty registry stands in for a deployment where `container_sandbox` is
-    // feature-gated off, so it is absent from the capability registry.
     let registry = CapabilityRegistry::new();
     let session_service = SessionService::with_registry(db.clone(), registry);
     let owner = Caller::internal(DEFAULT_ORG_ID);
@@ -1074,7 +1072,7 @@ async fn shared_agent_memory_is_visible_across_sessions() {
     let session_service = SessionService::new(db.clone());
     let caller = memory_test_caller(&db, "shared-memory@example.com").await;
     let _ctx = test_ctx(caller.clone(), db.clone()).await;
-    let harness_id = crate::setup::org_init::generic_harness_id(&db, DEFAULT_ORG_ID)
+    let harness_id = crate::setup::org_init::worker_harness_id(&db, DEFAULT_ORG_ID)
         .await
         .unwrap();
     let managed = db

@@ -37,7 +37,6 @@ members = [
     "crates/serve-agentcore",
     # Data plane v2 shards (unpublished): the storage engine and its testkit.
     "crates/agentd",
-    "crates/agentd-hosted",
     "crates/agentd-testkit",
     # Platform-owned public API routing; generic agentd never depends on it.
     "crates/edge",
@@ -72,9 +71,8 @@ members = [
 exclude = [
     "vendor/sqlx-sqlite",
     # Independently resolved, source-only hosting reference.
-    "crates/durable-object",
+    "examples/durable-object",
     "research/infinity_context",
-    "research/lua-vs-bash",
     "examples/weekend-concierge-host",
     # Shared Durable Object application (Cloudflare placement). Native-checkable,
     # built for wasm32 with worker-build.
@@ -240,10 +238,10 @@ httparse = "1.10"
 # No TLS backend: network access goes through domains/git_fetch.rs on the
 # workspace rustls client, so libgit2 is only an object store and pack indexer.
 # This is what keeps OpenSSL (and the builder image's perl/make) out of the tree.
-git2 = { version = "0.21", default-features = false }
+git2 = { version = "0.22", default-features = false }
 reqwest = { version = "0.13.2", default-features = false, features = ["json", "stream", "rustls", "blocking", "form"] }
 clap = { version = "4", features = ["derive", "env"] }
-serde-saphyr = { version = "2.0.0", default-features = false, features = ["serialize", "deserialize"] }
+serde-saphyr = { version = "3.1.0", default-features = false, features = ["serialize", "deserialize"] }
 eventsource-stream = "0.2"
 regex = "1.11"
 aho-corasick = "1.1"
@@ -277,7 +275,6 @@ everruns = { path = "crates/everruns", version = "0.55.0", default-features = fa
 everruns-macros = { path = "crates/macros", version = "0.55.0" }
 everruns-serve = { path = "crates/serve", version = "0.55.0" }
 everruns-serve-agentcore = { path = "crates/serve-agentcore", version = "0.55.0" }
-everruns-durable-object = { path = "crates/durable-object" }
 everruns-serve-build = { path = "crates/serve-build", version = "0.55.0" }
 everruns-serve-macros = { path = "crates/serve-macros", version = "0.55.0" }
 everruns-cli-contract = { path = "crates/cli-contract", version = "0.55.0" }

@@ -324,6 +324,18 @@ impl SlackHostDriver {
                 .message_metadata
                 .insert(SLACK_REPLY_INLINE.into(), Value::Bool(true));
         }
+        // A DM belongs to its sender: work a coordinated channel starts there
+        // stays private to them (`channel_conversation`).
+        let direct = match event.channel_type.as_deref() {
+            Some(kind) => kind == "im",
+            None => channel.starts_with('D'),
+        };
+        if direct {
+            inbound.routing_metadata.insert(
+                everruns_core::channel_runtime::CONVERSATION_PRIVATE.into(),
+                "true".into(),
+            );
+        }
         let mut reply_to = DeliveryTarget::new(
             channel,
             match reply_inline {
@@ -545,6 +557,18 @@ impl ChannelDriver for SlackHostDriver {
                 .or_insert_with(|| team.clone());
         }
         context
+    }
+
+    /// A coordinated channel's message with linked work: the org's decision
+    /// model picks the thread, unsure goes to the coordinator.
+    async fn route_conversation(
+        &self,
+        route: &everruns_contracts::runtime::channel_conversation::ConversationRoute<'_>,
+    ) -> everruns_contracts::runtime::channel_conversation::RouteChoice {
+        self.state
+            .relevance_checker()
+            .route_conversation(self.context.org_id, route)
+            .await
     }
 
     fn binding(&self, route: &InboundRoute, configured: SessionBinding) -> SessionBinding {

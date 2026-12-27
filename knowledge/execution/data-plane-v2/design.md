@@ -1588,7 +1588,7 @@ the shards run the turns. Decisions (approved 2026-11-12):
   code.
 - **The control plane creates, the data plane runs.** `POST /v1/sessions`
   writes the record as for any org, then creates the session on the org's
-  data plane under the same id (`POST /dp/v1/orgs/{org}/sessions`, after
+  data plane under the same id (`POST /v1/namespaces/{org}/sessions`, after
   the agent's revision is delivered). A refused create fails the request
   and soft-deletes the record, so no record waits for answers that never
   come. Messages to such a session never reach the platform's workers.
@@ -1713,6 +1713,9 @@ touching any other. Decisions (approved 2026-11-12, all as recommended):
    lists it, `--keep` writes it back into the control plane's config
    outbox (so the next delivery sends it again) and `--drop` forgets it.
    Running turns finish either way: a session carries its definition.
+   (Retired 2026-12-25: the control plane now pushes namespace changes and
+   never starts a new epoch, so nothing is set aside and `reconcile` is gone;
+   `diff` reads `POST /v1/namespaces/{ns}/config/unknown`.)
 
 How a rebuild works, and what it found:
 
@@ -2007,7 +2010,7 @@ from the schedule and its run, under the schedule origin the engine knows.
 The console's schedule API runs on the gateway (`gateway_v1.rs`). An agent
 trigger (schedule, webhook, GitHub, MCP event) on a v2 org creates its
 session on the data plane as before, and the control plane admits the run
-there (`POST /dp/v1/orgs/{org}/sessions/{id}/messages`, under the
+there (`POST /v1/namespaces/{org}/sessions/{id}/commands/messages`, under the
 trigger's origin, idempotent per dispatch). A long tool call detaches
 (`crates/agentd/src/detach.rs`, after 5 minutes by default): its record
 moves into the session's authority only when the proposing activation's
@@ -2063,8 +2066,9 @@ leases them there.
 
 **11.5 Channels, observers, trace exports and the warehouse.** A channel
 (Slack and the others) creates its session as for any org and then talks
-to it through the control plane's `/dp/v1/orgs/{org}/sessions/{id}/...`
-routes on the gateway (`gateway_dp.rs`): `messages` admits a message with
+to it through the namespace API's `/v1/namespaces/{org}/sessions/{id}/...`
+routes on the gateway (`namespace_sessions.rs`; the private `/dp/v1/orgs`
+routes it replaced were removed 2026-12-25): `messages` admits a message with
 its metadata (the platform's thread and channel ids) and its sender, and
 answers whether it started a turn or steered the running one, which tells
 the host whether a reply is owed; `seed` records history only while the
@@ -2110,7 +2114,7 @@ session (the Trace view, reactions, ratings, question answers, the context
 meter, export) for a v2 session too, with the same code: one implementation
 per feature keeps validation, attribution and policy in one place. It
 reads the session's events from the shard through the gateway's
-`GET /dp/v1/orgs/{org}/sessions/{id}/{read}` (`crates/agentd/src/gateway_reads.rs`:
+`GET /v1/namespaces/{org}/sessions/{id}/reads/{read}` (`crates/agentd/src/gateway_reads.rs`:
 `trace` folds the committed events with `everruns_core::session_trace`, the
 fold the control plane's own index uses; `events` selects a sequence range by
 type or message id, public form, at most 1000; `log` pages the whole log for
@@ -2385,7 +2389,8 @@ answer a turn runs with the org's policy alone, which only asks more.
 **Parity, Phase A: session commands and route planes are declared
 (2026-11-19).** The other direction gets the host calls' discipline: the
 control plane reaches a v2 session only through a declared session command
-or read (`POST`/`GET /dp/v1/orgs/{org}/sessions/{id}/{name}`), named by
+or read (`POST .../commands/{name}`, `GET .../reads/{name}` under
+`/v1/namespaces/{org}/sessions/{id}`), named by
 constant on both sides, and every public session route
 (`/v1/sessions/{id}/{segment}`) declares the plane that serves it for a v2
 session: the shard, the control plane's record, or a known gap
@@ -2422,7 +2427,7 @@ settings folded on top as one more layer, by the merge a platform turn
 applies (prompts concatenate, tools and capabilities add, network access
 narrows, iteration controls follow the session). The control plane
 compiles it and sends it with the create
-(`POST /dp/v1/orgs/{org}/sessions`, `definition`), checked like a
+(`POST /v1/namespaces/{org}/sessions`, `agent`), checked like a
 published revision. Decision: sent with the create, not published as org
 config, so an org's config does not grow with its sessions and no node
 holds every session's agent; a v2 session keeps the definition it was
@@ -2554,8 +2559,7 @@ turns and win a name clash with the person's server, so the call and the
 per-use token join the calls any turn may make (`TURN_CALLS`).
 
 **Parity, Phase B: the capabilities left (step 10, 2026-11-19).** A
-capability a deployment turns on by flag (Docker, the container sandbox,
-paid Parallel) registers on a shard from the same catalog and grade as on a
+capability a deployment turns on by flag (such as paid Parallel) registers on a shard from the same catalog and grade as on a
 v1 worker, so it builds and runs once the operator turns it on for both
 planes; the capability matrix records it so turned on. A session's
 resources (fleet sandboxes, activated skills) and the leases of what its

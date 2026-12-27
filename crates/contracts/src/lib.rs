@@ -28,10 +28,10 @@ pub mod runtime;
 pub use async_trait::async_trait;
 pub use capability::{
     ALL_APPROVED_PLUGINS_REF, ActivationSet, CapabilityError, CapabilityId, CapabilityIdIndex,
-    CapabilityRef, CapabilitySpec, CapabilitySpecParts, GENERIC_HARNESS_NAME, IntoCapability,
-    PLUGIN_CAPABILITY_PREFIX, RESERVED_CAPABILITY_ID_NAMESPACE, generic_capabilities,
-    is_all_approved_plugins, is_plugin_capability, parse_plugin_capability_id,
-    plugin_capability_id, validate_capability_config, validate_capability_id,
+    CapabilityRef, CapabilitySpec, CapabilitySpecParts, IntoCapability, PLUGIN_CAPABILITY_PREFIX,
+    RESERVED_CAPABILITY_ID_NAMESPACE, is_all_approved_plugins, is_plugin_capability,
+    parse_plugin_capability_id, plugin_capability_id, validate_capability_config,
+    validate_capability_id,
 };
 #[cfg(feature = "definition")]
 pub use capability::{Definition, json_schema_for};
@@ -54,6 +54,7 @@ pub mod credential_schema;
 pub mod dataplane;
 #[cfg(feature = "dataplane-seal")]
 pub mod dataplane_seal;
+pub mod dependency_outage;
 #[cfg(feature = "http")]
 pub mod driver_helpers;
 mod driver_oauth;
@@ -266,6 +267,8 @@ pub mod decisions;
 pub mod extraction_driver;
 pub mod extractions;
 pub mod images;
+/// Video generation driver contract.
+pub mod videos;
 
 /// Voice channels and speech-to-speech provider sessions.
 pub mod voice;

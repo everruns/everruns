@@ -4,7 +4,7 @@ description: Worker Dreaming, organization Monitoring, and Knowledge collections
 date: 2026-11-20
 kind: improvement
 significance: notable
-products: [platform, cloud]
+products: [platform]
 release: "0.54.0"
 surfaces: [ui, api, agent]
 links:

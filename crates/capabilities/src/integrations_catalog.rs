@@ -151,6 +151,12 @@ pub const CATALOG: &[CatalogEntry] = &[
         feature_flags: &[],
     },
     CatalogEntry {
+        crate_name: "everruns-integrations::video_generation",
+        capabilities: everruns_integrations::video_generation::CAPABILITY_PLUGINS,
+        connectors: &[],
+        feature_flags: &[],
+    },
+    CatalogEntry {
         crate_name: "everruns-integrations::parallel",
         capabilities: everruns_integrations::parallel::CAPABILITY_PLUGINS,
         connectors: everruns_integrations::parallel::CONNECTOR_PLUGINS,
@@ -186,9 +192,7 @@ pub fn connector_plugins() -> impl Iterator<Item = &'static ConnectorPlugin> {
 /// a separate dev-only switch on each plugin. A flag gets rollout grades,
 /// `FEATURE_<NAME>` overrides, and organisation opt-in like every other flag,
 /// and the hosted platform lists these in its settings. Each integration crate
-/// owns its flags' default grades next to the plugins they gate. Plugins may
-/// also name a platform execution flag (`container_sandbox`), whose defaults live in
-/// `everruns_core::execution_features`.
+/// owns its flags' default grades next to the plugins they gate.
 pub fn feature_flag_definitions() -> impl Iterator<Item = &'static FeatureFlagDefinition> {
     CATALOG.iter().flat_map(|entry| entry.feature_flags.iter())
 }
@@ -234,6 +238,17 @@ pub fn oss_capability_registry_for_grade(grade: DeploymentGrade) -> CapabilityRe
     let mut registry = crate::capabilities::portable_capability_registry();
     register_capabilities(&mut registry, grade);
     crate::capabilities::register_hosted_capabilities(&mut registry, grade);
+    registry
+}
+
+/// What a data plane node of the Everruns deployment runs: the same
+/// integrations and node capabilities as [`oss_capability_registry_for_grade`],
+/// without the control-plane capabilities the server serves whole over MCP
+/// (`capabilities::register_served_capabilities`).
+pub fn data_plane_capability_registry_for_grade(grade: DeploymentGrade) -> CapabilityRegistry {
+    let mut registry = crate::capabilities::portable_capability_registry();
+    register_capabilities(&mut registry, grade);
+    crate::capabilities::register_node_capabilities(&mut registry, grade);
     registry
 }
 
@@ -319,9 +334,6 @@ mod tests {
         }
     }
 
-    /// Flags the platform defines in `everruns_core::execution_features`.
-    const PLATFORM_FLAGS: &[&str] = &["container_sandbox"];
-
     fn named_flags() -> Vec<&'static str> {
         capability_plugins()
             .filter_map(|plugin| plugin.feature_flag)
@@ -337,7 +349,7 @@ mod tests {
     fn every_named_flag_is_defined() {
         for flag in named_flags() {
             assert!(
-                PLATFORM_FLAGS.contains(&flag) || definition(flag).is_some(),
+                definition(flag).is_some(),
                 "{flag} is named by a plugin but has no definition"
             );
         }
@@ -349,10 +361,6 @@ mod tests {
         let mut names: Vec<_> = feature_flag_definitions().map(|d| d.name).collect();
         for name in &names {
             assert!(named.contains(name), "{name} is defined but gates nothing");
-            assert!(
-                !PLATFORM_FLAGS.contains(name),
-                "{name} shadows a platform flag"
-            );
         }
         let total = names.len();
         names.sort_unstable();

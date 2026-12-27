@@ -26,7 +26,6 @@ function Form({ kind }: { kind: ChannelType }) {
   const [state, setState] = useState<ChannelFormState>(() => ({
     ...getDefaultChannelFormState(kind),
     slackSigningSecret: "fixture-signing-secret",
-    publicChatToken: "fixture-token",
     api: {
       ...getDefaultChannelFormState(kind).api,
       authMethods: [{ api_key: "fixture-api-secret" }],
@@ -38,39 +37,32 @@ function Form({ kind }: { kind: ChannelType }) {
 beforeAll(() => {
   global.structuredClone = (v) => JSON.parse(JSON.stringify(v));
 });
-it.each<ChannelType>([
-  "public_chat",
-  "schedule",
-  "webhook",
-  "ag_ui",
-  "fcp",
-  "slack",
-  "voice",
-  "api",
-  "work_chat",
-])("stages %s channel metadata and excludes credentials and auth configuration", (kind) => {
-  render(
-    <PageChatProvider value={mode}>
-      <Form kind={kind} />
-    </PageChatProvider>,
-  );
-  const before = adapter.read(adapter.describe().binding);
-  expect(JSON.stringify(before)).not.toContain("fixture-");
-  expect(() =>
-    adapter.patch(before.binding, before.revision, { slackSigningSecret: "overwrite" }),
-  ).toThrow(/unsupported/);
-  if (kind === "api" || kind === "work_chat") {
+it.each<ChannelType>(["schedule", "webhook", "ag_ui", "fcp", "slack", "voice", "api", "work_chat"])(
+  "stages %s channel metadata and excludes credentials and auth configuration",
+  (kind) => {
+    render(
+      <PageChatProvider value={mode}>
+        <Form kind={kind} />
+      </PageChatProvider>,
+    );
+    const before = adapter.read(adapter.describe().binding);
+    expect(JSON.stringify(before)).not.toContain("fixture-");
     expect(() =>
-      adapter.patch(before.binding, before.revision, {
-        api: { ...(before.values?.api as object), authMethods: [] },
-      }),
-    ).toThrow();
-  }
-  act(() => {
-    adapter.patch(before.binding, before.revision, { enabled: false });
-  });
-  expect(adapter.read(before.binding).values).toMatchObject({ enabled: false });
-});
+      adapter.patch(before.binding, before.revision, { slackSigningSecret: "overwrite" }),
+    ).toThrow(/unsupported/);
+    if (kind === "api" || kind === "work_chat") {
+      expect(() =>
+        adapter.patch(before.binding, before.revision, {
+          api: { ...(before.values?.api as object), authMethods: [] },
+        }),
+      ).toThrow();
+    }
+    act(() => {
+      adapter.patch(before.binding, before.revision, { enabled: false });
+    });
+    expect(adapter.read(before.binding).values).toMatchObject({ enabled: false });
+  },
+);
 it("accepts every existing Slack response and session choice and Voice interruption mode", () => {
   const { unmount } = render(
     <PageChatProvider value={mode}>
@@ -103,14 +95,6 @@ it("accepts every existing Slack response and session choice and Voice interrupt
 // Independent fixtures enumerate each supported leaf, so schema additions cannot
 // silently escape coverage and a nested patch must preserve its sibling values.
 const fieldChanges: Record<string, Record<string, unknown>> = {
-  public_chat: {
-    enabled: false,
-    publicChatDisplayName: "Northstar",
-    publicChatWelcomeMessage: "Welcome",
-    publicChatGenericToolText: "Checking",
-    publicChatPrimaryColor: "#556677",
-    publicChatRateLimitPerMinute: "17",
-  },
   schedule: {
     enabled: false,
     scheduleCronExpression: "0 0 9 1 1 * *",

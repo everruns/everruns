@@ -1,7 +1,7 @@
 ---
 title: Gemini Stateless
 description: Opt out of Gemini Interactions conversation storage while preserving tool calls and signed reasoning through full transcript replay.
-appliesTo: [framework, platform, cloud]
+appliesTo: [framework, platform]
 ---
 
 Add `gemini_stateless` to an agent or harness to send `store: false` on Google

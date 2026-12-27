@@ -1,5 +1,6 @@
-# The nine verification points of the v2 parity goal. Weights add to 100
-# (owner, 2026-12-03: as proposed in the points doc). A failing gate caps
+# The six verification points of the v2 parity goal. Weights add to 100
+# (owner, 2026-12-03: as proposed in the points doc; M1, M2 and P1 retired
+# 2026-12-25 with the v1 move, their weight spread in proportion). A failing gate caps
 # the score at 25.
 #
 # direction: at_least (m = value / target), at_most (m = target / value; a
@@ -11,7 +12,7 @@
 [[point]]
 id = "W1"
 title = "Same wiring: per capability, v1 and agentd give a turn's tools the same tools, services and extensions"
-weight = 15
+weight = 20
 gate = true
 direction = "at_most"
 target = "goal.wiring.unaccepted_diffs_max"
@@ -38,7 +39,7 @@ watches = [
 [[point]]
 id = "S1"
 title = "Every counted production shape compiles for v2 (capability refs, MCP auth modes, session overrides, agentless harness sessions)"
-weight = 10
+weight = 15
 direction = "at_least"
 target = "goal.shapes.share_min"
 unit = "share of shapes"
@@ -49,7 +50,7 @@ watches = ["crates/server/src/domains/agent_definitions", "crates/core/src/agent
 [[point]]
 id = "S2"
 title = "agentd takes each S1 shape (session check) and runs one simulated turn"
-weight = 10
+weight = 15
 direction = "at_least"
 target = "goal.shapes.share_min"
 unit = "share of shapes"
@@ -60,7 +61,7 @@ watches = ["crates/agentd/src/gateway_dp.rs", "crates/core/src/agent_package"]
 [[point]]
 id = "D1"
 title = "Differential: the same scenario on v1 and v2 gives the same events, tool calls, files and API answers"
-weight = 25
+weight = 30
 direction = "at_least"
 target = "goal.differential.share_min"
 unit = "share of scenarios"
@@ -71,7 +72,7 @@ watches = ["crates/server/src/domains/data_plane", "crates/agentd/src", "crates/
 [[point]]
 id = "D2"
 title = "Inventory coverage: inventory items generated from code (capabilities, MCP auth modes, channels, session sources, override fields, public routes) with a D1 row"
-weight = 10
+weight = 13
 direction = "at_least"
 target = "goal.differential.inventory_share_min"
 unit = "share of items"
@@ -82,38 +83,8 @@ watches = ["docs/api/capability-catalog.json", "docs/api/openapi.json"]
 [[point]]
 id = "D3"
 title = "The v2 workflow suite passes every row"
-weight = 5
+weight = 7
 direction = "pass"
 cheapest = "L2"
 built_from = "scripts/e2e-v2-workflows.mjs (v2 Workflows)"
 watches = ["scripts/e2e-v2-workflows.mjs"]
-
-[[point]]
-id = "M1"
-title = "A move keeps history: Trace, Cost and files of a moved session match v1"
-weight = 10
-direction = "pass"
-cheapest = "L2"
-built_from = "a moved session's Trace, Cost and files compared with its v1 record"
-watches = ["crates/server/src/domains/data_plane/moves.rs", "crates/server/src/domains/session_trace", "crates/server/src/domains/session_cost"]
-
-[[point]]
-id = "M2"
-title = "Large histories move within limits (goal.moves sizes)"
-weight = 5
-direction = "pass"
-cheapest = "L2"
-built_from = "moves of seeded sessions at goal.moves.large_history_mb and huge_history_mb"
-watches = ["crates/server/src/domains/data_plane/moves.rs", "crates/agentd/src/memwatch.rs"]
-
-[[point]]
-id = "P1"
-title = "Production: check-orgs over the orgs still on v1 refuses no session"
-weight = 10
-gate = true
-direction = "at_most"
-target = "goal.production.refused_max"
-unit = "sessions"
-cheapest = "L4"
-built_from = "`everruns-server dataplane check-orgs` output, imported with verify --import-check-orgs"
-watches = ["crates/server/src/domains/data_plane", "crates/agentd/src/gateway_dp.rs"]

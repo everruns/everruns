@@ -164,6 +164,9 @@ pub struct Store {
     prefix: Path,
     /// Immutable objects (segments, blobs) read recently, when enabled.
     cache: Option<Arc<ByteCache>>,
+    /// The backend lists keys in lexicographic order (S3, GCS, Azure,
+    /// memory); a local directory does not.
+    pub(crate) sorted_listing: bool,
 }
 
 /// A bounded cache of immutable objects, least recently used out first.
@@ -318,12 +321,14 @@ impl Store {
         let options = std::env::vars()
             .filter(|(key, _)| key.starts_with("AWS_"))
             .map(|(key, value)| (key.to_ascii_lowercase(), value));
+        let sorted_listing = parsed.scheme() != "file";
         let (inner, prefix) = object_store::parse_url_opts(&parsed, options)?;
         let inner: Arc<dyn ObjectStore> = Arc::from(inner);
         Ok(Self {
             inner: throttled(inner)?,
             prefix,
             cache: None,
+            sorted_listing,
         })
     }
 
@@ -429,33 +434,27 @@ impl Store {
         Ok(stored)
     }
 
-    /// Store one part of `session`'s model-call prompts under its digest
-    /// (`prompt_parts.rs`). Idempotent: the key names the content.
-    pub async fn put_prompt_part(
-        &self,
-        session: SessionId,
-        digest: &str,
-        bytes: Vec<u8>,
-    ) -> anyhow::Result<()> {
-        self.put(self.prompt_part_key(session, digest)?, bytes)
-            .await
-    }
-
-    /// One stored part of `session`'s model-call prompts, through the cache.
+    /// One part of `session`'s model-call prompts stored as an object of its
+    /// own, as they were before prompt packs (`prompt_packs.rs`), through
+    /// the cache.
     pub async fn get_prompt_part(
         &self,
         session: SessionId,
-        digest: &str,
+        digest: &crate::prompt_packs::Digest,
     ) -> anyhow::Result<bytes::Bytes> {
-        self.get_immutable(self.prompt_part_key(session, digest)?)
+        self.get_immutable(self.prompt_part_key(session, digest))
             .await
     }
 
-    fn prompt_part_key(&self, session: SessionId, digest: &str) -> anyhow::Result<Path> {
-        if digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit()) {
-            anyhow::bail!("not a prompt part digest: {digest}");
-        }
-        Ok(self.key(&format!("sessions/{session}/prompt/{digest}")))
+    pub(crate) fn prompt_part_key(
+        &self,
+        session: SessionId,
+        digest: &crate::prompt_packs::Digest,
+    ) -> Path {
+        self.key(&format!(
+            "sessions/{session}/prompt/{}",
+            hex::encode(digest)
+        ))
     }
 
     /// Write `bytes` at `name` under the store's prefix (exports).
@@ -589,7 +588,7 @@ impl Store {
 
     /// [`get_immutable`](Self::get_immutable) for the byte range
     /// `(offset, length)` of an immutable object (a pack's entry).
-    async fn get_immutable_range(
+    pub(crate) async fn get_immutable_range(
         &self,
         key: Path,
         (offset, len): (u32, u32),
@@ -881,6 +880,15 @@ impl Store {
     }
 }
 
+/// Events built from stored segments by this process, ever.
+///
+/// Decision (2026-12-17): tests bound a read by what it decodes, not by how
+/// long it took. A long session's turn once decoded its whole history (about
+/// 200 MB for 36,000 events) and was OOM-killed only on prod, where sessions
+/// are long; timings on a laptop-sized log never showed it. One relaxed add
+/// per event built costs nothing next to the decode itself.
+pub static EVENTS_DECODED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 /// The events `from..=to` of a stored JSON array of events.
 ///
 /// Decision (2026-12-17): a compaction run used to rewrite most of a long
@@ -905,6 +913,7 @@ pub(crate) fn decode_range(bytes: &[u8], from: i32, to: i32) -> anyhow::Result<V
         }
         out.push(serde_json::from_str(element.get())?);
     }
+    EVENTS_DECODED.fetch_add(out.len() as u64, std::sync::atomic::Ordering::Relaxed);
     Ok(out)
 }
 
@@ -1000,10 +1009,11 @@ fn cover(mut stored: Vec<SegRef>, chain: &[SegRef], from: i32, to: i32) -> Vec<S
 
 /// What an object write was for, by where it goes: the request counts
 /// `agentd_store_puts_total` reports, for knowing what a run costs.
-pub const PUT_KINDS: [&str; 9] = [
+pub const PUT_KINDS: [&str; 10] = [
     "log",
     "snapshot",
     "segment",
+    "prompt",
     "feed",
     "blob",
     "retired",
@@ -1029,7 +1039,11 @@ fn put_kind(key: &Path) -> usize {
                 Some("incarnations") => "incarnation",
                 _ => continue,
             },
-            "sessions" | "packs" => "segment",
+            "sessions" => match parts.get(i + 2).map(String::as_str) {
+                Some("prompt" | "prompt-packs" | "prompt-sorted") => "prompt",
+                _ => "segment",
+            },
+            "packs" => "segment",
             "feed" => "feed",
             "blobs" => "blob",
             "fs" => "file_list",
@@ -1161,6 +1175,7 @@ mod tests {
             inner: Arc::new(faulty),
             prefix: Path::from(""),
             cache: None,
+            sorted_listing: true,
         };
         let bytes = b"retry-safe blob";
         let name = store.put_blob(None, bytes.to_vec()).await.unwrap();
@@ -1298,6 +1313,8 @@ mod tests {
         assert_eq!(kind("shards/3/snapshots/i2-n9-t1-x.snap"), "snapshot");
         assert_eq!(kind("runs/r1/shards/0/incarnations/2"), "incarnation");
         assert_eq!(kind("live/sessions/s1/1-9.messages.json"), "segment");
+        assert_eq!(kind("live/sessions/s1/prompt-packs/00ff.pack"), "prompt");
+        assert_eq!(kind("live/sessions/s1/prompt-sorted/a-b.pack"), "prompt");
         assert_eq!(kind("live/packs/3/i0/1-17.pack"), "segment");
         assert_eq!(kind("shards/3/packrefs/i0-n9-t1-x.json"), "snapshot");
         assert_eq!(kind("feed/0/1/a.json"), "feed");

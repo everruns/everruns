@@ -114,11 +114,7 @@ impl AgentPackage {
     pub fn session_harness(&self) -> Result<Option<Harness>, PackageError> {
         Ok(match self.manifest().harness.as_deref() {
             None => None,
-            Some("base") => Some(Harness::base()),
-            Some("conversation") => Some(Harness::conversation()),
-            Some("worker") => Some(Harness::worker()),
-            // Retired level: files and bash now live on Bashkit Worker.
-            Some("bashkit-worker" | "worker-base") => Some(Harness::bashkit_worker()),
+            Some(name) if Harness::by_name(name).is_some() => Harness::by_name(name),
             Some(name) => {
                 return Err(failure(
                     "harness",

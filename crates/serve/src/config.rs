@@ -16,6 +16,10 @@
 //! model = "gpt-image-2.6-flare"     # optional; this is the default
 //! format = "png"                    # optional default: png | jpeg | webp | gif | svg
 //!
+//! [videos]                          # video generation on every agent
+//! ratio = "16:9"                    # optional default shape
+//! duration = 8                      # optional default length, 4-30 s
+//!
 //! [voice]                           # `voice` feature: how calls sound
 //! voice = "marin"
 //! greeting = "Hi, you are talking to an AI assistant."
@@ -44,6 +48,11 @@ pub struct AppConfig {
     /// `OPENROUTER_API_KEY`, ...). Absent means no image tools.
     #[serde(default)]
     pub images: Option<ImagesConfig>,
+    /// `[videos]`: give every agent `generate_video` (Muse Video 2). Keys
+    /// come from the environment (`META_API_KEY` or `OPENROUTER_API_KEY`).
+    /// Absent means no video tool.
+    #[serde(default)]
+    pub videos: Option<VideosConfig>,
     /// `[voice]`: settings for every agent's voice channel (`voice` feature).
     /// The platform's voice channel config, so a channel moves between serve
     /// and Everruns unchanged.
@@ -119,6 +128,42 @@ impl ImagesConfig {
     }
 }
 
+/// `[videos]`: the `video_generation` capability's settings.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct VideosConfig {
+    /// Video model; Muse Video 2 when unset.
+    #[serde(default)]
+    pub model: Option<String>,
+    /// Default aspect ratio when a call picks none.
+    #[serde(default)]
+    pub ratio: Option<String>,
+    /// Default clip length in seconds when a call picks none.
+    #[serde(default)]
+    pub duration: Option<u8>,
+}
+
+impl VideosConfig {
+    /// Workspace folder generated clips are saved to.
+    pub const OUTPUT_DIR: &'static str = "/workspace/videos";
+
+    /// The capability reference agents get, saving clips under
+    /// `/workspace/videos` where the session's files expose them.
+    pub fn capability(&self) -> everruns::CapabilityRef {
+        let mut config = serde_json::json!({ "output_dir": Self::OUTPUT_DIR });
+        if let Some(model) = &self.model {
+            config["model"] = model.clone().into();
+        }
+        if let Some(ratio) = &self.ratio {
+            config["default_ratio"] = ratio.clone().into();
+        }
+        if let Some(duration) = self.duration {
+            config["default_duration"] = duration.into();
+        }
+        everruns::CapabilityRef::with_config("video_generation", config)
+    }
+}
+
 /// `[secrets]`.
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -183,6 +228,30 @@ mod tests {
             })
         );
         assert!(AppConfig::parse("").unwrap().images.is_none());
+    }
+
+    #[test]
+    fn parses_videos_into_a_capability() {
+        let config = AppConfig::parse(
+            r#"
+            [videos]
+            ratio = "9:16"
+            duration = 8
+            "#,
+        )
+        .unwrap();
+        let capability = config.videos.unwrap().capability();
+        assert_eq!(capability.capability_id(), "video_generation");
+        assert_eq!(
+            capability.config_value(),
+            &serde_json::json!({
+                "default_ratio": "9:16",
+                "default_duration": 8,
+                "output_dir": "/workspace/videos"
+            })
+        );
+        assert!(AppConfig::parse("").unwrap().videos.is_none());
+        assert!(AppConfig::parse("[videos]\nseed = 1").is_err());
     }
 
     #[test]

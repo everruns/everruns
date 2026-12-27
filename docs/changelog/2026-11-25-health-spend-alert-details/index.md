@@ -4,7 +4,7 @@ description: "Review spend warnings with session cost links and a clear comparis
 date: 2026-11-25
 kind: improvement
 significance: notable
-products: [platform, cloud]
+products: [platform]
 release: "0.54.0"
 surfaces: [ui]
 links:

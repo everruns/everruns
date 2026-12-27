@@ -173,7 +173,6 @@ describe("auth proxy", () => {
       "/dashboard/:path*",
       "/durable/:path*",
       "/evals/:path*",
-      "/harnesses/:path*",
       "/models/:path*",
       "/orgs/:path*",
       "/sessions/:path*",

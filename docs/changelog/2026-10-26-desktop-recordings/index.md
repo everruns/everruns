@@ -4,7 +4,7 @@ description: Daytona desktops are recorded as video. Each turn's recording is sa
 date: 2026-10-26
 kind: feature
 significance: minor
-products: [platform, cloud]
+products: [platform]
 release: "0.50.1"
 surfaces: [ui, api]
 links:

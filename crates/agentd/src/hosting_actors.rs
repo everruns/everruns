@@ -121,6 +121,9 @@ impl ShardBudget {
         &self,
         mut reading: serde_json::Value,
     ) -> Result<everruns_contracts::runtime::budget::BudgetToolResponse> {
+        // A rate rule's note came with the first reading and was given out
+        // then: keep it for whichever reading ends the wait.
+        let steer = reading.get("steer").cloned();
         let deadline = std::time::Instant::now() + GRANT_WAIT;
         while std::time::Instant::now() < deadline {
             tokio::time::sleep(Duration::from_millis(250)).await;
@@ -139,6 +142,9 @@ impl ShardBudget {
         // No grant in time: fail closed.
         if let Some(fields) = reading.as_object_mut() {
             fields.remove(crate::allowance::AWAITING);
+            if let Some(note) = steer {
+                fields.entry("steer").or_insert(note);
+            }
         }
         serde_json::from_value(reading).map_err(store_err)
     }

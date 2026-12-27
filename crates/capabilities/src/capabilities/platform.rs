@@ -46,7 +46,7 @@ Bash commands like `cat /workspace/docs/...`, `ls /workspace/docs/`, and
 `grep -r "pattern" /workspace/docs/` also work.
 
 Key sections:
-- /workspace/docs/getting-started/ — Introduction, concepts, Docker setup, Everruns Cloud
+- /workspace/docs/getting-started/ — Introduction, concepts, Docker and Kubernetes setup
 - /workspace/docs/features/ — SDK, CLI, UI, events, harnesses, capabilities, endpoints, skills
 - /workspace/docs/capabilities/ — Per-capability reference, including vendor integrations (Slack, Daytona, E2B, Browserless)
 - /workspace/docs/integrations/ — Vendor index and integrations without a capability page (Cursor, TypeSafe, etc.)
@@ -199,7 +199,7 @@ impl Capability for PlatformCapability {
     /// filesystem redirection is disabled. Both are true of the scripted tool
     /// and false of a real shell, so a host in shell mode would be instructed
     /// against the two things shell mode exists to provide.
-    async fn system_prompt_contribution_with_config(
+    async fn system_prompt_contribution(
         &self,
         ctx: &SystemPromptContext,
         config: &Value,
@@ -614,7 +614,7 @@ mod shell_surface_tests {
         let ctx =
             SystemPromptContext::without_file_store(everruns_contracts::typed_id::SessionId::new());
         let shell = PlatformCapability
-            .system_prompt_contribution_with_config(&ctx, &json!({ "surface": "shell" }))
+            .system_prompt_contribution(&ctx, &json!({ "surface": "shell" }))
             .await
             .unwrap_or_default();
 
@@ -629,7 +629,7 @@ mod shell_surface_tests {
         assert!(!shell.contains("`query`"), "{shell}");
 
         let default = PlatformCapability
-            .system_prompt_contribution_with_config(&ctx, &json!({}))
+            .system_prompt_contribution(&ctx, &json!({}))
             .await
             .unwrap_or_default();
         assert!(

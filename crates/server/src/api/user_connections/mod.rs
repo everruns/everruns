@@ -333,6 +333,7 @@ struct PendingOAuthState {
 pub fn routes(state: AppState) -> Router {
     Router::new()
         .route("/v1/connection-providers", get(list_runtime_connectors))
+        .route(MCP_CLIENT_METADATA_PATH, get(mcp_client_metadata))
         .merge(
             Router::new()
                 .route(
@@ -1119,7 +1120,8 @@ async fn authorize_connection_inner(
             metadata.scopes_supported.join(" ")
         }
     });
-    let redirect_uri = mcp_oauth_redirect_uri(&state.auth_config, &provider);
+    let redirect_uri =
+        mcp_oauth_redirect_uri_for(&state.auth_config, &provider, Some(&registration.client_id));
     let extensions = if service_grant {
         oauth.service_authorization_params.clone()
     } else {
@@ -1142,6 +1144,45 @@ async fn authorize_connection_inner(
     Ok((jar.add(cookie), Redirect::to(&url)))
 }
 
+/// GET /v1/oauth/client-metadata.json — Everruns' Client ID Metadata
+/// Document. MCP authorization servers that support CIMD fetch it when
+/// Everruns signs in with this URL as its `client_id`. Public, no auth.
+pub async fn mcp_client_metadata(State(state): State<AppState>) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    match mcp_client_metadata_document(&state.auth_config) {
+        Some(document) => (
+            [
+                (axum::http::header::CACHE_CONTROL, "public, max-age=3600"),
+                (axum::http::header::ACCESS_CONTROL_ALLOW_ORIGIN, "*"),
+            ],
+            Json(document),
+        )
+            .into_response(),
+        None => (
+            StatusCode::NOT_FOUND,
+            "This server has no public HTTPS address, so it publishes no client metadata document",
+        )
+            .into_response(),
+    }
+}
+
+/// The provider of a CIMD sign-in returning to the shared callback: the one
+/// whose pending-state cookie carries the returned `state`.
+fn cimd_callback_provider(jar: &CookieJar, state: Option<&str>) -> Option<String> {
+    let state = state?;
+    let prefix = oauth_state_cookie_name("mcp_oauth_");
+    jar.iter()
+        .filter(|cookie| cookie.name().starts_with(&prefix))
+        .filter_map(|cookie| {
+            let decoded = URL_SAFE_NO_PAD.decode(cookie.value()).ok()?;
+            serde_json::from_slice::<PendingOAuthState>(&decoded).ok()
+        })
+        .find(|pending| {
+            everruns_core::mcp::oauth::validate_callback_state(&pending.state, state).is_ok()
+        })
+        .map(|pending| pending.provider)
+}
+
 pub async fn connection_oauth_callback(
     State(state): State<AppState>,
     org: Result<ResolvedOrg, crate::auth::middleware::AuthError>,
@@ -1149,6 +1190,14 @@ pub async fn connection_oauth_callback(
     Path(provider): Path<String>,
     Query(query): Query<OAuthCallbackQuery>,
 ) -> Result<(CookieJar, Redirect), (StatusCode, String)> {
+    let provider = if provider == MCP_CIMD_CALLBACK_PROVIDER {
+        cimd_callback_provider(&jar, query.state.as_deref()).ok_or((
+            StatusCode::BAD_REQUEST,
+            "Invalid or expired OAuth state".to_string(),
+        ))?
+    } else {
+        provider
+    };
     if provider == "github" {
         return Err((
             StatusCode::BAD_REQUEST,

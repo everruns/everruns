@@ -33,11 +33,11 @@ duckduckgo = ["dep:reqwest", "dep:serde", "dep:serde_json", "dep:async-trait", "
 e2b = ["dep:async-trait", "dep:base64", "dep:chrono", "dep:reqwest", "dep:serde", "dep:serde_json", "dep:tracing", "dep:urlencoding", "dep:http", "dep:http-body", "dep:futures", "dep:connectrpc", "dep:buffa", "dep:rustls", "dep:rustls-native-certs", "dep:tokio", "dep:inventory", "dep:everruns-contracts", "everruns-contracts/runtime", "everruns-contracts/session-sandbox", "dep:connectrpc-build", "dep:protox", "dep:prost"]
 filesystem = ["dep:anyhow", "dep:async-trait", "dep:base64", "dep:globset", "dep:serde_json", "dep:sha2", "dep:hex", "dep:similar", "dep:everruns-contracts", "everruns-contracts/runtime"]
 github = ["dep:reqwest", "dep:flate2", "dep:tar", "dep:futures", "dep:tokio", "dep:serde", "dep:serde_json", "dep:async-trait", "dep:tracing", "dep:base64", "dep:chrono", "dep:everruns-contracts", "everruns-contracts/definition", "everruns-contracts/runtime", "everruns-contracts/http-body"]
+video-generation = ["image-generation", "dep:tracing"]
 image-generation = ["dep:everruns-drivers", "everruns-drivers/openai", "dep:image", "dep:serde", "dep:serde_json", "dep:async-trait", "dep:tokio", "dep:futures", "dep:base64", "dep:tracing", "dep:everruns-contracts", "everruns-contracts/runtime"]
 monty-runtime-tests = ["monty", "bashkit", "web-fetch"]
 monty-isolation-tests = ["monty"]
 monty = ["dep:libc", "tokio/fs", "tokio/io-util", "tokio/macros","dep:monty-pool", "dep:monty-types", "dep:async-trait", "dep:base64", "dep:serde", "dep:serde_json", "dep:sha2", "dep:hex", "dep:uuid", "dep:tokio", "dep:tracing", "dep:everruns-contracts", "everruns-contracts/runtime"]
-lua = ["dep:async-trait", "dep:base64", "dep:mlua", "dep:serde_json", "dep:tokio", "dep:everruns-contracts", "everruns-contracts/runtime"]
 openai-decisions = ["dep:everruns-drivers", "everruns-drivers/openai", "dep:async-trait", "dep:futures", "dep:reqwest", "dep:serde", "dep:serde_json", "dep:tokio", "dep:tracing", "dep:everruns-contracts", "everruns-contracts/runtime"]
 openrouter = ["dep:everruns-drivers", "everruns-drivers/openrouter", "dep:async-trait", "dep:reqwest", "dep:serde", "dep:serde_json", "dep:everruns-contracts", "everruns-contracts/definition", "everruns-contracts/runtime", "everruns-contracts/http-body"]
 parallel = ["dep:reqwest", "dep:serde", "dep:serde_json", "dep:async-trait", "dep:everruns-contracts", "everruns-contracts/runtime"]
@@ -89,7 +89,7 @@ k8s-openapi = { version = "0.29", default-features = false, features = ["std", "
 libc = { workspace = true, optional = true }
 async-trait = { workspace = true, optional = true }
 base64 = { workspace = true, optional = true }
-bashkit = { version = "0.23.0", default-features = false, features = ["aws-lc-rs", "bash_tool", "cpython", "http_client", "jq", "tzdata"], optional = true }
+bashkit = { version = "0.25.0", default-features = false, features = ["aws-lc-rs", "bash_tool", "cpython", "http_client", "jq", "tzdata"], optional = true }
 buffa = { version = "0.9", optional = true }
 bytes = { version = "1", optional = true }
 chrono = { workspace = true, optional = true }
@@ -97,7 +97,7 @@ clap = { workspace = true, features = ["string"], optional = true }
 # zstd off: connectrpc 0.9 pins zstd 0.13, which has open advisories
 # (RUSTSEC-2026-0398, -0403, -0410) and no patched 0.13 release. Without it the
 # client does not offer zstd, so E2B answers with gzip or no compression.
-connectrpc = { version = "0.9.0", default-features = false, features = ["client", "client-tls", "gzip", "json"], optional = true }
+connectrpc = { version = "0.10.0", default-features = false, features = ["client", "client-tls", "gzip", "json"], optional = true }
 everruns-cli-contract = { workspace = true, optional = true }
 everruns-drivers = { workspace = true, default-features = false, optional = true }
 fetchkit = { version = "=0.7.2", optional = true }
@@ -116,7 +116,6 @@ hyper-util = { version = "0.1.21", optional = true, default-features = false, fe
 inventory = { workspace = true, optional = true }
 monty-pool = { version = "=1.5.0", optional = true }
 monty-types = { version = "=1.5.0", optional = true }
-mlua = { version = "0.12", features = ["async", "lua54", "send", "serialize", "vendored"], optional = true }
 progenitor-client = { version = "0.17", optional = true }
 prost = { workspace = true, optional = true }
 reqwest = { workspace = true, features = ["json", "multipart"], optional = true }
@@ -139,13 +138,14 @@ uuid = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 openapiv3 = { version = "2.2", optional = true }
 progenitor = { version = "0.17", optional = true, default-features = false }
-connectrpc-build = { version = "0.9.0", optional = true }
+connectrpc-build = { version = "0.10.0", optional = true }
 prost = { workspace = true, optional = true }
 prost-types = { workspace = true, optional = true }
 protox = { version = "0.10", optional = true }
 tonic-prost-build = { workspace = true, optional = true }
 
 [dev-dependencies]
+tokio-util = { workspace = true }
 axum = { workspace = true, features = ["http2", "json"] }
 anyhow.workspace = true
 base64.workspace = true
@@ -158,7 +158,7 @@ tokio-stream = { workspace = true, features = ["net"] }
 serde_json.workspace = true
 wiremock.workspace = true
 regex.workspace = true
-fancy-regex = "0.21"
+fancy-regex = "0.22"
 tempfile.workspace = true
 everruns-core = { workspace = true, default-features = false, features = ["host", "direct-egress"] }
 

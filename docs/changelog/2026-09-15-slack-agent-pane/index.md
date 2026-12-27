@@ -4,7 +4,7 @@ description: A Slack channel can now serve Slack's agent pane, with streamed rep
 date: 2026-09-15
 kind: feature
 significance: major
-products: [platform, cloud]
+products: [platform]
 surfaces: [agent, operations]
 release: "0.27.0"
 links:

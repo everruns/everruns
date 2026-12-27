@@ -350,9 +350,9 @@ async fn every_production_shape_compiles_for_v2() {
                     assert_eq!(seen.sessions.len(), before + 1, "{id}: created once");
                     seen.sessions.last().unwrap().1.clone()
                 };
-                let definition = match body.get("definition").filter(|d| !d.is_null()) {
+                let definition = match body.get("agent").filter(|d| !d.is_null()) {
                     Some(definition) => definition.clone(),
-                    None => pushed_agent(&cp, body["agent_ref"].as_str().unwrap()).await,
+                    None => pushed_agent(&cp, body["agent_id"].as_str().unwrap()).await,
                 };
                 match judge(&definition, &built.expect) {
                     Err(outcome) => json!({ "outcome": outcome }),

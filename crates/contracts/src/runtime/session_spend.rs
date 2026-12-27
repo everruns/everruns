@@ -38,8 +38,9 @@ pub const CACHE_READ: &str = "cache_read";
 pub const CACHE_WRITE: &str = "cache_write";
 pub const OUTPUT: &str = "output";
 
-/// Tools whose results report image usage (`image_generation`).
-pub const IMAGE_TOOLS: &[&str] = &["generate_image", "edit_image"];
+/// Tools whose results report media usage (`image_generation`,
+/// `video_generation`). A clip counts as one image in the spend summary.
+pub const IMAGE_TOOLS: &[&str] = &["generate_image", "edit_image", "generate_video"];
 
 /// How an amount was priced, strongest first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -385,6 +386,14 @@ fn model_spend(calls: &[&SpendCall]) -> ModelSpend {
 /// table has no image-input rate, so image prompt tokens are priced as text
 /// input (a floor).
 pub fn image_result_cost(result: &Value) -> Option<f64> {
+    // Models billed per image or per second (Muse Image 2, Muse Video 2)
+    // report no tokens; the tool prices the result itself.
+    if let Some(usd) = result.get("cost_usd").and_then(Value::as_f64)
+        && usd.is_finite()
+        && usd >= 0.0
+    {
+        return Some(usd);
+    }
     let provider = DriverId::from_str(&result["provider"].as_str()?.to_ascii_lowercase()).ok()?;
     let model = result["model"].as_str()?;
     let usage = result.get("usage").filter(|u| u.is_object())?;

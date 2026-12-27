@@ -1,7 +1,7 @@
 ---
 title: Monitoring
 description: Watch execution across thousands of sessions, follow agentd shards and their nodes, and inspect the fleet as it runs.
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 sidebar:
   order: 1
 ---

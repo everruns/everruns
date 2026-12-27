@@ -33,23 +33,50 @@ def local_limits(script, ctx):
     return limits
 
 
-def timed_delivery(d):
-    """Worst-driver p99 only counts with every timed offer and durable completion."""
+def delivery_lag(d):
+    """Return a lag only when every stream saw every turn with no gaps or duplicates."""
     delivery = d.get("stream_delivery")
-    sessions = d.get("sessions")
-    streams = d.get("streaming_sessions")
-    if (not positive(sessions) or not positive(streams) or not isinstance(delivery, dict)
-            or d.get("agent") != "mix" or d.get("ramp_secs") != 1800
-            or type(d.get("wall_secs")) not in (float, int) or not 5999 <= d["wall_secs"] <= 9000
-            or d.get("steady_interval") != 360 or d.get("turns_per_session") != 16
-            or d.get("steady_offered") != 10 * sessions or d.get("peak_offered") != 5 * sessions
-            or delivery.get("finished_sessions") != streams
+    streams, turns = d.get("streaming_sessions"), d.get("turns_per_session")
+    if (not positive(streams) or not positive(turns) or not isinstance(delivery, dict)
+            or not positive(delivery.get("finished_sessions")) or delivery["finished_sessions"] != streams
             or not zero(delivery.get("duplicates")) or not zero(delivery.get("missing"))
             or not positive(delivery.get("events")) or not positive(d.get("streamed_events"))
-            or not streams * 16 <= delivery["events"] <= d["streamed_events"]):
+            or not streams * turns <= delivery["events"] <= d["streamed_events"]):
         return None
     lag = delivery.get("p99_ms")
     return lag if type(lag) is int and lag >= 0 else None
+
+
+def sampled_mix(d):
+    """Reconcile successful turns and sampled sessions without exporting scenario labels."""
+    samples, scenarios = d.get("stream_scenarios"), d.get("scenarios")
+    turns = d.get("turns_per_session")
+    if (not positive(turns) or not positive(d.get("sessions")) or not isinstance(samples, dict)
+            or not isinstance(scenarios, dict) or not scenarios or samples.keys() != scenarios.keys()):
+        return False
+    total = 0
+    for name, histogram in scenarios.items():
+        count = histogram.get("count") if isinstance(histogram, dict) else None
+        if not positive(count) or count % turns or not positive(samples[name]) or samples[name] * turns > count:
+            return False
+        total += count
+    return total == turns * d["sessions"] and sum(samples.values()) == d.get("streaming_sessions")
+
+
+def timed_delivery(d):
+    """Worst-driver p99 only counts with every timed offer and durable completion."""
+    sessions = d.get("sessions")
+    if (not positive(sessions) or d.get("agent") != "mix" or d.get("ramp_secs") != 1800
+            or type(d.get("wall_secs")) not in (float, int) or not 5999 <= d["wall_secs"] <= 9000
+            or d.get("steady_interval") != 360 or d.get("turns_per_session") != 16
+            or d.get("steady_offered") != 10 * sessions or d.get("peak_offered") != 5 * sessions):
+        return None
+    lag = delivery_lag(d)
+    # At pilot density (1,000 streams per driver) the old every-fifth
+    # sampler could omit whole scenarios despite a perfect stream total.
+    if lag is not None and d["streaming_sessions"] >= 1000 and not sampled_mix(d):
+        return None
+    return lag
 
 
 def driver_totals(path):
@@ -85,8 +112,6 @@ def driver_totals(path):
             if type(d.get(k)) is not int or d[k] < 0:
                 return {}
             totals[k] += d[k]
-        if d["turns_completed"] != d["sessions"] * d["turns_per_session"]:
-            return {}
         by_kind = d.get("stream_error_kinds") or {}
         if (not isinstance(by_kind, dict)
                 or any(type(n) is not int or n < 0 for n in by_kind.values())
@@ -94,15 +119,20 @@ def driver_totals(path):
             return {}
         for k, v in by_kind.items():
             if v > 0 and (k in ("connect", "request", "timeout", "token", "body", "eof",
-                                "clock", "timestamp", "drain", "task", "event_id", "invalid_event")
+                                "404_cursor", "404_session", "404_placement", "503_cursor", "clock",
+                                "timestamp", "drain", "task", "event_id", "invalid_event")
                           or re.fullmatch(r"(?:http_)?[1-5]\d{2}", k)):
                 kinds[k] += v
     lags = [timed_delivery(d) for d in reports.values()]
     # A legacy /wait response counted failed and cancelled turns as ended.
     # Require the per-turn success counter independently of latency samples.
-    verified = all(positive(d.get("successful_turns")) and d["successful_turns"] == d["turns_completed"]
+    verified = all(positive(d.get("successful_turns"))
+                   and d["successful_turns"] == d["turns_completed"] == d["sessions"] * d["turns_per_session"]
                    for d in reports.values())
-    return {"drivers": len(reports), **totals, "kinds": dict(kinds), "verified_outcomes": verified,
+    fields = ("sessions", "turns_per_session", "agent", "steady_interval", "ramp_secs", "wall_secs",
+              "steady_offered", "peak_offered", "streaming_sessions", "stream_delivery", "streamed_events")
+    workloads = [dict({key: d.get(key) for key in fields}, sampled_mix=sampled_mix(d)) for d in reports.values()]
+    return {"drivers": len(reports), "workloads": workloads, **totals, "kinds": dict(kinds), "verified_outcomes": verified,
             "p99_ms": max(lags) if None not in lags else None}
 
 
@@ -163,7 +193,37 @@ def live_streams(row, expected):
             and sum(n["active_streams"] for n in nodes) == expected)
 
 
-def fault_covered(run, rows, streams=None):
+def replacement_ready(run, name, killed):
+    """Pilot-only corroboration when the inspector missed a short disappearance."""
+    victims = [line.split("\t") for line in run.get("victims", "").splitlines()]
+    prior = [row[1] for row in victims if len(row) == 2 and row[0] == name]
+    pods = [p for p in (run.get("pods") or {}).get("items", []) if p["metadata"].get("name") == name]
+    if (len(prior) != 1 or not prior[0] or len(pods) != 1
+            or not positive(run.get("started")) or not positive(run.get("finished"))):
+        return None
+    pod = pods[0]
+    uid = pod["metadata"].get("uid")
+    if not uid or uid == prior[0]:
+        return None
+    try:
+        created = dt.datetime.fromisoformat(pod["metadata"]["creationTimestamp"]).timestamp()
+        ready = next(c for c in pod["status"]["conditions"] if c["type"] == "Ready" and c["status"] == "True")
+        at = dt.datetime.fromisoformat(ready["lastTransitionTime"]).timestamp()
+    except (KeyError, TypeError, ValueError, StopIteration):
+        return None
+    if run["started"] + killed <= created <= at <= run["finished"]:
+        return at - run["started"]
+    return None
+
+
+def executors_replaced(run, count):
+    """The workflow deletes executor ordinals starting at zero after the last shard loss."""
+    offsets = [int(t) for t in re.findall(r"^t=(\d+): killing ", run["chaos"], re.M)]
+    return (positive(count) and bool(offsets)
+            and all(replacement_ready(run, f"executor-{i}", max(offsets)) is not None for i in range(count)))
+
+
+def fault_covered(run, rows, streams=None, *, pilot=False):
     """Pod ordinals start at zero, node ids at one. Verify disappearance and catch-up."""
     groups = {n["id"].split("/")[0] for r in rows for n in r["nodes"]}
     covered = set()
@@ -173,6 +233,7 @@ def fault_covered(run, rows, streams=None):
             continue
         t, group = int(m[1]), m[2]
         target = f"{group}/{int(m[3]) + 1}"
+        ready = replacement_ready(run, f"cell{group}-{m[3]}", t) if pilot else None
         before = gap = None
         for row in rows:
             if streams is not None and (not live_streams(row, streams) or abs(row["t"] - t) > 300):
@@ -186,6 +247,10 @@ def fault_covered(run, rows, streams=None):
                     before = leader
             elif row["t"] > t and before and target not in nodes and leader > before:
                 gap = leader
+            elif (ready is not None and before and row["t"] > ready and leader > before
+                  and nodes.get(target, {}).get("applied", 0) >= max(before + 1, leader - 256)):
+                covered.add(group)
+                break
             elif gap and nodes.get(target, {}).get("applied", 0) >= max(gap, leader - 256):
                 covered.add(group)
                 break

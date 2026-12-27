@@ -116,8 +116,8 @@ pub struct WorkChatConfig {
 /// A Work Chat channel's plugin options, both off by default.
 ///
 /// Decision (knowledge/integrations/plugins.md, "Work Chat"): the publisher
-/// decides per channel, so a public chat can stay exactly as published while
-/// an internal one lets people add what they need. A person only ever picks
+/// decides per channel, so one channel can stay exactly as published while
+/// another lets people add what they need. A person only ever picks
 /// from the plugins the organization approved; approving stays an admin's.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]

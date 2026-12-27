@@ -4,7 +4,7 @@ description: "Agent budgets are now checked before every model call in the nativ
 date: 2026-10-10
 kind: fix
 significance: notable
-products: [platform, cloud, framework]
+products: [platform, framework]
 surfaces: [agent, api]
 release: "0.48.0"
 links:

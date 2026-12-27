@@ -1,7 +1,7 @@
 ---
 title: Completion Requirements
 description: Check actual tool evidence or a final JSON schema before an agent finishes, using the same bounded continuation on Framework and Platform.
-appliesTo: [framework, platform, cloud]
+appliesTo: [framework, platform]
 ---
 
 The `completion_requirements` capability adds deterministic evidence checks to

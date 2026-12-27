@@ -5,7 +5,7 @@ date: 2026-10-28
 cloud: 2026-10-28
 kind: feature
 significance: notable
-products: [framework, platform, cloud]
+products: [framework, platform]
 release: "0.50.1"
 surfaces: [ui, api]
 links:

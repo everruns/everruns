@@ -204,7 +204,9 @@ async fn fast_mode_is_sent_where_offered_and_reported_as_served_tier() {
         ),
         ("claude-opus-5-5", Some("default"), None, None),
         ("claude-opus-5-5", None, None, None),
-        // No fast mode without a beta flag on these: never sent.
+        // No fast mode on the Claude API, or only behind a beta flag: never sent.
+        ("claude-opus-5-6", Some("fast"), None, None),
+        ("claude-sonnet-5-6", Some("fast"), None, None),
         ("claude-sonnet-5-5", Some("fast"), None, None),
         ("claude-opus-4-8", Some("fast"), None, None),
     ] {

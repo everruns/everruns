@@ -65,7 +65,7 @@ use everruns::{Agent, providers::anthropic::Anthropic};
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _agent = Agent::builder()
         .provider(Anthropic::from_env()?)
-        .model("claude-sonnet-5-5")
+        .model("claude-sonnet-5-6")
         .capability("claude_message_threads")
         .build()?;
     Ok(())
@@ -106,6 +106,15 @@ Anthropic's `/v1/platform/models` endpoint returns capability metadata, which Ev
 merges with its built-in model profiles. Hardcoded profiles take precedence for
 cost data; discovered data fills gaps for newer models.
 
+Claude Opus 5.6 (`claude-opus-5-6`) is the recommended model for coding, and
+Claude Sonnet 5.6 (`claude-sonnet-5-6`) for everyday chat. Add `[1m]` to either
+id for the 1M-token context window.
+
+**Data retention:** Anthropic keeps Claude Opus 5.6 requests for 30 days. If
+your Anthropic organization uses zero data retention, the API rejects Opus 5.6
+with a 400 error unless Anthropic has approved the organization for it. Use
+`claude-opus-5-5` or `claude-sonnet-5-6` there; neither has this requirement.
+
 `max_tokens` is required on every Anthropic request, so Everruns always resolves
 a value from the model profile (falling back to a safe default) and will retry
 once with a lower limit if a stale profile causes the provider to reject it.
@@ -113,13 +122,13 @@ once with a lower limit if a stale profile causes the provider to reject it.
 Thinking counts toward `max_tokens`. When you set `max_tokens` yourself, Everruns
 preserves it as a hard limit on all generated tokens, including thinking. When
 the limit cannot accommodate thinking, the driver omits thinking rather than
-exceed the limit. On models that always think (Opus 5.5, Sonnet 5.5,
-Haiku 5.5, Fable 5.x), omitting it would run thinking at the provider's default
+exceed the limit. On models that always think (Opus and Sonnet 5.5
+and 5.6, Haiku 5.5, Fable 5.x), omitting it would run thinking at the provider's default
 effort, so the driver keeps it and lowers the effort to `low` instead. A very
 small limit on those models can still be spent on thinking; give them room for
 the answer.
 
-Claude models that always think (Opus 5.5, Sonnet 5.5, Haiku 5.5, Fable 5.x) always get an explicit
+Claude models that always think (Opus and Sonnet 5.5 and 5.6, Haiku 5.5, Fable 5.x) always get an explicit
 effort: the model's default when you choose none, and `low` when you choose
 `none`. These and the other adaptive-thinking models reject assistant prefill, so
 a conversation must end with a user or tool message.
@@ -135,7 +144,8 @@ speed Anthropic reports serving. Switching speed starts a new prompt cache.
 
 Fast mode is only on the first-party Anthropic provider. Batch requests always
 run at Standard speed. Opus 5 and Opus 4.8 fast mode is a research preview
-behind a beta flag, so Everruns does not offer it.
+behind a beta flag, so Everruns does not offer it. Anthropic serves Opus 5.6
+fast mode only on Google Cloud, and Sonnet 5.6 has none.
 
 ## Links
 

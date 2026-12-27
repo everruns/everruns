@@ -1,85 +1,21 @@
-//! Data Knowledge Capability
-//!
-//! Mounts a `/knowledge/` scaffold in the session filesystem for curated
-//! data context: table docs, business rules, and validated query patterns.
-//! Used by the Data Analyst harness to ground SQL generation in organizational
-//! knowledge (layers 1-3 of the six-layer context pattern).
-//!
-//! The scaffold is shaped as an Open Knowledge Format (OKF) bundle: a directory
-//! tree of markdown files with YAML frontmatter, navigated via `index.md`
-//! files. Concept documents added under `tables/`, `business/`, and `queries/`
-//! should carry frontmatter with at least a `type` field, so the same content
-//! is portable to any OKF consumer.
+// Data Knowledge capability — retired.
+//
+// Decision (2026-12-18): this capability only mounted an empty `/knowledge/`
+// Open Knowledge Format scaffold for the Data Analyst harness, which is gone
+// (harnesses are now the Base, Conversation, Worker and Coding presets). Real
+// curated knowledge reaches agents through the `knowledge` capability and its
+// knowledge bases, which mount actual content instead of empty indexes.
+//
+// The capability stays registered as an inert shell so agents and sessions that
+// still reference `data_knowledge` keep resolving and running.
+// `CapabilityStatus::Retired` contributes nothing at runtime and hides the
+// capability from catalogs. See `knowledge/execution/capabilities.md`.
 
-use super::{
-    Capability, CapabilityLocalization, CapabilityStatus, MountDirectoryBuilder, MountPoint,
-};
+use super::{Capability, CapabilityLocalization, CapabilityStatus};
 
 pub const DATA_KNOWLEDGE_CAPABILITY_ID: &str = "data_knowledge";
 
 pub struct DataKnowledgeCapability;
-
-impl DataKnowledgeCapability {
-    /// Root OKF index. `index.md` is the one OKF file permitted to carry
-    /// frontmatter, used to declare the bundle's format version.
-    const ROOT_INDEX: &'static str = "\
----
-okf_version: \"0.1\"
-type: Index
----
-# Data Knowledge
-
-This directory is an Open Knowledge Format (OKF) bundle: curated context for
-data analysis, as markdown files with YAML frontmatter. See knowledge/runtime-resources/okf-adoption.md.
-
-- [Tables & data sources](/tables/index.md)
-- [Business rules & metrics](/business/index.md)
-- [Validated query patterns](/queries/index.md)
-";
-
-    const TABLES_INDEX: &'static str = "\
-# Table Documentation
-
-Add one OKF concept document per table or data source. Each file needs YAML
-frontmatter with at least a `type` (e.g. `type: Table`), plus a `title` and an
-optional `resource` URI. The body should include:
-
-- Column names and types
-- Primary/foreign key relationships
-- Known gotchas (NULLs, enums, timezone handling)
-- Freshness: how often the data updates
-
-Example: `orders.md`, `customers.md`. The data analyst agent reads these files
-before writing SQL.
-";
-
-    const BUSINESS_INDEX: &'static str = "\
-# Business Rules & Metric Definitions
-
-Add OKF concept documents with organizational knowledge (frontmatter `type`,
-e.g. `type: Metric` or `type: Business Definition`):
-
-- Metric definitions (e.g. \"active user\" = logged in within 30 days)
-- Business rules (e.g. revenue = net of refunds, not gross)
-- Domain-specific terminology
-- KPI calculation methods
-
-The data analyst agent checks these before interpreting results.
-";
-
-    const QUERIES_INDEX: &'static str = "\
-# Validated Query Patterns
-
-Add OKF concept documents for known-good queries (frontmatter `type: Query`),
-with the SQL in a fenced code block. For each:
-
-- Explain what the query does
-- Mark the expected grain (one row per customer, per day, etc.)
-- Note any filters or assumptions
-
-The data analyst agent uses these as templates for similar questions.
-";
-}
 
 impl Capability for DataKnowledgeCapability {
     fn id(&self) -> &str {
@@ -91,19 +27,19 @@ impl Capability for DataKnowledgeCapability {
     }
 
     fn description(&self) -> &str {
-        "Mounts a `/knowledge/` Open Knowledge Format (OKF) bundle with directories for table docs, business rules, and validated SQL patterns. Provides curated ground truth for data analysis, portable to any OKF consumer."
+        "Removed. Use the Knowledge capability with a knowledge base to give an agent curated table docs, business rules and query patterns."
     }
 
     fn localizations(&self) -> Vec<CapabilityLocalization> {
         vec![CapabilityLocalization::text(
             "uk",
             "Знання про дані",
-            "Монтує каркас `/knowledge/` у форматі Open Knowledge Format (OKF) з каталогами для документації таблиць, бізнес-правил і перевірених SQL-шаблонів. Надає кураторське достовірне джерело для аналізу даних.",
+            "Вилучено. Використовуйте можливість «Знання» з базою знань, щоб дати агенту документацію таблиць, бізнес-правила й шаблони запитів.",
         )]
     }
 
     fn status(&self) -> CapabilityStatus {
-        CapabilityStatus::Available
+        CapabilityStatus::Retired
     }
 
     fn icon(&self) -> Option<&str> {
@@ -112,39 +48,5 @@ impl Capability for DataKnowledgeCapability {
 
     fn category(&self) -> Option<&str> {
         Some("Data")
-    }
-
-    fn system_prompt_addition(&self) -> Option<&str> {
-        Some(
-            "Curated data knowledge is mounted at `/knowledge/{tables,business,queries}` as an Open Knowledge Format (OKF) bundle: markdown files with YAML frontmatter, navigable via `index.md` files. Read it before writing SQL; it is ground truth for schema semantics, metrics, and validated query patterns.",
-        )
-    }
-
-    fn mounts(&self) -> Vec<MountPoint> {
-        let knowledge_dir = MountDirectoryBuilder::new()
-            .file("index.md", Self::ROOT_INDEX)
-            .dir(
-                "tables",
-                MountDirectoryBuilder::new().file("index.md", Self::TABLES_INDEX),
-            )
-            .dir(
-                "business",
-                MountDirectoryBuilder::new().file("index.md", Self::BUSINESS_INDEX),
-            )
-            .dir(
-                "queries",
-                MountDirectoryBuilder::new().file("index.md", Self::QUERIES_INDEX),
-            )
-            .build();
-
-        vec![MountPoint::readonly("/knowledge", knowledge_dir, self.id())]
-    }
-
-    fn dependencies(&self) -> Vec<&'static str> {
-        vec!["session_file_system"]
-    }
-
-    fn features(&self) -> Vec<&'static str> {
-        vec!["file_system"]
     }
 }

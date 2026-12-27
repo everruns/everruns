@@ -189,17 +189,31 @@ def check_product_image(root):
     dockerfile = (root / 'docker/Dockerfile.prebuilt').read_text()
     shard = dockerfile.split(' AS shard\n', 1)[1].split('\nFROM ', 1)[0]
     entries = [json.loads(line.removeprefix('ENTRYPOINT ')) for line in shard.splitlines() if line.startswith('ENTRYPOINT ')]
-    if entries != [['/app/everruns-server', 'agentd']]:
-        raise RuntimeError('product image must default to hosted composition')
+    # Every data plane role is plain agentd; `agentd edge` hands over to the
+    # server beside it (`everruns-server agentd edge`, crates/agentd/src/main.rs).
+    if entries != [['/app/agentd']]:
+        raise RuntimeError('data plane image must start plain agentd')
     for binary in ('agentd', 'everruns-server'):
         copy = 'COPY --chmod=0755 bin/${TARGETARCH}/' + binary + ' /app/' + binary
         if copy not in shard.splitlines():
             raise RuntimeError('product image must carry the generic agentd and the server')
+    # Both images run the file service, which hands sandboxes the mount client.
+    # Without it sandboxes silently fall back to copying the session's files.
+    all_in_one = dockerfile.split(' AS everruns\n', 1)[1].split('\nFROM ', 1)[0]
+    for name, stage in (('shard', shard), ('all-in-one', all_in_one)):
+        if 'COPY --from=shard-dirs /out/fsdmount /app/fsdmount' not in stage.splitlines():
+            raise RuntimeError(f'{name} image must carry fsdmount')
+    # The server looks for both Node.js apps beside its binary.
+    for app in ('ui', 'chat'):
+        if not any(line.startswith(f'COPY --from={app}-files ') and line.endswith(f' /app /app/{app}') for line in all_in_one.splitlines()):
+            raise RuntimeError(f'all-in-one image must carry {app} files')
     path = root / 'infra/docker-compose/docker-compose.yaml'
     if path.read_bytes() != (root / 'crates/cli/assets/docker-compose.yaml').read_bytes():
         raise RuntimeError('CLI and documented Compose definitions must match')
     services = yaml.safe_load(path.read_text())['services']
-    for name, role in [('agentd', 'node'), ('executor', 'executor'), ('edge', 'edge')]:
+    if 'AGENTD_STORE' in services['edge']['environment'] or 'AGENTD_STORE' not in services['fsd']['environment']:
+        raise RuntimeError('only the dedicated file service should mount the store on behalf of sandboxes')
+    for name, role in [('agentd', 'node'), ('executor', 'executor'), ('edge', 'edge'), ('fsd', 'fsd')]:
         service = services[name]
         if 'entrypoint' in service or service['command'][0] != role:
             raise RuntimeError('Compose must preserve the published image role command contract')
@@ -207,6 +221,8 @@ def check_product_image(root):
     command = next(step['run'] for step in release['steps'] if step.get('name') == 'Build release binaries')
     if release.get('timeout-minutes') != 180:
         raise RuntimeError('release binary groups must retain the bounded 180-minute deadline')
+    if release.get('runs-on') != "${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}":
+        raise RuntimeError('release binaries must build on free standard runners, never a paid larger runner')
     # The library compiles under the bounded job counts; the binary (its
     # ThinLTO link) then builds with the same features, uncapped.
     observed_server = r'''if [ "$pkg" = everruns-server ]; then

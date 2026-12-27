@@ -4,7 +4,7 @@ description: "The everruns CLI and MCP can list and adopt agent examples such as
 date: 2026-10-12
 kind: improvement
 significance: minor
-products: [platform, cloud, cli]
+products: [platform, cli]
 surfaces: [cli, agent]
 links:
   docs: [/reference/cli/agents/, /reference/cli/orgs/]

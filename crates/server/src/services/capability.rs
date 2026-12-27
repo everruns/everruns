@@ -186,6 +186,9 @@ impl CapabilityService {
                 docs_slug: None,
                 feature_flag: None,
                 localizations: Default::default(),
+                tier: Default::default(),
+                locked: false,
+                follows_model: false,
             });
         }
 
@@ -218,6 +221,9 @@ impl CapabilityService {
                 docs_slug: None,
                 feature_flag: None,
                 localizations: Default::default(),
+                tier: Default::default(),
+                locked: false,
+                follows_model: false,
             });
         }
 
@@ -387,6 +393,9 @@ impl CapabilityService {
                     docs_slug: None,
                     feature_flag: None,
                     localizations: Default::default(),
+                    tier: Default::default(),
+                    locked: false,
+                    follows_model: false,
                 }));
             }
             return Ok(None);
@@ -418,6 +427,9 @@ impl CapabilityService {
                     docs_slug: None,
                     feature_flag: None,
                     localizations: Default::default(),
+                    tier: Default::default(),
+                    locked: false,
+                    follows_model: false,
                 }));
             }
             return Ok(None);
@@ -574,6 +586,13 @@ impl CapabilityService {
                     )
                 })?;
             refs.extend(definition.dependencies);
+            // Capabilities a plugin installs pass the same gate as dependencies.
+            refs.extend(
+                definition
+                    .installs
+                    .into_iter()
+                    .map(|installed| installed.capability_ref),
+            );
         }
 
         refs.sort();

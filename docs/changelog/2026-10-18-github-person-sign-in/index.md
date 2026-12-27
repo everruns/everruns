@@ -4,7 +4,7 @@ description: "Your own GitHub connection now signs you in to GitHub and acts as 
 date: 2026-10-18
 kind: improvement
 significance: notable
-products: [platform, cloud]
+products: [platform]
 release: "0.49.0"
 surfaces: [ui, api]
 links:

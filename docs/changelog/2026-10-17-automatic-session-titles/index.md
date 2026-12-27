@@ -4,7 +4,7 @@ description: Enable automatic session naming, choose a dedicated model and provi
 date: 2026-10-17
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 release: "0.49.0"
 surfaces: [ui, api, agent]
 links:

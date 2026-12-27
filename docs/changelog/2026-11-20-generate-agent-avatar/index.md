@@ -4,7 +4,7 @@ description: "everruns agents avatar generate draws an avatar with the organizat
 date: 2026-11-20
 kind: feature
 significance: minor
-products: [platform, cloud, cli]
+products: [platform, cli]
 release: "0.54.0"
 surfaces: [cli, agent, api]
 links:

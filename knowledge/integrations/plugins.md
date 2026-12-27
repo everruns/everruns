@@ -216,9 +216,9 @@ sign in for nothing.
 
 What a plugin needs from the agent that runs it is declared, never guessed:
 `extensions["com.everruns"].environment` in `plugin.json`, one of
-`conversation` (no workspace, no shell), `workspace` (files and skills, the
-Worker level), `virtual-shell` (Bashkit Worker) and `sandbox` (Sandbox
-Worker). Each includes the ones before it. Agent Plugins 1.0.0 has no field for
+`conversation` (no workspace, no shell), `workspace` (files and skills) and
+`virtual-shell` (a shell), both shown as Worker, and `sandbox`, shown as
+Coding. Each includes the ones before it. Agent Plugins 1.0.0 has no field for
 it, and a plugin's files cannot tell a skill that reads docs from one that runs
 scripts. The Plugin directory sets it on every entry after review.
 
@@ -238,6 +238,24 @@ definition and collection skips a plugin the list cannot run. Explicitly picked
 plugins carry only a declared requirement, so installs from before
 declarations keep working where they already run; plugins that come from "all
 approved" carry the strict default.
+
+## Installed capabilities
+
+A plugin can turn on built-in capabilities that are neither MCP, skills nor
+hooks, such as image generation: `extensions["com.everruns"].capabilities`, a
+list of `{"ref": "<capability id>", "config": {...}}` (a bare string is a ref
+with no config). The compiler keeps them as the definition's `installs`;
+resolution (`resolve_capability_configs`) turns each on with its config unless
+the agent configures the same capability itself, which wins. Decision
+(harness model, 2026-12-18): this is how first-party features reach an agent as
+plugins instead of as harness or picker entries.
+
+Only built-in refs are accepted, at most eight, each once. The installing
+server drops an entry it does not run, whose config its capability rejects, or
+that is high-risk (a plugin can be attached by people who may not assign
+high-risk capabilities), and reports each drop as an install warning. Org
+declarative capabilities may carry `installs` too; they pass the same
+high-risk assignment gate as `dependencies`.
 
 ## Agent plugins
 

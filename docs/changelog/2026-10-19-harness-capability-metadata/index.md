@@ -4,7 +4,7 @@ description: A harness row for a capability hidden by a rollout flag now shows i
 date: 2026-10-19
 kind: fix
 significance: minor
-products: [platform, cloud]
+products: [platform]
 release: "0.49.0"
 surfaces: [ui, api]
 links:

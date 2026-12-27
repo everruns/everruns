@@ -4,7 +4,7 @@ description: "Google Gemini now uses Decision 2 for typed questions by default. 
 date: 2026-12-15
 kind: improvement
 significance: notable
-products: [platform, cloud, framework]
+products: [platform, framework]
 surfaces: [ui, api, code, operations]
 links:
   docs: [/integrations/typesafe/]

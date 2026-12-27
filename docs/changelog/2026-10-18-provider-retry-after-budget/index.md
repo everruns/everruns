@@ -4,7 +4,7 @@ description: A provider rate limit whose Retry-After exceeds the retry budget no
 date: 2026-10-18
 kind: fix
 significance: notable
-products: [platform, cloud, framework]
+products: [platform, framework]
 release: "0.49.0"
 surfaces: [ui, code]
 ---

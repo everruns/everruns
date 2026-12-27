@@ -9,18 +9,16 @@ pub struct CreateSessionRequest {
     #[serde(default)]
     #[schema(value_type = Option<String>, example = "chat")]
     pub source: Option<crate::domains::sessions::record::SessionSource>,
-    /// ID of the harness for this session (format: harness_{32-hex}).
-    /// If omitted, the harness is derived from the agent (when one is supplied),
-    /// else the org default harness, else the built-in fallback. New orgs default
-    /// that to Conversation. Mutually exclusive with `harness_name`.
+    /// Internal: a harness the server or runtime already resolved (subagent
+    /// sessions, forks). Not part of the documented API; callers name a
+    /// harness with `harness`.
     #[serde(default)]
-    #[schema(value_type = Option<String>, example = "harness_01933b5a00007000800000000000001")]
+    #[schema(ignore)]
     pub harness_id: Option<HarnessId>,
-    /// Harness name (e.g. "conversation", "deep-research").
-    /// Alternative to `harness_id` — looked up by name within the org.
-    /// Mutually exclusive with `harness_id`.
-    #[serde(default)]
-    #[schema(example = "conversation")]
+    /// Harness preset for this session: `base`, `conversation`, `worker` or
+    /// `coding`. Omit to use the agent's harness, or Base without an agent.
+    #[serde(default, rename = "harness", alias = "harness_name")]
+    #[schema(example = "worker")]
     pub harness_name: Option<String>,
     /// ID of the agent to work in this session (optional, format: agent_{32-hex}).
     /// When supplied without a harness, the session inherits the agent's harness.

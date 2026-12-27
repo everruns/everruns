@@ -3,7 +3,7 @@ use std::sync::Arc;
 use crate::domains::agent_channels::record::slack_channel::SlackChannelConfig;
 use crate::domains::agent_channels::record::{
     A2aChannelConfig, AgUiChannelConfig, AgentChannel, ChannelAuthConfig, ChannelStatus,
-    ChannelType, FcpChannelConfig, PublicChatChannelConfig,
+    ChannelType, FcpChannelConfig,
 };
 use crate::domains::agent_channels::record::{ScheduleChannelConfig, WebhookChannelConfig};
 use crate::records::AgentChannelId;
@@ -111,10 +111,6 @@ impl IngressChannel {
 
     pub fn poppy_config(&self) -> Option<super::record::poppy::PoppyChannelConfig> {
         self.config(ChannelType::Poppy)
-    }
-
-    pub fn public_chat_config(&self) -> Option<PublicChatChannelConfig> {
-        self.config(ChannelType::PublicChat)
     }
 
     fn config<T: serde::de::DeserializeOwned>(&self, expected: ChannelType) -> Option<T> {

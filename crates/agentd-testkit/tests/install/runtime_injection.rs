@@ -13,7 +13,7 @@ impl Drop for Abort {
     }
 }
 #[tokio::test(flavor = "multi_thread")]
-async fn standalone_named_custom_mcp_executes_with_signed_group_labels_and_input() {
+async fn standalone_named_custom_mcp_executes_with_signed_namespace_labels_and_input() {
     let data = tempfile::tempdir().unwrap();
     let key = everruns_agentd::serve::dp_key(data.path()).unwrap();
     let signer = SessionTokenSigner::from_pkcs8(
@@ -94,7 +94,8 @@ async fn standalone_named_custom_mcp_executes_with_signed_group_labels_and_input
             .uuid()
             .to_string()
     );
-    assert_eq!(observed[0].grp.as_deref(), Some("acme-org"));
+    // `grp` names the session's namespace.
+    assert_eq!(observed[0].grp.as_deref(), Some("default"));
     assert_eq!(
         observed[0].labels.get("team").map(String::as_str),
         Some("sandbox")

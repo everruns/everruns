@@ -5,7 +5,7 @@ date: 2026-11-03
 release: "0.51.0"
 kind: improvement
 significance: minor
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui, api, cli]
 links:
   docs: [/features/channels/, /features/agent-triggers/]

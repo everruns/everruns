@@ -706,3 +706,94 @@ async fn old_inline_prompts_move_and_read_back_the_same() {
     .await;
     assert!(refused.is_err());
 }
+
+/// Parts stored one to an object, as before a call's parts shared one, join
+/// larger objects on the operator's command. The prompts read back the same
+/// before, between and after the old objects go.
+#[tokio::test]
+async fn old_prompt_objects_join_and_read_back_the_same() {
+    use crate::storage::blob_store::{BlobMetadata, ObjectStoreBlobStore, SharedBlobStore};
+
+    let (db, session) = seeded_with(false).await;
+    let blobs: SharedBlobStore = Arc::new(ObjectStoreBlobStore::in_memory());
+    let db = Arc::new((*db).clone().with_blob_store(Some(blobs.clone())));
+    let database = db.database();
+    let moved = database
+        .move_inline_prompts(None, 1_000, false)
+        .await
+        .unwrap();
+    assert!(moved.moved > 1);
+    let prefix = format!("llm-request-parts/{}/", session.uuid());
+    let objects = async || blobs.list_with_prefix(&prefix, None).await.unwrap().len();
+    // New writes: at most one object per call.
+    assert!(objects().await <= moved.moved);
+    step_detail_and_request(&db, session).await;
+
+    // Store the parts as an older server did.
+    let digests: Vec<String> =
+        sqlx::query_scalar("SELECT digest FROM llm_request_parts WHERE session_id = $1")
+            .bind(session.uuid())
+            .fetch_all(database.pool())
+            .await
+            .unwrap();
+    let parts = database
+        .llm_request_parts(session.uuid(), &digests)
+        .await
+        .unwrap();
+    assert_eq!(parts.len(), digests.len());
+    for object in blobs.list_with_prefix(&prefix, None).await.unwrap() {
+        blobs.delete(&object.key).await.unwrap();
+    }
+    let metadata = BlobMetadata::new("llm_request_part", json!({}));
+    for (digest, bytes) in parts {
+        let key = format!("{prefix}{digest}");
+        blobs.put(&key, bytes, &metadata).await.unwrap();
+        sqlx::query(
+            "UPDATE llm_request_parts SET blob_key = $3 WHERE session_id = $1 AND digest = $2",
+        )
+        .bind(session.uuid())
+        .bind(&digest)
+        .bind(&key)
+        .execute(database.pool())
+        .await
+        .unwrap();
+    }
+    // One object is gone: its row stays as it is.
+    let lost = &digests[0];
+    blobs.delete(&format!("{prefix}{lost}")).await.unwrap();
+
+    let mut before = session.uuid().as_u128();
+    before -= 1;
+    let before = Some(uuid::Uuid::from_u128(before));
+    let dry = database
+        .repack_llm_request_parts(before, true, false)
+        .await
+        .unwrap();
+    assert_eq!(dry.cursor, Some(session.uuid()));
+    assert_eq!((dry.parts, dry.written), (digests.len(), 1));
+    let single = objects().await;
+    assert_eq!(single, digests.len() - 1);
+
+    let done = database
+        .repack_llm_request_parts(before, false, false)
+        .await
+        .unwrap();
+    assert_eq!((done.parts, done.written), (single, 1));
+    assert_eq!((done.kept, done.deleted), (1, 0));
+    assert_eq!(objects().await, single + 1, "the old objects stay");
+
+    let deleted = database
+        .repack_llm_request_parts(before, false, true)
+        .await
+        .unwrap();
+    assert_eq!((deleted.parts, deleted.deleted), (0, single));
+    assert_eq!(objects().await, 1);
+    let read = database
+        .llm_request_parts(session.uuid(), &digests)
+        .await
+        .unwrap();
+    assert_eq!(read.len(), single);
+    for (digest, bytes) in read {
+        assert_eq!(crate::storage::blob_store::content_sha256(&bytes), digest);
+    }
+}

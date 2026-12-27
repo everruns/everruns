@@ -4,7 +4,7 @@ description: "GitHub triggers now receive workflow run and check suite completio
 date: 2026-10-10
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui, api]
 release: "0.48.0"
 links:

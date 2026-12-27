@@ -12,7 +12,7 @@ release: "0.55.0"
 ---
 
 Every Everruns agent now runs on [agentd](/agentd/). Data plane v1 and its
-workers are deleted: Helm, Compose, `everruns serve` and the managed demo all
+workers are deleted: Helm, Compose and `everruns serve` all
 run sessions on agentd, and an upgrade moves organizations still on v1 by
 itself ([moving from v1](/agentd/operations/#moving-from-data-plane-v1)).
 

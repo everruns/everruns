@@ -124,7 +124,12 @@ pub struct SlackChannelConfig {
 
 /// Defaults written into a Slack channel's config when it is created.
 ///
-/// Decision: new Slack channels share one session per Slack channel and answer
+/// Decision (2026-12-19): new Slack channels are coordinated ("one agent,
+/// with threads", `channel_conversation`): one coordinator session per Slack
+/// channel, each piece of work in a thread that answers where it was asked.
+/// It replaces `per_channel` as the default; existing channels keep theirs.
+///
+/// Earlier decision: new Slack channels share one session per Slack channel and answer
 /// only relevant messages (mentions, DMs, and clear requests within the
 /// agent's purpose). That is how an agent behaves as a teammate in a room
 /// rather than a bot that opens a fresh session for every thread and replies
@@ -142,7 +147,7 @@ pub(crate) fn apply_new_slack_channel_defaults(config: &mut serde_json::Value) {
     };
     object
         .entry("session_strategy")
-        .or_insert_with(|| serde_json::json!(SessionBinding::Conversation));
+        .or_insert_with(|| serde_json::json!(SessionBinding::Coordinated));
     object
         .entry("response_policy")
         .or_insert_with(|| serde_json::json!(SlackResponsePolicy::RelevantMessages));

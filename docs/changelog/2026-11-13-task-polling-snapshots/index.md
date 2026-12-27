@@ -4,7 +4,7 @@ description: Reuse a task list snapshot to avoid receiving unchanged background 
 date: 2026-11-13
 kind: improvement
 significance: minor
-products: [framework, platform, cloud]
+products: [framework, platform]
 release: "0.53.0"
 surfaces: [agent]
 links:

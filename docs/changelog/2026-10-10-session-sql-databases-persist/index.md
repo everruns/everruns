@@ -4,7 +4,7 @@ description: "Session SQL databases are now stored in PostgreSQL page by page, s
 date: 2026-10-10
 kind: fix
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [agent]
 release: "0.48.0"
 links:

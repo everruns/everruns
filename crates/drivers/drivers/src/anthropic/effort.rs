@@ -9,7 +9,8 @@ use crate::anthropic::driver::normalize_anthropic_id;
 /// adaptive thinking at the API's default effort.
 ///
 /// Sonnet 5.5 rejects `disabled` too; its thinking-off mode (`between_tools`)
-/// is not something the driver sends, so it is treated as always on.
+/// is not something the driver sends, so it is treated as always on. Opus and
+/// Sonnet 5.6 have no off mode at all.
 ///
 /// Haiku 5.5 accepts `disabled` only at effort `high` or below and thinks when
 /// `thinking` is omitted, so it is driven like Opus 5.5: always adaptive, with
@@ -19,7 +20,9 @@ const THINKING_ALWAYS_ON_FAMILIES: &[&str] = &[
     "claude-mythos-5-2",
     "claude-fable-5-1",
     "claude-fable-5",
+    "claude-opus-5-6",
     "claude-opus-5-5",
+    "claude-sonnet-5-6",
     "claude-sonnet-5-5",
     "claude-haiku-5-5",
 ];
@@ -28,7 +31,7 @@ const THINKING_ALWAYS_ON_FAMILIES: &[&str] = &[
 ///
 /// On families where thinking cannot be disabled, an explicit
 /// `ReasoningEffort::None` becomes `Low`, the closest request the API accepts.
-/// Sending nothing would run at the API default (`medium` on Opus 5.5), the
+/// Sending nothing would run at the API default (`medium` on Opus 5.5 and the 5.6 models), the
 /// opposite of what the caller asked for.
 pub(crate) fn resolve(
     config: &LlmCallConfig,
@@ -103,8 +106,8 @@ pub(crate) fn max_tokens(
 
 /// The effort to send when the caller chose none.
 ///
-/// Opus 5.5 and Fable 5.x think whether or not `thinking` is sent, and Opus
-/// 5.5's API default effort (`medium`) sits below the profile's. Sending the
+/// Opus 5.5+, Sonnet 5.6 and Fable 5.x think whether or not `thinking` is sent,
+/// and the 5.6 models' and Opus 5.5's API default effort (`medium`) sits below the profile's. Sending the
 /// profile default keeps effort explicit instead of silently falling back to
 /// the API's. Other families return `None`: omitting `thinking` there turns it
 /// off, which is what a caller that set no effort gets today.
@@ -151,6 +154,7 @@ mod tests {
     #[test]
     fn always_on_detection_handles_versioned_model_ids() {
         for model in [
+            "claude-opus-5-6",
             "claude-opus-5-5",
             "claude-opus-5-5-20260901",
             "claude-fable-5",

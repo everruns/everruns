@@ -4,7 +4,7 @@ description: "A per-agent Max output tokens setting caps every model response, s
 date: 2026-10-12
 kind: feature
 significance: minor
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui, api, cli]
 release: "0.48.0"
 links:

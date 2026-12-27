@@ -610,24 +610,9 @@ here.
 `PolicyFileStore` performs the uniform enforcement. Trusted application seed
 files bypass mutation policy while being installed; every later model-driven
 read or mutation is checked. Directory listings and grep output are filtered so
-denied path names, content, counts, and byte totals are not returned.
-
-`WriteBlocklistFileStore` remains as a low-level defense-in-depth decorator for
-the real-disk backend. Its default list is private; public policy behavior is
-owned by `WorkspacePolicy` rather than a global constant. New applications use
-`WorkspacePolicy` instead of importing a concrete store.
-
-The independent approval decorator remains available:
-
-- `ApprovalGatingFileStore`, gates `write_file`, `delete_file`, and the
-  inner write inside `write_file_if_content_matches` through an embedder
-  supplied `FileApprovalGate`. The trait has two async methods,
-  `approve_write(path, before, after)` and
-  `approve_delete(path, recursive)`. Reads pass through; `create_directory`
-  and `seed_initial_file` are intentionally not gated (the subsequent
-  `write_file` inside the new directory triggers the prompt, and seed
-  files are embedder-supplied, not LLM-driven). Writes always read the
-  inner store's existing content first so the embedder can render a diff.
+denied path names, content, counts, and byte totals are not returned. Approval
+gating is owned by capability `BeforeToolHook` policy gates (such as
+`ToolApprovalCapability`) rather than a separate filesystem decorator.
 
 Enforcement sits at the filesystem boundary so every built-in capability that
 calls `ToolContext.file_store` / `SystemPromptContext.file_store` (today:
@@ -672,9 +657,7 @@ APIs or the `SessionFileSystem` trait.
 - `crates/contracts/src/runtime/session_file.rs`, `SessionFile`, `FileInfo`,
   `FileStat`, `GrepMatch`, `InitialFile`
 - `crates/core/src/host/backends.rs`, `HostBackends`
-- `crates/core/src/host/file_store_decorators.rs`, `PolicyFileStore`,
-  `WriteBlocklistFileStore`, its deprecated compatibility constant,
-  `ApprovalGatingFileStore`, `FileApprovalGate`
+- `crates/core/src/host/file_store_decorators.rs`, `PolicyFileStore`
 - `crates/core/src/host/in_memory.rs`, `InMemorySessionFileStore`
 - `crates/core/src/host/real_disk.rs`, `RealDiskFileStore`
 - `crates/everruns/examples/advanced/real_disk_agent_instructions.rs`, wiring

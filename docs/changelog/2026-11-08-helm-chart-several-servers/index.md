@@ -11,8 +11,7 @@ links:
   docs: [/getting-started/kubernetes/]
 ---
 
-The [Helm chart](/getting-started/kubernetes/) now runs the same shape as the
-managed demo. With two or more API servers, an upgrade or a node drain rolls
+The [Helm chart](/getting-started/kubernetes/) now runs several API servers. With two or more API servers, an upgrade or a node drain rolls
 them one at a time and the API stays up; before, the single server was stopped
 before its replacement started.
 

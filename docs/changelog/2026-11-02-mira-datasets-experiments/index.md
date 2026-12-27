@@ -5,7 +5,7 @@ date: 2026-11-02
 release: "0.51.0"
 kind: feature
 significance: notable
-products: [platform, cloud, mira]
+products: [platform, mira]
 surfaces: [ui, api, cli, code]
 links:
   docs: [/features/evals/]

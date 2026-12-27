@@ -4,7 +4,7 @@ description: "The API reference puts Agent API first, groups management endpoint
 date: 2026-10-12
 kind: improvement
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui, api, code]
 links:
   docs: [/features/agent-api/]

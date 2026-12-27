@@ -4,7 +4,7 @@ description: Slack installations missing a permission or credential raise a pers
 date: 2026-10-03
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui, operations]
 release: "0.39.0"
 visual: "Settings > Health with a pending Slack permission issue and its recovery guidance; crop to the issue card."

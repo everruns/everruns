@@ -3,7 +3,8 @@
 //!
 //! Decisions:
 //! - The control plane reaches a v2 session only through a declared session
-//!   command or read (`POST` or `GET /dp/v1/orgs/{org}/sessions/{id}/{name}`),
+//!   command or read (`POST /v1/namespaces/{ns}/sessions/{id}/commands/{name}` or
+//!   `GET .../reads/{name}`),
 //!   each with what it does, its version and who uses it. The shard serves
 //!   only these, and the control plane names them by constant, never by a
 //!   string of its own.
@@ -21,9 +22,10 @@
 /// What a session command does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
-    /// `POST /dp/v1/orgs/{org}/sessions/{id}/{name}`: changes the session.
+    /// `POST /v1/namespaces/{ns}/sessions/{id}/commands/{name}`: changes the
+    /// session.
     Command,
-    /// `GET /dp/v1/orgs/{org}/sessions/{id}/{name}`: reads it.
+    /// `GET /v1/namespaces/{ns}/sessions/{id}/reads/{name}`: reads it.
     Read,
 }
 
@@ -141,8 +143,8 @@ pub const CANONICAL_INPUTS: SessionCommand = read(
 pub const LOG: SessionCommand = read("log", "the committed log in public form (an export)");
 /// The session's trace rows.
 pub const TRACE: SessionCommand = read("trace", "the session's trace rows");
-/// Stored parts of the session's model-call prompts, by digest
-/// (`?digests=a,b`), as JSON by digest.
+/// Stored parts of the session's model-call prompts, by digest or locator
+/// (`?digests=a,b@pack.offset.bytes`), as JSON by digest.
 pub const PROMPT_PARTS: SessionCommand = read(
     "prompt-parts",
     "stored parts of the session's model-call prompts, by digest",

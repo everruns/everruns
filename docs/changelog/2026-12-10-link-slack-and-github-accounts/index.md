@@ -4,7 +4,7 @@ description: "Prove you own a Slack or GitHub account and agents treat it as you
 date: 2026-12-10
 kind: feature
 significance: minor
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui, api]
 links:
   docs: [/getting-started/concepts/]

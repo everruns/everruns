@@ -19,7 +19,7 @@ Verify slash-command discovery, selection, execution, persistence, and failure b
 - DB-backed stack running with the canonical startup script
 - `AUTH_MODE=none` or an authenticated user
 - Global Chat enabled
-- Platform Chat and Generic harnesses available
+- Platform Chat and Worker harnesses available
 - One active user-invocable skill
 
 ## Test Data
@@ -39,7 +39,7 @@ Verify slash-command discovery, selection, execution, persistence, and failure b
 3. Select `/btw` with the keyboard. Verify it fills the composer until its required argument is supplied.
 4. Submit `/btw` with an argument. Verify the command endpoint is used, the result is dismissible, Escape restores composer focus, and message history count is unchanged.
 5. Reload the thread URL. Verify the same owned session is reused and an ordinary message succeeds.
-6. Open a Generic `/sessions/{id}/chat` page, type `/`, and select the invocable skill with the pointer. Verify touch-sized/pointer selection restores focus and fills the composer.
+6. Open a Worker `/sessions/{id}/chat` page, type `/`, and select the invocable skill with the pointer. Verify touch-sized/pointer selection restores focus and fills the composer.
 7. Send the filled skill command. Verify it uses the ordinary message endpoint and is persisted.
 8. Repeat the menu checks at desktop and mobile widths; verify the menu remains visible and scrollable.
 9. Fail the command-discovery request, then send an ordinary message. Verify the composer stays usable and does not advertise unavailable commands.

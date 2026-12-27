@@ -432,6 +432,48 @@ fn test_mistral_medium_and_small_profiles() {
 }
 
 #[test]
+fn test_mistral_5_profiles() {
+    for (provider, id, name) in [
+        ("mistral", "mistral-5-nano", "Mistral 5 Nano"),
+        ("mistral", "mistral-5-0-nano", "Mistral 5 Nano"),
+        ("openrouter", "mistralai/mistral-5-nano", "Mistral 5 Nano"),
+        ("openai_completions", "mistral-5-nano", "Mistral 5 Nano"),
+        ("mistral", "mistral-5-flash", "Mistral 5 Flash"),
+        ("mistral", "mistral-5-0-flash", "Mistral 5 Flash"),
+        ("openrouter", "mistralai/mistral-5-flash", "Mistral 5 Flash"),
+        ("openrouter", "mistral/mistral-5-flash", "Mistral 5 Flash"),
+    ] {
+        let profile = get_model_profile(provider, id)
+            .unwrap_or_else(|| panic!("missing profile for {provider}:{id}"));
+        assert_eq!(profile.name, name, "{provider}:{id}");
+        assert_eq!(get_model_vendor(provider, id), Some(ModelVendor::Mistral));
+        // Reasoning is mandatory: no "none"/off grade.
+        let effort = profile.reasoning_effort.as_ref().unwrap();
+        assert_eq!(
+            effort.values.iter().map(|v| v.value).collect::<Vec<_>>(),
+            vec![
+                ReasoningEffort::Low,
+                ReasoningEffort::High,
+                ReasoningEffort::Max
+            ]
+        );
+        assert_eq!(effort.default, ReasoningEffort::High);
+        assert_eq!(profile.limits.as_ref().unwrap().context, 1_048_576);
+        assert!(profile.open_weights && profile.tool_call && profile.attachment);
+        assert!(!profile.temperature);
+    }
+    // Mistral does not serve the Responses API.
+    assert!(get_model_profile("openai", "mistral-5-flash").is_none());
+
+    let nano = get_model_profile("mistral", "mistral-5-nano").unwrap();
+    let cost = nano.cost.as_ref().unwrap();
+    assert_eq!((cost.input, cost.output), (0.105, 0.30));
+    let flash = get_model_profile("mistral", "mistral-5-flash").unwrap();
+    let cost = flash.cost.as_ref().unwrap();
+    assert_eq!((cost.input, cost.output), (0.21, 0.60));
+}
+
+#[test]
 fn test_third_party_surfaces() {
     // Third-party, OpenAI-compatible models are reachable via the Chat
     // Completions path AND via Responses-capable gateways (e.g. OpenRouter
@@ -775,6 +817,39 @@ fn terra_profiles_follow_verified_api_and_openrouter_contracts() {
             .iter()
             .any(|entry| entry.key == "openai/gpt-6.1-terra")
     );
+}
+
+#[test]
+fn jev_1_16_is_the_long_term_support_decision_profile_on_supported_accounts() {
+    for (provider, model) in [
+        ("typesafe", "jev-1.16.0"),
+        ("typesafe", "jev-1.16"),
+        ("openrouter", "typesafe/jev-1.16"),
+    ] {
+        assert_eq!(
+            get_model_service_kind(provider, model),
+            ServiceKind::Decisions
+        );
+        assert_eq!(
+            get_model_profile_key(provider, model).as_deref(),
+            Some("typesafe/jev-1.16.0")
+        );
+        let profile = get_model_profile(provider, model).unwrap();
+        assert_eq!(profile.name, "Jev 1.16");
+        assert_eq!(profile.release_date.as_deref(), Some("2026-12-16"));
+        assert!(profile.description.as_deref().unwrap().contains("LTSafe"));
+        assert!(profile.deprecation.is_none());
+        let cost = profile.cost.unwrap();
+        assert_eq!((cost.input, cost.output), (0.042, 0.0));
+        let decisions = profile.decisions.unwrap();
+        assert_eq!(decisions.primitives, ["noul", "choice", "score"]);
+        assert!(decisions.calibrated);
+        assert_eq!(decisions.state_tokens, Some(32_000));
+        assert_eq!(decisions.request_tokens, Some(64_000));
+        let entries = profile_entries_for_provider(provider);
+        assert!(entries.iter().any(|entry| entry.model_id == "jev-1.16.0"));
+    }
+    assert!(get_model_profile("openai", "jev-1.16.0").is_none());
 }
 
 #[test]

@@ -245,9 +245,7 @@ async fn mounted_grep_preserves_alias_segment_boundaries_for_real_backends() {
 }
 
 #[tokio::test]
-async fn decorated_real_disk_grep_crosses_old_retained_byte_limit() {
-    use everruns_core::host::WriteBlocklistFileStore;
-
+async fn mounted_real_disk_grep_crosses_old_retained_byte_limit() {
     let root = TempDir::new().unwrap();
     // 6 MiB across individually eligible files, beyond the old 5 MiB buffer.
     for index in 0..16 {
@@ -260,8 +258,7 @@ async fn decorated_real_disk_grep_crosses_old_retained_byte_limit() {
     let mounts =
         everruns_core::MountFs::new(Arc::new(RealDiskFileStore::new(root.path()).unwrap()))
             .with_mount("/extra", Arc::new(InMemorySessionFileStore::new()), "/");
-    let store: Arc<dyn SessionFileSystem> =
-        Arc::new(WriteBlocklistFileStore::new(Arc::new(mounts)));
+    let store: Arc<dyn SessionFileSystem> = Arc::new(mounts);
     let session = SessionId::from_seed(779);
     assert_eq!(
         store
@@ -294,7 +291,7 @@ async fn decorated_real_disk_grep_crosses_old_retained_byte_limit() {
     assert_eq!(contextual.blocks[0].lines[2].line, "after");
 
     // Minimal hosting profiles exclude the tool integration, but still run
-    // the backend regression above through the normal decorator/mount stack.
+    // the backend regression above through the normal mount stack.
     #[cfg(feature = "filesystem")]
     {
         use everruns_contracts::runtime::{Capability, ToolContext, ToolExecutionResult};
@@ -329,17 +326,14 @@ async fn decorated_real_disk_grep_crosses_old_retained_byte_limit() {
 
 #[cfg(feature = "filesystem")]
 #[tokio::test]
-async fn decorated_disk_grep_reports_resource_refusals_as_actionable_tool_errors() {
+async fn real_disk_grep_reports_resource_refusals_as_actionable_tool_errors() {
     use everruns_contracts::runtime::{Capability, ToolContext, ToolExecutionResult};
-    use everruns_core::host::WriteBlocklistFileStore;
     use everruns_integrations::filesystem::FileSystemCapability;
     use serde_json::json;
 
     let root = TempDir::new().unwrap();
     std::fs::write(root.path().join("dense.txt"), "needle\n".repeat(10_001)).unwrap();
-    let store = Arc::new(WriteBlocklistFileStore::new(Arc::new(
-        RealDiskFileStore::new(root.path()).unwrap(),
-    )));
+    let store = Arc::new(RealDiskFileStore::new(root.path()).unwrap());
     let context = ToolContext::with_file_store(SessionId::new(), store);
     let tool = FileSystemCapability
         .tools()

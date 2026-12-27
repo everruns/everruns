@@ -35,7 +35,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use everruns_agentd::Host;
-use everruns_agentd::dp::{ConfigAck, ConfigUpdate};
+use everruns_agentd::dp::ConfigUpdate;
 use everruns_agentd_testkit::fake_cp::FakeCp;
 use everruns_contracts::runtime::capabilities::injected::injected_server_url;
 use everruns_contracts::runtime::capability_catalog::{CapabilityCatalog, RuntimeMcpEndpoint};
@@ -43,7 +43,7 @@ use everruns_contracts::typed_id::SessionId;
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 use support::Fleet;
-use support::org::{ORG, org_fleet_with_catalog};
+use support::org::{DATA_KEY, ORG, org_fleet_with_catalog};
 
 /// The row of a session that names no capability (the worker half's).
 const NONE: &str = "(none)";
@@ -62,18 +62,6 @@ fn catalog() -> Vec<String> {
         .iter()
         .map(|c| c["id"].as_str().unwrap().to_owned())
         .collect()
-}
-
-/// As the capability matrix: what an operator turns on for both planes.
-fn deployment_flags() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        // SAFETY: set once, before this binary starts any fleet thread or
-        // builds the hosted catalog.
-        unsafe {
-            std::env::set_var("FEATURE_CONTAINER_SANDBOX", "internal");
-        }
-    });
 }
 
 /// The smallest valid config of a capability with required settings (the
@@ -130,8 +118,8 @@ async fn probe(fleet: &Fleet, cp: &FakeCp, agent: &str) -> Result<Value, String>
         .call(
             &fleet.base(),
             Method::POST,
-            &format!("/dp/v1/orgs/{ORG}/sessions"),
-            &json!({ "id": id, "agent_ref": agent, "servers": cp.servers() }),
+            &format!("/v1/namespaces/{ORG}/sessions"),
+            &json!({ "id": id, "agent_id": agent, "servers": cp.servers() }),
         )
         .await
         .unwrap();
@@ -195,7 +183,6 @@ fn wiring_catalog(cp: &FakeCp) -> CapabilityCatalog {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_shard_turn_gets_the_wiring_its_manifest_records() {
-    deployment_flags();
     let host = everruns_agentd_testkit::host();
     let (fleet, cp) = org_fleet_with_catalog(&[], wiring_catalog).await;
 
@@ -218,20 +205,19 @@ async fn a_shard_turn_gets_the_wiring_its_manifest_records() {
             })),
         }
     }
-    let ack = cp
-        .push_config(
-            &fleet.base(),
-            ORG,
-            &ConfigUpdate {
-                epoch: 1,
-                version: 2,
-                base_version: 1,
-                changes,
-            },
-        )
-        .await
-        .unwrap();
-    assert_eq!(ack, ConfigAck::Ok { applied_version: 2 });
+    cp.push(
+        &fleet.base(),
+        ORG,
+        &DATA_KEY,
+        &ConfigUpdate {
+            epoch: 1,
+            version: 2,
+            base_version: 1,
+            changes,
+        },
+    )
+    .await
+    .unwrap();
 
     let pushed: Vec<String> = rows
         .iter()

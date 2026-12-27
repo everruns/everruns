@@ -3,7 +3,7 @@ title: Voice
 description: Let people talk to an Everruns agent and hear its answers through a voice channel, with the same model, tools and instructions the agent uses for text.
 sidebar:
   label: Voice
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 A **voice channel** lets people talk to an Agent and hear its answers. Voice is

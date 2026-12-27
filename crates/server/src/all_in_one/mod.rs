@@ -31,6 +31,8 @@
 //!   `StandardHost` its own agentd binary uses, so this mode composes the same
 //!   product as that deployment's separate processes. [`run`] is the OSS
 //!   composition of the two.
+//! - Hosted chat pages and Applications run here too when `CHAT_DOMAIN` is set
+//!   (`chat`): one more Node.js process, reached by hostname on the same port.
 //! - The data plane half needs the `all-in-one` cargo feature, which links
 //!   agentd into the server. It is off for the server's own test builds (agentd
 //!   monomorphized into the server's lib and lib-test ran CI runners out of
@@ -38,6 +40,7 @@
 
 #![cfg_attr(not(feature = "all-in-one"), allow(dead_code, unused_imports))]
 
+mod chat;
 mod front;
 mod secrets;
 
@@ -74,6 +77,11 @@ pub struct AllInOneArgs {
     /// run with `node`. Default: `ui/` beside this binary, when present.
     #[arg(long, env = "EVERRUNS_UI_DIR")]
     pub ui_dir: Option<PathBuf>,
+    /// The chat pages' files (the `everruns-chat-ui` standalone build), run
+    /// with `node` when `CHAT_DOMAIN` is set. Default: `chat/` beside this
+    /// binary, when present.
+    #[arg(long, env = "EVERRUNS_CHAT_DIR")]
+    pub chat_dir: Option<PathBuf>,
     /// The data plane's object store, `s3://bucket/prefix`. Default: the
     /// data directory.
     #[arg(long, env = "AGENTD_STORE")]
@@ -97,6 +105,8 @@ pub struct Prepared {
     /// `Some` when the bundled PostgreSQL runs: its port and password.
     postgres: Option<(u16, String)>,
     ui_port: u16,
+    /// `Some` when hosted chat pages are configured.
+    chat: Option<chat::Chat>,
     public_url: String,
     /// The admin password, to print on the first start only.
     first_admin_password: Option<String>,
@@ -144,7 +154,7 @@ pub async fn run(prepared: Prepared, no_migrations: bool) -> Result<()> {
 }
 
 /// `everruns-server agentd ...`: one data plane role, run by this binary
-/// with the product capabilities, as the deployments' separate shard,
+/// (plain agentd, plus the edge), as the deployments' separate shard,
 /// executor, file service and edge processes run it. `args` are what follows
 /// `agentd`; `edge` is the platform API router (crates/edge), anything else
 /// is agentd's own command line.
@@ -159,7 +169,7 @@ pub async fn run_agentd(args: Vec<std::ffi::OsString>) -> Result<()> {
 }
 
 /// [`run_agentd`] over a deployment's own `base_host` (the SaaS adds its
-/// drivers), which gets the product composition.
+/// drivers); plain agentd loads the controller catalog itself.
 #[cfg(feature = "all-in-one")]
 pub async fn run_agentd_with(
     base_host: everruns_agentd::StandardHost,
@@ -170,8 +180,8 @@ pub async fn run_agentd_with(
         let edge = std::iter::once(std::ffi::OsString::from("edge"));
         return everruns_edge::cli::run_from(edge.chain(args.into_iter().skip(1))).await;
     }
-    let host = everruns_agentd_hosted::configured_host_with(base_host).await?;
-    everruns_agentd::cli::run_from(host, program().chain(args)).await
+    // Plain agentd: it fetches the controller's catalog itself when linked.
+    everruns_agentd::cli::run_from(base_host, program().chain(args)).await
 }
 
 /// [`run`] with a deployment's own API server and data plane host.
@@ -179,8 +189,8 @@ pub async fn run_agentd_with(
 /// `server` is the API, built after [`prepare`] so its configuration reads the
 /// environment this mode wrote; it must serve on `HTTP_ADDR`. `base_host` is
 /// the host the deployment's separate data plane processes start from; the
-/// product capabilities and the controller's catalog are composed over it
-/// here, as `everruns-agentd-hosted` does for those processes.
+/// controller's catalog is composed over it here, as plain agentd does for
+/// those processes.
 #[cfg(feature = "all-in-one")]
 pub async fn run_with<F>(
     prepared: Prepared,
@@ -255,8 +265,7 @@ fn prepare_linked(args: AllInOneArgs) -> Result<Prepared> {
         secrets.get_or_create("AUTH_JWT_SECRET", secrets::token)?,
     );
     // The data plane link, as Compose wires it between its services.
-    let dp_token = secrets.get_or_create("EVERRUNS_DP_TOKEN", secrets::token)?;
-    let dp_key = secrets.get_or_create("EVERRUNS_DP_KEY", secrets::dp_key)?;
+    let (dp_token, dp_key) = dp_link(&mut secrets, configured)?;
     env.set("EVERRUNS_DEFAULT_DATA_PLANE", DATA_PLANE);
     env.set("EVERRUNS_DEFAULT_DATA_PLANE_URL", format!("http://{node}"));
     env.set("EVERRUNS_DP_TOKEN", &dp_token);
@@ -268,6 +277,7 @@ fn prepare_linked(args: AllInOneArgs) -> Result<Prepared> {
     env.set("AGENTD_JWKS_URL", format!("{api}/.well-known/jwks.json"));
     env.set("INJECTED_CAPABILITIES_BASE_URL", &api);
     env.set("AGENTD_FSD_SANDBOX_URL", &public_url);
+    let chat = chat_settings(&mut secrets, postgres.as_ref().map(|(port, _)| *port))?;
     secrets.save()?;
     env.apply();
 
@@ -279,6 +289,7 @@ fn prepare_linked(args: AllInOneArgs) -> Result<Prepared> {
         node_listener,
         postgres,
         ui_port,
+        chat,
         public_url,
         first_admin_password,
     })
@@ -301,10 +312,14 @@ where
         node_listener,
         postgres,
         ui_port,
+        chat,
         public_url,
         first_admin_password,
     } = prepared;
 
+    // The edge reaches the node at this address once the listener moves
+    // into the linked plane below.
+    let node = node_listener.local_addr()?;
     // Reserve the public port first: a taken port fails before any work.
     let public = tokio::net::TcpListener::bind(args.listen)
         .await
@@ -331,12 +346,16 @@ where
     // the catalog from the API that just became healthy, before any turns run.
     let link_token = everruns_agentd::node_control::link_token()
         .context("all-in-one data plane requires its prepared link token")?;
-    let host = everruns_agentd_hosted::configured_host_for_controller_with(
-        base_host,
+    let catalog = everruns_agentd::capability_catalog::fetch_from_controller(
         &format!("{cp}{API_PREFIX}"),
         &link_token,
     )
-    .await?;
+    .await?
+    .context("the API serves no runtime capability catalog")?;
+    let host = everruns_agentd::capability_catalog::CatalogHost {
+        inner: Arc::new(base_host),
+        catalog,
+    };
     let mut linked = everruns_agentd::linked::start(
         everruns_agentd::linked::LinkedConfig {
             data: data.join("agentd"),
@@ -352,15 +371,18 @@ where
     .await?;
 
     let ui = match ui_dir(args.ui_dir.as_deref()) {
-        Some(dir) => front::Console::start(&dir, ui_port, &format!("{cp}{API_PREFIX}"))?,
+        Some(dir) => front::NodeApp::console(&dir, ui_port, &format!("{cp}{API_PREFIX}"))?,
         None => {
             tracing::info!("no console files found (--ui-dir); serving the API only");
             None
         }
     };
+    let chat = start_chat(chat, args.chat_dir.as_deref(), args.listen).await;
     // Product credential exchange and routing stay outside generic agentd.
+    // The edge calls the node's session API over loopback, as any client
+    // of agentd does, with each caller's namespace token.
     let edge = everruns_edge::Edge::with_prefix(
-        linked.gateway.clone(),
+        &format!("http://{node}"),
         &cp,
         linked.tokens.clone(),
         API_PREFIX,
@@ -369,6 +391,8 @@ where
         linked.router.clone().merge(edge.router()),
         &cp,
         ui.as_ref().map(|_| ui_port),
+        chat.as_ref()
+            .map(|(chat, _)| (chat.domain.clone(), chat.port)),
     );
     let front = tokio::spawn(async move { axum::serve(public, app.into_make_service()).await });
 
@@ -379,6 +403,9 @@ where
             std::env::var("AUTH_ADMIN_EMAIL").unwrap_or_else(|_| DEFAULT_ADMIN_EMAIL.into()),
             data.join("secrets.env").display()
         );
+    }
+    if let Some((chat, _)) = &chat {
+        println!("Chat pages: https://<name>.{}", chat.domain);
     }
     println!("Data: {}", data.display());
 
@@ -393,6 +420,7 @@ where
     };
     linked.shutdown().await;
     drop(ui);
+    drop(chat);
     if let Some(postgres) = postgres
         && let Err(error) = postgres.stop().await
     {
@@ -446,6 +474,80 @@ fn public_url_for(listen: SocketAddr) -> String {
     }
 }
 
+/// The chat pages' settings, or `None` when they are off. A wrong or partial
+/// configuration turns them off with a warning; the server still starts.
+#[cfg(feature = "all-in-one")]
+fn chat_settings(
+    secrets: &mut secrets::Secrets,
+    bundled_postgres: Option<u16>,
+) -> Result<Option<chat::Chat>> {
+    if configured("CHAT_DOMAIN").is_none() {
+        return Ok(None);
+    }
+    let password = match bundled_postgres {
+        Some(_) => secrets.get_or_create("CHAT_POSTGRES_PASSWORD", secrets::token)?,
+        None => String::new(),
+    };
+    let database = match bundled_postgres {
+        Some(port) => chat::Database::Bundled {
+            port,
+            password: &password,
+        },
+        None => chat::Database::External,
+    };
+    let settings = chat::Chat::from_env(
+        configured,
+        database,
+        || secrets.get_or_create("CHAT_SESSION_KEY", secrets::hex_key),
+        free_loopback()?.port(),
+    );
+    Ok(settings.unwrap_or_else(|error| {
+        eprintln!("Chat pages are off: {error}");
+        None
+    }))
+}
+
+/// Start the chat pages when they are configured and their files are here.
+/// A failure turns them off, never the server.
+#[cfg(feature = "all-in-one")]
+async fn start_chat(
+    chat: Option<chat::Chat>,
+    given_dir: Option<&Path>,
+    listen: SocketAddr,
+) -> Option<(chat::Chat, front::NodeApp)> {
+    let chat = chat?;
+    let Some(dir) = chat::dir(given_dir) else {
+        tracing::info!("no chat page files found (--chat-dir); serving without them");
+        return None;
+    };
+    // Through this mode's own public port: the edge there sends a session's
+    // calls to the data plane.
+    let api = format!("{}{API_PREFIX}", loopback_url(listen));
+    let started = async {
+        if let Some(admin) = configured("DATABASE_URL") {
+            chat.provision(&admin).await?;
+        }
+        front::NodeApp::chat(&dir, chat.child_env(&api))
+    }
+    .await;
+    match started {
+        Ok(app) => app.map(|app| (chat, app)),
+        Err(error) => {
+            tracing::error!(error = format!("{error:#}"), "the chat pages did not start");
+            None
+        }
+    }
+}
+
+/// Where this machine reaches its own public port.
+fn loopback_url(listen: SocketAddr) -> String {
+    if listen.ip().is_unspecified() {
+        format!("http://127.0.0.1:{}", listen.port())
+    } else {
+        format!("http://{listen}")
+    }
+}
+
 /// The console's directory: the one given, else `ui/` beside the binary.
 fn ui_dir(given: Option<&Path>) -> Option<PathBuf> {
     let dir = match given {
@@ -474,6 +576,34 @@ async fn wait_healthy(base: &str) -> Result<()> {
         }
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
+}
+
+/// The data plane link's bearer token and wrapping key.
+///
+/// Decision: a deployment that brings its own link (the hosted service moved
+/// onto one machine keeps its data plane's token and key) is used as is, so
+/// the node holds the same pair the control plane checks; only a fresh
+/// install gets generated ones, kept in `secrets.env`.
+fn dp_link(
+    secrets: &mut secrets::Secrets,
+    lookup: impl Fn(&str) -> Option<String>,
+) -> Result<(String, String)> {
+    let token = match lookup("EVERRUNS_DP_TOKEN") {
+        Some(token) => token,
+        None => secrets.get_or_create("EVERRUNS_DP_TOKEN", secrets::token)?,
+    };
+    let key = match lookup("EVERRUNS_DP_KEY") {
+        Some(key) => key,
+        None => secrets.get_or_create("EVERRUNS_DP_KEY", secrets::dp_key)?,
+    };
+    Ok((token, key))
+}
+
+/// A variable the caller set, when not blank.
+fn configured(name: &str) -> Option<String> {
+    std::env::var(name)
+        .ok()
+        .filter(|value| !value.trim().is_empty())
 }
 
 /// Variables to write, each only when the environment lacks it.

@@ -91,8 +91,6 @@ export const messages: Readonly<Record<string, string>> = {
   "Background dreaming activity could not be loaded.":
     "No se pudo cargar la actividad de ensueño en segundo plano.",
   bash: "fiesta",
-  "Bashkit Virtual Workspace · fixed by Bashkit Worker":
-    "Espacio de trabajo virtual de Bashkit · arreglado por Bashkit Worker",
   "Cache created": "Caché creada",
   "Cache read": "Lectura de caché",
   "cache read ·": "lectura de caché ·",

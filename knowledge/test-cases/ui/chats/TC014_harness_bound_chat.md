@@ -21,14 +21,14 @@ Verify that Chat uses the managed Agent exclusively and excludes Playground and 
 
 ## Test Data
 
-One Playground conversation using Generic and a custom Agent, one ordinary API run,
+One Playground conversation using Worker and a custom Agent, one ordinary API run,
 and one platform side conversation.
 
 ## Steps
 
 1. Create a Playground conversation and an ordinary run with a custom Agent.
 2. Open `/chats/new`; confirm there is no counterpart selector or Start chat step.
-3. Send a platform message and verify the managed Agent and Generic are fixed.
+3. Send a platform message and verify the managed Agent and Worker are fixed.
 4. Open `/chats/history` and inspect recent sidebar conversations.
 5. Open the custom run through `/chats/{id}` and confirm the recording redirect guidance.
 6. Use **Test in Playground** on its recording; confirm the Agent is preselected in Playground.

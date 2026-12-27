@@ -734,12 +734,6 @@ async fn fork(
         .await?
         .metadata
         .ok_or_else(|| internal("parent metadata is missing"))?;
-    if install.group_of(&metadata.labels)? != metadata.tenant {
-        return Err(error(
-            StatusCode::NOT_FOUND,
-            "parent does not belong to this install",
-        ));
-    }
     let (key, key_id) = install
         .existing_data_key(&gateway, &metadata.tenant)
         .await?;

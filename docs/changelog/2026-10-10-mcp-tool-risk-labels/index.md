@@ -4,7 +4,7 @@ description: "Save a risk label on each tool of an organization MCP server to de
 date: 2026-10-10
 kind: feature
 significance: notable
-products: [platform, cloud, cli]
+products: [platform, cli]
 surfaces: [ui, api, cli]
 release: "0.48.0"
 links:

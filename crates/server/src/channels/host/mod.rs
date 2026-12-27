@@ -23,6 +23,7 @@ mod webhook;
 pub use port::{HISTORY_NOTICE, ServerChannelPort, THREAD_VIEW_CONTEXT};
 pub use resolver::ServerChannelResolver;
 pub use store::PgChannelStore;
+pub(crate) use store::save_conversation;
 pub use webhook::{WEBHOOK_PLATFORM, WebhookDriver};
 
 use std::sync::Arc;
@@ -114,7 +115,7 @@ use crate::domains::agent_channels::ingress::{IngressChannel, IngressContext};
 pub struct ServerChannelScope {
     pub context: IngressContext,
     pub channel: IngressChannel,
-    /// The identified end user the request runs as (an AG-UI or Public Chat
+    /// The identified end user the request runs as (an AG-UI
     /// visitor's actor principal). Their sessions are theirs, and
     /// their turns resolve their grants. `None` runs as the channel's owner.
     pub runtime_owner: Option<PrincipalId>,

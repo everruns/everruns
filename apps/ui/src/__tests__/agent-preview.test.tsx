@@ -47,11 +47,11 @@ describe("AgentPreview", () => {
     const mutation = makeMutationStub({ data: sampleResponse });
     mockUsePreviewAgent.mockReturnValue(mutation);
     const props = { systemPrompt: "hi", capabilities: [], initialFiles: [] };
-    const { rerender } = render(<AgentPreview {...props} harnessId="harness_first" />);
-    expect(mutation.mutate.mock.calls[0][0]).toMatchObject({ harness_id: "harness_first" });
+    const { rerender } = render(<AgentPreview {...props} harness="harness_first" />);
+    expect(mutation.mutate.mock.calls[0][0]).toMatchObject({ harness: "harness_first" });
 
-    rerender(<AgentPreview {...props} harnessId="harness_second" />);
-    expect(mutation.mutate.mock.calls.at(-1)?.[0]).toMatchObject({ harness_id: "harness_second" });
+    rerender(<AgentPreview {...props} harness="harness_second" />);
+    expect(mutation.mutate.mock.calls.at(-1)?.[0]).toMatchObject({ harness: "harness_second" });
   });
 
   it("shows included session features returned by the effective preview", () => {
@@ -89,9 +89,9 @@ describe("AgentPreview", () => {
     const mutation = makeMutationStub({});
     mockUsePreviewAgent.mockReturnValue(mutation);
     const props = { systemPrompt: "hi", capabilities: [], initialFiles: [] };
-    const { rerender } = render(<AgentPreview {...props} harnessId="first" />);
+    const { rerender } = render(<AgentPreview {...props} harness="first" />);
     const first = mutation.mutate.mock.calls[0][1];
-    rerender(<AgentPreview {...props} harnessId="second" />);
+    rerender(<AgentPreview {...props} harness="second" />);
     const second = mutation.mutate.mock.calls[1][1];
     act(() => {
       second?.onSuccess?.({ ...sampleResponse, system_prompt: "Current harness" });

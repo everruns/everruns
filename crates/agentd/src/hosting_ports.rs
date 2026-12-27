@@ -41,6 +41,40 @@ impl everruns_core::execution_loading::SessionStore for Ports {
         }
         Ok(Some(record))
     }
+
+    async fn session_lineage(&self, session: SessionId) -> Result<Option<Vec<SessionId>>> {
+        if self.scope(session).is_err() {
+            return Ok(None);
+        }
+        self.inner.read(session, lineage).await
+    }
+}
+
+/// `s`'s ancestors, nearest first, from what its create recorded: the
+/// subagent depth and descendant caps read it, since these ports never hold
+/// the parent's record. A root (no origin and no parent in its record) and a
+/// detached peer (lineage only, recorded with no parent) have none. `None`
+/// for a child created before its parent's ancestors were recorded.
+pub(crate) fn lineage(s: &SessionState) -> Option<Vec<SessionId>> {
+    match s.platform.origin.as_ref() {
+        Some(origin) if origin.detached => Some(Vec::new()),
+        Some(origin) => {
+            let mut ancestors = vec![origin.parent_session_id.parse().ok()?];
+            for id in origin.parent_ancestors.as_ref()? {
+                ancestors.push(id.parse().ok()?);
+            }
+            Some(ancestors)
+        }
+        None => {
+            let has_parent = s
+                .authority
+                .execution
+                .as_ref()
+                .and_then(|record| record.get("parent_session_id"))
+                .is_some_and(|parent| !parent.is_null());
+            (!has_parent).then(Vec::new)
+        }
+    }
 }
 
 #[async_trait]

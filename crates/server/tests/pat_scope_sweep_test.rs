@@ -218,6 +218,10 @@ const NOT_DENIED_BY_THE_EXTRACTOR: &[(&str, &str, &str)] = &[
     ("GET", "/v1/channels/{}/slack/oauth/callback", CALLBACK),
     ("GET", "/v1/connection-callbacks/github", CALLBACK),
     ("GET", "/v1/connection-callbacks/{}", CALLBACK),
+    // Everruns' own OAuth Client ID Metadata Document: public, no auth at all
+    // (authorization servers fetch it); 404 on an instance without a public
+    // HTTPS address, like this test server.
+    ("GET", "/v1/oauth/client-metadata.json", PUBLIC_DOCUMENT),
     ("GET", "/v1/e/{}/slack/oauth/callback", CALLBACK),
     ("GET", "/v1/github/app-manifest/callback", CALLBACK),
     ("GET", "/v1/github/apps/{}/setup", CALLBACK),
@@ -236,6 +240,7 @@ const NOT_DENIED_BY_THE_EXTRACTOR: &[(&str, &str, &str)] = &[
 const INGRESS: &str = "channel ingress, own credential";
 const APPLICATION: &str = "Application consumer surface, own credential";
 const CALLBACK: &str = "flow callback, bound to flow state";
+const PUBLIC_DOCUMENT: &str = "public document, no credential";
 const NOT_ROUTED: &str = "not routed without a voice alias or sandbox provider";
 
 /// The reason a Write/Never route is exempt from the read-token denial, if it is.

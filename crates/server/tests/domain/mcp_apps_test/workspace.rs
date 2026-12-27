@@ -31,28 +31,38 @@ async fn shared_workspace_reads_the_same_resources_and_opens_each_entity() {
         .assert_success()
         .json();
     let capability = capabilities["data"][0]["id"].as_str().unwrap();
-    for (tool, field, id, kind) in [
+    // A harness card is asked for by preset name and answers with the org's row.
+    for (tool, field, arg, kind, id) in [
         (
             "harness_get_card",
-            "harness_id",
-            server.seed_base_harness_id.to_string(),
             "harness",
+            "base".to_string(),
+            "harness",
+            server.seed_base_harness_id.to_string(),
         ),
         (
             "capability_get_card",
             "capability_id",
             capability.to_string(),
             "capability",
+            capability.to_string(),
         ),
         (
             "knowledge_get_card",
             "knowledge_id",
             collection["id"].as_str().unwrap().to_string(),
             "knowledge",
+            collection["id"].as_str().unwrap().to_string(),
         ),
-        ("session_open", "session_id", session.clone(), "session"),
+        (
+            "session_open",
+            "session_id",
+            session.clone(),
+            "session",
+            session.clone(),
+        ),
     ] {
-        let result = structured(&call(&server, tool, json!({field:id})).await);
+        let result = structured(&call(&server, tool, json!({field:arg})).await);
         assert_eq!(result["view"]["kind"], kind);
         assert_eq!(result["view"]["id"], id);
         assert!(

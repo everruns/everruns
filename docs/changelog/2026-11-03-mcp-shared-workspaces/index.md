@@ -5,7 +5,7 @@ date: 2026-11-03
 release: "0.51.0"
 kind: improvement
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui, agent]
 links:
   docs: [/features/mcp/]

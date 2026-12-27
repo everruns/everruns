@@ -89,26 +89,6 @@ fn redact_channel_config(channel_type: &ChannelType, config: &mut Value) {
                 map.insert("token_configured".to_string(), Value::Bool(true));
             }
         }
-        ChannelType::PublicChat => {
-            if map.remove("token").is_some() {
-                map.insert("token_configured".to_string(), Value::Bool(true));
-            }
-            // Turnstile secret key is write-only: surface only whether it is
-            // configured so the site key (public) can still be returned for the
-            // client widget without leaking the verification secret.
-            if let Some(captcha) = map.get_mut("captcha").and_then(Value::as_object_mut) {
-                let removed = captcha.remove("secret_key");
-                let is_configured = removed
-                    .as_ref()
-                    .and_then(Value::as_str)
-                    .is_some_and(|s| !s.trim().is_empty());
-                if is_configured {
-                    captcha.insert("secret_key_configured".to_string(), Value::Bool(true));
-                }
-            }
-        }
-        // Agent keys live in their own table. The customer identity methods
-        // may hold an introspection client secret, redacted like channel auth.
         ChannelType::WorkChat => {
             if let Some(execution) = map.get_mut("execution") {
                 redact_channel_config(&ChannelType::Api, execution);

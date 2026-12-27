@@ -569,7 +569,7 @@ pub async fn collect_capability_tools_with_configs(
 /// (`{"enabled": false}`): a session-level ref that replaces the agent's when
 /// the layers merge, so the plugin is left out of that conversation.
 pub fn is_plugin_turned_off(config: &serde_json::Value) -> bool {
-    config.get("enabled") == Some(&serde_json::Value::Bool(false))
+    crate::capability::is_turned_off(config)
 }
 
 /// Drop plugins turned off for this conversation, and plugin definitions that need more than the whole capability list
@@ -916,7 +916,7 @@ async fn collect(
             if dynamic_prompts
                 && !all_tools_yielded
                 && let Some(contribution) = effective
-                    .system_prompt_contribution_with_config(ctx, cap_config.config_value())
+                    .system_prompt_contribution(ctx, cap_config.config_value())
                     .await
             {
                 system_prompt_attributions.push(SystemPromptAttribution {
@@ -932,7 +932,7 @@ async fn collect(
             // content cannot share privilege with harness safety instructions.
             if dynamic_prompts
                 && let Some(contribution) = effective
-                    .conversation_context_contribution_with_config(ctx, cap_config.config_value())
+                    .conversation_context_contribution(ctx, cap_config.config_value())
                     .await
             {
                 conversation_context_attributions.push(SystemPromptAttribution {
@@ -944,10 +944,7 @@ async fn collect(
 
             if dynamic_prompts
                 && let Some(contribution) = effective
-                    .conversation_context_update_contribution_with_config(
-                        ctx,
-                        cap_config.config_value(),
-                    )
+                    .conversation_context_update_contribution(ctx, cap_config.config_value())
                     .await
             {
                 conversation_context_attributions.push(SystemPromptAttribution {

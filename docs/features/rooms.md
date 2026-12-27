@@ -3,7 +3,7 @@ title: Rooms
 description: Put people, Everruns agents and your users in one conversation with threads, files and memory. Agents wake when addressed and answer with send_message.
 sidebar:
   label: Rooms
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 A **room** is a conversation that belongs to your organization rather than to

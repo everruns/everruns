@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 480" fill="none">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 496" fill="none">
   <defs>
     <pattern id="er-dotgrid" width="20" height="20" patternUnits="userSpaceOnUse">
       <circle cx="1" cy="1" r="0.85" fill="#0A1636" fill-opacity="0.06"/>
@@ -31,8 +31,8 @@
   </style>
 
   <!-- Canvas -->
-  <rect width="880" height="480" fill="#FFFFFF"/>
-  <rect width="880" height="440" fill="url(#er-dotgrid)"/>
+  <rect width="880" height="496" fill="#FFFFFF"/>
+  <rect width="880" height="456" fill="url(#er-dotgrid)"/>
 
   <!-- ==================== CONTROL PLANE CONTAINER ==================== -->
   <rect x="242" y="18" width="458" height="128" fill="#FFFFFF" stroke="#D5D2C9" stroke-width="1"/>
@@ -109,6 +109,15 @@
   <text x="463" y="380" text-anchor="middle" class="title">Object Store (S3)</text>
   <text x="463" y="398" text-anchor="middle" class="code">10 s log ship · 7-day PITR</text>
 
+  <!-- File service (fsd) -->
+  <rect x="256" y="358" width="94" height="54" fill="#F5F5F3" stroke="#0A0A0A" stroke-width="1"/>
+  <text x="303" y="378" text-anchor="middle" class="title">File service</text>
+  <text x="303" y="392" text-anchor="middle" class="sub">fsd · stateless</text>
+  <text x="303" y="405" text-anchor="middle" class="code">/v1/fsd</text>
+  <!-- fsd -> Shards / Object Store -->
+  <polyline points="350,370 361,370 361,300 370,300" stroke="#0A1636" stroke-width="1.2" fill="none" marker-end="url(#arrow-navy)"/>
+  <line x1="350" y1="385" x2="370" y2="385" stroke="#0A1636" stroke-width="1.2" marker-end="url(#arrow-navy)"/>
+
   <!-- Internal DP arrows -->
   <line x1="350" y1="278" x2="370" y2="278" stroke="#0A1636" stroke-width="1.5" marker-end="url(#arrow-navy)"/>
   <line x1="556" y1="278" x2="574" y2="278" stroke="#0A1636" stroke-width="1.5" marker-start="url(#arrow-navy)" marker-end="url(#arrow-navy)"/>
@@ -177,16 +186,20 @@
 
   <polyline points="686,304 710,304 710,342 732,342" stroke="#0A1636" stroke-width="1.3" fill="none" marker-end="url(#arrow-navy)"/>
 
+  <!-- Sandboxes mount session files from fsd (through the proxy's public address) -->
+  <polyline points="799,374 799,436 303,436 303,414" stroke="#0A1636" stroke-width="1.2" fill="none" stroke-dasharray="5 2" marker-end="url(#arrow-navy)"/>
+  <text x="560" y="450" text-anchor="middle" class="edge-lbl">sandbox /workspace mounts (FUSE)</text>
+
   <!-- ==================== FOOTER LEGEND ==================== -->
-  <line x1="14" y1="444" x2="866" y2="444" stroke="#E6E3DC" stroke-width="1"/>
-  <line x1="16" y1="462" x2="40" y2="462" stroke="#0A1636" stroke-width="1.6" marker-end="url(#arrow-navy)"/>
-  <text x="48" y="466" class="footer">Request &amp; hot turn path</text>
+  <line x1="14" y1="460" x2="866" y2="460" stroke="#E6E3DC" stroke-width="1"/>
+  <line x1="16" y1="478" x2="40" y2="478" stroke="#0A1636" stroke-width="1.6" marker-end="url(#arrow-navy)"/>
+  <text x="48" y="482" class="footer">Request &amp; hot turn path</text>
 
-  <line x1="198" y1="462" x2="222" y2="462" stroke="#666666" stroke-width="1.2" stroke-dasharray="4 3" marker-end="url(#arrow-muted)"/>
-  <text x="230" y="466" class="footer">Async sync / S3 ship</text>
+  <line x1="198" y1="478" x2="222" y2="478" stroke="#666666" stroke-width="1.2" stroke-dasharray="4 3" marker-end="url(#arrow-muted)"/>
+  <text x="230" y="482" class="footer">Async sync / S3 ship</text>
 
-  <line x1="366" y1="462" x2="390" y2="462" stroke="#8A6A17" stroke-width="1.5" marker-end="url(#arrow-gold)"/>
-  <text x="398" y="466" class="footer">Ship-first durability</text>
+  <line x1="366" y1="478" x2="390" y2="478" stroke="#8A6A17" stroke-width="1.5" marker-end="url(#arrow-gold)"/>
+  <text x="398" y="482" class="footer">Ship-first durability</text>
 
-  <text x="866" y="466" text-anchor="end" class="code">Turns never touch API server or PostgreSQL</text>
+  <text x="866" y="482" text-anchor="end" class="code">Turns never touch API server or PostgreSQL</text>
 </svg>

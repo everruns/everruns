@@ -48,7 +48,6 @@ import {
 } from "@/lib/repositories-config";
 import { useCreateSession } from "@/hooks/use-sessions";
 import { getDisplayName } from "@/lib/entity-lifecycle";
-import { isHarnessDeprecated } from "@/lib/harness-deprecation";
 import type { CreateSessionRequest } from "@/lib/api/types";
 
 const playgroundDraftSchema = z.strictObject({
@@ -78,20 +77,12 @@ export function NewPlaygroundChatForm({
   const { data: allAgents = [], isLoading: agentsLoading } = useAgents();
   const agents = allAgents.filter((a) => !(a.name === "platform-chat"));
   const { data: allHarnesses = [], isLoading: harnessesLoading } = useHarnesses();
-  const availableHarnesses = allHarnesses.filter(
-    (h) => !h.is_built_in || !h.name.startsWith("platform-chat"),
-  );
+  const availableHarnesses = allHarnesses;
   const createSession = useCreateSession();
   const [selection, setSelection] = useState(
     initialAgentId ? `${AGENT_VALUE_PREFIX}${initialAgentId}` : "",
   );
-  const [showDeprecated, setShowDeprecated] = useState(false);
-  const harnesses = availableHarnesses.filter(
-    (harness) =>
-      showDeprecated ||
-      selection === `${HARNESS_VALUE_PREFIX}${harness.name}` ||
-      !isHarnessDeprecated(harness),
-  );
+  const harnesses = availableHarnesses;
   const [sandbox, setSandbox] = useState("");
   // `undefined` until the person touches the list: the agent's own set applies.
   const [repositories, setRepositories] = useState<RepositoryEntry[] | undefined>(undefined);
@@ -104,9 +95,6 @@ export function NewPlaygroundChatForm({
   const selectedHarness = selection.startsWith(HARNESS_VALUE_PREFIX)
     ? harnesses.find((harness) => harness.name === selection.slice(HARNESS_VALUE_PREFIX.length))
     : undefined;
-  const usesManagedBashkitSandbox =
-    selectedHarness?.name === "bashkit-worker" ||
-    selectedAgent?.effective_harness?.name === "bashkit-worker";
   const sandboxTemplates = selectedAgent?.sandbox_policy?.templates ?? {};
   const sandboxNames = Object.keys(sandboxTemplates);
   const sandboxMode =
@@ -117,13 +105,13 @@ export function NewPlaygroundChatForm({
   const isRepositories = (capability: { ref: string }) =>
     capability.ref === REPOSITORIES_CAPABILITY_ID;
   const agentRepositoriesConfig = selectedAgent?.capabilities?.find(isRepositories)?.config;
-  const harnessId = selectedAgent?.effective_harness?.id;
+  const harnessName = selectedAgent?.effective_harness?.name;
   const worksOnRepositories =
     !!selectedAgent &&
     (selectedAgent.capabilities?.some(isRepositories) === true ||
-      (!!harnessId &&
+      (!!harnessName &&
         allHarnesses
-          .find((harness) => harness.id === harnessId)
+          .find((harness) => harness.name === harnessName)
           ?.capabilities?.some(isRepositories) === true));
   const pickedRepositories =
     repositories ?? readRepositoriesConfig(agentRepositoriesConfig).repositories;
@@ -201,7 +189,7 @@ export function NewPlaygroundChatForm({
     }
     setError(null);
     const binding: Partial<CreateSessionRequest> = selection.startsWith(HARNESS_VALUE_PREFIX)
-      ? { harness_name: selection.slice(HARNESS_VALUE_PREFIX.length) }
+      ? { harness: selection.slice(HARNESS_VALUE_PREFIX.length) }
       : { agent_id: selection.slice(AGENT_VALUE_PREFIX.length) };
 
     const repositoriesConfig =
@@ -268,18 +256,6 @@ export function NewPlaygroundChatForm({
               group: "Agents",
             })),
           ]}
-          footer={
-            availableHarnesses.some(isHarnessDeprecated) ? (
-              <button
-                type="button"
-                className="w-full px-2 py-1.5 text-left text-sm text-muted-foreground"
-                onClick={() => setShowDeprecated((shown) => !shown)}
-                aria-pressed={showDeprecated}
-              >
-                {showDeprecated ? ui("Hide deprecated") : ui("Show deprecated")}
-              </button>
-            ) : undefined
-          }
         />
         {selectedAgent?.sandbox_policy && sandboxNames.length > 0 && sandboxMode !== "fixed" ? (
           <Select value={selectedSandbox} onValueChange={setSandbox}>
@@ -308,11 +284,6 @@ export function NewPlaygroundChatForm({
           <div className="border bg-muted/40 px-3 py-2 text-sm">
             <span className="text-muted-foreground">{ui("Sandbox:")} </span>
             {selectedSandbox} {ui("· fixed by Agent")}
-          </div>
-        ) : usesManagedBashkitSandbox ? (
-          <div className="border bg-muted/40 px-3 py-2 text-sm">
-            <span className="text-muted-foreground">{ui("Sandbox:")} </span>
-            {ui("Bashkit Virtual Workspace · fixed by Bashkit Worker")}
           </div>
         ) : null}
         {worksOnRepositories && selectedAgent ? (

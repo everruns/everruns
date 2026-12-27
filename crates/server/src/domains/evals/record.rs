@@ -50,18 +50,27 @@ pub struct ArtifactSpec {
 /// - `Session`: mirrors `CreateSessionRequest` — full control over session creation parameters.
 /// - `External`: labels imported results.
 ///
-/// Resolution order: EvalRun.target → EvalCase.target → Eval.target → org default harness.
+/// Resolution order: EvalRun.target → EvalCase.target → Eval.target, then the
+/// agent's harness, then Base.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, ToSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum EvalTarget {
     /// Session creation parameters (mirrors CreateSessionRequest).
     Session {
-        /// Harness for the session. If omitted, org default harness is used.
-        #[serde(skip_serializing_if = "Option::is_none")]
-        #[schema(value_type = Option<String>)]
+        /// Internal: a resolved harness row id. Targets stored before harnesses
+        /// became named presets carry it; the API takes `harness`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schema(ignore)]
         harness_id: Option<HarnessId>,
-        /// Addressable harness name (alternative to harness_id).
-        #[serde(skip_serializing_if = "Option::is_none")]
+        /// Harness preset name (`base`, `conversation`, `worker`, `coding`).
+        /// If omitted, the agent's harness is used, then Base.
+        #[serde(
+            default,
+            rename = "harness",
+            alias = "harness_name",
+            skip_serializing_if = "Option::is_none"
+        )]
+        #[schema(example = "worker")]
         harness_name: Option<String>,
         /// Agent to work in this session.
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -261,7 +270,7 @@ pub fn validate_target(target: &Option<EvalTarget>) -> anyhow::Result<()> {
         && harness_id.is_some()
         && harness_name.is_some()
     {
-        anyhow::bail!("harness_id and harness_name are mutually exclusive in eval target");
+        anyhow::bail!("an eval target names one harness");
     }
     Ok(())
 }
@@ -816,7 +825,7 @@ mod tests {
         assert!(json.get("harness_id").is_some());
         assert!(json.get("model_id").is_some());
         assert!(json.get("system_prompt").is_none()); // skip_serializing_if
-        assert!(json.get("harness_name").is_none());
+        assert!(json.get("harness").is_none());
         assert!(json.get("max_iterations").is_none());
 
         let parsed: EvalTarget = serde_json::from_value(json).unwrap();

@@ -357,6 +357,7 @@ mod tests {
                                 Some(("docs.example.test".to_string(), pinned))
                             },
                             scope: None,
+                            own_service: false,
                         }
                     );
                 }

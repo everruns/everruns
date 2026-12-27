@@ -46,7 +46,7 @@ export const agentDraftPatchSchema = z
     short_description: z.string().optional(),
     system_prompt: z.string().optional(),
     tags: z.string().optional(),
-    harness_id: z.string().optional(),
+    harness: z.string().optional(),
     default_model_id: z.string().optional(),
     model_preset: z.string().optional(),
     communication: z.enum(["direct", "explicit"]).optional(),

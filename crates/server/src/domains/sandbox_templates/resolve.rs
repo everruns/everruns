@@ -24,13 +24,7 @@ use crate::domains::sandbox_templates::types::{
 /// Precedence matters: a harness carrying both a managed sandbox and the
 /// in-process shell runs its real work in the sandbox, so that is the
 /// Sandbox to report.
-const COMPUTE_CAPABILITIES: &[&str] = &[
-    "session_sandbox",
-    "container_sandbox",
-    "daytona",
-    "e2b",
-    "bashkit_shell",
-];
+const COMPUTE_CAPABILITIES: &[&str] = &["session_sandbox", "daytona", "e2b", "bashkit_shell"];
 
 fn full_machine() -> SandboxCapabilities {
     SandboxCapabilities {
@@ -219,12 +213,6 @@ pub fn sandbox_from_capabilities(capabilities: &[CapabilityRef]) -> SessionSandb
             "e2b" => (
                 "managed",
                 Some("e2b".to_string()),
-                managed_capabilities(false),
-                "provider_snapshot",
-            ),
-            "container_sandbox" => (
-                "container",
-                Some("docker".to_string()),
                 managed_capabilities(false),
                 "provider_snapshot",
             ),
@@ -581,7 +569,6 @@ mod tests {
             CapabilityRef::with_config("session_sandbox", json!({ "provider": "daytona" })),
             capability("daytona"),
             capability("e2b"),
-            capability("container_sandbox"),
         ] {
             let view = sandbox_from_capabilities(&[capability]);
 

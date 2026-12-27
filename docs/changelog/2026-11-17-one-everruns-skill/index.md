@@ -4,7 +4,7 @@ description: The Everruns skill now covers the Framework, self-hosting and agent
 date: 2026-11-17
 kind: improvement
 significance: notable
-products: [platform, framework, cli, cloud]
+products: [platform, framework, cli]
 release: "0.54.0"
 surfaces: [agent, cli]
 links:

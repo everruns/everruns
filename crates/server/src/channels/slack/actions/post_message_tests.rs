@@ -102,7 +102,7 @@ async fn neutral_tool_posts_to_its_input_thread_and_returns_an_editable_receipt(
 }
 
 #[tokio::test]
-async fn answer_goes_to_the_thread_of_the_message_that_steered_the_turn() {
+async fn a_turn_holding_messages_from_two_threads_must_name_the_one_it_answers() {
     let (fixture, session, app, endpoint) = setup().await;
     let slack = crate::channels::slack::events::tests_support::mock_provider().await;
     Mock::given(method("POST"))
@@ -121,19 +121,33 @@ async fn answer_goes_to_the_thread_of_the_message_that_steered_the_turn() {
             reply_to: None,
         })
     };
-    // A second question steers the running turn; the answer belongs under it.
-    input(&fixture, session, &app, &endpoint, "D1", "7.8", true).await;
+    // A follow-up in the turn's own thread keeps the answer there.
+    input(&fixture, session, &app, &endpoint, "D1", "3.4", true).await;
     post().await.unwrap();
-    // An input without signed Slack provenance cannot redirect the post.
+    // An input without signed Slack provenance cannot redirect or block it.
     input(&fixture, session, &app, &endpoint, "D1", "9.9", false).await;
     post().await.unwrap();
+    // A question from another thread makes the target ambiguous: the post
+    // is refused, naming both threads, instead of landing under the newest
+    // question (the 2026-12-17 Housekeeping misfire).
+    input(&fixture, session, &app, &endpoint, "D1", "7.8", true).await;
+    match post().await {
+        Err(SlackActionError::InvalidArgument(message)) => {
+            assert!(
+                message.contains("3.4") && message.contains("7.8"),
+                "{message}"
+            );
+            assert!(message.contains("reply_to"), "{message}");
+        }
+        other => panic!("expected the two-thread refusal, got {other:?}"),
+    }
     let threads: Vec<Value> =
         crate::channels::slack::events::tests_support::provider_requests(&slack)
             .await
             .iter()
             .map(|r| serde_json::from_slice::<Value>(&r.body).unwrap()["thread_ts"].clone())
             .collect();
-    assert_eq!(threads, vec![json!("7.8"), json!("3.4")]);
+    assert_eq!(threads, vec![json!("3.4"), json!("3.4")]);
 }
 
 #[tokio::test]
@@ -910,6 +924,25 @@ async fn a_wake_up_turn_reports_to_the_sessions_thread_instead_of_dropping_it() 
 }
 
 #[tokio::test]
+async fn a_wake_up_in_a_channel_session_answers_in_the_newest_thread_not_top_level() {
+    // A thread result carries on the talk that started the work, so it
+    // belongs in that thread even when the session covers the whole channel
+    // (Housekeeping's follow-ups landed top-level on 2026-12-17).
+    let (fixture, session, app, endpoint) = setup_bound("per_channel").await;
+    let slack = slack_ok().await;
+    input(&fixture, session, &app, &endpoint, "C1", "3.4", true).await;
+    let wake = wake_input(&fixture, session).await;
+    post_reply(&fixture, session, &slack, wake, None)
+        .await
+        .unwrap();
+    let payloads =
+        posted(&crate::channels::slack::events::tests_support::provider_requests(&slack).await);
+    assert_eq!(payloads.len(), 1);
+    assert_eq!(payloads[0]["channel"], "C1");
+    assert_eq!(payloads[0]["thread_ts"], "3.4");
+}
+
+#[tokio::test]
 async fn a_wake_up_turn_without_a_signed_slack_input_still_has_no_slack_session() {
     let (fixture, session, app, endpoint) = setup_bound("per_channel").await;
     let slack = slack_ok().await;
@@ -959,5 +992,59 @@ async fn reply_to_an_unknown_unsigned_or_malformed_reference_is_refused() {
         crate::channels::slack::events::tests_support::provider_requests(&slack)
             .await
             .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn reply_to_channel_starts_new_talk_at_the_top_of_a_channel_session() {
+    // Housekeeping's daily report (2026-12-18) came due in a turn a threaded
+    // message had started and landed in that thread. `reply_to: "channel"`
+    // posts it at the top of the channel, even while the turn holds messages
+    // from two threads.
+    let (fixture, session, app, endpoint) = setup_bound("per_channel").await;
+    let slack = slack_ok().await;
+    let turn_input = input(&fixture, session, &app, &endpoint, "C1", "3.4", true).await;
+    input(&fixture, session, &app, &endpoint, "C1", "7.8", true).await;
+    // An unsigned input claiming another channel cannot pick the target.
+    input(&fixture, session, &app, &endpoint, "C_EVIL", "6.6", false).await;
+    post_reply(&fixture, session, &slack, turn_input, Some("channel"))
+        .await
+        .unwrap();
+    let payloads =
+        posted(&crate::channels::slack::events::tests_support::provider_requests(&slack).await);
+    assert_eq!(payloads.len(), 1);
+    assert_eq!(payloads[0]["channel"], "C1");
+    assert!(payloads[0].get("thread_ts").is_none(), "{}", payloads[0]);
+}
+
+#[tokio::test]
+async fn reply_to_channel_is_refused_in_a_session_that_follows_one_thread() {
+    let (fixture, session, app, endpoint) = setup_bound("per_thread").await;
+    let slack = slack_ok().await;
+    let turn_input = input(&fixture, session, &app, &endpoint, "C1", "3.4", true).await;
+    let result = post_reply(&fixture, session, &slack, turn_input, Some("channel")).await;
+    match result {
+        Err(SlackActionError::InvalidArgument(message)) => {
+            assert!(message.contains("leave reply_to out"), "{message}")
+        }
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+    assert!(
+        crate::channels::slack::events::tests_support::provider_requests(&slack)
+            .await
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn reply_to_channel_without_a_signed_slack_input_has_no_slack_session() {
+    let (fixture, session, app, endpoint) = setup_bound("per_channel").await;
+    let slack = slack_ok().await;
+    input(&fixture, session, &app, &endpoint, "C_EVIL", "6.6", false).await;
+    let wake = wake_input(&fixture, session).await;
+    let result = post_reply(&fixture, session, &slack, wake, Some("channel")).await;
+    assert!(
+        matches!(result, Err(SlackActionError::NoSlackSession)),
+        "{result:?}"
     );
 }

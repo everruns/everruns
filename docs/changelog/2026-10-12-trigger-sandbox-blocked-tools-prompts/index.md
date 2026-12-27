@@ -4,7 +4,7 @@ description: "Trigger-started sessions use the organization sandbox account, too
 date: 2026-10-12
 kind: fix
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [ui, api, agent]
 links:
   docs: [/features/sandbox-templates/, /built-ins/harnesses/base/]

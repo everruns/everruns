@@ -1,4 +1,4 @@
-// OAuth service for Google and GitHub authentication
+// OAuth service for Google and GitHub authentication (OpenID Connect: oidc.rs)
 // Decision: Manual OAuth2 implementation to avoid http crate version conflicts
 // Decision: Support account linking by email
 
@@ -13,6 +13,7 @@ use super::config::{GitHubConnectionConfig, GitHubOAuthConfig, GoogleOAuthConfig
 pub enum OAuthProvider {
     Google,
     GitHub,
+    Oidc,
 }
 
 impl OAuthProvider {
@@ -20,6 +21,7 @@ impl OAuthProvider {
         match self {
             OAuthProvider::Google => "google",
             OAuthProvider::GitHub => "github",
+            OAuthProvider::Oidc => super::oidc::OIDC_ROUTE_ID,
         }
     }
 
@@ -27,6 +29,7 @@ impl OAuthProvider {
         match s.to_lowercase().as_str() {
             "google" => Some(OAuthProvider::Google),
             "github" => Some(OAuthProvider::GitHub),
+            super::oidc::OIDC_ROUTE_ID => Some(OAuthProvider::Oidc),
             _ => None,
         }
     }

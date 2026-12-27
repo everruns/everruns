@@ -4,7 +4,7 @@ description: "Tool search reveals keep the cached tool list on current Claude mo
 date: 2026-10-12
 kind: improvement
 significance: notable
-products: [platform, cloud, framework]
+products: [platform, framework]
 surfaces: [agent, ui, api]
 release: "0.48.0"
 links:

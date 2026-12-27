@@ -4,7 +4,7 @@ description: Every everruns CLI command, grouped by what it manages, with flags 
 sidebar:
   label: Overview
   order: 0
-appliesTo: [platform, cloud]
+appliesTo: [platform]
 ---
 
 <!-- Generated from the everruns CLI by `UPDATE_CLI_REFERENCE=1 cargo test -p everruns-cli the_cli_reference`. Edit command descriptions and examples in the code, not here. -->
@@ -51,7 +51,7 @@ Every command below is also in `everruns --help`, and an agent running on Everru
 | [`durable`](/reference/cli/durable/) | Durable scheduled tasks and their executions. |
 | [`evals`](/reference/cli/evals/) | Evaluation cases, runs, results and scores. |
 | [`files`](/reference/cli/files/) | Sync files between a local folder and a session |
-| [`harnesses`](/reference/cli/harnesses/) | Reusable base setups (prompt plus capabilities) agents build on. |
+| [`harnesses`](/reference/cli/harnesses/) | Built-in runtime presets (base, conversation, worker, coding) agents run on. |
 | [`health-issues`](/reference/cli/health-issues/) | Operational problems detected in this installation. |
 | [`history`](/reference/cli/history/) | Recorded changes to entities: list, compare, restore. |
 | [`images`](/reference/cli/images/) | Uploaded images. |

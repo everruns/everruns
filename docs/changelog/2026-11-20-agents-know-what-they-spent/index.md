@@ -4,7 +4,7 @@ description: "get_session_info now returns the session's spend: model calls, bac
 date: 2026-11-20
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 release: "0.54.0"
 surfaces: [api]
 links:

@@ -4,7 +4,7 @@ description: The image generation capability can now use Meta's Muse image model
 date: 2026-09-11
 kind: feature
 significance: minor
-products: [platform, cloud]
+products: [platform]
 surfaces: [agent]
 release: "0.26.0"
 links:

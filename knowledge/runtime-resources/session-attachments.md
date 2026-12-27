@@ -76,7 +76,7 @@ mostly never become attachments at all:
 | REST messages | Any input part. Inline base64 images are stored in the plaintext `events.data` column and its search vector. | [`messages.rs`](../../crates/server/src/api/messages.rs) |
 | Slack (server) | Images forward Slack's `url_private`, which needs the bot token, straight to the provider (nothing downloads it). Every other file becomes `[Attached file: name (mime)]`. Thread backfill ignores files. | [`inbound.rs`](../../crates/server/src/channels/slack/events/inbound.rs), [`host.rs`](../../crates/core/src/channel_runtime/host.rs) |
 | Slack (embedded integration) | Every file, images included, becomes name and type text. | [`slack_channel`](../../crates/integrations/src/slack_channel/mod.rs) |
-| AG-UI, Public Chat | The trigger message is flattened with `to_text()`; inline image, audio, document parts are dropped silently. Only a separate image upload route plus `forwardedProps.imageIds` works. | [`ag_ui/mod.rs`](../../crates/server/src/channels/ag_ui/mod.rs) |
+| AG-UI | The trigger message is flattened with `to_text()`; inline image, audio, document parts are dropped silently. Only a separate image upload route plus `forwardedProps.imageIds` works. | [`ag_ui/mod.rs`](../../crates/server/src/channels/ag_ui/mod.rs) |
 | A2A | Only text parts are read; `FilePart` (bytes or URI) is dropped silently. PACT rejects non-text parts. | [`a2a/mod.rs`](../../crates/server/src/channels/a2a/mod.rs), [`pact.rs`](../../crates/server/src/channels/a2a/pact.rs) |
 | Agent execution API, MCP `session_send_message`, webhook, Poppy, voice, CLI | Text only. | [`api_sessions.rs`](../../crates/server/src/domains/agent_channels/api_sessions.rs) |
 
@@ -215,8 +215,7 @@ store files as uploads of the caller's org
   `url_private_download`, which needs `files:read`) is sent only to its own
   host, never to wherever a redirect points.
 - **Policy**: 25 MiB per file and 10 files per message by default
-  (`AttachmentPolicy`, set per host; a surface may pass a stricter one, as
-  Public Chat does). The media type is checked against
+  (`AttachmentPolicy`, set per host; a surface may pass a stricter one). The media type is checked against
   the bytes: a declared image, PDF or zip type the bytes contradict is stored
   as `application/octet-stream` and sent as a label only.
 - **Failures become notes.** A file that cannot be taken becomes a text part
@@ -234,7 +233,7 @@ store files as uploads of the caller's org
 | Surface | Change |
 |---|---|
 | Slack (server) | Done: every file in the triggering message is downloaded with the bot token. Remote files (Google Drive and similar) keep their link in the text. Embedded Slack (Framework) downloads the same way through the runtime egress (`ChannelsBuilder::egress` overrides it); files are kept in the session's own files with `Session::attach`. |
-| AG-UI, Public Chat | Done: image, audio, video and document parts of the trigger message go through intake (inline data, `data:` URLs, downloads); a provider file handle is described by its id; `imageIds` keeps working. Public Chat visitors are anonymous, so it takes at most 3 files of up to 10 MiB, inline only: a URL part becomes a note instead of a download made on the visitor's behalf ([`AttachmentPolicy::anonymous`](../../crates/core/src/channel_runtime/attachments.rs)). |
+| AG-UI | Done: image, audio, video and document parts of the trigger message go through intake (inline data, `data:` URLs, downloads); a provider file handle is described by its id; `imageIds` keeps working. |
 | A2A | Done: 0.3 `file` parts and 1.0 `raw` / `url` parts go through intake. PACT stays text only: PACT 1.0 §4.1 requires `CONTENT_TYPE_NOT_SUPPORTED` for any part that is not text. |
 | Agent execution API, MCP `agent_run` / `session_send_message` | Done: a `files` list (base64 `data` or `url` per file) goes through intake. Upload ids are refused on the execution API, since a caller has no upload route and ids are scoped to the org. The card advertises images and files. |
 | serve | Done: `POST /v1/platform/sessions/{id}/messages` (and the agent's own `/v1/channels/{agent}/sessions/{id}/messages`) takes the same `files` list as the execution API, through the same intake; each file is kept with `Session::attach`. Channel files (Slack) are kept the same way. The card advertises images and files. |
@@ -320,4 +319,4 @@ durable on the server, copied on fork, and read-only to the model.
    2b. `read_file` returns PDFs as native documents.
    2c. Zip attachments unpack to a read-only folder next to the archive.
 3. **One intake path.** `AttachmentIntake` with policy and notes, then Slack,
-   AG-UI and Public Chat, A2A and PACT, execution API and MCP.
+   AG-UI and Work Chat, A2A and PACT, execution API and MCP.

@@ -4,7 +4,7 @@ description: "A new acts_as setting picks whose GitHub identity the tools use, a
 date: 2026-10-12
 kind: improvement
 significance: minor
-products: [platform, cloud]
+products: [platform]
 surfaces: [agent]
 release: "0.48.0"
 links:

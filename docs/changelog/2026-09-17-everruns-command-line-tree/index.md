@@ -4,7 +4,7 @@ description: Every Everruns operation now has one noun-verb spelling with --help
 date: 2026-09-17
 kind: feature
 significance: major
-products: [platform, cloud, cli, framework]
+products: [platform, cli, framework]
 surfaces: [cli, agent, code]
 release: "0.29.0"
 links:

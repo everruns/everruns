@@ -4,7 +4,7 @@ description: The experimental computer_use capability drives a Browserless page 
 date: 2026-10-03
 kind: feature
 significance: notable
-products: [platform, cloud]
+products: [platform]
 surfaces: [agent]
 release: "0.35.0"
 links:

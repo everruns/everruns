@@ -246,26 +246,36 @@ impl ReasonAtom {
                 llm_messages_for_call.clone(),
                 llm_config,
             );
-            let stream_result =
-                if let Some(remaining) = remaining_retry_time(&retry_config, retry_started_at) {
-                    match everruns_contracts::rt::timeout(remaining, open_stream).await {
-                        Ok(result) => result,
-                        Err(_) => {
-                            compaction_lifecycle.fail_if(provider_managed).await;
-                            let error = durable_retry::budget_exhausted(
-                                &stream_retry_metadata,
-                                retry_started_at,
-                                last_failure.as_deref(),
-                            );
-                            failed_generation
-                                .emit(&error, None, &stream_retry_metadata)
-                                .await;
-                            return Err(error);
-                        }
-                    }
+            let stream_result = if retry_started_at.is_some() {
+                let remaining =
+                    remaining_retry_time(&retry_config, retry_started_at).unwrap_or_default();
+                // A zero-duration timeout can still poll an immediately ready provider.
+                let result = if remaining.is_zero() {
+                    drop(open_stream);
+                    None
                 } else {
-                    open_stream.await
+                    everruns_contracts::rt::timeout(remaining, open_stream)
+                        .await
+                        .ok()
                 };
+                match result {
+                    Some(result) => result,
+                    None => {
+                        compaction_lifecycle.fail_if(provider_managed).await;
+                        let error = durable_retry::budget_exhausted(
+                            &stream_retry_metadata,
+                            retry_started_at,
+                            last_failure.as_deref(),
+                        );
+                        failed_generation
+                            .emit(&error, None, &stream_retry_metadata)
+                            .await;
+                        return Err(error);
+                    }
+                }
+            } else {
+                open_stream.await
+            };
             let stream_result = stream_result.map_err(|error| {
                 if has_provider_executed_tools {
                     durable_retry::without_retry(error)

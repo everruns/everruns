@@ -12,13 +12,13 @@ Requires Rust 1.100, Node 24, the wasm32 target and wasm-bindgen-cli 0.2.129:
 ```sh
 rustup target add wasm32-unknown-unknown
 cargo install wasm-bindgen-cli --version 0.2.129 --locked
-cd crates/durable-object/worker && npm ci && cd ../../..
+cd examples/durable-object/worker && npm ci && cd ../../..
 bash examples/durable-object-agent/build.sh
 cd examples/durable-object-agent
 umask 077
 printf 'AUTHORITY_TOKEN=%s\nAPI_TOKEN=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > .dev.vars
 # Add OPENAI_API_KEY to .dev.vars without committing it.
-../../crates/durable-object/worker/node_modules/.bin/wrangler dev
+../durable-object/worker/node_modules/.bin/wrangler dev
 ```
 
 The default provider is OpenAI with `gpt-6-luna`. Compile with `AGENT_MODEL` to
@@ -69,7 +69,7 @@ assuming every Framework feature combination fits.
 ## Qualify a backend
 
 The test-only scripted provider and fault injection live under
-`crates/durable-object/worker/test`, separate from this real-model example.
+`examples/durable-object/worker/test`, separate from this real-model example.
 The test commits a KV effect, loses its owner before tool completion, makes no
 application requests during recovery, and requires a completed turn on its first
 read. It also checks admission deduplication, immutable builds and stale writes.
