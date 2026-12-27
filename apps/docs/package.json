@@ -27,7 +27,7 @@
     "@astrojs/markdown-satteri": "^0.4.10",
     "@astrojs/starlight": "^0.43.1",
     "@everruns/generative-ui": "file:../ui/generative-ui",
-    "@fontsource-variable/geist": "^5.3.0",
+    "@fontsource-variable/geist": "^5.3.1",
     "@fontsource-variable/geist-mono": "^5.3.0",
     "astro": "^7.4.13",
     "js-yaml": "^4.3.2",
