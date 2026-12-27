@@ -1,8 +1,0 @@
-name = "revenue-analyst"
-
-[secrets]
-# Beyond the ones connections and channels declare themselves.
-required = []
-
-[deploy]
-target = "everruns-cloud"

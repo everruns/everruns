@@ -504,7 +504,7 @@ function AddBinding({
                 {ui("web_fetch and Bashkit send {placement} only to this URL.", {
                   placement: placementPreview(auth, field, name),
                 })}{" "}
-                {ui("Daytona, E2B, and Modal commands run without this credential.")}
+                {ui("Daytona commands run without this credential.")}
               </p>
             </>
           ) : (

@@ -41,6 +41,7 @@ build/
 
 # AI
 .claude/*.local.json
+.impeccable/
 
 
 # Local data (PostgreSQL, Valkey, etc.)

@@ -68,7 +68,7 @@ pub struct ListOrganizationConnections {
 #[command(
     name = "list_organization_connections",
     category = "organizations",
-    description = "List the organization's provider accounts (sandbox provider accounts such as Daytona or E2B, and web search accounts): id, name, provider, provider username, and timestamps. Metadata only, never credentials. Use an id as a Sandbox Template's connection or a web search account. Organization admins only.",
+    description = "List the organization's provider accounts (sandbox provider accounts such as Daytona, and web search accounts): id, name, provider, provider username, and timestamps. Metadata only, never credentials. Use an id as a Sandbox Template's connection or a web search account. Organization admins only.",
     method = "GET",
     path = "/v1/platform/orgs/{org}/organization-connections",
     policy = ORG_PROVIDER_ACCOUNTS_VIEW,

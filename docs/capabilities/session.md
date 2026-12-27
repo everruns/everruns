@@ -48,7 +48,7 @@ this session has spent so far in USD.
 - **Images** from `generate_image` and `edit_image`, priced from their usage.
 - **Sandboxes**: running and stopped time, priced by your organization's price
   list when it has a `sandbox.time` rate, otherwise by the provider's published
-  rate for the sandbox's size (Daytona, E2B, Modal).
+  rate for the sandbox's size (Daytona).
 - **Subagents** the session started, each with its own whole spend.
 
 It also returns `current_turn_usd` (this turn so far), `wasted_usd` (calls in

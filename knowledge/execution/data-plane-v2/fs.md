@@ -84,7 +84,7 @@ Only the root pointer and the delta need consistency, and both live in the shard
 
 `SessionFileSystem` gets a shard implementation that combines the shard client, the delta, the tree and the chunk cache. The file system tools, bashkit's file system adapter and `MountFs` stay as they are; only the backend changes. Grep walks cached content in the executor. For big workspaces, a trigram index built during compaction (and stored in S3) cuts the number of files read; that is stage 2.
 
-### Sandboxes (Daytona, E2B, Modal, boxd)
+### Sandboxes (Daytona and Kubernetes)
 
 **Superseded 2026-12-07 for sync mode** (owner decision, "session files and disposable machines"): nothing is copied back from a sandbox after a call. The session's files are pushed one way before a call; the sandbox's disk is disposable and is the truth for what the agent makes in it; the agent saves a file with `keep_file` (one file, up to 32 MiB, under a process-wide byte budget). A lost sandbox is replaced with the session's files and the agent's next command is told the rest is gone. Why: the per-call scan and bulk read ran both live executors out of memory on 2026-12-07, and a restore from the synced subset misled agents. Mount mode (below) is the planned way to make `/workspace` itself durable where FUSE works. Code: `crates/agentd/src/sandbox.rs`, `crates/capabilities/src/capabilities/environment_keep_tool.rs`.
 

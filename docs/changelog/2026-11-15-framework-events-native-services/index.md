@@ -28,5 +28,5 @@ let outbox = SqliteStore::open("private-triggers.sqlite")?;
 
 ## Update 2026-12-27
 
-The Cursor service is removed. Browserless and E2B remain; see
+The Cursor service is removed. Browserless remains; see
 [Cursor Cloud Agents integration removed](/changelog/2026-12-27-cursor-integration-removed/).

@@ -1,27 +1,17 @@
-//! Application-owned Browserless and E2B credentials; real native tools.
-//! Choose one: service_credentials browserless|e2b [TASK]
-//! cargo run -p everruns --features openai,browserless,e2b --example service_credentials -- e2b
+//! Application-owned Browserless credentials; real native tools.
+//! cargo run -p everruns --features openai,browserless --example service_credentials -- [TASK]
 use everruns::{Agent, Engine, Model, OpenAI, services::ApiKey};
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let service = std::env::args().nth(1).ok_or("Choose browserless or e2b")?;
-    let builder=Agent::builder().instructions("Use the selected native integration to complete the request. Never print credentials. Release browsers and delete sandboxes you create after finishing, including after a tool failure.").model(Model::new("gpt-6.2-sol",OpenAI::from_env()?));
-    let (builder, default_task) = match service.as_str() {
-        "browserless" => (
-            builder.browserless(ApiKey::new(std::env::var("BROWSERLESS_API_TOKEN")?)),
-            "Open https://example.com, report the title, and close the browser.",
-        ),
-        "e2b" => (
-            builder.e2b(ApiKey::new(std::env::var("E2B_API_KEY")?)),
-            "Create a sandbox, run python3 to compute sum(range(100)), and delete the sandbox.",
-        ),
-        _ => return Err("Choose browserless or e2b".into()),
-    };
-    let agent = builder.build()?;
+    let agent = Agent::builder()
+        .instructions("Use the browser tools to complete the request. Never print credentials. Release browsers after finishing, including after a tool failure.")
+        .model(Model::new("gpt-6.2-sol", OpenAI::from_env()?))
+        .browserless(ApiKey::new(std::env::var("BROWSERLESS_API_TOKEN")?))
+        .build()?;
     let session = Engine::new().create(agent);
-    let task = std::env::args()
-        .nth(2)
-        .unwrap_or_else(|| default_task.into());
+    let task = std::env::args().nth(1).unwrap_or_else(|| {
+        "Open https://example.com, report the title, and close the browser.".into()
+    });
     let turn = session.run(task).await?;
     if !turn.success {
         return Err(format!("Agent failed: {:?}", turn.error).into());

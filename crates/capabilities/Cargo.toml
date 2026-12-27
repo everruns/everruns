@@ -49,15 +49,12 @@ hosted-integration-catalog = [
     "leased-cleanup",
     "dep:everruns-integrations",
     "everruns-integrations/bashkit",
-    "everruns-integrations/boxd",
     "everruns-integrations/brave-search",
     "everruns-integrations/brave-search-hosted",
     "everruns-integrations/browserless",
     "everruns-integrations/daytona",
     "everruns-integrations/duckduckgo",
-    "everruns-integrations/e2b",
     "everruns-integrations/github",
-    "everruns-integrations/modal",
     "everruns-integrations/image-generation",
     "everruns-integrations/video-generation",
     "everruns-integrations/kubernetes-sandbox",
@@ -74,12 +71,9 @@ hosted-integration-catalog = [
 # sweeps leases, plain agentd included, without the hosted catalog.
 leased-cleanup = [
     "dep:everruns-integrations",
-    "everruns-integrations/boxd",
     "everruns-integrations/browserless",
     "everruns-integrations/daytona",
-    "everruns-integrations/e2b",
     "everruns-integrations/kubernetes-sandbox",
-    "everruns-integrations/modal",
 ]
 # Outbound A2A delegation is product-owned and optional for lightweight hosts.
 a2a = ["everruns-core/a2a", "dep:url"]

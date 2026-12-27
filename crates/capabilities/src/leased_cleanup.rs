@@ -16,9 +16,6 @@ use everruns_core::{
 use tracing::warn;
 
 const DAYTONA_SNAPSHOT_SECRET_PREFIX: &str = "daytona_sandbox:";
-const E2B_SANDBOX_SECRET_PREFIX: &str = "e2b_sandbox:";
-const MODAL_SANDBOX_SECRET_PREFIX: &str = everruns_integrations::modal::MODAL_SANDBOX_SECRET_PREFIX;
-const BOXD_SANDBOX_SECRET_PREFIX: &str = everruns_integrations::boxd::BOXD_SANDBOX_SECRET_PREFIX;
 const BROWSERLESS_SESSION_KEY: &str = "browserless_browser_session";
 
 /// Release `resource` at its provider; what was done.
@@ -35,9 +32,6 @@ pub async fn cleanup_resource(
 
     match (resource.provider.as_str(), resource.resource_type.as_str()) {
         ("daytona", "sandbox") => cleanup_daytona(resource, storage_store, &token).await,
-        ("e2b", "sandbox") => cleanup_e2b(resource, storage_store, &token).await,
-        ("modal", "sandbox") => cleanup_modal(resource, storage_store, &token).await,
-        ("boxd", "sandbox") => cleanup_boxd(resource, storage_store, &token).await,
         ("browserless", "browser_session") => {
             cleanup_browserless(resource, storage_store, &token).await
         }
@@ -125,78 +119,6 @@ async fn cleanup_daytona(
     Ok(format!("Deleted Daytona sandbox {}", resource.external_id))
 }
 
-async fn cleanup_e2b(
-    resource: &LeasedResource,
-    storage_store: &dyn SessionStorageStore,
-    token: &str,
-) -> Result<String> {
-    let client = everruns_integrations::e2b::client::E2BClient::new(token.to_string());
-
-    match client.delete_sandbox(&resource.external_id).await {
-        Ok(()) => {}
-        Err(error) if is_e2b_not_found(&error) => {
-            warn!(
-                sandbox_id = %resource.external_id,
-                error = %error,
-                "E2B sandbox already gone during cleanup"
-            );
-        }
-        Err(error) => return Err(anyhow!("E2B cleanup failed: {error}")),
-    }
-
-    if let Some(session_id) = resource.session_id {
-        let _ = storage_store
-            .delete_secret(
-                session_id,
-                &format!("{E2B_SANDBOX_SECRET_PREFIX}{}", resource.external_id),
-            )
-            .await;
-    }
-
-    Ok(format!("Deleted E2B sandbox {}", resource.external_id))
-}
-
-async fn cleanup_modal(
-    resource: &LeasedResource,
-    storage_store: &dyn SessionStorageStore,
-    token: &str,
-) -> Result<String> {
-    use everruns_integrations::modal::client::{ModalClient, ModalCredentials};
-
-    let credentials = ModalCredentials::parse(token)
-        .map_err(|error| anyhow!("Modal connection is not a token pair: {error}"))?;
-    let client = ModalClient::new(credentials).map_err(|error| anyhow!(error))?;
-    match client.terminate(&resource.external_id).await {
-        Ok(()) => {}
-        Err(error) if error.contains("not found") => {
-            warn!(
-                sandbox_id = %resource.external_id,
-                error = %error,
-                "Modal sandbox already gone during cleanup"
-            );
-        }
-        Err(error) => return Err(anyhow!("Modal cleanup failed: {error}")),
-    }
-    // Injected connection tokens live in a Modal Secret that outlives the
-    // sandbox unless deleted.
-    let egress_secret_id = resource
-        .metadata
-        .get("egress_secret_id")
-        .and_then(serde_json::Value::as_str);
-    everruns_integrations::modal::egress::delete_egress_secret(&client, egress_secret_id).await;
-
-    if let Some(session_id) = resource.session_id {
-        let _ = storage_store
-            .delete_secret(
-                session_id,
-                &format!("{MODAL_SANDBOX_SECRET_PREFIX}{}", resource.external_id),
-            )
-            .await;
-    }
-
-    Ok(format!("Terminated Modal sandbox {}", resource.external_id))
-}
-
 async fn cleanup_kubernetes(resource: &LeasedResource) -> Result<String> {
     use everruns_contracts::session_sandbox::SessionSandboxProvider;
     use everruns_integrations::kubernetes_sandbox::KubernetesSandboxProvider;
@@ -206,41 +128,6 @@ async fn cleanup_kubernetes(resource: &LeasedResource) -> Result<String> {
         .await
         .map_err(|error| anyhow!("isolated sandbox cleanup failed: {error}"))?;
     Ok(format!("Deleted isolated sandbox {}", resource.external_id))
-}
-
-async fn cleanup_boxd(
-    resource: &LeasedResource,
-    storage_store: &dyn SessionStorageStore,
-    token: &str,
-) -> Result<String> {
-    use everruns_integrations::boxd::{BoxdClient, MachineRef, client::is_not_found};
-
-    // The external id carries the region (`<region>/<id>`), so the call goes
-    // straight to the machine's endpoint.
-    let machine = MachineRef::parse(&resource.external_id).map_err(|error| anyhow!(error))?;
-    let client = BoxdClient::new(token).map_err(|error| anyhow!(error))?;
-    match client.destroy(&machine.region, &machine.id).await {
-        Ok(()) => {}
-        Err(error) if is_not_found(&error) => {
-            warn!(
-                sandbox_id = %resource.external_id,
-                error = %error,
-                "boxd machine already gone during cleanup"
-            );
-        }
-        Err(error) => return Err(anyhow!("boxd cleanup failed: {error}")),
-    }
-
-    if let Some(session_id) = resource.session_id {
-        let _ = storage_store
-            .delete_secret(
-                session_id,
-                &format!("{BOXD_SANDBOX_SECRET_PREFIX}{}", resource.external_id),
-            )
-            .await;
-    }
-
-    Ok(format!("Deleted boxd machine {}", resource.external_id))
 }
 
 async fn cleanup_browserless(
@@ -317,10 +204,6 @@ fn browserless_external_id(ws_endpoint: &str) -> String {
 }
 
 fn is_daytona_not_found(error: &str) -> bool {
-    error.contains("404") || error.to_ascii_lowercase().contains("not found")
-}
-
-fn is_e2b_not_found(error: &str) -> bool {
     error.contains("404") || error.to_ascii_lowercase().contains("not found")
 }
 
@@ -448,7 +331,6 @@ mod tests {
     #[test]
     fn error_classifiers_match_expected_patterns() {
         assert!(is_daytona_not_found("Daytona API error (404): not found"));
-        assert!(is_e2b_not_found("E2B API error (404): sandbox not found"));
         assert!(is_browserless_already_gone(
             "CDP WebSocket connection failed: HTTP error: 404 Not Found"
         ));

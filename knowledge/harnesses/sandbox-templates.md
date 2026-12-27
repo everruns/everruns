@@ -47,7 +47,7 @@ What exists in code today:
   incarnations in `sandbox_instances`, generation fencing, checkpoint lineage,
   and Daytona recovery from an Everruns-owned portable workspace revision;
 - one stable `bash`, `read_file`, `write_file`, `edit_file`, `glob`, and `grep`
-  vocabulary for Bashkit and managed Daytona, E2B, and Modal targets, with one workspace;
+  vocabulary for Bashkit and managed Daytona and Kubernetes targets, with one workspace;
 - initial workspace seeding, checkpoint-before-success for mutations, automatic
   replacement after provider loss, and `sandbox.instance_lost` /
   `sandbox.recovered` lifecycle events. A replacement the provider could not
@@ -64,7 +64,7 @@ Sessions, so the gate is retired rather than a prerequisite for the API. See
 [Feature Flags](../security/feature-flags.md).
 
 Not yet: the machine target and remaining provider ports. The implemented model
-solves the logical Sandbox for Bashkit, Daytona, E2B, and Modal: one working
+solves the logical Sandbox for Bashkit, Daytona and Kubernetes: one working
 filesystem, stable tools, provider-neutral drivers, checkpoints, and
 provider-specific recovery classes. The remaining proposal extends that contract with:
 
@@ -78,10 +78,8 @@ provider-specific recovery classes. The remaining proposal extends that contract
 ### The word "sandbox" carries two meanings
 
 Everruns uses it for **where code runs**, and answers that question by which
-capability the harness enables. Bashkit, Daytona, and E2B
-are four independent capabilities with four tool families and four state
-formats. `SessionSandboxProvider` (`crates/contracts/src/session_sandbox.rs`) is
-the provider-neutral managed-target SPI; Daytona, E2B, and Modal implement it. Containment is not
+capability the harness enables. Bashkit and Daytona have independent tool families and state formats. `SessionSandboxProvider` (`crates/contracts/src/session_sandbox.rs`) is
+the provider-neutral managed-target SPI; Daytona and Kubernetes implement it. Containment is not
 a field anywhere: it is whatever the chosen capability happens to give, so
 Bashkit is default-deny by construction while a Daytona VM is wide open inside
 itself.
@@ -131,7 +129,7 @@ target: host                   yolop        yolop           n/a
         machine                ssh, agent   ssh + remote    n/a
         (registered box)       daemon       policy
         container              n/a          n/a            Docker
-        managed                n/a          n/a            Daytona, E2B, ...
+        managed                n/a          n/a            Daytona, Kubernetes
         vfs                    n/a          n/a            Bashkit
 ```
 
@@ -169,7 +167,7 @@ profile confirms rather than assumes it:
 | Target | Implied | Choice available |
 |---|---|---|
 | bashkit | isolated, network default-deny | none, fixed by the target |
-| daytona, modal, e2b, container | isolated | egress policy only (enforced by Daytona, E2B and Modal; container accepts only `allow` for now) |
+| daytona | isolated | egress policy only (enforced by Daytona) |
 | host, machine | none | `native` kernel policy, later |
 
 Naming note: `sandbox` is the plainer wire name for this field, and it makes the
@@ -998,8 +996,7 @@ at session creation, inherited, named, or inlined. No switch operation, no
 model-facing control tool. Exit: two sessions bound to one Workspace, one on
 Bashkit and one on Daytona, read and write the same files.
 
-**P3, machine target and consolidation.** SSH or daemon transport, then port
-E2B and container behind the driver contract as already planned.
+**P3, machine target and consolidation.** SSH or daemon transport.
 
 **Done, kernel containment.** Yolop's Seatbelt and Landlock providers are
 `everruns_core::host::containment`, and `HostCompute::contained` makes them

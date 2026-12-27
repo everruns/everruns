@@ -3,8 +3,7 @@
 //! through `xdotool`, frames through ImageMagick `import` (or the first other
 //! screenshot tool the image has) read back as PNG bytes.
 //!
-//! Shared by every sandbox whose desktop is a plain X server: E2B's
-//! `desktop` template ([`crate::e2b::computer`]) and Isolated sandboxes
+//! Used by Isolated sandboxes
 //! created with a desktop (`kubernetes_sandbox`). A provider supplies a
 //! [`DesktopHost`]; [`X11DesktopSession`] does the rest.
 //!
@@ -109,8 +108,7 @@ fi
 
 /// Captures the `$5`x`$6` region at (`$3`, `$4`) of display `$1`, scaled to
 /// `$7`x`$8`, as a PNG at `$2`. ImageMagick's `import` when the template has
-/// it, else a full frame cropped and scaled by `ffmpeg` (E2B's `desktop`
-/// template ships ffmpeg and scrot but no ImageMagick).
+/// it, else a full frame cropped and scaled by `ffmpeg`.
 const ZOOM_SCRIPT: &str = r#"set -u
 display="$1"; out="$2"; x="$3"; y="$4"; w="$5"; h="$6"; sw="$7"; sh="$8"
 rm -f "$out"
@@ -411,7 +409,7 @@ pub struct DesktopExecOutput {
 }
 
 /// The machine a desktop runs on: argv exec (never a shell line) and file
-/// reads. E2B implements it over envd, Isolated sandboxes over the sandbox
+/// reads. Isolated sandboxes implement this over the sandbox
 /// guest agent.
 #[async_trait]
 pub trait DesktopHost: Send + Sync {

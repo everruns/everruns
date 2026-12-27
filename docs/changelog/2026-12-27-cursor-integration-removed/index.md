@@ -20,7 +20,7 @@ you remove it from the agent. Saved Cursor connections stay in the database,
 encrypted and unused. Cursor as an MCP client of Everruns is unaffected.
 
 In the Framework, the `cursor` Cargo feature and `AgentBuilder::cursor` are gone.
-[Native services](/framework/native-services/) covers Browserless and E2B:
+[Native services](/framework/native-services/) covers Browserless:
 
 ```diff
 - everruns = { version = "0.55", features = ["cursor", "browserless"] }

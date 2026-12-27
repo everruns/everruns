@@ -922,7 +922,7 @@ pub struct GetSandboxProviderState {
 #[command(
     name = "get_sandbox_provider_state",
     category = "sandboxes",
-    description = "Ask the Sandbox's provider (Daytona, E2B, Modal, boxd, Kubernetes) what it reports now: its state, errors, last activity and its own idle stop and delete settings. Read-only; organization admins only. Secrets in the provider's record are never returned.",
+    description = "Ask the Sandbox's provider (Daytona or Kubernetes) what it reports now: its state, errors, last activity and its own idle stop and delete settings. Read-only; organization admins only. Secrets in the provider's record are never returned.",
     summary = "Ask the provider about a Sandbox now",
     method = "GET",
     path = "/v1/platform/sandboxes/{id}/provider",
