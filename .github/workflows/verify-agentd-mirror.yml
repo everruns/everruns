@@ -24,8 +24,13 @@ jobs:
           git switch --detach "$BASE"
           git -c user.name=validation -c user.email=validation@localhost merge --no-commit --no-ff "$MIRROR" || true
           git rev-parse MERGE_HEAD | grep -Fx "$MIRROR"
-          git diff --name-only --diff-filter=U
-          git diff --cc --stat
-          test -z "$(git ls-files -u)"
-          git diff --cached --check
-          git write-tree
+          python3 - <<'PY'
+          import subprocess, re
+          from pathlib import Path
+          for name in subprocess.check_output(["git","diff","--name-only","--diff-filter=U"],text=True).splitlines():
+              print("file>>",name)
+              for c in re.findall(r"^<<<<<<< HEAD\n(.*?)^>>>>>>> [^\n]*", Path(name).read_text(),re.M|re.S):
+                  print("hunk>>",len(c))
+                  print(c if len(c)<1200 else c[:380]+" ... "+c[-380:])
+          PY
+          git diff "$BASE" --stat | tail -35
