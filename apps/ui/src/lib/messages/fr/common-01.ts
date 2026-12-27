@@ -3,8 +3,8 @@ export const messages: Readonly<Record<string, string>> = {
   Team: "Équipe",
   "web_fetch and Bashkit send {placement} only to this URL.":
     "web_fetch et Bashkit envoient {placement} uniquement à cette URL.",
-  "Daytona, E2B, and Modal commands run without this credential.":
-    "Les commandes Daytona, E2B et Modal s’exécutent sans ces identifiants.",
+  "Daytona commands run without this credential.":
+    "Les commandes Daytona s’exécutent sans ces identifiants.",
 
   " · {value0}": " · {value0}",
   " · Reset due {value0}": " · Réinitialisation due {value0}",
@@ -123,8 +123,8 @@ export const messages: Readonly<Record<string, string>> = {
     "Un compte de recherche de cette organisation. Chaque agent peut effectuer une recherche avec ; la clé reste cryptée et ne parvient jamais à un agent.",
   "A section-per-output reference page built entirely from the production tool transcript components.":
     "Une page de référence section par sortie entièrement construite à partir des composants de transcription de l'outil de production.",
-  "A Session gets a Sandbox when its Agent or harness uses a Sandbox Template with a provider such as Daytona or Modal. Sandboxes appear here once a Session starts one. In-process sandboxes are not listed.":
-    "Une Session obtient un Sandbox lorsque son Agent ou cadre d'exécution utilise un Modèle Sandbox avec un fournisseur tel que Daytona ou Modal. Les bacs à sable apparaissent ici une fois qu'une session en démarre une. Les sandbox en cours ne sont pas répertoriés.",
+  "A Session gets a Sandbox when its Agent or harness uses a Sandbox Template with a provider such as Daytona. Sandboxes appear here once a Session starts one. In-process sandboxes are not listed.":
+    "Une Session obtient un Sandbox lorsque son Agent ou cadre d'exécution utilise un Modèle Sandbox avec un fournisseur tel que Daytona. Les bacs à sable apparaissent ici une fois qu'une session en démarre une. Les sandbox en cours ne sont pas répertoriés.",
   "A task wake right after its run card adds no row. Further down it is one status line; the report stays in the task's thread.":
     "Un réveil de tâche juste après sa carte n'ajoute aucune ligne. Plus bas, c'est une ligne d'état ; le rapport reste dans le fil de la tâche.",
   "A virtual user has its own profile, runtime defaults, and connections. End users use agents; service accounts let agents act on external services.":

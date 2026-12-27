@@ -11638,7 +11638,7 @@
             },
             "sandbox": {
               "$ref": "#/$defs/ForkSandbox",
-              "description": "How the fork's sandbox starts. `fresh` (default) creates a new sandbox\nfrom the copied workspace files. `fork` copies the parent's running\nsandbox, with installed packages, build output and (on E2B) running\nprocesses, when its first command runs. Where the provider cannot\ncopy that sandbox, the fork starts fresh."
+              "description": "How the fork's sandbox starts. `fresh` (default) creates a new sandbox\nfrom the copied workspace files. `fork` copies the parent's running\nsandbox, with installed packages and build output, when\nits first command runs. Where the provider cannot\ncopy that sandbox, the fork starts fresh."
             },
             "system_prompt": {
               "description": "Override the session-level system prompt.",
@@ -12977,7 +12977,7 @@
           "type": "boolean"
         },
         "provider": {
-          "description": "Comma-separated provider ids, such as `daytona,modal`.",
+          "description": "Comma-separated provider ids, such as `daytona,kubernetes`.",
           "type": [
             "string",
             "null"
@@ -13011,7 +13011,7 @@
     "read_only": true
   },
   {
-    "description": "Ask the Sandbox's provider (Daytona, E2B, Modal, boxd, Kubernetes) what it reports now: its state, errors, last activity and its own idle stop and delete settings. Read-only; organization admins only. Secrets in the provider's record are never returned.",
+    "description": "Ask the Sandbox's provider (Daytona or Kubernetes) what it reports now: its state, errors, last activity and its own idle stop and delete settings. Read-only; organization admins only. Secrets in the provider's record are never returned.",
     "input_schema": {
       "description": "Ask a Sandbox's provider what it reports now.",
       "properties": {
@@ -13114,7 +13114,7 @@
           "type": "boolean"
         },
         "provider": {
-          "description": "Comma-separated provider ids, such as `daytona,modal`.",
+          "description": "Comma-separated provider ids, such as `daytona,kubernetes`.",
           "type": [
             "string",
             "null"
@@ -16301,7 +16301,7 @@
     "read_only": true
   },
   {
-    "description": "List the organization's provider accounts (sandbox provider accounts such as Daytona or E2B, and web search accounts): id, name, provider, provider username, and timestamps. Metadata only, never credentials. Use an id as a Sandbox Template's connection or a web search account. Organization admins only.",
+    "description": "List the organization's provider accounts (sandbox provider accounts such as Daytona, and web search accounts): id, name, provider, provider username, and timestamps. Metadata only, never credentials. Use an id as a Sandbox Template's connection or a web search account. Organization admins only.",
     "input_schema": {
       "properties": {
         "org": {
@@ -16890,7 +16890,7 @@
           ]
         },
         "provider": {
-          "description": "Comma-separated provider ids, such as `daytona,modal`.",
+          "description": "Comma-separated provider ids, such as `daytona,kubernetes`.",
           "type": [
             "string",
             "null"

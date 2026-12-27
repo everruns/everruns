@@ -3,8 +3,8 @@ export const messages: Readonly<Record<string, string>> = {
   Team: "Команда",
   "web_fetch and Bashkit send {placement} only to this URL.":
     "web_fetch і Bashkit надсилають {placement} лише на цю URL-адресу.",
-  "Daytona, E2B, and Modal commands run without this credential.":
-    "Команди Daytona, E2B і Modal виконуються без цих облікових даних.",
+  "Daytona commands run without this credential.":
+    "Команди Daytona виконуються без цих облікових даних.",
 
   " · {value0}": "· {value0}",
   " · Reset due {value0}": "· Термін скидання {value0}",
@@ -123,8 +123,8 @@ export const messages: Readonly<Record<string, string>> = {
     "Пошуковий обліковий запис цієї організації. Кожен агент може шукати з ним; ключ залишається зашифрованим і ніколи не досягає агента.",
   "A section-per-output reference page built entirely from the production tool transcript components.":
     "Довідкова сторінка розділу на вихід, створена повністю з компонентів стенограми інструменту виробництва.",
-  "A Session gets a Sandbox when its Agent or harness uses a Sandbox Template with a provider such as Daytona or Modal. Sandboxes appear here once a Session starts one. In-process sandboxes are not listed.":
-    "Сеанс отримує пісочницю, коли його агент або зв’язка використовує шаблон пісочниці з таким постачальником, як Daytona або Modal. Пісочниці з’являються тут після початку сеансу. У списку пісочниці в процесі немає.",
+  "A Session gets a Sandbox when its Agent or harness uses a Sandbox Template with a provider such as Daytona. Sandboxes appear here once a Session starts one. In-process sandboxes are not listed.":
+    "Сеанс отримує пісочницю, коли його агент або зв’язка використовує шаблон пісочниці з таким постачальником, як Daytona. Пісочниці з’являються тут після початку сеансу. У списку пісочниці в процесі немає.",
   "A task wake right after its run card adds no row. Further down it is one status line; the report stays in the task's thread.":
     "Повідомлення задачі одразу після її картки не додає рядка. Нижче це один рядок статусу; звіт лишається в гілці задачі.",
   "A virtual user has its own profile, runtime defaults, and connections. End users use agents; service accounts let agents act on external services.":

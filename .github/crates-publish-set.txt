@@ -16,9 +16,5 @@ everruns-integrations
 everruns-integrations-experimental
 everruns-llmsim
 everruns-macros
-everruns-serve
-everruns-serve-agentcore
-everruns-serve-build
-everruns-serve-macros
 everruns-test-support
 everruns-turbopuffer

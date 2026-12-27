@@ -9,9 +9,11 @@ products: [framework, platform]
 release: "0.54.0"
 surfaces: [code, operations]
 links:
-  docs: [/framework/serve-tutorial/]
+  docs: [/framework/deployment/]
   prs: [everruns/everruns#5520]
 ---
+
+> The experimental Serve crates have since been retired. See the [current deployment guide](/framework/deployment/).
 
 The published Everruns crates now build with Rust 1.96.0 or later. Rust 1.94 and
 1.95 stop compiling once you take the next release.
@@ -22,7 +24,7 @@ advisories RUSTSEC-2026-0566 through RUSTSEC-2026-0571. Wasmtime 49 needs Rust
 1.96, so the crates' `rust-version` follows it.
 
 If your application embeds the Framework, as in the
-[serve tutorial](/framework/serve-tutorial/), update the toolchain and refresh
+[serve tutorial](https://github.com/everruns/everruns/blob/73ba620812d4585051951b1c1c78ba0c6aaf4e2f/docs/framework/serve-tutorial.md), update the toolchain and refresh
 the lockfile:
 
 ```sh

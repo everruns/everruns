@@ -15,9 +15,8 @@ Every route on this page is relative to the agent base URL. The channel's page i
 | Host | Agent base URL |
 |---|---|
 | Self-hosted Platform | `https://your-everruns-host/api/v1/channels/{channel_id}` |
-| A [serve](/framework/serve/) app | `http://localhost:3000/v1/channels/{agent}` |
 
-`{channel_id}` is the channel's own ID (`appchan_…`), not the Agent's. In a serve app it is the agent's name. The shapes are the same on both hosts, so one client works against either; see [The same API on serve](#the-same-api-on-serve).
+`{channel_id}` is the channel's own ID (`appchan_…`), not the Agent's.
 
 ## Set up a channel
 
@@ -523,19 +522,6 @@ let token = alice.runtime_token().await?;
 ```
 
 The client also has `card`, `list_sessions`, `get_session`, `list_events`, `cancel`, `answer_questions` and `submit_tool_approvals` (camelCase in TypeScript). `run` raises an error when the turn fails. Calling an Agent through the management client's `sessions.create` and `messages.create` still works but is deprecated. See [SDKs](/features/sdk/).
-
-## The same API on serve
-
-A [serve](/framework/serve/) app serves the same routes and shapes for each top-level agent at `/v1/channels/{agent}`, so a client written for one host works against the other: point `EVERRUNS_AGENT_URL` at either. A serve app is one operator's process rather than a multi-tenant platform, so some parts differ:
-
-- **Credentials.** With no method configured the API is open. Static keys come from `SERVE_API_KEYS` (comma separated) or `[auth]` in `serve.toml`, and `oidc`, `google_oidc` and `oauth2_introspection` methods use the same verifier and requirements as a channel's `auth_methods`. Keys are not managed through an API, and there is no `End-User`, `/runtime-auth` or personal access token.
-- **Callers are not separated.** Every authenticated caller reaches every session of the agent, as an operator would. A session is still reachable only under its own agent's base URL.
-- **Public card.** `GET /v1/channels/{agent}` needs no credential; its `auth` list names the accepted methods, and its `links` add the agent's AG-UI and A2A routes.
-- **No channel settings.** Events are not filtered by visibility, the caller answers tool approvals, and there are no spending or rate limits, browser origins or `Idempotency-Key` handling.
-- **Messages.** `content` takes text parts only; send images and other files in `files`, which serve keeps in the session's `/attachments` folder as the server does.
-- **Sessions.** `POST …/sessions` accepts `metadata`, and `GET …/sessions` returns up to `limit` sessions with no `page_token`.
-
-See [Serve](/framework/serve/#one-agents-api) and the [serve tutorial](/framework/serve-tutorial/), which calls an agent with `AgentClient`.
 
 ## Migrating from `api_endpoint`
 

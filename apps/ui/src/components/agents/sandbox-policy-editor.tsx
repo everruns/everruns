@@ -23,11 +23,8 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import type { SandboxTemplateSpec, SandboxPolicy, SandboxTargetDescriptor } from "@/lib/api/types";
 import {
-  BoxdOptionFields,
   DesktopField,
-  E2BOptionFields,
   IsolatedOptionFields,
-  ModalOptionFields,
   NetworkPolicyFields,
   type NetworkPolicy,
 } from "@/components/agents/sandbox-target-options";
@@ -55,9 +52,6 @@ function targetKey(target: Pick<SandboxTargetDescriptor, "kind" | "provider">): 
 function targetLabel(target: Pick<SandboxTargetDescriptor, "kind" | "provider">): string {
   if (target.kind === "vfs" && target.provider === "bashkit") return "Bashkit";
   if (target.kind === "managed" && target.provider === "daytona") return "Daytona";
-  if (target.kind === "managed" && target.provider === "e2b") return "E2B";
-  if (target.kind === "managed" && target.provider === "modal") return "Modal";
-  if (target.kind === "managed" && target.provider === "boxd") return "boxd";
   if (target.kind === "managed" && target.provider === "kubernetes") return "Isolated sandbox";
   return target.provider ? `${target.provider} (${target.kind})` : target.kind;
 }
@@ -283,9 +277,6 @@ function TemplateSpecEditor({
   const descriptor = targets.find((target) => targetKey(target) === specTargetKey(spec));
   const options = targetOptions(spec);
   const managed = spec.target.kind === "managed";
-  const modal = managed && spec.target.provider === "modal";
-  const e2b = managed && spec.target.provider === "e2b";
-  const boxd = managed && spec.target.provider === "boxd";
   const daytona = managed && spec.target.provider === "daytona";
   const isolated = managed && spec.target.provider === "kubernetes";
   const platform = spec.target.credential?.source === "platform";
@@ -634,50 +625,7 @@ function TemplateSpecEditor({
               setOption={setOption}
               onNetworkChange={setNetwork}
             />
-          ) : modal ? (
-            <ModalOptionFields
-              name={name}
-              options={options}
-              network={network}
-              disabled={disabled}
-              setOption={setOption}
-              onNetworkChange={(network) => {
-                const next = {
-                  ...spec,
-                  containment: {
-                    level: "isolated" as const,
-                    ...spec.containment,
-                    network,
-                  },
-                };
-                // Injection needs open egress; drop it rather than save a template Modal rejects.
-                if (network.mode !== "allow") {
-                  const nextOptions = targetOptions(spec);
-                  delete nextOptions.inject_connections;
-                  next.target = { ...spec.target, options: nextOptions };
-                }
-                onChange(next);
-              }}
-            />
-          ) : boxd ? (
-            <BoxdOptionFields
-              name={name}
-              options={options}
-              network={network}
-              disabled={disabled}
-              setOption={setOption}
-              onNetworkChange={setNetwork}
-            />
-          ) : e2b ? (
-            <E2BOptionFields
-              name={name}
-              options={options}
-              network={network}
-              disabled={disabled}
-              setOption={setOption}
-              onNetworkChange={setNetwork}
-            />
-          ) : (
+          ) : daytona ? (
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
                 <Label htmlFor={`sandbox-size-${name}`}>{ui("Compute size")}</Label>
@@ -740,36 +688,32 @@ function TemplateSpecEditor({
                   disabled={disabled}
                 />
               </div>
-              {daytona ? (
-                <DesktopField
-                  name={name}
-                  options={options}
-                  disabled={disabled}
-                  onDesktopChange={(on) => {
-                    // The desktop ships in Daytona's default image, so it
-                    // replaces any size or snapshot choice.
-                    const next = targetOptions(spec);
-                    delete next.size;
-                    delete next.snapshot;
-                    if (on) next.desktop = true;
-                    else delete next.desktop;
-                    onChange({
-                      ...spec,
-                      target: { ...spec.target, options: next },
-                    });
-                  }}
-                />
-              ) : null}
-              {daytona ? (
-                <NetworkPolicyFields
-                  name={name}
-                  network={network}
-                  disabled={disabled}
-                  onNetworkChange={setNetwork}
-                />
-              ) : null}
+              <DesktopField
+                name={name}
+                options={options}
+                disabled={disabled}
+                onDesktopChange={(on) => {
+                  // The desktop ships in Daytona's default image, so it
+                  // replaces any size or snapshot choice.
+                  const next = targetOptions(spec);
+                  delete next.size;
+                  delete next.snapshot;
+                  if (on) next.desktop = true;
+                  else delete next.desktop;
+                  onChange({
+                    ...spec,
+                    target: { ...spec.target, options: next },
+                  });
+                }}
+              />
+              <NetworkPolicyFields
+                name={name}
+                network={network}
+                disabled={disabled}
+                onNetworkChange={setNetwork}
+              />
             </div>
-          )}
+          ) : null}
         </div>
       ) : null}
 

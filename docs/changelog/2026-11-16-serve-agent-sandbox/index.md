@@ -8,10 +8,12 @@ products: [framework]
 release: "0.54.0"
 surfaces: [code]
 links:
-  docs: [/framework/serve/]
+  docs: [/framework/deployment/]
 ---
 
-[Serve](/framework/serve/) agents can declare their sandbox beside their model and workspace permissions in `agent.rs`. Different agents in one app can select different sandboxes.
+> The experimental Serve crates have since been retired. See the [current deployment guide](/framework/deployment/).
+
+[Serve](https://github.com/everruns/everruns/blob/73ba620812d4585051951b1c1c78ba0c6aaf4e2f/docs/framework/serve.md) agents can declare their sandbox beside their model and workspace permissions in `agent.rs`. Different agents in one app can select different sandboxes.
 
 ```rust
 use serve::prelude::*;

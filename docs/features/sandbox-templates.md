@@ -34,7 +34,7 @@ specific to Session storage, such as `grep_files` and `delete_file`, are unavail
 1. Open **Sandbox Templates** and select **New Sandbox Template**.
 2. Give it a stable name and display name.
 3. Select Bashkit, an [Isolated sandbox](/features/isolated-sandboxes/) on your own cluster (when
-   the deployment runs them), or an available managed provider: Daytona, E2B, boxd, or Modal
+   the deployment runs them), or an available managed provider: Daytona
    (when enabled).
 4. For a managed provider, choose its **Provider account**: whose connection the Sandbox uses,
    and so whose provider account pays. Each choice is labelled with the provider, for example
@@ -212,21 +212,16 @@ the Sandbox's environment variables, proxy credentials or access tokens.
 
 ## Outbound network
 
-Daytona, E2B, boxd and Modal templates can limit what the Sandbox reaches on the network. Under
+Daytona templates can limit what the Sandbox reaches on the network. Under
 **Outbound network**, choose **Open**, **Only listed domains** (one per line, `*.example.com` for
 subdomains), or **Blocked**. The provider enforces the rule on its own network, so it holds for
 every process in the Sandbox.
 
-On Daytona, E2B and boxd the Session's network access list narrows the rule further: the Sandbox
+On Daytona, the Session's network access list narrows the rule further: the Sandbox
 reaches only hosts both allow, and a Sandbox resumed later follows the Session's current list.
 Sandboxes the agent creates with the provider's own tools, desktops included, get the Session's
 list. Providers filter by host, so a URL rule such as `https://pypi.org/simple/` opens all of
 `pypi.org` inside the Sandbox.
-
-A deployment that runs the tenant egress proxy can also send E2B Sandbox traffic through it,
-so a Sandbox leaves from the proxy's address under the same per-organization limits and usage
-counts as agent tools. E2B still applies the template rule first. See
-[`EVERRUNS_EGRESS_PROXY_SOCKS_ADDRESS`](/sre/environment-variables/#tenant-egress-proxy).
 
 ```json
 {
@@ -239,7 +234,7 @@ counts as agent tools. E2B still applies the template rule first. See
 
 ## Desktop
 
-Daytona, E2B and [Isolated sandbox](/features/isolated-sandboxes/) templates can start the primary Sandbox with a Linux desktop. Turn on **Desktop**
+Daytona and [Isolated sandbox](/features/isolated-sandboxes/) templates can start the primary Sandbox with a Linux desktop. Turn on **Desktop**
 in the template, or set `target.options.desktop` to `true`. The Agent then gets the `computer`
 tool: it takes screenshots of the desktop and clicks, types and scrolls on it. The desktop runs in
 the same Sandbox as the shell and file tools, so files the agent writes are on the desktop too,
@@ -252,7 +247,7 @@ To pick the display size or cap the number of actions, pass the computer-use set
 {
   "target": {
     "kind": "managed",
-    "provider": "e2b",
+    "provider": "daytona",
     "options": {
       "desktop": { "display_width": 1280, "display_height": 800, "max_actions_per_session": 300 }
     }
@@ -261,8 +256,7 @@ To pick the display size or cap the number of actions, pass the computer-use set
 ```
 
 The desktop is the Agent's only display: a template with a desktop replaces any other
-computer-use capability the Agent has. On E2B the Sandbox starts from E2B's `desktop` template
-unless the template names another one built on it. On Daytona it uses Daytona's default desktop image unless you select a compatible
+computer-use capability the Agent has. On Daytona it uses Daytona's default desktop image unless you select a compatible
 snapshot, including one created with **Build snapshot**. Desktop resource shape comes
 from that image or snapshot, so a desktop template cannot also choose a size preset. Every action
 returns a screenshot, which costs image tokens.
@@ -281,7 +275,6 @@ in the desktop settings to turn recording off:
 { "desktop": { "record": false, "display_width": 1280, "display_height": 800 } }
 ```
 
-E2B desktops are not recorded yet.
 
 ## Copy a Sandbox into a fork or subagent
 
@@ -303,7 +296,6 @@ never reach the other.
 
 | Provider | What is copied |
 |---|---|
-| E2B | Any running Sandbox: files, memory and running processes. The source keeps running, but its open connections drop. |
 | Daytona | VM Sandboxes only (a `daytona-vm-*` or custom `LINUX_VM` snapshot), memory included. A container Sandbox, or one with a recovery volume, starts fresh. |
 | Others | Nothing: the new Session starts fresh. |
 
@@ -316,9 +308,7 @@ earlier message does not rewind the machine.
 A `checkpointed` Sandbox separates durable workspace state from replaceable physical compute.
 Everruns checkpoints successful mutations for targets with `checkpointed` durability. If a Daytona
 instance disappears, the next sandbox operation creates replacement compute, restores the workspace,
-and continues the same Session. E2B, boxd and Modal use provider snapshots instead; their UI labels that
-weaker recovery class explicitly. boxd hibernates an idle Sandbox, so running processes are still
-there when it wakes.
+and continues the same Session.
 
 Files under the managed workspace survive replacement. Running processes, open terminals, and
 in-memory process state do not.

@@ -39,9 +39,7 @@ const TOOL_REGISTRY: Record<string, ToolRegistryEntry> = {
   execute_bash: { category: "shell", segmentMode: "standalone" },
   daytona_exec: { category: "shell", segmentMode: "standalone" },
   sandbox_exec: { category: "shell", segmentMode: "standalone" },
-  e2b_exec: { category: "shell", segmentMode: "standalone" },
   docker_exec: { category: "shell", segmentMode: "standalone" },
-  modal_exec: { category: "shell", segmentMode: "standalone" },
 
   // Read tools
   read_file: { category: "read", segmentMode: "standalone" },

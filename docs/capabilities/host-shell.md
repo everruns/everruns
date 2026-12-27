@@ -161,5 +161,5 @@ selects `reexec_self`. See the [Host Shell Agent example](/framework/examples/ho
 
 - [Bashkit Shell](/capabilities/bashkit-shell/), the sandboxed interpreter
 - [File System](/capabilities/file-system/), file operations on the same workspace
-- [Daytona](/capabilities/daytona/) and [E2B](/capabilities/e2b/), real binaries on someone else's machine
+- [Daytona](/capabilities/daytona/), real binaries on someone else's machine
 - [Capabilities Overview](/capabilities/)
