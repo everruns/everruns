@@ -396,20 +396,31 @@ async fn an_org_subagent_is_recorded() {
 
     let tasks = fleet.get(&format!("/v1/sessions/{parent}/tasks")).await;
     let id = tasks[0]["id"].as_str().unwrap();
-    // An install's fleet takes no task push configs: nothing of its own
-    // delivers the webhooks. Secret handling is `tasks_tests.rs`'s.
+    // An install's fleet takes task push configs: the secret is sealed with
+    // the namespace's key, and whoever reads the stream delivers the webhook.
     let configs = format!(
         "{}/v1/sessions/{parent}/tasks/{id}/push-configs",
         fleet.base()
     );
-    let refused = fleet
+    let created = fleet
         .http
         .post(&configs)
         .json(&serde_json::json!({ "url": "https://hooks.example.com/tasks", "secret": "s3cret" }))
         .send()
         .await
         .unwrap();
-    assert_eq!(refused.status(), reqwest::StatusCode::NOT_IMPLEMENTED);
+    assert_eq!(created.status(), reqwest::StatusCode::OK);
+    let created: serde_json::Value = created.json().await.unwrap();
+    assert!(!created.to_string().contains("s3cret"), "{created}");
+    let listed = fleet
+        .get(&format!("/v1/sessions/{parent}/tasks/{id}/push-configs"))
+        .await;
+    let listed = listed.to_string();
+    assert!(
+        listed.contains("https://hooks.example.com/tasks"),
+        "{listed}"
+    );
+    assert!(!listed.contains("s3cret"), "{listed}");
 }
 
 /// A trigger's saved-script run on a shard: the control plane admits the

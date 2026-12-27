@@ -251,9 +251,12 @@ logs provider names as it pushes them as install secrets; an explicit
 installs continue to require `--env-secrets` to enable environment keys.
 The public `/metrics` route forwards the node's Prometheus metrics from its
 private listener under the same install authentication; `/health` stays open.
-Standalone installs refuse task push configs with 501 because webhook delivery
-requires a linked control plane; they do not store a config that will never
-send its transitions.
+Installs accept task push configs. agentd stores them and puts each
+transition they ask for on the stream (`TaskTransition`, signing secret sealed
+with the namespace's data key); whoever reads the stream delivers the webhook,
+as Everruns does. An install nobody reads the stream of delivers nothing.
+(Until 2026-12-26 installs refused them with 501, which left task webhooks off
+on every install, Everruns' own included.)
 The public listener starts only after the local shard elects and the install's
 group is enabled. TLS installations limit active connections to 512 and close
 handshakes that take more than 10 s; `gateway --install` supports the same

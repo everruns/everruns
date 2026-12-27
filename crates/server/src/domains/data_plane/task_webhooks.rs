@@ -100,15 +100,18 @@ async fn open(
         .dp_org(org_id)
         .await?
         .ok_or_else(|| anyhow::anyhow!("the org is not on a data plane"))?;
-    anyhow::ensure!(
-        sealed.data_key_id == row.data_key_id,
-        "sealed under {}, the org's key is {}",
-        sealed.data_key_id,
-        row.data_key_id
-    );
+    // Decision: the key's id is a label, not the check. An agentd install
+    // names the key it was given for the org's namespace itself
+    // (`dk-<org>-1`) while this keeps its own id for the same key; opening
+    // with the org's key is what proves the secret is the org's.
     let key = cp.data_key(&row)?;
-    let plain =
-        unseal(&key, &super::org_public(org_id), sealed).map_err(|e| anyhow::anyhow!("{e}"))?;
+    let plain = unseal(&key, &super::org_public(org_id), sealed).map_err(|e| {
+        anyhow::anyhow!(
+            "{e} (sealed under {}, the org's key is {})",
+            sealed.data_key_id,
+            row.data_key_id
+        )
+    })?;
     Ok(String::from_utf8(plain)?)
 }
 
