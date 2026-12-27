@@ -33,7 +33,7 @@ direction = "pass"
 cheapest = "L1"
 scales = "per_shard"
 built_from = "fleet test durability, many_sessions.py, the 75k drive check"
-watches = ["crates/agentd/src/sm.rs", "crates/agentd/src/state_session.rs", "crates/agentd/src/wal.rs", "crates/agentd/src/node.rs"]
+watches = ["crates/agentd/src/raft/sm.rs", "crates/agentd/src/state/session.rs", "crates/agentd/src/storage/wal.rs", "crates/agentd/src/cluster/node.rs"]
 
 [[point]]
 id = "A2"
@@ -44,7 +44,7 @@ direction = "pass"
 cheapest = "L1"
 scales = "per_shard"
 built_from = "fleet test recovery (tool ledger)"
-watches = ["crates/agentd/src/executor.rs", "crates/agentd/src/ship.rs", "crates/agentd/src/catchup.rs"]
+watches = ["crates/agentd/src/execution/executor.rs", "crates/agentd/src/storage/ship.rs", "crates/agentd/src/cluster/catchup.rs"]
 
 [[point]]
 id = "A3"
@@ -55,7 +55,7 @@ direction = "pass"
 cheapest = "L1"
 scales = "per_shard"
 built_from = "agentd raft_simulation"
-watches = ["crates/agentd/src/cluster.rs", "crates/agentd/src/wal.rs", "crates/agentd/src/catchup.rs"]
+watches = ["crates/agentd/src/cluster/mod.rs", "crates/agentd/src/storage/wal.rs", "crates/agentd/src/cluster/catchup.rs"]
 
 [[point]]
 id = "A4"
@@ -68,7 +68,7 @@ unit = "kills"
 cheapest = "L2"
 scales = "per_shard"
 built_from = "shard_soak.py, 75k workflow restarts"
-watches = ["crates/agentd/src/memwatch.rs", "crates/agentd/src/state.rs", "crates/agentd/src/sm.rs", "crates/agentd/src/session_storage.rs"]
+watches = ["crates/agentd/src/observability/memwatch.rs", "crates/agentd/src/state/mod.rs", "crates/agentd/src/raft/sm.rs", "crates/agentd/src/session/storage.rs"]
 
 # B. Scaling out (13)
 [[point]]
@@ -81,7 +81,7 @@ unit = "turns/s capacity"
 cheapest = "L0"
 scales = "shared"
 built_from = "model from measured CPU per turn, scale.py, 75k workflow"
-watches = ["crates/agentd/src/executor.rs", "crates/agentd/src/node.rs", "crates/agentd/src/dispatch.rs"]
+watches = ["crates/agentd/src/execution/executor.rs", "crates/agentd/src/cluster/node.rs", "crates/agentd/src/execution/dispatch.rs"]
 
 [[point]]
 id = "B2"
@@ -93,7 +93,7 @@ unit = "turns/s"
 cheapest = "L2"
 scales = "shared"
 built_from = "agentd-drive --rate (peak profile, new)"
-watches = ["crates/agentd/src/executor.rs", "crates/agentd/src/gateway_input.rs"]
+watches = ["crates/agentd/src/execution/executor.rs", "crates/agentd/src/gateway/input.rs"]
 
 [[point]]
 id = "D1"
@@ -105,7 +105,7 @@ unit = "fitted peak / goal shards"
 cheapest = "L2"
 scales = "shared"
 built_from = "scale.py plus a Universal Scalability Law fit"
-watches = ["crates/edge/src/router.rs", "crates/agentd/src/dp.rs", "crates/agentd/src/dispatch.rs"]
+watches = ["crates/edge/src/router.rs", "crates/agentd/src/runtime/dp.rs", "crates/agentd/src/execution/dispatch.rs"]
 
 # X. Cells working together (25)
 [[point]]
@@ -130,7 +130,7 @@ unit = "ms added p99"
 cheapest = "L1"
 scales = "shared"
 built_from = "edge router forwarding at the 1M turn rate, in process (new)"
-watches = ["crates/edge/src/router.rs", "crates/edge/src/commands.rs", "crates/agentd/src/gateway.rs"]
+watches = ["crates/edge/src/router.rs", "crates/edge/src/commands.rs", "crates/agentd/src/gateway/mod.rs"]
 
 [[point]]
 id = "X3"
@@ -142,7 +142,7 @@ unit = "ms move p99 (a lost or repeated message fails it)"
 cheapest = "L2"
 scales = "shared"
 built_from = "moves under drive load across shards (new)"
-watches = ["crates/agentd/src/moves.rs", "crates/agentd/src/state_session.rs", "crates/agentd/src/gateway.rs", "crates/edge/src/router.rs"]
+watches = ["crates/agentd/src/raft/moves.rs", "crates/agentd/src/state/session.rs", "crates/agentd/src/gateway/mod.rs", "crates/edge/src/router.rs"]
 
 [[point]]
 id = "X4"
@@ -152,7 +152,7 @@ direction = "pass"
 cheapest = "L2"
 scales = "shared"
 built_from = "one hot shard among many, rebalancer on, drive load (new)"
-watches = ["crates/agentd/src/api.rs", "crates/agentd/src/gateway.rs", "crates/agentd/src/moves.rs"]
+watches = ["crates/agentd/src/api/mod.rs", "crates/agentd/src/gateway/mod.rs", "crates/agentd/src/raft/moves.rs"]
 
 [[point]]
 id = "D6"
@@ -162,7 +162,7 @@ direction = "pass"
 cheapest = "L1"
 scales = "shared"
 built_from = "KWOK fake cluster (new)"
-watches = ["crates/agentd/src/cluster.rs"]
+watches = ["crates/agentd/src/cluster/mod.rs"]
 
 [[point]]
 id = "X6"
@@ -172,7 +172,7 @@ direction = "pass"
 cheapest = "L1"
 scales = "shared"
 built_from = "directory and edge router under shard churn, in process (new)"
-watches = ["crates/edge/src/router.rs", "crates/edge/src/commands.rs", "crates/agentd/src/cluster.rs"]
+watches = ["crates/edge/src/router.rs", "crates/edge/src/commands.rs", "crates/agentd/src/cluster/mod.rs"]
 
 [[point]]
 id = "X7"
@@ -184,7 +184,7 @@ unit = "ms child result to parent p99 (a lost result fails it)"
 cheapest = "L2"
 scales = "shared"
 built_from = "parents and subagents placed on different shards under load (new)"
-watches = ["crates/agentd/src/subagents.rs", "crates/agentd/src/gateway.rs", "crates/agentd/src/gateway_wait.rs"]
+watches = ["crates/agentd/src/execution/subagents.rs", "crates/agentd/src/gateway/mod.rs", "crates/agentd/src/gateway/wait.rs"]
 
 # L. The control plane link at 1M (7)
 [[point]]
@@ -197,7 +197,7 @@ unit = "s stream lag p99"
 cheapest = "L2"
 scales = "shared"
 built_from = "stream consumer at the 1M record rate (new)"
-watches = ["crates/agentd/src/install_stream.rs", "crates/agentd/src/stream.rs"]
+watches = ["crates/agentd/src/install/stream.rs", "crates/agentd/src/stream/mod.rs"]
 
 [[point]]
 id = "D3"
@@ -207,7 +207,7 @@ direction = "pass"
 cheapest = "L2"
 scales = "shared"
 built_from = "synthetic generator (new)"
-watches = ["crates/agentd/src/allowance.rs", "crates/agentd/src/group.rs"]
+watches = ["crates/agentd/src/raft/allowance.rs", "crates/agentd/src/raft/group.rs"]
 
 [[point]]
 id = "E5"
@@ -217,7 +217,7 @@ direction = "pass"
 cheapest = "L1"
 scales = "shared"
 built_from = "fleet test control_plane"
-watches = ["crates/agentd/src/control.rs", "crates/agentd/src/host.rs"]
+watches = ["crates/agentd/src/cluster/control.rs", "crates/agentd/src/runtime/host.rs"]
 
 # F. Fleet failures (8)
 [[point]]
@@ -228,7 +228,7 @@ direction = "pass"
 cheapest = "L2"
 scales = "per_shard"
 built_from = "prove_rejoin_under_load.py, 75k chaos"
-watches = ["crates/agentd/src/catchup.rs", "crates/agentd/src/cluster.rs", "crates/agentd/src/node.rs"]
+watches = ["crates/agentd/src/cluster/catchup.rs", "crates/agentd/src/cluster/mod.rs", "crates/agentd/src/cluster/node.rs"]
 
 [[point]]
 id = "E3"
@@ -238,7 +238,7 @@ direction = "pass"
 cheapest = "L2"
 scales = "per_shard"
 built_from = "Chaos Mesh on the local cluster (new)"
-watches = ["crates/agentd/src/cluster.rs", "crates/agentd/src/ship.rs"]
+watches = ["crates/agentd/src/cluster/mod.rs", "crates/agentd/src/storage/ship.rs"]
 
 [[point]]
 id = "E6"
@@ -248,7 +248,7 @@ direction = "pass"
 cheapest = "L2"
 scales = "per_shard"
 built_from = "upgrade test (new)"
-watches = ["crates/agentd/src/node_control.rs"]
+watches = ["crates/agentd/src/cluster/node_control.rs"]
 
 # P. The fleet fits (8)
 [[point]]
@@ -261,7 +261,7 @@ unit = "limit / peak rate per prefix"
 cheapest = "L0"
 scales = "shared"
 built_from = "model from C5"
-watches = ["crates/agentd/src/ship.rs", "crates/agentd/src/store.rs"]
+watches = ["crates/agentd/src/storage/ship.rs", "crates/agentd/src/storage/store.rs"]
 
 [[point]]
 id = "D7"

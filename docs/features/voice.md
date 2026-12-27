@@ -64,7 +64,7 @@ curl -X POST "$EVERRUNS_API/v1/platform/agents/$AGENT_ID/channels" \
 |---|---|---|
 | `mode` | `delegated` | How listening, thinking and speaking are split. The server runs `delegated` channels; `cascaded` (separate speech-to-text and text-to-speech) is available in the [Framework and serve](/framework/voice/). |
 | `model` | `gpt-realtime-2` | Speech model that listens and speaks. |
-| `transcription_model` | `gpt-4o-transcribe` | Speech-to-text model for the caller. |
+| `transcription_model` | `gpt-transcribe` | Speech-to-text model for the caller. |
 | `voice` | `marin` | Provider voice. |
 | `language` | none | Language hint for transcribing the caller, such as `en`. |
 | `greeting` | none | Spoken when the call connects. Say that the caller is talking to an AI. |
@@ -73,6 +73,10 @@ curl -X POST "$EVERRUNS_API/v1/platform/agents/$AGENT_ID/channels" \
 | `filler` | `One moment.` | Line spoken while the Agent works. |
 | `filler_after_ms` | `1500` | Silence before the filler is spoken. `0` turns fillers off. |
 | `speaking_style` | none | Delivery instructions for the speech model, such as pace or tone. Business rules belong in the Agent. |
+
+For OpenAI, remove retiring `transcription_model` overrides (including
+`gpt-4o-transcribe`) or set them to `gpt-transcribe` before
+[February 26, 2027](https://developers.openai.com/api/docs/deprecations).
 
 The speech provider is the organization's default for realtime speech. Pass
 `provider_id` when placing a call to use another configured OpenAI provider.

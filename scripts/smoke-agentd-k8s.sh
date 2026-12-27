@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Smoke for `agentd k8s` (crates/agentd/src/k8s.rs) on the current kubectl
+# Smoke for `agentd k8s` (crates/agentd/src/cli/k8s.rs) on the current kubectl
 # context, with this checkout's chart (charts/agentd): install with a made
 # API key and data plane key, run a turn against the built-in simulated model, check that
 # `up` again changes no key, that --env-secrets reaches the install, that
