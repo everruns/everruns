@@ -36,7 +36,7 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "remark-gfm": "^4.0.1",
-    "sharp": "^0.35.5",
+    "sharp": "^0.35.6",
     "shiki": "^4.6.0",
     "starlight-links-validator": "0.27.0",
     "starlight-llms-txt": "^0.12.0",
