@@ -216,7 +216,7 @@ impl everruns_contracts::connector::Connector for InvalidKeyConnector {
 
 #[tokio::test]
 async fn built_in_connectors_need_valid_credentials_without_feature_opt_in() {
-    for provider in ["browserless", "modal"] {
+    for provider in ["browserless", "daytona"] {
         let (mut state, org, _, _, _) = identity_oauth_fixture(false).await;
         let mut connectors = ConnectorRegistry::new();
         connectors.register(InvalidKeyConnector(provider));

@@ -4,6 +4,9 @@
 
 - [Wake checks](runtime-resources/wake-checks.md): triggers and schedules decide with a script,
   a built-in condition or one decision question whether to wake the agent.
+- [Unit-test quality](evaluation/unit-test-quality.md): the per-test review ledger and its tool are
+  removed; nearly every decision was for code that has since changed. The review standard stays.
+- [A2UI](ui/a2ui.md): static gallery captures are removed; the public gallery renders live.
 
 ## 2026-12-26
 
@@ -42,6 +45,8 @@
   explicit rejection, and safe API errors carry their request ID into the retry row.
 - [Control plane and data plane protocol](execution/data-plane-v2/cp-dp-protocol.md): command-based
   messages with uploaded images or files route through the control plane for attachment staging.
+- Retired Boxd, E2B and Modal and documented [sandbox migration checks](runtime-resources/session-sandbox.md).
+- Retired the [experimental Serve framework](framework/serve.md) and its standalone examples.
 - Retired Public Chat from [channels](integrations/ag-ui.md), removed Lua and the self-hosted Docker sandbox from [capabilities](execution/capabilities.md), and moved the Durable Object reference to `examples/durable-object`.
 
 ## 2026-12-21

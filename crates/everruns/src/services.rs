@@ -96,15 +96,6 @@ impl crate::AgentBuilder {
             .insert("browserless", Arc::new(credentials));
         self.capability("browserless")
     }
-    #[cfg(feature = "e2b")]
-    /// Enable E2B sandbox lifecycle, filesystem and command tools with application-owned credentials.
-    pub fn e2b(mut self, credentials: impl Credentials + 'static) -> Self {
-        self.native_services
-            .connections
-            .0
-            .insert("e2b", Arc::new(credentials));
-        self.capability("e2b")
-    }
 }
 
 #[cfg(test)]

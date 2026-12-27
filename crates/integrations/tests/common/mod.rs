@@ -1,29 +1,18 @@
 #![allow(dead_code, clippy::unwrap_used, clippy::expect_used)]
-//! Session-service doubles and helpers shared by the Modal and boxd test
-//! binaries.
+//! Session service doubles for isolated sandbox tests.
 
 use std::collections::HashMap;
-use std::sync::Arc;
 
 use async_trait::async_trait;
 use everruns_contracts::error::Result;
-use everruns_contracts::runtime::capabilities::Capability;
 use everruns_contracts::runtime::leased_resource::{
     LeasedResource, LeasedResourceStatus, UpsertLeasedResource,
 };
-use everruns_contracts::runtime::tools::{Tool, ToolExecutionResult};
 use everruns_contracts::runtime::{
-    connection_services::UserConnectionResolver, session_services::KeyInfo,
-    session_services::LeasedResourceStore, session_services::SecretInfo,
-    session_services::SessionStorageStore, tool_context::ToolContext,
-};
-use everruns_contracts::session_sandbox::{
-    SessionSandboxCredential, SessionSandboxCredentialSource,
+    session_services::KeyInfo, session_services::LeasedResourceStore, session_services::SecretInfo,
+    session_services::SessionStorageStore,
 };
 use everruns_contracts::typed_id::{LeasedResourceId, SessionId};
-#[cfg(feature = "modal")]
-use everruns_integrations::modal::ModalCapability;
-use serde_json::Value;
 use tokio::sync::Mutex;
 
 // ============================================================================
@@ -159,153 +148,5 @@ impl LeasedResourceStore for MockLeasedResourceStore {
             .filter(|r| r.session_id == Some(session_id))
             .cloned()
             .collect())
-    }
-}
-
-pub struct MockConnectionResolver(pub Option<String>);
-
-#[async_trait]
-impl UserConnectionResolver for MockConnectionResolver {
-    async fn get_sandbox_connection_token(
-        &self,
-        _: SessionId,
-        provider: &str,
-        credential: &SessionSandboxCredential,
-    ) -> Result<Option<String>> {
-        assert_eq!(provider, "modal");
-        assert_test_sandbox_credential(credential);
-        Ok(self.0.clone())
-    }
-
-    async fn get_connection_token(&self, _: SessionId, provider: &str) -> Result<Option<String>> {
-        assert_eq!(provider, "modal");
-        Ok(self.0.clone())
-    }
-
-    async fn get_connection_token_for_user(
-        &self,
-        _: uuid::Uuid,
-        provider: &str,
-    ) -> Result<Option<String>> {
-        assert_eq!(provider, "modal");
-        Ok(self.0.clone())
-    }
-}
-
-/// Resolves several providers' connection tokens.
-pub struct MapConnectionResolver(pub HashMap<String, String>);
-
-#[async_trait]
-impl UserConnectionResolver for MapConnectionResolver {
-    async fn get_sandbox_connection_token(
-        &self,
-        _: SessionId,
-        provider: &str,
-        credential: &SessionSandboxCredential,
-    ) -> Result<Option<String>> {
-        assert_test_sandbox_credential(credential);
-        Ok(self.0.get(provider).cloned())
-    }
-
-    async fn get_connection_token(&self, _: SessionId, provider: &str) -> Result<Option<String>> {
-        Ok(self.0.get(provider).cloned())
-    }
-
-    async fn get_github_token(
-        &self,
-        _: SessionId,
-        _: &everruns_contracts::runtime::GitHubAccess,
-    ) -> Result<Option<everruns_contracts::runtime::McpResolvedCredential>> {
-        Ok(self.0.get("github").cloned().map(|token| {
-            everruns_contracts::runtime::McpResolvedCredential {
-                github_installation_scope: None,
-                token,
-                acted_as: everruns_contracts::runtime::mcp_server::McpServerActsAs::Service,
-            }
-        }))
-    }
-
-    async fn get_connection_token_for_user(
-        &self,
-        _: uuid::Uuid,
-        provider: &str,
-    ) -> Result<Option<String>> {
-        Ok(self.0.get(provider).cloned())
-    }
-}
-
-fn assert_test_sandbox_credential(credential: &SessionSandboxCredential) {
-    assert_eq!(
-        credential.source,
-        SessionSandboxCredentialSource::SessionUser
-    );
-    assert_eq!(credential.actor_id, Some(uuid::Uuid::nil()));
-    assert_eq!(credential.connection_id, None);
-}
-
-/// A tool context whose connections are `(provider, token)` pairs.
-pub fn context_with_connections(
-    connections: &[(&str, &str)],
-) -> (ToolContext, Arc<MockLeasedResourceStore>) {
-    let leases = Arc::new(MockLeasedResourceStore::default());
-    let map = connections
-        .iter()
-        .map(|(p, t)| ((*p).to_string(), (*t).to_string()))
-        .collect();
-    let context =
-        ToolContext::with_storage_store(SessionId::new(), Arc::new(MockStorageStore::default()))
-            .with_leased_resource_store(leases.clone())
-            .with_connection_resolver(Arc::new(MapConnectionResolver(map)));
-    (context, leases)
-}
-
-/// A tool context with fresh in-memory stores and the given connection token.
-pub fn context(
-    token: Option<&str>,
-) -> (
-    ToolContext,
-    Arc<MockStorageStore>,
-    Arc<MockLeasedResourceStore>,
-) {
-    let storage = Arc::new(MockStorageStore::default());
-    let leases = Arc::new(MockLeasedResourceStore::default());
-    let context = ToolContext::with_storage_store(SessionId::new(), storage.clone())
-        .with_leased_resource_store(leases.clone())
-        .with_connection_resolver(Arc::new(MockConnectionResolver(token.map(str::to_string))));
-    (context, storage, leases)
-}
-
-/// A Modal tool by name.
-#[cfg(feature = "modal")]
-pub fn tool(name: &str) -> Box<dyn Tool> {
-    tool_of(&ModalCapability, name)
-}
-
-/// Call a Modal tool.
-#[cfg(feature = "modal")]
-pub async fn call(context: &ToolContext, name: &str, args: Value) -> ToolExecutionResult {
-    tool(name).execute_with_context(args, context).await
-}
-
-/// A tool of `capability` by name.
-pub fn tool_of(capability: &dyn Capability, name: &str) -> Box<dyn Tool> {
-    capability
-        .tools()
-        .into_iter()
-        .find(|t| t.name() == name)
-        .unwrap_or_else(|| panic!("tool {name} not found"))
-}
-
-pub fn ok(result: ToolExecutionResult) -> Value {
-    match result {
-        ToolExecutionResult::Success(value) => value,
-        other => panic!("expected success, got {other:?}"),
-    }
-}
-
-pub fn tool_error(result: ToolExecutionResult) -> String {
-    match result {
-        ToolExecutionResult::ToolError(message) => message,
-        other => panic!("expected tool error, got {other:?}"),
     }
 }

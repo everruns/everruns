@@ -1,6 +1,6 @@
 ---
 title: Deploying a Framework App
-description: "Ship a Framework app as a binary or container: persistent storage for its data directory, provider keys from the environment, and when to use serve instead."
+description: "Ship a Framework app as a binary or container: persistent storage for its data directory and provider keys from the environment."
 ---
 
 A Framework app is your own Rust binary. The `everruns` crate needs no
@@ -113,9 +113,7 @@ process exits. See [Observability](/framework/observability/).
 
 ## Build a container
 
-A multi-stage build keeps the toolchain out of the runtime image. This follows
-the Dockerfile in
-[AgentCore app](https://github.com/everruns/everruns/tree/main/examples/serve/agentcore):
+A multi-stage build keeps the toolchain out of the runtime image.
 
 ```dockerfile
 FROM rust:1-bookworm AS build
@@ -147,37 +145,6 @@ docker run --rm \
 A volatile Engine needs no state volume. A container using `SqliteHosting`,
 `LocalConfig` or persistent workspace services needs storage that survives
 replacement.
-
-## When to use serve instead
-
-[serve](/framework/serve/) is an experimental application framework on top of
-the Framework. Use it instead of a hand-written binary when you want:
-
-- the Everruns `/v1` session API, so the SDKs, CLI, and UI chat view can drive
-  your agents, plus AG-UI and A2A endpoints;
-- a manifest of agents, tools, secrets, and models that a host can provision
-  from;
-- a `start` command that requires every declared secret, and that fails a
-  model with no real route instead of falling back to the simulator. Hosts
-  configure `OPENAI_API_KEY` for `openai/…` models, optionally with
-  `OPENAI_BASE_URL` for a compatible Responses API endpoint, or use
-  `OPENROUTER_API_KEY` for provider-qualified model IDs.
-
-A serve binary listens on `0.0.0.0`, on `PORT` (default 3000). Its state goes
-to the SQLite file named by `DATABASE_URL`, else to `SERVE_DATA_DIR`, else to
-`.serve/` in the working directory, or, with `start --store s3://bucket/prefix`,
-to a bucket that a daemon on another machine can take over (see
-[Keep the data in a bucket](/framework/serve/#keep-the-data-in-a-bucket)). Its
-wire API is unauthenticated by default. Configure
-[serve authentication](/framework/serve/#authentication) or place it behind an
-authenticating host before exposing it. See
-[Serve on AgentCore](/framework/serve-agentcore/) for Amazon Bedrock AgentCore.
-
-Keep a plain Framework binary when the agent is embedded in an application
-that already owns its API, authentication, and storage.
-
-To move to a managed, multi-tenant runtime instead, see
-[Moving to Platform or Cloud](/framework/moving-to-platform/).
 
 ## Connect custom code to a control plane
 

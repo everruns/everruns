@@ -60,8 +60,8 @@ pub struct ForkSessionRequest {
     pub up_to_message_id: Option<String>,
     /// How the fork's sandbox starts. `fresh` (default) creates a new sandbox
     /// from the copied workspace files. `fork` copies the parent's running
-    /// sandbox, with installed packages, build output and (on E2B) running
-    /// processes, when its first command runs. Where the provider cannot
+    /// sandbox, with installed packages and build output, when
+    /// its first command runs. Where the provider cannot
     /// copy that sandbox, the fork starts fresh.
     #[serde(default)]
     pub sandbox: ForkSandbox,

@@ -2,7 +2,7 @@
 
 An Everruns agent that opens a browser on a Sandbox desktop and reviews the
 recent posts of an X account. It is the end-to-end check for desktops in
-Sandbox Templates: a real model (`gpt-6.2-sol`) drives a real Daytona, E2B or
+Sandbox Templates: a real model (`gpt-6.2-sol`) drives a real Daytona or
 Isolated sandbox desktop through the `computer` tool, with no scripted steps.
 
 The agent definition is [`desktop-x-review.md`](desktop-x-review.md). The
@@ -27,8 +27,7 @@ PORT_PREFIX=271 AUTH_MODE=none ./scripts/start-agent-dev.sh
 # 2. Review @everrunshq on a Daytona desktop.
 DAYTONA_API_KEY=... python3 examples/desktop-x-review/run.py
 
-# Or on E2B, or another account:
-E2B_API_KEY=... python3 examples/desktop-x-review/run.py --provider e2b
+# Or another account:
 python3 examples/desktop-x-review/run.py --handle rustlang
 
 # Or in an Isolated sandbox on the deployment's own cluster: a pod from
@@ -37,7 +36,7 @@ python3 examples/desktop-x-review/run.py --provider kubernetes
 ```
 
 The first run saves the provider key as an organization account named
-`Desktop X review (daytona)` (or `e2b`) and creates the agent; later runs reuse
+`Desktop X review (daytona)` and creates the agent; later runs reuse
 both. `EVERRUNS_API_URL` (default `http://localhost:27100/api`),
 `EVERRUNS_API_KEY`, `EVERRUNS_ORG` and `EVERRUNS_MODEL` (default
 `gpt-6.2-sol`) point it elsewhere.

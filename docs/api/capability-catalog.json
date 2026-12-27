@@ -244,33 +244,6 @@
       ]
     },
     {
-      "category": "Sandboxes",
-      "dependencies": [
-        "session_storage"
-      ],
-      "docs_slug": null,
-      "feature_flag": null,
-      "features": [
-        "leased_resources"
-      ],
-      "grades": [
-        "prod",
-        "dev"
-      ],
-      "id": "boxd",
-      "name": "boxd",
-      "status": "available",
-      "tier": "agent",
-      "tools": [
-        "boxd_create_sandbox",
-        "boxd_exec",
-        "boxd_list_sandboxes",
-        "boxd_manage_sandbox",
-        "boxd_read_file",
-        "boxd_write_file"
-      ]
-    },
-    {
       "category": "Network",
       "dependencies": [],
       "docs_slug": null,
@@ -696,33 +669,6 @@
       ]
     },
     {
-      "category": "Sandboxes",
-      "dependencies": [
-        "session_storage"
-      ],
-      "docs_slug": "e2b",
-      "feature_flag": null,
-      "features": [
-        "leased_resources"
-      ],
-      "grades": [
-        "prod",
-        "dev"
-      ],
-      "id": "e2b",
-      "name": "E2B",
-      "status": "available",
-      "tier": "agent",
-      "tools": [
-        "e2b_create_sandbox",
-        "e2b_exec",
-        "e2b_list_sandboxes",
-        "e2b_manage_sandbox",
-        "e2b_read_file",
-        "e2b_write_file"
-      ]
-    },
-    {
       "category": null,
       "dependencies": [],
       "docs_slug": null,
@@ -960,35 +906,6 @@
       "status": "available",
       "tier": "system",
       "tools": []
-    },
-    {
-      "category": "Execution",
-      "dependencies": [
-        "session_storage"
-      ],
-      "docs_slug": null,
-      "feature_flag": null,
-      "features": [
-        "leased_resources"
-      ],
-      "grades": [
-        "prod",
-        "dev"
-      ],
-      "id": "modal",
-      "name": "Modal",
-      "status": "available",
-      "tier": "agent",
-      "tools": [
-        "modal_create_sandbox",
-        "modal_exec",
-        "modal_list_sandboxes",
-        "modal_manage_sandbox",
-        "modal_read_file",
-        "modal_snapshot_sandbox",
-        "modal_tunnel_urls",
-        "modal_write_file"
-      ]
     },
     {
       "category": "AI",

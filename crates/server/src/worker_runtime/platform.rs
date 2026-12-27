@@ -80,7 +80,7 @@ mod tests {
             let registry = composition.capability_registry();
             assert!(registry.has("jev"), "{grade:?} workers execute jev");
             assert!(!registry.has("sprites"));
-            for id in ["browserless", "browser_use", "computer_use", "modal"] {
+            for id in ["browserless", "browser_use", "computer_use"] {
                 assert!(registry.has(id), "{grade:?}: {id}");
             }
         }

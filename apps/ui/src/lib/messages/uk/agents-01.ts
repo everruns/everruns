@@ -342,7 +342,6 @@ export const messages: Readonly<Record<string, string>> = {
     "Перетягніть в положення, прокрутіть або використовуйте повзунок для збільшення.",
   "Drop an agent package": "Надішліть пакет агента",
   "Drop an image here, or choose one.": "Перетягніть зображення сюди або виберіть одне.",
-  "E2B template": "Шаблон E2B",
   "Each bar is 1 hour": "Кожна смужка 1 година",
   "Each one is created as a draft channel. Nothing takes traffic until you publish it.":
     "Кожен з них створюється як проект каналу. Ніщо не забирає трафік, поки ви не опублікуєте це.",

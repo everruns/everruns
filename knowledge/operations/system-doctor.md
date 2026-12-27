@@ -48,7 +48,6 @@ setting is a `problem` on `prod` and a `warning` on `dev`.
 | Docker Compose | Profiles decide which of NATS, Valkey and metrics are checked. |
 | Helm | Liveness stays on `/health`. Readiness moves to `/health/ready` once a released image serves it: the chart's CI installs the `latest` image, which a probe on a new path would fail. |
 | SaaS | Adds its own checks through the server builder (later step). |
-| serve, celld | Not covered: no control plane or workers. |
 
 ## Surfaces
 
@@ -154,12 +153,3 @@ same report under the Integrations area, and count toward the verdict and the
 gauges. A composition extension rather than a builder method keeps the size-
 limited app builder from growing. Each extension is bounded: one that does not
 finish in time becomes a warning, never a stuck report.
-
-## serve
-
-A serve app is one process with no workers or control plane, so the fleet
-checks do not apply. [`GET /v1/doctor`](../../crates/serve/src/doctor.rs)
-answers in the same report shape with what a serve app depends on: its session
-store, a model route for every agent, schedules keeping time, and whether its
-routes are open. It sits behind the app's auth like the other agent routes,
-and its strictness follows the mode (`start` is production).

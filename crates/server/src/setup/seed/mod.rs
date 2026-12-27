@@ -56,7 +56,6 @@ mod seed_ids {
     // 0x…0104: retired Python Coder demo agent (Docker capability removed). Do not reuse.
     pub const SHELL_ASSISTANT_AGENT: Uuid = Uuid::from_u128(0x01933b5a_0000_7000_8000_000000000105);
     pub const DATA_ANALYST_AGENT: Uuid = Uuid::from_u128(0x01933b5a_0000_7000_8000_000000000106);
-    pub const E2B_CODER_AGENT: Uuid = Uuid::from_u128(0x0195bb5a_0000_7000_8000_00000000010f);
     // 0x…0109: retired Cloud Cost & Security Auditor demo agent (EVE-875). Do not reuse. 0x…0110: retired Deno Coder demo agent. 0x…0111: retired Sprites Coder demo agent. Do not reuse. 0x…0118: Modal Coder, in seed/agents.rs (this file may not grow).
     pub const PLATFORM_MANAGER_AGENT: Uuid =
         Uuid::from_u128(0x01933b5a_0000_7000_8000_00000000010a);

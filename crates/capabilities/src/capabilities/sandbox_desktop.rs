@@ -221,7 +221,7 @@ mod tests {
     #[test]
     fn offers_the_computer_tool() {
         let tools = SandboxDesktopCapability.tools_with_config(&json!({
-            "provider": "e2b",
+            "provider": "daytona",
             "provider_config": {"desktop": true}
         }));
         assert_eq!(tools.len(), 1);
@@ -231,7 +231,7 @@ mod tests {
     #[test]
     fn native_tool_options_follow_the_desktop_settings() {
         let sized = SandboxDesktopCapability.driver_options(&json!({
-            "provider": "e2b",
+            "provider": "daytona",
             "provider_config": {"desktop": {"display_width": 1024, "display_height": 768}}
         }));
         assert_eq!(
@@ -242,7 +242,7 @@ mod tests {
             .driver_options()
         );
         let off = SandboxDesktopCapability.driver_options(&json!({
-            "provider": "e2b",
+            "provider": "daytona",
             "provider_config": {"desktop": {"native_tools": false}}
         }));
         assert!(off.is_empty(), "{off:?}");

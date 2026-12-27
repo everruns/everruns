@@ -342,7 +342,6 @@ export const messages: Readonly<Record<string, string>> = {
     "Ziehen Sie zur Position, scrollen Sie oder verwenden Sie den Schieberegler zum Zoomen.",
   "Drop an agent package": "Löschen Sie ein Agentenpaket",
   "Drop an image here, or choose one.": "Legen Sie hier ein Bild ab oder wählen Sie eines aus.",
-  "E2B template": "E2B-Vorlage",
   "Each bar is 1 hour": "Jeder Balken dauert 1 Stunde",
   "Each one is created as a draft channel. Nothing takes traffic until you publish it.":
     "Jeder Kanal wird als Entwurfskanal erstellt. Nichts nimmt Traffic, bis Sie es veröffentlichen.",

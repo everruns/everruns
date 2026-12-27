@@ -23,4 +23,4 @@ days it actually runs, so an older `0 0 9 * * 1-5 *` reads "Sunday through
 Thursday". See [Agent triggers](/features/agent-triggers/).
 
 `#[schedule]` crons in an `everruns-serve` app read 5-field weekdays the same
-way, locally and when deployed. See [Serve](/framework/serve/).
+way, locally and when deployed. See [Serve](https://github.com/everruns/everruns/blob/73ba620812d4585051951b1c1c78ba0c6aaf4e2f/docs/framework/serve.md).
