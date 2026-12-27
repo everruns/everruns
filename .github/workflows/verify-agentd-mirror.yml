@@ -9,7 +9,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      BASE: 9298911492e160072eadee201d68528505967e0e
+      BASE: 1c3c205bfa6420d939c83c2286575f52a5aecadc
       MIRROR: aeda253952cc6be787169d662bede69e4d1f36d9
       CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
@@ -36,7 +36,8 @@ jobs:
           cd ../../..
           sed -i 's/install_stream\.rs/install\/stream.rs/g' scripts/lib/check-agentd-control-plane-calls.sh
           sed -i 's@crates/agentd/src/gateway_reads.rs@crates/agentd/src/gateway/reads.rs@g' knowledge/execution/data-plane-v2/design.md
-          sed -i '/^## 2026-12-27$/a \\n- Mirrored the [agentd subsystem layout](execution/data-plane-v2/module-layout.md) and preserved adapter imports.' knowledge/log.md
+          sed -i '/^## 2026-12-27$/{n;a - Mirrored the [agentd subsystem layout](execution/data-plane-v2/module-layout.md) and preserved adapter imports.
+          }' knowledge/log.md
           git add -u
           git diff --cached --check
           rustup show active-toolchain
