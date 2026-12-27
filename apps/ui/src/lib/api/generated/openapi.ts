@@ -13772,6 +13772,8 @@ export interface components {
       error_fields?: Record<string, unknown> | null;
       /** @description Human-readable message (set when action != "continue"). */
       message?: string | null;
+      /** @description A note for the agent's next model call from a `steer` rate rule. */
+      steer?: string | null;
     };
     /** @description Data for budget lifecycle events (warning, paused, exhausted, resumed). */
     BudgetEventData: {
@@ -29992,6 +29994,44 @@ export interface components {
        */
       status: string;
     };
+    /**
+     * @description What a rate rule does when spend over its window crosses its threshold.
+     * @enum {string}
+     */
+    RateAction: "steer" | "ask" | "stop";
+    /**
+     * @description A spend-rate rule: spend over the last `window_minutes` compared with a
+     *     threshold, in the policy's currency or as a percent of its limit.
+     *
+     *     Decision (2026-12-23): rate rules default to `steer`, which only tells
+     *     the agent. Automatic stops of "stuck" turns misfired before, and an
+     *     outage on Dec 22 burned $2.87 in 38 minutes of retries: the agent was
+     *     never told how fast it spent. Ask and stop stay available for owners who
+     *     want them.
+     */
+    RateRule: {
+      /** @description What happens when the threshold is reached. Default `steer`. */
+      action?: components["schemas"]["RateAction"];
+      /**
+       * Format: double
+       * @description Threshold in the policy's currency. Exactly one of `at_amount` and
+       *     `at_percent` is set.
+       * @example 1.5
+       */
+      at_amount?: number | null;
+      /**
+       * Format: double
+       * @description Threshold as a percent of the policy's limit (above 0, at most 100).
+       * @example 25
+       */
+      at_percent?: number | null;
+      /**
+       * Format: int32
+       * @description Length of the sliding window, in minutes (1 to 1440).
+       * @example 60
+       */
+      window_minutes: number;
+    };
     /** @description Who put a reaction on a message. */
     ReactionActor: {
       /**
@@ -38875,6 +38915,8 @@ export interface components {
     UsagePolicy: {
       /** @description Display name of the policy. */
       name?: string | null;
+      /** @description Spend-rate rules over short windows, on top of the steps. */
+      rate_rules?: components["schemas"]["RateRule"][];
       /** @description Which usage the policy counts. */
       source?: components["schemas"]["PolicySource"];
       /**

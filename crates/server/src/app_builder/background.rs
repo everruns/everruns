@@ -410,21 +410,6 @@ pub(super) async fn start_maintenance(
         }),
         tool_result_timeouts.backstop_job(),
         crate::domains::agent_definitions::sweep_job(deps.background_db.clone()),
-        // Data plane v1 is retired: what it still holds moves to v2 on its own.
-        crate::domains::data_plane::retire_v1::job(
-            match crate::domains::data_plane::Link::from_env() {
-                Ok(link) => Some(crate::domains::data_plane::ControlPlane::new(
-                    deps.background_db.clone(),
-                    deps.encryption.clone(),
-                    link,
-                )),
-                Err(error) => {
-                    tracing::error!(%error, "data plane link misconfigured; v1 orgs are not moved");
-                    None
-                }
-            },
-            deps.background_event_service.clone(),
-        ),
     ];
     if let Some(store) = cluster_jobs_store {
         let mut tasks = vec![tool_result_timeouts.deadline_task(store.clone())];

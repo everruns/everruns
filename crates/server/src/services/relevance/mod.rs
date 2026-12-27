@@ -523,6 +523,7 @@ impl everruns_core::tool_execution::BudgetChecker for SessionBudget {
             _ => "active",
         };
         Ok(everruns_core::budget::BudgetToolResponse {
+            steer: None,
             status: status.into(),
             budgets: vec![],
             hint: None,

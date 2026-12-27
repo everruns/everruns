@@ -17,7 +17,9 @@ A JWKS token with the `admin` scope is a controller and may call everything. A
 token without it is a **namespace token**: its `org` claim names one namespace
 and its `sessions:write` scope lets it create and drive that namespace's sessions
 only. Hand one to a browser or an edge server so session traffic reaches `agentd`
-without your controller in the path.
+without your controller in the path. A fleet's nodes take a namespace token on
+session routes (`/v1/sessions/{id}/...`) too, when they have `AGENTD_JWKS_URL`;
+every other node route needs the fleet token.
 
 Names (namespaces, agent ids, label names) allow letters, digits, `-`, `_`,
 and `.`, up to 128 characters. Secret and setting names can be a
@@ -112,7 +114,7 @@ helper models, web search).
 
 | Route | Behavior |
 | --- | --- |
-| `POST /v1/namespaces/{ns}/sessions` | Create a session: `{"agent_id": "...", "labels": {...}}`, or `{"agent": <definition>, "labels": {...}}` for a one-off agent. Optional: `id` (your id for it; creating again is a no-op), `initial_files`, `owner`. `?dry_run=true` checks the create and changes nothing. Returns the session with its `id`. |
+| `POST /v1/namespaces/{ns}/sessions` | Create a session: `{"agent_id": "...", "labels": {...}}`, or `{"agent": <definition>, "labels": {...}}` for a one-off agent. Optional: `id` (your id for it; creating again is a no-op), `initial_files`, `owner`, `shard` (place it on that shard; unset, agentd picks one). `?dry_run=true` checks the create and changes nothing. Returns the session with its `id`. |
 | `GET /v1/namespaces/{ns}/sessions?label=k=v&limit=n` | List the namespace's sessions matching every `label`, newest first (`limit` up to 1000, default 100). |
 | `POST /v1/sessions` | The same; in the default namespace unless the body names `"namespace"`. |
 | `GET /v1/sessions?label=k=v&limit=n` | List sessions of every namespace. Each carries its `namespace`. |

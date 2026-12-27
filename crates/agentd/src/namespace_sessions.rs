@@ -34,6 +34,14 @@ type ApiError = (StatusCode, String);
 
 pub fn routes() -> Router<Arc<Gateway>> {
     Router::new()
+        // A storage import batch has its own, smaller, cap: over it is a 413
+        // before the body is read, as for any one command too big to take.
+        .route(
+            "/v1/namespaces/{ns}/sessions/{session}/commands/storage-batch",
+            post(storage_batch).layer(axum::extract::DefaultBodyLimit::max(
+                session_commands::STORAGE_BATCH_MAX_BYTES,
+            )),
+        )
         .route(
             "/v1/namespaces/{ns}/sessions/{session}/commands/{command}",
             post(command).layer(axum::extract::DefaultBodyLimit::max(COMMAND_MAX)),
@@ -91,11 +99,6 @@ async fn command(
         ));
     }
     let session = owned_session(&gateway, &ns, &session).await?;
-    if command == session_commands::STORAGE_BATCH.name {
-        return crate::gateway_storage_batch::apply(&gateway, session, body)
-            .await
-            .map(Json);
-    }
     let body = if command == session_commands::DEFINITION.name {
         redefinition(&gateway, &ns, body).await?
     } else {
@@ -104,6 +107,18 @@ async fn command(
     Ok(Json(
         gateway.session_command(session, &command, &body).await?,
     ))
+}
+
+/// `POST /v1/namespaces/{ns}/sessions/{session}/commands/storage-batch`.
+async fn storage_batch(
+    State(gateway): State<Arc<Gateway>>,
+    Path((ns, session)): Path<(String, String)>,
+    Json(body): Json<serde_json::Value>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let session = owned_session(&gateway, &ns, &session).await?;
+    crate::gateway_storage_batch::apply(&gateway, session, body)
+        .await
+        .map(Json)
 }
 
 /// `GET /v1/namespaces/{ns}/sessions/{session}/reads/{read}`: one declared

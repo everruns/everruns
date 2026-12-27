@@ -9,8 +9,13 @@ use std::sync::Arc;
 #[derive(Parser, Debug)]
 #[command(name = "edge", version, about = "Everruns platform API edge router")]
 struct Options {
+    /// agentd's public API: the edge calls it as any client does, with the
+    /// caller's namespace token.
+    #[arg(long, env = "AGENTD_EDGE_AGENTD")]
+    agentd: String,
+    /// The fleet's topology, for the sandbox file protocol only (`--store`).
     #[arg(long, env = "AGENTD_TOPOLOGY")]
-    topology: PathBuf,
+    topology: Option<PathBuf>,
     #[arg(long, env = "AGENTD_EDGE_LISTEN")]
     listen: SocketAddr,
     /// The control plane's root URL; api-prefix applies to its API and JWKS.
@@ -54,15 +59,18 @@ async fn serve(options: Options) -> anyhow::Result<()> {
         )
     });
     let tokens = Arc::new(OrgTokens::new(Some(jwks), options.data_plane));
-    let gateway = Gateway::new(TopologySource::File(options.topology));
     let edge = crate::Edge::with_prefix(
-        gateway.clone(),
+        &options.agentd,
         &options.control_plane,
         tokens,
         &options.api_prefix,
     );
     let mut app = edge.router();
     if let Some(store) = options.store {
+        let topology = options
+            .topology
+            .ok_or_else(|| anyhow::anyhow!("the file service (--store) needs --topology"))?;
+        let gateway = Gateway::new(TopologySource::File(topology));
         let store = everruns_agentd::store::Store::open(&store)?.with_cache(64 << 20);
         app = everruns_agentd::fsd::Fsd::new(gateway, store)
             .router()
@@ -82,6 +90,8 @@ mod tests {
     fn previous_edge_flags_and_prefix_are_accepted_without_a_subcommand() {
         let options = Options::try_parse_from([
             "edge",
+            "--agentd",
+            "http://agentd:7700",
             "--topology",
             "fleet.json",
             "--listen",
@@ -99,5 +109,6 @@ mod tests {
         assert_eq!(options.api_prefix, "/api");
         assert_eq!(options.control_plane, "http://cp");
         assert_eq!(options.data_plane.as_deref(), Some("a,b"));
+        assert_eq!(options.agentd, "http://agentd:7700");
     }
 }

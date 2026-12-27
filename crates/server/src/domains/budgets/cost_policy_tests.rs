@@ -58,6 +58,7 @@ async fn policy(
         name: Some("Test policy".into()),
         steps,
         source: PolicySource::All,
+        rate_rules: Vec::new(),
     };
     db.update_budget(
         org_id,

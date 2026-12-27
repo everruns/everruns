@@ -314,14 +314,18 @@ async fn a_pushed_agent_runs_with_a_pushed_key_and_the_stream_reports_it() {
         )
         .await;
     let session = created["id"].as_str().unwrap().to_owned();
-    let (status, refused) = client
+    // Task push configs work on an install: a signing secret seals with
+    // the namespace's key (the controller reading the stream delivers), so
+    // the only refusal left is the missing task.
+    let (status, missing) = client
         .call(
             Method::POST,
             &format!("/v1/sessions/{session}/tasks/task/push-configs"),
-            Some(json!({ "url": "https://example.com/webhook" })),
+            Some(json!({ "url": "https://example.com/webhook", "secret": "k" })),
         )
         .await;
-    assert_eq!(status, 501, "{refused}");
+    assert_eq!(status, 404, "{missing}");
+    assert!(missing.to_string().contains("task"), "{missing}");
     let (status, waited) = client
         .call(
             Method::POST,

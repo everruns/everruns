@@ -118,6 +118,36 @@ async fn a_v2_tasks_transitions_reach_its_webhooks_once() {
         secret: None,
         sealed: Some(sealed_for("tpc_a")),
     };
+    // An agentd install sealed it with the same key under its own name for
+    // it: it opens. One sealed with another key does not.
+    let seal_as = |key: &everruns_contracts::dataplane_seal::Key, id: &str, config: &str| {
+        everruns_contracts::dataplane_seal::seal(
+            key,
+            id,
+            &org_public(ORG),
+            &everruns_contracts::dataplane_seal::push_secret_id(SESSION, config),
+            0,
+            b"k",
+            everruns_contracts::dataplane_seal::random_nonce(),
+        )
+        .unwrap()
+    };
+    let installed = PushTarget {
+        label: "tpc_i".into(),
+        url: "https://hooks.example.test/installed".into(),
+        secret: None,
+        sealed: Some(seal_as(&key, &format!("dk-{}-1", org_public(ORG)), "tpc_i")),
+    };
+    let foreign = PushTarget {
+        label: "tpc_f".into(),
+        url: "https://hooks.example.test/foreign".into(),
+        secret: None,
+        sealed: Some(seal_as(
+            &everruns_contracts::dataplane_seal::random_key(),
+            &row.data_key_id,
+            "tpc_f",
+        )),
+    };
     let budgets = BudgetService::new(cp.db.clone());
     let source = format!("shard-tasks-{}", uuid::Uuid::new_v4().simple());
     let batch = FeedBatch {
@@ -125,7 +155,7 @@ async fn a_v2_tasks_transitions_reach_its_webhooks_once() {
         data_plane: "dp-1".into(),
         incarnation: 1,
         records: vec![
-            transition(1, "terminal", vec![push.clone(), lost]),
+            transition(1, "terminal", vec![push.clone(), lost, installed, foreign]),
             // Waiting for input: the org's webhooks never fire on it.
             transition(2, "awaiting_input", vec![push.clone()]),
         ],
@@ -135,12 +165,12 @@ async fn a_v2_tasks_transitions_reach_its_webhooks_once() {
         .unwrap();
     // A repeated batch delivers nothing again.
     ingest_and_process(&cp, &budgets, &[], batch).await.unwrap();
-    let requests = sent(&egress, 3).await;
+    let requests = sent(&egress, 4).await;
     tokio::time::sleep(Duration::from_millis(200)).await;
     let requests_after = egress.0.lock().clone();
     assert_eq!(
         requests_after.len(),
-        3,
+        4,
         "{:?}",
         requests_after.iter().map(|r| &r.url).collect::<Vec<_>>()
     );
@@ -151,6 +181,12 @@ async fn a_v2_tasks_transitions_reach_its_webhooks_once() {
         "{urls:?}"
     );
     assert_eq!(urls.iter().filter(|u| u.ends_with("/push")).count(), 2);
+    assert_eq!(
+        urls.iter().filter(|u| u.ends_with("/installed")).count(),
+        1,
+        "{urls:?}"
+    );
+    assert!(!urls.iter().any(|u| u.ends_with("/foreign")), "{urls:?}");
     for request in &requests {
         let body: Value = serde_json::from_slice(&request.body).unwrap();
         assert_eq!(body["task"]["id"], "task-1");
@@ -158,7 +194,7 @@ async fn a_v2_tasks_transitions_reach_its_webhooks_once() {
         // Signed when the target has a secret.
         assert_eq!(
             request.headers.contains_key("X-Everruns-Signature"),
-            request.url.ends_with("/push"),
+            request.url.ends_with("/push") || request.url.ends_with("/installed"),
         );
     }
 }

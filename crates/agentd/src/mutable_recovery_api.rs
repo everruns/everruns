@@ -26,11 +26,11 @@ pub(crate) fn shard_router(node: Arc<Node>) -> Router {
 pub(crate) fn gateway_router(gateway: Arc<Gateway>) -> Router {
     Router::new()
         .route(
-            "/dp/v1/orgs/{org}/sessions/{session}/mutable-recovery",
+            "/v1/namespaces/{org}/sessions/{session}/mutable-recovery",
             axum::routing::post(sealed_call),
         )
         .route(
-            "/dp/v1/orgs/{org}/mutable-recovery-capabilities",
+            "/v1/namespaces/{org}/mutable-recovery-capabilities",
             axum::routing::post(sealed_capabilities),
         )
         .layer(axum::extract::DefaultBodyLimit::max(8192))

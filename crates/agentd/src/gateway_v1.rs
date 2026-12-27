@@ -1233,12 +1233,6 @@ async fn create_push_config(
     Path((session, task)): Path<(String, String)>,
     Json(body): Json<PushConfigBody>,
 ) -> Result<Json<Value>, ApiError> {
-    if gateway.install().is_some() {
-        return Err((
-            StatusCode::NOT_IMPLEMENTED,
-            "task push configs need a linked control plane for webhook delivery".into(),
-        ));
-    }
     let session = parse(&session)?;
     everruns_contracts::url_validation::validate_safe_url(&body.url).map_err(|error| {
         (
@@ -1282,9 +1276,11 @@ async fn create_push_config(
 ///
 /// Decision: sealed here, where the person's request arrives, as a session
 /// secret is sealed by whoever writes it: shard nodes only store it. Needs
-/// the data plane key (`AGENTD_DP_KEY`, which every pod of a linked data
-/// plane has); without one (a standalone agentd, which delivers no
-/// webhooks) a secret is refused.
+/// the data plane key: every pod of a linked data plane has it
+/// (`AGENTD_DP_KEY`), and so does an install (`agentd serve`), whose
+/// namespaces hold the data key their controller gave them. The controller
+/// reading the stream opens it with that same key and signs the webhook.
+/// Without one a secret is refused.
 async fn seal_push_secret(
     gateway: &Gateway,
     session: SessionId,

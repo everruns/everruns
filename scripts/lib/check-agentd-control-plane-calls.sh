@@ -11,9 +11,9 @@
 #
 # What it checks: in `crates/agentd/src`, outside tests, the control plane's
 # outbound paths (`/dp/v1/tenants/...` and `/dp/v1/feed`) appear only in the
-# allowlisted files. Routes served (`.route(...)` lines: the shard's inbound
-# `/dp/v1/orgs/...`, and the control plane a standalone install runs for its
-# own shards, `install_stream.rs`) are not calls and are not checked.
+# allowlisted files. Routes served (`.route(...)` lines: the control plane a
+# standalone install runs for its own shards, `install_stream.rs`) are not
+# calls and are not checked.
 #
 # Fix a violation by serving the call from an injected server or by pushing
 # the value as desired state, not by adding to the allowlist.

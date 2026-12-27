@@ -189,8 +189,10 @@ def check_product_image(root):
     dockerfile = (root / 'docker/Dockerfile.prebuilt').read_text()
     shard = dockerfile.split(' AS shard\n', 1)[1].split('\nFROM ', 1)[0]
     entries = [json.loads(line.removeprefix('ENTRYPOINT ')) for line in shard.splitlines() if line.startswith('ENTRYPOINT ')]
-    if entries != [['/app/everruns-server', 'agentd']]:
-        raise RuntimeError('product image must default to hosted composition')
+    # Every data plane role is plain agentd; `agentd edge` hands over to the
+    # server beside it (`everruns-server agentd edge`, crates/agentd/src/main.rs).
+    if entries != [['/app/agentd']]:
+        raise RuntimeError('data plane image must start plain agentd')
     for binary in ('agentd', 'everruns-server'):
         copy = 'COPY --chmod=0755 bin/${TARGETARCH}/' + binary + ' /app/' + binary
         if copy not in shard.splitlines():
@@ -219,12 +221,13 @@ def check_product_image(root):
     command = next(step['run'] for step in release['steps'] if step.get('name') == 'Build release binaries')
     if release.get('timeout-minutes') != 180:
         raise RuntimeError('release binary groups must retain the bounded 180-minute deadline')
+    if release.get('runs-on') != "${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}":
+        raise RuntimeError('release binaries must build on free standard runners, never a paid larger runner')
     # The library compiles under the bounded job counts; the binary (its
     # ThinLTO link) then builds with the same features, uncapped.
     observed_server = r'''if [ "$pkg" = everruns-server ]; then
   lib_args=(-p "$pkg" --lib --features all-in-one)
-  python3 .github/scripts/ci/observe_build.py -- cargo build --locked --release -j "$lib_jobs" "${lib_args[@]}" \
-    || python3 .github/scripts/ci/observe_build.py -- cargo build --locked --release -j 2 "${lib_args[@]}" \
+  python3 .github/scripts/ci/observe_build.py -- cargo build --locked --release -j 2 "${lib_args[@]}" \
     || python3 .github/scripts/ci/observe_build.py -- cargo build --locked --release -j 1 "${lib_args[@]}"
   python3 .github/scripts/ci/observe_build.py -- cargo build --locked --release "${args[@]}"
 else

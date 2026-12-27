@@ -15,6 +15,7 @@
 # pull request code (scripts/test-workflow-vault-token-scope.sh). A change to
 # the suite is checked by dispatching this workflow on main after it lands.
 name: v2 Workflows
+run-name: v2 exact source ${{ github.sha }}
 
 on:
   schedule:
@@ -48,6 +49,7 @@ jobs:
       actions: write
     outputs:
       tag: ${{ steps.resolve.outputs.tag }}
+      reuse: ${{ steps.resolve.outputs.reuse }}
     steps:
       - name: Resolve or build the images under test
         id: resolve
@@ -56,8 +58,26 @@ jobs:
           REPO: ${{ github.repository }}
           INPUT_TAG: ${{ inputs.tag }}
           MAIN_SHA: ${{ github.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+          RUN_ID: ${{ github.run_id }}
         run: |
           set -euo pipefail
+          # A full scheduled pass for the exact same main SHA is sufficient
+          # for one week. Skipped jobs never count as test evidence. Explicit
+          # dispatches (including a requested subset of rows) always run.
+          if [ "$EVENT_NAME" = schedule ]; then
+            cutoff="$(date -u -d '7 days ago' +%Y-%m-%dT%H:%M:%SZ)"
+            ids="$(gh api --paginate "repos/$REPO/actions/workflows/v2-workflows.yml/runs?event=schedule&head_sha=$MAIN_SHA&status=success&created=%3E%3D$cutoff&per_page=100" --jq '.workflow_runs[] | select(.display_title == ("v2 exact source " + .head_sha)) | .id')"
+            for id in $ids; do
+              [ "$id" != "$RUN_ID" ] || continue
+              if gh api "repos/$REPO/actions/runs/$id/jobs" --jq '.jobs[] | select(.name == "Full-org workflows on v2") | .conclusion' | grep -qx success; then
+                echo "reuse=true" >> "$GITHUB_OUTPUT"
+                echo "Exact main $MAIN_SHA already passed in https://github.com/$REPO/actions/runs/$id" >> "$GITHUB_STEP_SUMMARY"
+                exit 0
+              fi
+            done
+          fi
+          echo "reuse=false" >> "$GITHUB_OUTPUT"
           have() {
             for image in everruns-server everruns-ui everruns-admin agentd; do
               docker manifest inspect "ghcr.io/everruns/$image:$1" >/dev/null 2>&1 || return 1
@@ -69,17 +89,21 @@ jobs:
           elif have "$MAIN_SHA"; then
             tag="$MAIN_SHA"
           else
+            # A moving main must not cause this run to qualify another SHA.
+            current="$(gh api "repos/$REPO/git/ref/heads/main" --jq .object.sha)"
+            [ "$current" = "$MAIN_SHA" ] || { echo "::error::main advanced; rerun against its new SHA"; exit 1; }
             since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
             gh workflow run docker-publish.yml --repo "$REPO" --ref main -f amd64_only=true
             run=""
             for _ in $(seq 1 30); do
               sleep 10
-              run="$(gh api "repos/$REPO/actions/workflows/docker-publish.yml/runs?event=workflow_dispatch&branch=main&created=%3E%3D$since&per_page=1" \
+              run="$(gh api "repos/$REPO/actions/workflows/docker-publish.yml/runs?event=workflow_dispatch&branch=main&head_sha=$MAIN_SHA&created=%3E%3D$since&per_page=1" \
                 --jq '.workflow_runs[0] | select(.) | "\(.id) \(.head_sha)"')"
               [ -n "$run" ] && break
             done
             [ -n "$run" ] || { echo "::error::the Docker Publish snapshot run did not start"; exit 1; }
             read -r id tag <<<"$run"
+            [ "$tag" = "$MAIN_SHA" ] || { echo "::error::snapshot SHA mismatch"; exit 1; }
             echo "Docker Publish snapshot: https://github.com/$REPO/actions/runs/$id (commit $tag)"
             for _ in $(seq 1 180); do
               status="$(gh api "repos/$REPO/actions/runs/$id" --jq '"\(.status) \(.conclusion)"')"
@@ -98,7 +122,7 @@ jobs:
     name: Full-org workflows on v2
     needs: images
     runs-on: ubuntu-latest
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && needs.images.outputs.reuse != 'true'
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -128,8 +152,10 @@ jobs:
           ROWS: ${{ inputs.rows }}
           E2E_REPORT: ${{ runner.temp }}/v2-workflows.json
           E2E_LOGS: ${{ runner.temp }}
-        # shellcheck disable=SC2086 # ROWS is a list of row names
-        run: doppler run -- node scripts/e2e-v2-workflows.mjs $ROWS
+        run: |
+          # ROWS is a whitespace-separated list of row names, not a glob.
+          read -r -a rows <<< "$ROWS"
+          doppler run -- node scripts/e2e-v2-workflows.mjs "${rows[@]}"
 
       - name: Keep the report and logs
         if: always()

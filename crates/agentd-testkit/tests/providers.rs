@@ -11,7 +11,7 @@ use std::sync::Arc;
 use axum::Router;
 use axum::http::HeaderMap;
 use axum::routing::post;
-use everruns_agentd::dp::{ConfigAck, ConfigChange, ConfigUpdate};
+use everruns_agentd::dp::{ConfigChange, ConfigUpdate};
 use everruns_agentd::node_control::ControlPlane;
 use everruns_agentd_testkit::fake_cp::FakeCp;
 use everruns_contracts::dataplane::Connection;
@@ -73,24 +73,15 @@ async fn a_turn_calls_the_orgs_own_provider_with_its_sealed_key() {
     let (model_url, seen) = model_api().await;
     let cp = FakeCp::start().await.unwrap();
     cp.set_balance(ORG, 10_000_000);
-    let mut fleet = Fleet::start_with_cp(Some(ControlPlane::new(cp.url.clone()))).await;
-    let base = fleet.base();
-
-    // The org, with its data key wrapped under the data plane's key.
+    // The org's namespace, with its data key; the plane's own key seals
+    // what the executor opens.
     let dp_key = seal::random_key();
     let data_key = seal::random_key();
-    let wrapped =
-        seal::wrap_data_key(&dp_key, ORG, "dk-1", &data_key, seal::random_nonce()).unwrap();
-    let (status, ack) = cp
-        .call(
-            &base,
-            Method::PUT,
-            &format!("/dp/v1/orgs/{ORG}"),
-            &json!({ "command_id": "enable-1", "wrapped_data_key": wrapped, "data_key_id": "dk-1" }),
-        )
-        .await
-        .unwrap();
-    assert_eq!(status, StatusCode::OK, "{ack}");
+    let mut link = ControlPlane::new(cp.url.clone());
+    link.dp_key = Some(everruns_agentd::node_control::DpKey(dp_key));
+    let mut fleet = Fleet::start_with_install(Some(link)).await;
+    let base = fleet.base();
+    cp.ensure_namespace(&base, ORG, &data_key).await.unwrap();
 
     // Its provider "Acme": an OpenAI-compatible API, and its key.
     let connection = everruns_agentd::providers::connection_id("Acme");
@@ -114,31 +105,30 @@ async fn a_turn_calls_the_orgs_own_provider_with_its_sealed_key() {
     let mut package = everruns_agentd_testkit::definition("echo").unwrap();
     package["name"] = json!("helper");
     package["model"] = json!({ "provider": "Acme", "model": "acme-large" });
-    let ack = cp
-        .push_config(
-            &base,
-            ORG,
-            &ConfigUpdate {
-                epoch: 1,
-                version: 1,
-                base_version: 0,
-                changes: vec![
-                    ConfigChange::Secret(key).to_value(),
-                    ConfigChange::Connection(Connection {
-                        connection_id: connection.clone(),
-                        kind: everruns_agentd::providers::KIND.into(),
-                        settings: serde_json::to_value(&settings).unwrap(),
-                        token_secret_id: connection.clone(),
-                        refresh_owner: Default::default(),
-                    })
-                    .to_value(),
-                    json!({ "kind": "Agent", "agent_id": "helper", "revision": 1, "package": package }),
-                ],
-            },
-        )
-        .await
-        .unwrap();
-    assert_eq!(ack, ConfigAck::Ok { applied_version: 1 });
+    cp.push(
+        &base,
+        ORG,
+        &data_key,
+        &ConfigUpdate {
+            epoch: 1,
+            version: 1,
+            base_version: 0,
+            changes: vec![
+                ConfigChange::Secret(key).to_value(),
+                ConfigChange::Connection(Connection {
+                    connection_id: connection.clone(),
+                    kind: everruns_agentd::providers::KIND.into(),
+                    settings: serde_json::to_value(&settings).unwrap(),
+                    token_secret_id: connection.clone(),
+                    refresh_owner: Default::default(),
+                })
+                .to_value(),
+                json!({ "kind": "Agent", "agent_id": "helper", "revision": 1, "package": package }),
+            ],
+        },
+    )
+    .await
+    .unwrap();
     let executor = fleet.executor(1);
     executor.set_dp_key(dp_key);
 
@@ -150,20 +140,20 @@ async fn a_turn_calls_the_orgs_own_provider_with_its_sealed_key() {
             .call(
                 &base,
                 Method::POST,
-                &format!("/dp/v1/orgs/{ORG}/sessions"),
-                &json!({ "id": id, "agent_ref": "helper" }),
+                &format!("/v1/namespaces/{ORG}/sessions"),
+                &json!({ "id": id, "agent_id": "helper" }),
             )
             .await
             .unwrap();
-        assert_eq!(status, StatusCode::CREATED, "{created}");
+        assert!(status.is_success(), "{created}");
         assert_eq!(created["id"], json!(id.to_string()));
     }
     let (status, _) = cp
         .call(
             &base,
             Method::POST,
-            &format!("/dp/v1/orgs/{ORG}/sessions"),
-            &json!({ "id": everruns_contracts::typed_id::SessionId::new(), "agent_ref": "nobody" }),
+            &format!("/v1/namespaces/{ORG}/sessions"),
+            &json!({ "id": everruns_contracts::typed_id::SessionId::new(), "agent_id": "nobody" }),
         )
         .await
         .unwrap();
@@ -187,7 +177,7 @@ async fn a_turn_calls_the_orgs_own_provider_with_its_sealed_key() {
             .call(
                 &base,
                 Method::POST,
-                &format!("/dp/v1/orgs/{ORG}/sessions/{session}/messages"),
+                &format!("/v1/namespaces/{ORG}/sessions/{session}/commands/messages"),
                 &run,
             )
             .await
@@ -198,7 +188,7 @@ async fn a_turn_calls_the_orgs_own_provider_with_its_sealed_key() {
         .call(
             &base,
             Method::POST,
-            &format!("/dp/v1/orgs/org_other/sessions/{session}/messages"),
+            &format!("/v1/namespaces/org_other/sessions/{session}/commands/messages"),
             &run,
         )
         .await

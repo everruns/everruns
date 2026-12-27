@@ -8,7 +8,7 @@
 # distroless base (see docker/Dockerfile.prebuilt), and the guide tells readers
 # to pull published images anyway. So PRs that change the compose file, the
 # guide, or the script are checked against `latest`, every release is checked
-# right after its images publish, and a daily run catches drift from either.
+# right after its images publish, and a weekly run catches drift from either.
 # Each smoke runs a turn on data plane v2, the only data plane installs run;
 # a tag published before ghcr.io/everruns/agentd is skipped with a notice
 # (scripts/lib/smoke-turn.sh).
@@ -24,7 +24,7 @@ on:
         required: false
         type: string
   schedule:
-    - cron: '30 6 * * *'
+    - cron: '30 6 * * 1'
   workflow_run:
     workflows: ['Docker Publish']
     types: [completed]
@@ -62,7 +62,7 @@ jobs:
           - stack: lean
             profiles: ""
     # After Docker Publish, only test runs that published release images.
-    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'pull_request')
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && startsWith(github.event.workflow_run.display_title, 'Release images '))
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
@@ -79,7 +79,7 @@ jobs:
   cli-up:
     name: everruns docker up Smoke
     runs-on: ubuntu-latest
-    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'pull_request')
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && startsWith(github.event.workflow_run.display_title, 'Release images '))
     timeout-minutes: 30
     env:
       CARGO_NET_RETRY: 10
@@ -106,7 +106,7 @@ jobs:
   agentd:
     name: agentd Standalone Smoke
     runs-on: ubuntu-latest
-    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'pull_request')
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && startsWith(github.event.workflow_run.display_title, 'Release images '))
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7

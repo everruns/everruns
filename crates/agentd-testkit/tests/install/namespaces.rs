@@ -198,3 +198,79 @@ async fn a_controller_brings_its_key_and_reads_the_stream_per_shard() {
     assert_eq!(status, 400, "{refused}");
     served.shutdown().await;
 }
+
+/// A controller restored from a backup asks what the namespace holds beyond
+/// what it knows: the agent and secret it lost come back, what it knows does
+/// not.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restored_controller_lists_what_the_namespace_holds_beyond_it() {
+    use reqwest::Method;
+
+    let data = tempfile::tempdir().unwrap();
+    let host = Arc::new(everruns_agentd::StandardHost::new());
+    let served = start(config(data.path(), true, Auth::open()), host)
+        .await
+        .unwrap();
+    let client = Client::new(&served, None);
+    client
+        .ready(Method::PUT, "/v1/namespaces/o2", json!({}))
+        .await;
+    for agent in ["kept", "lost"] {
+        client
+            .ready(
+                Method::PUT,
+                &format!("/v1/namespaces/o2/agents/{agent}"),
+                json!({
+                    "name": agent,
+                    "instructions": "Answer.",
+                    "model": { "provider": "Acme", "model": "acme-large" }
+                }),
+            )
+            .await;
+    }
+    client
+        .ready(
+            Method::PUT,
+            "/v1/namespaces/o2/secrets/lost-key",
+            json!({ "value": "v" }),
+        )
+        .await;
+    let (status, nothing_known) = client
+        .call(
+            Method::POST,
+            "/v1/namespaces/o2/config/unknown",
+            Some(json!({ "agents": [], "secrets": [], "connections": [] })),
+        )
+        .await;
+    assert_eq!(status, 200, "{nothing_known}");
+    let revision = nothing_known["agents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry[0] == "kept")
+        .map(|entry| entry[1].as_u64().unwrap())
+        .expect("kept agent listed");
+    let (status, diff) = client
+        .call(
+            Method::POST,
+            "/v1/namespaces/o2/config/unknown",
+            Some(json!({ "agents": [["kept", revision]], "secrets": [], "connections": [] })),
+        )
+        .await;
+    assert_eq!(status, 200, "{diff}");
+    let agents: Vec<&str> = diff["agents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry[0].as_str().unwrap())
+        .collect();
+    assert_eq!(agents, ["lost"], "{diff}");
+    assert!(
+        diff["secrets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry[0] == "lost-key"),
+        "{diff}"
+    );
+}

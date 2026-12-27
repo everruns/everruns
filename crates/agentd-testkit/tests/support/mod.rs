@@ -510,6 +510,10 @@ impl Fleet {
             executor.spawn();
             executor
         };
+        // An install's executors open what its nodes seal with the plane key.
+        if let Some(key) = self.install_key {
+            executor.set_dp_key(key);
+        }
         self.executors.insert(n, (executor.clone(), Some(rt)));
         executor
     }

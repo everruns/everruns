@@ -41,13 +41,13 @@ async fn standalone_discovery_keeps_link_auth_and_negotiates_implemented_protoco
             401
         );
     }
-    // Public API authentication does not substitute for the private link token.
+    // The public listener does not serve the link's routes at all.
     assert_eq!(
         public
             .call(Method::GET, "/dp/v1/capabilities", None)
             .await
             .0,
-        401
+        404
     );
     let (status, value) = fleet.call(Method::GET, "/dp/v1/capabilities", None).await;
     assert_eq!(status, 200, "{value}");

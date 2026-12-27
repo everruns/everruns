@@ -146,6 +146,25 @@ pub trait LeasedResourceCleanup: Send + Sync {
     ) -> futures::future::BoxFuture<'a, anyhow::Result<String>>;
 }
 
+/// Releases a leased sandbox or browser session at its provider, with the
+/// session's own connection (`everruns_capabilities::leased_cleanup`): the
+/// default for [`StandardHost`], so a plain node does not leak what its
+/// sessions left running.
+struct ProviderLeaseCleanup;
+
+impl LeasedResourceCleanup for ProviderLeaseCleanup {
+    fn cleanup<'a>(
+        &'a self,
+        resource: &'a everruns_contracts::runtime::LeasedResource,
+        resolver: &'a dyn everruns_core::UserConnectionResolver,
+        storage: &'a dyn everruns_core::session_services::SessionStorageStore,
+    ) -> futures::future::BoxFuture<'a, anyhow::Result<String>> {
+        Box::pin(everruns_capabilities::leased_cleanup::cleanup_resource(
+            resource, resolver, storage,
+        ))
+    }
+}
+
 pub trait Host: Send + Sync + 'static {
     /// Native capabilities explicitly composed by the embedding application.
     /// The generic binary supplies only the portable Framework catalog.
@@ -407,13 +426,21 @@ pub fn package_with_bindings(
 
 impl Host for StandardHost {
     fn lease_cleanup(&self) -> Option<Arc<dyn LeasedResourceCleanup>> {
-        self.lease_cleanup.clone()
+        Some(
+            self.lease_cleanup
+                .clone()
+                .unwrap_or_else(|| Arc::new(ProviderLeaseCleanup)),
+        )
     }
     fn decision_model_executor(
         &self,
     ) -> Option<Arc<dyn everruns_contracts::runtime::connection_services::DecisionModelExecutor>>
     {
-        self.decision_executor.clone()
+        Some(
+            self.decision_executor.clone().unwrap_or_else(|| {
+                Arc::new(everruns_integrations::typesafe::BoundDecisionExecutor)
+            }),
+        )
     }
 
     fn capability_registry(&self) -> Arc<everruns_core::capabilities::CapabilityRegistry> {
@@ -641,6 +668,12 @@ fn register_node_integrations(
     // Brave's catalog plugin also brings the control plane's key connector;
     // the capability alone reads the session's key.
     registry.register(i::brave_search::BraveSearchCapability);
+    // Third-party services an agent reaches with its own connection: TypeSafe
+    // judgments (`jev`), ARD registries (`resource_discovery`) and AgentID
+    // sign-in through the agent's AgentMail inbox (`agentid`).
+    registry.register(i::typesafe::JevCapability);
+    registry.register(everruns_ard::ResourceDiscoveryCapability);
+    registry.register(everruns_integrations_experimental::agentid::AgentIdCapability);
     registry.register_plugins(plugins.into_iter().flatten(), |plugin| {
         plugin.feature_flag.is_none_or(|flag| {
             everruns_core::feature_flag_available(flag, flags.iter().copied(), grade)
@@ -861,6 +894,16 @@ mod tests {
             "duckduckgo",
             "shell_code_mode",
             "slack_model_view",
+            "jev",
+            "resource_discovery",
+            "agentid",
+            "citation_retrieval",
+            "citation_web",
+            "citation_verification",
+            "published_views",
+            // Retired shells: resolve everywhere, contribute nothing.
+            "data_knowledge",
+            "platform_management",
         ] {
             assert!(plain.has(id), "{id} runs on a node alone");
         }
@@ -871,6 +914,7 @@ mod tests {
             "user_mcp",
             "plugins",
             "model_scout",
+            "openrouter_workspace",
         ] {
             assert!(!plain.has(id), "{id} reads control-plane data");
         }

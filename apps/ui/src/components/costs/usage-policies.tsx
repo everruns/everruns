@@ -35,8 +35,11 @@ import {
   effectiveSteps,
   getCostSettings,
   updateCostSettings,
+  windowLabel,
   type PolicyStep,
   type PolicyStepAction,
+  type RateAction,
+  type RateRule,
   type UsagePolicy,
 } from "@/lib/api/costs";
 import type { Budget, BudgetPeriod } from "@/lib/api/types";
@@ -57,6 +60,80 @@ const ACTION_HINTS: Record<PolicyStepAction, string> = {
   ask: "The person using the agent approves before the turn continues. Unattended work stops.",
   stop: "No more model calls until the limit is raised or the window resets.",
 };
+
+const RATE_ACTION_LABELS: Record<RateAction, string> = {
+  steer: "Steer the agent",
+  ask: "Ask to continue",
+  stop: "Stop the turn",
+};
+
+const RATE_ACTION_HINTS: Record<RateAction, string> = {
+  steer: "Tells the agent once per window how fast it is spending. Nothing stops.",
+  ask: "The person using the agent approves going further in this window. Unattended work waits.",
+  stop: "No more model calls until spending in the window falls back under the threshold.",
+};
+
+const RATE_CHIP: Record<RateAction, string> = {
+  steer: "Steer above {amount} / {window}",
+  ask: "Ask above {amount} / {window}",
+  stop: "Stop above {amount} / {window}",
+};
+
+// Window choices from the approved mockup (2026-12-25); anything else is Custom.
+const RATE_WINDOWS = [15, 60, 360];
+const MAX_RATE_RULES = 4;
+const DEFAULT_RATE_RULE: RateRule = {
+  window_minutes: 60,
+  at_amount: 1,
+  action: "steer",
+};
+
+/** One rule's form state: the threshold as typed, in $ (or tokens) or %. */
+interface RateRuleForm {
+  windowMinutes: number;
+  custom: boolean;
+  unit: "amount" | "percent";
+  value: string;
+  action: RateAction;
+}
+
+function rateRuleForm(rule: RateRule): RateRuleForm {
+  const percent = rule.at_percent != null;
+  return {
+    windowMinutes: rule.window_minutes,
+    custom: !RATE_WINDOWS.includes(rule.window_minutes),
+    unit: percent ? "percent" : "amount",
+    value: String(percent ? rule.at_percent : (rule.at_amount ?? "")),
+    action: rule.action ?? "steer",
+  };
+}
+
+function rateRuleFromForm(form: RateRuleForm): RateRule {
+  const value = Number(form.value);
+  return form.unit === "percent"
+    ? {
+        window_minutes: form.windowMinutes,
+        at_percent: value,
+        action: form.action,
+      }
+    : {
+        window_minutes: form.windowMinutes,
+        at_amount: value,
+        action: form.action,
+      };
+}
+
+function rateRuleValid(form: RateRuleForm): boolean {
+  const value = Number(form.value);
+  return (
+    Number.isInteger(form.windowMinutes) &&
+    form.windowMinutes >= 1 &&
+    form.windowMinutes <= 1440 &&
+    Number.isFinite(value) &&
+    value > 0 &&
+    (form.unit === "amount" || value <= 100)
+  );
+}
 
 const SUBJECT_LABELS: Record<string, string> = {
   organization: "Organization",
@@ -132,6 +209,7 @@ interface PolicyForm {
   limit: string;
   window: Window;
   steps: PolicyStep[];
+  rateRules: RateRuleForm[];
 }
 
 const DEFAULT_STEPS: PolicyStep[] = [
@@ -150,6 +228,7 @@ function formFromBudget(budget: Budget | null, orgId: string): PolicyForm {
       limit: "",
       window: "month",
       steps: DEFAULT_STEPS,
+      rateRules: [],
     };
   }
   const policy = policyOf(budget);
@@ -168,6 +247,7 @@ function formFromBudget(budget: Budget | null, orgId: string): PolicyForm {
     limit: String(budget.limit),
     window,
     steps: effectiveSteps(policy, budget.limit, budget.soft_limit),
+    rateRules: (policy.rate_rules ?? []).map(rateRuleForm),
   };
 }
 
@@ -187,9 +267,12 @@ function PolicyEditor({ budget, onDone }: { budget: Budget | null; onDone: () =>
       const period: BudgetPeriod | null =
         form.window === "none" ? null : { type: "calendar", unit: form.window };
       const policy: UsagePolicy = {
+        // Keep fields this editor does not show.
+        ...(budget ? policyOf(budget) : {}),
         name: form.name.trim() || undefined,
         steps: form.steps,
         source: form.source,
+        rate_rules: form.rateRules.map(rateRuleFromForm),
       };
       if (budget) {
         // Measure, coverage and window are fixed once a policy exists: a
@@ -220,10 +303,17 @@ function PolicyEditor({ budget, onDone }: { budget: Budget | null; onDone: () =>
     Number.isFinite(limit) &&
     limit > 0 &&
     (!needsSubject || form.subjectId.length > 0) &&
-    form.steps.every((s) => s.at_percent > 0 && s.at_percent <= 100);
+    form.steps.every((s) => s.at_percent > 0 && s.at_percent <= 100) &&
+    form.rateRules.every(rateRuleValid);
 
   const updateStep = (index: number, patch: Partial<PolicyStep>) =>
-    set({ steps: form.steps.map((s, i) => (i === index ? { ...s, ...patch } : s)) });
+    set({
+      steps: form.steps.map((s, i) => (i === index ? { ...s, ...patch } : s)),
+    });
+  const updateRateRule = (index: number, patch: Partial<RateRuleForm>) =>
+    set({
+      rateRules: form.rateRules.map((r, i) => (i === index ? { ...r, ...patch } : r)),
+    });
 
   return (
     <div className="space-y-4 px-4 pb-6">
@@ -383,6 +473,12 @@ function PolicyEditor({ budget, onDone }: { budget: Budget | null; onDone: () =>
           {ui("A policy always stops at 100% of its limit.")}
         </p>
       </div>
+      <SpendingSpeed
+        rules={form.rateRules}
+        currency={form.currency}
+        onChange={(rateRules) => set({ rateRules })}
+        onUpdate={updateRateRule}
+      />
       {save.error ? (
         <p role="alert" className="text-sm text-destructive">
           {save.error.message}
@@ -400,10 +496,158 @@ function PolicyEditor({ budget, onDone }: { budget: Budget | null; onDone: () =>
   );
 }
 
+function windowText(ui: ReturnType<typeof useUiTranslations>, minutes: number): string {
+  const { count, unit } = windowLabel(minutes);
+  if (count === 1) return ui(unit === "day" ? "day" : unit === "hour" ? "hour" : "minute");
+  return ui(
+    unit === "day" ? "{count} days" : unit === "hour" ? "{count} hours" : "{count} minutes",
+    { count },
+  );
+}
+
+/** "Steer above $1.00 / hour" for the policy list. */
+function rateRuleChip(
+  ui: ReturnType<typeof useUiTranslations>,
+  rule: RateRule,
+  currency: string,
+): string {
+  const amount =
+    rule.at_percent != null
+      ? `${rule.at_percent}%`
+      : currency === "usd"
+        ? formatUsd(rule.at_amount ?? 0)
+        : (rule.at_amount ?? 0).toLocaleString();
+  return ui(RATE_CHIP[rule.action ?? "steer"], {
+    amount,
+    window: windowText(ui, rule.window_minutes),
+  });
+}
+
+function SpendingSpeed({
+  rules,
+  currency,
+  onChange,
+  onUpdate,
+}: {
+  rules: RateRuleForm[];
+  currency: PolicyForm["currency"];
+  onChange: (rules: RateRuleForm[]) => void;
+  onUpdate: (index: number, patch: Partial<RateRuleForm>) => void;
+}) {
+  const ui = useUiTranslations();
+  return (
+    <div className="space-y-2">
+      <Label>{ui("Spending speed")}</Label>
+      <p className="text-xs text-muted-foreground">
+        {ui("Catch fast spending before the limit, for example retries during an outage.")}
+      </p>
+      {rules.map((rule, index) => (
+        <div key={index} className="space-y-2 border px-2 py-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm">{ui("Over")}</span>
+            <Input
+              aria-label={ui("Speed threshold")}
+              className="w-24"
+              inputMode="decimal"
+              value={rule.value}
+              onChange={(e) => onUpdate(index, { value: e.target.value })}
+            />
+            <SegmentedControl
+              label={ui("Threshold unit")}
+              value={rule.unit}
+              onValueChange={(value) => onUpdate(index, { unit: value as RateRuleForm["unit"] })}
+              options={[
+                {
+                  value: "amount",
+                  label: currency === "usd" ? "$" : ui("Tokens"),
+                },
+                { value: "percent", label: "%" },
+              ]}
+            />
+            <span className="text-sm">{ui("within")}</span>
+            <Select
+              value={rule.custom ? "custom" : String(rule.windowMinutes)}
+              onValueChange={(value) =>
+                value === "custom"
+                  ? onUpdate(index, { custom: true })
+                  : onUpdate(index, {
+                      custom: false,
+                      windowMinutes: Number(value),
+                    })
+              }
+            >
+              <SelectTrigger aria-label={ui("Window length")} className="w-36">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="15">{ui("15 minutes")}</SelectItem>
+                <SelectItem value="60">{ui("1 hour")}</SelectItem>
+                <SelectItem value="360">{ui("6 hours")}</SelectItem>
+                <SelectItem value="custom">{ui("Custom…")}</SelectItem>
+              </SelectContent>
+            </Select>
+            {rule.custom ? (
+              <Input
+                aria-label={ui("Window in minutes (1 to 1440)")}
+                className="w-24"
+                inputMode="numeric"
+                value={String(rule.windowMinutes)}
+                onChange={(e) => onUpdate(index, { windowMinutes: Number(e.target.value) })}
+              />
+            ) : null}
+            {rule.custom ? <span className="text-sm">{ui("minutes")}</span> : null}
+          </div>
+          <div className="grid grid-cols-[10rem_1fr_auto] items-center gap-2">
+            <Select
+              value={rule.action}
+              onValueChange={(value) => onUpdate(index, { action: value as RateAction })}
+            >
+              <SelectTrigger aria-label={ui("What happens")}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {(Object.keys(RATE_ACTION_LABELS) as RateAction[]).map((action) => (
+                  <SelectItem key={action} value={action}>
+                    {ui(RATE_ACTION_LABELS[action])}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <span className="text-xs text-muted-foreground">
+              {ui(RATE_ACTION_HINTS[rule.action])}
+            </span>
+            <Button
+              size="icon"
+              variant="ghost"
+              aria-label={ui("Remove speed rule")}
+              onClick={() => onChange(rules.filter((_, i) => i !== index))}
+            >
+              <Trash2 className="size-4" />
+            </Button>
+          </div>
+        </div>
+      ))}
+      {rules.length < MAX_RATE_RULES ? (
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => onChange([...rules, rateRuleForm(DEFAULT_RATE_RULE)])}
+        >
+          <Plus className="size-4" />
+          {ui("Add speed rule")}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
 function TimezoneSetting({ canManage }: { canManage: boolean }) {
   const ui = useUiTranslations();
   const queryClient = useQueryClient();
-  const settings = useQuery({ queryKey: ["costs", "settings"], queryFn: getCostSettings });
+  const settings = useQuery({
+    queryKey: ["costs", "settings"],
+    queryFn: getCostSettings,
+  });
   const zones = useMemo(() => {
     const supported = (Intl as { supportedValuesOf?: (key: string) => string[] }).supportedValuesOf;
     return supported ? supported("timeZone") : ["UTC"];
@@ -445,7 +689,10 @@ export function UsagePolicies({ canManage }: { canManage: boolean }) {
   const ui = useUiTranslations();
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState<Budget | null | undefined>(undefined);
-  const budgets = useQuery({ queryKey: ["budgets", "all"], queryFn: () => listBudgets() });
+  const budgets = useQuery({
+    queryKey: ["budgets", "all"],
+    queryFn: () => listBudgets(),
+  });
   const agents = useAgents({});
   const members = useMembers();
   const remove = useMutation({
@@ -522,6 +769,9 @@ export function UsagePolicies({ canManage }: { canManage: boolean }) {
                         steps
                           .map((s) => `${Math.round(s.at_percent)}% ${ui(ACTION_LABELS[s.action])}`)
                           .join(" · "),
+                        ...(policy.rate_rules ?? []).map((rule) =>
+                          rateRuleChip(ui, rule, budget.currency),
+                        ),
                         budget.status !== "active" ? ui("Stopped until the limit is raised") : null,
                       ]
                         .filter(Boolean)

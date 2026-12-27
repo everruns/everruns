@@ -87,11 +87,11 @@ egress checks. Operators can also supply capability composition with the global
 own discovery and typed credential services. Agent definitions cannot choose
 those authorities.
 
-Everruns Platform deployments run the data plane from the server binary,
-`everruns-server agentd <role>`, which adds product integrations, and its
-`edge` role for Platform routing. They keep product policy and provider
-credentials in the control plane; standalone installations keep their own
-composition.
+Everruns Platform deployments run the same `agentd` binary for every data
+plane role. Only the edge, which routes Platform API calls, comes from the
+server binary (`everruns-server agentd edge`). They keep product policy and
+provider credentials in the control plane; standalone installations keep their
+own composition.
 
 ## Sandbox file mounts
 

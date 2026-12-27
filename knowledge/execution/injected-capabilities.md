@@ -171,20 +171,28 @@ advertise support separately; required current or pending definitions refuse an
 unsupported Claim even when it bypasses dispatch. The CP refresh worker retains
 durable placement/token receipts, bounded concurrency and retry backoff.
 
-`everruns-agentd` composes portable Framework capabilities and generic services.
-`everruns-agentd-hosted` owns the Everruns native integration catalog and embedded
-product assets, exposing them through the generic Host registry. It is a library:
-hosted deployments run it as `everruns-server agentd <role>`, the server binary
-that also carries the edge (`agentd edge`), so no product role needs a build of
-its own; standalone `agentd` keeps its generic entry point. Product policy, credentials and personal
-MCP records remain in the control plane.
+`everruns-agentd` is the whole data plane node: the portable Framework
+capabilities, the native integrations a product node runs, and the generic
+services (provider lease cleanup, the decision-model executor). When linked
+(`AGENTD_CONTROL_PLANE`) it loads the controller's runtime catalog itself,
+before parsing arguments and authenticated with its link token
+(`capability_catalog::fetch_from_controller`); a 404 means the controller
+publishes none, any other failure stops startup, and a local
+`--capability-catalog` wins. The former `everruns-agentd-hosted` companion was
+folded in on 2026-12-25, so every packaged deployment runs the same plain
+binary. Product policy, credentials and personal MCP records remain in the
+control plane.
 
 A data plane node carries no copy of a capability the server serves whole
 (Knowledge, Plugins, Poppy, Slack's actions, Platform, the person's MCP
-servers: `register_served_capabilities`). The server rewrites agents it sends
+servers, and the OpenRouter model catalog and workspace, which use the org's
+provider key: `register_served_capabilities`). The server rewrites agents it sends
 to the served copy, and its runtime catalog maps a bare id to the same target,
 so a definition a node meets unrewritten still binds there. Slack's served
 definition depends on `slack_model_view`, which stays native on the node.
+Every other capability, citations and published views included, runs on plain
+agentd; the retired `data_knowledge` and `platform_management` stay registered
+there as inert shells so old agents still resolve.
 
 Provider resource cleanup and decision-model execution are explicit
 [host services](../../crates/agentd/src/host.rs). The runtime retains lease

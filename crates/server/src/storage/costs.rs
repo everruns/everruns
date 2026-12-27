@@ -494,6 +494,70 @@ impl StorageBackend {
         Ok(result.rows_affected() > 0)
     }
 
+    /// Spend debited to `budget_id` since `since` (a rate rule's window).
+    pub async fn usage_ledger_sum_since(
+        &self,
+        budget_id: Uuid,
+        since: DateTime<Utc>,
+    ) -> Result<f64> {
+        let total: Option<f64> = sqlx::query_scalar(
+            "SELECT SUM(amount) FROM usage_ledger WHERE budget_id = $1 AND created_at >= $2",
+        )
+        .bind(budget_id)
+        .bind(since)
+        .fetch_one(self.database().tx_pool())
+        .await?;
+        Ok(total.unwrap_or(0.0))
+    }
+
+    /// Record a rate-rule mark (`steer` given, or ask `approved`) for one
+    /// session and window bucket. `true` the first time.
+    pub async fn claim_usage_rate_mark(
+        &self,
+        budget_id: Uuid,
+        rule_index: i16,
+        session_id: Uuid,
+        bucket_start: DateTime<Utc>,
+        kind: &str,
+    ) -> Result<bool> {
+        let result = sqlx::query(
+            "INSERT INTO usage_rate_marks (budget_id, rule_index, session_id, bucket_start, kind) \
+             VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING",
+        )
+        .bind(budget_id)
+        .bind(rule_index)
+        .bind(session_id)
+        .bind(bucket_start)
+        .bind(kind)
+        .execute(self.database().tx_pool())
+        .await?;
+        Ok(result.rows_affected() > 0)
+    }
+
+    /// Whether one of `sessions` holds a rate-rule mark of `kind` for the
+    /// bucket.
+    pub async fn usage_rate_marked(
+        &self,
+        budget_id: Uuid,
+        rule_index: i16,
+        sessions: &[Uuid],
+        bucket_start: DateTime<Utc>,
+        kind: &str,
+    ) -> Result<bool> {
+        let found: Option<i32> = sqlx::query_scalar(
+            "SELECT 1 FROM usage_rate_marks WHERE budget_id = $1 AND rule_index = $2 \
+             AND session_id = ANY($3) AND bucket_start = $4 AND kind = $5 LIMIT 1",
+        )
+        .bind(budget_id)
+        .bind(rule_index)
+        .bind(sessions)
+        .bind(bucket_start)
+        .bind(kind)
+        .fetch_optional(self.database().tx_pool())
+        .await?;
+        Ok(found.is_some())
+    }
+
     /// Owners and admins of an org: who hears about org usage policies.
     pub async fn org_owner_and_admin_ids(&self, org_id: i64) -> Result<Vec<Uuid>> {
         Ok(sqlx::query_scalar(

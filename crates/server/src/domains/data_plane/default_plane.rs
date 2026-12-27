@@ -6,15 +6,14 @@
 //   data plane's gateway (a node of its directory shard) and
 //   `EVERRUNS_DEFAULT_DATA_PLANE` its id (`local` when unset). There is no
 //   v1 to fall back to (2026-12-10): `EVERRUNS_DATA_PLANE=v1` and the
-//   `EVERRUNS_DEFAULT_DATA_PLANE_SINCE` cutoff are gone, and an install
-//   without a default data plane is told at start that nothing moves its
-//   v1 orgs (`retire_v1`).
+//   `EVERRUNS_DEFAULT_DATA_PLANE_SINCE` cutoff are gone.
 // - The server registers that data plane itself at start, so an install
 //   needs no operator step (`everruns-server dataplane register` stays for
 //   production, where planes are added by hand).
 // - New orgs, the ones that never had a session, are placed here within
-//   seconds. Orgs with v1 history are moved, sessions and all, by the
-//   v1 retirement job (`retire_v1`), a slower cluster job.
+//   seconds. Orgs with v1 history were moved, sessions and all, by the v1
+//   retirement job, removed 2026-12-25: an install still on v1 upgrades
+//   through 0.55, whose job moves them.
 // - A poll, not a hook on every org-creation path (sign-up, invitations,
 //   the default org at start, the organizations API): one query every
 //   few seconds catches them all, before a person can set up a provider and

@@ -97,9 +97,37 @@ async fn fixture(host: Arc<dyn Host>) -> (tempfile::TempDir, Arc<Node>, SessionI
     (dir, node, session, lease)
 }
 
+/// A host that releases no leases: plain agentd always has a cleaner, so an
+/// embedder that opts out is the only way to reach the missing-cleaner path.
+struct NoCleanupHost(StandardHost);
+impl Host for NoCleanupHost {
+    fn lease_cleanup(&self) -> Option<Arc<dyn LeasedResourceCleanup>> {
+        None
+    }
+    fn capability_registry(&self) -> Arc<everruns_core::capabilities::CapabilityRegistry> {
+        self.0.capability_registry()
+    }
+    fn agent(&self, definition: &serde_json::Value) -> Result<everruns::Agent, String> {
+        self.0.agent(definition)
+    }
+    fn agent_with(
+        &self,
+        definition: &serde_json::Value,
+        orgs: Option<&crate::host::OrgServices>,
+    ) -> Result<everruns::Agent, String> {
+        self.0.agent_with(definition, orgs)
+    }
+    fn tools(&self) -> Vec<serde_json::Value> {
+        self.0.tools()
+    }
+    fn register_drivers(&self, drivers: &mut everruns::hosting::services::DriverRegistry) {
+        self.0.register_drivers(drivers)
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn missing_cleaner_keeps_claimed_resource_retryable_without_duplicate_claim() {
-    let (_dir, node, session, lease) = fixture(Arc::new(StandardHost::new())).await;
+    let (_dir, node, session, lease) = fixture(Arc::new(NoCleanupHost(StandardHost::new()))).await;
     let before = chrono::DateTime::from_timestamp_millis(now_ms()).expect("timestamp");
     assert_eq!(
         sweep(&node.hosting, vec![(session, lease.clone())]).await,

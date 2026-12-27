@@ -222,9 +222,9 @@ async fn fleet_request(
         everruns_contracts::dataplane_seal::random_nonce(),
     )?;
     let path = if capabilities {
-        format!("/dp/v1/orgs/{public}/mutable-recovery-capabilities")
+        format!("/v1/namespaces/{public}/mutable-recovery-capabilities")
     } else {
-        format!("/dp/v1/orgs/{public}/sessions/{session}/mutable-recovery")
+        format!("/v1/namespaces/{public}/sessions/{session}/mutable-recovery")
     };
     let request = cp
         .http

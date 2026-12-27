@@ -72,10 +72,10 @@ pub mod operator_cli;
 pub mod org_settings;
 pub mod outbox;
 pub mod providers;
-pub mod retire_v1;
 mod runtime_refresh;
 pub mod sandboxes;
 pub mod schedules;
+pub(crate) mod seed_files;
 pub mod session_plane;
 pub mod session_records;
 pub mod sessions;
@@ -223,9 +223,6 @@ pub struct NewSession<'a> {
     /// The control plane's Memory mounts it has (`/memory/user`, ...),
     /// whose files stay in the control plane (`data_plane::memory`).
     pub memory: &'a [String],
-    /// A moved v1 session being imported: closed to messages until it is
-    /// activated (`moves.rs`).
-    pub importing: bool,
     /// The person who owns it (`resolved_owner_user_id`): whose own tool
     /// approval settings its turns take (`org_settings.rs`).
     pub owner: Option<uuid::Uuid>,
@@ -258,20 +255,9 @@ pub trait DataPlane: Send + Sync {
     ) -> anyhow::Result<()> {
         Ok(())
     }
-    /// An org admin call on a node (`/dp/v1/orgs/...`, feed replay).
-    async fn admin(
-        &self,
-        method: reqwest::Method,
-        path: &str,
-        body: &Value,
-    ) -> anyhow::Result<Value>;
     /// `POST /v1/namespaces/{org}/sessions`: create the org's session
     /// ([`NewSession`]). Creating again is a no-op.
     async fn create_session(&self, org: &str, session: &NewSession<'_>) -> anyhow::Result<()>;
-    /// The same with `?dry_run=true`: whether the data plane would
-    /// take [`create_session`](Self::create_session) with the same body,
-    /// changing nothing there. The refusal's reason when it would not.
-    async fn check_session(&self, org: &str, session: &NewSession<'_>) -> anyhow::Result<()>;
     /// `POST /v1/namespaces/{org}/sessions/{id}/commands/{command}`: a declared session
     /// command the control plane runs on one of the org's sessions itself
     /// (`messages`: an agent trigger's run, a channel's message, where a
@@ -368,9 +354,6 @@ fn session_body(session: &NewSession<'_>) -> anyhow::Result<Value> {
     if !servers.is_empty() {
         body["servers"] = serde_json::to_value(servers)?;
     }
-    if session.importing {
-        body["importing"] = serde_json::json!(true);
-    }
     if let Some(owner) = session.owner {
         body["owner"] = serde_json::json!(owner);
     }
@@ -416,15 +399,7 @@ impl DataPlane for NoDataPlane {
         Ok(Value::Null)
     }
 
-    async fn admin(&self, _: reqwest::Method, _: &str, _: &Value) -> anyhow::Result<Value> {
-        Ok(Value::Null)
-    }
-
     async fn create_session(&self, _: &str, _: &NewSession<'_>) -> anyhow::Result<()> {
-        Ok(())
-    }
-
-    async fn check_session(&self, _: &str, _: &NewSession<'_>) -> anyhow::Result<()> {
         Ok(())
     }
 
@@ -623,20 +598,6 @@ impl DataPlane for HttpDataPlane {
         bounded_link_json(response, 4 << 20).await
     }
 
-    async fn admin(
-        &self,
-        method: reqwest::Method,
-        path: &str,
-        body: &Value,
-    ) -> anyhow::Result<Value> {
-        let url = format!("{}{path}", self.row.admin_url);
-        let mut request = self.request(method.clone(), url);
-        if method != reqwest::Method::GET {
-            request = request.json(body);
-        }
-        Ok(request.send().await?.error_for_status()?.json().await?)
-    }
-
     async fn create_session(&self, org: &str, session: &NewSession<'_>) -> anyhow::Result<()> {
         let url = format!("{}/sessions", self.namespace_url(org));
         let response = self
@@ -650,21 +611,6 @@ impl DataPlane for HttpDataPlane {
             anyhow::bail!("the data plane refused session creation (HTTP {status}): {reason}");
         }
         Ok(())
-    }
-
-    async fn check_session(&self, org: &str, session: &NewSession<'_>) -> anyhow::Result<()> {
-        let url = format!("{}/sessions?dry_run=true", self.namespace_url(org));
-        let response = self
-            .request(reqwest::Method::POST, url)
-            .json(&session_body(session)?)
-            .send()
-            .await?;
-        let status = response.status();
-        if status.is_success() {
-            return Ok(());
-        }
-        let reason = everruns_contracts::http_body::error_text(response).await;
-        anyhow::bail!("the data plane would refuse the session (HTTP {status}): {reason}")
     }
 
     async fn session_command(
@@ -1095,100 +1041,14 @@ pub async fn config_diff(cp: &ControlPlane, org_id: i64) -> anyhow::Result<dp::C
         }
     }
     let diff = plane
-        .admin(
+        .namespace(
+            &org_public(org_id),
             reqwest::Method::POST,
-            &format!("{}/orgs/{}/config/unknown", dp::PREFIX, org_public(org_id)),
-            &serde_json::to_value(&known)?,
+            "/config/unknown",
+            Some(&serde_json::to_value(&known)?),
         )
         .await?;
     Ok(serde_json::from_value(diff)?)
-}
-
-/// What a restored control plane's first snapshot set aside on `org_id`'s
-/// data plane (`dp::ConfigLeftovers`); with `keep`, resolve it: `true`
-/// writes it back into this database's config, so the next delivery sends
-/// it again, `false` drops it. Either way the data plane then forgets it.
-///
-/// Decision: kept items go through the outbox like any change, so the
-/// control plane stays the one source of config. A kept agent is not in
-/// the platform's agent list (the restored database lost it); publishing
-/// that agent again starts from the platform's own revisions.
-pub async fn reconcile(
-    cp: &ControlPlane,
-    org_id: i64,
-    keep: Option<bool>,
-) -> anyhow::Result<Option<dp::ConfigLeftovers>> {
-    let plane = for_org(cp, org_id).await?;
-    let path = format!(
-        "{}/orgs/{}/config/leftovers",
-        dp::PREFIX,
-        org_public(org_id)
-    );
-    let found: Option<dp::ConfigLeftovers> = serde_json::from_value(
-        plane
-            .admin(reqwest::Method::GET, &path, &Value::Null)
-            .await?,
-    )?;
-    let (Some(left), Some(keep)) = (&found, keep) else {
-        return Ok(found);
-    };
-    if keep {
-        // Only what is still newer than this database's own revision.
-        let newer = |current: Option<crate::storage::DpConfigItemRow>, revision: u64| {
-            current.is_none_or(|item| (item.revision as u64) < revision)
-        };
-        for agent in &left.agents {
-            let current = cp.db.dp_item(org_id, "agent", &agent.agent_id).await?;
-            if newer(current, agent.revision) {
-                let change = ConfigChange::Agent(agent.clone()).to_value();
-                cp.db
-                    .dp_put_item(
-                        org_id,
-                        "agent",
-                        &agent.agent_id,
-                        agent.revision as i64,
-                        Some(&change),
-                    )
-                    .await?;
-            }
-        }
-        for secret in &left.secrets {
-            let current = cp.db.dp_item(org_id, "secret", &secret.secret_id).await?;
-            if newer(current, secret.revision) {
-                let change = ConfigChange::Secret(secret.clone()).to_value();
-                cp.db
-                    .dp_put_item(
-                        org_id,
-                        "secret",
-                        &secret.secret_id,
-                        secret.revision as i64,
-                        Some(&change),
-                    )
-                    .await?;
-            }
-        }
-        for connection in &left.connections {
-            if cp
-                .db
-                .dp_item(org_id, "connection", &connection.connection_id)
-                .await?
-                .is_none()
-            {
-                put_connection(&cp.db, org_id, connection.clone()).await?;
-            }
-        }
-    }
-    let clear = dp::ClearLeftovers {
-        command_id: format!(
-            "leftovers-{}-{}",
-            left.epoch,
-            if keep { "kept" } else { "dropped" }
-        ),
-    };
-    plane
-        .admin(reqwest::Method::POST, &path, &serde_json::to_value(&clear)?)
-        .await?;
-    Ok(found)
 }
 
 #[cfg(test)]

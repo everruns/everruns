@@ -9,11 +9,11 @@
 mod support;
 
 use base64::Engine as _;
-use everruns_agentd::dp::{ConfigAck, ConfigUpdate};
+use everruns_agentd::dp::ConfigUpdate;
 use everruns_contracts::typed_id::{FileId, ImageId, MessageId, SessionId};
 use reqwest::{Method, StatusCode};
 use serde_json::json;
-use support::org::{ORG, command, org_fleet};
+use support::org::{DATA_KEY, ORG, command, org_fleet};
 use support::{Fleet, answers};
 
 /// The first bytes of a PNG: enough for the media type to be sniffed.
@@ -75,29 +75,28 @@ async fn an_inline_image_is_kept_in_the_sessions_files_and_seen() {
 async fn an_upload_the_control_plane_copied_is_seen() {
     let (fleet, cp) = org_fleet(&[]).await;
     let package = everruns_agentd_testkit::definition("eyes").unwrap();
-    let ack = cp
-        .push_config(
-            &fleet.base(),
-            ORG,
-            &ConfigUpdate {
-                epoch: 1,
-                version: 2,
-                base_version: 1,
-                changes: vec![
-                    json!({ "kind": "Agent", "agent_id": "eyes", "revision": 1, "package": package }),
-                ],
-            },
-        )
-        .await
-        .unwrap();
-    assert_eq!(ack, ConfigAck::Ok { applied_version: 2 });
+    cp.push(
+        &fleet.base(),
+        ORG,
+        &DATA_KEY,
+        &ConfigUpdate {
+            epoch: 1,
+            version: 2,
+            base_version: 1,
+            changes: vec![
+                json!({ "kind": "Agent", "agent_id": "eyes", "revision": 1, "package": package }),
+            ],
+        },
+    )
+    .await
+    .unwrap();
     let id = SessionId::new();
     let (status, created) = cp
         .call(
             &fleet.base(),
             Method::POST,
-            &format!("/dp/v1/orgs/{ORG}/sessions"),
-            &json!({ "id": id, "agent_ref": "eyes" }),
+            &format!("/v1/namespaces/{ORG}/sessions"),
+            &json!({ "id": id, "agent_id": "eyes" }),
         )
         .await
         .unwrap();

@@ -234,29 +234,16 @@ supply `AGENTD_TOPOLOGY` and `AGENTD_STORE`, which restore commands also read.
 
 ## Moving from data plane v1
 
-Data plane v1, where the Platform's workers ran every agent, is retired. A
-Platform server with a data plane (`EVERRUNS_DEFAULT_DATA_PLANE_URL`,
-`EVERRUNS_DP_TOKEN` and `EVERRUNS_DP_KEY`, which Docker Compose, the Helm
-chart, `everruns docker up` and `everruns k8s up` set) moves what v1 still
-holds on its own, every two minutes, with no step from you:
+Data plane v1, where the Platform's workers ran every agent, is retired.
+Everruns 0.55 moves what v1 still holds onto the data plane on its own, every
+two minutes: every organization still on v1, and each of its sessions that is
+not archived, with its conversation, values, secrets, workspace files and SQL
+databases.
 
-- Every organization still on v1 is put on the data plane.
-- Each of its sessions that is not archived moves with its conversation,
-  values, secrets, workspace files and SQL databases, and keeps its id. Its
-  next message runs on the data plane, and its history from before the move
-  stays readable.
-- A turn a worker is still running is waited for. A turn nothing will finish
-  (no worker has touched it for two minutes) is cancelled first, as if
-  someone pressed Stop: send that message again after the move.
-- Archived sessions stay where they are and stay readable. One you unarchive
-  moves on the next run.
-- A session the data plane refuses stays on v1, and the server logs why
-  (`v1 session not moved`). Moved sessions are logged as `v1 session moved`.
-
-Without a data plane, nothing moves them and the server logs an error at
-start. To watch a move as it happens, or to move organizations to a data
-plane other than the default one, run `dataplane move-orgs <data_plane_id>
-all-v1` from the [admin container](/sre/admin-container/).
+Later versions no longer carry that move. If your install still has
+organizations on v1, upgrade to 0.55 first, let it move them (the server logs
+`v1 session moved` for each), then upgrade further. Archived sessions stay
+readable either way.
 
 ## How it is tested
 

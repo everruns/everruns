@@ -1,29 +1,28 @@
 # v2 parity verifier
 
 Does every session and agent shape that runs on the v1 worker run on data
-plane v2 (agentd) with the same observable result, and does production hold
-no shape v2 would refuse? A score of 100 says yes. Design and reasoning:
+plane v2 (agentd) with the same observable result? A score of 100 says yes. Design and reasoning:
 `knowledge/operations/verifiers.md`, "v2 parity".
 
 ```bash
 ./verify            # the code level (L1): seconds
 ./verify --plan     # the climb list
-./verify --import-check-orgs out.txt --record   # P1 from a production check-orgs run
 ```
 
 ## Points
 
 | Id | Point | Level | Weight | Gate |
 |---|---|---|---|---|
-| W1 | Same wiring per capability: tools, services, extensions | L1 | 15 | yes |
-| S1 | Every counted production shape compiles for v2 | L1 | 10 | |
-| S2 | agentd takes each S1 shape and runs one simulated turn | L2 | 10 | |
-| D1 | Differential scenarios match on both planes | L2 | 25 | |
-| D2 | Inventory items (generated from code) with a D1 row | L1 | 10 | |
-| D3 | The v2 workflow suite passes | L2 | 5 | |
-| M1 | A move keeps Trace, Cost and files | L2 | 10 | |
-| M2 | Large histories move within limits | L2 | 5 | |
-| P1 | Production `check-orgs` refuses no session | L4 | 10 | yes |
+| W1 | Same wiring per capability: tools, services, extensions | L1 | 20 | yes |
+| S1 | Every counted production shape compiles for v2 | L1 | 15 | |
+| S2 | agentd takes each S1 shape and runs one simulated turn | L2 | 15 | |
+| D1 | Differential scenarios match on both planes | L2 | 30 | |
+| D2 | Inventory items (generated from code) with a D1 row | L1 | 13 | |
+| D3 | The v2 workflow suite passes | L2 | 7 | |
+
+The move points (M1, M2) and the production `check-orgs` gate (P1) were
+retired on 2026-12-25 with the v1 move itself; their weight went to the rest
+in proportion.
 
 ## Wiring (W1)
 
@@ -46,9 +45,3 @@ The shard test fails when its wiring changes. Regenerate with
 review. `checks/wiring.py` compares the two. An intended difference passes
 only when `accepted.toml` names it exactly with the owner's reason.
 
-## P1
-
-`everruns-server dataplane check-orgs <org>...` asks agentd, per v1 session, what a
-create would run, without placing anything. Save its output (stdout and
-stderr) and import it with `--import-check-orgs`. Run it before every move
-batch.

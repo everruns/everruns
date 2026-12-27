@@ -203,13 +203,13 @@ pub fn register_agent_delegation_capabilities(
 
 /// Register every hosted product capability while preserving stable IDs,
 /// configuration schemas, feature gates, and task-executor registrations:
-/// [`register_node_capabilities`] plus [`register_control_plane_capabilities`].
+/// [`register_node_capabilities`] plus [`register_served_capabilities`].
 pub fn register_hosted_capabilities(
     registry: &mut everruns_core::capabilities::CapabilityRegistry,
     grade: everruns_core::DeploymentGrade,
 ) {
     register_node_capabilities(registry, grade);
-    register_control_plane_capabilities(registry);
+    register_served_capabilities(registry);
 }
 
 /// Register the capabilities that run on a data plane node alone: each needs
@@ -218,7 +218,7 @@ pub fn register_hosted_capabilities(
 /// holds. Plain agentd registers these too.
 ///
 /// Decision (2026-12-21, agentd placement cleanup): the split between this
-/// set and [`register_control_plane_capabilities`] decides what the generic
+/// set and [`register_served_capabilities`] decides what the generic
 /// agentd binary can serve. A capability that reads control-plane data
 /// belongs in the other set, where the control plane injects it.
 pub fn register_node_capabilities(
@@ -267,21 +267,21 @@ pub fn register_node_capabilities(
         )),
     );
     registry.register(UserHooksCapability);
+    // Citations annotate the turn's own answer from the turn's own messages
+    // (retrieval and web results); verification asks the utility model when
+    // the node has one and falls back to a heuristic otherwise.
+    registry.register(CitationRetrievalCapability);
+    registry.register(CitationWebCapability);
+    registry.register(CitationVerificationCapability);
+    // `publish_view` only stages the view in the session's events; the
+    // controller applies it from the stream when the turn succeeds.
+    registry.register(published_views::PublishedViews);
+    // Retired shells: they contribute nothing, and stay registered so agents
+    // that still name them resolve on every node.
+    registry.register(DataKnowledgeCapability);
+    registry.register(PlatformManagementCapability);
     // Inert unless the org flag lets it through to the worker snapshot.
     register_environment_capabilities(registry, grade);
-}
-
-/// Register the capabilities that read control-plane data (org settings,
-/// Knowledge, Slack installs, approved plugins, the chatting person's MCP
-/// servers, published views, the model catalog). The control plane keeps
-/// them all for validation and its catalog; a data plane gets only
-/// [`register_control_plane_native_capabilities`], because the server serves
-/// the rest over MCP.
-pub fn register_control_plane_capabilities(
-    registry: &mut everruns_core::capabilities::CapabilityRegistry,
-) {
-    register_served_capabilities(registry);
-    register_control_plane_native_capabilities(registry);
 }
 
 /// The control-plane capabilities the server serves whole over MCP
@@ -307,27 +307,13 @@ pub fn register_served_capabilities(
     registry.register(PluginsCapability);
     registry.register(knowledge::KnowledgeCapability);
     registry.register(PlatformCapability);
-}
-
-/// The control-plane capabilities a data plane still runs natively: their
-/// tools ask the control plane for data per call (platform commands,
-/// knowledge queries) until the server serves them whole.
-pub fn register_control_plane_native_capabilities(
-    registry: &mut everruns_core::capabilities::CapabilityRegistry,
-) {
-    registry.register(DataKnowledgeCapability);
-    registry.register(CitationRetrievalCapability);
-    registry.register(CitationWebCapability);
-    registry.register(CitationVerificationCapability);
+    // The model catalog and the org's OpenRouter workspace call OpenRouter
+    // with the org's provider key, which only the control plane holds.
     #[cfg(feature = "environment-capabilities")]
     {
-        // The model catalog and the org's OpenRouter workspace live on the
-        // control plane.
         registry.register(everruns_integrations::openrouter::ModelScoutCapability);
         registry.register(everruns_integrations::openrouter::OpenRouterWorkspaceCapability);
     }
-    registry.register(PlatformManagementCapability);
-    registry.register(published_views::PublishedViews);
 }
 
 /// The portable built-in capabilities every hosted registry starts from.

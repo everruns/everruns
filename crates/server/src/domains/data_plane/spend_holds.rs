@@ -89,9 +89,17 @@ pub async fn reading(
         agent_id: None,
     };
     let response = checker.check_budgets(session_id).await?;
-    Ok(matches!(response.status.as_str(), "exhausted" | "paused")
+    let holds = matches!(response.status.as_str(), "exhausted" | "paused");
+    Ok((holds || response.steer.is_some())
         .then(|| serde_json::to_value(response))
         .transpose()?)
+}
+
+/// A reading that only carries a rate rule's note: the shard hands it to
+/// the session's next call once and runs the call as usual.
+fn is_steer(reading: &Value) -> bool {
+    !matches!(reading["status"].as_str(), Some("exhausted" | "paused"))
+        && reading.get("steer").is_some_and(|note| !note.is_null())
 }
 
 /// Check `session_id`'s budgets and hold or release it on its shard when
@@ -116,15 +124,18 @@ pub async fn refresh(cp: &ControlPlane, org_id: i64, session_id: &str) -> anyhow
     plane
         .command(&SPEND_HOLD, &json!({ "hold": wanted }))
         .await?;
-    db.dp_set_spend_hold(org_id, session_id, wanted.as_ref())
-        .await?;
+    // Decision: a note is not a hold. Only real holds are recorded, so the
+    // sweep never re-checks a session for a note, and no release is ever
+    // sent for one: the shard drops a note once it gave it to a call.
+    let record = wanted.as_ref().filter(|reading| !is_steer(reading));
+    db.dp_set_spend_hold(org_id, session_id, record).await?;
     tracing::info!(
         org_id,
         session_id,
         held = wanted.is_some(),
         "data plane session spend hold changed"
     );
-    Ok(wanted.is_some())
+    Ok(record.is_some())
 }
 
 /// [`refresh`] every session of `org_id` held now: after a budget changed,

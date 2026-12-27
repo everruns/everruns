@@ -30,9 +30,11 @@ gateway requires its link token for outbound shard requests even when TLS
 requires client certificates on its inbound API.
 Standalone `serve` supplies its own internal token. Node-only `/shard/*`,
 `/raft/*`, and `/metrics` routes require that token in `Authorization: Bearer`; the shard
-nodes, gateways, executors, and inspector send it on fleet requests. `/health`
-remains open. Hosted nodes still require a private network because the shard
-routes share the gateway listener; moving them to a separate internal listener
+nodes, gateways, executors, and inspector send it on fleet requests. An
+install mounted on a node requires the fleet token on both its namespace API
+and its control-plane routes; the temporary peer-token compatibility mode
+never applies to those routes. `/health` remains open. Hosted nodes still
+require a private network because the shard routes share the gateway listener; moving them to a separate internal listener
 is a further isolation step.
 
 The control plane builds its link context once in API state, including the
@@ -102,18 +104,17 @@ Served by the data plane, called by the control plane:
 | Method and path | Body → reply | Notes |
 | --- | --- | --- |
 | `GET /dp/v1/capabilities` | → `LinkCapabilities` | Authenticated feature discovery. An older data plane answers 404; the control plane treats that as the baseline feature set. New secret source kinds are sent only after the data plane advertises them. |
-| `PUT /dp/v1/orgs/{org}/config/{epoch}/{version}` | `ConfigUpdate` → `ConfigAck` | One call per tenant change set, in order; idempotent by `(org, epoch, version)` |
-| `GET /dp/v1/orgs/{org}/config` | → `{ "epoch": u64, "applied_version": u64 }` | Resume the outbox after a restart, detect gaps |
-| `POST /dp/v1/orgs/{org}/sessions` | `{ id, agent_ref }` → the session | The control plane's `POST /v1/platform/sessions` for a v2 org: it writes the session's record, delivers the agent, then creates the running session under the record's id at the agent's current revision. Idempotent by `id`; an agent the org does not have answers 404 |
-| `POST /dp/v1/orgs/{org}/config/unknown` | `ConfigKnown` → `ConfigDiff` | After a control plane restore: the control plane sends the revisions it knows, and the data plane answers with the agent revisions, secrets and connections it holds beyond them. A POST because the known set can be larger than a query string |
-| `GET /dp/v1/orgs/{org}/config/leftovers` | → `ConfigLeftovers` or null | What a new epoch's first full snapshot lacked, set aside (not served). `everruns-server dataplane reconcile <org>` lists it |
-| `POST /dp/v1/orgs/{org}/config/leftovers` | `ClearLeftovers` → `CommandAck` | Forget the leftovers, once the control plane wrote them back into its outbox (`--keep`) or chose to drop them (`--drop`) |
+| `PUT /v1/namespaces/{org}` | `{ key, stream_events, open, max_running_turns }` → the namespace | Enable the org (its data key), its taps, suspension (`open: false`); a property left out keeps its value |
+| `PUT`/`DELETE /v1/namespaces/{org}/agents/{id}`, `.../secrets/{name}`, `.../settings/{key}` | the item → its revision | The org's config, one item per call, from the control plane's outbox (`namespace_sync.rs`); agentd numbers each push itself |
+| `POST /v1/namespaces/{org}/sessions[?dry_run=true]` | `{ id, agent_id \| agent, servers, shard, ... }` → the session | The control plane's `POST /v1/platform/sessions` for an org on agentd; idempotent by `id`. `dry_run` runs every check a create does without placing it. `shard` pins placement (operators, tests) |
+| `POST`/`GET /v1/namespaces/{org}/sessions/{id}/commands/{name}`, `.../reads/{name}`, `.../history`, `.../sse` | per command | The declared session commands and reads (`contracts/src/session_commands.rs`) |
+| `POST /v1/namespaces/{org}/config/unknown` | `ConfigKnown` → `ConfigDiff` | After a control plane restore: the control plane sends the revisions it knows, and the data plane answers with the agent revisions, secrets and connections it holds beyond them. A POST because the known set can be larger than a query string. On the namespace API since 2026-12-25 |
 | `POST /dp/v1/feed/replay` | `FeedReplay` → `{ command_id, resent }` | Ask a shard to resend feed records from the shipped log (30 days) |
-| `PUT /dp/v1/orgs/{org}` | `OrgEnable` → `CommandAck` | Enable the org on this data plane: data key, placement policy |
-| `POST /dp/v1/orgs/{org}/state` | `{ command_id, state: "active" \| "suspended", reason }` → `CommandAck` | Suspension takes effect immediately |
-| `POST /dp/v1/orgs/{org}/exports` | `{ command_id, export_id }` → `CommandAck` | Writes `orgs/{org}/exports/{export_id}.tar.zst` |
-| `DELETE /dp/v1/orgs/{org}` | `{ command_id }` → `CommandAck` | Tombstone now; bytes removed by the explicit deletion job |
-| `GET /dp/v1/orgs/{org}/commands/{command_id}` | → `CommandStatus` | Progress of long commands |
+
+The private `/dp/v1/orgs/...` routes (per-version config push, org enable,
+state, export, delete and command status, and the org session routes) were
+removed on 2026-12-25: the namespace API above replaced each of them, and an
+export has no HTTP route (operators read the store).
 
 For config push and session creation, a non-success response includes the
 data plane's bounded error body in the control plane error so operators can
@@ -394,13 +395,15 @@ A gateway requires org tokens when `AGENTD_JWKS_URL` is set. `sessions:write` le
 
 For a compromised org signing key, finish upgrading the control plane, edge and gateways before running `everruns-server dataplane revoke-org-signing-key <kid>`. The control plane stops issuing with that key and omits it from JWKS immediately. The next issuance or JWKS request creates a replacement if needed. Verify that the old key is absent from the published set and that new tokens work. The cache lifetime bounds continued acceptance of the old signer for new verifications, even if the refresh fails. Existing streams already admitted by a gateway are outside that bound. Keep the JWKS path free of intermediary caching and reapply any revocation lost during database recovery.
 
+The edge is an ordinary client of agentd's public session API: it knows one agentd URL (`AGENTD_EDGE_AGENTD`, a node or a Service over the ready nodes), never the fleet's shards, and sends each call with the caller's org token as its bearer. A fleet's nodes (`node --install`) take such a namespace token on session routes only (`/v1/sessions/{id}/...`, a workspace's files); every other node route, and an `admin` token, still needs the fleet token. "No such session" from agentd is per org, so the edge caches it per token and sends the call to the control plane, which refuses it as it would any session the org does not hold.
+
 The browser and CLI need no token code: the edge exchanges the caller's own credential (console cookie, API key, or bearer token, with `X-Org-Id`) for an org token at the control plane's `POST /v1/platform/auth/token`, caches it by a hash of the credential, and fetches a fresh one halfway through a short life or a minute before expiry. "Not on a data plane" (409) is cached for a minute. The exchanged-token and unknown-session caches each keep at most 10,000 recently used entries. A caller may also send an org token itself (`X-Everruns-Org-Token`, the `everruns_org_token` cookie, or a bearer EdDSA JWT); the edge checks it and refuses an expired or forged one rather than falling back to another credential. **API keys** are long-lived, so exchanging them for a short token means revoking a user or key takes effect within the token lifetime. A suspended org is pushed through the org state endpoint, so suspension is immediate while the data plane is connected and takes at most 30 s through a partition (see Rules, freshness). A control plane outage longer than the token lifetime stops new sign-ins and token refreshes; running sessions continue.
 
 ## Rules
 
 - **Ordering.**
   - Config versions apply strictly in order per org. A gap or mismatched base gets `NEED_FULL_SNAPSHOT`, and the outbox then sends a full snapshot.
-  - A new control plane epoch (after an RDS restore) is accepted only as a full snapshot, after the operator has resolved the `ConfigDiff`. Updates from an older epoch get `STALE_EPOCH`. What that snapshot lacks (an agent at a newer revision, a secret or connection it does not name) is set aside as the org's leftovers rather than dropped, until `everruns-server dataplane reconcile <org> --keep|--drop` resolves it.
+  - A new control plane epoch (after an RDS restore) is accepted only as a full snapshot, after the operator has resolved the `ConfigDiff`. Updates from an older epoch get `STALE_EPOCH`. Since the namespace API (2026-12) the control plane pushes changes and never a new epoch, so nothing is set aside any more; the `reconcile` operator command and the leftovers routes were removed on 2026-12-25.
   - Different orgs are independent.
 - **Idempotency.**
   - Config by `(org, version)`.

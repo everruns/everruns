@@ -169,20 +169,45 @@ fn event_data(summary: Option<&BudgetSummary>, message: String) -> BudgetEventDa
 /// The gate the native loop applies before a reason atom. `Some` ends the
 /// turn: the returned failed result carries the budget error, after the
 /// budget event and the user-visible message have been emitted.
+/// What the gate lets the next provider call do.
+pub(crate) enum BeforeReason {
+    /// Run the call. `steer` is a rate rule's note for this call's context.
+    Go { steer: Option<String> },
+    /// The turn ends here with this result.
+    Stop(Box<ReasonResult>),
+}
+
 pub(crate) async fn before_reason<A: crate::host::RuntimeHostAdapter>(
     adapter: &A,
     policies: &crate::host::TurnPolicies,
     input: &ReasonInput,
-) -> everruns_contracts::error::Result<Option<ReasonResult>> {
+) -> everruns_contracts::error::Result<BeforeReason> {
     let Some(response) = read_budgets(policies, input.context.session_id).await else {
-        return Ok(None);
+        return Ok(BeforeReason::Go { steer: None });
     };
     let context = EventContext::turn(input.context.turn_id, input.context.input_message_id);
     let emitter = adapter.event_emitter();
-    match evaluate(&response) {
-        BudgetGate::Continue => Ok(None),
+    let gate = evaluate(&response);
+    // Decision: a steer note is also recorded as `budget.warning`, so the
+    // person sees in the session what the agent was told and when.
+    let steer = response
+        .steer
+        .clone()
+        .filter(|_| !matches!(gate, BudgetGate::Stop(_)));
+    if let Some(note) = &steer {
+        let data = event_data(pick(&response, |_| false), note.clone());
+        emitter
+            .emit(EventRequest::new(
+                input.context.session_id,
+                context.clone(),
+                EventData::budget_event(data, BUDGET_WARNING),
+            ))
+            .await?;
+    }
+    match gate {
+        BudgetGate::Continue => Ok(BeforeReason::Go { steer }),
         BudgetGate::Warn(data) => {
-            if input.iteration <= 1 {
+            if input.iteration <= 1 && steer.is_none() {
                 emitter
                     .emit(EventRequest::new(
                         input.context.session_id,
@@ -191,7 +216,7 @@ pub(crate) async fn before_reason<A: crate::host::RuntimeHostAdapter>(
                     ))
                     .await?;
             }
-            Ok(None)
+            Ok(BeforeReason::Go { steer })
         }
         BudgetGate::Stop(stop) => {
             let message = stop.message();
@@ -216,13 +241,13 @@ pub(crate) async fn before_reason<A: crate::host::RuntimeHostAdapter>(
                         .with_user_facing_error(&stop.user_error),
                 ))
                 .await?;
-            Ok(Some(ReasonResult {
+            Ok(BeforeReason::Stop(Box::new(ReasonResult {
                 text: message.clone(),
                 max_iterations: crate::turn_agent::default_max_iterations(),
                 error: Some(message),
                 user_facing_error: Some(stop.user_error),
                 ..Default::default()
-            }))
+            })))
         }
     }
 }
@@ -245,6 +270,7 @@ mod tests {
 
     fn response(status: &str, budgets: Vec<BudgetSummary>) -> BudgetToolResponse {
         BudgetToolResponse {
+            steer: None,
             status: status.into(),
             budgets,
             hint: None,

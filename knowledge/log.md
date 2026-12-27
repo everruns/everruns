@@ -1,5 +1,31 @@
 # Everruns Knowledge Update Log
 
+## 2026-12-26
+
+- [Operations](execution/data-plane-v2/operations.md): installs accept task push configs again;
+  the controller opens their secrets by the org key, not the key's id.
+- [Testing](execution/data-plane-v2/testing.md): the data plane image starts plain `agentd`; `agentd edge`
+  hands over to the server binary beside it, so Compose and Helm keep naming roles.
+- [Namespaces](execution/data-plane-v2/namespaces.md): the edge calls a node's session API over
+  HTTP with the caller's namespace token instead of embedding agentd's gateway; fleet nodes take
+  namespace tokens on session routes only. MCP OAuth refresh stays in agentd (reverses the
+  November plan to move it to the control plane).
+- [Control plane and data plane protocol](execution/data-plane-v2/cp-dp-protocol.md) and
+  [all-in-one mode](execution/data-plane-v2/all-in-one.md) say the same.
+
+## 2026-12-25
+
+- [Retiring data plane v1](execution/data-plane-v2/v1-retirement.md): the automatic v1 move is
+  removed after 0.55; an install still on v1 upgrades through 0.55. The v2 parity verifier drops
+  its move points and the production `check-orgs` gate ([verifiers](operations/verifiers.md)).
+- [Control plane and data plane protocol](execution/data-plane-v2/cp-dp-protocol.md): the private
+  `/dp/v1/orgs/...` routes on agentd are gone; the namespace API carries config, sessions and
+  session commands, and a namespace create can pin its shard. The link keeps capabilities, feed,
+  allowances and feed replay.
+- [Injected capabilities](execution/injected-capabilities.md): the `agentd-hosted` companion is
+  folded into plain `everruns-agentd`. A linked agentd loads the controller's runtime catalog
+  itself, before argument parsing, and needs its link token for that; a local catalog wins.
+
 ## 2026-12-23
 
 - [All-in-one mode](execution/data-plane-v2/all-in-one.md) shares single-node

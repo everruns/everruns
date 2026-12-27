@@ -17,7 +17,7 @@ pub mod host_extension;
 #[cfg(feature = "hosted-integration-catalog")]
 pub mod integrations_catalog;
 pub mod knowledge_store;
-#[cfg(feature = "hosted-integration-catalog")]
+#[cfg(feature = "leased-cleanup")]
 pub mod leased_cleanup;
 pub mod platform_commands;
 pub mod platform_store;

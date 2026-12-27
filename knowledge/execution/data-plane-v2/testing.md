@@ -629,8 +629,11 @@ control-plane-call guard rejects the platform token-exchange path anywhere in
 generic agentd sources.
 
 The edge runs as `everruns-server agentd edge` (and `agentd-testnode edge` in
-test fleets), in process. Local full-stack startup, published images, Helm and
-Compose run it from the server binary the same way; the runtime composition CI
+test fleets) and reaches agentd over HTTP. Local full-stack startup, Helm and
+Compose run it from the server binary the same way: the data plane image starts
+plain `agentd`, whose `edge` hands over to `everruns-server agentd edge` beside
+it, so every role is still named by the first argument (`runtime_composition.py`
+checks it). The runtime composition CI
 job checks its help from the same-run server artifact.
 
 ## Runtime5 conversation delivery qualification
