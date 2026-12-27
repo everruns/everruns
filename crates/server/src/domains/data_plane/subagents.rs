@@ -2,7 +2,7 @@
 //! v1 subagent has, from its shard's feed (`Record::Subagent`).
 //!
 //! Decisions:
-//! - A shard starts a subagent itself (`crates/agentd/src/subagents.rs`),
+//! - A shard starts a subagent itself (`crates/agentd/src/execution/subagents.rs`),
 //!   under an id it mints, and reports it on the feed; the record here is
 //!   made with that id, so the calls that read a session's record (Memory
 //!   mounts, a connection acting as the turn's person, the console's lists)
@@ -219,7 +219,7 @@ async fn pin(
 
 /// The platform commands server's `subagent_sandbox` operation: a shard
 /// about to start a child of another agent for the session `params` names
-/// (`crates/agentd/src/subagents.rs`) gets the child's record now, its
+/// (`crates/agentd/src/execution/subagents.rs`) gets the child's record now, its
 /// sandbox pinned, and the sandbox's capability entry with its key sealed
 /// for the org (`sandboxes::pinned`), so the child's tools have a sandbox
 /// from its first turn, as a v1 subagent's do. `{"sandbox": null}`: the

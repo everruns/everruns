@@ -48,7 +48,7 @@ each turn. Contract and split/restore code:
     the prompt out. In-process listeners (OpenTelemetry, Braintrust) still get
     the prompt in memory, so content recording does not change.
   - v2: the session epoch in agentd writes the parts to the object store
-    before proposing the event (`crates/agentd/src/prompt_parts.rs`). This
+    before proposing the event (`crates/agentd/src/storage/prompt_parts.rs`). This
     replaced dropping the prompt, so a v2 session's Trace shows what each call
     was sent.
 - **Object storage first.** v1 keeps one small row per part in

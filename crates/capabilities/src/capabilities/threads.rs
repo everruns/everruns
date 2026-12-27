@@ -12,7 +12,7 @@
 // Decision: a thread finishes an assignment explicitly with `finish`. A turn
 //   that ends without it is not a result: the server's thread turn listener
 //   (crates/server/src/listeners/coordination/mod.rs), or on data plane v2
-//   the shard's (crates/agentd/src/thread_turns.rs), flags the assignment as
+//   the shard's (crates/agentd/src/execution/thread_turns.rs), flags the assignment as
 //   needing attention, which wakes the parent.
 // Decision: assignment tasks carry no heartbeat and no watcher. The reaper
 //   ignores tasks without a heartbeat, so a thread can wait on the person for

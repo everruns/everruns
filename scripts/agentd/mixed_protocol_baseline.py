@@ -16,7 +16,10 @@ BASELINES = {
 
 
 def version(root):
-    source = (Path(root) / "crates/agentd/src/protocol.rs").read_text()
+    src = Path(root) / "crates/agentd/src"
+    # Historical baselines predate the subsystem directories.
+    protocol = src / "cluster/protocol.rs"
+    source = (protocol if protocol.exists() else src / "protocol.rs").read_text()
     match = re.search(r'pub const MAX_PROTOCOL_VERSION: u32 = (\d+);', source)
     if not match:
         raise RuntimeError("source does not advertise a concrete protocol maximum")
